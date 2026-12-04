@@ -1678,7 +1678,7 @@ class TestPublishMakeInterfaces:
         assert "make publish-module MODULE=<name> EXPECTED_REMOTE_SHA=<40-hex-remote-sha>" in output
         assert "EXPECTED_REMOTE_SHA=<sha|ABSENT>" not in output
         assert "40hex_or_ABSENT" not in output
-        assert "publish-modules-outdated - [DISABLED SA117 Phase 4]" in output
+        assert "publish-modules-outdated - [DISABLED legacy mode]" in output
         assert "recover confirmed absent branches" in output
         assert (
             "Requires repo-local credential.helper, user.name, and user.email; "

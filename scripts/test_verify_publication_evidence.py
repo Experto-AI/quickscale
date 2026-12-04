@@ -1,5 +1,5 @@
 """
-Hermetic tests for SA117 publication verification (``verify_sa117_publication.py``).
+Hermetic tests for publication evidence verification (``verify_publication_evidence.py``).
 
 All tests use temporary directories and fake evidence — no production data,
 no network, no public mutation.  Covers:
@@ -20,8 +20,8 @@ from typing import Any
 
 import pytest
 
-import scripts.check_sa117_scope as checker
-from scripts.verify_sa117_publication import (
+import scripts.check_version_lockstep_scope as checker
+from scripts.verify_publication_evidence import (
     _compute_scope_digest,
     _make_evidence,
     _read_evidence,
@@ -36,7 +36,7 @@ from scripts.verify_sa117_publication import (
 
 def _scope_contract() -> dict[str, Any]:
     """Reuse the production contract while varying only fixture path facts."""
-    source = pathlib.Path(__file__).with_name("sa117_scope.json")
+    source = pathlib.Path(__file__).with_name("version_lockstep_scope.json")
     return json.loads(source.read_text(encoding="utf-8"))["contract"]
 
 
@@ -237,7 +237,7 @@ class TestOpCapture:
         assert rc == 0
 
         # Should have created one evidence file
-        files = list(evidence_dir.glob("sa117_evidence_*.json"))
+        files = list(evidence_dir.glob("publication_evidence_*.json"))
         assert len(files) == 1
 
         # Validate the content
@@ -265,7 +265,7 @@ class TestOpCapture:
             evidence_dir=evidence_dir,
         )
         assert rc == 0
-        files = list(evidence_dir.glob("sa117_evidence_*.json"))
+        files = list(evidence_dir.glob("publication_evidence_*.json"))
         evidence = json.loads(files[0].read_bytes())
         assert evidence["paths_count"] == 2  # our fixture has 2
 
@@ -288,7 +288,7 @@ class TestOpCapture:
             )
             == 0
         )
-        evidence_file = next(evidence_dir.glob("sa117_evidence_*.json"))
+        evidence_file = next(evidence_dir.glob("publication_evidence_*.json"))
         assert op_verify(evidence_path=evidence_file, scope_path=valid_scope_file) == 0
 
     def test_capture_rejects_malformed_scope_contract(self, evidence_dir: pathlib.Path) -> None:
@@ -327,7 +327,7 @@ class TestOpVerify:
         )
         assert rc == 0
 
-        evidence_file = next(evidence_dir.glob("sa117_evidence_*.json"))
+        evidence_file = next(evidence_dir.glob("publication_evidence_*.json"))
         rc = op_verify(
             evidence_path=evidence_file,
             scope_path=valid_scope_file,
@@ -363,7 +363,7 @@ class TestOpVerify:
         other_scope = pathlib.Path(tmp2.name)
 
         try:
-            evidence_file = next(evidence_dir.glob("sa117_evidence_*.json"))
+            evidence_file = next(evidence_dir.glob("publication_evidence_*.json"))
             rc = op_verify(
                 evidence_path=evidence_file,
                 scope_path=other_scope,
@@ -407,12 +407,12 @@ class TestOpAuthorize:
         )
         assert rc == 0
 
-        files = list(evidence_dir.glob("sa117_auth_*.json"))
+        files = list(evidence_dir.glob("publication_auth_*.json"))
         assert len(files) == 1
         record = json.loads(files[0].read_bytes())
         assert record["version"] == "0.87.0"
         assert record["evidence_digest"] == "abc123def456"
-        assert record["token"].startswith("sa117_auth_")
+        assert record["token"].startswith("publication_auth_")
 
     def test_authorize_empty_version_returns_error(self, evidence_dir: pathlib.Path) -> None:
         rc = op_authorize(
@@ -459,7 +459,7 @@ class TestOpRollback:
         assert rc == 0
 
         # Read the token
-        auth_file = next(evidence_dir.glob("sa117_auth_*.json"))
+        auth_file = next(evidence_dir.glob("publication_auth_*.json"))
         record = json.loads(auth_file.read_bytes())
         token = record["token"]
 
@@ -482,7 +482,7 @@ class TestOpRollback:
         )
         assert rc == 0
 
-        auth_file = next(evidence_dir.glob("sa117_auth_*.json"))
+        auth_file = next(evidence_dir.glob("publication_auth_*.json"))
         record = json.loads(auth_file.read_bytes())
         token = record["token"]
 
@@ -510,13 +510,13 @@ class TestOpRollback:
     ) -> None:
         # A malformed record that sorts before the valid record.  The
         # fallback scan must skip it and keep scanning.
-        malformed_path = evidence_dir / "sa117_auth_0000_bad.json"
+        malformed_path = evidence_dir / "publication_auth_0000_bad.json"
         malformed_path.write_text("not json", encoding="utf-8")
 
         # Valid record stored under a filename that does NOT match the
         # token suffix, forcing the fallback scan instead of the fast path.
-        token = "sa117_auth_" + "a" * 32
-        valid_path = evidence_dir / "sa117_auth_0000_valid.json"
+        token = "publication_auth_" + "a" * 32
+        valid_path = evidence_dir / "publication_auth_0000_valid.json"
         _write_evidence(
             {
                 "token": token,
@@ -544,11 +544,11 @@ class TestOpRollback:
         # An unreadable entry (a directory) that sorts before the valid
         # record.  Reading it raises OSError, which the fallback scan must
         # skip while continuing to scan.
-        unreadable_path = evidence_dir / "sa117_auth_0000_unreadable.json"
+        unreadable_path = evidence_dir / "publication_auth_0000_unreadable.json"
         unreadable_path.mkdir()
 
-        token = "sa117_auth_" + "c" * 32
-        valid_path = evidence_dir / "sa117_auth_0000_valid.json"
+        token = "publication_auth_" + "c" * 32
+        valid_path = evidence_dir / "publication_auth_0000_valid.json"
         _write_evidence(
             {
                 "token": token,
@@ -573,11 +573,11 @@ class TestOpRollback:
     def test_rollback_scan_digest_mismatch_rejected_after_skipping_malformed(
         self, evidence_dir: pathlib.Path
     ) -> None:
-        malformed_path = evidence_dir / "sa117_auth_0000_bad.json"
+        malformed_path = evidence_dir / "publication_auth_0000_bad.json"
         malformed_path.write_text("not json", encoding="utf-8")
 
-        token = "sa117_auth_" + "b" * 32
-        valid_path = evidence_dir / "sa117_auth_0000_valid.json"
+        token = "publication_auth_" + "b" * 32
+        valid_path = evidence_dir / "publication_auth_0000_valid.json"
         _write_evidence(
             {
                 "token": token,
@@ -623,7 +623,7 @@ class TestPublicationWorkflow:
         )
         assert rc == 0
 
-        evidence_file = next(evidence_dir.glob("sa117_evidence_*.json"))
+        evidence_file = next(evidence_dir.glob("publication_evidence_*.json"))
 
         # 2. Verify
         rc = op_verify(
@@ -645,7 +645,7 @@ class TestPublicationWorkflow:
         assert rc == 0
 
         # Get the token
-        auth_file = next(evidence_dir.glob("sa117_auth_*.json"))
+        auth_file = next(evidence_dir.glob("publication_auth_*.json"))
         auth_record = json.loads(auth_file.read_bytes())
         token = auth_record["token"]
 

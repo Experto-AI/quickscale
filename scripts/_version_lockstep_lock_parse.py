@@ -1,5 +1,5 @@
 """
-Version/lock parsing and inventory reads for the SA267(d) split.
+Version/lock parsing and inventory reads for the script split.
 
 The strict VERSION, TOML, YAML, and Python version readers, the authoritative
 module discovery, the expected inventory, and the baseline/candidate content
@@ -22,18 +22,18 @@ from pathlib import Path
 from typing import Any, Final
 
 import yaml
-from _sa117_scope_contract import SCOPE_DIR
+from _version_lockstep_scope_contract import SCOPE_DIR
 from yaml.events import AliasEvent
 from yaml.nodes import MappingNode
 
 _MODULE_DISCOVERY_RELATIVE_PATH: Final[Path] = Path(
     "quickscale_core/src/quickscale_core/contracts/module_discovery.py"
 )
-_LOCK_VERSION_SENTINEL: Final[str] = "__SA117_MODULE_PACKAGE_VERSION__"
+_LOCK_VERSION_SENTINEL: Final[str] = "__VERSION_LOCKSTEP_MODULE_PACKAGE_VERSION__"
 
 
 class LockDiffError(ValueError):
-    """An input cannot be verified under the SA117c contract."""
+    """An input cannot be verified under the lock-diff contract."""
 
 
 def _authoritative_module_names(repo_root: Path | None = None) -> list[str]:
@@ -515,11 +515,10 @@ def _derived_snapshot_source(path: str) -> str | None:
     """
     Return the source manifest a bundled snapshot path is derived from.
 
-    SA280 (b): the bundled manifests under ``data/manifests/`` are build
-    artifacts materialized from ``quickscale_modules/<name>/module.yml``.  A
-    tree (or Git ref) that has not been materialized yet reads a bundled
-    snapshot through its source manifest; the two are the same bytes by
-    construction.
+    The bundled manifests under ``data/manifests/`` are build artifacts
+    materialized from ``quickscale_modules/<name>/module.yml``.  A tree (or
+    Git ref) that has not been materialized yet reads a bundled snapshot
+    through its source manifest; the two are the same bytes by construction.
     """
     if not path.startswith(_BUNDLED_MANIFEST_ROOT):
         return None
@@ -600,8 +599,8 @@ def _candidate_contents(root: Path, paths: list[str]) -> dict[str, bytes]:
     """
     Read expected candidate files, rejecting symlinks and non-regular files.
 
-    SA280 (b): an absent bundled snapshot (a tree that has not been
-    materialized yet) reads through its source manifest instead.
+    An absent bundled snapshot (a tree that has not been materialized yet)
+    reads through its source manifest instead.
     """
     contents: dict[str, bytes] = {}
     for path in paths:

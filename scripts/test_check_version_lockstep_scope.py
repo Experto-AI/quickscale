@@ -1,4 +1,4 @@
-"""Hermetic regression tests for the SA117 scope and lock-diff checker."""
+"""Hermetic regression tests for the version-lockstep scope and lock-diff checker."""
 
 from __future__ import annotations
 
@@ -12,8 +12,8 @@ import sys
 
 import pytest
 
-import scripts.check_sa117_scope as sa117_scope
-from scripts.check_sa117_scope import (
+import scripts.check_version_lockstep_scope as version_lockstep_scope
+from scripts.check_version_lockstep_scope import (
     _LOCKED_MODULE_PACKAGES,
     _build_parser,
     _expected_inventory,
@@ -29,16 +29,16 @@ from scripts.check_sa117_scope import (
 
 def _scope_document(paths: list[dict[str, str]]) -> dict[str, object]:
     """Build a fixture document with the production contract declaration."""
-    source = pathlib.Path(__file__).with_name("sa117_scope.json")
+    source = pathlib.Path(__file__).with_name("version_lockstep_scope.json")
     contract = json.loads(source.read_text(encoding="utf-8"))["contract"]
     return {"version": "1.0.0", "description": "fixture", "paths": paths, "contract": contract}
 
 
-def _discover_sa117_consumers(root: pathlib.Path) -> set[str]:
+def _discover_version_lockstep_consumers(root: pathlib.Path) -> set[str]:
     """Discover the provider, non-Python consumers, and semantic Python imports."""
     discovered = {
         path
-        for path in ("scripts/check_sa117_scope.py", "scripts/README.md", "Makefile")
+        for path in ("scripts/check_version_lockstep_scope.py", "scripts/README.md", "Makefile")
         if (root / path).is_file()
     }
     for candidate in root.rglob("*.py"):
@@ -49,15 +49,19 @@ def _discover_sa117_consumers(root: pathlib.Path) -> set[str]:
         imports_checker = any(
             (
                 isinstance(node, ast.Import)
-                and any(alias.name == "scripts.check_sa117_scope" for alias in node.names)
+                and any(
+                    alias.name == "scripts.check_version_lockstep_scope" for alias in node.names
+                )
             )
             or (
                 isinstance(node, ast.ImportFrom)
                 and (
-                    node.module == "scripts.check_sa117_scope"
+                    node.module == "scripts.check_version_lockstep_scope"
                     or (
                         node.module == "scripts"
-                        and any(alias.name == "check_sa117_scope" for alias in node.names)
+                        and any(
+                            alias.name == "check_version_lockstep_scope" for alias in node.names
+                        )
                     )
                 )
             )
@@ -70,7 +74,7 @@ def _discover_sa117_consumers(root: pathlib.Path) -> set[str]:
 
 def _assert_declared_consumers(root: pathlib.Path, declared: set[str]) -> None:
     """Require the declared inventory to equal semantic repository consumers."""
-    assert declared == _discover_sa117_consumers(root)
+    assert declared == _discover_version_lockstep_consumers(root)
 
 
 def _lock(version: str, *, content_hash: str = "stable", duplicate: bool = False) -> str:
@@ -142,7 +146,7 @@ def _git_init_commit(root: pathlib.Path, message: str = "baseline") -> None:
     """Initialize *root* and commit its current tree."""
     subprocess.run(["git", "init", "-q"], cwd=root, check=True)
     subprocess.run(["git", "config", "user.email", "test@example.invalid"], cwd=root, check=True)
-    subprocess.run(["git", "config", "user.name", "SA117 tests"], cwd=root, check=True)
+    subprocess.run(["git", "config", "user.name", "version-lockstep tests"], cwd=root, check=True)
     subprocess.run(["git", "add", "."], cwd=root, check=True)
     subprocess.run(["git", "commit", "-qm", message], cwd=root, check=True)
 
@@ -352,7 +356,7 @@ class TestRequiredInputContract:
         scope.write_text(json.dumps(document), encoding="utf-8")
 
         with pytest.raises(SystemExit) as exit_info:
-            sa117_scope.main(["--scope", str(scope), "worktree", "--help"])
+            version_lockstep_scope.main(["--scope", str(scope), "worktree", "--help"])
 
         assert exit_info.value.code == 0
         assert "Synthetic custom-scope paths help." in capsys.readouterr().out
@@ -364,7 +368,7 @@ class TestRequiredInputContract:
             encoding="utf-8",
         )
         assert (
-            sa117_scope.main(
+            version_lockstep_scope.main(
                 [
                     "--scope",
                     str(scope),
@@ -381,14 +385,21 @@ class TestRequiredInputContract:
 
     def test_declared_consumers_match_structural_repository_consumers(self) -> None:
         root = pathlib.Path(__file__).resolve().parents[1]
-        document = json.loads((root / "scripts/sa117_scope.json").read_text(encoding="utf-8"))
+        document = json.loads(
+            (root / "scripts/version_lockstep_scope.json").read_text(encoding="utf-8")
+        )
         declared = {item["path"] for item in document["contract"]["consumers"]}
 
         _assert_declared_consumers(root, declared)
         assert all((root / path).is_file() for path in declared)
 
         makefile = (root / "Makefile").read_text(encoding="utf-8")
-        for target in ("sa117-check:", "sa117-emit:", "sa117-lock:", "sa117-lock-diff:"):
+        for target in (
+            "lockstep-check:",
+            "lockstep-emit:",
+            "lockstep-lock:",
+            "lockstep-lock-diff:",
+        ):
             recipe = makefile.split(target, 1)[1].split("\n\n", 1)[0]
             assert "[ -z " not in recipe
             assert " required" not in recipe.lower()
@@ -398,16 +409,16 @@ class TestRequiredInputContract:
     ) -> None:
         consumer = tmp_path / "scripts/alternate_consumer.py"
         consumer.parent.mkdir()
-        consumer.write_text("from scripts import check_sa117_scope\n", encoding="utf-8")
+        consumer.write_text("from scripts import check_version_lockstep_scope\n", encoding="utf-8")
 
         with pytest.raises(AssertionError):
             _assert_declared_consumers(tmp_path, set())
 
     def test_make_transport_does_not_execute_make_or_shell_syntax(self) -> None:
         root = pathlib.Path(__file__).resolve().parents[1]
-        marker = "SA124_CONTRACT_EXPANDED"
+        marker = "LOCKSTEP_CONTRACT_EXPANDED"
         result = subprocess.run(
-            ["make", "sa117-check", f"PATHS=$(info {marker})"],
+            ["make", "lockstep-check", f"PATHS=$(info {marker})"],
             cwd=root,
             capture_output=True,
             text=True,
@@ -419,14 +430,14 @@ class TestRequiredInputContract:
 
     def test_make_lock_diff_expands_defaults_but_preserves_caller_data(self) -> None:
         root = pathlib.Path(__file__).resolve().parents[1]
-        marker = "SA124_LOCK_DIFF_EXPANDED"
+        marker = "LOCKSTEP_LOCK_DIFF_EXPANDED"
         result = subprocess.run(
             [
                 "make",
                 "-n",
-                "sa117-lock-diff",
-                "SA117_BASELINE_REF=HEAD",
-                f"SA117_CANDIDATE=$(info {marker})",
+                "lockstep-lock-diff",
+                "LOCKSTEP_BASELINE_REF=HEAD",
+                f"LOCKSTEP_CANDIDATE=$(info {marker})",
             ],
             cwd=root,
             capture_output=True,
@@ -437,9 +448,9 @@ class TestRequiredInputContract:
         assert result.returncode == 0
         output = result.stdout + result.stderr
         assert marker not in output.splitlines()
-        assert "$(info SA124_LOCK_DIFF_EXPANDED)" in output
+        assert "$(info LOCKSTEP_LOCK_DIFF_EXPANDED)" in output
         default_result = subprocess.run(
-            ["make", "-n", "sa117-lock-diff", "SA117_BASELINE_REF=HEAD"],
+            ["make", "-n", "lockstep-lock-diff", "LOCKSTEP_BASELINE_REF=HEAD"],
             cwd=root,
             capture_output=True,
             text=True,
@@ -454,8 +465,8 @@ class TestRequiredInputContract:
             [
                 "make",
                 "-n",
-                "sa117-lock-diff",
-                "SA117_BASELINE_REF=HEAD",
+                "lockstep-lock-diff",
+                "LOCKSTEP_BASELINE_REF=HEAD",
                 f"VERSION=$(info {marker})",
             ],
             cwd=root,
@@ -465,7 +476,7 @@ class TestRequiredInputContract:
         )
         assert version_result.returncode == 0
         assert marker not in (version_result.stdout + version_result.stderr).splitlines()
-        assert "$(info SA124_LOCK_DIFF_EXPANDED)" in version_result.stdout
+        assert "$(info LOCKSTEP_LOCK_DIFF_EXPANDED)" in version_result.stdout
 
 
 class TestInventoryContract:
@@ -502,9 +513,9 @@ class TestInventoryContract:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         def discovery_fails(*args: object, **kwargs: object) -> list[str]:
-            raise sa117_scope.LockDiffError("synthetic discovery failure")
+            raise version_lockstep_scope.LockDiffError("synthetic discovery failure")
 
-        monkeypatch.setattr(sa117_scope, "_authoritative_module_names", discovery_fails)
+        monkeypatch.setattr(version_lockstep_scope, "_authoritative_module_names", discovery_fails)
         output = tmp_path / "evidence.json"
         output.write_text("stale", encoding="utf-8")
         assert _run_fixture(version_fixture, output) == 2
@@ -596,7 +607,9 @@ class TestInventoryContract:
         subprocess.run(
             ["git", "config", "user.email", "test@example.invalid"], cwd=root, check=True
         )
-        subprocess.run(["git", "config", "user.name", "SA117 tests"], cwd=root, check=True)
+        subprocess.run(
+            ["git", "config", "user.name", "version-lockstep tests"], cwd=root, check=True
+        )
         subprocess.run(["git", "add", "."], cwd=root, check=True)
         subprocess.run(["git", "commit", "-qm", "partial baseline"], cwd=root, check=True)
         _write_inventory(root, "2.3.4")
@@ -742,7 +755,7 @@ class TestStrictParsers:
         result = subprocess.run(
             [
                 sys.executable,
-                str(pathlib.Path(__file__).with_name("check_sa117_scope.py")),
+                str(pathlib.Path(__file__).with_name("check_version_lockstep_scope.py")),
                 "lock-diff",
                 "--baseline-ref",
                 "HEAD",
@@ -785,7 +798,9 @@ class TestStrictParsers:
         subprocess.run(
             ["git", "config", "user.email", "test@example.invalid"], cwd=root, check=True
         )
-        subprocess.run(["git", "config", "user.name", "SA117 tests"], cwd=root, check=True)
+        subprocess.run(
+            ["git", "config", "user.name", "version-lockstep tests"], cwd=root, check=True
+        )
         subprocess.run(["git", "add", "."], cwd=root, check=True)
         subprocess.run(["git", "commit", "-qm", "bad baseline"], cwd=root, check=True)
         (root / "quickscale_modules/auth/module.yml").unlink()
@@ -874,7 +889,7 @@ class TestStrictParsers:
         result = subprocess.run(
             [
                 sys.executable,
-                str(pathlib.Path(__file__).with_name("check_sa117_scope.py")),
+                str(pathlib.Path(__file__).with_name("check_version_lockstep_scope.py")),
                 "lock-diff",
                 "--baseline-ref",
                 "HEAD",
@@ -900,7 +915,7 @@ class TestStrictParsers:
     ) -> None:
         target = pathlib.Path(version_fixture["root"]) / "quickscale/pyproject.toml"
         target.write_text(
-            target.read_text(encoding="utf-8") + "\n[tool.sa117]\nrelease-date = 2026-07-29\n",
+            target.read_text(encoding="utf-8") + "\n[tool.lockstep]\nrelease-date = 2026-07-29\n",
             encoding="utf-8",
         )
         output = tmp_path / "evidence.json"
@@ -908,7 +923,7 @@ class TestStrictParsers:
         result = subprocess.run(
             [
                 sys.executable,
-                str(pathlib.Path(__file__).with_name("check_sa117_scope.py")),
+                str(pathlib.Path(__file__).with_name("check_version_lockstep_scope.py")),
                 "lock-diff",
                 "--baseline-ref",
                 "HEAD",
@@ -946,7 +961,7 @@ class TestStrictParsers:
         target = pathlib.Path(version_fixture["root"]) / "quickscale/pyproject.toml"
         target.write_text(
             target.read_text(encoding="utf-8")
-            + f"\n[tool.sa117]\nrelease-value = {temporal_value}\n",
+            + f"\n[tool.lockstep]\nrelease-value = {temporal_value}\n",
             encoding="utf-8",
         )
         output = tmp_path / "evidence.json"
@@ -965,9 +980,9 @@ class TestEvidenceAndEntrypoint:
         def fail_serialization(*args: object, **kwargs: object) -> str:
             raise TypeError("not JSON serializable")
 
-        monkeypatch.setattr(sa117_scope.json, "dumps", fail_serialization)
-        with pytest.raises(sa117_scope.LockDiffError, match="cannot write evidence"):
-            sa117_scope._write_evidence_atomic(output, {"bad": object()})
+        monkeypatch.setattr(version_lockstep_scope.json, "dumps", fail_serialization)
+        with pytest.raises(version_lockstep_scope.LockDiffError, match="cannot write evidence"):
+            version_lockstep_scope._write_evidence_atomic(output, {"bad": object()})
 
         assert not output.exists()
         assert not list(tmp_path.glob(f".{output.name}.*.tmp"))
@@ -980,9 +995,9 @@ class TestEvidenceAndEntrypoint:
         def fail_replace(source: pathlib.Path, destination: pathlib.Path) -> None:
             raise OSError(f"replace failed: {source} -> {destination}")
 
-        monkeypatch.setattr(sa117_scope.os, "replace", fail_replace)
-        with pytest.raises(sa117_scope.LockDiffError, match="cannot write evidence"):
-            sa117_scope._write_evidence_atomic(output, {"status": "clean"})
+        monkeypatch.setattr(version_lockstep_scope.os, "replace", fail_replace)
+        with pytest.raises(version_lockstep_scope.LockDiffError, match="cannot write evidence"):
+            version_lockstep_scope._write_evidence_atomic(output, {"status": "clean"})
 
         assert not output.exists()
         assert not list(tmp_path.glob(f".{output.name}.*.tmp"))
@@ -1019,7 +1034,7 @@ class TestEvidenceAndEntrypoint:
         result = subprocess.run(
             [
                 sys.executable,
-                str(pathlib.Path(__file__).with_name("check_sa117_scope.py")),
+                str(pathlib.Path(__file__).with_name("check_version_lockstep_scope.py")),
                 "lock-diff",
                 "--baseline-ref",
                 "HEAD",
@@ -1041,7 +1056,7 @@ class TestEvidenceAndEntrypoint:
     def test_legacy_lock_candidate_spelling_is_rejected(
         self, version_fixture: dict[str, pathlib.Path | str], tmp_path: pathlib.Path
     ) -> None:
-        script = pathlib.Path(__file__).with_name("check_sa117_scope.py")
+        script = pathlib.Path(__file__).with_name("check_version_lockstep_scope.py")
         output = tmp_path / "legacy-evidence.json"
         result = subprocess.run(
             [
@@ -1065,7 +1080,7 @@ class TestEvidenceAndEntrypoint:
 
 
 class TestBundledSnapshotDerivation:
-    """SA280 (b): an absent bundled snapshot reads through its source manifest."""
+    """An absent bundled snapshot reads through its source manifest."""
 
     @staticmethod
     def _snapshot_paths(paths: list[str]) -> list[str]:
@@ -1091,7 +1106,7 @@ class TestBundledSnapshotDerivation:
         for snapshot in snapshots:
             (root / snapshot).unlink()
 
-        contents = sa117_scope._candidate_contents(root, paths)
+        contents = version_lockstep_scope._candidate_contents(root, paths)
 
         for snapshot in snapshots:
             assert contents[snapshot] == contents[self._source_for(snapshot)]
@@ -1107,8 +1122,8 @@ class TestBundledSnapshotDerivation:
         (root / snapshot).unlink()
         (root / self._source_for(snapshot)).unlink()
 
-        with pytest.raises(sa117_scope.LockDiffError, match="cannot be inspected"):
-            sa117_scope._candidate_contents(root, paths)
+        with pytest.raises(version_lockstep_scope.LockDiffError, match="cannot be inspected"):
+            version_lockstep_scope._candidate_contents(root, paths)
 
     def test_baseline_ref_reads_absent_snapshot_through_its_source(
         self, tmp_path: pathlib.Path
@@ -1146,7 +1161,7 @@ class TestBundledSnapshotDerivation:
             check=True,
         ).stdout.strip()
 
-        contents = sa117_scope._git_baseline_contents(root, sha, paths)
+        contents = version_lockstep_scope._git_baseline_contents(root, sha, paths)
 
         for snapshot in snapshots:
             assert contents[snapshot] == contents[self._source_for(snapshot)]

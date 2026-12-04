@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-SA117 scope and lock-drift checks.
+Version-lockstep scope and lock-drift checks.
 
 The ``worktree``, ``emit``, and path-set ``lock`` modes are retained for the
 existing scope workflow.  ``lock-diff`` is the sole lock-drift route: it
@@ -9,10 +9,11 @@ Poetry lock structures after normalising only the twelve approved module
 ``package.version`` leaves.
 """
 
-# The implementation lives in private ``_sa117_*`` siblings (SA267):
-# ``_sa117_scope_contract`` (the fact document and its strict contract),
-# ``_sa117_lock_parse`` (version/lock parsing and inventory reads), and
-# ``_sa117_lock_diff`` (lock normalisation, structural diffing, and evidence
+# The implementation lives in private ``_version_lockstep_*`` siblings from the
+# script split:
+# ``_version_lockstep_scope_contract`` (the fact document and its strict contract),
+# ``_version_lockstep_lock_parse`` (version/lock parsing and inventory reads), and
+# ``_version_lockstep_lock_diff`` (lock normalisation, structural diffing, and evidence
 # writing).  This module owns the mode dispatch, the lock-diff orchestration,
 # and the CLI, and re-exports the pre-split surface for unchanged import
 # paths, so a test's seam is the sibling that defines the name (decisions.md,
@@ -48,135 +49,135 @@ from yaml.nodes import MappingNode as MappingNode
 
 # Ensure the private siblings are importable whether this file is executed
 # directly (``sys.path[0]`` is ``scripts/``) or imported with only the
-# repository root on ``sys.path`` (``scripts.check_sa117_scope``).
+# repository root on ``sys.path`` (``scripts.check_version_lockstep_scope``).
 _SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
-from _sa117_lock_diff import (
+from _version_lockstep_lock_diff import (
     _collect_differences as _collect_differences,
 )
-from _sa117_lock_diff import (
+from _version_lockstep_lock_diff import (
     _normalise_lock as _normalise_lock,
 )
-from _sa117_lock_diff import (
+from _version_lockstep_lock_diff import (
     _remove_evidence as _remove_evidence,
 )
-from _sa117_lock_diff import (
+from _version_lockstep_lock_diff import (
     _write_evidence_atomic as _write_evidence_atomic,
 )
-from _sa117_lock_parse import (
+from _version_lockstep_lock_parse import (
     _LOCK_VERSION_SENTINEL as _LOCK_VERSION_SENTINEL,
 )
-from _sa117_lock_parse import (
+from _version_lockstep_lock_parse import (
     _LOCKED_MODULE_PACKAGES as _LOCKED_MODULE_PACKAGES,
 )
-from _sa117_lock_parse import (
+from _version_lockstep_lock_parse import (
     _MODULE_DISCOVERY_RELATIVE_PATH as _MODULE_DISCOVERY_RELATIVE_PATH,
 )
-from _sa117_lock_parse import (
+from _version_lockstep_lock_parse import (
     LockDiffError as LockDiffError,
 )
-from _sa117_lock_parse import (
+from _version_lockstep_lock_parse import (
     _authoritative_module_names as _authoritative_module_names,
 )
-from _sa117_lock_parse import (
+from _version_lockstep_lock_parse import (
     _candidate_contents as _candidate_contents,
 )
-from _sa117_lock_parse import (
+from _version_lockstep_lock_parse import (
     _expected_inventory as _expected_inventory,
 )
-from _sa117_lock_parse import (
+from _version_lockstep_lock_parse import (
     _git_baseline_contents as _git_baseline_contents,
 )
-from _sa117_lock_parse import (
+from _version_lockstep_lock_parse import (
     _git_baseline_package_names as _git_baseline_package_names,
 )
-from _sa117_lock_parse import (
+from _version_lockstep_lock_parse import (
     _git_top_level as _git_top_level,
 )
-from _sa117_lock_parse import (
+from _version_lockstep_lock_parse import (
     _inventory_digest as _inventory_digest,
 )
-from _sa117_lock_parse import (
+from _version_lockstep_lock_parse import (
     _locked_module_packages as _locked_module_packages,
 )
-from _sa117_lock_parse import (
+from _version_lockstep_lock_parse import (
     _parse_canonical_version as _parse_canonical_version,
 )
-from _sa117_lock_parse import (
+from _version_lockstep_lock_parse import (
     _parse_inventory as _parse_inventory,
 )
-from _sa117_lock_parse import (
+from _version_lockstep_lock_parse import (
     _parse_lock_data as _parse_lock_data,
 )
-from _sa117_lock_parse import (
+from _version_lockstep_lock_parse import (
     _parse_manifest as _parse_manifest,
 )
-from _sa117_lock_parse import (
+from _version_lockstep_lock_parse import (
     _parse_project_version as _parse_project_version,
 )
-from _sa117_lock_parse import (
+from _version_lockstep_lock_parse import (
     _parse_python_version as _parse_python_version,
 )
-from _sa117_lock_parse import (
+from _version_lockstep_lock_parse import (
     _parse_toml as _parse_toml,
 )
-from _sa117_lock_parse import (
+from _version_lockstep_lock_parse import (
     _parse_version_file as _parse_version_file,
 )
-from _sa117_lock_parse import (
+from _version_lockstep_lock_parse import (
     _reject_toml_temporal_values as _reject_toml_temporal_values,
 )
-from _sa117_lock_parse import (
+from _version_lockstep_lock_parse import (
     _resolve_git_ref as _resolve_git_ref,
 )
-from _sa117_lock_parse import (
+from _version_lockstep_lock_parse import (
     _sha256 as _sha256,
 )
-from _sa117_lock_parse import (
+from _version_lockstep_lock_parse import (
     _StrictYamlLoader as _StrictYamlLoader,
 )
-from _sa117_scope_contract import (
+from _version_lockstep_scope_contract import (
     DEFAULT_SCOPE_PATH as DEFAULT_SCOPE_PATH,
 )
-from _sa117_scope_contract import (
+from _version_lockstep_scope_contract import (
     SCOPE_DIR as SCOPE_DIR,
 )
-from _sa117_scope_contract import (
+from _version_lockstep_scope_contract import (
     _contract_mode as _contract_mode,
 )
-from _sa117_scope_contract import (
+from _version_lockstep_scope_contract import (
     _filter_scope_paths as _filter_scope_paths,
 )
-from _sa117_scope_contract import (
+from _version_lockstep_scope_contract import (
     _json_without_duplicate_keys as _json_without_duplicate_keys,
 )
-from _sa117_scope_contract import (
+from _version_lockstep_scope_contract import (
     _load_scope_document as _load_scope_document,
 )
-from _sa117_scope_contract import (
+from _version_lockstep_scope_contract import (
     _normalise as _normalise,
 )
-from _sa117_scope_contract import (
+from _version_lockstep_scope_contract import (
     _normalise_candidate as _normalise_candidate,
 )
-from _sa117_scope_contract import (
+from _version_lockstep_scope_contract import (
     _required_inputs as _required_inputs,
 )
-from _sa117_scope_contract import (
+from _version_lockstep_scope_contract import (
     _tokenise_make_paths as _tokenise_make_paths,
 )
-from _sa117_scope_contract import (
+from _version_lockstep_scope_contract import (
     _validate_contract as _validate_contract,
 )
-from _sa117_scope_contract import (
+from _version_lockstep_scope_contract import (
     _validate_no_nul as _validate_no_nul,
 )
-from _sa117_scope_contract import (
+from _version_lockstep_scope_contract import (
     build_allowlist as build_allowlist,
 )
-from _sa117_scope_contract import (
+from _version_lockstep_scope_contract import (
     load_scope as load_scope,
 )
 
@@ -198,7 +199,7 @@ __all__ = [
     "mode_worktree",
 ]
 
-DEFAULT_EVIDENCE_PATH: Final[Path] = Path("/tmp/sa117-lock-diff-evidence.json")
+DEFAULT_EVIDENCE_PATH: Final[Path] = Path("/tmp/lockstep-evidence.json")
 
 
 def _read_git_tracked_files(repo_root: Path) -> list[str]:
@@ -247,10 +248,10 @@ def mode_worktree(
         - _filter_scope_paths(set(allowed), scripts_only=scripts_only)
     )
     if violations:
-        print("SA117 scope violations (paths not in allowlist):", file=sys.stderr)
+        print("Version-lockstep scope violations (paths not in allowlist):", file=sys.stderr)
         print("\n".join(f"  {path}" for path in violations), file=sys.stderr)
         return 1
-    print("SA117 worktree check: all paths are in the allowlist.")
+    print("Version-lockstep worktree check: all paths are in the allowlist.")
     return 0
 
 
@@ -307,7 +308,7 @@ def mode_lock(
             print("LOCK MISMATCH — extra in worktree:", file=sys.stderr)
             print("\n".join(f"  {path}" for path in extra), file=sys.stderr)
         return 1
-    print("SA117 lock check: paths match allowlist exactly.")
+    print("Version-lockstep lock check: paths match allowlist exactly.")
     return 0
 
 
@@ -318,7 +319,7 @@ def mode_verify_lock_diff(
     expected_version: str | None = None,
     output_path: Path | None = None,
 ) -> int:
-    """Run the complete fail-closed SA117c lock-diff proof."""
+    """Run the complete fail-closed lock-diff proof."""
     output = (output_path or DEFAULT_EVIDENCE_PATH).expanduser()
     output_safe_to_remove = False
     try:
@@ -377,7 +378,7 @@ def mode_verify_lock_diff(
         clean = not differences
         evidence: dict[str, Any] = {
             "schema_version": 1,
-            "tool": "check_sa117_scope.py lock-diff",
+            "tool": "check_version_lockstep_scope.py lock-diff",
             "status": "clean" if clean else "drift",
             "exit_code": 0 if clean else 1,
             "expected_version": expected_version,
@@ -422,9 +423,12 @@ def mode_verify_lock_diff(
         }
         _write_evidence_atomic(output, evidence)
         if clean:
-            print("SA117 lock-diff: clean; normalized lock structures match.")
+            print("Version-lockstep lock-diff: clean; normalized lock structures match.")
         else:
-            print("SA117 lock-diff: unauthorized lock structure drift detected.", file=sys.stderr)
+            print(
+                "Version-lockstep lock-diff: unauthorized lock structure drift detected.",
+                file=sys.stderr,
+            )
         print(f"Evidence written to {output}")
         return 0 if clean else 1
     except Exception as exc:  # noqa: BLE001 - command-line checker must never traceback
@@ -440,13 +444,13 @@ def mode_verify_lock_diff(
 def _build_parser(scope_path: Path = DEFAULT_SCOPE_PATH) -> argparse.ArgumentParser:
     """Build the CLI from the strict JSON mode/option declaration."""
     contract = _load_scope_document(scope_path)["contract"]
-    parser = argparse.ArgumentParser(prog="check_sa117_scope.py")
+    parser = argparse.ArgumentParser(prog="check_version_lockstep_scope.py")
     parser.add_argument("--scope", type=Path, default=scope_path)
     parser.add_argument("--profile", default="direct", help="Caller profile (direct or make).")
     parser.add_argument(
         "--render-make-help",
         action="store_true",
-        help="Render the SA117 section consumed by the root Makefile help target.",
+        help="Render the version-lockstep section consumed by the root Makefile help target.",
     )
     subparsers = parser.add_subparsers(dest="mode", required=False)
     for mode_name, mode in contract["modes"].items():
@@ -482,21 +486,26 @@ def _requested_scope_path(argv: list[str]) -> Path:
 
 
 def _render_make_help(scope_path: Path = DEFAULT_SCOPE_PATH) -> None:
-    """Render only the SA117 help block; Make owns placement in its help text."""
+    """Render only the version-lockstep help block; Make owns placement in its help text."""
     contract = _load_scope_document(scope_path)["contract"]
     modes = contract["modes"]
-    print("SA117 scope / publication gates:")
-    print("  make sa117-check PATHS='...'      - " + modes["worktree"]["help"])
-    print("  make sa117-emit                   - " + modes["emit"]["help"])
-    print("  make sa117-lock PATHS='...'       - " + modes["lock"]["help"])
-    print("  make sa117-lock-diff              - " + modes["lock-diff"]["help"])
-    print("  make sa117-capture VERSION=X PHASE=Y - Capture publication evidence")
-    print("  make sa117-verify EVIDENCE=path   - Verify publication evidence")
-    print("  make sa117-authorize VERSION=X DIGEST=D - Authorize a publication")
-    print("  make sa117-rollback TOKEN=T DIGEST=D - Roll back a prior authorization")
-    print("  make sa117-apply MODULE=M TARGET=T EXEC=E ARGV=A - Execute and verify a module apply")
-    print("  make sa117-check-origin MODULE=M DECLARED=O EXPECTED=E - Check origin map consistency")
-    print("  make sa117-check-containers TARGET=T - Check for zero container/volume configuration")
+    print("Version-lockstep scope and publication gates:")
+    print("  make lockstep-check PATHS='...'      - " + modes["worktree"]["help"])
+    print("  make lockstep-emit                   - " + modes["emit"]["help"])
+    print("  make lockstep-lock PATHS='...'       - " + modes["lock"]["help"])
+    print("  make lockstep-lock-diff              - " + modes["lock-diff"]["help"])
+    print("  make publication-capture VERSION=X PHASE=Y - Capture publication evidence")
+    print("  make publication-verify EVIDENCE=path   - Verify publication evidence")
+    print("  make publication-authorize VERSION=X DIGEST=D - Authorize a publication")
+    print("  make publication-rollback TOKEN=T DIGEST=D - Roll back a prior authorization")
+    print(
+        "  make module-apply-probe MODULE=M TARGET=T EXEC=E ARGV=A "
+        "DECLARED=O EXPECTED=X - Execute and verify a module apply"
+    )
+    print(
+        "  make module-origin-check MODULE=M DECLARED=O EXPECTED=E - Check origin map consistency"
+    )
+    print("  make module-container-check TARGET=T - Check for zero container/volume configuration")
 
 
 def main(argv: list[str] | None = None) -> int:
