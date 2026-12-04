@@ -245,7 +245,7 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA395 | in progress in `quickscale-wt-track1` (1 commits ahead) | no: user triage of the open findings (a2 closure criteria in the task body) | when (a2) and (b) are recorded | after a clean review of `5154d6d..HEAD`, serialized queue; any QuickScale fix reruns the SA448 gates | — |
+| 1 | SA395 | in progress in `quickscale-wt-track1` (2 commits ahead) | no: user triage of the open findings (a2 closure criteria in the task body) | when (a2) and (b) are recorded | after a clean review of `5154d6d..HEAD`, serialized queue; any QuickScale fix reruns the SA448 gates | — |
 | 2 | — | no queued work | — | — | — | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
