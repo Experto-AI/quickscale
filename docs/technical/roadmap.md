@@ -211,7 +211,9 @@ operation or failed release proof that requires early delivery.
 |---|---|---|---|---|
 | SA395 | Migrate experto-ai-web | 1 | — | Required |
 | SA598 | Move the v0.90 migration records and retire the playbook | 1 | — | Required |
-| SA396 | Migrate bap-web | 1 | SA598 | Required |
+| SA599 | Refine experto-ai-web before bap-web | 1 | — | Required |
+| SA600 | Carry the experto-ai-web lessons into the migration procedure | 1 | SA598, SA599 | Required |
+| SA396 | Migrate bap-web | 1 | SA598, SA600 | Required |
 | SA397 | Release v0.90 | 1 | SA396 | Required |
 
 A dash means the task consumes no other open task. Table order adds no edges. Track N uses
@@ -230,14 +232,14 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | SA598 → SA395 → SA396 | SA397 | — |
+| 1 | SA598 → SA599 → SA600 → SA395 → SA396 | SA397 | — |
 | 2 | — | — | — |
 | 3 | — | — | — |
 | 4 | — | — | — |
 
 ```text
          Before migration                Before publication     After release
-Track 1: SA598 → SA395 … SA396 ► SA397 ► —
+Track 1: SA598 → SA599 … SA396 ► SA397 ► —
 Track 2: — ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
@@ -428,6 +430,59 @@ deletion is operator-gated.
   does not edit these records. **Sizing:** documentation move only.
   **Gate:** the roadmap tool checks. why → procedure §7
 
+- [ ] **SA599 — Refine experto-ai-web before bap-web. Tier 2-full, Track 1. Plan first.**
+  **Scope:** finish the experto-ai-web port on the site branch `migrate/v0.90.0` before the bap-web
+  migration starts, so its fixes and findings feed SA600. (1) **One look for every page.** The
+  [shared design system](../planning/shared-design-system.md) (step 15) makes every page a Django
+  template on the kit partials, with Alpine or islands for interaction, so public and logged-in
+  pages share one source and serve real HTML. The a2 port shares only the design tokens
+  (`frontend/design/tokens.css`) and the one stylesheet entry: the marketing pages (home, about,
+  services, case studies, contact, links, not-found) still render in the React SPA with their own
+  header and footer (`frontend/src/components/layout/`), while the Django pages use the kit shell
+  in `templates/base.html`. Move the marketing pages to project templates on the kit partials,
+  keep one header and footer in `base.html`, carry the brand look (fonts, colors, type scale) in
+  `tokens.css` and project-owned partials instead of SPA-only CSS, keep the contact form on
+  `/forms/api/contact/submit/` (or the forms module's template route), retire the SPA catch-all,
+  React Router shell and `spa.html`, and move the SPA's page tests to Django view tests and
+  Playwright checks. **User decision (2026-12-04):** case studies become blog posts; their
+  `/case-studies/` URLs redirect to the matching posts. (2) **Blog switch:** delivered 2026-12-04 (uncommitted on the site branch at
+  hand-off): `templates/spa.html` reports the blog from the kit's installed-and-enabled list
+  (`enabled_modules`), the SPA header and `templates/base.html` show the Blog link only while
+  `QS_BLOG_ENABLED` is on, with a Vitest and a Django test. The SPA half retires with (1).
+  Remaining: the static `/blog/` entry and the blog-post sitemap in `experto_ai_web/sitemaps.py`
+  follow the same switch. (3) **Visual check:** the maintainer compares the migrated pages with
+  the live site and records each difference here; each is fixed in project-owned code, or in
+  QuickScale with its test when the kit causes it. **Files:** the site's templates, frontend,
+  sitemaps and tests; any QuickScale fix with its test. **Acceptance:** every public and
+  logged-in page renders from Django templates under one header and footer, with its content in
+  the served HTML; the blog off leaves no link or sitemap entry pointing at `/blog/`; every
+  recorded difference is fixed or explicitly accepted; the site's `make check` and
+  `make test-e2e` pass. **Dependencies:** none; SA395 (a2) landed 2026-12-04. If this lands before
+  SA395 (b), (b) deploys it. **Sizing:** the plan, then one slice for the shell with its header,
+  footer and home page, one for the remaining pages, one for the SPA retirement, and the blog
+  switch on its own. **Gate:** as SA395. why → design-system step 15; user request 2026-12-04
+
+- [ ] **SA600 — Carry the experto-ai-web lessons into the migration procedure. Tier 2-fast, Track 1.**
+  **Scope:** every insight from SA395 and SA599 becomes a checklist item in the
+  [project migration procedure](project_migration_procedure.md) that SA396 applies. Start from
+  these and add what SA599 finds: (1) project-owned navigation, SPA config flags and sitemaps can
+  hard-code a module's links and ignore its `enabled` switch; read module state from
+  `enabled_modules`, never `INSTALLED_APPS`; (2) the local proof checks behavior only, so compare
+  the migrated pages with the live site before the deploy; (3) Forms requires Analytics enabled at
+  this candidate, so production needs a non-empty PostHog key; (4) a module's `enabled` switch is
+  a `quickscale.yml` change plus apply and redeploy, not an environment variable; (5)
+  `quickscale apply --split-ref` refuses sealed tags, which use the default version-tag path; (6)
+  a shell-exported `QS_DB_HOST_PORT` overrides `.env` for Compose but not for the host make
+  targets; (7) the disposable-database browser fixture shape from SA395 (a2); (8) a fresh restore
+  target needs `QS_RUNTIME_DB_PASSWORD` for `predeploy.sh`; (9) shared tokens are not one look:
+  the experto port kept its marketing SPA with its own header and footer, so check that every
+  public page moves to the kit templates (design-system step 15). Each item says what to check and
+  where; an item that only concerns experto's prompt-driven port says so. **Files:** the
+  procedure and the experto record. **Acceptance:** each listed insight is in the procedure's
+  checklist or explicitly marked experto-only with the reason; SA396's record lists every item
+  as applied or not applicable. **Dependencies:** SA598 (it edits the procedure), SA599.
+  **Sizing:** documentation only. **Gate:** the roadmap tool checks. why → user request 2026-12-04
+
 - [ ] **SA396 — Migrate bap-web. Tier 2-full, Track 1.**
   **Scope:** step 15. bap-web is at 0.89.0, inside the supported source window, so the route is the
   **migration tool** (`make website-migrate-fresh`), not the prompt-driven port. Apply the confirmed
@@ -464,8 +519,10 @@ deletion is operator-gated.
   handoff attests the 12 reviewed records are absent and the unrelated listing set is preserved.
   The [external verification decision](decisions.md#beta-site-external-verification-scope)
   assigns live actions and evidence to the maintainer.
-  Follow the [project migration procedure](project_migration_procedure.md).
-  **Dependencies:** SA598; each slice after the previous. **Sizing:** donor adoption (a1), the
+  Follow the [project migration procedure](project_migration_procedure.md) and apply every item
+  of its experto-ai-web lessons checklist (SA600); the bap-web record marks each item applied or
+  not applicable.
+  **Dependencies:** SA598, SA600; each slice after the previous. **Sizing:** donor adoption (a1), the
   tool run and local proof (a2), the deploy (b) and the deletion (c) are separate slices; each
   merges when it reviews clean, and each review covers only its own slice's delta.
   **Gate:** as SA395. why → design-system step 15
