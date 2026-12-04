@@ -210,7 +210,8 @@ operation or failed release proof that requires early delivery.
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | SA395 | Migrate experto-ai-web | 1 | — | Required |
-| SA396 | Migrate bap-web | 1 | SA395 | Required |
+| SA598 | Move the v0.90 migration records and retire the playbook | 1 | SA395 | Required |
+| SA396 | Migrate bap-web | 1 | SA598 | Required |
 | SA397 | Release v0.90 | 1 | SA396 | Required |
 
 A dash means the task consumes no other open task. Table order adds no edges. Track N uses
@@ -229,14 +230,14 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | SA395 → SA396 | SA397 | — |
+| 1 | SA395 → SA598 → SA396 | SA397 | — |
 | 2 | — | — | — |
 | 3 | — | — | — |
 | 4 | — | — | — |
 
 ```text
          Before migration                Before publication     After release
-Track 1: SA395 → SA396 ► SA397 ► —
+Track 1: SA395 → SA598 … SA396 ► SA397 ► —
 Track 2: — ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
@@ -411,6 +412,26 @@ deletion is operator-gated.
   separate slices. **Gate:** the site's own checks; any QuickScale fix
   reruns the SA448 gates. why → design-system step 15
 
+- [ ] **SA598 — Move the v0.90 migration records and retire the playbook. Tier 2-fast, Track 1.**
+  **Scope:** the generic [project migration procedure](project_migration_procedure.md) is the
+  guide every migration follows; `docs/planning/beta-site-migration.md` still mixes a bap-web
+  guide with the v0.90 records. After SA395 merges (it edits that file), move the candidate-level
+  records (M5 intake, workflow preflight, deferred seams, candidate fixture rehearsal,
+  merged-candidate verification, quality check and fix iteration, the SA395 handoff record and
+  the M5 candidate and operator handoff) to `docs/planning/migrations/v0.90-candidate.md`, and the
+  SA395 (a1)/(a2) records to `docs/planning/migrations/v0.90-experto-ai-web.md`. Move any guide
+  content the procedure, [generated-file ownership](generated_file_ownership.md) or the tool's
+  own docs do not already hold (file classification, effective runtime sources, the AI
+  continuation guide, checklists) into the procedure, then delete the playbook. Repoint every
+  link and anchor (both roadmaps, the audits, `decisions.md`, `generated_file_ownership.md`,
+  `docs/index.md`) and update the procedure's records section. SA396 writes its record to
+  `docs/planning/migrations/v0.90-bap-web.md`. Content moves verbatim except headings and link
+  paths. **Files:** the playbook, the two new records, the procedure, and the linking docs.
+  **Acceptance:** no link or anchor points at the deleted file; every moved record is
+  byte-identical apart from headings and link paths; `roadmap_tool.py check`, `sync --check` and
+  `check-audits` pass. **Dependencies:** SA395. **Sizing:** documentation move only.
+  **Gate:** the roadmap tool checks. why → procedure §7
+
 - [ ] **SA396 — Migrate bap-web. Tier 2-full, Track 1.**
   **Scope:** step 15. bap-web is at 0.89.0, inside the supported source window, so the route is the
   **migration tool** (`make website-migrate-fresh`), not the prompt-driven port. Apply the confirmed
@@ -447,7 +468,8 @@ deletion is operator-gated.
   handoff attests the 12 reviewed records are absent and the unrelated listing set is preserved.
   The [external verification decision](decisions.md#beta-site-external-verification-scope)
   assigns live actions and evidence to the maintainer.
-  **Dependencies:** SA395; each slice after the previous. **Sizing:** donor adoption (a1), the
+  Follow the [project migration procedure](project_migration_procedure.md).
+  **Dependencies:** SA598; each slice after the previous. **Sizing:** donor adoption (a1), the
   tool run and local proof (a2), the deploy (b) and the deletion (c) are separate slices; each
   merges when it reviews clean, and each review covers only its own slice's delta.
   **Gate:** as SA395. why → design-system step 15

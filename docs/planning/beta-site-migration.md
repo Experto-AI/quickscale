@@ -1,5 +1,10 @@
 # Beta Site Migration Playbook
 
+> **Superseded as a guide.** Every migration follows the generic
+> [project migration procedure](../technical/project_migration_procedure.md). This file keeps
+> the v0.90 migration records until they move to `docs/planning/migrations/`; its guide sections
+> are retired then.
+
 A guide for keeping `bap-web` current with new QuickScale releases.
 
 Trigger prompt for the maintainer command or report-assisted recovery:
@@ -55,8 +60,8 @@ The emitted `MIGRATION_PROMPT.md` and `CUTOVER.md` live in the recipient reposit
 repository keeps no recipient copies. The prompt is rendered from versioned source:
 `quickscale_devtools/.../handoff_prompt.py` owns `HANDOFF_PROMPT_VERSION`, and
 `quickscale_cli/tests/fixtures/handoff_prompt.md` is its golden snapshot. `CUTOVER.md` is the
-port's own document. The two-stage upgrade path is binding in
-[`migration_upgrade_path.md`](../technical/migration_upgrade_path.md).
+port's own document. The two-stage upgrade path is binding in the
+[project migration procedure](../technical/project_migration_procedure.md#1-binding-rules).
 SA299 deletes and regenerates `bap-web-new`; the earlier port's prompt, `CUTOVER.md`, run report,
 and history are preserved in `~/code/bap-web-new-salvage/` outside every repository.
 
