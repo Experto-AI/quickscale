@@ -458,10 +458,13 @@ deletion is operator-gated.
   target needs `QS_RUNTIME_DB_PASSWORD` for `predeploy.sh`; (9) shared tokens are not one look:
   the experto port kept its marketing SPA with its own header and footer, so check that every
   public page moves to the kit templates (design-system step 15). Each item says what to check and
-  where; an item that only concerns experto's prompt-driven port says so. **Files:** the
-  procedure and the experto record. **Acceptance:** each listed insight is in the procedure's
-  checklist or explicitly marked experto-only with the reason; SA396's record lists every item
-  as applied or not applicable. **Dependencies:** SA599.
+  where; an item that only concerns experto's prompt-driven port says so. Mine both v0.90
+  migration records for any further lesson, move their still-needed handoff facts (candidate ref,
+  seals, deploy evidence) into the SA395/SA396/SA397 tickets, delete `docs/planning/migrations/`
+  and repoint every link; migrations keep lessons in the procedure, not logs. **Files:** the
+  procedure, the roadmap and every doc linking the records. **Acceptance:** each listed insight is
+  in the procedure's checklist or explicitly marked experto-only with the reason; no link targets
+  the deleted records. **Dependencies:** SA599.
   **Sizing:** documentation only. **Gate:** the roadmap tool checks. why → user request 2026-12-04
 
 - [ ] **SA396 — Migrate bap-web. Tier 2-full, Track 1.**
@@ -511,8 +514,8 @@ deletion is operator-gated.
   The [external verification decision](decisions.md#beta-site-external-verification-scope)
   assigns live actions and evidence to the maintainer.
   Follow the [project migration procedure](project_migration_procedure.md) and apply every item
-  of its experto-ai-web lessons checklist (SA600); the bap-web record (`docs/planning/migrations/v0.90-bap-web.md`) marks each item applied or
-  not applicable.
+  of its experto-ai-web lessons checklist (SA600); the ticket marks each item applied or not
+  applicable, and any new lesson goes into the procedure.
   **Dependencies:** SA600; each slice after the previous. **Sizing:** donor adoption (a1), the
   tool run and local proof (a2), the deploy (b) and the deletion (c) are separate slices; each
   merges when it reviews clean, and each review covers only its own slice's delta.
@@ -521,7 +524,7 @@ deletion is operator-gated.
 - [ ] **SA397 — Release v0.90. Tier 2-full, Track 1.**
   **Scope:** consume the final site evidence and the SA547/SA577 publication proof. Follow
   [publish Phases 6–7](publish_procedure.md#phase-6--publish) on `v90` using the stamped,
-  sealed candidate from SA448. Bind both site records to it and re-prove any affected
+  sealed candidate from SA448. Bind both site handoffs to it and re-prove any affected
   behavior before publishing if its tracked tree or split refs change. Run the
   release-tier commands on the final tagged tree, verify the installed candidate and promote the
   retained bytes. After publication, run the Phase 7 closeout on the exact released files and
