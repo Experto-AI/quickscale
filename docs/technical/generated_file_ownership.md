@@ -98,7 +98,7 @@ and asserts every emitted file is classified.
    whether overlap with ``INTENTIONALLY_UNMANAGED`` is a conflict.
 
 8. **Fresh-first identity reconciliation covers the complete generated
-   identity seam.** The recipient is a throwaway, newly generated scaffold,
+   identity seam.** The recipient is a newly generated scaffold,
    so changing its identity must reconcile every generated occurrence of the
    old slug/package, including derived database role/password values and the
    frontend package name. Reconciliation is field-aware when the source slug
