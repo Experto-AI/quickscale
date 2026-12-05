@@ -9,13 +9,26 @@ results and review state — goes in that migration's [record](#7-migration-reco
 What a migration taught goes in [Lessons learned](#6-lessons-learned) once it changes a step.
 [decisions.md](./decisions.md) remains the tie-breaker.
 
-Terms: the **donor** is the existing project; the **recipient** is the project that receives the
-migration — a fresh throwaway scaffold on the tool route, or a branch of the project's own
-repository on the port route. The **candidate** is the QuickScale revision, wheels and sealed
-module refs the migration targets.
+Terms: the **donor** is the existing project, which stays in its own folder and changes only as
+§1 allows; the **recipient** is a fresh project generated from the candidate in a sibling folder
+(`~/code/<site>-v<release>`, for example `~/code/bap-web-v0.90`) that receives the migration on
+every route except Maintenance. `<release>` is the target minor (`0.90`); the migration branch
+uses the full version (`migrate/v0.90.0`). The **candidate** is the QuickScale revision, wheels
+and sealed module refs the migration targets. The **swap** ([below](#swap--after-phase-4)) renames the
+approved recipient into the donor's folder and keeps the donor as a backup.
 
 ## 1. Binding rules
 
+- **Always a fresh recipient.** Every migration (Tool and Port routes) MUST build a new project
+  from the candidate in its own folder and carry the donor's project-owned code into it. The donor
+  is otherwise left as it is: only Phase 1 adoption commits, Phase 2 evidence copies and, on the
+  Tool route, Phase 2's reconciliation touch it. A migration MUST NOT be done in place on a
+  branch of the donor's checkout.
+- **Swap, then upkeep.** Once Phase 4 is approved, the recipient replaces the donor in the
+  donor's folder through the [swap](#swap--after-phase-4), and from then on it is the site's
+  checkout. The site MUST stay updatable from upstream: after the swap, `quickscale update` and
+  `quickscale apply` work on it, and later module-only releases follow the
+  [Maintenance route](#maintenance-route) in place until the next migration.
 - **Two stages, one path.** The `website_migration` maintainer tool MUST perform the deterministic
   work: classification, identity reconciliation, file copies, project-owned app carry, dependency
   merges, the design port and the local verification stack. It MUST write every unresolved gap
@@ -42,7 +55,8 @@ module refs the migration targets.
   package upload is a human action. Agents prepare, rehearse on local fixtures and record; they
   MUST NOT act on live services ([external verification scope](decisions.md#beta-site-external-verification-scope)).
 - **MUST NOT copy** `.git`, `media/`, `.env`, `poetry.lock`, secrets or an unfinished recovery ledger
-  between projects or into a fixture.
+  between projects or into a fixture. The swap joins the donor's history by fetching and merging
+  it into the recipient's own repository, never by copying or moving a `.git` folder.
 - **Preserve before reconcile.** Before discarding, replacing or reconciling any state file,
   ledger, embedded module tree or data, keep a byte-for-byte copy as evidence and name it in the
   record. The only recoverable copy MUST NOT be deleted.
@@ -56,18 +70,24 @@ Measure the donor first ([Phase 0](#phase-0--intake)), then take the first route
 
 1. **Maintenance** — the donor is already on the previous release and only module code or the
    module set changes: `quickscale update` / `quickscale apply` on a branch of the project
-   ([Maintenance route](#maintenance-route)).
+   ([Maintenance route](#maintenance-route)). This is the normal upkeep of a migrated site, not a
+   migration: the generated foundation does not change, so no recipient is built.
 2. **Tool** — the donor's generator version is inside the supported source window
    (`quickscale_devtools/src/quickscale_devtools/website_migration/source_versions.py`: the running
    release and the two preceding minors) **and** the tool's preflight accepts it:
-   `make website-migrate-fresh` on a throwaway recipient.
+   `make website-migrate-iterate`, which generates the fresh recipient from the donor's
+   `quickscale.yml` and migrates into it (or `make website-migrate-fresh` into a recipient
+   already generated with `quickscale plan` and `quickscale apply`).
 3. **Donor adoption, then Tool** — inside the window but the preflight refuses (for example a
    Tailwind 3 design layer, retired environment names, package-owned settings read by the project,
    an unrecognized settings shape): adopt the named steps in the donor first
    ([Phase 1](#phase-1--donor-adoption)), then take the Tool route.
 4. **Port** — older than the window (no `quickscale-core`/UI pin, an old Python constraint, no
-   `predeploy.sh`, …): the prompt-driven port on a branch of the project's own repository, starting
-   with state reconciliation ([Phase 2](#phase-2--state-reconciliation-and-apply)).
+   `predeploy.sh`, …): the prompt-driven port into a fresh recipient generated from the candidate
+   with `quickscale plan` and `quickscale apply`, starting with state reconciliation
+   ([Phase 2](#phase-2--state-reconciliation-and-apply)).
+
+Every route except Maintenance ends Phase 4 with the [swap](#swap--after-phase-4).
 
 Data cleanup (deleting demo or obsolete records) is never part of a route: it is its own operator
 phase ([Phase 6](#phase-6--data-cleanup)). Each release bump extends the source window, drops the
@@ -118,6 +138,10 @@ the preflight with `DRY_RUN=1`.
 
 **Entry:** Port route, or any route whose intake found recovery ledgers, unapplied embedded trees
 or disagreeing module sets.
+**Where:** on the Tool route, steps 1–2 run in the donor so the tool reads a consistent donor. On
+the Port route the donor is read-only: preserve its ledgers and trees as evidence, then generate
+the recipient (`quickscale plan` with the donor's identity and the expanded module set, then
+`quickscale apply` from the candidate's sealed refs) and run steps 3–4 there.
 **Do:**
 
 1. Preserve the evidence (§1), then reconcile an unfinished or intent-less recovery ledger through
@@ -142,7 +166,8 @@ copy of the ledger. **Who:** agent, on local fixtures only.
 **Tool route.**
 
 - `make website-migrate-fresh DONOR=<abs> RECIPIENT=<abs>` runs the fresh-first workflow end to
-  end on a throwaway recipient; `DRY_RUN=1` plans without mutating. `DONOR` and `RECIPIENT` are
+  end into a recipient already generated from the candidate (`quickscale plan` +
+  `quickscale apply`); `DRY_RUN=1` plans without mutating. `DONOR` and `RECIPIENT` are
   always explicit.
 - `make website-migrate-iterate DONOR=<abs> RECIPIENT=<abs>` regenerates the recipient from the
   donor's `quickscale.yml` and runs one iteration. Rerunning the same command recovers an
@@ -174,6 +199,7 @@ fresh-first workflow takes each runtime source from this owner:
 |---|---|---|---|
 | Fresh-first | donor | recipient | recipient |
 
+<a id="fresh-first-file-classification"></a>
 **Fresh-first file classification.** Before any mutation the tool classifies every donor file —
 generated-untouched, generated-customized, project-owned, module-edited or build artifact — and a
 donor file that matches no class blocks the run and is named in the report. The frontend rows
@@ -213,7 +239,7 @@ fresh-first workflow:
 | `<pkg>/settings/production.py` | copy from donor |
 | `<pkg>/settings/base.py`, `local.py` | keep RECIPIENT's |
 | `<project app>/` (beside `manage.py`) | detect, copy from donor without `migrations/`, register in `<pkg>/settings/base.py`, mount its `urls.py` in `<pkg>/urls.py`, regenerate migrations before `migrate` |
-| `media/`, `.env`, `poetry.lock` | never copy; the throwaway recipient's `.env` receives identity-only reconciliation for local verification and remains excluded from repo replacement |
+| `media/`, `.env`, `poetry.lock` | never copy; the recipient's `.env` receives identity-only reconciliation for local verification and stays untracked through the swap |
 
 **Partial-run continuation (agent).** When the maintainer tool is only partially implemented or stops
 before local verification completes:
@@ -238,10 +264,11 @@ before local verification completes:
 6. The minimum handoff payload for partial automation is `mode`, `completed_steps`,
    `skipped_steps`, `changed_files`, and `pending_manual_actions`.
 
-**Port route.** On the Phase 2 result, adopt the remaining contract steps until an unflagged
-`quickscale apply` reports "Configuration matches applied state", then port the project-owned
-code to the candidate's shapes: design layer, module client routes, launchers and readiness,
-test settings, CI and Compose managed regions, deploy configuration. Re-express real module edits
+**Port route.** In the recipient Phase 2 generated, carry the donor's project-owned code over
+(the [file classification](#fresh-first-file-classification) table names what is copied and what
+the recipient keeps) until an unflagged `quickscale apply` reports "Configuration matches applied
+state", then port that code to the candidate's shapes: design layer, module client routes,
+launchers and readiness, test settings, CI and Compose managed regions, deploy configuration. Re-express real module edits
 in project-owned code. Remove `railway.json`/`railway.toml`.
 
 **Exit:** the project's own checks pass against the exact candidate pins and refs; the contract
@@ -294,15 +321,52 @@ goes to the maintainer, who decides to fix or accept it; record each accepted on
 unexpected difference left open. **Who:** agent, including the parity run. The maintainer only
 decides the differences the agent hands back.
 
+### Swap — after Phase 4
+
+**Entry:** Phase 4 closed and the maintainer has approved it (every handed-back parity
+difference decided). **Do (agent, local only):**
+
+1. Stop the donor's and the recipient's local stacks (`docker compose down`, no `-v`), and confirm
+   both working trees are clean and the recipient's work is committed.
+2. Rename the donor folder to the backup name `~/code/<site>-pre-v<release>` (for example
+   `~/code/bap-web-pre-v0.90`). The backup keeps its own `.git`, `.env` and `media/` untouched;
+   it is the code rollback point, and nothing deletes it before the next migration.
+3. Rename the recipient folder to the donor's original name (`~/code/<site>`).
+4. Join the histories in the recipient's own repository, which holds the
+   `git-subtree-dir`/`git-subtree-split` commits `quickscale update` and `apply` use to prove each
+   module's installed version (moving the donor's `.git` in would lose them). Fetch from the
+   backup folder, not from GitHub, so donor commits that were never pushed (Phase 1 adoption,
+   earlier in-place work) are kept: `git remote add donor ~/code/<site>-pre-v<release>`,
+   `git fetch donor`, create the migration branch `migrate/v<version>` at the recipient's head,
+   then `git merge -s ours --allow-unrelated-histories donor/<ref>`, where `<ref>` is the donor
+   branch the recipient was built from. It must contain the site's GitHub default branch
+   (`git merge-base --is-ancestor`); stop if it does not. The merge keeps the recipient's files
+   exactly and makes the old history its ancestor, so the pull request diff against the default
+   branch is the whole migration. Then set `origin` to the backup's `origin` URL and remove the
+   `donor` remote. Never push the recipient without this merge: its history would share no
+   ancestor with the site's.
+5. Rerun `make check` in the renamed folder. The folder name now matches the donor's, so Docker
+   Compose reuses the donor's project name and local database volume: rerun migrations on it, or
+   remove only that volume after confirming the backup holds nothing still needed.
+6. Prove upstream updates still work: `quickscale status` shows the candidate versions with no
+   drift, then run `quickscale update` and confirm it (its only prompt comes before the checks).
+   With every module already at the candidate it must pass the local-change, provenance and seal
+   checks without a refusal and leave the working tree clean; review any commit it makes. A
+   refusal is a stop: fix the history or the tool, never the module tree by hand.
+
+**Exit:** `~/code/<site>` is the recipient on `migrate/v<version>` with the donor's history
+merged, its checks green, and `quickscale update` passing; `~/code/<site>-pre-v<release>` is the
+untouched donor. **Re-run:** each step checks its own result first (folder names, remote, merge
+ancestry); to undo before Phase 5, rename the two folders back. **Who:** agent; the push is
+Phase 5.
+
 ### Phase 5 — Gated deploy and revert
 
-**Entry:** Phase 4 closed; the maintainer has rehearsed code and data rollback on a
-non-production environment. **Do (maintainer):** transfer the tested recipient into the site's
-own repository on a migration branch so the verified additions, changes and intended deletions
-all land (for example, a root `railway.json`/`railway.toml` stays deleted): keep the site's
-history, exclude `.git`, `media/`, `.env` and `poetry.lock`, and regenerate the lockfile in the
-site checkout before committing and pushing. Open the migration branch as a pull request, get its
-review and approval, set the environment the candidate needs (runtime role password and URL,
+**Entry:** the swap closed; the maintainer has rehearsed code and data rollback on a
+non-production environment. **Do (maintainer):** from the swapped `~/code/<site>` checkout, push
+the migration branch, whose diff carries the verified additions, changes and intended deletions
+(for example, a root `railway.json`/`railway.toml` stays deleted). Open it as a pull request, get
+its review and approval, set the environment the candidate needs (runtime role password and URL,
 module keys, storage backend, removal of retired names), and disable the platform's auto-deploy
 so the merge does not deploy. Merge the approved branch, deploy from a clean checkout of that
 merged revision with `quickscale deploy railway`; when it prompts for a Config File clear, record
@@ -439,6 +503,11 @@ test; **project** = project-owned code; **operator** = a gated human action).
 
 ### Host environment
 
+- **Donor and recipient share container names.** Both generated stacks name their containers
+  from the same site prefix (`QS_RESOURCE_PREFIX`, defaulting to the slug), so run only one of
+  the two local stacks at a time. Their volumes differ while the folder names differ, because
+  Compose names the project after the folder; the swap's folder rename hands the recipient the
+  donor's volume.
 - **Docker Compose older than 2.24.4.** The verification run's `!override` port publication
   needs 2.24.4 or later; check `docker compose version`.
 - **Docker Hub IPv6 pulls fail** (`network is unreachable`) on hosts without an IPv6 route;
@@ -485,6 +554,14 @@ Set before the first migrated deploy, for the modules the project selects:
 
 One entry per lesson, newest first: the lesson, its evidence (the migration it came from), and the step
 it changed. A lesson that changes no step stays a pending lead in the roadmap instead.
+
+- **2026-12-05 — Migrate into a fresh recipient, then swap folders.** One port ran in place on a
+  branch of the site's checkout while the tool route built a fresh project, so the two routes
+  ended in different shapes and the in-place port had no clean rollback folder. Moving the
+  donor's `.git` into a fresh project would also drop the subtree commits `quickscale update`
+  reads to prove module versions. Changed: §1 always a fresh recipient; the swap after Phase 4
+  (backup folder, histories merged from the backup, update check); Phase 5 deploys from the swapped checkout.
+  (user decision, from the v0.90 experto-ai-web migration)
 
 - **2026-12-05 — A manual visual check stalls the delivery queue.** A port left the comparison
   with the live site to the maintainer as screenshot pairs, which blocked every later slice until
@@ -553,11 +630,13 @@ with each release.
 ### Initial catch-up checklist
 
 ```
-[ ] DONOR and RECIPIENT paths confirmed
-[ ] Fresh-first throwaway recipient prepared
+[ ] DONOR (~/code/<site>) and RECIPIENT (~/code/<site>-v<release>) paths confirmed
+[ ] Fresh recipient generated from the candidate; the donor stays read-only
 [ ] Local smoke-test completed — existing pages intact and new module pages work
 [ ] Browser parity harness run against the live site; every unexpected difference fixed, every remaining one accepted by the maintainer and recorded
-[ ] Tested recipient transferred into the site repository on a migration branch (history preserved; intended deletions carried; `.git`, `media/`, `.env` and `poetry.lock` excluded; lockfile regenerated in the site checkout)
+[ ] Phase 4 approved by the maintainer
+[ ] Swap done: donor renamed to ~/code/<site>-pre-v<release> (untouched backup); recipient renamed to ~/code/<site>; donor history fetched from the backup and merged with `-s ours --allow-unrelated-histories` on migrate/v<version>; origin set to the site's repository; make check green
+[ ] After the swap, `quickscale status` shows no drift and `quickscale update` passes its local-change, provenance and seal checks with a clean tree
 [ ] Module env vars set in Railway (storage, notifications if added)
 [ ] When the deploy prompts for a Config File clear, recorded the printed pre-clear path and verified project/environment/service IDs before authorizing it
 [ ] Migration branch reviewed and approved; merged with auto-deploy disabled; the deploy ran from a clean checkout of the merged revision through the operator-gated `quickscale deploy railway` and was confirmed

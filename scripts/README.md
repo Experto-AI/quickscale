@@ -82,7 +82,7 @@ If a script is part of a larger repo workflow, assume the Makefile is the prefer
 
 ### Website-migration maintainer workflows
 
-- [website_migrate.py](./website_migrate.py) — maintainer-only website-migration helper. `make website-migrate-fresh` mutates the throwaway recipient and runs the local verification stack by default; add `DRY_RUN=1` to emit the plan/report without mutation. `make website-migrate-iterate` runs one migration iteration: it regenerates the throwaway recipient from the donor's `quickscale.yml` (slug, package, theme, and modules) through a staging directory and `quickscale apply --split-refs-from-branches`, then runs the fresh-first workflow against it. Use `REPORT=/abs/path/report.json` to persist the JSON handoff file.
+- [website_migrate.py](./website_migrate.py) — maintainer-only website-migration helper. `make website-migrate-fresh` mutates the fresh recipient and runs the local verification stack by default; add `DRY_RUN=1` to emit the plan/report without mutation. `make website-migrate-iterate` runs one migration iteration: it regenerates the throwaway recipient from the donor's `quickscale.yml` (slug, package, theme, and modules) through a staging directory and `quickscale apply --split-refs-from-branches`, then runs the fresh-first workflow against it. Use `REPORT=/abs/path/report.json` to persist the JSON handoff file.
 
 ### Quality, validation, and docs maintenance
 
