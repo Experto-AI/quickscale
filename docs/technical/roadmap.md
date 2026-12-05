@@ -243,12 +243,12 @@ Track 1: SA599 → SA600 … SA396 ► SA397 ► —
 Track 2: — ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: SA599 (Track 1)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA599 | yes: no open dependency | yes: slice (3) delivered; slice (3r) next; the slice (4) harness is delivered early in the pre-recipient checkout | when every page renders from Django templates under one header and footer, the blog-off link and sitemap check passes, and the site's `make check` and `make test-e2e` pass | after a clean review; serialized queue | — |
+| 1 | SA599 | in progress in `quickscale-wt-track1` (dirty tree) | yes: slice (3) delivered; slice (3r) next; the slice (4) harness is delivered early in the pre-recipient checkout | when every page renders from Django templates under one header and footer, the blog-off link and sitemap check passes, and the site's `make check` and `make test-e2e` pass | after a clean review; serialized queue | — |
 | 2 | — | no queued work | — | — | — | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
