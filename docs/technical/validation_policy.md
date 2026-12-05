@@ -455,7 +455,10 @@ node ids to `.quickscale/last-failures.json`; `make retry` re-runs exactly those
 and `make retry-show` prints the commands without running them. Stages that run
 pytest with `-p no:cacheprovider` (`check-gate-suites`,
 `test-postgres-provisioning`) write no cache, so those record a stage-level
-command instead of individual tests.
+command instead of individual tests. A selector, empty-match or pre-dispatch
+validation failure records no failing node ids, so `make retry` replays that
+stage's nearest command (for example `make ci ONLY=integration`) instead of the
+focused selection; `make retry-show` previews the stage command.
 
 ### Runner Tuning Knobs
 

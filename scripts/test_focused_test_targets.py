@@ -38,6 +38,7 @@ def _environment(*, extra: dict[str, str] | None = None) -> dict[str, str]:
             "MAKEFLAGS",
             "MFLAGS",
             "MAKELEVEL",
+            "GNUMAKEFLAGS",
             "K",
             "ARGS",
             "MODULE",
@@ -184,7 +185,7 @@ def test_website_migration_executes_with_literal_path_arguments(
     environment = {
         key: value
         for key, value in os.environ.items()
-        if key not in {"MAKEFLAGS", "MFLAGS", "MAKELEVEL"}
+        if key not in {"MAKEFLAGS", "MFLAGS", "MAKELEVEL", "GNUMAKEFLAGS"}
     }
     environment["PATH"] = f"{fake_bin}{os.pathsep}{environment['PATH']}"
     environment["WEBSITE_MIGRATION_CAPTURE"] = str(capture_path)
@@ -250,7 +251,7 @@ def test_website_migration_iterate_executes_with_literal_path_arguments(
     environment = {
         key: value
         for key, value in os.environ.items()
-        if key not in {"MAKEFLAGS", "MFLAGS", "MAKELEVEL"}
+        if key not in {"MAKEFLAGS", "MFLAGS", "MAKELEVEL", "GNUMAKEFLAGS"}
     }
     environment["PATH"] = f"{fake_bin}{os.pathsep}{environment['PATH']}"
     environment["WEBSITE_MIGRATION_CAPTURE"] = str(capture_path)
@@ -354,8 +355,52 @@ def test_default_test_run_propagates_a_unit_failure() -> None:
         "RESET_FAILURE_CACHES=:",
         "RECORD_FAILURES_ON_FAIL_DELEGATED=:",
     )
-    assert "make test-unit; make test-integration;" in recipe
+    assert "make test-unit SECTIONS=" in recipe
+    assert "; make test-integration" in recipe
     assert "make test-unit && make test-integration" not in recipe
+
+
+def test_explicit_full_sections_run_both_children() -> None:
+    """An explicit full SECTIONS selection keeps the combined dispatch."""
+    recipe = _recipe(
+        "test",
+        "SECTIONS=quickscale core cli devtools ui modules",
+        "RESET_FAILURE_CACHES=:",
+        "RECORD_FAILURES_ON_FAIL=:",
+        "RECORD_FAILURES_ON_FAIL_DELEGATED=:",
+    )
+    assert 'make test-unit SECTIONS="quickscale core cli devtools ui"' in recipe
+    assert "make test-integration" in recipe
+
+
+def test_split_selector_clears_section_for_the_unit_child() -> None:
+    """A split default selection cannot leak SECTION=modules into the unit child."""
+    recipe = _recipe(
+        "test",
+        "SECTIONS=quickscale core cli devtools ui",
+        "SECTION=modules",
+        "RESET_FAILURE_CACHES=:",
+        "RECORD_FAILURES_ON_FAIL=:",
+        "RECORD_FAILURES_ON_FAIL_DELEGATED=:",
+    )
+    assert 'make test-unit SECTIONS="quickscale core cli devtools ui" SECTION=""' in recipe
+    assert "make test-integration" in recipe
+
+
+def test_default_test_run_forwards_environment_focus() -> None:
+    """Environment-supplied focus reaches both combined children."""
+    recipe = _recipe(
+        "test",
+        "RESET_FAILURE_CACHES=:",
+        "RECORD_FAILURES_ON_FAIL=:",
+        "RECORD_FAILURES_ON_FAIL_DELEGATED=:",
+        extra_env={"K": "test_example", "ARGS": "-x --lf"},
+    )
+    assert (
+        'make test-unit SECTIONS="quickscale core cli devtools ui" '
+        "SECTION=\"\" K='test_example' ARGS='-x --lf'" in recipe
+    )
+    assert "make test-integration K='test_example' ARGS='-x --lf'" in recipe
 
 
 def test_scoped_module_test_routes_through_the_owned_postgres_profile() -> None:
@@ -392,6 +437,20 @@ def test_scoped_module_test_forwards_module_and_focus_to_the_runner() -> None:
     assert "_QS_SKIP_COVERAGE_GATE=1" in recipe
     assert "_QS_REQUIRE_TESTS=1" in recipe
     assert "-- -k 'test_example'" in recipe
+
+
+def test_scoped_module_test_forwards_environment_jobs_to_the_runner() -> None:
+    """JOBS supplied through the environment keeps its worker cap through delegation."""
+    recipe = _recipe(
+        "test",
+        "SECTION=modules",
+        "RESET_FAILURE_CACHES=:",
+        "RECORD_FAILURES_ON_FAIL=:",
+        "RECORD_FAILURES_ON_FAIL_DELEGATED=:",
+        extra_env={"JOBS": "2", "PYTEST_ADDOPTS": "--qs-control-sentinel"},
+    )
+    assert "JOBS='2'" in recipe
+    assert "_QS_INTEGRATION_JOBS='2'" in recipe
 
 
 def test_scoped_module_test_forwards_environment_focus_to_the_runner() -> None:

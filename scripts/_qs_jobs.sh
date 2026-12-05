@@ -96,6 +96,106 @@ qs_subset_exit_status() {
 }
 
 # ---------------------------------------------------------------------------
+# qs_filter_pytest_args — filter caller args for a runner-owned pytest pass
+#
+# Usage: qs_filter_pytest_args collection|coverage <pytest-arg>...
+#   collection: keep the caller's selection for the collect-only preflight,
+#     dropping collection-only aliases, verbosity controls, terminal disabling
+#     and reporting/coverage options in both ``--opt=value`` and
+#     ``--opt value`` forms.
+#   coverage: keep the caller's selection, reporting and verbosity for the
+#     execution pass, dropping only coverage options so the runner's focused
+#     coverage policy is the single owner.
+#   ``--cov``'s source is optional (pytest-cov nargs='?'), so a following
+#   option or selector is kept when no source is supplied.
+# ---------------------------------------------------------------------------
+qs_filter_pytest_args() {
+    local mode="$1"
+    shift
+    local -a args=("$@")
+    local -a kept=()
+    local i=0
+    while [ "$i" -lt "${#args[@]}" ]; do
+        local arg="${args[$i]}"
+        case "$arg" in
+            --cov)
+                if [ $((i + 1)) -lt "${#args[@]}" ]; then
+                    case "${args[$((i + 1))]}" in
+                        -*) ;;
+                        *) i=$((i + 1)) ;;
+                    esac
+                fi
+                ;;
+            --cov-report|--cov-config|--cov-fail-under)
+                i=$((i + 1))
+                ;;
+            --cov=*|--cov-report=*|--cov-config=*|--cov-fail-under=*|--no-cov) ;;
+            --collect-only|--collectonly|--co)
+                if [ "$mode" != collection ]; then kept+=("$arg"); fi
+                ;;
+            --junitxml|--junit-xml)
+                if [ "$mode" = collection ]; then
+                    i=$((i + 1))
+                elif [ $((i + 1)) -lt "${#args[@]}" ]; then
+                    kept+=("$arg" "${args[$((i + 1))]}")
+                    i=$((i + 1))
+                fi
+                ;;
+            --junitxml=*|--junit-xml=*)
+                if [ "$mode" != collection ]; then kept+=("$arg"); fi
+                ;;
+            -o)
+                if [ $((i + 1)) -lt "${#args[@]}" ]; then
+                    case "${args[$((i + 1))]}" in
+                        addopts*) i=$((i + 1)) ;;
+                        *) kept+=("-o" "${args[$((i + 1))]}"); i=$((i + 1)) ;;
+                    esac
+                fi
+                ;;
+            -oaddopts=*|-o=addopts*) ;;
+            -o*)
+                kept+=("$arg")
+                ;;
+            --override-ini)
+                if [ $((i + 1)) -lt "${#args[@]}" ]; then
+                    case "${args[$((i + 1))]}" in
+                        addopts*) i=$((i + 1)) ;;
+                        *) kept+=("--override-ini" "${args[$((i + 1))]}"); i=$((i + 1)) ;;
+                    esac
+                fi
+                ;;
+            --override-ini=addopts*) ;;
+            --override-ini=*)
+                kept+=("$arg")
+                ;;
+            -q|-qq|-qqq|-v|-vv|-vvv|--quiet|--verbose)
+                if [ "$mode" != collection ]; then kept+=("$arg"); fi
+                ;;
+            -p)
+                if [ $((i + 1)) -lt "${#args[@]}" ]; then
+                    if [ "$mode" = collection ] && [ "${args[$((i + 1))]}" = "no:terminal" ]; then
+                        i=$((i + 1))
+                    else
+                        kept+=("-p" "${args[$((i + 1))]}")
+                        i=$((i + 1))
+                    fi
+                fi
+                ;;
+            -pno:terminal)
+                if [ "$mode" != collection ]; then kept+=("$arg"); fi
+                ;;
+            *)
+                kept+=("$arg")
+                ;;
+        esac
+        i=$((i + 1))
+    done
+    if [ "${#kept[@]}" -gt 0 ]; then
+        printf '%s\n' "${kept[@]}"
+    fi
+}
+
+# ---------------------------------------------------------------------------
 # Worker-pool helpers — shared between test_integration.sh and the harness
 # test suite.  These narrow functions encapsulate the reusable scheduling
 # logic so tests exercise production code rather than copied snippets.

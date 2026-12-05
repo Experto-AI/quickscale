@@ -499,8 +499,8 @@ test:
 	$(FOCUS_BANNER_CMD); \
 	if [ "$(strip $(ACTIVE_SECTIONS))" = "$(strip $(DEFAULT_SECTIONS))" ] && [ -z "$$module" ]; then \
 		qs_modules_delegated=1; \
-		$(MAKE) test-unit; \
-		$(MAKE) test-integration; \
+		$(MAKE) test-unit SECTIONS="$(strip $(filter-out modules,$(ACTIVE_SECTIONS)))" SECTION="" K=$(call shell_quote,$(FOCUS_K)) ARGS=$(call shell_quote,$(FOCUS_ARGS)); \
+		$(MAKE) test-integration K=$(call shell_quote,$(FOCUS_K)) ARGS=$(call shell_quote,$(FOCUS_ARGS)) JOBS=$(call shell_quote,$(JOBS_TRANSPORT)); \
 		exit 0; \
 	fi; \
 	if [ -n "$(filter quickscale,$(ACTIVE_SECTIONS))" ]; then \
@@ -527,7 +527,7 @@ test:
 			*[!A-Za-z0-9_-]*) echo "Error: MODULE must be a bare alphanumeric slug (letters, digits, '_' or '-')."; exit 1;; \
 		esac; \
 		qs_modules_delegated=1; \
-		$(MAKE) test-integration MODULE="$$module" K=$(call shell_quote,$(FOCUS_K)) ARGS=$(call shell_quote,$(FOCUS_ARGS)); \
+		$(MAKE) test-integration MODULE="$$module" K=$(call shell_quote,$(FOCUS_K)) ARGS=$(call shell_quote,$(FOCUS_ARGS)) JOBS=$(call shell_quote,$(JOBS_TRANSPORT)); \
 	fi
 
 # Run DB-free unit tests only (core + CLI + UI kit, no modules — use test-integration for modules)
@@ -564,8 +564,9 @@ test-unit:
 		echo "   To run module integration tests (requires PostgreSQL), use:"; \
 		echo "     make test-integration"; \
 		echo ""; \
-		echo "   Or use the 'test' target for mixed unit + integration runs:"; \
-		echo "     make MODULE=<name> test -- --modules"; \
+		echo "   Or use the 'test' target:"; \
+		echo "     make MODULE=<name> test -- --modules   # module suite only"; \
+		echo "     make test                              # unit + module suites"; \
 		echo ""; \
 		exit 1; \
 	fi

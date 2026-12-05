@@ -33,6 +33,8 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -251,6 +253,104 @@ class TestSubsetExitStatus:
 
 
 # ---------------------------------------------------------------------------
+# qs_filter_collection_args — collect-only preflight argument filtering
+# ---------------------------------------------------------------------------
+
+
+class TestPytestArgFilter:
+    """The preflight and execution filters keep selection and drop owned options."""
+
+    @pytest.mark.parametrize(
+        ("mode", "args", "expected"),
+        [
+            ("collection", ("--collect-only", "-k", "x"), ["-k", "x"]),
+            ("collection", ("--collectonly", "-k", "x"), ["-k", "x"]),
+            ("collection", ("--co", "-k", "x"), ["-k", "x"]),
+            ("collection", ("--cov", "-k", "x"), ["-k", "x"]),
+            (
+                "collection",
+                ("-p", "no:cacheprovider", "--cov", "-k", "test_example"),
+                ["-p", "no:cacheprovider", "-k", "test_example"],
+            ),
+            ("collection", ("--cov",), []),
+            ("collection", ("--cov", "quickscale_modules_storage", "-k", "x"), ["-k", "x"]),
+            ("collection", ("--cov=quickscale_modules_storage", "-k", "x"), ["-k", "x"]),
+            ("collection", ("--junitxml", "/tmp/x.xml", "-k", "x"), ["-k", "x"]),
+            ("collection", ("--junitxml=/tmp/x.xml", "-k", "x"), ["-k", "x"]),
+            ("collection", ("--cov-report", "term", "-k", "x"), ["-k", "x"]),
+            (
+                "collection",
+                ("-p", "no:cacheprovider", "-k", "x"),
+                ["-p", "no:cacheprovider", "-k", "x"],
+            ),
+            (
+                "collection",
+                ("-q", "-v", "-p", "no:terminal", "-k", "x"),
+                ["-k", "x"],
+            ),
+            (
+                "collection",
+                ("--markers", "-k", "x"),
+                ["--markers", "-k", "x"],
+            ),
+            ("collection", ("--collect-only",), []),
+            ("collection", ("-o", "addopts=--markers", "-k", "x"), ["-k", "x"]),
+            (
+                "collection",
+                ("--override-ini", "addopts=--markers", "-k", "x"),
+                ["-k", "x"],
+            ),
+            (
+                "collection",
+                ("--override-ini=addopts=--markers", "-k", "x"),
+                ["-k", "x"],
+            ),
+            (
+                "collection",
+                ("-o", "junit_family=xunit2", "-k", "x"),
+                ["-o", "junit_family=xunit2", "-k", "x"],
+            ),
+            ("coverage", ("--cov", "-k", "x"), ["-k", "x"]),
+            ("coverage", ("-o", "addopts=--markers", "-k", "x"), ["-k", "x"]),
+            ("collection", ("-o=addopts=--markers", "-k", "x"), ["-k", "x"]),
+            ("coverage", ("-o=addopts=--markers", "-k", "x"), ["-k", "x"]),
+            (
+                "coverage",
+                ("--cov", "quickscale_modules_storage", "-W", "error"),
+                ["-W", "error"],
+            ),
+            (
+                "coverage",
+                ("--cov=quickscale_modules_storage", "-W", "error"),
+                ["-W", "error"],
+            ),
+            (
+                "coverage",
+                ("--junitxml=/tmp/x.xml", "-k", "x"),
+                ["--junitxml=/tmp/x.xml", "-k", "x"],
+            ),
+            (
+                "coverage",
+                ("--collect-only", "-k", "x"),
+                ["--collect-only", "-k", "x"],
+            ),
+            (
+                "coverage",
+                ("-q", "-v", "-p", "no:terminal", "-k", "x"),
+                ["-q", "-v", "-p", "no:terminal", "-k", "x"],
+            ),
+        ],
+    )
+    def test_keeps_selection_and_drops_owned_options(
+        self, mode: str, args: tuple[str, ...], expected: list[str]
+    ) -> None:
+        command = f"qs_filter_pytest_args {mode} " + " ".join(shlex.quote(arg) for arg in args)
+        result = _source_and_call(command)
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.splitlines() == expected
+
+
+# ---------------------------------------------------------------------------
 # Runner exit contract — drive the real script with a stubbed pytest
 # ---------------------------------------------------------------------------
 
@@ -268,22 +368,48 @@ class TestRunnerExitContract:
         poetry.write_text(
             """#!/usr/bin/env bash
 if [ "$1" = "run" ] && [ "$2" = "python" ]; then
+  if [ "$3" = "-m" ] && [ "$4" = "pytest" ]; then
+    exit "${FAKE_UNIT_STATUS:-0}"
+  fi
   shift 2
-  exec python3 "$@"
+  exec "${REAL_POETRY:?real poetry unavailable}" run python "$@"
 fi
 if [ "$1" = "run" ] && [ "$2" = "pytest" ]; then
   if [ -n "${FAKE_ARGV_FILE:-}" ]; then printf '%s\n' "$@" > "$FAKE_ARGV_FILE"; fi
+  case "$*" in
+    *quickscale_modules/auth/tests/*) status="${FAKE_AUTH_STATUS:-5}";;
+    *) status="${FAKE_OTHER_STATUS:-5}";;
+  esac
+  case "$*" in
+    *--markers*)
+      printf 'pytest markers\n'
+      exit 0
+      ;;
+  esac
+  case "$*" in
+    *--collect-only*)
+      if [ "$status" -eq 0 ]; then
+        if printf '%s' "$*" | grep -q -- '--color=no'; then
+          printf '1 test collected in 0.01s\n'
+        else
+          printf '\033[32m1 test collected in 0.01s\033[0m\n'
+        fi
+      elif [ "$status" -eq 5 ]; then
+        printf 'no tests collected in 0.01s\n'
+      fi
+      ;;
+  esac
   for arg in "$@"; do
     case "$arg" in
       --cov-report=xml:*)
         printf '<coverage line-rate="1.0"></coverage>' > "${arg#--cov-report=xml:}"
         ;;
+      --junitxml=*)
+        printf '<testsuite name="pytest" tests="1"></testsuite>' > "${arg#--junitxml=}"
+        ;;
     esac
   done
-  case "$*" in
-    *quickscale_modules/auth/tests/*) exit "${FAKE_AUTH_STATUS:-5}";;
-    *) exit "${FAKE_OTHER_STATUS:-5}";;
-  esac
+  exit "$status"
 fi
 if [ "$1" = "run" ] && [ "$2" = "coverage" ]; then
   if [ "${FAKE_LOW_COVERAGE:-}" = "1" ]; then
@@ -309,6 +435,7 @@ exit 0
                 "MAKEFLAGS",
                 "MFLAGS",
                 "MAKELEVEL",
+                "GNUMAKEFLAGS",
                 "K",
                 "ARGS",
                 "MODULE",
@@ -327,7 +454,9 @@ exit 0
                 "_QS_INTEGRATION_JOBS",
             }
         }
+        real_poetry = shutil.which("poetry") or ""
         environment["PATH"] = f"{fake_bin}{os.pathsep}{environment.get('PATH', '')}"
+        environment["REAL_POETRY"] = real_poetry
         environment["GITHUB_ACTIONS"] = "true"
         environment["_QS_INTEGRATION_JOBS"] = "1"
         environment["_QS_COVERAGE_REPORT_DIR"] = str(fake_bin.parent / "reports")
@@ -341,6 +470,7 @@ exit 0
         module: str | None,
         auth_status: int = 5,
         other_status: int = 5,
+        extra_args: tuple[str, ...] = (),
         **env: str,
     ) -> subprocess.CompletedProcess:
         environment = TestRunnerExitContract._environment(
@@ -351,8 +481,11 @@ exit 0
         if module:
             environment["_QS_TEST_MODULE"] = module
         environment.update(env)
+        command = ["bash", "scripts/test_integration.sh"]
+        if extra_args:
+            command.extend(("--", *extra_args))
         return subprocess.run(
-            ["bash", "scripts/test_integration.sh"],
+            command,
             cwd=_REPO_ROOT,
             capture_output=True,
             text=True,
@@ -391,6 +524,91 @@ exit 0
         )
         assert result.returncode != 0
         assert "matched no tests in any module" in result.stderr
+
+    def test_focused_informational_mode_is_not_collection(self, tmp_path: Path) -> None:
+        """A successful informational mode does not prove a selected test."""
+        fake_bin = self._fake_bin(tmp_path)
+        result = self._run(
+            fake_bin,
+            module="auth",
+            auth_status=0,
+            _QS_SKIP_COVERAGE_GATE="1",
+            _QS_REQUIRE_TESTS="1",
+            extra_args=("--markers",),
+        )
+        assert result.returncode != 0
+        assert "no count evidence" in result.stdout
+
+    def test_focused_setup_plan_is_rejected(self, tmp_path: Path) -> None:
+        """A non-executing setup mode cannot report a focused pass."""
+        fake_bin = self._fake_bin(tmp_path)
+        result = self._run(
+            fake_bin,
+            module="auth",
+            auth_status=0,
+            _QS_SKIP_COVERAGE_GATE="1",
+            _QS_REQUIRE_TESTS="1",
+            extra_args=("--setup-plan",),
+        )
+        assert result.returncode != 0
+        assert "non-executing pytest modes" in result.stderr
+
+    def test_focused_coverage_flags_do_not_conflict(self, tmp_path: Path) -> None:
+        """Caller coverage flags are removed from both focused passes."""
+        fake_bin = self._fake_bin(tmp_path)
+        result = self._run(
+            fake_bin,
+            module="auth",
+            auth_status=0,
+            _QS_SKIP_COVERAGE_GATE="1",
+            _QS_REQUIRE_TESTS="1",
+            extra_args=("-p", "no:cacheprovider", "--cov", "-W", "error"),
+        )
+        assert result.returncode == 0, result.stderr
+
+    def test_focused_addopts_override_is_not_executed(self, tmp_path: Path) -> None:
+        """A caller addopts override cannot turn the execution pass informational."""
+        fake_bin = self._fake_bin(tmp_path)
+        result = self._run(
+            fake_bin,
+            module="auth",
+            auth_status=0,
+            _QS_SKIP_COVERAGE_GATE="1",
+            _QS_REQUIRE_TESTS="1",
+            extra_args=("-o", "addopts=--markers"),
+        )
+        assert result.returncode == 0, result.stderr
+
+    def test_focused_colored_output_still_proves_collection(self, tmp_path: Path) -> None:
+        """The preflight forces plain output so ANSI color cannot hide the count."""
+        fake_bin = self._fake_bin(tmp_path)
+        result = self._run(
+            fake_bin,
+            module="auth",
+            auth_status=0,
+            _QS_SKIP_COVERAGE_GATE="1",
+            _QS_REQUIRE_TESTS="1",
+            extra_args=("--color=yes",),
+        )
+        assert result.returncode == 0, result.stderr
+
+    def test_focused_all_module_collection_error_is_not_an_empty_selection(
+        self, tmp_path: Path
+    ) -> None:
+        """An all-module preflight error is not a completed zero match."""
+        fake_bin = self._fake_bin(tmp_path)
+        result = self._run(
+            fake_bin,
+            module=None,
+            auth_status=2,
+            other_status=2,
+            _QS_SKIP_COVERAGE_GATE="1",
+            _QS_REQUIRE_ANY_TESTS="1",
+        )
+        assert result.returncode != 0
+        assert "Focused collection failed" in result.stdout
+        assert "focused collection failed in at least one module" in result.stderr
+        assert "matched no tests in any module" not in result.stderr
 
     def test_focused_all_module_allows_a_partial_module_match(self, tmp_path: Path) -> None:
         fake_bin = self._fake_bin(tmp_path)
@@ -500,9 +718,10 @@ exit 0
     def test_inherited_sections_cannot_change_a_rejection_record(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, selector: str
     ) -> None:
-        """An exported SECTIONS cannot wake the unit leg or change the stage."""
+        """An exported SECTIONS or GNU make flag cannot wake the unit leg or change the stage."""
         monkeypatch.setenv("SECTIONS", "core")
         monkeypatch.setenv("PYTEST_ADDOPTS", "--control-sentinel")
+        monkeypatch.setenv("GNUMAKEFLAGS", "-n")
         record = tmp_path / "last-failures.json"
         fake_bin = self._fake_bin(tmp_path)
         environment = self._environment(
@@ -546,6 +765,128 @@ exit 0
         args = argv.read_text().splitlines()
         assert "--no-cov" in args
         assert not any(arg.startswith("--cov") for arg in args)
+
+    def test_focused_version_flag_is_rejected(self, tmp_path: Path) -> None:
+        """An informational pytest flag cannot report a focused pass."""
+        fake_bin = self._fake_bin(tmp_path)
+        result = self._run(
+            fake_bin,
+            module="auth",
+            auth_status=0,
+            _QS_SKIP_COVERAGE_GATE="1",
+            _QS_REQUIRE_TESTS="1",
+            extra_args=("--version",),
+        )
+        assert result.returncode != 0
+        assert "informational pytest flags" in result.stderr
+
+    def test_focused_caller_junit_report_is_preserved(self, tmp_path: Path) -> None:
+        """The caller's JUnit destination is not replaced by a private report."""
+        fake_bin = self._fake_bin(tmp_path)
+        report = tmp_path / "caller.xml"
+        result = self._run(
+            fake_bin,
+            module="auth",
+            auth_status=0,
+            _QS_SKIP_COVERAGE_GATE="1",
+            _QS_REQUIRE_TESTS="1",
+            extra_args=(f"--junitxml={report}",),
+        )
+        assert result.returncode == 0, result.stderr
+        assert report.is_file()
+        assert 'tests="1"' in report.read_text()
+
+    @pytest.mark.parametrize("flag", ["--collect-only", "--collectonly"])
+    def test_focused_collect_only_reports_collection(self, tmp_path: Path, flag: str) -> None:
+        """A collection-only run passes collection without a test-pass claim."""
+        fake_bin = self._fake_bin(tmp_path)
+        result = self._run(
+            fake_bin,
+            module="auth",
+            auth_status=0,
+            _QS_SKIP_COVERAGE_GATE="1",
+            _QS_REQUIRE_TESTS="1",
+            extra_args=(flag,),
+        )
+        assert result.returncode == 0, result.stderr
+        assert "collection passed" in result.stdout
+        assert "Integration tests passed!" not in result.stdout
+
+    def test_focused_collection_error_is_not_an_empty_selection(self, tmp_path: Path) -> None:
+        """A preflight collection error is reported apart from an empty selection."""
+        fake_bin = self._fake_bin(tmp_path)
+        result = self._run(
+            fake_bin,
+            module="auth",
+            auth_status=2,
+            _QS_SKIP_COVERAGE_GATE="1",
+            _QS_REQUIRE_TESTS="1",
+        )
+        assert result.returncode != 0
+        assert "collection failed" in result.stdout
+        assert "No test was collected" not in result.stdout
+
+    def test_focused_single_module_with_collection_passes(self, tmp_path: Path) -> None:
+        """A positive collection report keeps the focused pass."""
+        fake_bin = self._fake_bin(tmp_path)
+        result = self._run(
+            fake_bin,
+            module="auth",
+            auth_status=0,
+            _QS_SKIP_COVERAGE_GATE="1",
+            _QS_REQUIRE_TESTS="1",
+        )
+        assert result.returncode == 0, result.stderr
+        assert "Integration tests passed" in result.stdout
+
+    def test_split_sections_and_section_run_both_children(self, tmp_path: Path) -> None:
+        """A default selection split across SECTIONS and SECTION reaches integration."""
+        fake_bin = self._fake_bin(tmp_path)
+        environment = self._environment(fake_bin, FAKE_AUTH_STATUS="0", FAKE_OTHER_STATUS="0")
+        environment["_QS_FAILURE_RECORD"] = str(tmp_path / "last-failures.json")
+        result = subprocess.run(
+            [
+                "make",
+                "test",
+                "SECTIONS=quickscale core cli devtools ui",
+                "SECTION=modules",
+                "JOBS=1",
+                "RESET_FAILURE_CACHES=:",
+            ],
+            cwd=_REPO_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            env=environment,
+        )
+        assert result.returncode == 0, result.stderr
+        assert "Testing quickscale_modules" in result.stdout
+
+    def test_split_selector_stops_before_integration_on_a_unit_failure(
+        self, tmp_path: Path
+    ) -> None:
+        """A genuine unit failure stops the combined dispatch before integration."""
+        fake_bin = self._fake_bin(tmp_path)
+        environment = self._environment(fake_bin, FAKE_AUTH_STATUS="0", FAKE_OTHER_STATUS="0")
+        environment["FAKE_UNIT_STATUS"] = "1"
+        environment["_QS_FAILURE_RECORD"] = str(tmp_path / "last-failures.json")
+        result = subprocess.run(
+            [
+                "make",
+                "test",
+                "SECTIONS=quickscale core cli devtools ui",
+                "SECTION=modules",
+                "JOBS=1",
+                "RESET_FAILURE_CACHES=:",
+            ],
+            cwd=_REPO_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            env=environment,
+        )
+        assert result.returncode != 0
+        assert "Testing quickscale_modules" not in result.stdout
 
     def test_unfocused_below_floor_report_fails_after_publishing(self, tmp_path: Path) -> None:
         """An unfocused run still enforces the per-file floor and publishes its XML."""
@@ -1338,6 +1679,107 @@ echo "UNEXPECTED"
                 assert not os.path.exists(wtd), f"Temp dir {wtd} still exists"
         finally:
             _rmrf(tmpdir)
+
+
+# ---------------------------------------------------------------------------
+# Real-pytest focused controls — argument policies the fake cannot model
+# ---------------------------------------------------------------------------
+
+
+class TestRealPytestFocusedGuards:
+    """Real-pytest controls for the focused argument policies."""
+
+    @staticmethod
+    def _environment(tmp_path: Path, **overrides: str) -> dict[str, str]:
+        environment = {
+            key: value
+            for key, value in os.environ.items()
+            if key
+            not in {
+                "MAKEFLAGS",
+                "MFLAGS",
+                "MAKELEVEL",
+                "GNUMAKEFLAGS",
+                "K",
+                "ARGS",
+                "MODULE",
+                "SECTIONS",
+                "SECTION",
+                "PYTEST_ADDOPTS",
+                "PYTEST_XDIST_WORKERS",
+                "_QS_TEST_MODULE",
+                "_QS_REQUIRE_TESTS",
+                "_QS_REQUIRE_ANY_TESTS",
+                "_QS_SKIP_COVERAGE_GATE",
+                "_QS_COVERAGE_REPORT_DIR",
+                "_QS_FAILURE_RECORD",
+                "_QS_INTEGRATION_JOBS",
+                "_QS_COLLECT_FAILED_MARKER",
+                "_QS_TESTS_COLLECTED_MARKER",
+                "_QS_POSTGRES_LEASE_TOKEN",
+                "_QS_POSTGRES_LEASE_VALIDATED",
+            }
+        }
+        environment["GITHUB_ACTIONS"] = "true"
+        environment["PYTHONDONTWRITEBYTECODE"] = "1"
+        environment["_QS_TEST_MODULE"] = "storage"
+        environment["_QS_SKIP_COVERAGE_GATE"] = "1"
+        environment["_QS_REQUIRE_TESTS"] = "1"
+        environment["_QS_FAILURE_RECORD"] = str(tmp_path / "last-failures.json")
+        environment["_QS_COVERAGE_REPORT_DIR"] = str(tmp_path / "reports")
+        environment.update(overrides)
+        return environment
+
+    @staticmethod
+    def _run(
+        tmp_path: Path, extra: tuple[str, ...], **overrides: str
+    ) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            ["bash", "scripts/test_integration.sh", "--", *extra],
+            cwd=_REPO_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=300,
+            env=TestRealPytestFocusedGuards._environment(tmp_path, **overrides),
+        )
+
+    def test_equals_addopts_override_runs_the_test(self, tmp_path: Path) -> None:
+        """Pytest's -o=addopts spelling cannot make the execution pass informational."""
+        result = self._run(
+            tmp_path,
+            (
+                "-p",
+                "no:cacheprovider",
+                "-o=addopts=--markers",
+                "-k",
+                "test_package_root_exports_only_the_version",
+            ),
+        )
+        assert result.returncode == 0, result.stderr
+        assert "1 passed" in result.stdout
+        assert "Integration tests passed!" in result.stdout
+
+    def test_inherited_collect_only_is_ignored(self, tmp_path: Path) -> None:
+        """An inherited collect-only mode cannot replace the focused execution."""
+        result = self._run(
+            tmp_path,
+            ("-p", "no:cacheprovider", "-k", "test_package_root_exports_only_the_version"),
+            PYTEST_ADDOPTS="--collect-only",
+        )
+        assert result.returncode == 0, result.stderr
+        assert "1 passed" in result.stdout
+        assert "Integration tests passed!" in result.stdout
+
+    def test_inherited_quiet_does_not_hide_the_count(self, tmp_path: Path) -> None:
+        """An inherited quiet flag cannot hide the preflight's collection count."""
+        result = self._run(
+            tmp_path,
+            ("-p", "no:cacheprovider", "-k", "test_package_root_exports_only_the_version"),
+            PYTEST_ADDOPTS="-q",
+        )
+        assert result.returncode == 0, result.stderr
+        assert "1 passed" in result.stdout
+        assert "Integration tests passed!" in result.stdout
 
 
 # ---------------------------------------------------------------------------

@@ -175,13 +175,16 @@ show_help() {
   echo "  _QS_TEST_MODULE        Limit the run to quickscale_modules/<name>. Skips the"
   echo "                        cross-module coverage-mean gate (a single module's"
   echo "                        coverage is not representative of the repo mean);"
-  echo "                        the per-file 80% floor still applies."
+  echo "                        an unfocused run keeps the per-file 80% floor; a"
+  echo "                        focused K=/ARGS= run disables coverage measurement."
   echo "  _QS_INTEGRATION_JOBS   Concurrency limit for module test workers."
   echo "                        0 or unset = unlimited (all eligible modules run concurrently)."
   echo "                        1 = serial (one module at a time)."
   echo "                        Positive N = at most N workers at once."
   echo "                        Must be a non-negative decimal integer with no leading zeros."
   echo "                        Values exceeding the number of eligible test modules are capped."
+  echo ""
+  echo "  PYTEST_ADDOPTS         Ignored; pass pytest flags after \`--\`."
   echo ""
   echo "Required environment (PostgreSQL 18):"
   echo "  - A validated lease from provision_ci_postgres.sh"
@@ -210,6 +213,27 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+COLLECT_ONLY=false
+for arg in "${PYTEST_EXTRA_ARGS[@]}"; do
+  case "$arg" in
+    --version|--help|-h)
+      echo "Error: informational pytest flags (--version, --help) are not a test run." >&2
+      exit 1
+      ;;
+    --setup-plan|--setup-only)
+      echo "Error: non-executing pytest modes (--setup-plan, --setup-only) are not a test run." >&2
+      exit 1
+      ;;
+    --collect-only|--collectonly|--co)
+      COLLECT_ONLY=true
+      ;;
+  esac
+done
+
+# The runner owns the pytest invocation; inherited PYTEST_ADDOPTS could change
+# collection, execution or reporting without appearing in the caller's args.
+unset PYTEST_ADDOPTS
 
 # Hosted workflows run the restricted helper profile against their PostgreSQL
 # service container. Local calls must enter through the repository authority;
@@ -384,26 +408,75 @@ run_pytest_stage() {
     --cov-report=term-missing
   )
 
+  local collected=0
+  local collect_failed=0
+  local collect_unavailable=0
+  if [ "${_QS_REQUIRE_TESTS:-}" = "1" ] || [ "${_QS_REQUIRE_ANY_TESTS:-}" = "1" ]; then
+    # A focused run must prove it collected a test: pytest can exit 0 before
+    # collection (for example an informational invocation). This controlled
+    # collect-only pass is the positive evidence: pytest exits 0 only when a
+    # test is collected. Caller-owned reporting and collection flags are
+    # excluded so they cannot hide or replace the count.
+    local -a collect_args=()
+    mapfile -t collect_args < <(qs_filter_pytest_args collection "${PYTEST_EXTRA_ARGS[@]}")
+    local collect_log
+    collect_log="$(mktemp)"
+    set +e
+    "${stage_cmd[@]}" --collect-only -q "${collect_args[@]}" -o "addopts=" --color=no > "$collect_log" 2>&1
+    local collect_exit=$?
+    set -e
+    if [ "$collect_exit" -eq 0 ] && grep -Eq '^[0-9]+(/[0-9]+)? tests? collected' "$collect_log"; then
+      collected=1
+    elif [ "$collect_exit" -eq 0 ]; then
+      collect_unavailable=1
+      if [ -n "${_QS_COLLECT_FAILED_MARKER:-}" ]; then
+        : > "$_QS_COLLECT_FAILED_MARKER"
+      fi
+      echo "  → Focused collection reported no count evidence for ${stage_name}." >&2
+    elif [ "$collect_exit" -ne 5 ]; then
+      collect_failed=1
+      if [ -n "${_QS_COLLECT_FAILED_MARKER:-}" ]; then
+        : > "$_QS_COLLECT_FAILED_MARKER"
+      fi
+      echo "  → Focused collection failed for ${stage_name} (exit ${collect_exit})." >&2
+    fi
+    rm -f "$collect_log"
+  fi
+
+  local -a exec_args=("${PYTEST_EXTRA_ARGS[@]}")
+  if [ "${_QS_SKIP_COVERAGE_GATE:-}" = "1" ]; then
+    # One focused-coverage policy: the runner owns coverage, so caller coverage
+    # flags cannot conflict with the injected --no-cov under warnings-as-errors.
+    mapfile -t exec_args < <(qs_filter_pytest_args coverage "${PYTEST_EXTRA_ARGS[@]}")
+  fi
+
   if [ "$SHOW_FULL_OUTPUT" = true ]; then
     set +e
-    "${stage_cmd[@]}" "${shared_args[@]}" "${full_args[@]}" "${PYTEST_EXTRA_ARGS[@]}"
+    "${stage_cmd[@]}" "${shared_args[@]}" "${full_args[@]}" "${exec_args[@]}"
     stage_exit=$?
     set -e
   else
     set +e
-    "${stage_cmd[@]}" "${shared_args[@]}" "${quiet_args[@]}" "${PYTEST_EXTRA_ARGS[@]}" 2>&1 | tee "$run_log"
+    "${stage_cmd[@]}" "${shared_args[@]}" "${quiet_args[@]}" "${exec_args[@]}" 2>&1 | tee "$run_log"
     stage_exit=${PIPESTATUS[0]}
     set -e
   fi
 
   # Subset runs legitimately match zero tests in modules that have none of the
-  # selected marker; a single-module focused run requires a collected test so a
-  # mistyped -k fails. The shared helper owns that decision. Record whether this
-  # module collected anything so an all-module focused run can reject a wholly
-  # empty selection.
-  local raw_stage_exit="$stage_exit"
+  # selected marker; a single-module focused run needs the collect-only pass's
+  # positive evidence. The shared helper owns the exit-5 decision.
   stage_exit="$(qs_subset_exit_status "$stage_exit")"
-  if [ "$raw_stage_exit" -ne 5 ] && [ -n "${_QS_TESTS_COLLECTED_MARKER:-}" ]; then
+  if [ "${_QS_REQUIRE_TESTS:-}" = "1" ] && [ "$collected" -eq 0 ]; then
+    if [ "$collect_failed" -eq 1 ]; then
+      echo "  → Focused collection did not complete for the single-module selection." >&2
+    elif [ "$collect_unavailable" -eq 1 ]; then
+      echo "  → Focused collection reported no count evidence for the single-module selection." >&2
+    else
+      echo "  → No test was collected for the focused single-module selection." >&2
+    fi
+    stage_exit=1
+  fi
+  if [ "$collected" -gt 0 ] && [ -n "${_QS_TESTS_COLLECTED_MARKER:-}" ]; then
     : > "$_QS_TESTS_COLLECTED_MARKER"
   fi
 
@@ -556,6 +629,7 @@ if [ -d "quickscale_modules" ]; then
           # access do not collide across workers.
           COVERAGE_RESULTS_FILE="$worker_results"
           _QS_TESTS_COLLECTED_MARKER="$WORKER_TEMP_DIR/collected_${mod_name}"
+          _QS_COLLECT_FAILED_MARKER="$WORKER_TEMP_DIR/collect_failed_${mod_name}"
           # COVERAGE_FILE must be exported so that coverage.py (run as a
           # subprocess via pytest-cov and the `coverage report` command)
           # reads it from os.environ rather than defaulting to the shared
@@ -595,8 +669,19 @@ if [ -d "quickscale_modules" ]; then
       break
     fi
   done
+  any_collect_failed=false
+  for marker in "$WORKER_TEMP_DIR"/collect_failed_*; do
+    if [ -e "$marker" ]; then
+      any_collect_failed=true
+      break
+    fi
+  done
   if [ "${_QS_REQUIRE_ANY_TESTS:-}" = "1" ] && [ "$any_collected" = false ]; then
-    echo "Error: the focused selection matched no tests in any module." >&2
+    if [ "$any_collect_failed" = true ]; then
+      echo "Error: focused collection failed in at least one module; the selection was not evaluated." >&2
+    else
+      echo "Error: the focused selection matched no tests in any module." >&2
+    fi
     EXIT_CODE=1
   fi
 
@@ -620,7 +705,11 @@ fi
 
 echo ""
 if [ $EXIT_CODE -eq 0 ]; then
-  echo "✅ Integration tests passed!"
+  if [ "$COLLECT_ONLY" = true ]; then
+    echo "✅ Integration test collection passed (no tests executed)."
+  else
+    echo "✅ Integration tests passed!"
+  fi
 else
   echo "❌ Some integration tests failed!"
   exit $EXIT_CODE
