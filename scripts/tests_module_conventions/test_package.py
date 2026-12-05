@@ -21,17 +21,24 @@ from scripts.tests_module_conventions._support import (
 
 def test_package_root_control() -> None:
     module = _golden_module()
+    assert _violations(checker.rule_15_package_root, module) == []
     broken = _with_files(
         module,
         **{"__init__.py": module.files["__init__.py"] + "default_app_config = 'demo'\n"},
     )
-    assert _violations(checker.rule_15_package_root, broken)
+    assert _violations(checker.rule_15_package_root, broken) == [
+        "rule 15: demo: __init__.py holds Assign outside __version__/__all__",
+    ]
 
 
 def test_signals_receiver_control() -> None:
     module = _golden_module()
+    assert _violations(checker.rule_16_signals, module) == []
     broken = _with_files(module, **{"signals.py": "def receiver():\n    pass\n"})
-    assert _violations(checker.rule_16_signals, broken)
+    assert _violations(checker.rule_16_signals, broken) == [
+        "rule 16: demo: signals.py holds FunctionDef",
+        "rule 16: demo: signals.py defines a receiver function",
+    ]
 
 
 def test_command_output_control() -> None:
@@ -53,6 +60,29 @@ def test_command_output_control() -> None:
         "calls print()" in violation
         for violation in _violations(checker.rule_17_management_commands, broken)
     )
+
+
+def test_command_exit_call_control() -> None:
+    """Rule 17: a command reports failure through CommandError, never sys.exit."""
+    module = _golden_module()
+    broken = _with_files(
+        module,
+        **{
+            "management/commands/quickscale_demo_run.py": (
+                "import sys\n"
+                "\n"
+                "from django.core.management.base import BaseCommand\n"
+                "\n"
+                "\n"
+                "class Command(BaseCommand):\n"
+                "    def handle(self, *args, **options):\n"
+                "        sys.exit(1)\n"
+            )
+        },
+    )
+    assert _violations(checker.rule_17_management_commands, broken) == [
+        "rule 17: demo: quickscale_demo_run calls sys.exit()",
+    ]
 
 
 def test_destructive_command_dry_run_control() -> None:
@@ -388,7 +418,25 @@ def test_command_error_control() -> None:
 def test_package_tooling_control() -> None:
     module = _golden_module()
     broken = replace(module, root_files={**module.root_files, "pyproject.toml": "[project]\n"})
-    assert _violations(checker.rule_18_package_tooling, broken)
+    assert _violations(checker.rule_18_package_tooling, broken) == [
+        "rule 18: demo: pyproject is missing the [tool.poetry] table",
+        "rule 18: demo: pyproject is missing the [tool.poetry.dependencies] table",
+        "rule 18: demo: pyproject is missing the [tool.poetry.group.dev.dependencies] table",
+        "rule 18: demo: pyproject is missing the [build-system] table",
+        "rule 18: demo: pyproject is missing the [tool.ruff] table",
+        "rule 18: demo: pyproject is missing the [tool.ruff.lint] table",
+        "rule 18: demo: pyproject is missing the [tool.ruff.lint.per-file-ignores] table",
+        "rule 18: demo: pyproject is missing the [tool.pytest.ini_options] table",
+        "rule 18: demo: pyproject is missing the [tool.coverage.report] table",
+        "rule 18: demo: pyproject is missing the [tool.django-stubs] table",
+        "rule 18: demo: pyproject name is None; the template derives 'quickscale-module-demo'",
+        "rule 18: demo: pyproject description is missing",
+        "rule 18: demo: pyproject [project] has no 'requires-python'",
+        "rule 18: demo: pyproject [project] has no 'readme'",
+        "rule 18: demo: pyproject [project] has no 'license'",
+        "rule 18: demo: pyproject [project] has no 'authors'",
+        "rule 18: demo: pyproject [project] has no 'dynamic'",
+    ]
     missing_tests = replace(module, tests={})
     assert _violations(checker.rule_18_package_tooling, missing_tests)
 
@@ -1125,6 +1173,13 @@ def test_service_surface_requires_all_control() -> None:
         for violation in _violations(checker.rule_23_service_surface, broken)
     )
     assert _violations(checker.rule_23_service_surface, module) == []
+    missing_services = replace(
+        module,
+        files={key: value for key, value in module.files.items() if key != "services.py"},
+    )
+    assert _violations(checker.rule_23_service_surface, missing_services) == [
+        "rule 23: demo: services.py is missing",
+    ]
 
 
 def test_service_surface_export_must_be_defined_control() -> None:
@@ -1750,10 +1805,12 @@ def test_choice_member_comparison_controls() -> None:
     membership = _choice_module(
         views=("def is_live(widget):\n    return widget.status in ('draft', 'published')\n")
     )
-    assert any(
-        "use Status.DRAFT instead" in violation
-        for violation in _violations(checker.rule_11_package_files, membership)
-    )
+    assert _violations(checker.rule_11_package_files, membership) == [
+        "rule 11: demo: views.py:2 compares status against the literal 'draft'; "
+        "use Status.DRAFT instead",
+        "rule 11: demo: views.py:2 compares status against the literal 'published'; "
+        "use Status.PUBLISHED instead",
+    ]
     other_literal = _choice_module(
         views=("def is_published(widget):\n    return widget.status == 'archived'\n")
     )
@@ -1829,6 +1886,10 @@ def test_command_flag_conventions_controls() -> None:
     violations = _violations(checker.rule_17_management_commands, bad_trigger)
     assert any("--trigger must offer" in violation for violation in violations)
     assert any("--trigger must default" in violation for violation in violations)
+    assert any(
+        "--trigger must refuse scheduled runs through require_scheduled_module_enabled" in violation
+        for violation in violations
+    )
     purge_without_confirm = _with_files(
         module,
         **{
@@ -1942,3 +2003,42 @@ def test_command_flag_conventions_controls() -> None:
         },
     )
     assert _violations(checker.rule_17_management_commands, conforming) == []
+
+
+def test_command_trigger_helper_and_private_support_controls() -> None:
+    module = _golden_module()
+    trigger_without_helper = _with_files(
+        module,
+        **{
+            "management/commands/quickscale_demo_report.py": (
+                "from django.core.management.base import BaseCommand\n"
+                "\n"
+                "\n"
+                "class Command(BaseCommand):\n"
+                "    def add_arguments(self, parser):\n"
+                "        parser.add_argument('--trigger', choices=['manual', 'scheduled'], "
+                "default='manual')\n"
+            )
+        },
+    )
+    assert _violations(checker.rule_17_management_commands, trigger_without_helper) == [
+        "rule 17: demo: quickscale_demo_report --trigger must refuse scheduled runs "
+        "through require_scheduled_module_enabled",
+    ]
+    private_support = _with_files(
+        module,
+        **{
+            "management/commands/_support.py": (
+                "from django.core.management.base import BaseCommand\n"
+                "\n"
+                "\n"
+                "class Command(BaseCommand):\n"
+                "    def add_arguments(self, parser):\n"
+                "        parser.add_argument('--format')\n"
+                "        parser.add_argument('--trigger', choices=['scheduled'])\n"
+                "    def handle(self, *args, **options):\n"
+                "        print('x')\n"
+            )
+        },
+    )
+    assert _violations(checker.rule_17_management_commands, private_support) == []

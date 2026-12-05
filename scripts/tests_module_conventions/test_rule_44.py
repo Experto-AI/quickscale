@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from scripts import check_module_conventions as checker
 from scripts.tests_module_conventions._support import (
+    _corpus,
     _golden_module,
     _violations,
     _with_files,
@@ -1396,3 +1397,142 @@ def test_command_only_operator_entry_controls() -> None:
         },
     )
     assert _violations(checker.rule_44_role_checks, command_use) == []
+
+
+def test_role_check_remaining_loop_and_expression_controls() -> None:
+    """Loop headers, conditional expressions and walrus bindings keep their state."""
+    module = _golden_module()
+    for_loop_binding = _with_files(
+        module,
+        services=(
+            '"""Demo service surface."""\n\n'
+            "from quickscale_modules_orgs.models import OrganizationMembership\n\n\n"
+            "def owners(users):\n"
+            "    for user in users:\n"
+            "        qs = OrganizationMembership.objects.all()\n"
+            "    return qs.filter(role='owner')\n"
+        ),
+    )
+    assert _violations(checker.rule_44_role_checks, for_loop_binding) == [
+        "rule 44: demo: services.py:9 filters OrganizationMembership by string role "
+        "'owner' outside orgs",
+    ]
+
+    for_loop_header_shadow = _with_files(
+        module,
+        services=(
+            '"""Demo service surface."""\n\n'
+            "from quickscale_modules_orgs.models import OrganizationMembership\n\n"
+            "qs = OrganizationMembership.objects.all()\n\n\n"
+            "def contacts(items):\n"
+            "    for qs in items:\n"
+            "        pass\n"
+            "    return qs.filter(role='owner')\n"
+        ),
+    )
+    assert _violations(checker.rule_44_role_checks, for_loop_header_shadow) == [
+        "rule 44: demo: services.py:11 filters OrganizationMembership by string role "
+        "'owner' outside orgs",
+    ]
+
+    while_loop_binding = _with_files(
+        module,
+        services=(
+            '"""Demo service surface."""\n\n'
+            "from quickscale_modules_orgs.models import OrganizationMembership\n\n\n"
+            "def owners(flag):\n"
+            "    while flag:\n"
+            "        qs = OrganizationMembership.objects.all()\n"
+            "        flag = False\n"
+            "    return qs.filter(role='owner')\n"
+        ),
+    )
+    assert _violations(checker.rule_44_role_checks, while_loop_binding) == [
+        "rule 44: demo: services.py:10 filters OrganizationMembership by string role "
+        "'owner' outside orgs",
+    ]
+
+    if_exp_branch = _with_files(
+        module,
+        services=(
+            '"""Demo service surface."""\n\n'
+            "from quickscale_modules_orgs.models import OrganizationMembership\n"
+            "from another_app.models import Contact\n\n\n"
+            "def owners(flag):\n"
+            "    return (\n"
+            "        OrganizationMembership.objects.filter(role='owner')\n"
+            "        if flag\n"
+            "        else Contact.objects.all()\n"
+            "    )\n"
+        ),
+    )
+    assert _violations(checker.rule_44_role_checks, if_exp_branch) == [
+        "rule 44: demo: services.py:9 filters OrganizationMembership by string role "
+        "'owner' outside orgs",
+    ]
+
+    dict_comprehension_binding = _with_files(
+        module,
+        services=(
+            '"""Demo service surface."""\n\n'
+            "from quickscale_modules_orgs.models import OrganizationMembership\n\n\n"
+            "def owners(users):\n"
+            "    rows = {user: (qs := OrganizationMembership.objects.all()) for user in users}\n"
+            "    return qs.filter(role='owner')\n"
+        ),
+    )
+    assert _violations(checker.rule_44_role_checks, dict_comprehension_binding) == [
+        "rule 44: demo: services.py:8 filters OrganizationMembership by string role "
+        "'owner' outside orgs",
+    ]
+
+    delete_shadow = _with_files(
+        module,
+        services=(
+            '"""Demo service surface."""\n\n'
+            "from quickscale_modules_orgs.models import OrganizationMembership\n\n\n"
+            "def owners(payload):\n"
+            "    qs = OrganizationMembership.objects.all()\n"
+            "    del payload, qs\n"
+            "    return qs.filter(role='owner')\n"
+        ),
+    )
+    assert _violations(checker.rule_44_role_checks, delete_shadow) == []
+
+
+def test_role_check_two_module_findings_keep_order() -> None:
+    """Findings from two modules stay in module order."""
+    corpus = _corpus(
+        _with_files(
+            _golden_module("demo"),
+            services=(
+                '"""Demo service surface."""\n\n'
+                "from quickscale_modules_orgs.models import OrganizationMembership\n\n\n"
+                "def owners():\n"
+                "    return OrganizationMembership.objects.filter(role='owner')\n"
+            ),
+        ),
+        _with_files(
+            _golden_module("blog"),
+            services=(
+                '"""Demo service surface."""\n\n'
+                "from django.apps import apps\n\n\n"
+                "def recheck(user, organization):\n"
+                "    membership_model = apps.get_model(\n"
+                '        "quickscale_orgs",\n'
+                '        "OrganizationMembership",\n'
+                "    )\n"
+                "    return membership_model._default_manager.filter(\n"
+                "        user=user,\n"
+                "        organization=organization,\n"
+                '        role="owner",\n'
+                "    ).exists()\n"
+            ),
+        ),
+    )
+    assert checker.rule_44_role_checks(corpus) == [
+        "rule 44: demo: services.py:7 filters OrganizationMembership by string role "
+        "'owner' outside orgs",
+        "rule 44: blog: services.py:11 filters OrganizationMembership by string role "
+        "'owner' outside orgs",
+    ]

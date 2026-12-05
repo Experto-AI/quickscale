@@ -242,8 +242,16 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   Baseline: 5,193/5,756 branches and 9,112/9,640 statements; per-retired-control covered-branch
   baselines: `_analytics_events.py` 34/34, `_analytics_session_keys.py` 15/16, `_core_corpus.py`
   65/72, `_dependencies_manifests.py` 31/36, `_docs_readme.py` 70/70, `_redaction_handlers.py`
-  71/76; the misc control added no covered branch over its owning suite. The inventory lists the
-  remaining controls and the retained live parity file; the next dispatch resumes there.
+  71/76; the misc control added no covered branch over its owning suite.
+  **Progress (2026-12-05, second slice):** retired the remaining module-convention split controls
+  for identity, models, package, routes, rule 44, settings and webhooks; their diagnostics are
+  asserted by the owning `tests_module_conventions/test_<family>.py` behavior tests and their
+  structural split pins are deleted. The same before/after comparison is identical at
+  5,193/5,756 branches and 9,112/9,640 statements, with every per-file count unchanged. The
+  inventory keeps `test_frontend_lint_publish_parity.py` as the live publish-vs-branch-CI proof
+  and lists the top-level gate-script controls; the next dispatch resumes there. Second-slice
+  per-family covered-branch baselines (baseline = result): identity 602/652, settings 565/626,
+  routes 877/978, models 369/408, package 829/916, rule 44 261/270, webhooks 297/370.
 
 - [x] **SA503 — Derive workspace lint, typing and environment checks from the roster. Tier 2-full, Track 2.**
 

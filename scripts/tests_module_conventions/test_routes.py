@@ -488,6 +488,16 @@ def test_template_page_control() -> None:
     assert _violations(checker.rule_8_templates, module) == []
 
 
+def test_template_tag_library_stem_control() -> None:
+    """Rule 8 requires a module template-tag library to carry the module stem."""
+    module = _golden_module()
+    library = _with_files(module, **{"templatetags/reports.py": "x = 1\n"})
+    assert any(
+        "template tag library 'reports' lacks the quickscale_demo stem" in violation
+        for violation in _violations(checker.rule_8_templates, library)
+    )
+
+
 def test_json_api_control() -> None:
     module = _golden_module()
     broken = _with_files(
@@ -609,7 +619,21 @@ def test_throttle_scope_control() -> None:
     )
     violations = _violations(checker.rule_32_throttles, broken)
     assert any("scope" in violation for violation in violations)
-    assert any("rate" in violation for violation in violations)
+    assert any("DemoThrottle hard-codes a rate" in violation for violation in violations)
+    assert any(
+        "throttles.py writes a throttle rate literal '5/hour'" in violation
+        for violation in violations
+    )
+    module_level_scope = _with_files(module, views="throttle_scope = 'demo_api'\n")
+    assert any(
+        "views.py throttle scope 'demo_api' lacks the quickscale_demo_ stem" in violation
+        for violation in _violations(checker.rule_32_throttles, module_level_scope)
+    )
+    views_rate_literal = _with_files(module, views="rate = '5/hour'\n")
+    assert any(
+        "views.py writes a throttle rate literal '5/hour'" in violation
+        for violation in _violations(checker.rule_32_throttles, views_rate_literal)
+    )
 
 
 def test_throttle_classes_closed_world_controls() -> None:

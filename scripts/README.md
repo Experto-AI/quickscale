@@ -151,12 +151,14 @@ kept file.
   `tests_module_conventions/test_<family>.py` behavior tests): `test_analytics_parity.py`
   (analytics rules), `test_core_parity.py` (core corpus and shared AST rules),
   `test_dependencies_parity.py` (dependency and layer rules), `test_docs_parity.py` (docs rules),
-  `test_misc_parity.py` (remaining small rules), `test_redaction_parity.py` (redaction rules).
-- Module-convention splits remaining: `test_identity_parity.py` (identity rules, including rule 29),
-  `test_settings_parity.py` (setting rules), `test_routes_parity.py` (route and URL rules),
-  `test_models_parity.py` (model rules), `test_package_parity.py` (package and tooling rules),
-  `test_rule_44_parity.py` (role-check rule), `test_webhooks_parity.py` (webhook rules).
-- Top-level gate-script splits: `test_check_project_contract_vintage_split_parity.py` (project-contract vintage),
+  `test_misc_parity.py` (remaining small rules), `test_redaction_parity.py` (redaction rules),
+  `test_identity_parity.py` (identity rules, including rule 29), `test_settings_parity.py`
+  (setting rules), `test_routes_parity.py` (route and URL rules), `test_models_parity.py`
+  (model rules), `test_package_parity.py` (package and tooling rules), `test_rule_44_parity.py`
+  (role-check rule) and `test_webhooks_parity.py` (webhook rules).
+- Module-convention splits remaining: none. Their diagnostics are asserted by the owning
+  `tests_module_conventions/test_<family>.py` behavior tests.
+- Top-level gate-script splits (the next SA581 slice): `test_check_project_contract_vintage_split_parity.py` (project-contract vintage),
   `test_check_module_core_compatibility_split_parity.py` (module/core compatibility),
   `test_check_module_core_imports_parity.py` (module/core import linter),
   `test_check_website_migration_smoke_split_parity.py` (website-migration smoke),

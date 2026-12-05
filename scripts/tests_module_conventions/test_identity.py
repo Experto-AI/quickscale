@@ -25,6 +25,45 @@ def test_identity_names_control() -> None:
     assert _violations(checker.rule_2_identity_names, module) == []
 
 
+def test_identity_name_controls() -> None:
+    """The remaining identity-name diagnostics stay with the rule's behavior tests."""
+    module = _golden_module()
+    renamed = _with_files(
+        module,
+        urls=module.files["urls.py"].replace(
+            'app_name = "quickscale_demo"', 'app_name = "demo_app"'
+        ),
+    )
+    assert any(
+        "urls.py app_name is 'demo_app'" in violation
+        for violation in _violations(checker.rule_2_identity_names, renamed)
+    )
+    directory = _with_files(module, **{"templates/other/page.html": "<html></html>\n"})
+    assert any(
+        "template directory 'other'" in violation
+        for violation in _violations(checker.rule_2_identity_names, directory)
+    )
+    command = _with_files(module, **{"management/commands/run.py": "x = 1\n"})
+    assert any(
+        "command 'run' lacks the quickscale_demo_ prefix" in violation
+        for violation in _violations(checker.rule_2_identity_names, command)
+    )
+    private_command = _with_files(module, **{"management/commands/_support.py": "seed = 1\n"})
+    assert _violations(checker.rule_2_identity_names, private_command) == []
+    db_table = _with_files(
+        module,
+        models=(
+            "from django.db import models\n\n\n"
+            "class Widget(models.Model):\n"
+            "    class Meta:\n        db_table = 'widgets'\n"
+        ),
+    )
+    assert any(
+        "models.py sets db_table on Meta" in violation
+        for violation in _violations(checker.rule_2_identity_names, db_table)
+    )
+
+
 def test_identity_accepts_single_quoted_literals() -> None:
     module = _golden_module()
     broken = _with_files(
@@ -555,7 +594,9 @@ def test_cache_key_control() -> None:
             "def index():\n    cache.set('other:key', 1)\n"
         ),
     )
-    assert _violations(checker.rule_24_small_conventions, broken)
+    violations = _violations(checker.rule_24_small_conventions, broken)
+    assert any("WIDGET_CACHE_KEY lacks the quickscale_demo: stem" in item for item in violations)
+    assert any("'other:key' lacks the module prefix" in item for item in violations)
 
 
 def test_test_name_control() -> None:
@@ -881,6 +922,14 @@ def test_module_list_controls() -> None:
     assert any(
         "literal SETTINGS lists 3 module names" in violation
         for violation in checker.rule_37_module_lists(cli_literal)
+    )
+    short_cli_literal = replace(
+        _corpus(_golden_module("alpha"), _golden_module("beta")),
+        cli_files={"commands/other.py": "NAMES = ['alpha', 'beta']\n"},
+    )
+    assert any(
+        "literal NAMES lists 2 module names: alpha, beta" in violation
+        for violation in checker.rule_37_module_lists(short_cli_literal)
     )
     script_literal = replace(
         corpus,

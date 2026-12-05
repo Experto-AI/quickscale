@@ -882,3 +882,176 @@ def test_check_constraint_purpose_control() -> None:
         ),
     )
     assert _violations(checker.rule_25_constraint_names, correct_field) == []
+
+
+TENANT_REFERENCES = (
+    'TENANT = tenant_org_fk()\nMANAGER = TenantManager()\nbase_manager_name = "objects"\n'
+)
+
+GETTEXT_VIEWS = (
+    "from django.utils.translation import gettext\n\n\n"
+    "def label() -> str:\n"
+    "    return gettext('demo')\n"
+)
+
+
+def _constraint_models(constraint_block: str) -> str:
+    return (
+        "from django.db import models\n\n\n"
+        "class Widget(models.Model):\n"
+        "    class Meta:\n"
+        f"{constraint_block}"
+    )
+
+
+def _index_models(index_line: str) -> str:
+    return (
+        "from django.db import models\n\n\n"
+        "class Widget(models.Model):\n"
+        "    class Meta:\n"
+        "        indexes = [\n"
+        f"{index_line}\n"
+        "        ]\n"
+    )
+
+
+def _unique_constraint(name: str) -> str:
+    return (
+        "        constraints = [\n"
+        f"            models.UniqueConstraint(fields=['slug'], name='{name}')\n"
+        "        ]\n"
+    )
+
+
+def _user_relation_models(related_name: str | None) -> str:
+    argument = "" if related_name is None else f", related_name={related_name!r}"
+    return (
+        "from django.conf import settings\n"
+        "from django.db import models\n"
+        "from quickscale_modules_orgs.models import TenantModel\n\n\n"
+        "class Widget(TenantModel):\n"
+        "    owner = models.ForeignKey(settings.AUTH_USER_MODEL, "
+        f"on_delete=models.CASCADE{argument})\n\n"
+        "    class Meta(TenantModel.Meta):\n"
+        "        ordering = ['pk']\n\n"
+        "    def __str__(self) -> str:\n"
+        "        return 'widget'\n"
+    )
+
+
+def _uuid_models() -> str:
+    return (
+        "import uuid\n\n"
+        "from django.db import models\n"
+        "from quickscale_modules_orgs.models import TenantModel\n\n\n"
+        "class Widget(TenantModel):\n"
+        "    id = models.UUIDField(primary_key=True, default=uuid.uuid4)\n\n"
+        "    class Meta(TenantModel.Meta):\n"
+        "        ordering = ['pk']\n\n"
+        "    def __str__(self) -> str:\n"
+        "        return 'widget'\n"
+    )
+
+
+def _verbose_plural_models() -> str:
+    return (
+        _golden_module()
+        .files["models.py"]
+        .replace(
+            "    class Meta(TenantModel.Meta):\n        ordering = ['pk']",
+            "    class Meta(TenantModel.Meta):\n        verbose_name_plural = 'widgets'\n"
+            "        ordering = ['pk']",
+        )
+    )
+
+
+def test_tenant_reference_and_gettext_controls() -> None:
+    module = _golden_module()
+    tenant_calls = _with_files(module, views=TENANT_REFERENCES)
+    assert _violations(checker.rule_13_tenant_models, tenant_calls) == [
+        "rule 13: demo: views.py retypes base_manager_name",
+        "rule 13: demo: views.py calls tenant_org_fk",
+        "rule 13: demo: views.py constructs TenantManager",
+    ]
+    orgs_tenant_calls = _with_files(_golden_module("orgs"), views=TENANT_REFERENCES)
+    assert _violations(checker.rule_13_tenant_models, orgs_tenant_calls) == []
+    gettext_views = _with_files(module, views=GETTEXT_VIEWS)
+    assert _violations(checker.rule_14_model_basics, gettext_views) == [
+        "rule 14: demo: views.py uses gettext",
+    ]
+
+
+def test_model_relation_uuid_and_ordering_controls() -> None:
+    module = _golden_module()
+    missing_related_name = _with_files(module, models=_user_relation_models(None))
+    assert _violations(checker.rule_14_model_basics, missing_related_name) == [
+        "rule 14: demo: user relation without an explicit related_name",
+    ]
+    plus_relation = _with_files(module, models=_user_relation_models("+"))
+    assert _violations(checker.rule_14_model_basics, plus_relation) == []
+    stem_relation = _with_files(module, models=_user_relation_models("quickscale_demo_owner"))
+    assert _violations(checker.rule_14_model_basics, stem_relation) == []
+    uuid_primary_key = _with_files(module, models=_uuid_models())
+    assert _violations(checker.rule_14_model_basics, uuid_primary_key) == [
+        "rule 14: demo: UUID primary key outside orgs",
+    ]
+    no_ordering = _with_files(
+        module, models=module.files["models.py"].replace("        ordering = ['pk']\n", "")
+    )
+    assert _violations(checker.rule_14_model_basics, no_ordering) == [
+        "rule 14: demo: Widget declares no Meta.ordering",
+    ]
+    verbose_plural = _with_files(module, models=_verbose_plural_models())
+    assert _violations(checker.rule_14_model_basics, verbose_plural) == [
+        "rule 14: demo: Widget.Meta.verbose_name_plural repeats Django's default",
+    ]
+
+
+def test_constraint_name_shape_and_length_controls() -> None:
+    module = _golden_module()
+    bad_shape = _with_files(
+        module,
+        models=_index_models("            models.Index(fields=['name'], name='idx_widget'),"),
+    )
+    assert _violations(checker.rule_25_constraint_names, bad_shape) == [
+        "rule 25: demo: models.py:7 index 'idx_widget' must be qs_demo_<model>_<field>_idx",
+    ]
+    too_long = _with_files(
+        module,
+        models=_index_models(
+            "            models.Index(fields=['name'], "
+            "name='qs_demo_widget_some_very_long_field_name_idx'),"
+        ),
+    )
+    assert any(
+        "exceeds Django's 30-character limit" in violation
+        for violation in _violations(checker.rule_25_constraint_names, too_long)
+    )
+    org_token = _with_files(
+        module,
+        models=_constraint_models(_unique_constraint("quickscale_demo_widget_org_unique")),
+    )
+    assert _violations(checker.rule_25_constraint_names, org_token) == [
+        "rule 25: demo: models.py:7 constraint 'quickscale_demo_widget_org_unique' names the "
+        "organization field as 'org'",
+        "rule 25: demo: models.py:7 constraint 'quickscale_demo_widget_org_unique' purpose "
+        "token 'org' names no constrained field",
+    ]
+    unique_inside = _with_files(
+        module,
+        models=_constraint_models(_unique_constraint("quickscale_demo_widget_unique_slug_unique")),
+    )
+    assert _violations(checker.rule_25_constraint_names, unique_inside) == [
+        "rule 25: demo: models.py:7 constraint 'quickscale_demo_widget_unique_slug_unique' "
+        "uses 'unique' outside the _unique suffix",
+    ]
+    name_too_long = _with_files(
+        module,
+        models=_constraint_models(
+            _unique_constraint("quickscale_demo_widget_" + "a" * 60 + "_unique")
+        ),
+    )
+    assert any(
+        "exceeds PostgreSQL's 63-character limit" in violation
+        for violation in _violations(checker.rule_25_constraint_names, name_too_long)
+    )
