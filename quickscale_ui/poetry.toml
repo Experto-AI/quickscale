@@ -1,0 +1,6 @@
+# Poetry local configuration for quickscale_ui
+# This prevents creation of a local .venv - use the root monorepo venv instead
+# See docs/technical/development.md for architecture details
+
+[virtualenvs]
+create = false

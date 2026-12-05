@@ -230,7 +230,7 @@ jobs:
 
       - name: Run linting (ruff)
         run: |
-          make lint -- --core --cli --modules --devtools --ui
+          make lint
 
       - name: Run worker pool harness tests (no PostgreSQL needed)
         run: |
@@ -238,7 +238,7 @@ jobs:
 
       - name: Run type checking (mypy)
         run: |
-          make typecheck -- --core --cli --modules --devtools --ui
+          make typecheck
 
       - name: Run unit tests (core + CLI, DB-free)
         env:

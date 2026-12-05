@@ -620,7 +620,7 @@ run_static_gates_serial() {
     local FAILED=false
 
     echo "[2/${TOTAL_STAGES}] Running linters (ruff)..."
-    make lint -- --core --cli --modules --devtools --ui
+    make lint
     echo "✓ Linting passed"
 
     local i
@@ -633,7 +633,7 @@ run_static_gates_serial() {
 
     echo ""
     echo "[8/${TOTAL_STAGES}] Running type checks (mypy)..."
-    make typecheck -- --core --cli --modules --devtools --ui
+    make typecheck
     echo "✓ Type checks passed"
 
     echo ""
@@ -807,7 +807,7 @@ run_static_gates_parallel() {
     # existing stage-9 harnesses and frontend lint are separate workers but retain the same
     # stage number and declaration order in replay/failure attribution.
     launch_static_gate lint 2 "Running linters (ruff)..." "✓ Linting passed" "Linting" \
-        make lint -- --core --cli --modules --devtools --ui
+        make lint
     for i in "${!LOCAL_CONFORMANCE_GATE_TARGETS[@]}"; do
         target="${LOCAL_CONFORMANCE_GATE_TARGETS[$i]}"
         describe_local_conformance_gate "$target"
@@ -816,7 +816,8 @@ run_static_gates_parallel() {
             make "$target"
     done
     launch_static_gate typecheck 8 "Running type checks (mypy)..." "✓ Type checks passed" \
-        "Type Checks" make typecheck -- --core --cli --modules --devtools --ui
+        "Type Checks" \
+        make typecheck
     launch_static_gate coverage-policy 9 "Running coverage policy helper tests..." \
         "✓ Coverage policy helper tests passed" "Coverage Policy Helper Tests" \
         make test-cov-policy

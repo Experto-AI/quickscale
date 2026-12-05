@@ -12,6 +12,7 @@ import sys
 from dataclasses import replace
 from pathlib import Path
 
+import check_workspace_environments as environment_check
 import pytest
 import workspace_packages as roster
 
@@ -34,12 +35,19 @@ RELEASE_STATIONS: tuple[str, ...] = (
 )
 # Stations still to move onto the roster.  The roster migration emptied this tuple.
 PENDING_STATIONS: tuple[str, ...] = ()
-# The Make full build is a membership-bearing station, but only its membership
-# recipes carry a package set: the per-package lint, typecheck and test lanes
-# legitimately name one package per branch.  Guard those recipes, not the whole
-# file.
+# The Make full build and static lanes are membership-bearing stations.  The
+# build and clean recipes dispatch the release set; the lint, lint-fix,
+# typecheck and format recipes iterate the generated per-gate section lists.
+# Guard those recipes, not the whole file.
 MAKE_STATION = "Makefile"
-MAKE_MEMBERSHIP_TARGETS: tuple[str, ...] = ("build", "clean")
+MAKE_MEMBERSHIP_TARGETS: tuple[str, ...] = (
+    "build",
+    "clean",
+    "lint",
+    "lint-fix",
+    "typecheck",
+    "format",
+)
 _IDENTIFIER_RE_CACHE: dict[str, re.Pattern[str]] = {}
 # The generated E2E trigger-path allowlist in .github/workflows/e2e.yml
 # lists file paths, not distributions, and the generation gate owns that one
@@ -467,6 +475,274 @@ def test_fixture_distribution_joins_and_leaves_the_full_build_dispatch(
     _assert_release_dists_cleared(removed_workspace, remaining)
 
 
+def _fixture_entry(*, excluded_from: dict[str, str] | None = None) -> dict:
+    """Return one eligible fixture package entry."""
+    return {
+        "name": "quickscale_fixture",
+        "distribution": "quickscale-fixture",
+        "release_order": None,
+        "section": "fixture",
+        "source": "quickscale_fixture/src",
+        "tests": None,
+        "version_file": None,
+        "version_style": None,
+        "excluded_from": excluded_from or {},
+    }
+
+
+def _packages_with_fixture(
+    tmp_path: Path,
+    *,
+    excluded_from: dict[str, str] | None = None,
+) -> tuple[roster.Package, ...]:
+    """Return the shipped roster plus one eligible fixture distribution."""
+    document = _registry_document()
+    document["packages"]["roots"].append(_fixture_entry(excluded_from=excluded_from))
+    registry = tmp_path / "gate_registry_fixture.json"
+    registry.write_text(json.dumps(document), encoding="utf-8")
+    return roster.load_packages(registry)
+
+
+def _fixture_only_packages(
+    tmp_path: Path,
+    *,
+    excluded_from: dict[str, str] | None = None,
+) -> tuple[roster.Package, ...]:
+    """Return a controlled roster that contains only the fixture package."""
+    registry = tmp_path / "gate_registry_fixture_only.json"
+    registry.write_text(
+        json.dumps({"packages": {"roots": [_fixture_entry(excluded_from=excluded_from)]}}),
+        encoding="utf-8",
+    )
+    return roster.load_packages(registry)
+
+
+def _include_sections(include: str, key: str) -> tuple[str, ...]:
+    """Return one generated Make section list."""
+    prefix = f"{key} :="
+    line = next(line for line in include.splitlines() if line.startswith(prefix))
+    return tuple(line.split(":=", 1)[1].split())
+
+
+def test_fixture_package_reaches_static_dispatch_and_named_exclusion_is_honored(
+    tmp_path: Path,
+) -> None:
+    """A new roster member joins lint and typing; an explicit exclusion removes one."""
+    packages = _packages_with_fixture(tmp_path)
+    include = roster.render_make_include(packages)
+    lint_sections = _include_sections(include, "WS_LINT_SECTIONS")
+    typecheck_sections = _include_sections(include, "WS_TYPECHECK_SECTIONS")
+    assert lint_sections == tuple(
+        package.section for package in packages if "lint" not in package.excluded_from
+    )
+    assert typecheck_sections == tuple(
+        package.section for package in packages if "typecheck" not in package.excluded_from
+    )
+    assert "fixture" in lint_sections
+    workspace, _, environment = _disposable_make_workspace(tmp_path, packages)
+    lint = _run_make(workspace, environment, "--dry-run", "lint")
+    assert lint.returncode == 0, lint.stderr
+    assert "quickscale_fixture/src" in lint.stdout
+    typecheck = _run_make(workspace, environment, "--dry-run", "typecheck")
+    assert typecheck.returncode == 0, typecheck.stderr
+    assert "quickscale_fixture/src" in typecheck.stdout
+
+    excluded_path = tmp_path / "excluded"
+    excluded_path.mkdir()
+    excluded = _packages_with_fixture(
+        excluded_path,
+        excluded_from={"lint": "the fixture is excluded from lint by test"},
+    )
+    excluded_include = roster.render_make_include(excluded)
+    excluded_lint_sections = _include_sections(excluded_include, "WS_LINT_SECTIONS")
+    excluded_typecheck_sections = _include_sections(excluded_include, "WS_TYPECHECK_SECTIONS")
+    assert "fixture" not in excluded_lint_sections
+    assert "fixture" in excluded_typecheck_sections
+    excluded_workspace, _, excluded_environment = _disposable_make_workspace(
+        excluded_path, excluded
+    )
+    excluded_lint = _run_make(excluded_workspace, excluded_environment, "--dry-run", "lint")
+    assert excluded_lint.returncode == 0, excluded_lint.stderr
+    assert "quickscale_fixture" not in excluded_lint.stdout
+    excluded_typecheck = _run_make(
+        excluded_workspace, excluded_environment, "--dry-run", "typecheck"
+    )
+    assert excluded_typecheck.returncode == 0, excluded_typecheck.stderr
+    assert "quickscale_fixture/src" in excluded_typecheck.stdout
+
+
+def test_workspace_and_environment_roots_follow_the_roster() -> None:
+    """The roster names every member and the one named environment exception."""
+    packages = roster.load_packages()
+    assert set(roster.workspace_roots()) == {package.name for package in packages}
+    assert set(roster.environment_roots()) == {
+        package.name for package in packages if "environment" not in package.excluded_from
+    }
+    devtools = next(package for package in packages if package.name == "quickscale_devtools")
+    assert "owner:" in devtools.excluded_from["environment"]
+
+
+def test_root_poetry_membership_and_manifest_drive_the_roster(tmp_path: Path) -> None:
+    """Root dependency, roster and manifest identity drive every roster-derived gate."""
+    manifest_root = tmp_path / "manifest"
+    manifest_root.mkdir()
+    fixture = manifest_root / "quickscale_fixture"
+    (fixture / "src").mkdir(parents=True)
+    (fixture / "pyproject.toml").write_text("[project]\nname = 'quickscale-fixture'\n")
+    packages = _fixture_only_packages(tmp_path)
+    include = tmp_path / "workspace_packages.mk"
+    include.write_text(roster.render_make_include(packages), encoding="utf-8")
+    (manifest_root / "pyproject.toml").write_text(
+        "[tool.poetry.dependencies]\n"
+        'quickscale-fixture = {path = "./quickscale_fixture", develop = true}\n',
+        encoding="utf-8",
+    )
+
+    assert roster.check_roster(packages, root=manifest_root, make_include=include) == []
+    manifest_include = roster.render_make_include(packages)
+    assert "fixture" in _include_sections(manifest_include, "WS_LINT_SECTIONS")
+    assert "fixture" in _include_sections(manifest_include, "WS_TYPECHECK_SECTIONS")
+    assert "quickscale_fixture" in roster.environment_roots(packages)
+
+    dispatch_workspace, _, dispatch_environment = _disposable_make_workspace(tmp_path, packages)
+    for target in ("lint", "typecheck"):
+        dispatch = _run_make(dispatch_workspace, dispatch_environment, "--dry-run", target)
+        assert dispatch.returncode == 0, dispatch.stderr
+        assert "quickscale_fixture/src" in dispatch.stdout
+
+    assert environment_check.missing_environment_controls(manifest_root, packages) == (
+        fixture / "poetry.toml",
+    )
+    (fixture / "poetry.toml").write_text("[virtualenvs]\ncreate = false\n")
+    assert environment_check.missing_environment_controls(manifest_root, packages) == ()
+    (fixture / ".venv").mkdir()
+    assert environment_check.nested_environment_paths(manifest_root, packages) == (
+        fixture / ".venv",
+    )
+
+    excluded_root = tmp_path / "excluded"
+    excluded_root.mkdir()
+    excluded = _fixture_only_packages(
+        excluded_root, excluded_from={"lint": "fixture lint exclusion (owner: test)"}
+    )
+    excluded_include = roster.render_make_include(excluded)
+    assert "fixture" not in _include_sections(excluded_include, "WS_LINT_SECTIONS")
+    assert "fixture" in _include_sections(excluded_include, "WS_TYPECHECK_SECTIONS")
+    excluded_workspace, _, excluded_environment = _disposable_make_workspace(
+        excluded_root, excluded
+    )
+    excluded_lint = _run_make(excluded_workspace, excluded_environment, "--dry-run", "lint")
+    assert "quickscale_fixture" not in excluded_lint.stdout
+    excluded_typecheck = _run_make(
+        excluded_workspace, excluded_environment, "--dry-run", "typecheck"
+    )
+    assert "quickscale_fixture/src" in excluded_typecheck.stdout
+
+    mismatched = tuple(
+        replace(package, distribution="quickscale-fixture-typo")
+        if package.name == "quickscale_fixture"
+        else package
+        for package in packages
+    )
+    errors = roster.check_roster(mismatched, root=manifest_root, make_include=include)
+    assert any(
+        "root Poetry dependency 'quickscale-fixture' does not match roster distribution" in error
+        for error in errors
+    )
+
+    (fixture / "pyproject.toml").write_text("[project]\nname = 'quickscale-fixture-typo'\n")
+    errors = roster.check_roster(packages, root=manifest_root, make_include=include)
+    assert any(
+        "pyproject.toml name 'quickscale-fixture-typo' does not match roster distribution" in error
+        for error in errors
+    )
+    (fixture / "pyproject.toml").write_text("[project]\nname = 'quickscale-fixture'\n")
+
+    (manifest_root / "pyproject.toml").write_text(
+        "[tool.poetry.dependencies]\n"
+        'quickscale-fixture = {path = "./quickscale_fixture/src", develop = true}\n',
+        encoding="utf-8",
+    )
+    errors = roster.check_roster(packages, root=manifest_root, make_include=include)
+    assert any("does not match member directory" in error for error in errors)
+
+    (manifest_root / "pyproject.toml").write_text(
+        "[tool.poetry.dependencies]\n"
+        'quickscale-fixture = {path = "./quickscale_fixture", develop = true}\n'
+        "[tool.poetry.group.dev.dependencies]\n"
+        'quickscale-fixture = {path = "./quickscale_fixture/src", develop = true}\n',
+        encoding="utf-8",
+    )
+    errors = roster.check_roster(packages, root=manifest_root, make_include=include)
+    assert any("declare both" in error for error in errors)
+
+    (manifest_root / "pyproject.toml").write_text(
+        "[tool.poetry.dependencies]\n"
+        'quickscale-fixture-typo = {path = "./quickscale_fixture", develop = true}\n',
+        encoding="utf-8",
+    )
+    errors = roster.check_roster(packages, root=manifest_root, make_include=include)
+    assert any(
+        "root Poetry dependency 'quickscale-fixture-typo' does not match roster distribution"
+        in error
+        for error in errors
+    )
+
+    (manifest_root / "pyproject.toml").write_text(
+        "[tool.poetry.dependencies]\n"
+        'quickscale-fixture = {path = "./quickscale_fixture", develop = true}\n'
+        'quickscale-extra = {path = "./quickscale_extra", develop = true}\n',
+        encoding="utf-8",
+    )
+    (manifest_root / "quickscale_extra" / "src").mkdir(parents=True)
+    (manifest_root / "quickscale_extra" / "pyproject.toml").write_text(
+        "[project]\nname = 'quickscale-extra'\n"
+    )
+    errors = roster.check_roster(packages, root=manifest_root, make_include=include)
+    assert any(
+        "quickscale_extra" in error and "no packages.roots entry" in error for error in errors
+    )
+
+    (manifest_root / "pyproject.toml").write_text("[tool.poetry.dependencies]\n")
+    errors = roster.check_roster(packages, root=manifest_root, make_include=include)
+    assert any(
+        "quickscale_fixture" in error and "no root Poetry path dependency" in error
+        for error in errors
+    )
+
+    (fixture / "pyproject.toml").unlink()
+    (manifest_root / "pyproject.toml").write_text(
+        "[tool.poetry.dependencies]\n"
+        'quickscale-fixture = {path = "./quickscale_fixture", develop = true}\n',
+        encoding="utf-8",
+    )
+    errors = roster.check_roster(packages, root=manifest_root, make_include=include)
+    assert any("missing quickscale_fixture/pyproject.toml" in error for error in errors)
+
+
+def test_full_static_contexts_use_the_roster_default_sections() -> None:
+    """Full local and tag lanes pass no hand-written section list."""
+    expected_commands = {
+        "scripts/lint.sh": ("make lint-fix", "make typecheck"),
+        "scripts/check_ci_locally.sh": (
+            "make lint",
+            "make typecheck",
+            "make lint",
+            "make typecheck",
+        ),
+        ".github/workflows/publish.yml": ("make lint", "make typecheck"),
+    }
+    for station, expected in expected_commands.items():
+        text = (roster.ROOT / station).read_text(encoding="utf-8")
+        found = tuple(
+            match.strip()
+            for match in re.findall(r"^\s*make (?:lint|lint-fix|typecheck)$", text, re.MULTILINE)
+        )
+        assert found == expected, station
+        for command in ("make lint --", "make lint-fix --", "make typecheck --"):
+            assert command not in text, (station, command)
+
+
 def test_make_test_harness_isolates_parent_make_overrides(tmp_path: Path) -> None:
     """Inherited Make control variables cannot break the disposable build probe."""
     overrides = (
@@ -766,13 +1042,60 @@ def test_release_name_must_match_its_source_directory() -> None:
     )
 
 
-def test_every_gate_covers_the_kit() -> None:
-    """The kit root is not silently omitted from a gate."""
+def test_every_gate_covers_the_kit_unless_excluded() -> None:
+    """The kit is covered by every gate unless the roster names an exclusion."""
+    ui = next(package for package in roster.load_packages() if package.name == "quickscale_ui")
     for gate in roster.GATES:
-        if gate == "version":
+        if gate in ui.excluded_from:
+            assert "quickscale_ui/src" not in roster.gate_roots(gate), gate
+        elif gate == "version":
             assert "quickscale_ui" in {package.name for package in roster.version_packages()}
-            continue
-        assert "quickscale_ui/src" in roster.gate_roots(gate), gate
+        else:
+            assert "quickscale_ui/src" in roster.gate_roots(gate), gate
+
+
+def test_owned_kit_exclusion_removes_only_its_gate() -> None:
+    """Each owned kit exclusion removes only its declared gate."""
+    starting = tuple(
+        replace(
+            package,
+            excluded_from={
+                key: reason
+                for key, reason in package.excluded_from.items()
+                if key not in ("lint", "typecheck", "environment")
+            },
+        )
+        if package.name == "quickscale_ui"
+        else package
+        for package in roster.load_packages()
+    )
+    for gate in ("lint", "typecheck", "environment"):
+        assert "quickscale_ui/src" in roster.gate_roots(gate, starting), gate
+        excluded = tuple(
+            replace(
+                package,
+                excluded_from={**package.excluded_from, gate: f"owned kit {gate} exclusion"},
+            )
+            if package.name == "quickscale_ui"
+            else package
+            for package in starting
+        )
+        assert "quickscale_ui/src" not in roster.gate_roots(gate, excluded), gate
+        for other in roster.GATES:
+            if other == gate:
+                continue
+            assert ("quickscale_ui/src" in roster.gate_roots(other, excluded)) == (
+                "quickscale_ui/src" in roster.gate_roots(other, starting)
+            ), (gate, other)
+        if gate in ("lint", "typecheck"):
+            include = roster.render_make_include(excluded)
+            lint_sections = _include_sections(include, "WS_LINT_SECTIONS")
+            typecheck_sections = _include_sections(include, "WS_TYPECHECK_SECTIONS")
+            assert ("ui" in lint_sections) == (gate != "lint")
+            assert ("ui" in typecheck_sections) == (gate != "typecheck")
+        if gate == "environment":
+            assert "quickscale_ui" not in roster.environment_roots(excluded)
+            assert "quickscale_ui" in roster.workspace_roots(excluded)
 
 
 def test_named_exclusions_remove_only_the_named_gate() -> None:
@@ -790,10 +1113,7 @@ def test_missing_roster_entry_for_a_workspace_package_fails() -> None:
         root=roster.ROOT,
         make_include=roster.DEFAULT_MAKE_INCLUDE,
     )
-    assert any(
-        "quickscale_ui has a pyproject.toml but no packages.roots entry" in error
-        for error in errors
-    )
+    assert any("quickscale_ui" in error and "no packages.roots entry" in error for error in errors)
 
 
 def test_unknown_exclusion_gate_fails() -> None:
