@@ -261,11 +261,38 @@ one, its retained local volume:
 - the production launcher shape: `predeploy.sh` then `start.sh` serving `/ready/` and
   `/healthcheck/` through the restricted runtime database URL;
 - the Compose stack on non-default ports;
-- the project's own routes and admin sections.
+- the project's own routes and admin sections;
+- browser parity with the live site (below), once the pages are in their final shape.
 
-**Exit:** each item has a command and a result in the record. **Who:** agent. Live-site parity
-(browser or screenshot comparison against production) is the maintainer's, in the final
-iteration only.
+**Browser parity with the live site.** A Playwright harness in the project's browser-test tree
+compares the local Django-served stack with the production site and writes a summary of every
+difference it finds. Copy the harness from the last migration whose harness reviewed clean
+instead of writing a new one. Building the first one is a slice of its own (§4). The harness:
+
+- reads the live menu and footer to build the reference page list, and fails when that list
+  changes, so the list and the ticket are updated together;
+- captures full-page screenshots of each page, local and live, at one desktop and one mobile
+  viewport, and compares them pixel by pixel. The difference must stay within a stated share of
+  the page area (1% at a 0.1 per-pixel threshold unless the ticket says otherwise). Regions whose
+  content changes with the data (listings, prices, counts, dates) are masked by selector;
+- compares the visible text, the menu labels and targets, the form fields, and the computed
+  fonts, colors, spacing and heights of the header, footer, links, buttons and form controls;
+- asserts the local page logs no console errors and serves every internal link and image it
+  references;
+- treats the live site as read-only: GET requests only, with no form submission, login or other
+  write against production.
+
+Pages that change on purpose (a page that now redirects, one hidden behind a setting, or content
+moved to a module) are listed in the ticket as expected differences, each with its reason and the
+check that replaces the pixel comparison. They are never masked silently. The agent runs the
+harness, fixes every unexpected difference in project-owned code (or in QuickScale with its test
+when the kit or a module causes it) and reruns it. Each difference it cannot or should not fix
+goes to the maintainer, who decides to fix or accept it; record each accepted one as a
+`project decision` in the gap ledger, or in the ticket on the port route.
+
+**Exit:** each item has a command and a result in the record, and the parity summary shows no
+unexpected difference left open. **Who:** agent, including the parity run. The maintainer only
+decides the differences the agent hands back.
 
 ### Phase 5 — Gated deploy and revert
 
@@ -459,6 +486,11 @@ Set before the first migrated deploy, for the modules the project selects:
 One entry per lesson, newest first: the lesson, its evidence (the migration it came from), and the step
 it changed. A lesson that changes no step stays a pending lead in the roadmap instead.
 
+- **2026-12-05 — A manual visual check stalls the delivery queue.** A port left the comparison
+  with the live site to the maintainer as screenshot pairs, which blocked every later slice until
+  a person reviewed them. An earlier tool-route migration had already run the same comparison as
+  an automated Playwright harness. Changed: Phase 4 browser parity with the live site, run by the
+  agent; the maintainer decides only the differences it hands back. (found in the v0.90 migrations)
 - **2026-12-04 — An oversized port slice never converged.** One port slice of 12 commits and 182
   files, reviewed as one cumulative range, ended two cycles without a clean round. Changed: §4
   one phase per slice, review the slice's own delta. (found in the v0.90 experto-ai-web migration)
@@ -524,6 +556,7 @@ with each release.
 [ ] DONOR and RECIPIENT paths confirmed
 [ ] Fresh-first throwaway recipient prepared
 [ ] Local smoke-test completed — existing pages intact and new module pages work
+[ ] Browser parity harness run against the live site; every unexpected difference fixed, every remaining one accepted by the maintainer and recorded
 [ ] Tested recipient transferred into the site repository on a migration branch (history preserved; intended deletions carried; `.git`, `media/`, `.env` and `poetry.lock` excluded; lockfile regenerated in the site checkout)
 [ ] Module env vars set in Railway (storage, notifications if added)
 [ ] When the deploy prompts for a Config File clear, recorded the printed pre-clear path and verified project/environment/service IDs before authorizing it
