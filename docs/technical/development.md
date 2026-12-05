@@ -330,16 +330,15 @@ Repository layout: [repository_layout.md](repository_layout.md).
 
 **Solution:**
 ```bash
-# Delete all sub-package venvs
-rm -rf quickscale_core/.venv quickscale_cli/.venv quickscale/.venv
-rm -rf quickscale_modules/*/.venv
+# Report a nested environment at a member root or one directory below it
+poetry run python scripts/check_workspace_environments.py
 
-# Reinstall from root
-cd /path/to/quickscale  # repository root
+# Remove the reported directories, then reinstall from the repository root
+poetry run python scripts/check_workspace_environments.py --clean
 poetry install
 ```
 
-**Prevention**: Sub-packages that could be independently invoked have `poetry.toml` with `virtualenvs.create = false` to prevent accidental local venvs. The CI will fail if stale sub-package `.venv` directories are detected.
+**Prevention**: Every workspace member except the independently built `quickscale_devtools` keeps `poetry.toml` with `virtualenvs.create = false`; the roster's `environment` exclusion records that exception (owner: maintainer tooling). `make check-workspace-environments` derives the scanned roots from `scripts/gate_registry.json`, so a newly registered package is covered without editing the check, and CI fails when it finds a nested `.venv` or a missing root-only control. The scan covers each member root and its immediate child directories and does not descend through symlinked member or child directories; a directory-valued `.venv` symlink is reported and cleanup unlinks only the link, not its target. Remove a deeper environment manually.
 
 ---
 

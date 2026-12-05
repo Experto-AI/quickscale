@@ -1587,10 +1587,53 @@ class TestCheckQuietSectionDispatch:
     """
 
     MAKEFILE_PATH = os.path.join(os.path.dirname(__file__), "..", "Makefile")
+    WORKSPACE_INCLUDE_PATH = os.path.join(
+        os.path.dirname(__file__), "..", "scripts", "workspace_packages.mk"
+    )
 
     # ------------------------------------------------------------------
     # Helpers
     # ------------------------------------------------------------------
+
+    @classmethod
+    def _include_sections(cls, key: str) -> tuple[str, ...]:
+        """Return one generated roster section list."""
+        prefix = f"{key} :="
+        with open(cls.WORKSPACE_INCLUDE_PATH, encoding="utf-8") as fh:
+            for line in fh:
+                if line.startswith(prefix):
+                    return tuple(line.split(":=", 1)[1].split())
+        raise AssertionError(f"{key} missing from {cls.WORKSPACE_INCLUDE_PATH}")
+
+    @classmethod
+    def _include_sources(cls) -> dict[str, str]:
+        """Return the generated section-to-source mapping."""
+        sections = set(cls._include_sections("WS_SECTIONS"))
+        sources: dict[str, str] = {}
+        with open(cls.WORKSPACE_INCLUDE_PATH, encoding="utf-8") as fh:
+            for line in fh:
+                if not line.startswith("WS_SRC_"):
+                    continue
+                key, _, value = line.partition(" :=")
+                section = key.removeprefix("WS_SRC_")
+                if section in sections:
+                    sources[section] = value.strip()
+        return sources
+
+    @classmethod
+    def _include_tests(cls) -> dict[str, str]:
+        """Return the generated section-to-tests mapping."""
+        sections = set(cls._include_sections("WS_SECTIONS"))
+        tests: dict[str, str] = {}
+        with open(cls.WORKSPACE_INCLUDE_PATH, encoding="utf-8") as fh:
+            for line in fh:
+                if not line.startswith("WS_TESTS_"):
+                    continue
+                key, _, value = line.partition(" :=")
+                section = key.removeprefix("WS_TESTS_")
+                if section in sections and value.strip():
+                    tests[section] = value.strip()
+        return tests
 
     def _write_fake_python(self, tmp_path: Path) -> tuple[Path, Path]:
         """Create a deterministic fake Python that logs invocations and exits 0."""
@@ -1711,6 +1754,7 @@ class TestCheckQuietSectionDispatch:
         make_override: str | None = None,
         shell_override: str | None = None,
         extra_env: dict[str, str] | None = None,
+        variables: dict[str, str] | None = None,
     ) -> tuple[subprocess.CompletedProcess[str], list[dict]]:
         """
         Run ``make check QUIET=1`` with fake Python and no-op sub-make.
@@ -1744,6 +1788,8 @@ class TestCheckQuietSectionDispatch:
             cmd.append(f"SECTIONS={sections}")
         if module:
             cmd.append(f"MODULE={module}")
+        for key, value in (variables or {}).items():
+            cmd.append(f"{key}={value}")
         cmd.append("check")
 
         result = subprocess.run(
@@ -1818,16 +1864,19 @@ class TestCheckQuietSectionDispatch:
 
         ruff_check = self._ruff_check_invocations(events)
         ruff_check_str = " ".join(" ".join(a) for a in ruff_check)
-        assert "quickscale/src" in ruff_check_str
-        assert "quickscale_core/src" in ruff_check_str
-        assert "quickscale_cli/src" in ruff_check_str
-        assert "quickscale_devtools/src" in ruff_check_str
+        mypy_str = " ".join(" ".join(a) for a in self._mypy_invocations(events))
+        lint_sections = set(self._include_sections("WS_LINT_SECTIONS"))
+        typecheck_sections = set(self._include_sections("WS_TYPECHECK_SECTIONS"))
+        for section, source in self._include_sources().items():
+            assert (source in ruff_check_str) == (section in lint_sections), section
+            assert (source in mypy_str) == (section in typecheck_sections), section
 
         assert self._pytest_invocations(events) == [], (
             "QUIET=1 must delegate the unit lane instead of running an inline pytest"
         )
         delegated = self._delegated_unit_args(make_log)
-        assert "SECTIONS=quickscale core cli devtools ui" in delegated
+        roster_sections = " ".join(self._include_sections("WS_SECTIONS"))
+        assert f"SECTIONS={roster_sections}" in delegated
         assert "MODULE=" in delegated
 
     def test_default_includes_modules_when_present(self, tmp_path: Path) -> None:
@@ -1910,9 +1959,11 @@ class TestCheckQuietSectionDispatch:
         assert result.returncode == 0
 
         ruff_check_str = " ".join(" ".join(a) for a in self._ruff_check_invocations(events))
-        assert "quickscale_core/src" in ruff_check_str
-        assert "quickscale/src" not in ruff_check_str
-        assert "quickscale_cli/src" not in ruff_check_str
+        lint_sections = set(self._include_sections("WS_LINT_SECTIONS"))
+        sources = self._include_sources()
+        assert ("quickscale_core/src" in ruff_check_str) == ("core" in lint_sections)
+        for section in ("quickscale", "cli", "devtools", "ui"):
+            assert sources[section] not in ruff_check_str, section
 
         delegated = self._delegated_unit_args(make_log)
         assert "SECTIONS=core" in delegated
@@ -1931,8 +1982,9 @@ class TestCheckQuietSectionDispatch:
         assert result.returncode == 0
 
         ruff_str = " ".join(" ".join(a) for a in self._ruff_check_invocations(events))
-        assert "quickscale_core/src" in ruff_str
-        assert "quickscale_cli/src" in ruff_str
+        lint_sections = set(self._include_sections("WS_LINT_SECTIONS"))
+        assert ("quickscale_core/tests" in ruff_str) == ("core" in lint_sections)
+        assert ("quickscale_cli/tests" in ruff_str) == ("cli" in lint_sections)
 
         delegated = self._delegated_unit_args(make_log)
         assert "SECTIONS=core cli" in delegated
@@ -1964,8 +2016,8 @@ class TestCheckQuietSectionDispatch:
             "QUIET=1 path must not reference hardcoded TEST_DIRS"
         )
 
-    def test_quiet_path_filters_by_active_sections(self) -> None:
-        """Makefile QUIET=1 path filters source dirs by ACTIVE_SECTIONS."""
+    def test_quiet_path_uses_roster_section_lists(self) -> None:
+        """Makefile QUIET=1 path derives dirs from the generated roster lists."""
         with open(self.MAKEFILE_PATH, encoding="utf-8") as fh:
             content = fh.read()
 
@@ -1973,11 +2025,37 @@ class TestCheckQuietSectionDispatch:
         assert check_start >= 0
         section = content[check_start:]
 
-        # Verify the QUIET path uses $(filter ... $(ACTIVE_SECTIONS)) for source dirs
-        assert "$(filter quickscale,$(ACTIVE_SECTIONS))" in section
-        assert "$(filter core,$(ACTIVE_SECTIONS))" in section
-        assert "$(filter cli,$(ACTIVE_SECTIONS))" in section
-        assert "$(filter devtools,$(ACTIVE_SECTIONS))" in section
+        assert "$(foreach section,$(TYPECHECK_SECTIONS),$(WS_SRC_$(section)))" in section
+        assert (
+            "$(foreach section,$(LINT_SECTIONS),$(WS_SRC_$(section)) $(WS_TESTS_$(section)))"
+            in section
+        )
+        assert "$(filter quickscale,$(ACTIVE_SECTIONS))" not in section
+        assert "$(filter core,$(ACTIVE_SECTIONS))" not in section
+
+    def test_quiet_named_lint_exclusion_keeps_typing_coverage(self, tmp_path: Path) -> None:
+        """A named lint exclusion removes lint only; type checking keeps its live coverage."""
+        live_lint = self._include_sections("WS_LINT_SECTIONS")
+        live_typecheck = set(self._include_sections("WS_TYPECHECK_SECTIONS"))
+        sources = self._include_sources()
+        _, make_log, fake_make = self._write_fake_make(tmp_path)
+        result, events = self._run_quiet_check(
+            tmp_path,
+            make_override=str(fake_make),
+            variables={
+                "WS_LINT_SECTIONS": " ".join(section for section in live_lint if section != "ui")
+            },
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+
+        ruff_check = " ".join(" ".join(a) for a in self._ruff_check_invocations(events))
+        mypy = " ".join(" ".join(a) for a in self._mypy_invocations(events))
+        assert sources["ui"] not in ruff_check
+        assert (sources["ui"] in mypy) == ("ui" in live_typecheck)
+        for section in live_lint:
+            if section == "ui":
+                continue
+            assert sources[section] in ruff_check, section
 
     def test_quiet_path_skips_pytest_when_no_core_cli(self) -> None:
         """Makefile QUIET=1 unit delegation is guarded by the section filter."""
@@ -2010,8 +2088,8 @@ class TestCheckQuietSectionDispatch:
     # Ruff test-directory parity in QUIET mode
     # ------------------------------------------------------------------
 
-    def test_quiet_ruff_includes_core_cli_test_dirs(self, tmp_path: Path) -> None:
-        """Default QUIET=1 Ruff includes core and CLI test dirs alongside src."""
+    def test_quiet_ruff_includes_eligible_test_dirs(self, tmp_path: Path) -> None:
+        """Default QUIET=1 Ruff includes test dirs only for eligible sections."""
         result, events = self._run_quiet_check(tmp_path)
         assert result.returncode == 0, (
             f"make check QUIET=1 failed: {result.stdout}\n{result.stderr}"
@@ -2019,24 +2097,16 @@ class TestCheckQuietSectionDispatch:
 
         ruff_check = self._ruff_check_invocations(events)
         ruff_check_str = " ".join(" ".join(a) for a in ruff_check)
-        assert "quickscale_core/tests" in ruff_check_str, (
-            "QUIET=1 Ruff check must include quickscale_core/tests"
-        )
-        assert "quickscale_cli/tests" in ruff_check_str, (
-            "QUIET=1 Ruff check must include quickscale_cli/tests"
-        )
-
         ruff_format = self._ruff_format_invocations(events)
         ruff_format_str = " ".join(" ".join(a) for a in ruff_format)
-        assert "quickscale_core/tests" in ruff_format_str, (
-            "QUIET=1 Ruff format must include quickscale_core/tests"
-        )
-        assert "quickscale_cli/tests" in ruff_format_str, (
-            "QUIET=1 Ruff format must include quickscale_cli/tests"
-        )
+        lint_sections = set(self._include_sections("WS_LINT_SECTIONS"))
+        for section, tests_path in self._include_tests().items():
+            expected = section in lint_sections
+            assert (tests_path in ruff_check_str) == expected, section
+            assert (tests_path in ruff_format_str) == expected, section
 
     def test_quiet_mypy_src_only(self, tmp_path: Path) -> None:
-        """Default QUIET=1 MyPy covers only source dirs, not test dirs."""
+        """Default QUIET=1 MyPy covers only eligible source dirs, not test dirs."""
         result, events = self._run_quiet_check(tmp_path)
         assert result.returncode == 0, (
             f"make check QUIET=1 failed: {result.stdout}\n{result.stderr}"
@@ -2044,11 +2114,11 @@ class TestCheckQuietSectionDispatch:
 
         mypy_calls = self._mypy_invocations(events)
         mypy_str = " ".join(" ".join(a) for a in mypy_calls)
-        assert "quickscale_core/src" in mypy_str
-        assert "quickscale_core/tests" not in mypy_str, (
-            "QUIET=1 MyPy must NOT include core test dirs"
-        )
-        assert "quickscale_cli/tests" not in mypy_str, "QUIET=1 MyPy must NOT include CLI test dirs"
+        typecheck_sections = set(self._include_sections("WS_TYPECHECK_SECTIONS"))
+        for section, source in self._include_sources().items():
+            assert (source in mypy_str) == (section in typecheck_sections), section
+        for tests_path in self._include_tests().values():
+            assert tests_path not in mypy_str, tests_path
 
     def test_quiet_module_ruff_includes_test_dirs_when_present(self, tmp_path: Path) -> None:
         """QUIET=1 Ruff for modules includes test dirs when they exist."""
@@ -2117,7 +2187,8 @@ class TestCheckQuietSectionDispatch:
             "QUIET=1 must not bypass the non-quiet unit command with inline pytest"
         )
         delegated = self._delegated_unit_args(make_log)
-        assert "SECTIONS=quickscale core cli devtools ui" in delegated
+        roster_sections = " ".join(self._include_sections("WS_SECTIONS"))
+        assert f"SECTIONS={roster_sections}" in delegated
         assert "quickscale_modules/testmod" not in delegated, (
             "the delegated unit lane must not include module test dirs"
         )

@@ -60,7 +60,8 @@
                 "excluded_from": {
                     "unit": "the maintainer-only devtools distribution has no test suite",
                     "coverage": "the maintainer-only devtools distribution has no test suite",
-                    "version": "the maintainer-only devtools distribution carries no runtime __version__; its pyproject version is checked by the version tool"
+                    "version": "the maintainer-only devtools distribution carries no runtime __version__; its pyproject version is checked by the version tool",
+                    "environment": "the maintainer-only devtools distribution is intentionally independently buildable, so its isolated build environment is outside the root-only Poetry scan (owner: maintainer tooling)"
                 }
             },
             {

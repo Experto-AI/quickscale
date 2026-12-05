@@ -80,7 +80,7 @@
         seal-module seal-modules seal-status \
         legacy-mount legacy-unmount legacy-status \
         version-check version-update bump-version \
-        check-gate-suites isolation-conformance \
+        check-gate-suites check-workspace-environments isolation-conformance \
         security-negative-probes refresh-action-pins \
         check-gate-parity check-ci-gate-generation \
         help
@@ -248,6 +248,12 @@ SECTION_VARS := $(foreach section,$(RAW_SECTION_VARS),$(if $(filter module,$(sec
 SELECTED_SECTIONS := $(strip $(foreach arg,$(SECTION_FLAG_ARGS),$(call map_section,$(arg))))
 DEFAULT_SECTIONS := $(WS_SECTIONS) modules
 ACTIVE_SECTIONS := $(if $(SECTION_VARS),$(SECTION_VARS),$(if $(SELECTED_SECTIONS),$(SELECTED_SECTIONS),$(DEFAULT_SECTIONS)))
+# Static lanes iterate the generated roster, so a newly registered workspace
+# package reaches lint, format and typecheck without a Makefile edit.  A named
+# ``excluded_from`` entry removes only that gate; focused section flags still
+# narrow ACTIVE_SECTIONS.
+LINT_SECTIONS := $(filter $(WS_LINT_SECTIONS),$(ACTIVE_SECTIONS))
+TYPECHECK_SECTIONS := $(filter $(WS_TYPECHECK_SECTIONS),$(ACTIVE_SECTIONS))
 # ``MODULE`` may be supplied as a recursive command-line variable.  Read its
 # raw value here so Make cannot evaluate caller-controlled functions while it
 # parses the file; recipe-local validation and quoting remain responsible for
@@ -311,6 +317,7 @@ help:
 	@echo "  make release-gate         - Post-ci-e2e closeout lanes (seal freshness + migration topology + generated-project proof + integration/typecheck/e2e/quality; SKIP_STEPS_COVERED_BY_CI_E2E=1 skips lanes ci-e2e already ran)"
 	@echo "  make quality              - Full quality analysis (dead code, complexity, duplication)"
 	@echo "  make lint-frontend        - Lint React theme templates (ESLint + TypeScript)"
+	@echo "  make check-workspace-environments - Fail on stale nested Poetry environments (CI uses this)"
 	@echo "  make frontend-proof       - Render showcase_react, run the rendered lint proof, then run pnpm install/type-check/build"
 	@echo "  make smoke-install        - Install a source build or a verified release candidate, then run CLI smoke probes"
 	@echo "  make lint-agent           - Lint .agent adapter shell scripts"
@@ -851,34 +858,29 @@ test-postgres-provisioning:
 
 # --- Lint / Format ---
 
+# One command block per roster section; the foreach over LINT_SECTIONS or
+# TYPECHECK_SECTIONS in each recipe expands only the active, gate-eligible
+# members, so a newly registered package joins the lane without a new branch.
+define lint_package
+echo "📦 Linting $(WS_PACKAGE_$(1))..."; $(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_$(1)) $(WS_TESTS_$(1)); $(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) --check $(WS_SRC_$(1)) $(WS_TESTS_$(1));
+endef
+
+define lint_fix_package
+echo "📦 Lint-fixing $(WS_PACKAGE_$(1))..."; $(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_$(1)) $(WS_TESTS_$(1)) --fix; $(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_$(1)) $(WS_TESTS_$(1));
+endef
+
+define typecheck_package
+echo "📦 Type checking $(WS_PACKAGE_$(1))..."; $(PYTHON) -m mypy $(WS_SRC_$(1)) --show-error-codes;
+endef
+
+define format_package
+echo "📦 Formatting $(WS_PACKAGE_$(1))..."; $(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_$(1)) $(WS_TESTS_$(1));
+endef
+
 # Run linting (check only, no changes)
 lint:
 	@set -e; \
-	if [ -n "$(filter quickscale,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Linting quickscale..."; \
-		$(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_quickscale); \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) --check $(WS_SRC_quickscale); \
-	fi; \
-	if [ -n "$(filter core,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Linting quickscale_core..."; \
-		$(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_core) $(WS_TESTS_core); \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) --check $(WS_SRC_core) $(WS_TESTS_core); \
-	fi; \
-	if [ -n "$(filter cli,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Linting quickscale_cli..."; \
-		$(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_cli) $(WS_TESTS_cli); \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) --check $(WS_SRC_cli) $(WS_TESTS_cli); \
-	fi; \
-	if [ -n "$(filter devtools,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Linting quickscale_devtools..."; \
-		$(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_devtools); \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) --check $(WS_SRC_devtools); \
-	fi; \
-	if [ -n "$(filter ui,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Linting quickscale_ui..."; \
-		$(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_ui) $(WS_TESTS_ui); \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) --check $(WS_SRC_ui) $(WS_TESTS_ui); \
-	fi; \
+	$(foreach section,$(LINT_SECTIONS),$(call lint_package,$(section))) \
 	if [ -n "$(filter modules,$(ACTIVE_SECTIONS))" ]; then \
 		if [ -n "$(MODULE)" ] && [ ! -d "quickscale_modules/$(MODULE)" ]; then \
 			echo "Error: MODULE=$(MODULE) does not exist."; \
@@ -907,31 +909,7 @@ lint:
 # Run linting with auto-fix
 lint-fix:
 	@set -e; \
-	if [ -n "$(filter quickscale,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Lint-fixing quickscale..."; \
-		$(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_quickscale) --fix; \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_quickscale); \
-	fi; \
-	if [ -n "$(filter core,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Lint-fixing quickscale_core..."; \
-		$(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_core) $(WS_TESTS_core) --fix; \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_core) $(WS_TESTS_core); \
-	fi; \
-	if [ -n "$(filter cli,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Lint-fixing quickscale_cli..."; \
-		$(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_cli) $(WS_TESTS_cli) --fix; \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_cli) $(WS_TESTS_cli); \
-	fi; \
-	if [ -n "$(filter devtools,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Lint-fixing quickscale_devtools..."; \
-		$(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_devtools) --fix; \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_devtools); \
-	fi; \
-	if [ -n "$(filter ui,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Lint-fixing quickscale_ui..."; \
-		$(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_ui) $(WS_TESTS_ui) --fix; \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_ui) $(WS_TESTS_ui); \
-	fi; \
+	$(foreach section,$(LINT_SECTIONS),$(call lint_fix_package,$(section))) \
 	if [ -n "$(filter modules,$(ACTIVE_SECTIONS))" ]; then \
 		if [ -n "$(MODULE)" ] && [ ! -d "quickscale_modules/$(MODULE)" ]; then \
 			echo "Error: MODULE=$(MODULE) does not exist."; \
@@ -960,26 +938,7 @@ lint-fix:
 # Run type checking (uses mypy.ini config from project root)
 typecheck:
 	@set -e; \
-	if [ -n "$(filter quickscale,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Type checking quickscale..."; \
-		$(PYTHON) -m mypy $(WS_SRC_quickscale) --show-error-codes; \
-	fi; \
-	if [ -n "$(filter core,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Type checking quickscale_core..."; \
-		$(PYTHON) -m mypy $(WS_SRC_core) --show-error-codes; \
-	fi; \
-	if [ -n "$(filter cli,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Type checking quickscale_cli..."; \
-		$(PYTHON) -m mypy $(WS_SRC_cli) --show-error-codes; \
-	fi; \
-	if [ -n "$(filter devtools,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Type checking quickscale_devtools..."; \
-		$(PYTHON) -m mypy $(WS_SRC_devtools) --show-error-codes; \
-	fi; \
-	if [ -n "$(filter ui,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Type checking quickscale_ui..."; \
-		$(PYTHON) -m mypy $(WS_SRC_ui) --show-error-codes; \
-	fi; \
+	$(foreach section,$(TYPECHECK_SECTIONS),$(call typecheck_package,$(section))) \
 	if [ -n "$(filter modules,$(ACTIVE_SECTIONS))" ]; then \
 		if [ -n "$(MODULE)" ] && [ ! -d "quickscale_modules/$(MODULE)" ]; then \
 			echo "Error: MODULE=$(MODULE) does not exist."; \
@@ -1023,26 +982,7 @@ lint-agent:
 # Format code with ruff
 format:
 	@set -e; \
-	if [ -n "$(filter quickscale,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Formatting quickscale..."; \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_quickscale); \
-	fi; \
-	if [ -n "$(filter core,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Formatting quickscale_core..."; \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_core) $(WS_TESTS_core); \
-	fi; \
-	if [ -n "$(filter cli,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Formatting quickscale_cli..."; \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_cli) $(WS_TESTS_cli); \
-	fi; \
-	if [ -n "$(filter devtools,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Formatting quickscale_devtools..."; \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_devtools); \
-	fi; \
-	if [ -n "$(filter ui,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Formatting quickscale_ui..."; \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_ui) $(WS_TESTS_ui); \
-	fi; \
+	$(foreach section,$(LINT_SECTIONS),$(call format_package,$(section))) \
 	if [ -n "$(filter modules,$(ACTIVE_SECTIONS))" ]; then \
 		if [ -n "$(MODULE)" ] && [ ! -d "quickscale_modules/$(MODULE)" ]; then \
 			echo "Error: MODULE=$(MODULE) does not exist."; \
@@ -1200,6 +1140,13 @@ isolation-conformance:
 		scripts/provision_ci_postgres.sh run --profile isolation -- scripts/test_isolation_conformance.sh; \
 	fi
 
+# Fail when a workspace member keeps a nested Poetry environment or lacks the
+# root-only poetry.toml control.  Membership and intentional exceptions come
+# from scripts/gate_registry.json, so a registered package is covered without
+# editing this recipe.
+check-workspace-environments:
+	@$(PYTHON) scripts/check_workspace_environments.py
+
 # --- Gate Wiring Currency Check ---
 
 # Verify that every file generated from scripts/gate_registry.json is current:
@@ -1253,34 +1200,8 @@ check:
 	@$(PYTHON) scripts/check_workflow_security.py --preflight
 	@set -e; \
 	if [ -n "$(QUIET)" ]; then \
-		q_src_dirs=""; \
-		if [ -n "$(filter quickscale,$(ACTIVE_SECTIONS))" ]; then \
-			q_src_dirs="$$q_src_dirs $(WS_SRC_quickscale)"; \
-		fi; \
-		if [ -n "$(filter core,$(ACTIVE_SECTIONS))" ]; then \
-			q_src_dirs="$$q_src_dirs $(WS_SRC_core)"; \
-		fi; \
-		if [ -n "$(filter cli,$(ACTIVE_SECTIONS))" ]; then \
-			q_src_dirs="$$q_src_dirs $(WS_SRC_cli)"; \
-		fi; \
-		if [ -n "$(filter devtools,$(ACTIVE_SECTIONS))" ]; then \
-			q_src_dirs="$$q_src_dirs $(WS_SRC_devtools)"; \
-		fi; \
-		if [ -n "$(filter ui,$(ACTIVE_SECTIONS))" ]; then \
-			q_src_dirs="$$q_src_dirs $(WS_SRC_ui)"; \
-		fi; \
-		q_src_dirs="$$(echo $$q_src_dirs)"; \
-		q_ruff_dirs="$$q_src_dirs"; \
-		if [ -n "$(filter core,$(ACTIVE_SECTIONS))" ]; then \
-			q_ruff_dirs="$$q_ruff_dirs $(WS_TESTS_core)"; \
-		fi; \
-		if [ -n "$(filter cli,$(ACTIVE_SECTIONS))" ]; then \
-			q_ruff_dirs="$$q_ruff_dirs $(WS_TESTS_cli)"; \
-		fi; \
-		if [ -n "$(filter ui,$(ACTIVE_SECTIONS))" ]; then \
-			q_ruff_dirs="$$q_ruff_dirs $(WS_TESTS_ui)"; \
-		fi; \
-		q_ruff_dirs="$$(echo $$q_ruff_dirs)"; \
+		q_src_dirs="$(strip $(foreach section,$(TYPECHECK_SECTIONS),$(WS_SRC_$(section))))"; \
+		q_ruff_dirs="$(strip $(foreach section,$(LINT_SECTIONS),$(WS_SRC_$(section)) $(WS_TESTS_$(section))))"; \
 		if [ -n "$$q_ruff_dirs" ]; then \
 			$(PYTHON) -m ruff check $$q_ruff_dirs --quiet; \
 			$(PYTHON) -m ruff format --check $$q_ruff_dirs --quiet; \

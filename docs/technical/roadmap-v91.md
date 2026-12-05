@@ -22,8 +22,7 @@ and pass `--base v91` to `ready` and `sync`.
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | SA489 | Gate live serving on unfinished restore evidence | 3 | SA397, SA573 | Optional |
-| SA503 | Derive workspace lint, typing and environment checks from the roster | 2 | — | Optional |
-| SA504 | Route scoped module tests through the owned database profile | 2 | SA503 | Optional |
+| SA504 | Route scoped module tests through the owned database profile | 2 | — | Optional |
 | SA514 | Use named apply descriptors for the remaining stages | 3 | SA397 | Optional |
 | SA573 | Re-verify post-release update delivery on migrated vintages | 1 | SA397 | Optional |
 | SA488 | Retire active checks older than the migrated v0.90 baseline | 1 | SA573, SA397 | Optional |
@@ -84,27 +83,27 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | — | — | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
-| 2 | — | — | SA503 → SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 → QST15 |
+| 2 | — | — | SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 → QST15 |
 | 3 | — | — | SA489 → SA514 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA601 |
 | 4 | — | — | SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA573 → SA488 … SA571
-Track 2: — ► — ► SA503 → SA504 … QST15
+Track 2: — ► — ► SA504 → SA581 … QST15
 Track 3: — ► — ► SA489 → SA514 … SA601
 Track 4: — ► — ► SA530 → SA531 … SA576
-Next ready work: SA503 (Track 2)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA573 | in progress in `quickscale-wt-track1` (2 commits ahead) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
-| 2 | SA503 | yes: no open dependency | yes: idle `quickscale-wt-track2` on `v91` | task tier | into `v91` after review, serialized queue | — |
+| 1 | SA573 | no: SA397 | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
+| 2 | SA504 | in progress in `quickscale-wt-track2` (dirty tree) | yes: idle `quickscale-wt-track2` on `v91` | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA489 | no: SA397, SA573 | no: waits for publication closeout and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 | 4 | SA530 | in progress in `quickscale-wt-track4` (1 commits ahead) | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 
-Track 2 runs SA503 → SA504 → SA581 in the early lane; QST9 and later wait for SA397. Every `v90` merge after QST7's renames maps `scripts/`, `Makefile` and `.github/workflows/` changes onto the purpose-based paths and job names, then reruns gate parity and CI generation.
+Track 2 runs SA504 → SA581 in the early lane; QST9 and later wait for SA397. Every `v90` merge after QST7's renames maps `scripts/`, `Makefile` and `.github/workflows/` changes onto the purpose-based paths and job names, then reruns gate parity and CI generation.
 Tracks 3 and 4 wait for SA397 and SA573. Track 1 starts here after publication closeout. SA564 and SA557 wait for SA581 because
 all three change the module-convention tests.
 
@@ -232,20 +231,13 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   why → arch `parity-gates-instead-of-single-source`; "Remove a copy, never only add a station"
   QST7 recorded the split-control inventory in `scripts/README.md` § Purpose-based inventory.
 
-- [ ] **SA503 — Derive workspace lint, typing and environment checks from the roster. Tier 2-full, Track 2.**
-  After release. **Ownership** workspace roster and static-check dispatch. **Scope and acceptance**
-  Discover eligible workspace members once and consume explicit owned exceptions. Prove a newly
-  eligible package reaches each applicable gate and a deliberate exclusion is honored.
-  **Audit** `workspace-static-roster-scope` `root-poetry-venv-scope`. **Dependencies** —.
-  Use the root workspace membership and package manifest metadata to identify eligible
-  members. List each exception with an owner and the lint, typing and environment checks it
-  affects. Include a newly eligible package and one explicit exclusion in the same control.
+- [x] **SA503 — Derive workspace lint, typing and environment checks from the roster. Tier 2-full, Track 2.**
 
 - [ ] **SA504 — Route scoped module tests through the owned database profile. Tier 2-full, Track 2.**
   After release. **Ownership** Make scoped test dispatch and module integration runner. **Scope and
   acceptance** Delegate database scopes to the existing owned PostgreSQL and coverage runner. Prove
   a scoped test starts without an ambient database and focused pure checks stay light.
-  **Audit** T `scoped-module-test-profile`. **Dependencies** SA503.
+  **Audit** T `scoped-module-test-profile`. **Dependencies** —.
   List the database-backed scopes and pure targets with their Make invocations before
   editing dispatch. Run the selected PostgreSQL scope without an ambient database and verify
   the existing runner owns its setup and teardown.
