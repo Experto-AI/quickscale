@@ -99,7 +99,7 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA573 | in progress in `quickscale-wt-track1` (3 commits ahead) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
-| 2 | SA504 | in progress in `quickscale-wt-track2` (1 commits ahead) | no: user triage of the open findings | task tier | after a clean review of `7d33d83ee..HEAD`, serialized queue | — |
+| 2 | SA504 | in progress in `quickscale-wt-track2` (1 commits ahead) | yes: user kept the fixture scrub 2026-12-05; one review cycle of `7d33d83ee..HEAD` | task tier | after a clean review of `7d33d83ee..HEAD`, serialized queue | — |
 | 3 | SA489 | no: SA397, SA573 | no: waits for publication closeout and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 | 4 | SA530 | in progress in `quickscale-wt-track4` (1 commits ahead) | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 
@@ -245,9 +245,9 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   review/gate cycle. why → tech `scoped-module-test-profile`.
   Progress: checkpoint `5f0a5540b` on `wt-track2`, not merged, green: focused checks (lint,
   typecheck, 124 focused/worker/recorder tests).
-  Closure criteria: (1) user triage of the open runner-control fixture hermeticity finding — keep,
-  defer or drop the final `SECTIONS`/`SECTION` scrub verification; (2) if kept, one review cycle
-  confirms `7d33d83ee..HEAD`, then the task gate and merge.
+  Closure criteria: (1) done 2026-12-05: the user kept the final `SECTIONS`/`SECTION` scrub of the
+  runner-control fixtures; (2) one review cycle confirms `7d33d83ee..HEAD`, the scrub and its
+  control included, then the task gate and merge.
   Resume: Read `git log -1 5f0a5540b` first. The next delivery reviews `7d33d83ee..HEAD` as one
   delta, checkpoint included.
 
