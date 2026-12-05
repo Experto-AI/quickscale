@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from scripts import check_module_conventions as checker
+from scripts.module_conventions import core
 from scripts.tests_module_conventions._support import (
     GOLDEN_README,
     REPO_ROOT,
@@ -116,3 +117,77 @@ def test_missing_modules_root_is_authority_failure(tmp_path: Path) -> None:
 def test_main_reports_authority_failure(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert checker.main([str(tmp_path)]) == 2
     assert "ERROR:" in capsys.readouterr().err
+
+
+# The retired core split control's exact-diagnostic corpus now
+# lives with the rule's own behavior tests.
+def _write(root: Path, relative: str, text: str) -> None:
+    path = root / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def _no_manifests(root: Path) -> None:
+    (root / "quickscale_modules").mkdir(parents=True)
+
+
+def _missing_package(root: Path) -> None:
+    _write(root, "quickscale_modules/demo/module.yml", "name: demo\n")
+
+
+def _name_mismatch(root: Path) -> None:
+    _write(root, "quickscale_modules/demo/module.yml", "name: other\n")
+    _write(root, "quickscale_modules/demo/src/quickscale_modules_demo/__init__.py", "")
+
+
+def _no_name(root: Path) -> None:
+    _write(root, "quickscale_modules/demo/module.yml", "config: {}\n")
+
+
+def _not_mapping(root: Path) -> None:
+    _write(root, "quickscale_modules/demo/module.yml", "- a\n- b\n")
+
+
+def _duplicate_key(root: Path) -> None:
+    _write(root, "quickscale_modules/demo/module.yml", "name: demo\nname: demo\n")
+
+
+CASE_BUILDERS = {
+    "no_manifests": _no_manifests,
+    "missing_package": _missing_package,
+    "name_mismatch": _name_mismatch,
+    "no_name": _no_name,
+    "not_mapping": _not_mapping,
+    "duplicate_key": _duplicate_key,
+}
+
+#: (case, expected message) captured from the pre-split module; each message
+#: is exact, so wording and the fail-closed behavior are both pinned.
+EXACT_FINDINGS = (
+    ("no_manifests", "No source manifests found under {root}/quickscale_modules"),
+    (
+        "missing_package",
+        "Module package missing: quickscale_modules/demo/src/quickscale_modules_demo "
+        "or quickscale_modules/demo/src/qs_demo",
+    ),
+    (
+        "name_mismatch",
+        "quickscale_modules/demo/module.yml declares 'other', not its directory name",
+    ),
+    ("no_name", "quickscale_modules/demo/module.yml has no valid name"),
+    ("not_mapping", "quickscale_modules/demo/module.yml must contain a mapping"),
+    ("duplicate_key", "quickscale_modules/demo/module.yml: Duplicate YAML key: 'name'"),
+)
+
+
+@pytest.mark.parametrize(
+    ("case", "expected"),
+    EXACT_FINDINGS,
+    ids=[case for case, _ in EXACT_FINDINGS],
+)
+def test_authority_findings_are_exact(case: str, expected: str, tmp_path: Path) -> None:
+    root = tmp_path / case
+    CASE_BUILDERS[case](root)
+    with pytest.raises(core.AuthorityError) as excinfo:
+        core.load_corpus(root)
+    assert str(excinfo.value) == expected.format(root=root)

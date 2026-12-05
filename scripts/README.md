@@ -147,22 +147,24 @@ file only when it still pins a live parity contract; otherwise it deletes the co
 rule's own behavior tests assert every diagnostic it pins, and records a one-line reason for each
 kept file.
 
-- Module-convention splits: `tests_module_conventions/test_identity_parity.py` (identity rules,
-  including rule 29), `test_docs_parity.py` (docs rules), `test_settings_parity.py` (setting rules),
-  `test_routes_parity.py` (route and URL rules), `test_models_parity.py` (model rules),
-  `test_package_parity.py` (package and tooling rules), `test_dependencies_parity.py` (dependency
-  and layer rules), `test_analytics_parity.py` (analytics rules), `test_redaction_parity.py`
-  (redaction rules), `test_webhooks_parity.py` (webhook rules), `test_core_parity.py` (core corpus
-  and shared AST rules), `test_rule_44_parity.py` (role-check rule), `test_misc_parity.py`
-  (remaining small rules).
+- Module-convention splits retired (their exact-diagnostic corpora now live in the owning
+  `tests_module_conventions/test_<family>.py` behavior tests): `test_analytics_parity.py`
+  (analytics rules), `test_core_parity.py` (core corpus and shared AST rules),
+  `test_dependencies_parity.py` (dependency and layer rules), `test_docs_parity.py` (docs rules),
+  `test_misc_parity.py` (remaining small rules), `test_redaction_parity.py` (redaction rules).
+- Module-convention splits remaining: `test_identity_parity.py` (identity rules, including rule 29),
+  `test_settings_parity.py` (setting rules), `test_routes_parity.py` (route and URL rules),
+  `test_models_parity.py` (model rules), `test_package_parity.py` (package and tooling rules),
+  `test_rule_44_parity.py` (role-check rule), `test_webhooks_parity.py` (webhook rules).
 - Top-level gate-script splits: `test_check_project_contract_vintage_split_parity.py` (project-contract vintage),
   `test_check_module_core_compatibility_split_parity.py` (module/core compatibility),
   `test_check_module_core_imports_parity.py` (module/core import linter),
   `test_check_website_migration_smoke_split_parity.py` (website-migration smoke),
   `test_check_workflow_security_parity.py` (workflow security), `test_security_gates_split_parity.py`
   (security scanners), `test_check_csrf_exempt_gate_parity.py` (CSRF-exempt AST),
-  `test_check_coverage_policy_parity.py` (coverage policy), `test_publish_module_split_parity.py`
-  (module publish/seal), `test_frontend_lint_publish_parity.py` (frontend lint/publish parity),
+  `test_check_coverage_policy_parity.py` (coverage policy),   `test_publish_module_split_parity.py`
+  (module publish/seal), `test_frontend_lint_publish_parity.py` (frontend lint/publish parity;
+  retained as the live publish-vs-branch-CI proof contract),
   `test_gate_registry_split_parity.py` (gate-registry split), `test_gate_parity.py` (generated gate
   wiring; production check, not a split control; `check_gate_parity.py` is its production checker).
 
