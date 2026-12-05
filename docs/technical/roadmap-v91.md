@@ -92,13 +92,13 @@ Track 1: — ► — ► SA573 → SA488 … SA571
 Track 2: — ► — ► SA581 → QST9 … QST15
 Track 3: — ► — ► SA489 → SA514 … SA601
 Track 4: — ► — ► SA530 → SA531 … SA576
-Next ready work: SA581 (Track 2)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA573 | in progress in `quickscale-wt-track1` (dirty tree) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
-| 2 | SA581 | yes: no open dependency | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
+| 2 | SA581 | in progress in `quickscale-wt-track2` (dirty tree) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA489 | no: SA397, SA573 | no: waits for publication closeout and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 | 4 | SA530 | in progress in `quickscale-wt-track4` (1 commits ahead) | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 
@@ -252,6 +252,18 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   and lists the top-level gate-script controls; the next dispatch resumes there. Second-slice
   per-family covered-branch baselines (baseline = result): identity 602/652, settings 565/626,
   routes 877/978, models 369/408, package 829/916, rule 44 261/270, webhooks 297/370.
+  **Progress (2026-12-05, third slice):** retired the top-level gate-script split controls for
+  module/core compatibility, module/core imports, website-migration smoke, workflow security,
+  security scanners and CSRF-exempt AST; their uncovered diagnostics and live structural checks
+  now live in the owning behavior tests. Remaining top-level controls for the next dispatch:
+  project-contract vintage, coverage policy, module publish/seal and the gate-registry split.
+  Third-slice evidence: the exact baseline and result pytest selections, the `coverage run` and
+  `coverage json --fail-under=0` commands, the 16-file checker selector and the per-gate
+  covered-branch baselines are recorded in
+  [the slice-3 coverage evidence](../planning/sa581-slice3-coverage-evidence.md); the baseline
+  suite was red (1,163 passed, 21 failed: 20 publish-module parity + 1 security help) and its
+  capture is comparison data only; the result was 394 passed; branch coverage did not drop
+  (website smoke 2/40 -> 3/40).
 
 - [x] **SA503 — Derive workspace lint, typing and environment checks from the roster. Tier 2-full, Track 2.**
 

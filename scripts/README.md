@@ -158,17 +158,20 @@ kept file.
   (role-check rule) and `test_webhooks_parity.py` (webhook rules).
 - Module-convention splits remaining: none. Their diagnostics are asserted by the owning
   `tests_module_conventions/test_<family>.py` behavior tests.
-- Top-level gate-script splits (the next SA581 slice): `test_check_project_contract_vintage_split_parity.py` (project-contract vintage),
-  `test_check_module_core_compatibility_split_parity.py` (module/core compatibility),
-  `test_check_module_core_imports_parity.py` (module/core import linter),
-  `test_check_website_migration_smoke_split_parity.py` (website-migration smoke),
+- Top-level gate-script splits retired (their uncovered diagnostics and live structural checks now
+  live in the owning behavior tests): `test_check_module_core_compatibility_split_parity.py`
+  (module/core compatibility), `test_check_module_core_imports_parity.py` (module/core import
+  linter), `test_check_website_migration_smoke_split_parity.py` (website-migration smoke),
   `test_check_workflow_security_parity.py` (workflow security), `test_security_gates_split_parity.py`
-  (security scanners), `test_check_csrf_exempt_gate_parity.py` (CSRF-exempt AST),
-  `test_check_coverage_policy_parity.py` (coverage policy),   `test_publish_module_split_parity.py`
-  (module publish/seal), `test_frontend_lint_publish_parity.py` (frontend lint/publish parity;
-  retained as the live publish-vs-branch-CI proof contract),
-  `test_gate_registry_split_parity.py` (gate-registry split), `test_gate_parity.py` (generated gate
-  wiring; production check, not a split control; `check_gate_parity.py` is its production checker).
+  (security scanners), `test_check_csrf_exempt_gate_parity.py` (CSRF-exempt AST).
+- Top-level gate-script splits remaining (the next slice):
+  `test_check_project_contract_vintage_split_parity.py` (project-contract vintage),
+  `test_check_coverage_policy_parity.py` (coverage policy), `test_publish_module_split_parity.py`
+  (module publish/seal), `test_gate_registry_split_parity.py` (gate-registry split).
+- Retained live and production controls: `test_frontend_lint_publish_parity.py` (frontend
+  lint/publish parity; the live publish-vs-branch-CI proof contract) and `test_gate_parity.py`
+  (generated gate wiring; production check, not a split control; `check_gate_parity.py` is its
+  production checker).
 
 ## Notes for maintainers
 
