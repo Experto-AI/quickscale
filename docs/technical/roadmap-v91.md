@@ -99,7 +99,7 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA573 | in progress in `quickscale-wt-track1` (3 commits ahead) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
-| 2 | SA504 | in progress in `quickscale-wt-track2` (dirty tree) | yes: idle `quickscale-wt-track2` on `v91` | task tier | into `v91` after review, serialized queue | — |
+| 2 | SA504 | in progress in `quickscale-wt-track2` (1 commits ahead) | no: user triage of the open findings | task tier | after a clean review of `7d33d83ee..HEAD`, serialized queue | — |
 | 3 | SA489 | no: SA397, SA573 | no: waits for publication closeout and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 | 4 | SA530 | in progress in `quickscale-wt-track4` (1 commits ahead) | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 
@@ -237,10 +237,19 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   After release. **Ownership** Make scoped test dispatch and module integration runner. **Scope and
   acceptance** Delegate database scopes to the existing owned PostgreSQL and coverage runner. Prove
   a scoped test starts without an ambient database and focused pure checks stay light.
-  **Audit** T `scoped-module-test-profile`. **Dependencies** —.
-  List the database-backed scopes and pure targets with their Make invocations before
-  editing dispatch. Run the selected PostgreSQL scope without an ambient database and verify
-  the existing runner owns its setup and teardown.
+  **Files** `Makefile`, `scripts/test_integration.sh`, `scripts/_qs_jobs.sh`,
+  `scripts/record_failures.py`, `scripts/test_focused_test_targets.py`,
+  `scripts/test_integration_worker_pool.py`, the scoped-test docs. **Audit** T
+  `scoped-module-test-profile`. **Dependencies** —. **Gate** Task tier (`make check QUIET=1` and
+  `make test-integration`). **Sizing** 9-file checkpoint; the remainder is one triage and one
+  review/gate cycle. why → tech `scoped-module-test-profile`.
+  Progress: checkpoint `5f0a5540b` on `wt-track2`, not merged, green: focused checks (lint,
+  typecheck, 124 focused/worker/recorder tests).
+  Closure criteria: (1) user triage of the open runner-control fixture hermeticity finding — keep,
+  defer or drop the final `SECTIONS`/`SECTION` scrub verification; (2) if kept, one review cycle
+  confirms `7d33d83ee..HEAD`, then the task gate and merge.
+  Resume: Read `git log -1 5f0a5540b` first. The next delivery reviews `7d33d83ee..HEAD` as one
+  delta, checkpoint included.
 
 - [ ] **SA555 — Use the kit controls for VIEW-AS. Tier 2-fast, Track 2.**
   After release. **Ownership** orgs VIEW-AS fragments and kit control templates. **Scope and
