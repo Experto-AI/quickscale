@@ -22,7 +22,6 @@ and pass `--base v91` to `ready` and `sync`.
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | SA489 | Gate live serving on unfinished restore evidence | 3 | SA397, SA573 | Optional |
-| SA504 | Route scoped module tests through the owned database profile | 2 | — | Optional |
 | SA514 | Use named apply descriptors for the remaining stages | 3 | SA397 | Optional |
 | SA573 | Re-verify post-release update delivery on migrated vintages | 1 | SA397 | Optional |
 | SA488 | Retire active checks older than the migrated v0.90 baseline | 1 | SA573, SA397 | Optional |
@@ -83,14 +82,14 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | — | — | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
-| 2 | — | — | SA504 → SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 → QST15 |
+| 2 | — | — | SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 → QST15 |
 | 3 | — | — | SA489 → SA514 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA601 |
 | 4 | — | — | SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA573 → SA488 … SA571
-Track 2: — ► — ► SA504 → SA581 … QST15
+Track 2: — ► — ► SA581 → QST9 … QST15
 Track 3: — ► — ► SA489 → SA514 … SA601
 Track 4: — ► — ► SA530 → SA531 … SA576
 Next ready work: none ready
@@ -98,12 +97,12 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA573 | in progress in `quickscale-wt-track1` (3 commits ahead) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
-| 2 | SA504 | in progress in `quickscale-wt-track2` (1 commits ahead) | yes: user kept the fixture scrub 2026-12-05; one review cycle of `7d33d83ee..HEAD` | task tier | after a clean review of `7d33d83ee..HEAD`, serialized queue | — |
+| 1 | SA573 | no: SA397 | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
+| 2 | SA581 | in progress in `quickscale-wt-track2` (dirty tree) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA489 | no: SA397, SA573 | no: waits for publication closeout and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 | 4 | SA530 | in progress in `quickscale-wt-track4` (1 commits ahead) | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 
-Track 2 runs SA504 → SA581 in the early lane; QST9 and later wait for SA397. Every `v90` merge after QST7's renames maps `scripts/`, `Makefile` and `.github/workflows/` changes onto the purpose-based paths and job names, then reruns gate parity and CI generation.
+Track 2 runs SA581 in the early lane; QST9 and later wait for SA397. Every `v90` merge after QST7's renames maps `scripts/`, `Makefile` and `.github/workflows/` changes onto the purpose-based paths and job names, then reruns gate parity and CI generation.
 Tracks 3 and 4 wait for SA397 and SA573. Track 1 starts here after publication closeout. SA564 and SA557 wait for SA581 because
 all three change the module-convention tests.
 
@@ -233,23 +232,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 - [x] **SA503 — Derive workspace lint, typing and environment checks from the roster. Tier 2-full, Track 2.**
 
-- [ ] **SA504 — Route scoped module tests through the owned database profile. Tier 2-full, Track 2.**
-  After release. **Ownership** Make scoped test dispatch and module integration runner. **Scope and
-  acceptance** Delegate database scopes to the existing owned PostgreSQL and coverage runner. Prove
-  a scoped test starts without an ambient database and focused pure checks stay light.
-  **Files** `Makefile`, `scripts/test_integration.sh`, `scripts/_qs_jobs.sh`,
-  `scripts/record_failures.py`, `scripts/test_focused_test_targets.py`,
-  `scripts/test_integration_worker_pool.py`, the scoped-test docs. **Audit** T
-  `scoped-module-test-profile`. **Dependencies** —. **Gate** Task tier (`make check QUIET=1` and
-  `make test-integration`). **Sizing** 9-file checkpoint; the remainder is one triage and one
-  review/gate cycle. why → tech `scoped-module-test-profile`.
-  Progress: checkpoint `5f0a5540b` on `wt-track2`, not merged, green: focused checks (lint,
-  typecheck, 124 focused/worker/recorder tests).
-  Closure criteria: (1) done 2026-12-05: the user kept the final `SECTIONS`/`SECTION` scrub of the
-  runner-control fixtures; (2) one review cycle confirms `7d33d83ee..HEAD`, the scrub and its
-  control included, then the task gate and merge.
-  Resume: Read `git log -1 5f0a5540b` first. The next delivery reviews `7d33d83ee..HEAD` as one
-  delta, checkpoint included.
+- [x] **SA504 — Route scoped module tests through the owned database profile. Tier 2-full, Track 2.**
 
 - [ ] **SA555 — Use the kit controls for VIEW-AS. Tier 2-fast, Track 2.**
   After release. **Ownership** orgs VIEW-AS fragments and kit control templates. **Scope and

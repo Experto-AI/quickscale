@@ -272,8 +272,10 @@ make test-unit -- --core
 # Unit-test only the UI kit
 make test-unit -- --ui
 
-# Run a single module's test suite. Tenant module suites default to the
-# restricted role; QS_<MODULE>_DB_USER overrides it.
+# Run a single module's test suite through the owned PostgreSQL profile (the
+# same lifecycle as `make test-integration`: Docker plus PostgreSQL 18 clients).
+# The owned profile supplies the restricted role; a direct pytest run against a
+# configured database can override it with QS_<MODULE>_DB_USER.
 make MODULE=orgs test -- --modules
 ```
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -151,12 +152,15 @@ def test_unreadable_record_reports_instead_of_crashing(fake_repo: Path, capsys) 
     assert "unreadable" in capsys.readouterr().err
 
 
-def test_module_is_executable_as_a_script() -> None:
+def test_module_is_executable_as_a_script(tmp_path: Path) -> None:
     """`make retry` shells out to this file, so the CLI entrypoint must work."""
+    environment = dict(os.environ)
+    environment["_QS_FAILURE_RECORD"] = str(tmp_path / "last-failures.json")
     result = subprocess.run(
         [sys.executable, str(SCRIPT), "replay", "--quiet"],
         capture_output=True,
         text=True,
         timeout=60,
+        env=environment,
     )
     assert result.returncode == 0

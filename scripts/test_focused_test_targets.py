@@ -21,14 +21,15 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
-def _recipe(*make_args: str) -> str:
+def _environment(*, extra: dict[str, str] | None = None) -> dict[str, str]:
+    """Caller settings that would otherwise change the recipe under test."""
     # These suites run inside `make check-gate-suites`, so an outer `make ci
     # ONLY=...` would reach the nested make through MAKEFLAGS (which carries
     # command-line variable assignments to sub-makes regardless of `unexport`)
-    # and contaminate the recipe under test. An outer worker-count override is
-    # equally irrelevant when a case is asserting the repository default.
-    # Each invocation must stand alone; tests for explicit overrides pass them
-    # directly in make_args below.
+    # and contaminate the recipe under test. An outer worker-count or section
+    # selection is equally irrelevant when a case is asserting the repository
+    # default. Each invocation must stand alone; tests for explicit overrides
+    # pass them directly in make_args or extra below.
     environment = {
         key: value
         for key, value in os.environ.items()
@@ -37,20 +38,30 @@ def _recipe(*make_args: str) -> str:
             "MAKEFLAGS",
             "MFLAGS",
             "MAKELEVEL",
+            "GNUMAKEFLAGS",
             "K",
             "ARGS",
+            "MODULE",
+            "SECTIONS",
+            "SECTION",
             "ONLY",
             "FROM",
             "PYTEST_XDIST_WORKERS",
         }
     }
+    if extra:
+        environment.update(extra)
+    return environment
+
+
+def _recipe(*make_args: str, extra_env: dict[str, str] | None = None) -> str:
     result = subprocess.run(
         ["make", "-n", *make_args],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
         timeout=180,
-        env=environment,
+        env=_environment(extra=extra_env),
     )
     assert result.returncode == 0, result.stderr
     # Recipes are backslash-continued; flatten so flags are greppable.
@@ -174,7 +185,7 @@ def test_website_migration_executes_with_literal_path_arguments(
     environment = {
         key: value
         for key, value in os.environ.items()
-        if key not in {"MAKEFLAGS", "MFLAGS", "MAKELEVEL"}
+        if key not in {"MAKEFLAGS", "MFLAGS", "MAKELEVEL", "GNUMAKEFLAGS"}
     }
     environment["PATH"] = f"{fake_bin}{os.pathsep}{environment['PATH']}"
     environment["WEBSITE_MIGRATION_CAPTURE"] = str(capture_path)
@@ -240,7 +251,7 @@ def test_website_migration_iterate_executes_with_literal_path_arguments(
     environment = {
         key: value
         for key, value in os.environ.items()
-        if key not in {"MAKEFLAGS", "MFLAGS", "MAKELEVEL"}
+        if key not in {"MAKEFLAGS", "MFLAGS", "MAKELEVEL", "GNUMAKEFLAGS"}
     }
     environment["PATH"] = f"{fake_bin}{os.pathsep}{environment['PATH']}"
     environment["WEBSITE_MIGRATION_CAPTURE"] = str(capture_path)
@@ -310,10 +321,217 @@ def test_integration_jobs_make_variable_reaches_the_runner() -> None:
     assert "_QS_INTEGRATION_JOBS='8'" in recipe
 
 
+def test_focused_single_module_run_requires_a_collected_test() -> None:
+    """A mistyped -k in one module must fail instead of passing zero tests."""
+    recipe = _recipe("test-integration", "MODULE=blog", "K=test_example")
+    assert "_QS_REQUIRE_TESTS=1" in recipe
+
+
+def test_focused_all_module_run_requires_one_collected_test() -> None:
+    """An all-module -k run tolerates per-module misses but not a total miss."""
+    recipe = _recipe("test-integration", "K=test_example")
+    assert "_QS_REQUIRE_TESTS=1" not in recipe
+    assert "_QS_REQUIRE_ANY_TESTS=1" in recipe
+
+
 def test_ci_parallel_make_variable_reaches_the_runner() -> None:
     """CI_PARALLEL is the public make knob; the runner receives it as an internal variable."""
     recipe = _recipe("ci", "CI_PARALLEL=0")
     assert "_QS_CI_PARALLEL='0'" in recipe
+
+
+# --- Scoped module test routing --------------------------------------------
+#
+# The `test` target is excluded from the plain `make -n` helper above because a
+# recipe line containing `$(MAKE)` is executed even in dry-run mode. These cases
+# keep that recursion but pass `RESET_FAILURE_CACHES=:` so the outer shell only
+# reaches the recursively dry-run integration target; nothing runs pytest.
+
+
+def test_default_test_run_propagates_a_unit_failure() -> None:
+    """A failed unit child stops the default combined target, not exit 0."""
+    recipe = _recipe(
+        "test",
+        "RESET_FAILURE_CACHES=:",
+        "RECORD_FAILURES_ON_FAIL_DELEGATED=:",
+    )
+    assert "make test-unit SECTIONS=" in recipe
+    assert "; make test-integration" in recipe
+    assert "make test-unit && make test-integration" not in recipe
+
+
+def test_explicit_full_sections_run_both_children() -> None:
+    """An explicit full SECTIONS selection keeps the combined dispatch."""
+    recipe = _recipe(
+        "test",
+        "SECTIONS=quickscale core cli devtools ui modules",
+        "RESET_FAILURE_CACHES=:",
+        "RECORD_FAILURES_ON_FAIL=:",
+        "RECORD_FAILURES_ON_FAIL_DELEGATED=:",
+    )
+    assert 'make test-unit SECTIONS="quickscale core cli devtools ui"' in recipe
+    assert "make test-integration" in recipe
+
+
+def test_split_selector_clears_section_for_the_unit_child() -> None:
+    """A split default selection cannot leak SECTION=modules into the unit child."""
+    recipe = _recipe(
+        "test",
+        "SECTIONS=quickscale core cli devtools ui",
+        "SECTION=modules",
+        "RESET_FAILURE_CACHES=:",
+        "RECORD_FAILURES_ON_FAIL=:",
+        "RECORD_FAILURES_ON_FAIL_DELEGATED=:",
+    )
+    assert 'make test-unit SECTIONS="quickscale core cli devtools ui" SECTION=""' in recipe
+    assert "make test-integration" in recipe
+
+
+def test_default_test_run_forwards_environment_focus() -> None:
+    """Environment-supplied focus reaches both combined children."""
+    recipe = _recipe(
+        "test",
+        "RESET_FAILURE_CACHES=:",
+        "RECORD_FAILURES_ON_FAIL=:",
+        "RECORD_FAILURES_ON_FAIL_DELEGATED=:",
+        extra_env={"K": "test_example", "ARGS": "-x --lf"},
+    )
+    assert (
+        'make test-unit SECTIONS="quickscale core cli devtools ui" '
+        "SECTION=\"\" K='test_example' ARGS='-x --lf'" in recipe
+    )
+    assert "make test-integration K='test_example' ARGS='-x --lf'" in recipe
+
+
+def test_scoped_module_test_routes_through_the_owned_postgres_profile() -> None:
+    """A scoped module run must not fall back to an ambient database."""
+    # An invalid PYTEST_ADDOPTS is a sentinel: if an inherited selector wakes
+    # a direct core/CLI/UI pytest branch, that pytest fails instead of running.
+    recipe = _recipe(
+        "test",
+        "SECTION=modules",
+        "RESET_FAILURE_CACHES=:",
+        "RECORD_FAILURES_ON_FAIL=:",
+        "RECORD_FAILURES_ON_FAIL_DELEGATED=:",
+        extra_env={"PYTEST_ADDOPTS": "--qs-control-sentinel"},
+    )
+    assert (
+        "provision_ci_postgres.sh run --profile restricted -- scripts/test_integration.sh" in recipe
+    )
+    assert 'pytest "$mod/tests/"' not in recipe
+
+
+def test_scoped_module_test_forwards_module_and_focus_to_the_runner() -> None:
+    """MODULE and K= keep their existing scope semantics on the owned runner."""
+    recipe = _recipe(
+        "test",
+        "SECTION=modules",
+        "MODULE=blog",
+        "K=test_example",
+        "RESET_FAILURE_CACHES=:",
+        "RECORD_FAILURES_ON_FAIL=:",
+        "RECORD_FAILURES_ON_FAIL_DELEGATED=:",
+        extra_env={"PYTEST_ADDOPTS": "--qs-control-sentinel"},
+    )
+    assert "_QS_TEST_MODULE='blog'" in recipe
+    assert "_QS_SKIP_COVERAGE_GATE=1" in recipe
+    assert "_QS_REQUIRE_TESTS=1" in recipe
+    assert "-- -k 'test_example'" in recipe
+
+
+def test_scoped_module_test_forwards_environment_jobs_to_the_runner() -> None:
+    """JOBS supplied through the environment keeps its worker cap through delegation."""
+    recipe = _recipe(
+        "test",
+        "SECTION=modules",
+        "RESET_FAILURE_CACHES=:",
+        "RECORD_FAILURES_ON_FAIL=:",
+        "RECORD_FAILURES_ON_FAIL_DELEGATED=:",
+        extra_env={"JOBS": "2", "PYTEST_ADDOPTS": "--qs-control-sentinel"},
+    )
+    assert "JOBS='2'" in recipe
+    assert "_QS_INTEGRATION_JOBS='2'" in recipe
+
+
+def test_scoped_module_test_forwards_environment_focus_to_the_runner() -> None:
+    """K=/ARGS= supplied through the environment keep working through delegation."""
+    recipe = _recipe(
+        "test",
+        "SECTION=modules",
+        "RESET_FAILURE_CACHES=:",
+        "RECORD_FAILURES_ON_FAIL=:",
+        "RECORD_FAILURES_ON_FAIL_DELEGATED=:",
+        extra_env={
+            "K": "test_example",
+            "ARGS": "-x --lf",
+            "PYTEST_ADDOPTS": "--qs-control-sentinel",
+        },
+    )
+    assert "_QS_SKIP_COVERAGE_GATE=1" in recipe
+    assert "-- -k 'test_example' -x --lf" in recipe
+
+
+def test_scoped_module_test_requires_any_match_for_all_modules() -> None:
+    """A focused all-module delegation must reject a wholly empty selection."""
+    recipe = _recipe(
+        "test",
+        "SECTION=modules",
+        "K=test_example",
+        "RESET_FAILURE_CACHES=:",
+        "RECORD_FAILURES_ON_FAIL=:",
+        "RECORD_FAILURES_ON_FAIL_DELEGATED=:",
+        extra_env={"PYTEST_ADDOPTS": "--qs-control-sentinel"},
+    )
+    assert "_QS_REQUIRE_ANY_TESTS=1" in recipe
+
+
+@pytest.mark.parametrize("selector", ['blog"', "blog/"])
+def test_scoped_module_test_rejects_an_unsafe_module_selector(selector: str) -> None:
+    """A non-slug MODULE fails before the recursive dispatch or provisioning."""
+    result = subprocess.run(
+        [
+            "make",
+            "-n",
+            "test",
+            "SECTION=modules",
+            f"MODULE={selector}",
+            "RESET_FAILURE_CACHES=:",
+            "RECORD_FAILURES_ON_FAIL=:",
+            "RECORD_FAILURES_ON_FAIL_DELEGATED=:",
+        ],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env=_environment(),
+    )
+    assert result.returncode != 0
+    assert "MODULE must be a bare alphanumeric slug" in result.stdout
+    # The control itself must not overwrite the shared retry record.
+    assert "record_failures.py record" not in result.stdout
+
+
+def test_integration_rejects_a_non_slug_module_before_provisioning() -> None:
+    """A direct test-integration selector is validated before any container."""
+    environment = _environment()
+    environment["GITHUB_ACTIONS"] = "true"
+    result = subprocess.run(
+        [
+            "make",
+            "test-integration",
+            "MODULE=blog/",
+            "RESET_FAILURE_CACHES=:",
+            "RECORD_FAILURES_ON_FAIL=:",
+        ],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env=environment,
+    )
+    assert result.returncode != 0
+    assert "MODULE must be a bare alphanumeric slug" in result.stdout
+    assert "record_failures.py record" not in result.stdout
 
 
 def test_concurrency_make_variables_transport_make_syntax_literally() -> None:
@@ -340,11 +558,18 @@ def test_coverage_phase_transports_the_tooling_backups_connection() -> None:
 def test_integration_rejects_an_unknown_module() -> None:
     """An unknown MODULE fails fast, mirroring the `test` target's check."""
     result = subprocess.run(
-        ["make", "test-integration", "MODULE=does-not-exist"],
+        [
+            "make",
+            "test-integration",
+            "MODULE=does-not-exist",
+            "RESET_FAILURE_CACHES=:",
+            "RECORD_FAILURES_ON_FAIL=:",
+        ],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
         timeout=60,
+        env=_environment(),
     )
     assert result.returncode != 0
     assert "MODULE=does-not-exist does not exist" in result.stdout
