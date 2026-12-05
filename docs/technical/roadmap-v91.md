@@ -229,6 +229,21 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   and the gate-registry checks.
   why → arch `parity-gates-instead-of-single-source`; "Remove a copy, never only add a station"
   QST7 recorded the split-control inventory in `scripts/README.md` § Purpose-based inventory.
+  **Progress (2026-12-05):** retired the module-convention split controls for analytics, core,
+  dependencies, docs, misc and redaction; their exact-diagnostic corpora now live in the owning
+  `tests_module_conventions/test_<family>.py` behavior tests and their structural split pins are
+  deleted. Baseline (pre-change tree) and result (delivered tree), each:
+  `poetry run coverage run --branch --data-file=/tmp/sa581-<state>.coverage
+  --source=scripts.module_conventions,scripts.check_module_conventions -m pytest
+  scripts/tests_module_conventions -p no:cacheprovider -o addopts= -q`, then
+  `poetry run coverage json --data-file=/tmp/sa581-<state>.coverage -o /tmp/sa581-<state>.json`.
+  Compare with
+  `python -c 'import json,sys; a=json.load(open(sys.argv[1])); b=json.load(open(sys.argv[2])); print(all(b["files"][k]["summary"]["covered_branches"] >= v["summary"]["covered_branches"] and b["files"][k]["summary"]["covered_lines"] >= v["summary"]["covered_lines"] for k, v in a["files"].items()))' /tmp/sa581-base.json /tmp/sa581-after.json`.
+  Baseline: 5,193/5,756 branches and 9,112/9,640 statements; per-retired-control covered-branch
+  baselines: `_analytics_events.py` 34/34, `_analytics_session_keys.py` 15/16, `_core_corpus.py`
+  65/72, `_dependencies_manifests.py` 31/36, `_docs_readme.py` 70/70, `_redaction_handlers.py`
+  71/76; the misc control added no covered branch over its owning suite. The inventory lists the
+  remaining controls and the retained live parity file; the next dispatch resumes there.
 
 - [x] **SA503 — Derive workspace lint, typing and environment checks from the roster. Tier 2-full, Track 2.**
 
