@@ -631,6 +631,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **A fresh generated project passes its own lint.** The generated
     `tests/test_public_caching.py` groups its kit import with the Django imports, so a new
     `showcase_react` project's Ruff run reports no import-order error.
+  - **Generated lint leaves the managed wiring alone.** A fresh `showcase_react` project's Ruff
+    configuration and pre-commit hooks exclude the apply-managed `settings/modules.py` and
+    `urls_modules.py`, and `scripts/lint.sh` keeps the `--backend` alias while rejecting an
+    unknown flag.
   - **The contract vintage gate binds each adopted step to its evidence.** A commit that changes an
     existing generated-project step's class, content check, targets, optionality or package minimum
     must issue a new step id, while a prose-only edit keeps its id only with an explicit

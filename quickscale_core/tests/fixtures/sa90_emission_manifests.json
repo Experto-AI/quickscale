@@ -1,5 +1,6 @@
 {
   "_provenance": {
+    "generated-lint-contract": "Regenerated 2026-12-05 \u2014 the generated project's Ruff configuration and pre-commit hooks exclude the apply-managed settings/modules.py and urls_modules.py, and scripts/lint.sh keeps the --backend alias while rejecting unknown or empty arguments. 3 fixture hashes updated per variant: .pre-commit-config.yaml, pyproject.toml, scripts/lint.sh. All unrelated paths, hashes, and modes remain authoritative.",
     "baseline_evidence": {
       "module-declared-serving-strip": "Regenerated 2026-11-29 \u2014 the generated start.sh strip block and operator guidance render from the backups module's `project_blocks.serving_strip_env` declaration instead of a core template literal; the emitted start.sh and OPERATIONS.md bytes are unchanged, and README.md reflows the same strip sentence. 1 fixture hash updated per variant: README.md. All unrelated paths, hashes, and modes remain authoritative.",
       "native-schema-authority": "Regenerated 2026-11-24 \u2014 the generated README's local setup, Docker-exec and database-management schema examples select the one-shot privileged command mode and clear the restricted runtime URL while its native-serving guidance keeps the runtime role, the .env.example runtime-role guidance requires the restricted role for orgs serving and reserves the non-serving development allowance, and the production settings point to the privileged manual cache-table command documented in OPERATIONS.md. 4 fixture hashes updated per variant: .env.example, OPERATIONS.md, README.md and testproject/settings/production.py. All unrelated paths, hashes, and modes remain authoritative.",
@@ -193,7 +194,7 @@
     },
     ".pre-commit-config.yaml": {
       "mode": "644",
-      "sha256": "3176f845c89d33d1231f707ac046e8888d75aa6eab8faeeb100729adbd516fd1"
+      "sha256": "2e599387fc6f4288acdc85063e593e1e9a3bc0db88591e160cd0010f5fd84d18"
     },
     "Dockerfile": {
       "mode": "644",
@@ -393,7 +394,7 @@
     },
     "pyproject.toml": {
       "mode": "644",
-      "sha256": "378104f83f18b03d635f2dce413ef683defb3dee13e9ff2e450967863037074d"
+      "sha256": "29479763f3504b4c8e56ff1974242c20171ae428462f7a00ed49dfad70939a41"
     },
     "quickscale-operations.md": {
       "mode": "644",
@@ -401,7 +402,7 @@
     },
     "scripts/lint.sh": {
       "mode": "755",
-      "sha256": "dd3fd6f657358e601778812c9adda6c37497cc99eb33a4fe0d4a1563a41cd269"
+      "sha256": "09190d102174e8a283851ef798cf063a4b88e7ef0a6a29e833452e03c5a3af3e"
     },
     "start.sh": {
       "mode": "644",
@@ -551,7 +552,7 @@
     },
     ".pre-commit-config.yaml": {
       "mode": "644",
-      "sha256": "3176f845c89d33d1231f707ac046e8888d75aa6eab8faeeb100729adbd516fd1"
+      "sha256": "2e599387fc6f4288acdc85063e593e1e9a3bc0db88591e160cd0010f5fd84d18"
     },
     "Dockerfile": {
       "mode": "644",
@@ -751,7 +752,7 @@
     },
     "pyproject.toml": {
       "mode": "644",
-      "sha256": "378104f83f18b03d635f2dce413ef683defb3dee13e9ff2e450967863037074d"
+      "sha256": "29479763f3504b4c8e56ff1974242c20171ae428462f7a00ed49dfad70939a41"
     },
     "quickscale-operations.md": {
       "mode": "644",
@@ -759,7 +760,7 @@
     },
     "scripts/lint.sh": {
       "mode": "755",
-      "sha256": "dd3fd6f657358e601778812c9adda6c37497cc99eb33a4fe0d4a1563a41cd269"
+      "sha256": "09190d102174e8a283851ef798cf063a4b88e7ef0a6a29e833452e03c5a3af3e"
     },
     "start.sh": {
       "mode": "644",
@@ -909,7 +910,7 @@
     },
     ".pre-commit-config.yaml": {
       "mode": "644",
-      "sha256": "3176f845c89d33d1231f707ac046e8888d75aa6eab8faeeb100729adbd516fd1"
+      "sha256": "2e599387fc6f4288acdc85063e593e1e9a3bc0db88591e160cd0010f5fd84d18"
     },
     "Dockerfile": {
       "mode": "644",
@@ -1113,7 +1114,7 @@
     },
     "pyproject.toml": {
       "mode": "644",
-      "sha256": "378104f83f18b03d635f2dce413ef683defb3dee13e9ff2e450967863037074d"
+      "sha256": "29479763f3504b4c8e56ff1974242c20171ae428462f7a00ed49dfad70939a41"
     },
     "quickscale-operations.md": {
       "mode": "644",
@@ -1121,7 +1122,7 @@
     },
     "scripts/lint.sh": {
       "mode": "755",
-      "sha256": "dd3fd6f657358e601778812c9adda6c37497cc99eb33a4fe0d4a1563a41cd269"
+      "sha256": "09190d102174e8a283851ef798cf063a4b88e7ef0a6a29e833452e03c5a3af3e"
     },
     "start.sh": {
       "mode": "644",
