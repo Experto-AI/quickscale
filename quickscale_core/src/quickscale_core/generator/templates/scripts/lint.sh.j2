@@ -2,7 +2,7 @@
 # Lint the entire project: Python (ruff + mypy) and React frontend (ESLint + TypeScript)
 # Usage: ./scripts/lint.sh
 #
-# Run Python only:  ./scripts/lint.sh --python
+# Run Python only:  ./scripts/lint.sh --python (or --backend)
 # Run React only:   ./scripts/lint.sh --frontend
 
 set -e
@@ -15,11 +15,29 @@ EXIT_CODE=0
 RUN_PYTHON=true
 RUN_FRONTEND=true
 
-if [ "${1:-}" = "--python" ]; then
-	RUN_FRONTEND=false
-elif [ "${1:-}" = "--frontend" ]; then
-	RUN_PYTHON=false
+if [ "$#" -gt 1 ]; then
+	echo "Usage: ./scripts/lint.sh [--python|--backend|--frontend]" >&2
+	exit 2
 fi
+if [ "$#" -eq 1 ] && [ -z "$1" ]; then
+	echo "Unknown argument: ${1}" >&2
+	echo "Usage: ./scripts/lint.sh [--python|--backend|--frontend]" >&2
+	exit 2
+fi
+case "${1:-}" in
+"") ;;
+--python | --backend)
+	RUN_FRONTEND=false
+	;;
+--frontend)
+	RUN_PYTHON=false
+	;;
+*)
+	echo "Unknown argument: ${1}" >&2
+	echo "Usage: ./scripts/lint.sh [--python|--backend|--frontend]" >&2
+	exit 2
+	;;
+esac
 
 echo "🔍 Running project-wide lint checks..."
 echo ""

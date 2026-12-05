@@ -2397,3 +2397,24 @@ steps:
     title: "Record the refactored orgs restore-evidence contract"
     adoption_steps:
       - "No project-side file edit and no embedded-module refresh is required: the refactor preserves the restore evidence and system-check behavior, and this step records the refactored contract identity. The check proves the embedded module still carries the purge-history reconciliation check; a module that lost it is reported by `quickscale status`."
+
+  - id: sa599-generated-lint-contract
+    class: manual
+    content_check:
+      targets:
+        - path: "pyproject.toml"
+          contains: "*/settings/modules.py"
+        - path: "pyproject.toml"
+          contains: "*/urls_modules.py"
+        - path: ".pre-commit-config.yaml"
+          contains: "args: [--fix, --force-exclude]"
+        - path: ".pre-commit-config.yaml"
+          contains: "args: [--force-exclude]"
+        - path: "scripts/lint.sh"
+          contains: "--python | --backend"
+    minimum: "0.90.0"
+    title: "Adopt the managed-wiring lint exclusions and the lint helper's argument contract"
+    adoption_steps:
+      - "Compare and manually adopt the current pyproject.toml [tool.ruff] exclude list: add `*/settings/modules.py` and `*/urls_modules.py`, so Ruff leaves the apply-managed module wiring unformatted instead of turning a clean applied state into managed-file drift."
+      - "Compare and manually adopt the current .pre-commit-config.yaml: the ruff and ruff-format hooks pass `--force-exclude`, so a staged managed path that Ruff excludes is not reformatted by the hook either."
+      - "Compare and manually adopt the current scripts/lint.sh: it keeps the `--backend` alias for `--python`, rejects an unknown flag or more than one argument with exit 2, and names the accepted flags in its usage text."

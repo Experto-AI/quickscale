@@ -232,6 +232,7 @@ DONOR_ARTIFACT_DIR_COMPONENTS: tuple[str, ...] = (
 DONOR_ARTIFACT_ROOT_DIRS: tuple[str, ...] = (
     ".quickscale",
     "dist",
+    "logs",
     "media",
     "staticfiles",
 )
@@ -248,8 +249,11 @@ DONOR_ARTIFACT_NAMES: tuple[str, ...] = (
 
 # Root files never carried between trees.  The retired Railway Config Files
 # are listed here because Railway no longer reads them and the migration's
-# deployment-contract action has the operator delete any root copy.
+# deployment-contract action has the operator delete any root copy.  A legacy
+# prompt-driven port left ``.migration_diff.json`` at the donor root; it is a
+# one-off diff report, not project source, so it is an artifact too.
 DONOR_ARTIFACT_ROOT_FILES: tuple[str, ...] = (
+    ".migration_diff.json",
     "poetry.lock",
     "railway.json",
     "railway.toml",

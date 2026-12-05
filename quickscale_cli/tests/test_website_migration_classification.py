@@ -326,6 +326,8 @@ def test_donor_documentation_and_tooling_paths_classify(tmp_path, generated_pair
         ".tmp": donor / ".tmp" / "test_unit" / "coverage.xml",
         ".claude": donor / ".claude" / "settings.local.json",
         "coverage.xml": donor / "coverage.xml",
+        "logs": donor / "logs" / "django.log",
+        ".migration_diff.json": donor / ".migration_diff.json",
     }
     for relative, path in artifacts.items():
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -341,9 +343,14 @@ def test_donor_documentation_and_tooling_paths_classify(tmp_path, generated_pair
         "docs/design.md",
         "roadmap.md",
     } <= set(classification.project_owned)
-    assert {"coverage.xml", ".tmp", ".pnpm-store", ".claude"} <= set(
-        classification.build_artifacts
-    )
+    assert {
+        "coverage.xml",
+        ".tmp",
+        ".pnpm-store",
+        ".claude",
+        "logs",
+        ".migration_diff.json",
+    } <= set(classification.build_artifacts)
 
 
 def test_build_artifacts_are_never_classified_as_content(tmp_path, generated_pair):
@@ -603,6 +610,8 @@ def test_artifact_path_rules_keep_env_example_as_emitted_content():
     assert _is_build_artifact("frontend/dist/assets/app.js")
     assert _is_build_artifact("modules/auth/__pycache__/apps.cpython-314.pyc")
     assert _is_build_artifact("media/photo.jpg")
+    assert _is_build_artifact("logs/django.log")
+    assert _is_build_artifact(".migration_diff.json")
     assert not _is_build_artifact("frontend/src/lib/utils.ts")
     assert not _is_build_artifact("quickscale.yml")
     assert not _is_build_artifact("beta_site/settings/base.py")
