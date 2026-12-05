@@ -47,6 +47,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Cleanup and legacy-journal refusals stay regression-tested.** Apply's publication cleanup tests exercise the FIFO and marker helpers in their owning modules, and the retired file purge-journal reader keeps its missing, empty and truncated refusals while an empty journal raises; no production behavior changes.
   - **The release-ceremony scope and publication helpers are retired.** The version-lockstep scope guard, the publication-evidence helper, their tests and the maintenance-only Make targets are gone, and the gate-parity tests prove every registered gate keeps an actionable Make target — with a live hosted-CI consumer wherever the gate declares that context — instead of a hand-pinned registry count.
   - **Scoped module tests use the owned database profile.** `make test -- --modules` and `make MODULE=<name> test -- --modules` delegate module suites to the integration runner, so a scoped run keeps the private PostgreSQL profile and coverage policy; a focused `K=` or `ARGS=` run skips coverage measurement and fails when a single-module selection collects no test.
+  - **Gate diagnostics have one owner.** The remaining gate-script split controls are deleted, and
+    their exact schema, generator, coverage-policy, vintage and publish diagnostics plus
+    sibling-facade checks are asserted by each gate's own behavior tests.
 
 - v0.90.0 — prepared, not published — [Post-Cutover Maintenance](docs/releases/release-v0.90.0.md). Refreshes the generated React theme dependencies, moves every QuickScale-defined environment variable to `QS_`, and consolidates the post-0.89 fixes across the design system, contract adoption, media ownership and purge authority, disaster recovery, organizations, publication, and the CLI.
   - **Site migration intake records ownership.** The v0.90 candidate migration record holds local

@@ -1,7 +1,7 @@
 # SA581 slice-3 coverage evidence
 
-Durable record for the top-level gate-script split-control retirement. The roadmap's third-slice
-progress links here for the exact reproduction commands.
+Durable record for the third top-level gate-script split-control slice. SA581 closed after the
+fourth slice, so this record and the slice-4 record are the durable evidence trail.
 
 ## Baseline (before the retirement, at `2edd0665c`)
 
@@ -33,6 +33,9 @@ scripts/test_publish_module_split_parity.py
 scripts/test_gate_parity.py
 scripts/test_gate_registry_split_parity.py
 ```
+
+The four top-level parity files listed in this historical selection were retired in slice 4;
+their diagnostics now live in the owning behavior tests. The list records the slice-3 baseline.
 
 Outcome: 1,184 selected, 1,163 passed, 21 failed (20 publish-module parity cases failing on the
 `publish_module.py` program-name assertion under `python -m pytest`, plus one security-scanner
