@@ -163,11 +163,14 @@ kept file.
   (module/core compatibility), `test_check_module_core_imports_parity.py` (module/core import
   linter), `test_check_website_migration_smoke_split_parity.py` (website-migration smoke),
   `test_check_workflow_security_parity.py` (workflow security), `test_security_gates_split_parity.py`
-  (security scanners), `test_check_csrf_exempt_gate_parity.py` (CSRF-exempt AST).
-- Top-level gate-script splits remaining (the next slice):
+  (security scanners), `test_check_csrf_exempt_gate_parity.py` (CSRF-exempt AST),
   `test_check_project_contract_vintage_split_parity.py` (project-contract vintage),
   `test_check_coverage_policy_parity.py` (coverage policy), `test_publish_module_split_parity.py`
-  (module publish/seal), `test_gate_registry_split_parity.py` (gate-registry split).
+  (module publish/seal) and `test_gate_registry_split_parity.py` (gate-registry schema and
+  generator projections).
+- Top-level gate-script splits remaining: none. Their exact diagnostics and sibling-facade checks
+  are asserted by the owning behavior tests (`test_check_project_contract_vintage.py`,
+  `test_ci_coverage_policy.py`, `test_publish_module.py` and `test_gate_parity.py`).
 - Retained live and production controls: `test_frontend_lint_publish_parity.py` (frontend
   lint/publish parity; the live publish-vs-branch-CI proof contract) and `test_gate_parity.py`
   (generated gate wiring; production check, not a split control; `check_gate_parity.py` is its

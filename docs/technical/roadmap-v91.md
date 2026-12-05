@@ -50,18 +50,17 @@ and pass `--base v91` to `ready` and `sync`.
 | SA553 | Bound discarded browser report work | 1 | SA552, SA397 | Optional |
 | SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 4 | SA539, SA551, SA397 | Optional |
 | SA555 | Use the kit controls for VIEW-AS | 2 | SA397, SA573 | Optional |
-| SA564 | Check post-redirect-get at its shared behavior boundary | 4 | SA531, SA397, SA581 | Optional |
+| SA564 | Check post-redirect-get at its shared behavior boundary | 4 | SA531, SA397 | Optional |
 | SA567 | Classify Social public pages in both runtime modes | 4 | SA397, SA573 | Optional |
 | SA568 | Give account paths one effective owner | 2 | SA573, SA397 | Optional |
 | SA527 | Scope profile saves to user-editable fields | 2 | SA573, SA568, SA397 | Optional |
 | SA536 | Exclude anonymous Auth utility pages from search indexing | 2 | SA568, SA397 | Optional |
 | SA569 | Retain provider configuration through module disable | 4 | SA541, SA397 | Optional |
-| SA557 | Apply direct typed snapshot reads where rule 42 governs | 4 | SA569, SA397, SA581 | Optional |
+| SA557 | Apply direct typed snapshot reads where rule 42 governs | 4 | SA569, SA397 | Optional |
 | SA570 | Replace stale adoption witnesses without rewriting history | 1 | SA488, SA397 | Optional |
 | SA571 | Validate adopted package proof against the effective pin | 1 | SA570, SA397 | Optional |
 | SA574 | Verify a backend’s zero-send result is a delivery failure | 4 | SA569, SA397 | Optional |
 | SA576 | Apply Forms public metadata through the packaged hook | 4 | SA397, SA573 | Optional |
-| SA581 | Retire the closed SA267 split-parity controls | 2 | — | Optional |
 | QST15 | Speed up module seal and status checks | 2 | SA397 | Optional |
 | QST9 | Enforce ticket-ID placement across the tree | 2 | SA397 | Optional |
 
@@ -82,29 +81,28 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | — | — | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
-| 2 | — | — | SA581 → QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 → QST15 |
+| 2 | — | — | QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 → QST15 |
 | 3 | — | — | SA489 → SA514 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA601 |
 | 4 | — | — | SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA573 → SA488 … SA571
-Track 2: — ► — ► SA581 → QST9 … QST15
+Track 2: — ► — ► QST9 → SA528 … QST15
 Track 3: — ► — ► SA489 → SA514 … SA601
 Track 4: — ► — ► SA530 → SA531 … SA576
-Next ready work: SA581 (Track 2)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA573 | in progress in `quickscale-wt-track1` (dirty tree) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
-| 2 | SA581 | yes: no open dependency | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
+| 1 | SA573 | in progress in `quickscale-wt-track1` (3 commits ahead) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
+| 2 | QST9 | in progress in `quickscale-wt-track2` (dirty tree) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
 | 3 | SA489 | no: SA397, SA573 | no: waits for publication closeout and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 | 4 | SA530 | in progress in `quickscale-wt-track4` (1 commits ahead) | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 
-Track 2 runs SA581 in the early lane; QST9 and later wait for SA397. Every `v90` merge after QST7's renames maps `scripts/`, `Makefile` and `.github/workflows/` changes onto the purpose-based paths and job names, then reruns gate parity and CI generation.
-Tracks 3 and 4 wait for SA397 and SA573. Track 1 starts here after publication closeout. SA564 and SA557 wait for SA581 because
-all three change the module-convention tests.
+Track 2's early-lane work is complete; QST9 and later wait for SA397. Every `v90` merge after QST7's renames maps `scripts/`, `Makefile` and `.github/workflows/` changes onto the purpose-based paths and job names, then reruns gate parity and CI generation.
+Tracks 3 and 4 wait for SA397 and SA573. Track 1 starts here after publication closeout.
 
 ### Audit integration and sizing
 
@@ -212,58 +210,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 - [x] **SA490 — Retire redundant gate literals and expired tooling. Tier 2-full, Track 2.**
 
-- [ ] **SA581 — Retire the closed SA267 split-parity controls. Tier 2-full, Track 2.**
-  After release. **Ownership** the files in the purpose-based split-control inventory produced by QST7. Inventory
-  `scripts/tests_module_conventions/*_parity.py` and top-level `*_parity.py` controls by
-  diagnostic family and owning rule. **Scope and
-  acceptance** For each control, confirm whether it pins a closed split (frozen pre-split
-  diagnostics, private-helper import rules) or a live parity contract. Delete split
-  controls once every diagnostic they pin is asserted by the rule's own behavior tests; move any
-  uncovered case into those tests first. Keep live parity checks and give each kept file a
-  one-line reason. The rules' own tests and the module-conventions suite pass. Record the before and after coverage command,
-  per-rule branch baseline and retained file inventory. Branch coverage must not drop.
-  **Sizing** Test-only deletions across about 21
-  files (~8.4k lines), no production change; dispatch in two slices (module conventions, then
-  top-level gates) if review load needs it. **Dependencies** —.
-  **Gate** Task tier with the module-conventions suite
-  and the gate-registry checks.
-  why → arch `parity-gates-instead-of-single-source`; "Remove a copy, never only add a station"
-  QST7 recorded the split-control inventory in `scripts/README.md` § Purpose-based inventory.
-  **Progress (2026-12-05):** retired the module-convention split controls for analytics, core,
-  dependencies, docs, misc and redaction; their exact-diagnostic corpora now live in the owning
-  `tests_module_conventions/test_<family>.py` behavior tests and their structural split pins are
-  deleted. Baseline (pre-change tree) and result (delivered tree), each:
-  `poetry run coverage run --branch --data-file=/tmp/sa581-<state>.coverage
-  --source=scripts.module_conventions,scripts.check_module_conventions -m pytest
-  scripts/tests_module_conventions -p no:cacheprovider -o addopts= -q`, then
-  `poetry run coverage json --data-file=/tmp/sa581-<state>.coverage -o /tmp/sa581-<state>.json`.
-  Compare with
-  `python -c 'import json,sys; a=json.load(open(sys.argv[1])); b=json.load(open(sys.argv[2])); print(all(b["files"][k]["summary"]["covered_branches"] >= v["summary"]["covered_branches"] and b["files"][k]["summary"]["covered_lines"] >= v["summary"]["covered_lines"] for k, v in a["files"].items()))' /tmp/sa581-base.json /tmp/sa581-after.json`.
-  Baseline: 5,193/5,756 branches and 9,112/9,640 statements; per-retired-control covered-branch
-  baselines: `_analytics_events.py` 34/34, `_analytics_session_keys.py` 15/16, `_core_corpus.py`
-  65/72, `_dependencies_manifests.py` 31/36, `_docs_readme.py` 70/70, `_redaction_handlers.py`
-  71/76; the misc control added no covered branch over its owning suite.
-  **Progress (2026-12-05, second slice):** retired the remaining module-convention split controls
-  for identity, models, package, routes, rule 44, settings and webhooks; their diagnostics are
-  asserted by the owning `tests_module_conventions/test_<family>.py` behavior tests and their
-  structural split pins are deleted. The same before/after comparison is identical at
-  5,193/5,756 branches and 9,112/9,640 statements, with every per-file count unchanged. The
-  inventory keeps `test_frontend_lint_publish_parity.py` as the live publish-vs-branch-CI proof
-  and lists the top-level gate-script controls; the next dispatch resumes there. Second-slice
-  per-family covered-branch baselines (baseline = result): identity 602/652, settings 565/626,
-  routes 877/978, models 369/408, package 829/916, rule 44 261/270, webhooks 297/370.
-  **Progress (2026-12-05, third slice):** retired the top-level gate-script split controls for
-  module/core compatibility, module/core imports, website-migration smoke, workflow security,
-  security scanners and CSRF-exempt AST; their uncovered diagnostics and live structural checks
-  now live in the owning behavior tests. Remaining top-level controls for the next dispatch:
-  project-contract vintage, coverage policy, module publish/seal and the gate-registry split.
-  Third-slice evidence: the exact baseline and result pytest selections, the `coverage run` and
-  `coverage json --fail-under=0` commands, the 16-file checker selector and the per-gate
-  covered-branch baselines are recorded in
-  [the slice-3 coverage evidence](../planning/sa581-slice3-coverage-evidence.md); the baseline
-  suite was red (1,163 passed, 21 failed: 20 publish-module parity + 1 security help) and its
-  capture is comparison data only; the result was 394 passed; branch coverage did not drop
-  (website smoke 2/40 -> 3/40).
+- [x] **SA581 — Retire the closed SA267 split-parity controls. Tier 2-full, Track 2.**
 
 - [x] **SA503 — Derive workspace lint, typing and environment checks from the roster. Tier 2-full, Track 2.**
 
@@ -592,7 +539,7 @@ integration branch and inspecting its working tree.
   After release. **Ownership** module convention tests and successful HTML POST cases. **Scope and
   acceptance** Discover eligible HTML POST successes, accept redirects, reject rendering directly
   after success and retain deliberate error responses.
-  **Audit** `post-redirect-get`. **Dependencies** SA531, SA397, SA581.
+  **Audit** `post-redirect-get`. **Dependencies** SA531, SA397.
   List eligible HTML command paths, how each indicates successful persistence, and
   intentional direct-response exceptions. Include an accepted redirect, an intended error,
   and a rejecting direct render after confirmed success.
@@ -617,7 +564,7 @@ integration branch and inspecting its working tree.
   After release. **Ownership** owned module snapshot producers and rule 42 scanner. **Scope and
   acceptance** Verify typed accessors already guarantee values before removing redundant casts. Test
   annotated reads, invalid inputs and a rejecting wrapped-read control.
-  **Audit** `module-snapshot-scalar-coercion`. **Dependencies** SA569, SA397, SA581.
+  **Audit** `module-snapshot-scalar-coercion`. **Dependencies** SA569, SA397.
   Inventory the affected Rule 42 producers and existing typed accessor guarantees.
   Exercise accepted direct reads, rejected wrapped reads and unchanged invalid-input behavior.
 
