@@ -78,6 +78,24 @@ qs_validate_jobs() {
 }
 
 # ---------------------------------------------------------------------------
+# qs_subset_exit_status — normalize a subset run's pytest exit status
+#
+# Usage: qs_subset_exit_status <exit_status>
+#   Exit 5 ("no tests collected") is success for an intentional subset run
+#   (e.g. a marker-filtered bypassrls pass), unless a single-module focus
+#   requires a collected test (_QS_REQUIRE_TESTS=1). Any other status is
+#   returned unchanged.
+# ---------------------------------------------------------------------------
+qs_subset_exit_status() {
+    local stage_exit="$1"
+    if [ "${_QS_SKIP_COVERAGE_GATE:-}" = "1" ] && [ "${_QS_REQUIRE_TESTS:-}" != "1" ] && [ "$stage_exit" -eq 5 ]; then
+        printf '0'
+        return 0
+    fi
+    printf '%s' "$stage_exit"
+}
+
+# ---------------------------------------------------------------------------
 # Worker-pool helpers — shared between test_integration.sh and the harness
 # test suite.  These narrow functions encapsulate the reusable scheduling
 # logic so tests exercise production code rather than copied snippets.

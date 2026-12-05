@@ -152,8 +152,13 @@ persist_module_coverage_xml() {
       ;;
   esac
 
-  local target_path="quickscale_modules/${mod_name}/coverage.xml"
-  if [ -n "$target_path" ] && [ -f "$coverage_xml" ]; then
+  # The report root is overridable for hermetic controls; the default is the
+  # module tree. A missing or empty report carries no evidence; never publish an
+  # empty file over an existing report.
+  local report_root="${_QS_COVERAGE_REPORT_DIR:-quickscale_modules}"
+  local target_path="${report_root}/${mod_name}/coverage.xml"
+  if [ -n "$target_path" ] && [ -s "$coverage_xml" ]; then
+    mkdir -p "$(dirname "$target_path")"
     cp "$coverage_xml" "$target_path"
   fi
 }
@@ -354,10 +359,18 @@ run_pytest_stage() {
     --tb=long
     -ra
     -o "addopts="
-    "--cov=${coverage_target}"
-    "--cov-report=xml:${coverage_xml}"
-    --cov-fail-under=0
   )
+
+  if [ "${_QS_SKIP_COVERAGE_GATE:-}" = "1" ]; then
+    # Focused/subset diagnostics are not a coverage measurement.
+    shared_args+=(--no-cov)
+  else
+    shared_args+=(
+      "--cov=${coverage_target}"
+      "--cov-report=xml:${coverage_xml}"
+      --cov-fail-under=0
+    )
+  fi
 
   if [ "$include_html_report" = true ]; then
     shared_args+=(--cov-report=html)
@@ -383,40 +396,46 @@ run_pytest_stage() {
     set -e
   fi
 
-  # Subset runs (_QS_SKIP_COVERAGE_GATE=1, e.g. `make test-bypassrls -- -m bypass_rls`)
-  # legitimately match zero tests in modules that have none of the selected marker.
-  # pytest exits 5 ("no tests collected") there; treat that as success, not failure.
-  if [ "${_QS_SKIP_COVERAGE_GATE:-}" = "1" ] && [ "$stage_exit" -eq 5 ]; then
-    stage_exit=0
+  # Subset runs legitimately match zero tests in modules that have none of the
+  # selected marker; a single-module focused run requires a collected test so a
+  # mistyped -k fails. The shared helper owns that decision. Record whether this
+  # module collected anything so an all-module focused run can reject a wholly
+  # empty selection.
+  local raw_stage_exit="$stage_exit"
+  stage_exit="$(qs_subset_exit_status "$stage_exit")"
+  if [ "$raw_stage_exit" -ne 5 ] && [ -n "${_QS_TESTS_COLLECTED_MARKER:-}" ]; then
+    : > "$_QS_TESTS_COLLECTED_MARKER"
   fi
 
-  local coverage_pct
-  coverage_pct="$(extract_coverage_percent "$coverage_xml" || true)"
-  persist_module_coverage_xml "$stage_name" "$coverage_xml"
-  if [ -n "$coverage_pct" ] && [ -z "$quarantine_ticket" ]; then
-    printf '%s|%s\n' "$stage_name" "$coverage_pct" >> "$COVERAGE_RESULTS_FILE"
-  fi
-
-  set +e
-  run_repo_tool coverage report -m --fail-under=0 > "$coverage_report"
-  coverage_report_exit=$?
-  set -e
-
-  if [ $coverage_report_exit -eq 0 ]; then
-    local low_coverage_lines
-    low_coverage_lines="$(extract_low_coverage_lines "$coverage_report")"
-    if [ -n "$low_coverage_lines" ]; then
-      coverage_policy_exit=1
-      echo "  → Files below ${FILE_COVERAGE_THRESHOLD}% coverage:"
-      printf '%s\n' "$low_coverage_lines"
+  local coverage_pct=""
+  if [ "${_QS_SKIP_COVERAGE_GATE:-}" != "1" ]; then
+    coverage_pct="$(extract_coverage_percent "$coverage_xml" || true)"
+    persist_module_coverage_xml "$stage_name" "$coverage_xml"
+    if [ -n "$coverage_pct" ] && [ -z "$quarantine_ticket" ]; then
+      printf '%s|%s\n' "$stage_name" "$coverage_pct" >> "$COVERAGE_RESULTS_FILE"
     fi
-  fi
 
-  if [ -n "$coverage_pct" ]; then
-    if [ -n "$quarantine_ticket" ]; then
-      echo "  → ${stage_name} coverage recorded: ${coverage_pct}% (quarantined — ${quarantine_ticket})"
-    else
-      echo "  → ${stage_name} coverage recorded: ${coverage_pct}%"
+    set +e
+    run_repo_tool coverage report -m --fail-under=0 > "$coverage_report"
+    coverage_report_exit=$?
+    set -e
+
+    if [ $coverage_report_exit -eq 0 ]; then
+      local low_coverage_lines
+      low_coverage_lines="$(extract_low_coverage_lines "$coverage_report")"
+      if [ -n "$low_coverage_lines" ]; then
+        coverage_policy_exit=1
+        echo "  → Files below ${FILE_COVERAGE_THRESHOLD}% coverage:"
+        printf '%s\n' "$low_coverage_lines"
+      fi
+    fi
+
+    if [ -n "$coverage_pct" ]; then
+      if [ -n "$quarantine_ticket" ]; then
+        echo "  → ${stage_name} coverage recorded: ${coverage_pct}% (quarantined — ${quarantine_ticket})"
+      else
+        echo "  → ${stage_name} coverage recorded: ${coverage_pct}%"
+      fi
     fi
   fi
 
@@ -536,6 +555,7 @@ if [ -d "quickscale_modules" ]; then
           # so concurrent coverage-append writes and .coverage data file
           # access do not collide across workers.
           COVERAGE_RESULTS_FILE="$worker_results"
+          _QS_TESTS_COLLECTED_MARKER="$WORKER_TEMP_DIR/collected_${mod_name}"
           # COVERAGE_FILE must be exported so that coverage.py (run as a
           # subprocess via pytest-cov and the `coverage report` command)
           # reads it from os.environ rather than defaulting to the shared
@@ -564,6 +584,21 @@ if [ -d "quickscale_modules" ]; then
 
   # Wait for remaining workers and capture exit codes
   _qs_join_workers || EXIT_CODE=1
+
+  # An all-module focused run must match at least one test somewhere; a module
+  # with no match is fine when another module collected one. Iterate the literal
+  # directory so a TMPDIR containing glob metacharacters cannot hide a marker.
+  any_collected=false
+  for marker in "$WORKER_TEMP_DIR"/collected_*; do
+    if [ -e "$marker" ]; then
+      any_collected=true
+      break
+    fi
+  done
+  if [ "${_QS_REQUIRE_ANY_TESTS:-}" = "1" ] && [ "$any_collected" = false ]; then
+    echo "Error: the focused selection matched no tests in any module." >&2
+    EXIT_CODE=1
+  fi
 
   # Replay captured worker output in original module order so the
   # deterministic summary structure is preserved.

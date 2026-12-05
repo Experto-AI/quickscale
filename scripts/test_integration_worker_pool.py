@@ -31,9 +31,13 @@ These tests are fast, self-contained, and do not require PostgreSQL.
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import tempfile
+from pathlib import Path
+
+import pytest
 
 # ---------------------------------------------------------------------------
 # Paths
@@ -208,6 +212,409 @@ class TestQsValidateJobsParsing:
         result = _source_and_call('qs_validate_jobs "5" "1"')
         assert result.returncode == 0
         assert result.stdout.strip() == "1"
+
+
+# ---------------------------------------------------------------------------
+# qs_subset_exit_status — subset-run exit normalization
+# ---------------------------------------------------------------------------
+
+
+class TestSubsetExitStatus:
+    """The runner's exit-5 decision, exercised through the production helper."""
+
+    @staticmethod
+    def _env(**overrides: str) -> dict[str, str]:
+        env = {
+            key: value
+            for key, value in os.environ.items()
+            if key not in {"_QS_SKIP_COVERAGE_GATE", "_QS_REQUIRE_TESTS"}
+        }
+        env.update(overrides)
+        return env
+
+    @pytest.mark.parametrize(
+        ("overrides", "status", "expected"),
+        [
+            ({"_QS_SKIP_COVERAGE_GATE": "1"}, 5, "0"),
+            ({"_QS_SKIP_COVERAGE_GATE": "1", "_QS_REQUIRE_TESTS": "1"}, 5, "5"),
+            ({"_QS_SKIP_COVERAGE_GATE": "1", "_QS_REQUIRE_TESTS": "1"}, 0, "0"),
+            ({"_QS_SKIP_COVERAGE_GATE": "1", "_QS_REQUIRE_TESTS": "1"}, 1, "1"),
+            ({}, 5, "5"),
+        ],
+    )
+    def test_normalizes_the_subset_exit(
+        self, overrides: dict[str, str], status: int, expected: str
+    ) -> None:
+        result = _source_and_call(f"qs_subset_exit_status {status}", env=self._env(**overrides))
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == expected
+
+
+# ---------------------------------------------------------------------------
+# Runner exit contract — drive the real script with a stubbed pytest
+# ---------------------------------------------------------------------------
+
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+class TestRunnerExitContract:
+    """The real runner's exit status with a stub poetry/pytest."""
+
+    @staticmethod
+    def _fake_bin(tmp_path: Path) -> Path:
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        poetry = bin_dir / "poetry"
+        poetry.write_text(
+            """#!/usr/bin/env bash
+if [ "$1" = "run" ] && [ "$2" = "python" ]; then
+  shift 2
+  exec python3 "$@"
+fi
+if [ "$1" = "run" ] && [ "$2" = "pytest" ]; then
+  if [ -n "${FAKE_ARGV_FILE:-}" ]; then printf '%s\n' "$@" > "$FAKE_ARGV_FILE"; fi
+  for arg in "$@"; do
+    case "$arg" in
+      --cov-report=xml:*)
+        printf '<coverage line-rate="1.0"></coverage>' > "${arg#--cov-report=xml:}"
+        ;;
+    esac
+  done
+  case "$*" in
+    *quickscale_modules/auth/tests/*) exit "${FAKE_AUTH_STATUS:-5}";;
+    *) exit "${FAKE_OTHER_STATUS:-5}";;
+  esac
+fi
+if [ "$1" = "run" ] && [ "$2" = "coverage" ]; then
+  if [ "${FAKE_LOW_COVERAGE:-}" = "1" ]; then
+    printf 'Name Stmts Miss Cover\nfile.py 10 5 50%%\n'
+  fi
+  exit 0
+fi
+exit 0
+"""
+        )
+        poetry.chmod(0o755)
+        return bin_dir
+
+    @staticmethod
+    def _environment(fake_bin: Path, **overrides: str) -> dict[str, str]:
+        """Build a fixture-owned environment so inherited stub controls cannot leak in."""
+        environment = {
+            key: value
+            for key, value in os.environ.items()
+            if not key.startswith("FAKE_")
+            and key
+            not in {
+                "MAKEFLAGS",
+                "MFLAGS",
+                "MAKELEVEL",
+                "K",
+                "ARGS",
+                "MODULE",
+                "SECTIONS",
+                "SECTION",
+                "PYTEST_ADDOPTS",
+                "QUIET",
+                "UNIT_COVERAGE_REPORT_ONLY",
+                "PYTEST_XDIST_WORKERS",
+                "_QS_TEST_MODULE",
+                "_QS_REQUIRE_TESTS",
+                "_QS_REQUIRE_ANY_TESTS",
+                "_QS_SKIP_COVERAGE_GATE",
+                "_QS_COVERAGE_REPORT_DIR",
+                "_QS_FAILURE_RECORD",
+                "_QS_INTEGRATION_JOBS",
+            }
+        }
+        environment["PATH"] = f"{fake_bin}{os.pathsep}{environment.get('PATH', '')}"
+        environment["GITHUB_ACTIONS"] = "true"
+        environment["_QS_INTEGRATION_JOBS"] = "1"
+        environment["_QS_COVERAGE_REPORT_DIR"] = str(fake_bin.parent / "reports")
+        environment.update(overrides)
+        return environment
+
+    @staticmethod
+    def _run(
+        fake_bin: Path,
+        *,
+        module: str | None,
+        auth_status: int = 5,
+        other_status: int = 5,
+        **env: str,
+    ) -> subprocess.CompletedProcess:
+        environment = TestRunnerExitContract._environment(
+            fake_bin,
+            FAKE_AUTH_STATUS=str(auth_status),
+            FAKE_OTHER_STATUS=str(other_status),
+        )
+        if module:
+            environment["_QS_TEST_MODULE"] = module
+        environment.update(env)
+        return subprocess.run(
+            ["bash", "scripts/test_integration.sh"],
+            cwd=_REPO_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            env=environment,
+        )
+
+    def test_focused_single_module_zero_match_fails(self, tmp_path: Path) -> None:
+        fake_bin = self._fake_bin(tmp_path)
+        result = self._run(
+            fake_bin,
+            module="auth",
+            _QS_SKIP_COVERAGE_GATE="1",
+            _QS_REQUIRE_TESTS="1",
+        )
+        assert result.returncode != 0
+        assert "Some integration tests failed" in result.stdout
+
+    def test_privileged_empty_selection_stays_successful(self, tmp_path: Path) -> None:
+        fake_bin = self._fake_bin(tmp_path)
+        result = self._run(
+            fake_bin,
+            module="auth",
+            _QS_SKIP_COVERAGE_GATE="1",
+        )
+        assert result.returncode == 0, result.stderr
+        assert "Integration tests passed" in result.stdout
+
+    def test_focused_all_module_empty_selection_fails(self, tmp_path: Path) -> None:
+        fake_bin = self._fake_bin(tmp_path)
+        result = self._run(
+            fake_bin,
+            module=None,
+            _QS_SKIP_COVERAGE_GATE="1",
+            _QS_REQUIRE_ANY_TESTS="1",
+        )
+        assert result.returncode != 0
+        assert "matched no tests in any module" in result.stderr
+
+    def test_focused_all_module_allows_a_partial_module_match(self, tmp_path: Path) -> None:
+        fake_bin = self._fake_bin(tmp_path)
+        result = self._run(
+            fake_bin,
+            module=None,
+            auth_status=0,
+            other_status=5,
+            _QS_SKIP_COVERAGE_GATE="1",
+            _QS_REQUIRE_ANY_TESTS="1",
+        )
+        assert result.returncode == 0, result.stderr
+        assert "Integration tests passed" in result.stdout
+
+    def test_unknown_module_records_integration_before_validation(self, tmp_path: Path) -> None:
+        """A child rejected before the runner still leaves a fresh integration record."""
+        record = tmp_path / "last-failures.json"
+        fake_bin = self._fake_bin(tmp_path)
+        environment = self._environment(
+            fake_bin,
+            _QS_FAILURE_RECORD=str(record),
+            FAKE_AUTH_STATUS="5",
+            FAKE_OTHER_STATUS="5",
+        )
+        result = subprocess.run(
+            [
+                "make",
+                "test",
+                "SECTION=modules",
+                "MODULE=does-not-exist",
+                "RESET_FAILURE_CACHES=:",
+            ],
+            cwd=_REPO_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            env=environment,
+        )
+        assert result.returncode != 0
+        assert record.is_file(), result.stderr
+        payload = json.loads(record.read_text())
+        assert payload["stage"] == "integration"
+        assert payload["fallback_repro"] == "make ci ONLY=integration"
+
+    def test_parent_does_not_overwrite_the_child_integration_record(self, tmp_path: Path) -> None:
+        """A delegated module failure keeps the integration stage fallback."""
+        record = tmp_path / "last-failures.json"
+        fake_bin = self._fake_bin(tmp_path)
+        environment = self._environment(
+            fake_bin,
+            _QS_FAILURE_RECORD=str(record),
+            FAKE_AUTH_STATUS="5",
+            FAKE_OTHER_STATUS="5",
+        )
+        result = subprocess.run(
+            [
+                "make",
+                "test",
+                "SECTION=modules",
+                "MODULE=auth",
+                "K=no_such_test",
+                "RESET_FAILURE_CACHES=:",
+            ],
+            cwd=_REPO_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            env=environment,
+        )
+        assert result.returncode != 0
+        assert record.is_file(), result.stderr
+        payload = json.loads(record.read_text())
+        assert payload["stage"] == "integration"
+        assert payload["fallback_repro"] == "make ci ONLY=integration"
+
+    def test_malformed_module_records_integration_before_dispatch(self, tmp_path: Path) -> None:
+        """A parent-side selector rejection is classified as integration."""
+        record = tmp_path / "last-failures.json"
+        fake_bin = self._fake_bin(tmp_path)
+        environment = self._environment(
+            fake_bin,
+            _QS_FAILURE_RECORD=str(record),
+            FAKE_AUTH_STATUS="5",
+            FAKE_OTHER_STATUS="5",
+        )
+        result = subprocess.run(
+            [
+                "make",
+                "test",
+                "SECTION=modules",
+                "MODULE=blog/",
+                "RESET_FAILURE_CACHES=:",
+            ],
+            cwd=_REPO_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            env=environment,
+        )
+        assert result.returncode != 0
+        assert record.is_file(), result.stderr
+        payload = json.loads(record.read_text())
+        assert payload["stage"] == "integration"
+        assert payload["fallback_repro"] == "make ci ONLY=integration"
+
+    @pytest.mark.parametrize("selector", ["blog/", "does-not-exist"])
+    def test_inherited_sections_cannot_change_a_rejection_record(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, selector: str
+    ) -> None:
+        """An exported SECTIONS cannot wake the unit leg or change the stage."""
+        monkeypatch.setenv("SECTIONS", "core")
+        monkeypatch.setenv("PYTEST_ADDOPTS", "--control-sentinel")
+        record = tmp_path / "last-failures.json"
+        fake_bin = self._fake_bin(tmp_path)
+        environment = self._environment(
+            fake_bin,
+            _QS_FAILURE_RECORD=str(record),
+            FAKE_AUTH_STATUS="5",
+            FAKE_OTHER_STATUS="5",
+        )
+        result = subprocess.run(
+            [
+                "make",
+                "test",
+                "SECTION=modules",
+                f"MODULE={selector}",
+                "RESET_FAILURE_CACHES=:",
+            ],
+            cwd=_REPO_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            env=environment,
+        )
+        assert result.returncode != 0
+        assert record.is_file(), result.stderr
+        payload = json.loads(record.read_text())
+        assert payload["stage"] == "integration"
+        assert payload["fallback_repro"] == "make ci ONLY=integration"
+
+    def test_focused_pytest_receives_no_cov(self, tmp_path: Path) -> None:
+        """The focused runner asks pytest for no coverage collection."""
+        argv = tmp_path / "argv.txt"
+        fake_bin = self._fake_bin(tmp_path)
+        result = self._run(
+            fake_bin,
+            module="auth",
+            _QS_SKIP_COVERAGE_GATE="1",
+            _QS_REQUIRE_TESTS="1",
+            FAKE_ARGV_FILE=str(argv),
+        )
+        assert result.returncode != 0
+        args = argv.read_text().splitlines()
+        assert "--no-cov" in args
+        assert not any(arg.startswith("--cov") for arg in args)
+
+    def test_unfocused_below_floor_report_fails_after_publishing(self, tmp_path: Path) -> None:
+        """An unfocused run still enforces the per-file floor and publishes its XML."""
+        report_root = tmp_path / "reports"
+        fake_bin = self._fake_bin(tmp_path)
+        result = self._run(
+            fake_bin,
+            module="auth",
+            auth_status=0,
+            FAKE_LOW_COVERAGE="1",
+            _QS_COVERAGE_REPORT_DIR=str(report_root),
+        )
+        assert result.returncode != 0
+        assert "Files below 80% coverage" in result.stdout
+        report = report_root / "auth" / "coverage.xml"
+        assert report.is_file()
+        assert 'line-rate="1.0"' in report.read_text()
+
+    def test_focused_run_leaves_a_seeded_report_unchanged(self, tmp_path: Path) -> None:
+        """A focused diagnostic does not publish a coverage report."""
+        report_root = tmp_path / "reports"
+        report_dir = report_root / "auth"
+        report_dir.mkdir(parents=True)
+        prior = report_dir / "coverage.xml"
+        prior.write_text("PRIOR")
+        fake_bin = self._fake_bin(tmp_path)
+        result = self._run(
+            fake_bin,
+            module="auth",
+            _QS_SKIP_COVERAGE_GATE="1",
+            _QS_REQUIRE_TESTS="1",
+            _QS_COVERAGE_REPORT_DIR=str(report_root),
+        )
+        assert result.returncode != 0
+        assert prior.read_text() == "PRIOR"
+
+    def test_unfocused_run_publishes_coverage_to_the_output_dir(self, tmp_path: Path) -> None:
+        """The normal path still publishes and gates its coverage report."""
+        report_root = tmp_path / "reports"
+        report_dir = report_root / "auth"
+        report_dir.mkdir(parents=True)
+        prior = report_dir / "coverage.xml"
+        prior.write_text("PRIOR")
+        fake_bin = self._fake_bin(tmp_path)
+        result = self._run(
+            fake_bin,
+            module="auth",
+            auth_status=0,
+            _QS_COVERAGE_REPORT_DIR=str(report_root),
+        )
+        assert result.returncode == 0, result.stderr
+        assert 'line-rate="1.0"' in prior.read_text()
+
+    def test_focused_all_module_partial_match_handles_bracket_tmpdir(self, tmp_path: Path) -> None:
+        """A TMPDIR with glob metacharacters cannot hide the collected marker."""
+        bracket_dir = tmp_path / "tmp[1]"
+        bracket_dir.mkdir()
+        fake_bin = self._fake_bin(tmp_path)
+        result = self._run(
+            fake_bin,
+            module=None,
+            auth_status=0,
+            other_status=5,
+            TMPDIR=str(bracket_dir),
+            _QS_SKIP_COVERAGE_GATE="1",
+            _QS_REQUIRE_ANY_TESTS="1",
+        )
+        assert result.returncode == 0, result.stderr
+        assert "Integration tests passed" in result.stdout
 
 
 # ---------------------------------------------------------------------------

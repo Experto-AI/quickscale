@@ -16,7 +16,7 @@
 #   make lint -- --modules    - Run lint only for quickscale_modules/*
 #   make check -- --ui        - Run checks only for quickscale_ui
 #   make check -- --core      - Run checks only for quickscale_core
-#   make MODULE=blog test -- --modules - Run tests only for quickscale_modules/blog
+#   make MODULE=blog test -- --modules - Run quickscale_modules/blog through the owned integration runner
 #   make test-integration     - Run integration tests for all modules (full gate, cross-module coverage-mean gate applies)
 #   make test-integration MODULE=<name> - Scope to quickscale_modules/<name> only; skips the coverage-mean gate (per-file floor still applies)
 #   make check SECTIONS="core modules" - Run checks for multiple sections without `--`
@@ -28,7 +28,7 @@
 #   Fast iteration after a failure (see `make help`):
 #   make test-unit K=test_name       - Run only matching tests (coverage gate off)
 #   make test-unit ARGS='-x --lf'    - Pass raw pytest flags through
-#   make test-integration MODULE=blog K=test_name - Narrow to one module suite (coverage-mean gate skipped)
+#   make test-integration MODULE=blog K=test_name - Narrow to one module suite (focused: coverage off)
 #   make ci ONLY=integration         - Run one CI stage (partial run, not a pass)
 #   make ci FROM=coverage            - Resume CI from a stage onward
 #   make ci SKIP_INSTALL=1           - Skip the dependency install stage
@@ -165,6 +165,10 @@ FOCUS_K := $(call transport_value,K)
 FOCUS_ARGS := $(call transport_value,ARGS)
 PYTEST_FOCUS_ARGS := $(strip $(if $(FOCUS_K),-k $(call shell_quote,$(FOCUS_K)),) $(FOCUS_ARGS))
 PYTEST_FOCUSED := $(strip $(FOCUS_K)$(FOCUS_ARGS))
+# A focused single-module run must select at least one test, so a mistyped -k
+# fails instead of reporting green with no tests. A focused all-module run may
+# match none in some modules, but must match at least one across the selection.
+FOCUS_REQUIRE_TESTS := $(if $(PYTEST_FOCUSED),$(if $(strip $(call transport_value,MODULE)),_QS_REQUIRE_TESTS=1 ,_QS_REQUIRE_ANY_TESTS=1 ),)
 
 # Partial-CI selection.  ONLY/FROM name stages ("install static coverage
 # integration e2e"); SKIP_INSTALL=1 drops the dependency install.  The script
@@ -228,6 +232,11 @@ RESET_FAILURE_CACHES = $(if $(_QS_WANTS_CACHE),:,rm -f $(_QS_LASTFAILED_CACHES) 
 # Recording is a convenience and must never change a target's outcome, hence the
 # trailing ``|| true`` and the discarded output.
 RECORD_FAILURES_ON_FAIL = trap 'qs_status=$$?; if [ "$$qs_status" -ne 0 ]; then $(PYTHON) scripts/record_failures.py record --stage $(1) --since "$$qs_started" >/dev/null 2>&1 || true; fi; exit "$$qs_status"' EXIT; qs_started=$$(date +%s)
+
+# The `test` target's module section delegates to a child that records its own
+# failures. The child's EXIT trap runs first, so once delegation starts the
+# parent must not replace that integration-stage record with its unit fallback.
+RECORD_FAILURES_ON_FAIL_DELEGATED = trap 'qs_status=$$?; if [ "$$qs_status" -ne 0 ] && [ "$${qs_modules_delegated:-0}" != "1" ]; then $(PYTHON) scripts/record_failures.py record --stage "$${qs_record_stage:-unit}" --since "$$qs_started" >/dev/null 2>&1 || true; fi; exit "$$qs_status"' EXIT; qs_started=$$(date +%s)
 
 # Printed by every focused run so a narrowed green is never mistaken for a gate.
 FOCUS_BANNER_CMD = $(if $(PYTEST_FOCUSED),echo "⚠ focused run ($(strip $(if $(FOCUS_K),K=$(call shell_quote,$(FOCUS_K)),) $(if $(FOCUS_ARGS),ARGS=$(call shell_quote,$(FOCUS_ARGS)),))) — coverage gate disabled; not a substitute for a full run.",:)
@@ -299,7 +308,7 @@ help:
 	@echo "  make retry-show           - Show what retry would run, without running it"
 	@echo "  make test-unit K=<expr>   - Run only tests matching <expr> (-k), coverage gate off"
 	@echo "  make test-unit ARGS='-x --lf' - Raw pytest flags (--lf replays per package)"
-	@echo "  make test-integration MODULE=blog K=<expr> - Narrow one module suite (coverage-mean gate off; per-file floor still applies)"
+	@echo "  make test-integration MODULE=blog K=<expr> - Narrow one module suite (focused: coverage off)"
 	@echo "  make test-e2e K=<expr>    - Narrow the E2E lanes"
 	@echo "  make ci ONLY=<stage>      - Run one CI stage only; stages:"
 	@echo "                              install static coverage integration e2e"
@@ -329,7 +338,7 @@ help:
 	@echo "  Section flags (after \`--\`): --quickscale/-q, --core/-c, --cli/-l, --devtools/-d, --ui/-u, --modules/-m"
 	@echo "    e.g. make lint -- --core | make typecheck -- --cli --modules"
 	@echo "    Variable form: SECTION=modules or SECTIONS=\"core modules\""
-	@echo "  MODULE=blog               - Limit the modules scope to one module (e.g. make MODULE=blog test -- --modules)"
+	@echo "  MODULE=blog               - Limit the modules scope to one module (e.g. make MODULE=blog test -- --modules; provisions the owned PostgreSQL profile)"
 	@echo "  QUIET=1                   - Capture output only; commands and gates stay identical"
 	@echo "  PYTEST_XDIST_WORKERS=0|N  - Serial run (0) or pinned worker count (default: auto)"
 	@echo "  JOBS=N                    - Cap concurrent module workers for test-integration (default: unlimited)"
@@ -476,14 +485,22 @@ website-migrate-iterate:
 
 # --- Testing ---
 
-# Run all tests
+# Run all tests.  The modules section delegates to `test-integration`, so every
+# module scope — including `make MODULE=<name> test -- --modules` and
+# `make test -- --modules` — acquires the owned PostgreSQL profile and the
+# integration runner's coverage policy instead of using an ambient database.
+# core/CLI/UI keep their direct pytest dispatch; `test-unit` stays DB-free.
 test:
 	@set -e; \
+	module=$(call shell_quote,$(call transport_value,MODULE)); \
+	qs_record_stage=unit; qs_modules_delegated=0; \
 	$(RESET_FAILURE_CACHES); \
-	$(call RECORD_FAILURES_ON_FAIL,unit); \
+	$(RECORD_FAILURES_ON_FAIL_DELEGATED); \
 	$(FOCUS_BANNER_CMD); \
-	if [ "$(strip $(ACTIVE_SECTIONS))" = "$(strip $(DEFAULT_SECTIONS))" ] && [ -z "$(MODULE)" ]; then \
-		$(MAKE) test-unit && $(MAKE) test-integration; \
+	if [ "$(strip $(ACTIVE_SECTIONS))" = "$(strip $(DEFAULT_SECTIONS))" ] && [ -z "$$module" ]; then \
+		qs_modules_delegated=1; \
+		$(MAKE) test-unit; \
+		$(MAKE) test-integration; \
 		exit 0; \
 	fi; \
 	if [ -n "$(filter quickscale,$(ACTIVE_SECTIONS))" ]; then \
@@ -505,34 +522,12 @@ test:
 			$(PYTEST_FOCUS_COV_ARGS) $(PYTEST_FOCUS_ARGS); \
 	fi; \
 	if [ -n "$(filter modules,$(ACTIVE_SECTIONS))" ]; then \
-		if [ -n "$(MODULE)" ] && [ ! -d "quickscale_modules/$(MODULE)" ]; then \
-			echo "Error: MODULE=$(MODULE) does not exist."; \
-			exit 1; \
-		fi; \
-		mod_found=0; \
-		for mod in $(MODULE_DIRS); do \
-			if [ -d "$$mod/tests" ]; then \
-				mod_found=1; \
-				mod_name=$$(basename "$$mod"); \
-				echo "📦 Testing module: $$mod_name..."; \
-				module_pythonpath="$$mod:."; \
-				if [ -d "$$mod/src" ]; then \
-					module_pythonpath="$$module_pythonpath:$$mod/src"; \
-				fi; \
-				for sibling in quickscale_modules/*; do \
-					if [ "$$sibling" != "$$mod" ] && [ -d "$$sibling/src" ]; then \
-						module_pythonpath="$$module_pythonpath:$$sibling/src"; \
-					fi; \
-				done; \
-				if [ -n "$$PYTHONPATH" ]; then \
-					module_pythonpath="$$module_pythonpath:$$PYTHONPATH"; \
-				fi; \
-				PYTHONPATH="$$module_pythonpath" $(PYTHON) -m pytest "$$mod/tests/" -q --tb=short -o "addopts=" -m "not e2e" -p pytest_django --ds=tests.settings $(PYTEST_FOCUS_ARGS); \
-			fi; \
-		done; \
-		if [ "$$mod_found" -eq 0 ]; then \
-			echo "ℹ️ No module test suites matched the current filters."; \
-		fi; \
+		qs_record_stage=integration; \
+		case "$$module" in \
+			*[!A-Za-z0-9_-]*) echo "Error: MODULE must be a bare alphanumeric slug (letters, digits, '_' or '-')."; exit 1;; \
+		esac; \
+		qs_modules_delegated=1; \
+		$(MAKE) test-integration MODULE="$$module" K=$(call shell_quote,$(FOCUS_K)) ARGS=$(call shell_quote,$(FOCUS_ARGS)); \
 	fi
 
 # Run DB-free unit tests only (core + CLI + UI kit, no modules — use test-integration for modules)
@@ -579,26 +574,31 @@ test-unit:
 # LOGIN CREATEDB NOINHERIT NOBYPASSRLS NOSUPERUSER role).  Sets QS_ALLOW_BYPASSRLS=0
 # by default so the boot guard stays active against the restricted role.
 # Override explicitly per-suite (the explicit BYPASSRLS hatch) for tests that need BYPASSRLS.
-# A focused run also sets _QS_SKIP_COVERAGE_GATE=1: the per-module mean-coverage
-# check is as meaningless on a narrowed selection as the unit lane's gate is.
-# MODULE=<name> scopes the run to quickscale_modules/<name> (validated the same
-# way the `test` target validates MODULE at line ~434) and composes with K=.
+# A focused run also sets _QS_SKIP_COVERAGE_GATE=1: the runner passes --no-cov
+# and skips report publication, because the per-module mean-coverage check is as
+# meaningless on a narrowed selection as the unit lane's gate is.
+# MODULE=<name> scopes the run to quickscale_modules/<name> (validated before
+# dispatch below) and composes with K=.
 # A single-module run always skips the cross-module coverage-mean gate (one
 # module's coverage is not the repo mean) but keeps the per-file 80% floor;
 # with no MODULE, today's all-module behaviour and its mean gate are unchanged.
 test-integration:
-	@if [ -n "$(MODULE)" ] && [ ! -d "quickscale_modules/$(MODULE)" ]; then \
-		echo "Error: MODULE=$(MODULE) does not exist."; \
-		exit 1; \
-	fi
 	@$(FOCUS_BANNER_CMD)
 	@set -e; \
 	$(RESET_FAILURE_CACHES); \
 	$(call RECORD_FAILURES_ON_FAIL,integration); \
+	module=$(call shell_quote,$(call transport_value,MODULE)); \
+	case "$$module" in \
+		*[!A-Za-z0-9_-]*) echo "Error: MODULE must be a bare alphanumeric slug (letters, digits, '_' or '-')."; exit 1;; \
+	esac; \
+	if [ -n "$$module" ] && [ ! -d "quickscale_modules/$$module" ]; then \
+		echo "Error: MODULE=$$module does not exist."; \
+		exit 1; \
+	fi; \
 	if [ "$${GITHUB_ACTIONS:-}" = "true" ]; then \
-		_QS_TEST_MODULE=$(call shell_quote,$(MODULE)) _QS_INTEGRATION_JOBS=$(call shell_quote,$(JOBS_TRANSPORT)) $(if $(PYTEST_FOCUSED),_QS_SKIP_COVERAGE_GATE=1 ,)scripts/test_integration.sh $(if $(PYTEST_FOCUSED),-- $(PYTEST_FOCUS_ARGS),); \
+		_QS_TEST_MODULE=$(call shell_quote,$(call transport_value,MODULE)) _QS_INTEGRATION_JOBS=$(call shell_quote,$(JOBS_TRANSPORT)) $(if $(PYTEST_FOCUSED),_QS_SKIP_COVERAGE_GATE=1 ,)$(FOCUS_REQUIRE_TESTS)scripts/test_integration.sh $(if $(PYTEST_FOCUSED),-- $(PYTEST_FOCUS_ARGS),); \
 	else \
-		_QS_TEST_MODULE=$(call shell_quote,$(MODULE)) _QS_INTEGRATION_JOBS=$(call shell_quote,$(JOBS_TRANSPORT)) $(if $(PYTEST_FOCUSED),_QS_SKIP_COVERAGE_GATE=1 ,)scripts/provision_ci_postgres.sh run --profile restricted -- scripts/test_integration.sh $(if $(PYTEST_FOCUSED),-- $(PYTEST_FOCUS_ARGS),); \
+		_QS_TEST_MODULE=$(call shell_quote,$(call transport_value,MODULE)) _QS_INTEGRATION_JOBS=$(call shell_quote,$(JOBS_TRANSPORT)) $(if $(PYTEST_FOCUSED),_QS_SKIP_COVERAGE_GATE=1 ,)$(FOCUS_REQUIRE_TESTS)scripts/provision_ci_postgres.sh run --profile restricted -- scripts/test_integration.sh $(if $(PYTEST_FOCUSED),-- $(PYTEST_FOCUS_ARGS),); \
 	fi
 
 # Run ONLY the BYPASSRLS-privileged tests (the `-m bypass_rls` migration/DDL
