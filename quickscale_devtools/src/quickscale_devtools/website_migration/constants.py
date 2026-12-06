@@ -608,10 +608,14 @@ _SHELL_ARITHMETIC_OPEN = "(("
 _START_SH_HEREDOC_IMPORTS = frozenset({"os", "psycopg2"})
 
 
-_START_SH_HEREDOC_FROM_IMPORTS = {"psycopg2": frozenset({"sql"})}
+_START_SH_HEREDOC_FROM_IMPORTS = {
+    "psycopg2": frozenset({"sql"}),
+    # The generated pre-deploy serving preflight; it runs no management command.
+    "quickscale_core.runtime.preflight": frozenset({"main"}),
+}
 
 
-_START_SH_HEREDOC_CALL_NAMES = frozenset({"SystemExit", "print"})
+_START_SH_HEREDOC_CALL_NAMES = frozenset({"SystemExit", "main", "print"})
 
 
 _START_SH_HEREDOC_CALL_ATTRIBUTES = frozenset(

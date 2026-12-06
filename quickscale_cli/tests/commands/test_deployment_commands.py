@@ -602,7 +602,7 @@ class TestRailwayCommand:
         """The settings module comes from project state, not the service name."""
         runner = CliRunner()
         state = SimpleNamespace(
-            project=SimpleNamespace(package="renamed_pkg"), modules=()
+            project=SimpleNamespace(package="renamed_pkg"), modules={}
         )
 
         with (
@@ -613,6 +613,10 @@ class TestRailwayCommand:
             ),
             patch(
                 "quickscale_cli.commands.contract_vintage.enforce_shipped_contract_vintage"
+            ),
+            patch(
+                "quickscale_cli.commands._deploy_service_config."
+                "_refuse_unbootable_service_configuration"
             ),
             patch(
                 "quickscale_cli.utils._railway_cli.is_railway_cli_installed",
@@ -654,6 +658,71 @@ class TestRailwayCommand:
         assert result.exit_code == 0
         batch_vars = mock_batch_set.call_args[0][0]
         assert batch_vars["DJANGO_SETTINGS_MODULE"] == "renamed_pkg.settings.production"
+
+    def test_railway_refuses_missing_module_credentials_before_the_upload(self):
+        """An enabled module without its credential never reaches the upload."""
+        runner = CliRunner()
+        state = SimpleNamespace(
+            project=SimpleNamespace(package="myapp"),
+            modules={
+                "analytics": SimpleNamespace(options={}),
+                "storage": SimpleNamespace(options={"backend": "local"}),
+            },
+        )
+
+        with (
+            mock_preflight_checks(),
+            patch(
+                "quickscale_core.project_state_manager.ProjectStateManager.load_state",
+                return_value=state,
+            ),
+            patch(
+                "quickscale_cli.commands.contract_vintage.enforce_shipped_contract_vintage"
+            ),
+            patch(
+                "quickscale_cli.utils._railway_cli.is_railway_cli_installed",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.utils._railway_cli.is_railway_authenticated",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.utils._railway_cli.is_railway_project_initialized",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.utils._railway_cli.run_railway_command",
+                return_value=Mock(
+                    returncode=0, stdout='[{"name": "Postgres"}]', stderr=""
+                ),
+            ),
+            patch(
+                "quickscale_cli.utils._railway_project.get_railway_variables",
+                return_value={},
+            ),
+            patch(
+                "quickscale_cli.utils._railway_cli.deploy_railway_service",
+            ) as mock_deploy,
+            patch(
+                "quickscale_cli.utils._railway_cli.set_railway_variables_batch",
+                return_value=(True, []),
+            ),
+            patch(
+                "quickscale_cli.utils._railway_project.generate_django_secret_key",
+                return_value="test-secret-key",
+            ),
+            patch(
+                "quickscale_cli.utils._railway_project.generate_railway_domain",
+                return_value="https://myapp-production-abc123.up.railway.app",
+            ),
+        ):
+            result = runner.invoke(railway, ["--project-name", "myapp"])
+
+        assert result.exit_code == 1
+        assert "POSTHOG_API_KEY (analytics)" in result.output
+        assert "QS_ALLOW_LOCAL_MEDIA=1" in result.output
+        mock_deploy.assert_not_called()
 
     def test_railway_refuses_legacy_runtime_role_before_remote_mutation(self):
         """An unmigrated service is refused before any remote variable write."""

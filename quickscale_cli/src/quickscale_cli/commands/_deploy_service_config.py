@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import secrets
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from typing import Any
 from urllib.parse import quote
 
 import click
@@ -28,7 +29,10 @@ from quickscale_core.manifest import (
     RailwayServiceSettings,
     load_project_contract_vintage,
 )
+from quickscale_core.contracts.resolvers import resolve_manifest_module_options
+from quickscale_core.generator.ci_environment import ci_environment_entries
 from quickscale_core.runtime._env_retirement import require_no_retired_env_vars
+from quickscale_core.runtime.env import ALLOW_LOCAL_MEDIA_ENV_VAR
 
 
 #: Runtime-role variables retired by the QS_ rename.  A service that still
@@ -110,6 +114,97 @@ def _refuse_retired_service_variables(
         require_no_retired_env_vars(environ=existing)
     except _ConfigurationError as exc:
         raise click.ClickException(str(exc)) from exc
+
+
+#: ``python-decouple``'s true spellings: the generated production settings
+#: read the local-media allowance with ``cast=bool``.
+_DECOUPLE_TRUE_VALUES = frozenset({"1", "true", "yes", "y", "on", "t"})
+
+
+def _module_credential_variables(
+    module_options: Mapping[str, Mapping[str, Any] | None],
+) -> list[tuple[str, str]]:
+    """Return ``(module, variable)`` for every enabled module's credential.
+
+    Each module's ``ci_env`` declaration names the options whose resolved
+    value is the environment variable its startup check requires while the
+    module is enabled; a renamed ``*_env_var`` option is followed.  A module
+    whose ``enabled`` option resolves false reads no credential.
+    """
+    required: list[tuple[str, str]] = []
+    for module_name in sorted(module_options):
+        options = dict(module_options[module_name] or {})
+        resolved = resolve_manifest_module_options(module_name, options)
+        if resolved.get("enabled") is False:
+            continue
+        for variable in ci_environment_entries([module_name], {module_name: options}):
+            required.append((module_name, variable))
+    return required
+
+
+def _local_media_without_allowance(
+    module_options: Mapping[str, Mapping[str, Any] | None],
+    service_variables: Mapping[str, str],
+) -> bool:
+    """Return whether production serving would refuse container-local media.
+
+    Without the storage module, or with its ``local`` backend, the default
+    storage is ``FileSystemStorage``, which production serving refuses unless
+    the service sets the documented local-media allowance.
+    """
+    if "storage" in module_options:
+        options = dict(module_options["storage"] or {})
+        resolved = resolve_manifest_module_options("storage", options)
+        if resolved.get("enabled") is not False and resolved.get("backend") != "local":
+            return False
+    allowance = service_variables.get(ALLOW_LOCAL_MEDIA_ENV_VAR, "")
+    return allowance.strip().lower() not in _DECOUPLE_TRUE_VALUES
+
+
+def _refuse_unbootable_service_configuration(
+    app_service: str,
+    module_options: Mapping[str, Mapping[str, Any] | None],
+    service_variables: Mapping[str, str],
+) -> None:
+    """Refuse the deploy when the serving process could not start.
+
+    A module's startup check refuses to boot while the module is enabled and
+    its vendor credential is empty, and production serving refuses
+    container-local media.  On Railway both surface only as a pre-deploy
+    crash loop, one module at a time, so the deploy names every gap up front
+    with the command that closes it.
+    """
+    missing = [
+        (module, variable)
+        for module, variable in _module_credential_variables(module_options)
+        if not str(service_variables.get(variable) or "").strip()
+    ]
+    local_media = _local_media_without_allowance(module_options, service_variables)
+    if not missing and not local_media:
+        return
+    lines = [f"Service '{app_service}' would fail to start; nothing was deployed."]
+    if missing:
+        lines.append("Enabled modules need these variables on the service:")
+        lines.extend(f"   • {variable} ({module})" for module, variable in missing)
+        lines.append("Set each value through stdin (never as an argument):")
+        lines.extend(
+            f"   printf '%s' \"$VALUE\" | railway variable set {variable} --stdin "
+            f"--service {app_service} --skip-deploys"
+            for _module, variable in missing
+        )
+        lines.append(
+            "Or turn a module off in quickscale.yml (enabled: false) and run "
+            "'quickscale apply'."
+        )
+    if local_media:
+        lines.append(
+            "Media uses container-local storage, which production serving refuses "
+            "because every redeploy wipes it. Configure the storage module with "
+            f"the s3 or r2 backend, or set {ALLOW_LOCAL_MEDIA_ENV_VAR}=1 only on a "
+            "development or test service that accepts the loss."
+        )
+    lines.append("Then re-run 'quickscale deploy railway'.")
+    raise click.ClickException("\n".join(lines))
 
 
 def _runtime_role_variables(

@@ -1291,6 +1291,9 @@ def test_deploy_confirm_contract_adoption_records(
     )
     monkeypatch.setattr(_deploy_service_config, "_configure_env_vars_step", Mock())
     monkeypatch.setattr(
+        _deploy_service_config, "_refuse_unbootable_service_configuration", Mock()
+    )
+    monkeypatch.setattr(
         _deploy_service_config,
         "_apply_service_settings_step",
         Mock(return_value=Mock()),
@@ -2139,6 +2142,9 @@ def test_deploy_enforces_vintage_before_preflight(
         _deploy_steps, "_generate_domain_step", Mock(return_value="example.test")
     )
     monkeypatch.setattr(_deploy_service_config, "_configure_env_vars_step", Mock())
+    monkeypatch.setattr(
+        _deploy_service_config, "_refuse_unbootable_service_configuration", Mock()
+    )
     monkeypatch.setattr(
         _deploy_service_config,
         "_apply_service_settings_step",

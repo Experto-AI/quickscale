@@ -246,8 +246,14 @@ deployment left on either fails its backup instead of silently connecting with t
 ### Module Vendor Credentials
 
 The CLI deploy's environment batch covers only the core variables above. A project whose selected
-modules gate startup on a vendor credential fails its module startup checks (and its migrations
-step) until the credential is present on the service:
+modules gate startup on a vendor credential fails its module startup checks until the credential is
+present on the service. `quickscale deploy railway` refuses before the upload while an enabled
+module's credential is empty, naming every missing variable and the command that sets it. A deploy
+started by a git push reaches the generated `predeploy.sh`, whose serving preflight
+(`python -m quickscale_core.runtime.preflight`, run after the runtime role step and before
+migrations) lists every refusal in one report and fails the pre-deploy step, so the previous
+deployment keeps serving. The same two checks refuse container-local media unless
+`QS_ALLOW_LOCAL_MEDIA=1` is set. A module turned off with `enabled: false` reads no credential.
 
 | Module | Variables |
 |--------|-----------|

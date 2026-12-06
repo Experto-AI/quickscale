@@ -100,6 +100,28 @@ def test_start_sh_leaves_schema_work_to_the_pre_deploy_script() -> None:
     assert "predeploy.sh" in output
 
 
+def test_predeploy_runs_the_serving_preflight_before_schema_work() -> None:
+    """Every serving refusal is reported once, after the role and before migrate.
+
+    The preflight runs under ``set -e`` with no privileged-command selector, so
+    the settings take serving mode and its non-zero exit stops the script
+    before any schema change.
+    """
+    output = _render("predeploy.sh.j2")
+
+    role_index = output.index("Runtime database role")
+    preflight_index = output.index("from quickscale_core.runtime.preflight import main")
+    migrate_index = output.index("python manage.py migrate")
+    assert role_index < preflight_index < migrate_index
+    assert "set -e" in output[:role_index]
+
+    block = output[output.index("Serving preflight") : output.index("Step 4/5")]
+    assert "python - <<'PY'" in block
+    assert "raise SystemExit(main([]))" in block
+    assert "QS_PRIVILEGED_COMMAND" not in block
+    assert "QS_NON_DB_COMMAND" not in block
+
+
 def test_predeploy_runs_migrate_then_cache_table_as_privileged_commands() -> None:
     """The pre-deploy script owns both schema commands and their order."""
     output = _render("predeploy.sh.j2")

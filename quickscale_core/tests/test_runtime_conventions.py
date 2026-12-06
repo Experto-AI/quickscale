@@ -456,6 +456,50 @@ class TestRegisterModuleChecks:
         assert "ValueError: malformed declaration" in message
         assert broken_check not in system_check_registry.registered_checks
 
+    def test_collector_records_every_failing_module_instead_of_raising(
+        self, system_check_registry
+    ) -> None:
+        from django.core.checks import Error
+
+        def failing(label: str):
+            def check(app_configs: object = None, **kwargs: object) -> list:
+                return [Error(f"{label} key is empty.", id=f"{label}.E003")]
+
+            return check
+
+        with conventions.collect_startup_failures() as collected:
+            conventions.register_module_checks(
+                _FakeAppConfig("quickscale_first"), [failing("quickscale_first")]
+            )
+            conventions.register_module_checks(
+                _FakeAppConfig("quickscale_second"), [failing("quickscale_second")]
+            )
+
+        assert collected == [
+            (
+                "quickscale_first",
+                ("quickscale_first.E003: quickscale_first key is empty.",),
+            ),
+            (
+                "quickscale_second",
+                ("quickscale_second.E003: quickscale_second key is empty.",),
+            ),
+        ]
+
+    def test_collector_is_scoped_to_its_context(self, system_check_registry) -> None:
+        from django.core.checks import Error
+
+        def failing(app_configs: object = None, **kwargs: object) -> list:
+            return [Error("still refused", id="quickscale_test_module.E001")]
+
+        with conventions.collect_startup_failures():
+            pass
+
+        with pytest.raises(ImproperlyConfigured, match="still refused"):
+            conventions.register_module_checks(
+                _FakeAppConfig("quickscale_test_module"), [failing]
+            )
+
     def test_warning_alone_does_not_fail_startup(self, system_check_registry) -> None:
         from django.core.checks import Warning
 

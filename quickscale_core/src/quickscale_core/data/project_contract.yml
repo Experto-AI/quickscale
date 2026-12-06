@@ -2418,3 +2418,15 @@ steps:
       - "Compare and manually adopt the current pyproject.toml [tool.ruff] exclude list: add `*/settings/modules.py` and `*/urls_modules.py`, so Ruff leaves the apply-managed module wiring unformatted instead of turning a clean applied state into managed-file drift."
       - "Compare and manually adopt the current .pre-commit-config.yaml: the ruff and ruff-format hooks pass `--force-exclude`, so a staged managed path that Ruff excludes is not reformatted by the hook either."
       - "Compare and manually adopt the current scripts/lint.sh: it keeps the `--backend` alias for `--python`, rejects an unknown flag or more than one argument with exit 2, and names the accepted flags in its usage text."
+
+  - id: deploy-serving-preflight-launcher
+    class: manual
+    content_check:
+      path: "predeploy.sh"
+      contains: "from quickscale_core.runtime.preflight import main"
+    minimum: "0.90.0"
+    title: "Adopt the pre-deploy serving preflight"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release first: `quickscale_core.runtime.preflight` loads the settings and runs `django.setup()` with every module's startup-check failure collected instead of raised, prints one report and exits non-zero; only that entry point collects, so every other process still refuses to start on the first failing module. An older `quickscale-core` does not ship the module, and the adopted pre-deploy step would then fail on every deploy."
+      - "Compare and manually adopt the current predeploy.sh: Step 3/5 `Serving preflight` runs after the runtime database role step and before migrations, as the static heredoc `python - <<'PY'` / `from quickscale_core.runtime.preflight import main` / `raise SystemExit(main([]))` / `PY`, with no privileged-command selector so the settings take serving mode. Renumber the remaining steps to 4/5 and 5/5. A refusal (an enabled module's empty vendor credential, container-local media without QS_ALLOW_LOCAL_MEDIA, an unusable runtime role) then fails the pre-deploy step with one report and the previous deployment keeps serving."
+      - "Run `quickscale apply` (or `quickscale update` when the project embeds modules) from a clean tree to record the step once the check verifies; a plain `quickscale deploy railway` refuses while the step is missing. The content check proves the call is present, not its position, so confirm by reading that it sits between the role step and the migrations."

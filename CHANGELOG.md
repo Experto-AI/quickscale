@@ -24,6 +24,13 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
 ## Releases
 
 - v0.90.0 — prepared, not published — [Post-Cutover Maintenance](docs/releases/release-v0.90.0.md). Refreshes the generated React theme dependencies, moves every QuickScale-defined environment variable to `QS_`, and consolidates the post-0.89 fixes across the design system, contract adoption, media ownership and purge authority, disaster recovery, organizations, publication, and the CLI.
+  - **Deploys report every missing module credential up front.** `quickscale deploy railway`
+    refuses before the upload while an enabled module's vendor credential (for example
+    `POSTHOG_API_KEY`) is empty on the service or media would be container-local without
+    `QS_ALLOW_LOCAL_MEDIA`, and prints the `railway variable set ... --stdin` command for each gap.
+    The generated `predeploy.sh` runs `python -m quickscale_core.runtime.preflight` before
+    migrations, so a push-triggered deploy lists every refusal at once and leaves the previous
+    deployment serving.
   - **Site migration intake records ownership.** The v0.90 candidate migration record holds local
     checkout shapes, managed and project-owned surfaces, recovery preconditions and deferred delivery boundaries.
   - **Site migration intake records candidate fixtures.** The v0.90 candidate migration record holds

@@ -313,7 +313,7 @@ Pages that change on purpose (a page that now redirects, one hidden behind a set
 moved to a module) are listed in the ticket as expected differences, each with its reason and the
 check that replaces the pixel comparison. They are never masked silently. The agent runs the
 harness, fixes every unexpected difference in project-owned code (or in QuickScale with its test
-when the kit or a module causes it) and reruns it. Each difference it cannot or should not fix
+when the kit or a module causes it) and reruns it. Each difference it cannot or must not fix
 goes to the maintainer, who decides to fix or accept it; record each accepted one as a
 `project decision` in the gap ledger, or in the ticket on the port route.
 
