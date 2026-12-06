@@ -364,6 +364,17 @@ deletion is operator-gated.
   when the deploy prompts for a Config File clear, record the printed pre-clear path with the
   verified project/environment/service IDs before authorizing it, then the final readback
   (same-instance settings and the Config File value, including `None` when no path existed).
+  **Status 2026-12-06:** `origin/develop` holds the migrated branch (`fffa0fe`), and the first
+  Railway deploy to the develop service failed: analytics' `POSTHOG_API_KEY` was empty, so the
+  pre-deploy step crash-looped one module refusal per build. The QuickScale fix (deploy refuses up
+  front; the generated `predeploy.sh` gains a serving preflight) is on `v90`. The site adopted it
+  on its local branch `deploy-preflight-adoption` (`52ec9b9`, `645c34e`, not pushed): the core
+  wheel rebuilt from `v90` so it ships `quickscale_core.runtime.preflight`, the
+  `deploy-serving-preflight-launcher` and `sa599-generated-lint-contract` steps recorded by a
+  confirmed `quickscale update` (contract 188/188, no drift), `make check` green (104 backend/25
+  frontend). Before retrying, the maintainer merges that branch and sets every credential the
+  refusal names on the service, plus S3 storage or `QS_ALLOW_LOCAL_MEDIA=1`, since production
+  settings refuse container-local media.
   This must land before 2027-01-01. **Files:** `docs/planning/migrations/v0.90-candidate.md` and any QuickScale fix
   with its tests. **Acceptance:** (b) the maintainer records served pages, login, the tested revert
   result and the verified Railway settings for the candidate. **Dependencies:** none. **Sizing:** the
@@ -415,7 +426,12 @@ deletion is operator-gated.
   the experto port kept its marketing SPA with its own header and footer, so check that every
   public page moves to the kit templates (design-system step 15); (10) every migration builds a
   fresh recipient and ends with the swap (done 2026-12-05: procedure §1 and the swap step; add
-  what SA599 slices 3r and 6 find). Each item says what to check and
+  what SA599 slices 3r and 6 find); (11) before the first deploy to any Railway service, the
+  develop service included, set every enabled module's vendor credential on it (experto's develop
+  deploy crash-looped on an empty `POSTHOG_API_KEY`, 2026-12-06), adopt the
+  `deploy-serving-preflight-launcher` step with a wheel that ships
+  `quickscale_core.runtime.preflight`, and let `quickscale deploy railway` name the gaps before
+  the upload. Each item says what to check and
   where; an item that only concerns experto's prompt-driven port says so. Mine both v0.90
   migration records for any further lesson, move their still-needed handoff facts (candidate ref,
   seals, deploy evidence) into the SA395/SA396/SA397 tickets, delete `docs/planning/migrations/`
