@@ -812,6 +812,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     to a read-only preview when an explicit flag selects writes, and rule 37 reads module names in
     bare path-segment literals while recording the three legacy `.quickscale/backups/` sites until
     a compatible move.
+  - **Generated image builds exclude nested `node_modules`.** A fresh project's `.dockerignore`
+    keeps the root `node_modules/` rule and adds `**/node_modules`, so a checkout with installed
+    frontend dependencies no longer sends `frontend/node_modules` into a Docker build and
+    `docker compose up --build`/`quickscale up` no longer aborts on pnpm's host store path; an
+    existing project adopts both lines through one manual contract step.
   - **Local settings stay out of image builds.** A fresh project's `.dockerignore` and `.gitignore`
     exclude both local configuration files the generated settings read (`settings.ini` and `.env`)
     from the project, package and settings directories python-decouple searches, while every

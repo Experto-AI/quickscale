@@ -3,9 +3,9 @@
 These hold the defect classes closed by the change: the rendered README must not
 present the development Compose stack as production, its YAML examples must
 parse, its commands must not overwrite a generated file, the rendered Docker
-build must not carry local backups, the rendered dependencies must declare the
-Redis cache client, and every action in the rendered CI workflow must stay
-pinned by full commit SHA.
+build must not carry local backups or an installed frontend dependency tree,
+the rendered dependencies must declare the Redis cache client, and every action
+in the rendered CI workflow must stay pinned by full commit SHA.
 """
 
 from __future__ import annotations
@@ -316,6 +316,27 @@ def test_emitted_build_context_excludes_local_settings_and_keeps_deployment_inpu
     assert not _excluded_from_build_context("frontend/.env.local", patterns)
 
 
+def test_emitted_build_context_excludes_installed_frontend_dependencies() -> None:
+    """An installed frontend dependency tree stays out of the Docker context.
+
+    Docker anchors ``.dockerignore`` patterns at the context root, so the root
+    ``node_modules/`` rule alone leaves ``frontend/node_modules`` in the build
+    context; the nested rule keeps pnpm's host store out of the image.
+    """
+    emitted = set(
+        get_generator_emission_mapping(_TEMPLATE_DIR, package_name="testproject")
+    )
+    patterns = _ignore_entries(".dockerignore.j2")
+
+    assert "frontend/package.json" in emitted
+    assert {"node_modules/", "**/node_modules"} <= set(patterns)
+    assert _excluded_from_build_context("node_modules", patterns)
+    assert _excluded_from_build_context("frontend/node_modules", patterns)
+    assert _excluded_from_build_context("frontend/node_modules/.cache/x", patterns)
+    assert not _excluded_from_build_context("frontend/package.json", patterns)
+    assert not _excluded_from_build_context("frontend/src/index.css", patterns)
+
+
 def test_rendered_compose_builds_from_the_root_dockerignore() -> None:
     """The backend build context is the project root the .dockerignore covers."""
     compose = yaml.safe_load(_render("docker-compose.yml.j2"))
@@ -339,6 +360,26 @@ def test_adoption_witness_accepts_the_emitted_ignore_files(
     )
     (tmp_path / ".dockerignore").write_text(_render(".dockerignore.j2"))
     (tmp_path / ".gitignore").write_text(_render(".gitignore.j2"))
+
+    results = check_contract_content(step, tmp_path, package="testproject")
+
+    assert results
+    assert all(result.passed for result in results), results
+
+
+def test_adoption_witness_accepts_the_emitted_node_modules_exclusion(
+    tmp_path: Path,
+) -> None:
+    """The packaged nested-node_modules step verifies against the emitted file."""
+    from quickscale_core.contracts.adoption_checks import check_contract_content
+    from quickscale_core.manifest import load_project_contract_vintage
+
+    step = next(
+        step
+        for step in load_project_contract_vintage().steps
+        if step.id == "dockerignore-nested-node-modules"
+    )
+    (tmp_path / ".dockerignore").write_text(_render(".dockerignore.j2"))
 
     results = check_contract_content(step, tmp_path, package="testproject")
 

@@ -66,7 +66,14 @@ LICENSE
 # Other
 *.bak
 *.tmp
+# Docker anchors `.dockerignore` patterns at the build-context root, so
+# `node_modules/` matches only the root directory. Exclude the directory at
+# any depth too: the Dockerfile's frontend stage installs, then `COPY . /app`
+# lays the host tree over it, and `pnpm run build` aborts with
+# ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY. Keep the root rule: the
+# generator derives its scaffold-owned top-level names from it.
 node_modules/
+**/node_modules
 npm-debug.log*
 
 # QuickScale state and local backups

@@ -1,6 +1,7 @@
 {
   "_provenance": {
     "generated-lint-contract": "Regenerated 2026-12-05 \u2014 the generated project's Ruff configuration and pre-commit hooks exclude the apply-managed settings/modules.py and urls_modules.py, and scripts/lint.sh keeps the --backend alias while rejecting unknown or empty arguments. 3 fixture hashes updated per variant: .pre-commit-config.yaml, pyproject.toml, scripts/lint.sh. All unrelated paths, hashes, and modes remain authoritative.",
+    "nested-node-modules-build-exclusion": "Regenerated 2026-12-06 \u2014 the generated .dockerignore keeps the root node_modules/ rule and adds **/node_modules, so Docker's build context excludes a nested frontend/node_modules tree that pnpm 11 aborts on when the frontend stage's COPY . /app lays the host store over the builder's own install. 1 fixture hash updated per variant: .dockerignore. All unrelated paths, hashes, and modes remain authoritative.",
     "baseline_evidence": {
       "module-declared-serving-strip": "Regenerated 2026-11-29 \u2014 the generated start.sh strip block and operator guidance render from the backups module's `project_blocks.serving_strip_env` declaration instead of a core template literal; the emitted start.sh and OPERATIONS.md bytes are unchanged, and README.md reflows the same strip sentence. 1 fixture hash updated per variant: README.md. All unrelated paths, hashes, and modes remain authoritative.",
       "native-schema-authority": "Regenerated 2026-11-24 \u2014 the generated README's local setup, Docker-exec and database-management schema examples select the one-shot privileged command mode and clear the restricted runtime URL while its native-serving guidance keeps the runtime role, the .env.example runtime-role guidance requires the restricted role for orgs serving and reserves the non-serving development allowance, and the production settings point to the privileged manual cache-table command documented in OPERATIONS.md. 4 fixture hashes updated per variant: .env.example, OPERATIONS.md, README.md and testproject/settings/production.py. All unrelated paths, hashes, and modes remain authoritative.",
@@ -166,7 +167,7 @@
   "react_default": {
     ".dockerignore": {
       "mode": "644",
-      "sha256": "4e00396899fb9cfcebddc90d63090cb3a071fda3b68221c5e32537aeefe8d3d5"
+      "sha256": "3b2e84728ab3d1823c3f26392aabc1775d2a8e1d3aa6f6af71c1c39a8e4327bf"
     },
     ".editorconfig": {
       "mode": "644",
@@ -524,7 +525,7 @@
   "react_empty": {
     ".dockerignore": {
       "mode": "644",
-      "sha256": "4e00396899fb9cfcebddc90d63090cb3a071fda3b68221c5e32537aeefe8d3d5"
+      "sha256": "3b2e84728ab3d1823c3f26392aabc1775d2a8e1d3aa6f6af71c1c39a8e4327bf"
     },
     ".editorconfig": {
       "mode": "644",
@@ -882,7 +883,7 @@
   "react_selected": {
     ".dockerignore": {
       "mode": "644",
-      "sha256": "4e00396899fb9cfcebddc90d63090cb3a071fda3b68221c5e32537aeefe8d3d5"
+      "sha256": "3b2e84728ab3d1823c3f26392aabc1775d2a8e1d3aa6f6af71c1c39a8e4327bf"
     },
     ".editorconfig": {
       "mode": "644",

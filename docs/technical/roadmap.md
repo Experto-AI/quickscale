@@ -211,9 +211,8 @@ operation or failed release proof that requires early delivery.
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | SA395 | Migrate experto-ai-web | 1 | — | Required |
-| SA601 | Keep nested node_modules out of generated image builds | 1 | — | Required |
 | SA600 | Carry the experto-ai-web lessons into the migration procedure | 1 | — | Required |
-| SA396 | Migrate bap-web | 1 | SA600, SA601 | Required |
+| SA396 | Migrate bap-web | 1 | SA600 | Required |
 | SA397 | Release v0.90 | 1 | SA395, SA396 | Required |
 
 A dash means the task consumes no other open task. Table order adds no edges. Track N uses
@@ -232,28 +231,28 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | SA601 → SA600 → SA395 → SA396 | SA397 | — |
+| 1 | SA600 → SA395 → SA396 | SA397 | — |
 | 2 | — | — | — |
 | 3 | — | — | — |
 | 4 | — | — | — |
 
 ```text
          Before migration                Before publication     After release
-Track 1: SA601 → SA600 … SA396 ► SA397 ► —
+Track 1: SA600 → SA395 … SA396 ► SA397 ► —
 Track 2: — ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: SA601 (Track 1)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA601 | yes: no open dependency | yes: SA601 | when a generated project with installed frontend dependencies builds its image, the adoption check passes the fixed `.dockerignore` and fails the root-only rule, and experto-ai-web's `docker compose up --build` comes up healthy with no drift | after a clean review of SA601, serialized queue | — |
+| 1 | SA600 | in progress in `quickscale-wt-track1` (dirty tree) | yes: SA600 | when every listed insight is in the procedure's checklist or explicitly marked experto-only with the reason, and no link targets the deleted migration records | after a clean review of SA600, serialized queue | — |
 | 2 | — | no queued work | — | — | — | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 
-Track 1's next dispatch is SA601, the nested `node_modules` build-context fix (Tier 2-fast). SA599 closed 2026-12-06: slice (6), the swap, delivered `~/code/experto-ai-web` as the migrated recipient on site branch `migrate/v0.90.0` at `cb95651`, with the donor `fec74c5` history joined and the donor preserved untouched at `~/code/experto-ai-web-pre-v0.90`; the swapped checkout passed `make check` (104 backend/25 frontend), `make test-e2e` (62 Chromium), `quickscale status` (no drift) and a confirmed `quickscale update`, with no push. The preceding slices' evidence is in the migration record.
+Track 1's next dispatch is SA600, the migration-procedure lessons (Tier 2-fast). SA601 closed 2026-12-06: the generated `.dockerignore` keeps the root `node_modules/` rule and adds `**/node_modules`, with its contract adoption step and tests; experto-ai-web adopted both on `develop` (site commits `06a1790` and `54e68c3`) and its `docker compose up --build` on `PORT=8001`/`QS_FRONTEND_HOST_PORT=5174` came up healthy with the stock image and no `quickscale status` drift. SA599 closed 2026-12-06: slice (6), the swap, delivered `~/code/experto-ai-web` as the migrated recipient on site branch `migrate/v0.90.0` at `cb95651`, with the donor `fec74c5` history joined and the donor preserved untouched at `~/code/experto-ai-web-pre-v0.90`; the swapped checkout passed `make check` (104 backend/25 frontend), `make test-e2e` (62 Chromium), `quickscale status` (no drift) and a confirmed `quickscale update`, with no push. The preceding slices' evidence is in the migration record.
 
 Site migrations stay serial.
 Tracks 3 and 4 run the early post-release lane from the [v0.91 backlog](roadmap-v91.md).
@@ -383,31 +382,7 @@ deletion is operator-gated.
 
 - [x] **SA599 — Refine experto-ai-web before bap-web. Tier 2-full, Track 1. Plan first.**
 
-- [ ] **SA601 — Keep nested `node_modules` out of generated image builds. Tier 2-fast, Track 1.**
-  **Scope:** found by SA599's Phase 4 rerun in the recipient (2026-12-06). The generated
-  `.dockerignore` lists `node_modules/`, which Docker matches only at the context root, so a
-  checkout with installed frontend dependencies sends `frontend/node_modules` into the build. The
-  Dockerfile's `frontend-builder` stage installs, then `COPY . /app` lays the host tree over it;
-  pnpm 11 sees the host store path and `pnpm run build` aborts with
-  `ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY`, so `docker compose up --build` (and `quickscale up`)
-  fails on every generated project once its frontend is installed. pnpm 10 projects did not hit it.
-  `quickscale deploy railway` is unaffected: `railway up` follows `.gitignore`, where `node_modules/`
-  matches at any depth. Fix the template to exclude `**/node_modules` (keep the root rule), record a
-  project-contract adoption step for the U1 `.dockerignore` as SA494 did for local settings, and
-  adopt it in experto-ai-web's working checkout (`~/code/experto-ai-web` after SA599's swap) with
-  the site's own commit; bap-web's recipient picks it up from the
-  fixed generator in SA396. **Files:** `quickscale_core/src/quickscale_core/generator/templates/.dockerignore.j2`,
-  `quickscale_core/src/quickscale_core/data/project_contract.yml`,
-  `quickscale_core/src/quickscale_core/contracts/adoption_checks.py`, the emission-manifest fixture,
-  `quickscale_core/tests/test_contract_adoption_checks.py`,
-  `quickscale_core/tests/test_generator/test_generated_project_release_artifacts.py`, CHANGELOG; the
-  site's `.dockerignore`. **Acceptance:** a generated project with `frontend/node_modules` present
-  builds its image (a test proves the nested directory is outside the build context); the adoption
-  check passes for the fixed file and fails for the root-only rule; in experto-ai-web,
-  `docker compose up --build` on `PORT=8001`/`QS_FRONTEND_HOST_PORT=5174` comes up healthy with
-  the stock image name and `quickscale status` shows no drift. **Dependencies:** none.
-  **Sizing:** one template line, one contract step and their tests. **Gate:** the SA448 gates.
-  why → SA599 Phase 4 rerun 2026-12-06; evidence `~/qs-evidence/sa599/phase4-2026-12-06/`
+- [x] **SA601 — Keep nested `node_modules` out of generated image builds. Tier 2-fast, Track 1.**
 
 - [ ] **SA600 — Carry the experto-ai-web lessons into the migration procedure. Tier 2-fast, Track 1.**
   **Scope:** every insight from SA395 and SA599 becomes a checklist item in the
@@ -500,7 +475,7 @@ deletion is operator-gated.
   Follow the [project migration procedure](project_migration_procedure.md) and apply every item
   of its experto-ai-web lessons checklist (SA600); the ticket marks each item applied or not
   applicable, and any new lesson goes into the procedure.
-  **Dependencies:** SA600, SA601; each slice after the previous. **Sizing:** donor adoption (a1), the
+  **Dependencies:** SA600; each slice after the previous. **Sizing:** donor adoption (a1), the
   tool run, page move and local proof (a2), the swap (a3), the deploy (b) and the deletion (c) are separate slices; each
   merges when it reviews clean, and each review covers only its own slice's delta.
   **Gate:** as SA395. why → design-system step 15
