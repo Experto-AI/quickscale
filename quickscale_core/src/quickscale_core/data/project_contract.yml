@@ -2061,6 +2061,21 @@ steps:
       - "Compare and manually adopt the current .gitignore: `settings.ini` and `.env` are ignored at every directory depth. Keep the block intact and verify no later `!` exception re-includes one of these files; the same content-check limit applies. Run `quickscale apply` (or `quickscale update` when the project embeds modules) to record the step once every target verifies. A project generated at this version already carries the lines; only an earlier project needs the edit."
       - "Rebuild and replace any image built before this edit: the exclusion changes the build context, not the layers of an already-built image, and a build-disabled `quickscale up` reuses the existing image. A rebuilt image protects only future builds: restrict or retire a registry or otherwise distributed copy that still carries the old layers, and rotate a credential that local file carried."
 
+  - id: dockerignore-nested-node-modules
+    class: manual
+    minimum: "0.90.0"
+    content_check:
+      targets:
+        - path: ".dockerignore"
+          contains: "\nnode_modules/\n"
+        - path: ".dockerignore"
+          contains: "\n**/node_modules\n"
+    title: "Adopt the nested node_modules exclusion in the generated .dockerignore"
+    adoption_steps:
+      - "Compare and manually adopt the current .dockerignore: keep the root `node_modules/` rule and add `**/node_modules`, because Docker anchors `.dockerignore` patterns at the build-context root and the root rule does not reach `frontend/node_modules`. The Dockerfile's frontend stage installs its own dependencies, then `COPY . /app` lays the host tree over them, and pnpm 11 aborts the build with `ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY`. Keep the root line even though `**/node_modules` also matches it: the generator derives its scaffold-owned top-level names from that line. The content check proves both exclusion lines are present, not that a later `!` exception is absent or that Docker applies them to the directory."
+      - "Run `quickscale apply` (or `quickscale update` when the project embeds modules) from a clean tree to record the step once both targets verify. A project generated from the updated template already carries both lines; an existing project that is missing either line needs the edit regardless of its recorded contract version."
+      - "Rebuild and replace any image built before this edit: the exclusion changes the build context, not the layers of an already-built image, and a build-disabled `quickscale up` reuses the existing image."
+
   - id: sa484-runtime-privilege-owner
     class: package
     package_minimum: "0.90.0"

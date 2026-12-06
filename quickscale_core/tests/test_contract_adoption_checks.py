@@ -1444,6 +1444,55 @@ def test_adoption_requires_effective_local_settings_rules(tmp_path: Path) -> Non
     assert failed == {".dockerignore", ".gitignore"}
 
 
+def test_adoption_requires_the_nested_node_modules_exclusion(
+    tmp_path: Path,
+) -> None:
+    """A root-only Docker rule cannot certify the nested build-context fix."""
+    declaration = load_project_contract_vintage()
+    step = next(
+        step
+        for step in declaration.steps
+        if step.id == "dockerignore-nested-node-modules"
+    )
+
+    fresh_dockerignore = (
+        "# Other\n*.bak\n*.tmp\nnode_modules/\n**/node_modules\nnpm-debug.log*\n"
+    )
+    (tmp_path / ".dockerignore").write_text(fresh_dockerignore, encoding="utf-8")
+    assert all(
+        result.outcome == CHECK_PASSED
+        for result in check_contract_content(step, tmp_path, package="example")
+    )
+
+    # A CRLF checkout carries the same rules and still verifies.
+    (tmp_path / ".dockerignore").write_text(
+        fresh_dockerignore.replace("\n", "\r\n"), encoding="utf-8"
+    )
+    assert all(
+        result.outcome == CHECK_PASSED
+        for result in check_contract_content(step, tmp_path, package="example")
+    )
+
+    # The pre-fix root-only rule leaves frontend/node_modules in the context.
+    (tmp_path / ".dockerignore").write_text(
+        fresh_dockerignore.replace("**/node_modules\n", ""), encoding="utf-8"
+    )
+    assert [
+        result.outcome
+        for result in check_contract_content(step, tmp_path, package="example")
+    ] == [CHECK_PASSED, CHECK_FAILED]
+
+    # Dropping the root rule also leaves the step outstanding: the generator
+    # derives its scaffold-owned top-level names from that line.
+    (tmp_path / ".dockerignore").write_text(
+        fresh_dockerignore.replace("node_modules/\n", ""), encoding="utf-8"
+    )
+    assert [
+        result.outcome
+        for result in check_contract_content(step, tmp_path, package="example")
+    ] == [CHECK_FAILED, CHECK_PASSED]
+
+
 def test_adoption_requires_both_social_templates(tmp_path: Path) -> None:
     """A project that adopts only one social template cannot record the step."""
     from quickscale_core.manifest.loader import load_project_contract_vintage
