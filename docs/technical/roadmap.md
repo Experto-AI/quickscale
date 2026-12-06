@@ -212,8 +212,9 @@ operation or failed release proof that requires early delivery.
 |---|---|---|---|---|
 | SA395 | Migrate experto-ai-web | 1 | SA599 | Required |
 | SA599 | Refine experto-ai-web before bap-web | 1 | — | Required |
+| SA601 | Keep nested node_modules out of generated image builds | 1 | — | Required |
 | SA600 | Carry the experto-ai-web lessons into the migration procedure | 1 | SA599 | Required |
-| SA396 | Migrate bap-web | 1 | SA600 | Required |
+| SA396 | Migrate bap-web | 1 | SA600, SA601 | Required |
 | SA397 | Release v0.90 | 1 | SA395, SA396 | Required |
 
 A dash means the task consumes no other open task. Table order adds no edges. Track N uses
@@ -232,14 +233,14 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | SA599 → SA600 → SA395 → SA396 | SA397 | — |
+| 1 | SA599 → SA601 → SA600 → SA395 → SA396 | SA397 | — |
 | 2 | — | — | — |
 | 3 | — | — | — |
 | 4 | — | — | — |
 
 ```text
          Before migration                Before publication     After release
-Track 1: SA599 → SA600 … SA396 ► SA397 ► —
+Track 1: SA599 → SA601 … SA396 ► SA397 ► —
 Track 2: — ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
@@ -253,7 +254,7 @@ Next ready work: none ready
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 
-Track 1's next dispatch is SA599 slice (6), the swap, after the maintainer approves the local proof; slice (5), the SPA retirement, is delivered 2026-12-06 at recipient `41a15ea`, reviewed clean with its site gate green (104 backend/25 frontend tests, 62 Chromium). The maintainer accepted slice (4)'s handed-back home-header difference on 2026-12-06. Slice (4) is delivered 2026-12-06: `make test-parity` ran in the recipient `~/code/experto-ai-web-v0.90` at `f4f82c71` and passed 13 tests with no unexpected difference — home, about, links and contact inside the 1% pixel bar at 1280×720 and 390×844 (max 0.032% at mobile contact), Services text/style-only, all six case-study redirects and both live-copy comparisons passing — and the recipient stayed green on `make check` (104 backend/43 frontend) and `make test-e2e` (59 Chromium). Slice (3r) is delivered: the 2026-12-05 user triage dropped the recovery-helper retry and handoff-pointer findings (ticket-scoped; SA600 deletes them), the review of `a23567e65..HEAD` stopped clean, and the generator's vintage hook carries its adoption step. The home header's legible navigation at scroll zero was the only handed-back difference and is accepted (maintainer, 2026-12-06): the full `header` region is masked for that recorded departure; with JavaScript on, the header menu-link and button text colors are checked at both viewports not to be white; without JavaScript, the desktop nav Contact link is checked for visibility and non-white color, and the mobile fallback links are checked for visibility and opacity (the mobile menu button is hidden by design).
+Track 1's next dispatch is SA599 slice (6), the swap, after the maintainer approves the local proof; the Phase 4 rerun in the recipient passed 2026-12-06 (fresh and retained-volume migrations, production launcher, Compose on non-default ports) and found SA601, the generated `.dockerignore` letting `frontend/node_modules` into local image builds; slice (5), the SPA retirement, is delivered 2026-12-06 at recipient `41a15ea`, reviewed clean with its site gate green (104 backend/25 frontend tests, 62 Chromium). The maintainer accepted slice (4)'s handed-back home-header difference on 2026-12-06. Slice (4) is delivered 2026-12-06: `make test-parity` ran in the recipient `~/code/experto-ai-web-v0.90` at `f4f82c71` and passed 13 tests with no unexpected difference — home, about, links and contact inside the 1% pixel bar at 1280×720 and 390×844 (max 0.032% at mobile contact), Services text/style-only, all six case-study redirects and both live-copy comparisons passing — and the recipient stayed green on `make check` (104 backend/43 frontend) and `make test-e2e` (59 Chromium). Slice (3r) is delivered: the 2026-12-05 user triage dropped the recovery-helper retry and handoff-pointer findings (ticket-scoped; SA600 deletes them), the review of `a23567e65..HEAD` stopped clean, and the generator's vintage hook carries its adoption step. The home header's legible navigation at scroll zero was the only handed-back difference and is accepted (maintainer, 2026-12-06): the full `header` region is masked for that recorded departure; with JavaScript on, the header menu-link and button text colors are checked at both viewports not to be white; without JavaScript, the desktop nav Contact link is checked for visibility and non-white color, and the mobile fallback links are checked for visibility and opacity (the mobile menu button is hidden by design).
 
 Site migrations stay serial.
 Tracks 3 and 4 run the early post-release lane from the [v0.91 backlog](roadmap-v91.md).
@@ -426,9 +427,35 @@ deletion is operator-gated.
   - **Tests:** Django view tests for every page (content in served HTML under one header/footer, `qs_head` metadata, Services matrix/flags/noindex), route-contract redirect/404 tests, sitemap both states; browser checks that key content and links are visible with JS off (rejecting zero computed opacity on the content and its ancestors); site `make check` and `make test-e2e` both run; any QuickScale fix reruns the SA448 gates; `quickscale status` reports no drift.
   - **Final acceptance:** after slice 5, no page is served by React Router or `spa.html`; every moved public URL has a direct 301 from each historical spelling (the specified blog-off/unknown-slug 404s remain); the blog off leaves no link or sitemap entry on either sitemap; every page's content is in the served HTML and visible with JS off; slice 4's recorded differences are resolved or accepted; no retired or materially changed SPA test lacks its parity row; no managed file is hand-edited.
   - **Stop conditions:** stop and hand back if a kit- or module-caused fault cannot be fixed here (deliver the pages, queue the fix as a dependency with its own ticket, and do not claim closure before it lands), if the data migration cannot publish both posts in the System org (then fall back to an idempotent command run from `predeploy.sh` and say so), or if slice 2's origin switch cannot keep the blog island and DEBUG assets working; report each open closure criterion plainly.
-  **Progress (deliveries 2026-12-05/06):** slice (3r) delivered: the fresh recipient at `~/code/experto-ai-web-v0.90` is green at `f4f82c71` (seven modules at the candidate, 186/186 recorded steps, no drift; `make check` 104 backend/43 frontend; `make test-e2e` 59 Chromium; donor `fec74c5` untouched). The review re-ran `a23567e65..HEAD` as one delta and stopped clean, and the generated-project contract vintage hook carries a new adoption step for the pre-commit, pyproject and lint.sh templates. Slice (4) is delivered 2026-12-06: the recipient parity run passed 13 tests with no unexpected difference (the home-header departure was the only hand-back and the maintainer accepted it the same day), and the recipient's `make check` (104 backend/43 frontend) and `make test-e2e` (59 Chromium) stayed green; the run's report and logs are retained in `~/qs-evidence/sa599/slice4-2026-12-06/` (run artifacts `frontend/e2e/parity/artifacts/2026-12-06T10-06-45-417Z/`). Slice (5) is delivered 2026-12-06 at recipient `41a15ea`: the SPA document, router sources, Vite entry and source glob are retired, island/kit Vitest coverage and the header/footer browser checks replace the SPA page tests; the four-round review stopped clean on the final tree and the recipient's `make check` (104 backend/25 frontend) and `make test-e2e` (62 Chromium) pass.
+  **Progress (deliveries 2026-12-05/06):** slice (3r) delivered: the fresh recipient at `~/code/experto-ai-web-v0.90` is green at `f4f82c71` (seven modules at the candidate, 186/186 recorded steps, no drift; `make check` 104 backend/43 frontend; `make test-e2e` 59 Chromium; donor `fec74c5` untouched). The review re-ran `a23567e65..HEAD` as one delta and stopped clean, and the generated-project contract vintage hook carries a new adoption step for the pre-commit, pyproject and lint.sh templates. Slice (4) is delivered 2026-12-06: the recipient parity run passed 13 tests with no unexpected difference (the home-header departure was the only hand-back and the maintainer accepted it the same day), and the recipient's `make check` (104 backend/43 frontend) and `make test-e2e` (59 Chromium) stayed green; the run's report and logs are retained in `~/qs-evidence/sa599/slice4-2026-12-06/` (run artifacts `frontend/e2e/parity/artifacts/2026-12-06T10-06-45-417Z/`). Slice (5) is delivered 2026-12-06 at recipient `41a15ea`: the SPA document, router sources, Vite entry and source glob are retired, island/kit Vitest coverage and the header/footer browser checks replace the SPA page tests; the four-round review stopped clean on the final tree and the recipient's `make check` (104 backend/25 frontend) and `make test-e2e` (62 Chromium) pass. **Phase 4 rerun in the recipient (2026-12-06, `41a15ea`):** the a2 infrastructure proofs had run only on the pre-recipient branch, so they were repeated in the recipient: a fresh database (`migrate --noinput` 41 applied, `migrate --check` and `manage.py check` 0, expected `quickscale_orgs.W008`); a copy of the retained `experto-ai-web_postgres_data` volume, which the swapped checkout adopts (no migrations to apply, both checks 0; the original volume untouched); the production launcher (`predeploy.sh` 0, then `bash ./start.sh` serving `/ready/` and `/healthcheck/` 200 through the restricted runtime URL, pages 200 behind HTTPS); and Compose on `PORT=8001`/`QS_FRONTEND_HOST_PORT=5174` (predeploy in the backend container 0; `/ready/`, `/healthcheck/` and pages 200; through the Vite proxy `/dashboard/` and the built `alpine.js` 200; contact POST 201 with `no_recipients`, unknown field 400). The Compose image build fails on the stock `.dockerignore` (SA601); the Compose proof used the same Dockerfile with `**/node_modules` excluded. The recipient commits `start.sh` 100644 by generator design (the image `chmod`s it), so a host run uses `bash ./start.sh`. Evidence: `~/qs-evidence/sa599/phase4-2026-12-06/`.
   **Closure (user triage 2026-12-05):** drop (1) the recovery helper's applied-state retry fix and (2) the handoff single-source pointer: both live in ticket-scoped files SA600 deletes and the recipient they recover is delivered green, so neither is a closure criterion; their fixes stay in the checkpoint and merge with it.
-  **Resume:** the next dispatch is slice (6), the swap, only after the maintainer approves the local proof (slice (5)'s SPA retirement is delivered 2026-12-06, reviewed clean with its site gate green); the donor and `~/code/experto-ai-web` stay untouched until then.
+  **Resume:** the next dispatch is slice (6), the swap, only after the maintainer approves the local proof (slice (5)'s SPA retirement is delivered 2026-12-06, reviewed clean with its site gate green; the Phase 4 rerun in the recipient passed 2026-12-06 and found SA601, which the maintainer dispatches); the donor and `~/code/experto-ai-web` stay untouched until then.
+
+- [ ] **SA601 — Keep nested `node_modules` out of generated image builds. Tier 2-fast, Track 1.**
+  **Scope:** found by SA599's Phase 4 rerun in the recipient (2026-12-06). The generated
+  `.dockerignore` lists `node_modules/`, which Docker matches only at the context root, so a
+  checkout with installed frontend dependencies sends `frontend/node_modules` into the build. The
+  Dockerfile's `frontend-builder` stage installs, then `COPY . /app` lays the host tree over it;
+  pnpm 11 sees the host store path and `pnpm run build` aborts with
+  `ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY`, so `docker compose up --build` (and `quickscale up`)
+  fails on every generated project once its frontend is installed. pnpm 10 projects did not hit it.
+  `quickscale deploy railway` is unaffected: `railway up` follows `.gitignore`, where `node_modules/`
+  matches at any depth. Fix the template to exclude `**/node_modules` (keep the root rule), record a
+  project-contract adoption step for the U1 `.dockerignore` as SA494 did for local settings, and
+  adopt it in experto-ai-web's working checkout (the recipient before SA599's swap,
+  `~/code/experto-ai-web` after) with the site's own commit; bap-web's recipient picks it up from the
+  fixed generator in SA396. **Files:** `quickscale_core/src/quickscale_core/generator/templates/.dockerignore.j2`,
+  `quickscale_core/src/quickscale_core/data/project_contract.yml`,
+  `quickscale_core/src/quickscale_core/contracts/adoption_checks.py`, the emission-manifest fixture,
+  `quickscale_core/tests/test_contract_adoption_checks.py`,
+  `quickscale_core/tests/test_generator/test_generated_project_release_artifacts.py`, CHANGELOG; the
+  site's `.dockerignore`. **Acceptance:** a generated project with `frontend/node_modules` present
+  builds its image (a test proves the nested directory is outside the build context); the adoption
+  check passes for the fixed file and fails for the root-only rule; in experto-ai-web,
+  `docker compose up --build` on `PORT=8001`/`QS_FRONTEND_HOST_PORT=5174` comes up healthy with
+  the stock image name and `quickscale status` shows no drift. **Dependencies:** none.
+  **Sizing:** one template line, one contract step and their tests. **Gate:** the SA448 gates.
+  why → SA599 Phase 4 rerun 2026-12-06; evidence `~/qs-evidence/sa599/phase4-2026-12-06/`
 
 - [ ] **SA600 — Carry the experto-ai-web lessons into the migration procedure. Tier 2-fast, Track 1.**
   **Scope:** every insight from SA395 and SA599 becomes a checklist item in the
@@ -516,7 +543,7 @@ deletion is operator-gated.
   Follow the [project migration procedure](project_migration_procedure.md) and apply every item
   of its experto-ai-web lessons checklist (SA600); the ticket marks each item applied or not
   applicable, and any new lesson goes into the procedure.
-  **Dependencies:** SA600; each slice after the previous. **Sizing:** donor adoption (a1), the
+  **Dependencies:** SA600, SA601; each slice after the previous. **Sizing:** donor adoption (a1), the
   tool run, page move and local proof (a2), the swap (a3), the deploy (b) and the deletion (c) are separate slices; each
   merges when it reviews clean, and each review covers only its own slice's delta.
   **Gate:** as SA395. why → design-system step 15
