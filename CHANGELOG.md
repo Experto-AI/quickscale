@@ -39,6 +39,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **The v0.90 migration records are split by scope.** The candidate evidence and each site
     record live under `docs/planning/migrations/`, and the migration procedure carries the
     file-classification, runtime-source, continuation and checklist guidance.
+  - **The v0.90 experto-ai-web record closes the site swap.** The record carries the migrated
+    checkout on its migration branch, with the donor history joined and the pre-migration donor
+    preserved as the rollback copy.
   - **Contract guidance avoids internal ticket references.** Restore adoption guidance describes the unfinished-runner boundary without an internal ticket number; adoption checks and identifiers remain unchanged.
   - **UI kit docstrings avoid internal ticket references.** The settings, shell, theme toggle, and island docstrings describe their behavior without ticket numbers.
   - **Core package prose avoids internal ticket references.** Comments and docstrings describe adoption, manifests, runtime interfaces, scaffold generation, project state, apply recovery, managed-output helpers and disaster-recovery persistence and restore without changing behavior or generated output.
