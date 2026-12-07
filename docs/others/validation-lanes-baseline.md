@@ -106,8 +106,8 @@ own step and inside `test-e2e`.
    file again, and the `coverage-policy` and `worker-pool` static workers re-run three
    more files that `check-gate-suites` already covers.
 3. **The seal check needs no subtree split** (SA611). Freshness compares trees only
-   (`scripts/_publish_module_status.py:136-142`), and the split's tree equals `HEAD:<module path>`
-   (storage: both `6da66870ae4d`).
+    (`scripts/_publish_module_status.py:136-142`), and the split's tree equals `HEAD:<module path>`
+    (storage: both `6da66870ae4d`).
 4. **Two unit test files are pinned by `loadfile`** (SA610; SA607 amended to depend on the
    re-measure).
 5. **One E2E class is the CLI lane** (SA612). Its tests are independent: function-scoped
@@ -178,3 +178,37 @@ The raw logs and the exact scripts used are outside the repository, in
 `~/code/quickscale-lane-baseline-2026-12-07/` (`logs/`, `harness/chain.sh` runs §5 steps 1–2,
 `harness/gatewatch.sh`, `harness/sumdur.py`). They are local to the machine that produced them; this
 document holds every number the tickets rely on.
+
+## 7. `loadfile` test-file split re-measure (2026-12-07)
+
+Measured in the Track 4 worktree after the two `loadfile`-pinned files were split; §2–§3 stay as
+the recorded baseline. Other worktrees ran suites during parts of the run, so the before/after
+deltas, not the absolute values, are the comparison.
+
+| Measure | Before | After |
+|---|---|---|
+| coverage core+cli phase (13 workers) | 263.88 s; 9,918 passed, 27 skipped; start load 2.62 | 124.55 s; 9,918 passed, 27 skipped; start load 5.27 |
+| `make test-unit` core section | 186.50 s | 75.52 s |
+| `make test-unit` cli section | 251.18 s | 143.39 s |
+
+The unit rows ran `make test-unit SECTIONS="core cli"` through the per-section pools with
+`PYTEST_XDIST_WORKERS=14` before (start load 2.16, 15 GB available) and 15 after (start load 11.50,
+13 GB available); the default worker count follows available memory, so the unit rows are
+directional, not a same-worker or same-load comparison. The phase rows ran 13 workers with
+`--dist loadfile` (start loads 2.62 and 5.27; end loads 4.08 and 11.50). The session's
+`--durations=0` logs are `before_phase.log`, `after_phase.log`, `before_unit.log` and
+`final_unit.log`.
+
+Per-file sums before the split, same command: `test_website_migration_iterate.py` 255.5 s and
+`test_templates.py` 180.2 s. After the split, the largest split successor sums are
+`test_templates_settings_runtime.py` 64.3, `test_website_migration_iterate_recovery_cleanup.py` 61.7,
+`test_templates_project_files.py` 54.7 and `test_website_migration_iterate_recovery_stages.py`
+52.6; no split successor exceeds the ~70 s target. The next pre-existing bound is
+`test_react_theme_integration.py` (66.9 s in §2).
+
+## 8. SA611 re-measurement (2026-12-07)
+
+`make release-check-module-seals` took 1.69 s (2026-12-07, load 2.94/5.04/4.18, available memory
+13 GB) with all twelve modules sealed and exit 0, after freshness began reading `HEAD:<module path>`
+and the seal tags and split branches were resolved in one batched `ls-remote`. The baseline remains
+608 s in §2.

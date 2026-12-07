@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -85,20 +86,63 @@ def test_unchanged_sealed_module_passes(
     assert f"sealed ({tag})" in output
 
 
+def test_head_tree_read_equals_split_tree(repository: Path) -> None:
+    """The seal comparison can read the split's tree directly from HEAD."""
+    split_sha = _split(repository)
+    runner = git_module.GitRunner()
+    head_tree_sha = git_module.get_path_tree_sha(
+        f"quickscale_modules/{MODULE}", repository, runner=runner
+    )
+    split_tree_sha = git_module.get_tree_sha(split_sha, repository, runner=runner)
+    assert head_tree_sha == split_tree_sha
+
+
+def test_clean_seal_needs_no_subtree_split(
+    repository: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    tag = _seal(repository, _split(repository))
+
+    def unexpected_split(*args: object, **kwargs: object) -> str | None:
+        raise AssertionError("a clean seal must not compute a subtree split")
+
+    monkeypatch.setattr(git_module, "_get_local_split_sha", unexpected_split)
+
+    assert check_module_seals.run_check(repository, version=VERSION, modules=[MODULE]) == 0
+    assert f"sealed ({tag})" in capsys.readouterr().out
+
+
 def test_unsealed_module_passes(repository: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert check_module_seals.run_check(repository, version=VERSION, modules=[MODULE]) == 0
     output = capsys.readouterr().out
     assert "unsealed" in output
 
 
+def test_no_modules_passes(repository: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert check_module_seals.run_check(repository, version=VERSION, modules=[]) == 0
+    assert "current module tree" in capsys.readouterr().out
+
+
 def test_stale_seal_fails_and_names_module(
-    repository: Path, capsys: pytest.CaptureFixture[str]
+    repository: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     _seal(repository, _split(repository))
     (repository / "quickscale_modules" / MODULE / "models.py").write_text(
         "VALUE = 2\n", encoding="utf-8"
     )
     _git(repository, "commit", "-am", "change the module after its seal")
+    real_get_split = git_module._get_local_split_sha
+    computed_splits: list[str | None] = []
+
+    def record_split(*args: object, **kwargs: object) -> str | None:
+        split_sha = real_get_split(*args, **kwargs)
+        computed_splits.append(split_sha)
+        return split_sha
+
+    monkeypatch.setattr(git_module, "_get_local_split_sha", record_split)
 
     assert check_module_seals.run_check(repository, version=VERSION, modules=[MODULE]) == 1
     output = capsys.readouterr().out
@@ -106,6 +150,57 @@ def test_stale_seal_fails_and_names_module(
     assert "sealed but stale" in output
     assert "FAILED: auth" in output
     assert "phase-5--seal-the-split-tags" in output
+    assert computed_splits and computed_splits[0] is not None
+    assert f"current split {computed_splits[0][:12]}" in output
+
+
+def test_unreadable_module_tree_fails_closed(
+    repository: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def fail_tree(*args: object, **kwargs: object) -> str:
+        raise git_module.GitError("HEAD tree unreadable")
+
+    monkeypatch.setattr(git_module, "get_path_tree_sha", fail_tree)
+
+    assert check_module_seals.run_check(repository, version=VERSION, modules=[MODULE]) == 2
+    output = capsys.readouterr().out
+    assert "could not inspect" in output
+    assert "HEAD tree unreadable" in output
+
+
+def test_non_tree_module_path_fails_closed(
+    repository: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    module_dir = repository / "quickscale_modules" / MODULE
+    shutil.rmtree(module_dir)
+    module_dir.write_text("not a tree\n", encoding="utf-8")
+    _git(repository, "add", "-A")
+    _git(repository, "commit", "-m", "replace the module with a file")
+
+    assert check_module_seals.run_check(repository, version=VERSION, modules=[MODULE]) == 2
+    output = capsys.readouterr().out
+    assert "could not inspect" in output
+    assert "is not a tree" in output
+
+
+def test_stale_module_without_readable_split_fails_closed(
+    repository: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _seal(repository, _split(repository))
+    (repository / "quickscale_modules" / MODULE / "models.py").write_text(
+        "VALUE = 2\n", encoding="utf-8"
+    )
+    _git(repository, "commit", "-am", "change the module after its seal")
+    monkeypatch.setattr(git_module, "_get_local_split_sha", lambda *args, **kwargs: None)
+
+    assert check_module_seals.run_check(repository, version=VERSION, modules=[MODULE]) == 2
+    output = capsys.readouterr().out
+    assert "could not compute the current subtree split" in output
 
 
 def test_equal_tree_seal_reuse_is_not_stale(
@@ -131,10 +226,10 @@ def test_unobservable_seal_fails_closed(
 ) -> None:
     _seal(repository, _split(repository))
 
-    def fail_resolution(*args: object, **kwargs: object) -> str:
+    def fail_resolution(*args: object, **kwargs: object) -> tuple[dict[str, str], dict[str, str]]:
         raise git_module.GitError("origin unreachable")
 
-    monkeypatch.setattr(git_module, "resolve_remote_ref", fail_resolution)
+    monkeypatch.setattr(git_module, "resolve_remote_seal_refs", fail_resolution)
 
     assert check_module_seals.run_check(repository, version=VERSION, modules=[MODULE]) == 2
     output = capsys.readouterr().out
@@ -195,19 +290,29 @@ def test_unobservable_split_branch_fails_closed(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    _seal(repository, _split(repository))
-    real_resolve = git_module.resolve_remote_ref
+    split_sha = _split(repository)
+    _seal(repository, split_sha)
+    tree_sha = _git(repository, "rev-parse", f"{split_sha}^{{tree}}").stdout.strip()
+    branch_sha = _git(repository, "commit-tree", tree_sha, "-m", "split branch tip").stdout.strip()
+    _git(
+        repository,
+        "push",
+        "-f",
+        "origin",
+        f"{branch_sha}:refs/heads/splits/{MODULE}-module",
+    )
+    real_get_tree_sha = git_module.get_tree_sha
 
-    def fail_branch_resolution(remote: str, ref: str, **kwargs: object) -> str:
-        if ref.startswith("splits/") and ref.count("/") == 1:
+    def fail_branch_tree(commit: str, path: Path | None = None, *, runner: object) -> str:
+        if commit == branch_sha:
             raise git_module.GitError("branch unreadable")
-        return real_resolve(remote, ref, **kwargs)
+        return real_get_tree_sha(commit, path, runner=runner)
 
-    monkeypatch.setattr(git_module, "resolve_remote_ref", fail_branch_resolution)
+    monkeypatch.setattr(git_module, "get_tree_sha", fail_branch_tree)
 
     assert check_module_seals.run_check(repository, version=VERSION, modules=[MODULE]) == 2
     output = capsys.readouterr().out
-    assert "could not resolve split branch" in output
+    assert "could not read split branch" in output
     assert "branch unreadable" in output
 
 
