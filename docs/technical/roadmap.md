@@ -210,9 +210,8 @@ operation or failed release proof that requires early delivery.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA395 | Migrate experto-ai-web | 1 | — | Required |
 | SA396 | Migrate bap-web | 1 | — | Required |
-| SA397 | Release v0.90 | 1 | SA395, SA396 | Required |
+| SA397 | Release v0.90 | 1 | SA396 | Required |
 | SA609 | Stop `make ci` re-running its own harness suite serially | 2 | — | Optional |
 | SA612 | Split the pinned CLI E2E development-workflow class | 4 | — | Optional |
 | SA613 | Overlap the `test-cov` phases | 2 | — | Optional |
@@ -235,28 +234,28 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | SA395 → SA396 | SA397 | — |
+| 1 | SA396 | SA397 | — |
 | 2 | SA609 → SA613 → SA615 | — | — |
 | 3 | — | — | — |
 | 4 | SA612 → SA614 | — | — |
 
 ```text
          Before migration                Before publication     After release
-Track 1: SA395 → SA396 ► SA397 ► —
+Track 1: SA396 ► SA397 ► —
 Track 2: SA609 → SA613 … SA615 ► — ► —
 Track 3: — ► — ► —
 Track 4: SA612 → SA614 ► — ► —
-Next ready work: SA395 (Track 1), SA609 (Track 2)
+Next ready work: SA396 (Track 1), SA609 (Track 2)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA395 | yes: no open dependency | yes: SA395 (b) | when the maintainer records served pages, login, the contact POST, the tested revert result and the verified Railway settings for the candidate in its `CUTOVER.md` | after the deploy evidence closes the ticket, serialized queue | — |
+| 1 | SA396 | yes: no open dependency | yes: SA396 (a1) | when the migration tool's preflight accepts the bap-web donor and the donor's own checks pass | after a clean review of SA396 (a1), serialized queue | — |
 | 2 | SA609 | yes: no open dependency | yes: SA609 | when `make ci ONLY=coverage` starts its stage within about 10 s, each of the four suites runs once per `make ci`, and a seeded failure in `scripts/test_ci_local_parallel.py` still fails `make ci` | after a clean review of SA609, serialized queue | — |
 | 3 | — | no queued work | — | — | — | — |
-| 4 | SA612 | in progress in `quickscale-wt-track4` (dirty tree) | yes: SA612 | when with 2 workers per lane the CLI lane falls from 1443 s to about 1000 s or less and the e2e stage follows it (record workers and load); the same 57 CLI tests pass; no Docker resource is left behind (`make test-e2e` cleanup report) | after a clean review of SA612, serialized queue | — |
+| 4 | SA612 | in progress in `quickscale-wt-track4` (1 commits ahead) | no: user triage of the open findings | `make test-e2e` | after a clean review of `5a20fc7eb..HEAD`, serialized queue | — |
 
-Track 1's next item is SA395 (b), the maintainer-gated experto-ai-web deploy retry; SA396 follows it.
+Track 1's next item is SA396 (a1), the bap-web donor adoption; SA395 closed on 2026-12-07 with experto-ai-web live in production.
 
 Track 2's next dispatch is SA609, the serial harness-suite prerequisite removal. Each Track 2 slice is self-contained: hand it to a fresh session with only its ticket. SA607 closed 2026-12-07: `make test-unit` runs its core, CLI and UI sections as concurrent worker pools through `scripts/run_unit_sections.sh`, with a per-section `COVERAGE_FILE`, `htmlcov_<section>/` reports, ordered log replay and the worker budget split across the sections; the measured unit lane fell from 414 s to 241 s, and focused or `PYTEST_XDIST_WORKERS=0` runs stay sequential. The slower lanes were measured on 2026-12-07 (24 cores, load under 7, 11–16 GB available): `make ci` stage by stage is about 13 minutes (harness prerequisite 55 s, static 203 s, coverage 382 s, integration 158 s) and its e2e stage another 24 minutes (1450 s), bound by one CLI E2E class that `--dist loadscope` pins to a single worker, while `make release-gate` spends 608 s of serial subtree splits on the seal check alone. A green end-to-end `make ci-e2e` took 1864 s (31 minutes, load 0.9 at start and 5.0 at the end): static 125 s, coverage 356 s, integration 144 s (orgs 141 s), e2e 1223 s (CLI lane 1221 s, Core 496 s), bypass-RLS 15 s. SA609–SA615 hold the measured fixes, cheap ones first; the full baseline and the re-measure procedure for after them are in [validation-lanes-baseline.md](../others/validation-lanes-baseline.md). `make quality` takes 28 s (complexity 11.3 s, duplication 10.7 s, dead code 2.6 s, large files 0.9 s) and already runs inside the static fan-out, so its analyzers get no ticket. SA604 closed 2026-12-07: `make check` starts every registry gate in the background through `scripts/run_check_gates.sh` while lint, typecheck and the unit lane run, replays the gate logs in registry order and reports every failing gate; `CHECK_PARALLEL=0` keeps the serial run. Its wall time fell from 788 s to 468 s, and the unit lane (core 176 s then cli 238 s, under load) is now the critical path, with the gate lane (scripts suite 119 s) finishing well before it. SA603 closed 2026-12-07: `make check` is green on `v90` again (the rule 37 deploy-preflight exception, the fresh-first Makefile identity rewrite, filelock 4.3.3 for the dependency scan) and its serial run fell from 21.3 to 13.1 minutes, because the quality gate's module discovery no longer walks `.git` and `.venv` four times per run (the scripts suite fell from 528 s to about 15 s for that file). Baseline per step after SA603: test-unit 414 s, check-dependency-vulnerabilities 96 s, check-project-contract-vintage, check-core-compat, check-module-conventions and check-security-negative-probes about 35 s each, check-secret-scanning 26 s, every other step under 15 s.
 
@@ -349,7 +348,7 @@ fixed in QuickScale with its test, never by a site-only workaround; the site cha
 code. After a QuickScale fix in SA395/SA396, rerun the SA448 gates. Every push, deploy, restore and
 deletion is operator-gated.
 
-- [ ] **SA395 — Migrate experto-ai-web. Tier 2-full, Track 1.**
+- [x] **SA395 — Migrate experto-ai-web. Tier 2-full, Track 1.**
   **Scope:** step 15, the prompt-driven port of experto-ai-web (it predates the `>=0.88.0` source
   window). (a1) the applied state and (a2) the local port on `migrate/v0.90.0` are delivered.
   **Threat model:** interruption then a
@@ -364,13 +363,15 @@ deletion is operator-gated.
   when the deploy prompts for a Config File clear, record the printed pre-clear path with the
   verified project/environment/service IDs before authorizing it, then the final readback
   (same-instance settings and the Config File value, including `None` when no path existed).
-  **Status 2026-12-07:** the first Railway deploy to the develop service crash-looped on an empty
-  `POSTHOG_API_KEY`; the fix (deploy refuses up front, the generated `predeploy.sh` runs a serving
-  preflight) is on `v90`. `origin/develop` (`645c34e`) holds the migrated branch with that adoption
-  (contract 188/188, `make check` green); local `develop` adds the `.dockerignore` and
-  `make prod-local` adoptions (`06a1790`, `54e68c3`, `e140fff`), not pushed. Before retrying, the
-  maintainer pushes `develop` and sets every credential the refusal names on the service, plus S3
-  storage or `QS_ALLOW_LOCAL_MEDIA=1`, since production settings refuse container-local media.
+  **Closed 2026-12-07:** develop and production are live on the site's `41d6e3a` (CI green on
+  `main`), deployed with `quickscale deploy railway`, then `main` fast-forwarded to it. The first
+  production pre-deploy failed on a migration history recorded under the pre-0.88 module labels;
+  the maintainer chose a fresh schema after a local `pg_dump`
+  (`~/code/experto-ai-web-prod-export-2026-12-07/`), and the forms' `notify_emails` and the Site
+  domain were restored. The site's `CUTOVER.md` (`45017b3`) records the readback, variables, served
+  pages, login and a delivered contact notification; the maintainer waived the tested revert. The
+  post-stamp fixes (`abf9556a7`, `84b6931e4`, `53f92d8f3`) reach the release through SA397's
+  restamp and re-proof.
   **Candidate and deploy evidence:** the site's a1/a2 baseline is the stamped `0.90.0` =
   `ed98fbd28` and the twelve `splits/<module>-module/0.90.0` seals; its checks compared the
   installed wheel hashes and each embedded module commit with the hashes and seal commits in
@@ -576,6 +577,18 @@ deletion is operator-gated.
   workers and load); the same 57 CLI tests pass; no Docker resource is left behind (`make test-e2e`
   cleanup report). **Dependencies:** none. **Sizing:** one class split. **Gate:** `make test-e2e`.
   why → user request 2026-12-07
+  **Progress 2026-12-07:** checkpoint `2ca899221` on the detached track-4 worktree, not merged,
+  green: focused checks; the two-worker gate has not run. The class split, per-worker port
+  reservation, retained lock, tests and docs are in the checkpoint.
+  **Closure criteria:** (1) the E2E runner rejects pytest argument-file and unsupported selector
+  tokens before port allocation, with controls that observe the allocation and launch; (2) the
+  retained-port lock path resolves without `CDPATH` lookup and cleanup removes only the `mktemp`
+  directory, covered for the Make recipe's relative invocation and success/early-failure cleanup;
+  (3) a documented node-id focus selects only the intended tests in its lane, or the interface
+  narrows to `-k`, proven with real collection; (4) the E2E re-measurement procedure uses the
+  runner's supported duration output. Re-review `5a20fc7eb..HEAD` as one delta.
+  **Resume:** read `git log -1 2ca899221` first. The next delivery reviews `5a20fc7eb..HEAD` as
+  one delta, checkpoint included.
 
 - [ ] **SA613 — Overlap the `test-cov` phases. Tier 2-fast, Track 2.**
   **Scope:** `make test-cov REQUIRE_BACKUPS_COVERAGE=1` (`Makefile:677`, called from
@@ -686,6 +699,9 @@ Post-release watches are in the [v0.91 backlog](roadmap-v91.md#deferred-and-moni
 - A hosted CI lane that loads experto-ai-web's built-asset pages and contact submit and fails on uncaught exceptions, console errors, CSP violations or non-200 scripts/stylesheets would catch production-policy breakage the local gates miss; queue it as its own site task after SA599. (found in SA599)
 - The kit's vendored icon set has no `map-pin` or `clock`; the contact info cards use the closest `compass` and `bell` icons until the kit grows the two. (found in SA599)
 - The deployed live build omits the design layer's Playfair `font-accent` value and the home hero's dark overlay gradient (its classes do not render); the migrated marketing pages match the live computed look (body font, raw hero image). Revisit when the site adopts those design-layer values. (found in SA599)
+- `quickscale deploy railway` uploads a project whose target database records migrations under the pre-0.88 module labels (`quickscale_modules_<name>`), and the pre-deploy then fails with `InconsistentMigrationHistory`; a read of the target's `django_migrations` before upload could refuse and name the route (data carry or fresh schema). experto's production took a fresh schema. (found in SA395)
+- On a Railway service that serves only a custom domain, the deploy cannot generate a `*.up.railway.app` domain, warns, leaves `ALLOWED_HOSTS` unchanged, and its summary still lists "Public domain generated". (found in SA395)
+- A generated project's fresh database keeps Django's `example.com` Site, which the sitemap and allauth mail use; seeding the Site from `SITE_BASE_URL` would remove the manual Phase 5 step. (found in SA395)
 - The website-migration tool refuses a project-owned app whose migration depends on another app or that declares no models; the experto `case_studies` app was carried by hand. Design that shape into the tool or keep it a recorded prompt step. (found in SA599)
 - The fresh scaffold's generated backend tests absent from the pre-recipient site branch (performance budgets and public caching) are not carried, so the site suite keeps the branch's counts; reconcile them with slice (5)'s retirement work. (found in SA599)
 - The generated-Dockerfile security gate still renders a full showcase_react project because `ProjectGenerator` assembles its template context inside `_generate_project`; a single-template render needs that context extracted first. (found in SA605)
