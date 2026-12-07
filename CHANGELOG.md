@@ -965,6 +965,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     Poetry with the keyring disabled and bounded request retries, and each checkout, lane and xdist
     worker keeps its own warm Poetry cache under `$XDG_CACHE_HOME/quickscale-e2e`, locked per run and
     reclaimed after 14 days unused; lane logs list the slowest tests.
+  - **Security gates reuse verified scanner downloads.** The pinned Trivy, gitleaks and actionlint
+    archives are cached under `$XDG_CACHE_HOME/quickscale` (default `~/.cache/quickscale`) and
+    re-verified on every use, and the Trivy vulnerability database is shared behind one lock and a
+    24-hour freshness marker, so a warm `make check-dependency-vulnerabilities` run needs no
+    network.
   - **The module seal check reads the current tree directly.** `make release-check-module-seals`
     compares each module's tree at `HEAD` with its seal tag and computes a subtree split only to
     name a stale module, so a clean check no longer splits every module.

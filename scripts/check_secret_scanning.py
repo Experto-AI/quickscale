@@ -25,20 +25,24 @@ infrastructure exit 2.  Secrets are never silently skipped.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import platform
 import re
-import stat
 import subprocess
 import sys
-import tarfile
 import tempfile
 from datetime import date
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
-from urllib.request import Request, urlopen
+
+# Ensure the shared support module is importable whether this file is executed
+# directly (``sys.path[0]`` is ``scripts/``) or imported as
+# ``scripts.check_secret_scanning``.
+_SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+import _security_gates_support as _support  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 GITLEAKS_VERSION = "8.30.1"
@@ -110,38 +114,6 @@ def _asset() -> tuple[str, str]:
         ) from exc
 
 
-def _download(url: str, destination: Path) -> None:
-    if urlparse(url).scheme != "https":
-        raise GateError("scanner acquisition URL must use HTTPS")
-    try:
-        request = Request(url, headers={"User-Agent": "quickscale-secret-gate/1"})
-        with (
-            urlopen(request, timeout=COMMAND_TIMEOUT) as response,
-            destination.open("wb") as output,
-        ):
-            while chunk := response.read(1024 * 1024):
-                output.write(chunk)
-    except OSError as exc:
-        raise GateError(f"scanner download failed: {exc}") from exc
-
-
-def _safe_archive_members(archive: tarfile.TarFile, destination: Path) -> list[tarfile.TarInfo]:
-    safe: list[tarfile.TarInfo] = []
-    destination = destination.resolve()
-    for member in archive.getmembers():
-        if member.issym() or member.islnk() or not member.isfile():
-            raise GateError(f"unsafe gitleaks archive member: {member.name}")
-        member_path = (destination / member.name).resolve()
-        try:
-            member_path.relative_to(destination)
-        except ValueError as exc:
-            raise GateError(
-                f"gitleaks archive path escapes extraction directory: {member.name}"
-            ) from exc
-        safe.append(member)
-    return safe
-
-
 def _run(command: list[str]) -> subprocess.CompletedProcess[str]:
     try:
         return subprocess.run(
@@ -156,28 +128,26 @@ def _run(command: list[str]) -> subprocess.CompletedProcess[str]:
 
 
 def acquire_gitleaks() -> Path:
-    """Download, verify, and extract the pinned gitleaks executable."""
+    """Return the pinned gitleaks executable from the verified archive cache."""
     archive_name, expected_sha256 = _asset()
-    run_dir = Path(tempfile.mkdtemp(prefix="quickscale-gitleaks-"))
-    archive_path = run_dir / archive_name
-    _download(f"{GITLEAKS_RELEASE_URL}/{archive_name}", archive_path)
-    digest = hashlib.sha256(archive_path.read_bytes()).hexdigest()
-    if digest != expected_sha256:
-        raise GateError(
-            f"gitleaks archive checksum mismatch: expected {expected_sha256}, got {digest}"
-        )
-    extract_dir = run_dir / "extract"
-    extract_dir.mkdir()
     try:
-        with tarfile.open(archive_path, mode="r:gz") as archive:
-            for member in _safe_archive_members(archive, extract_dir):
-                archive.extract(member, extract_dir)
-    except (OSError, tarfile.TarError) as exc:
-        raise GateError(f"gitleaks archive extraction failed: {exc}") from exc
-    executable = extract_dir / "gitleaks"
-    if not executable.is_file() or executable.is_symlink():
-        raise GateError("gitleaks archive did not contain a regular gitleaks executable")
-    executable.chmod(executable.stat().st_mode | stat.S_IXUSR)
+        archive_path = _support.acquire_verified_archive(
+            program="gitleaks",
+            version=GITLEAKS_VERSION,
+            archive_name=archive_name,
+            url=f"{GITLEAKS_RELEASE_URL}/{archive_name}",
+            expected_sha256=expected_sha256,
+            user_agent="quickscale-secret-gate/1",
+            timeout=COMMAND_TIMEOUT,
+        )
+        executable = _support.extract_archive_executable(
+            archive_path,
+            Path(tempfile.mkdtemp(prefix="quickscale-gitleaks-")),
+            "gitleaks",
+            program="gitleaks",
+        )
+    except _support.GateError as exc:
+        raise GateError(str(exc)) from exc
     version = _run([str(executable), "version"]).stdout.strip()
     match = re.fullmatch(r"v?([0-9]+\.[0-9]+\.[0-9]+)", version)
     if not match or match.group(1) != GITLEAKS_VERSION:
