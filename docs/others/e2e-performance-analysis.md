@@ -60,7 +60,7 @@ The heavy tests generate a project, run `poetry lock` and `poetry install` again
 
 These are 9 xdist scopes under `loadscope`, largest first:
 
-- `TestDevelopmentCommandsE2E`: 12. Docker `up`/`down`/`--build`/`logs`/`manage`, with a **fresh project per test** (function-scoped `test_project`, `test_e2e_development_workflow.py:823`).
+- `TestDevelopmentCommandsE2E`: 12. Docker `up`/`down`/`--build`/`logs`/`manage`, with a **fresh project per test** (function-scoped `test_project` in `test_e2e_development_workflow.py`).
 - `test_e2e_installed_wheel_lifecycle.py` module functions: 10. Installed-wheel plan/apply/up, cleanup semantics.
 - `TestReactThemeDockerIntegration`: 10.
 - `TestReactThemeUserWorkflow`: 7.
@@ -141,7 +141,7 @@ Each option below says what changes, what it costs and what it risks. The effect
 
 ### P0. Measure first (very low cost)
 
-Add `--durations=30 --durations-min=5` to the lane pytest command (`scripts/test_e2e.sh:815`), and record each lane's wall time in the final summary. Every later choice can then use measured seconds. Risk: none.
+Add `--durations=30 --durations-min=5` to the lane pytest command (`pytest_cmd` in `scripts/test_e2e.sh`), and record each lane's wall time in the final summary. Every later choice can then use measured seconds. Risk: none.
 
 ### P1. Restore a warm, isolated Poetry cache in the core lane (low cost)
 
@@ -339,9 +339,9 @@ Sizes: XS under an hour, S half a day, M one to two days, L more. Each item also
 
 Quick wins:
 
-- **P12, per-test ceiling (XS).** `pytest-timeout` is already a dependency (`pyproject.toml:40`). Add `--timeout=900` to the lane command (`scripts/test_e2e.sh:824`).
+- **P12, per-test ceiling (XS).** `pytest-timeout` is already a dependency (`pyproject.toml:40`). Add `--timeout=900` to the lane command (`pytest_cmd` in `scripts/test_e2e.sh`).
 - **P13, prefer IPv4 (XS, no code).** `/etc/gai.conf` or Docker's `daemon.json`. Needs sudo.
-- **P8, split the long scopes (S).** Cheaper than first assumed: `TestDevelopmentCommandsE2E` already gives each test its own Docker namespace (`per_node_docker_namespace`, `test_e2e_development_workflow.py:780`), not one per class. Switching `--dist loadscope` to `load` or `worksteal` may be enough. The core lane's class-scoped fixtures still need checking.
+- **P8, split the long scopes (S).** Cheaper than first assumed: `TestDevelopmentCommandsE2E` already gives each test its own Docker namespace (`per_node_docker_namespace` in `test_e2e_development_workflow.py`), not one per class. Switching `--dist loadscope` to `load` or `worksteal` may be enough. The core lane's class-scoped fixtures still need checking.
 - **D10, npm skip policy (XS code, needs a decision).**
 
 Small:
