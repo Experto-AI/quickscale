@@ -605,11 +605,17 @@ deletion is operator-gated.
   description says `trigger_inputs` never decide whether a gate runs: amend it to "never in `make
   check` or CI; `make check-fast` may skip a gate whose inputs did not change", and keep
   `scripts/sync_ci_gate_jobs.py` and `scripts/check_gate_parity.py` passing. Launch the selected
-  gates through `scripts/run_check_gates.sh`. **Files:** `Makefile` (`check-fast`, help under
-  "Inner loop"), a selector script and its tests, the `scripts/gate_registry.json` description,
+  gates through `scripts/run_check_gates.sh`. Wire it into Adaptive: in `adaptive.intake.yml`
+  (`quality_gate_authority.gates`) the `change` tier runs `make check-fast QUIET=1` in place of
+  `make lint` + `make typecheck` (keep the narrow pytest node line), and the `task` tier keeps
+  `make check QUIET=1`, because a task never closes on a selection that trusts `trigger_inputs`
+  to be complete; mirror the tier text in `docs/technical/validation_policy.md#validation-tiers`.
+  **Files:** `Makefile` (`check-fast`, help under "Inner loop"), a selector script and its tests,
+  the `scripts/gate_registry.json` description, `adaptive.intake.yml`,
   `docs/technical/validation_policy.md`. **Acceptance:** a docs-only change skips the heavy gates;
   a registry change runs every gate; the fail-open cases run every gate; a path → gates table test
-  covers selection. **Dependencies:** SA606. **Sizing:** one selector plus wiring.
+  covers selection; the Adaptive `change` tier names `make check-fast` and the `task` tier still
+  names `make check`. **Dependencies:** SA606. **Sizing:** one selector plus wiring.
   **Gate:** release tier. why → user request 2026-12-07
 
 ## Out of scope for this release
