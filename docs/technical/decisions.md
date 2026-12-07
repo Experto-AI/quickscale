@@ -880,7 +880,7 @@ contract's correctness in the templates it emits. Live inspection and patching r
 **Standing rule for future findings:** any roadmap item, tech-audit finding, or arch-audit red
 flag whose acceptance criteria requires inspecting or patching the live `bap-web` deployment is
 closed on discovery with a pointer to this section. Record the manual-verification ask as a
-maintainer to-do in the project's migration record (see [§ Migration records](project_migration_procedure.md#7-migration-records)); the roadmap
+maintainer to-do in the project's `CUTOVER.md` and its roadmap ticket (see [§ Migration records](project_migration_procedure.md#7-migration-records)); the roadmap
 tracks repo-local implementation work, not manual maintainer operations against external
 infrastructure.
 

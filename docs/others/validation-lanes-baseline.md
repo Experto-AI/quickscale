@@ -1,0 +1,180 @@
+# Validation lanes: timing baseline and re-measure procedure
+
+Status: baseline for Track 2 (roadmap tickets SA605, SA607, SA609–SA615). Re-run the procedure in
+§5 after those tickets land and add the new numbers as a dated section; do not overwrite §2–§3.
+
+Evidence date: 2026-12-07. Branch `v90` at `77a076d4e`. Machine: 24 cores, about 31 GB RAM, 11–16 GB
+available, load average between 0.9 and 7 during the runs (other worktrees idle). `make check` was
+measured separately in SA603/SA604 (468 s after SA604). The e2e lane's network-side causes are
+analysed in [e2e-performance-analysis.md](e2e-performance-analysis.md); its P8 ("split the long
+scopes") is SA612 here.
+
+## 1. Summary
+
+- A green unscoped `make ci-e2e` took **1864 s (31 min)**. The e2e stage is 1223 s of it, and one CLI
+  class that `--dist loadscope` keeps on one worker is the whole CLI lane.
+- `make ci` without e2e is about 13 minutes stage by stage, and three of four full runs failed on
+  scanner downloads (Trivy, gitleaks, actionlint) before reaching coverage.
+- `make release-gate` is about 39 minutes, of which 608 s is the module seal check running twelve
+  serial `git subtree split`s.
+- `make quality` is 28 s and already runs inside the static fan-out: no ticket.
+
+## 2. Timings
+
+All times are wall seconds. Logs named in brackets are in the raw-log folder (§6).
+
+### `make ci-e2e`, green end to end [ci-e2e-full3.log]
+
+Start load 0.88, end 4.95; 13.3 GB available at start.
+
+| Stage | Time |
+|---|---|
+| install + static | 125 (slowest gate `check-gate-suites` 119) |
+| coverage | 356 (core+cli phase 251) |
+| integration | 144 (orgs 141, backups 83) |
+| e2e | 1223 (CLI lane 1221, Core lane 496; 3 workers per lane) |
+| bypass-RLS | 15 |
+| **total** | **1864** |
+
+### `make ci`, each stage alone [ci-coverage, ci-integration, ci-e2e-stage, ci-static]
+
+Every `make ci` invocation, partial or not, first runs the `test-ci-local-parallel` prerequisite:
+55.5, 57.8 and 52.5 s in three runs. The times below exclude it.
+
+| Stage | Time | Breakdown |
+|---|---|---|
+| static | 203 | stretched by two scanner downloads timing out at 180 s |
+| coverage | 382 | core+cli 274 · UI 4 · backups 88 (serial) · combine/report ~10 |
+| integration | 158 | orgs 151 · backups 100 · billing 70 · crm 65 · blog 39 · rest < 26 |
+| e2e | 1450 | CLI lane 1443 · Core lane 761 (2 workers per lane at 11 GB) |
+
+Static gates in the green run's fan-out [static-gates3.txt]: `check-gate-suites` 119,
+`check-project-contract-vintage` 77, `check-module-conventions` 75, `check-core-compat` 73.
+
+### Per-file sums (`PYTEST_ADDOPTS=--durations=0`)
+
+Coverage core+cli phase (9918 tests, 274 s, 13 workers, `--dist loadfile`):
+
+| File | Sum | Tests | Slowest |
+|---|---|---|---|
+| `quickscale_cli/tests/test_website_migration_iterate.py` | 265.0 | 174 | 3.6 |
+| `quickscale_core/tests/test_generator/test_templates.py` | 198.5 | 308 | 4.1 |
+| `quickscale_core/tests/test_react_theme_integration.py` | 66.9 | 52 | 6.3 |
+| `quickscale_cli/tests/test_website_migration_design_layer.py` | 58.5 | 28 | 3.2 |
+
+E2E (`--dist loadscope`): `TestDevelopmentCommandsE2E` summed 1418.4 s of a 1443.0 s CLI lane
+(2 workers), and 1193.2 s of 1220.8 s in the green run (3 workers). Slowest tests:
+`test_installed_wheel_plan_apply_up_all_modules` 396, `test_backend_image_reuse_and_warm_build` 382,
+`test_apply_with_docker_runs_migrations_in_container` 375,
+`test_option_change_apply_reconciles_running_backend` 260,
+`test_all_module_initial_migrations_apply_from_embedded_sources` 238 (38 s when run alone).
+
+Orgs integration (1500 tests, 151 s, one process): 147 s over 39 files, largest
+`tests/test_views.py` 21.7 s.
+
+### `make quality` [quality.log, quality-parts.log]
+
+28.2 s in all: `analyze_complexity` 11.3, `analyze_duplication` 10.7 (two pylint passes),
+`analyze_dead_code` 2.6, `analyze_large_files` 0.9, module discovery 0.05.
+
+### `make release-gate` pieces [rg-*.log]
+
+| Step | Time |
+|---|---|
+| `release-check-module-seals` | 608 (one subtree split 47.9) |
+| migration topology test | 3 |
+| all-module initial migrations test | 38 |
+| `test-integration` | ~158 |
+| `typecheck` | 9 |
+| `ui-snapshots` | 23 |
+| `test-e2e` | ~1450 |
+| `quality` | 28 |
+| **estimated total** | **~2316** |
+
+With `SKIP_STEPS_COVERED_BY_CI_E2E=1` it is seals + topology + initial migrations + ui-snapshots,
+about 672 s, 90% of it the seal check. The initial-migrations test runs twice in a full gate: as its
+own step and inside `test-e2e`.
+
+## 3. Findings and tickets
+
+1. **Scanner downloads are the static stage's single point of failure** (SA605, extended). One
+   Trivy tarball took 28.9 s alone; under the fan-out two concurrent fetches hit the 180 s read
+   timeout (`scripts/_security_gates_trivy.py:84`) in two runs, and a DNS failure broke Trivy,
+   gitleaks and actionlint together in a third.
+2. **`make ci` re-runs its own harness suite serially** (SA609). `ci: test-ci-local-parallel`
+   (`Makefile:1581`) costs 55 s per invocation; `check-gate-suites` (`Makefile:1221`) runs the same
+   file again, and the `coverage-policy` and `worker-pool` static workers re-run three
+   more files that `check-gate-suites` already covers.
+3. **The seal check needs no subtree split** (SA611). Freshness compares trees only
+   (`scripts/_publish_module_status.py:136-142`), and the split's tree equals `HEAD:<module path>`
+   (storage: both `6da66870ae4d`).
+4. **Two unit test files are pinned by `loadfile`** (SA610; SA607 amended to depend on the
+   re-measure).
+5. **One E2E class is the CLI lane** (SA612). Its tests are independent: function-scoped
+   `test_project` and a Docker namespace per node.
+6. **`test-cov` runs its phases one after another for no data reason** (SA613): each already has
+   its own `COVERAGE_FILE`.
+7. **Orgs bounds the integration stage** (SA614); backups cannot use xdist because its settings pin
+   the test database name (`quickscale_modules/backups/tests/settings.py:75`).
+8. **Coverage and integration cannot overlap yet** (SA615): both run the backups suite (536 tests,
+   88 s and 100 s) against the same database.
+9. **Quality analyzers**: running them at once would save about 15 s off the critical path; no
+   ticket.
+
+Open decision: `release-gate` is serial and stops at the first failing step. Running its
+independent steps at once would report every failure instead. Recommendation: keep it serial until
+SA611 and SA612 land, then re-measure.
+
+## 4. What to compare after the tickets
+
+| Measure | Baseline | Expected after |
+|---|---|---|
+| `make ci` prerequisite | 55 | ≤ 10 (SA609) |
+| coverage core+cli phase | 274 | about the largest remaining file (SA610) |
+| coverage stage | 382 | ≈ phase 1 + combine (SA613) |
+| integration stage | 158 | ≈ backups, ~100 (SA614) |
+| coverage + integration | 540 | ≈ the longer of the two (SA615) |
+| CLI e2e lane, 2 workers | 1443 | ≤ 1000 (SA612) |
+| `release-check-module-seals` | 608 | < 10 (SA611) |
+| full `make ci-e2e` | 1864 | re-measure |
+| full `make ci` green without retries | 1 of 4 | 4 of 4 (SA605) |
+
+## 5. Re-measure procedure
+
+Run from the repository root with the machine otherwise idle; record `uptime` and `free -g` next to
+every timing, and the xdist worker counts (`grep -o -- '-n [0-9]* --dist' <log>`), because both the
+unit and e2e worker defaults follow available memory.
+
+1. Time each stage alone, with per-test durations, writing logs outside the repository:
+   `PYTEST_ADDOPTS=--durations=0 make ci ONLY=coverage` (then `integration`, `e2e`), and
+   `make test-bypassrls`, `make quality`, `make release-check-module-seals`, `make ui-snapshots`,
+   `make typecheck`, the two `release-gate` pytest steps, `make ci ONLY=static`.
+2. Run one full `make ci-e2e`.
+3. Prefix every output line with an epoch timestamp so stage boundaries can be read from the log.
+   With mawk the filter must be unbuffered: `mawk -W interactive '{ print strftime("%s"), $0; fflush() }'`.
+4. Sum durations per file and compare each file's sum with its lane's wall time (script below).
+5. For per-gate static times, poll the fan-out's worker logs (`/tmp/tmp.*/log_<gate>`) every two
+   seconds and record each log's first-seen time and last modification time.
+
+Per-file duration sum used for §2:
+
+```python
+"""Sum pytest --durations lines per test file. usage: sumdur.py LOG [top]"""
+import collections, re, sys
+pat = re.compile(r"(\d+\.\d+)s (call|setup|teardown)\s+(\S+?)::")
+tot, cnt, mx = collections.Counter(), collections.Counter(), collections.Counter()
+for line in open(sys.argv[1], errors="replace"):
+    if m := pat.search(line):
+        d, f = float(m.group(1)), m.group(3)
+        tot[f] += d; cnt[f] += 1; mx[f] = max(mx[f], d)
+print(f"total recorded: {sum(tot.values()):.0f}s over {len(tot)} files")
+for f, t in tot.most_common(int(sys.argv[2]) if len(sys.argv) > 2 else 15):
+    print(f"{t:8.1f}s  n={cnt[f]:4d}  max={mx[f]:6.1f}s  {f}")
+```
+
+## 6. Raw material
+
+The raw logs and the exact scripts used are outside the repository, in
+`~/code/quickscale-lane-baseline-2026-12-07/` (`logs/`, `harness/chain.sh` runs §5 steps 1–2,
+`harness/gatewatch.sh`, `harness/sumdur.py`). They are local to the machine that produced them; this
+document holds every number the tickets rely on.

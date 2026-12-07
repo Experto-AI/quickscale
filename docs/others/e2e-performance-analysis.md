@@ -4,6 +4,8 @@ Status: working draft for discussion. It collects evidence and options so we can
 
 Updated 2026-12-04 with the results after P0 and P1b (§9) and an effort and split plan for the pending work (§10).
 
+Updated 2026-12-07: P8 is roadmap ticket SA612; the later e2e timings (green `make ci-e2e` 1864 s, CLI lane 1221 s) and the other `make ci` lanes are in [validation-lanes-baseline.md](validation-lanes-baseline.md).
+
 Evidence date: 2026-12-03. Branch `v90` at `b338803ad`, which includes the SA597 simplified Poetry isolation. Machine: 24 cores, Linux, home network.
 
 ## 1. Summary
