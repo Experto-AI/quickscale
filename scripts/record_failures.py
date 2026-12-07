@@ -119,8 +119,28 @@ def _repro(stage: str, kind: str, root: Path, names: list[str]) -> str:
     return " ".join(parts)
 
 
-def _collect(stage: str, since: float | None = None) -> dict:
+def _failed_sections(failed_sections_file: Path | None) -> list[str]:
+    """
+    Read the failed section names a concurrent unit run reports.
+
+    A section can fail on its coverage threshold without leaving a single
+    failing node id in its pytest cache.  The runner records those section
+    names separately so the replay still re-runs them.
+    """
+    if failed_sections_file is None or not failed_sections_file.is_file():
+        return []
+    try:
+        lines = failed_sections_file.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    return sorted({line.strip() for line in lines if line.strip()})
+
+
+def _collect(
+    stage: str, since: float | None = None, failed_sections_file: Path | None = None
+) -> dict:
     entries = []
+    seen_kinds: set[str] = set()
     for kind, root in _roots():
         node_ids = _read_lastfailed(root, since)
         if not node_ids:
@@ -135,6 +155,21 @@ def _collect(stage: str, since: float | None = None) -> dict:
                 "repro": _repro(stage, kind, root, names),
             }
         )
+        seen_kinds.add(kind)
+    roots_by_kind = dict(_roots())
+    for kind in _failed_sections(failed_sections_file):
+        if kind in seen_kinds or kind not in roots_by_kind:
+            continue
+        root = roots_by_kind[kind]
+        entries.append(
+            {
+                "kind": kind,
+                "root": str(root.relative_to(REPO_ROOT)),
+                "module": None,
+                "ids": [],
+                "repro": _repro(stage, kind, root, []),
+            }
+        )
     return {
         "stage": stage,
         "recorded_at": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -144,12 +179,22 @@ def _collect(stage: str, since: float | None = None) -> dict:
 
 
 def _cmd_record(args: argparse.Namespace) -> int:
-    record = _collect(args.stage, args.since)
+    record = _collect(args.stage, args.since, args.failed_sections_file)
+    if not record["entries"] and args.clear_when_empty:
+        try:
+            RECORD_PATH.unlink()
+        except FileNotFoundError:
+            pass
+        print("No failures recorded — cleared the failure record.")
+        return 0
     RECORD_PATH.parent.mkdir(parents=True, exist_ok=True)
     RECORD_PATH.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
     count = sum(len(entry["ids"]) for entry in record["entries"])
     if count:
         print(f"Recorded {count} failing test(s) — re-run them with: make retry")
+    elif record["entries"]:
+        sections = ", ".join(entry["kind"] for entry in record["entries"])
+        print(f"Recorded failing section(s) {sections} — re-run them with: make retry")
     else:
         # No cache means the stage failed outside pytest, or ran with
         # -p no:cacheprovider. The stage-level command is still worth having.
@@ -204,6 +249,20 @@ def _cmd_replay(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_stage(args: argparse.Namespace) -> int:
+    """Print the recorded stage so a retry can re-record with the same mapping."""
+    if not RECORD_PATH.is_file():
+        print("unit")
+        return 0
+    try:
+        record = json.loads(RECORD_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        print(f"ERROR: unreadable {RECORD_PATH}: {exc}", file=sys.stderr)
+        return 2
+    print(record.get("stage") or "unit")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -216,6 +275,20 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="ignore failure caches not modified at or after this epoch time",
     )
+    record.add_argument(
+        "--failed-sections-file",
+        type=Path,
+        default=None,
+        help=(
+            "file listing unit sections that failed without failing node ids "
+            "(for example a section that missed its coverage threshold)"
+        ),
+    )
+    record.add_argument(
+        "--clear-when-empty",
+        action="store_true",
+        help="remove the record instead of writing a stage fallback when no failure remains",
+    )
     record.set_defaults(func=_cmd_record)
 
     replay = sub.add_parser("replay", help="print the commands that re-run the failures")
@@ -225,6 +298,9 @@ def main(argv: list[str] | None = None) -> int:
         help="print only the commands, one per line (used by `make retry`)",
     )
     replay.set_defaults(func=_cmd_replay)
+
+    stage = sub.add_parser("stage", help="print the recorded stage")
+    stage.set_defaults(func=_cmd_stage)
 
     args = parser.parse_args(argv)
     return args.func(args)

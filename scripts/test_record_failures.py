@@ -151,6 +151,63 @@ def test_unreadable_record_reports_instead_of_crashing(fake_repo: Path, capsys) 
     assert "unreadable" in capsys.readouterr().err
 
 
+def test_forced_failed_section_gets_a_section_level_repro(fake_repo: Path) -> None:
+    """A coverage-only failure has no node ids but must still replay the section."""
+    failed = fake_repo / "failed-sections.txt"
+    failed.write_text("core\nui\n", encoding="utf-8")
+    record = record_failures._collect("unit", failed_sections_file=failed)
+    by_kind = {entry["kind"]: entry for entry in record["entries"]}
+    assert by_kind["core"]["ids"] == []
+    assert by_kind["core"]["repro"] == "make test-unit SECTIONS=core"
+    assert by_kind["ui"]["repro"] == "make test-unit SECTIONS=ui"
+
+
+def test_failed_section_with_a_cache_keeps_the_narrowed_repro(fake_repo: Path) -> None:
+    _write_lastfailed(fake_repo / "quickscale_core", {"tests/t.py::test_one": True})
+    failed = fake_repo / "failed-sections.txt"
+    failed.write_text("core\nui\n", encoding="utf-8")
+    record = record_failures._collect("unit", failed_sections_file=failed)
+    by_kind = {entry["kind"]: entry for entry in record["entries"]}
+    assert by_kind["core"]["repro"] == "make test-unit SECTIONS=core K=test_one"
+    assert by_kind["ui"]["ids"] == []
+
+
+def test_record_with_failed_sections_file_replays_each_section(fake_repo: Path, capsys) -> None:
+    failed = fake_repo / "failed-sections.txt"
+    failed.write_text("cli\nui\n", encoding="utf-8")
+    assert (
+        record_failures.main(["record", "--stage", "unit", "--failed-sections-file", str(failed)])
+        == 0
+    )
+    capsys.readouterr()
+    assert record_failures.main(["replay", "--quiet"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "make test-unit SECTIONS=cli",
+        "make test-unit SECTIONS=ui",
+    ]
+
+
+def test_record_clear_when_empty_removes_the_record(fake_repo: Path, capsys) -> None:
+    """A successful retry must not leave a stage fallback for the next retry."""
+    assert record_failures.main(["record", "--stage", "unit"]) == 0
+    assert record_failures.RECORD_PATH.is_file()
+    capsys.readouterr()
+    assert record_failures.main(["record", "--stage", "unit", "--clear-when-empty"]) == 0
+    assert not record_failures.RECORD_PATH.exists()
+
+
+def test_stage_command_reports_the_recorded_stage(fake_repo: Path, capsys) -> None:
+    assert record_failures.main(["record", "--stage", "coverage"]) == 0
+    capsys.readouterr()
+    assert record_failures.main(["stage"]) == 0
+    assert capsys.readouterr().out.strip() == "coverage"
+
+
+def test_stage_command_defaults_to_unit_without_a_record(fake_repo: Path, capsys) -> None:
+    assert record_failures.main(["stage"]) == 0
+    assert capsys.readouterr().out.strip() == "unit"
+
+
 def test_module_is_executable_as_a_script() -> None:
     """`make retry` shells out to this file, so the CLI entrypoint must work."""
     result = subprocess.run(

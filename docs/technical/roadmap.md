@@ -214,7 +214,6 @@ operation or failed release proof that requires early delivery.
 | SA600 | Carry the experto-ai-web lessons into the migration procedure | 1 | — | Required |
 | SA396 | Migrate bap-web | 1 | SA600 | Required |
 | SA397 | Release v0.90 | 1 | SA395, SA396 | Required |
-| SA607 | Run the unit-test sections concurrently | 2 | — | Optional |
 | SA605 | Cache the verified Trivy download | 2 | — | Optional |
 | SA606 | Merge the duplicated git base-ref helpers | 2 | — | Optional |
 | SA608 | Add a change-aware `make check-fast` | 2 | SA606 | Optional |
@@ -236,29 +235,29 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | SA600 → SA395 → SA396 | SA397 | — |
-| 2 | SA607 → SA605 → SA606 → SA608 | — | — |
+| 2 | SA605 → SA606 → SA608 | — | — |
 | 3 | — | — | — |
 | 4 | — | — | — |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA600 → SA395 … SA396 ► SA397 ► —
-Track 2: SA607 → SA605 → SA606 → SA608 ► — ► —
+Track 2: SA605 → SA606 … SA608 ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: SA600 (Track 1), SA607 (Track 2)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA600 | yes: no open dependency | yes: SA600 | when every listed insight is in the procedure's checklist or explicitly marked experto-only with the reason, and no link targets the deleted migration records | after a clean review of SA600, serialized queue | — |
-| 2 | SA607 | yes: no open dependency | yes: SA607 | when `make test-unit` runs core, cli and ui at once with separate coverage data and reports, every coverage threshold still applies, and the unit lane is clearly shorter | after a clean review of SA607, serialized queue | — |
+| 1 | SA600 | in progress in `quickscale-wt-track1` (dirty tree) | yes: SA600 | when every listed insight is in the procedure's checklist or explicitly marked experto-only with the reason, and no link targets the deleted migration records | after a clean review of SA600, serialized queue | — |
+| 2 | SA605 | in progress in `quickscale-wt-track2` (dirty tree) | yes: SA605 | when a warm `make check-dependency-vulnerabilities` skips the Trivy download, a corrupted cached archive is refused and replaced, and `make check-security-negative-probes` still fails closed on every known-bad input | after a clean review of SA605, serialized queue | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 
 Track 1's next dispatch is SA600, the migration-procedure lessons (Tier 2-fast). SA602 closed 2026-12-07: the generated `make prod-local` target builds the production image, rehearses the pre-deploy and serving steps against a disposable database and requires `/ready/` 200, with its contract adoption step, tests and docs; experto-ai-web adopted it. SA601 closed 2026-12-06: the generated `.dockerignore` keeps the root `node_modules/` rule and adds `**/node_modules`, with its contract adoption step and tests; experto-ai-web adopted both on `develop` (site commits `06a1790` and `54e68c3`) and its `docker compose up --build` on `PORT=8001`/`QS_FRONTEND_HOST_PORT=5174` came up healthy with the stock image and no `quickscale status` drift. SA599 closed 2026-12-06: slice (6), the swap, delivered `~/code/experto-ai-web` as the migrated recipient on site branch `migrate/v0.90.0` at `cb95651`, with the donor `fec74c5` history joined and the donor preserved untouched at `~/code/experto-ai-web-pre-v0.90`; the swapped checkout passed `make check` (104 backend/25 frontend), `make test-e2e` (62 Chromium), `quickscale status` (no drift) and a confirmed `quickscale update`, with no push. The preceding slices' evidence is in the migration record.
 
-Track 2's next dispatch is SA607, the concurrent unit-test sections (Tier 2-fast). Each Track 2 slice is self-contained: hand it to a fresh session with only its ticket. SA604 closed 2026-12-07: `make check` starts every registry gate in the background through `scripts/run_check_gates.sh` while lint, typecheck and the unit lane run, replays the gate logs in registry order and reports every failing gate; `CHECK_PARALLEL=0` keeps the serial run. Its wall time fell from 788 s to 468 s, and the unit lane (core 176 s then cli 238 s, under load) is now the critical path, with the gate lane (scripts suite 119 s) finishing well before it. SA603 closed 2026-12-07: `make check` is green on `v90` again (the rule 37 deploy-preflight exception, the fresh-first Makefile identity rewrite, filelock 4.3.3 for the dependency scan) and its serial run fell from 21.3 to 13.1 minutes, because the quality gate's module discovery no longer walks `.git` and `.venv` four times per run (the scripts suite fell from 528 s to about 15 s for that file). Baseline per step after SA603: test-unit 414 s, check-dependency-vulnerabilities 96 s, check-project-contract-vintage, check-core-compat, check-module-conventions and check-security-negative-probes about 35 s each, check-secret-scanning 26 s, every other step under 15 s.
+Track 2's next dispatch is SA605, the verified Trivy cache (Tier 2-fast). Each Track 2 slice is self-contained: hand it to a fresh session with only its ticket. SA607 closed 2026-12-07: `make test-unit` runs its core, CLI and UI sections as concurrent worker pools through `scripts/run_unit_sections.sh`, with a per-section `COVERAGE_FILE`, `htmlcov_<section>/` reports, ordered log replay and the worker budget split across the sections; the measured unit lane fell from 414 s to 251 s, and focused or `PYTEST_XDIST_WORKERS=0` runs stay sequential. SA604 closed 2026-12-07: `make check` starts every registry gate in the background through `scripts/run_check_gates.sh` while lint, typecheck and the unit lane run, replays the gate logs in registry order and reports every failing gate; `CHECK_PARALLEL=0` keeps the serial run. Its wall time fell from 788 s to 468 s, and the unit lane (core 176 s then cli 238 s, under load) is now the critical path, with the gate lane (scripts suite 119 s) finishing well before it. SA603 closed 2026-12-07: `make check` is green on `v90` again (the rule 37 deploy-preflight exception, the fresh-first Makefile identity rewrite, filelock 4.3.3 for the dependency scan) and its serial run fell from 21.3 to 13.1 minutes, because the quality gate's module discovery no longer walks `.git` and `.venv` four times per run (the scripts suite fell from 528 s to about 15 s for that file). Baseline per step after SA603: test-unit 414 s, check-dependency-vulnerabilities 96 s, check-project-contract-vintage, check-core-compat, check-module-conventions and check-security-negative-probes about 35 s each, check-secret-scanning 26 s, every other step under 15 s.
 
 Site migrations stay serial.
 Tracks 3 and 4 run the early post-release lane from the [v0.91 backlog](roadmap-v91.md).
@@ -514,35 +513,7 @@ deletion is operator-gated.
 
 - [x] **SA604 — Run the `make check` gates concurrently. Tier 2-fast, Track 2.**
 
-- [ ] **SA607 — Run the unit-test sections concurrently. Tier 2-fast, Track 2.**
-  **Scope:** after SA604 the unit lane is `make check`'s critical path. `test-unit` (`Makefile`,
-  target `test-unit`) runs core, then cli, then ui, each a `pytest -n $(PYTEST_XDIST_WORKERS)
-  --dist loadfile` run from the repo root (measured under `make check` load on 2026-12-07: core
-  176 s, cli 238 s, ui a few seconds; the gate lane ends at about 120 s). The sections cannot simply
-  overlap today because they share coverage output: no `COVERAGE_FILE` is set, so all write
-  `./.coverage` (pytest-cov erases it at start and combines xdist parts at the end), and both core
-  (`--cov-report=html` in `quickscale_core/pyproject.toml` addopts) and cli (`CLI_UNIT_COV_ARGS`)
-  write `./htmlcov/`. Give each section its own `COVERAGE_FILE` and HTML directory (the safe
-  pattern is `make test-cov`: per-phase `COVERAGE_FILE` in a `mktemp -d`, then `coverage combine`),
-  run the sections as concurrent workers with ordered log replay (reuse `scripts/_qs_jobs.sh`, as
-  `scripts/run_check_gates.sh` does), split the xdist workers between them instead of giving each
-  the full `PYTEST_XDIST_WORKERS`, and keep `RESET_FAILURE_CACHES` / `RECORD_FAILURES_ON_FAIL`
-  (`.quickscale/last-failures.json`, read by `make retry`) correct when several sections fail.
-  Start with the cheaper fix: the cli suite (4436 tests, 269 s with `-n 16 --dist loadfile
-  --no-cov`, 2026-12-07) has its slowest tests clustered in two files that `loadfile` pins to one
-  worker each: `quickscale_cli/tests/test_website_migration_iterate.py` (dozens of 2.6–5 s tests)
-  and `quickscale_cli/tests/utils/test_compose_namespace_recovery.py` (5–9.5 s tests). Sum each
-  file's durations; if one bounds the run, split it by theme (as the quality-gate file was the
-  whole scripts-suite slowdown in SA603) before or instead of the concurrent sections. Focused runs
-  (`K=`/`ARGS=`) and `PYTEST_XDIST_WORKERS=0` stay serial. **Files:** `Makefile` (`test-unit`, the
-  `*_UNIT_COV_ARGS`), possibly a small `scripts/run_unit_sections.sh`,
-  `scripts/test_focused_test_targets.py` and `scripts/test_ci_coverage_policy.py` (they pin the
-  `test-unit` recipe and the QUIET unit delegation), `docs/technical/validation_policy.md`.
-  **Acceptance:** each section's coverage threshold still fails a short run; the core, cli and ui
-  XML reports land where CI reads them (`quickscale_*/coverage.xml`); `make retry` replays every
-  failed section; `make check` wall time drops clearly below 468 s. **Dependencies:** none.
-  **Sizing:** one recipe plus coverage plumbing. **Gate:** release tier (shared local gate); run
-  `make check` and `make check-gate-suites`. why → user request 2026-12-07
+- [x] **SA607 — Run the unit-test sections concurrently. Tier 2-fast, Track 2.**
 
 - [ ] **SA605 — Cache the verified Trivy download. Tier 2-fast, Track 2.**
   **Scope:** `acquire_trivy()` (`scripts/_security_gates_trivy.py`) downloads the pinned v0.74.0
@@ -646,6 +617,7 @@ Post-release watches are in the [v0.91 backlog](roadmap-v91.md#deferred-and-moni
 - The deployed live build omits the design layer's Playfair `font-accent` value and the home hero's dark overlay gradient (its classes do not render); the migrated marketing pages match the live computed look (body font, raw hero image). Revisit when the site adopts those design-layer values. (found in SA599)
 - The website-migration tool refuses a project-owned app whose migration depends on another app or that declares no models; the experto `case_studies` app was carried by hand. Design that shape into the tool or keep it a recorded prompt step. (found in SA599)
 - The fresh scaffold's generated backend tests absent from the pre-recipient site branch (performance budgets and public caching) are not carried, so the site suite keeps the branch's counts; reconcile them with slice (5)'s retirement work. (found in SA599)
+- The standalone `scripts/test_unit.sh` still runs its own core+CLI concurrent lanes with a different coverage policy; `scripts/README.md` now points at the make runner, but `scripts/bootstrap.sh` and `scripts/test_integration.sh` still name the legacy script. Retire it or re-point those references. (found in SA607)
 
 **Audit-side watches.** The [architecture](../others/arch-audit.md),
 [technical](../others/tech-audit.md) and [coherence](../others/coherence-audit.md) audits retain

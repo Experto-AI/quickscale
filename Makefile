@@ -225,13 +225,27 @@ CLI_UNIT_COV_ARGS := $(if $(PYTEST_FOCUSED),,--cov=quickscale_cli --cov-report=t
 CLI_TEST_COV_ARGS := $(if $(PYTEST_FOCUSED),,--cov=quickscale_cli --cov-report=term-missing --cov-report=html --cov-fail-under=90)
 UI_UNIT_COV_ARGS := $(if $(PYTEST_FOCUSED),,--cov=quickscale_ui/src/quickscale_ui --cov-report=xml:quickscale_ui/coverage.xml $(UNIT_COVERAGE_THRESHOLD))
 
+# The concurrent unit sections clear the per-package addopts (so the default
+# HTML report cannot race in a shared htmlcov/), so these restate the coverage
+# flags and threshold those addopts carried.  .coveragerc also sets
+# fail_under = 90; the explicit value keeps a report-only CI run at 0.
+UNIT_CONCURRENT_FAIL_UNDER := --cov-fail-under=$(if $(filter 1,$(UNIT_COVERAGE_REPORT_ONLY)),0,90)
+CORE_UNIT_COV_ARGS_CONCURRENT := $(if $(PYTEST_FOCUSED),,--cov=quickscale_core --cov-report=term-missing --cov-report=html:htmlcov_core --cov-report=xml:quickscale_core/coverage.xml $(UNIT_CONCURRENT_FAIL_UNDER))
+CLI_UNIT_COV_ARGS_CONCURRENT := $(if $(PYTEST_FOCUSED),,--cov=quickscale_cli --cov-report=term-missing --cov-report=html:htmlcov_cli --cov-report=xml:quickscale_cli/coverage.xml $(UNIT_CONCURRENT_FAIL_UNDER))
+UI_UNIT_COV_ARGS_CONCURRENT := $(if $(PYTEST_FOCUSED),,--cov=quickscale_ui/src/quickscale_ui --cov-report=html:htmlcov_ui --cov-report=xml:quickscale_ui/coverage.xml $(UNIT_COVERAGE_THRESHOLD))
+
 # pytest rewrites lastfailed only for the tests a run actually collected, so
 # entries for deselected tests survive indefinitely.  Left alone, a snapshot
 # after a narrowed run would list dozens of failures from unrelated sessions.
 # Clearing the caches first makes the post-run file exactly this run's failures.
 # This is a plain rm (no interpreter startup on the fast path), and it is skipped
 # when the caller asked for --lf/--ff, since those need the cache preserved.
-_QS_LASTFAILED_CACHES := quickscale_core/.pytest_cache/v/cache/lastfailed quickscale_cli/.pytest_cache/v/cache/lastfailed quickscale_ui/.pytest_cache/v/cache/lastfailed
+# Clear only the sections this run selects: a scoped run must not erase another
+# section's cache, or a retry of one section would lose another section's test
+# selection before `make retry` re-records the remaining failures.
+_QS_LASTFAILED_CACHES = $(strip \
+	$(foreach section,$(filter core cli ui,$(ACTIVE_SECTIONS)),quickscale_$(section)/.pytest_cache/v/cache/lastfailed) \
+	$(if $(filter modules,$(ACTIVE_SECTIONS)),quickscale_modules/*/.pytest_cache/v/cache/lastfailed))
 _QS_WANTS_CACHE := $(strip $(findstring --lf,$(FOCUS_ARGS))$(findstring --last-failed,$(FOCUS_ARGS))$(findstring --ff,$(FOCUS_ARGS))$(findstring --failed-first,$(FOCUS_ARGS))$(findstring --stepwise,$(FOCUS_ARGS)))
 RESET_FAILURE_CACHES = $(if $(_QS_WANTS_CACHE),:,rm -f $(_QS_LASTFAILED_CACHES) quickscale_modules/*/.pytest_cache/v/cache/lastfailed 2>/dev/null || true)
 
@@ -241,7 +255,7 @@ RESET_FAILURE_CACHES = $(if $(_QS_WANTS_CACHE),:,rm -f $(_QS_LASTFAILED_CACHES) 
 # it, so an unbounded snapshot would resurrect failures from an older session.
 # Recording is a convenience and must never change a target's outcome, hence the
 # trailing ``|| true`` and the discarded output.
-RECORD_FAILURES_ON_FAIL = trap 'qs_status=$$?; if [ "$$qs_status" -ne 0 ]; then $(PYTHON) scripts/record_failures.py record --stage $(1) --since "$$qs_started" >/dev/null 2>&1 || true; fi; exit "$$qs_status"' EXIT; qs_started=$$(date +%s)
+RECORD_FAILURES_ON_FAIL = trap 'qs_status=$$?; if [ "$$qs_status" -ne 0 ] && [ -z "$${_QS_RETRY:-}" ]; then $(PYTHON) scripts/record_failures.py record --stage $(1) $(if $(2),--failed-sections-file "$$$(2)",) --since "$$qs_started" >/dev/null 2>&1 || true; fi; $(if $(2),rm -f "$$$(2)" 2>/dev/null || true; )exit "$$qs_status"' EXIT; qs_started=$$(date +%s)
 
 # Printed by every focused run so a narrowed green is never mistaken for a gate.
 FOCUS_BANNER_CMD = $(if $(PYTEST_FOCUSED),echo "⚠ focused run ($(strip $(if $(FOCUS_K),K=$(call shell_quote,$(FOCUS_K)),) $(if $(FOCUS_ARGS),ARGS=$(call shell_quote,$(FOCUS_ARGS)),))) — coverage gate disabled; not a substitute for a full run.",:)
@@ -558,31 +572,68 @@ test:
 	fi
 
 # Run DB-free unit tests only (core + CLI + UI kit, no modules — use test-integration for modules)
+#
+# When no focused selection is active, PYTEST_XDIST_WORKERS is an integer of at
+# least eight, and at least two of core/CLI/UI are active, the sections run as
+# concurrent worker pools through scripts/run_unit_sections.sh: each owns its
+# COVERAGE_FILE and HTML report directory, the worker budget is split across
+# them, and logs replay in section order.  Focused K=/ARGS= runs,
+# PYTEST_XDIST_WORKERS=0, and single-section runs keep the sequential recipe.
 test-unit:
 	@set -e; \
 	$(RESET_FAILURE_CACHES); \
-	$(call RECORD_FAILURES_ON_FAIL,unit); \
+	unit_failed_sections_file="$$(mktemp "$${TMPDIR:-/tmp}/quickscale-unit-failed.XXXXXX")"; \
+	unit_signal_cleanup() { rm -f "$$unit_failed_sections_file" 2>/dev/null || true; trap - EXIT; exit 143; }; \
+	trap unit_signal_cleanup TERM INT HUP; \
+	$(call RECORD_FAILURES_ON_FAIL,unit,unit_failed_sections_file); \
 	$(FOCUS_BANNER_CMD); \
 	if [ -n "$(filter quickscale,$(ACTIVE_SECTIONS))" ]; then \
 		echo "ℹ️ quickscale has no test suite to run."; \
 	fi; \
-	if [ -n "$(filter core,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Unit testing quickscale_core..."; \
-		$(PYTHON) -m pytest $(WS_TESTS_core) -q --tb=short -m "not integration and not e2e" \
-			$(PYTEST_XDIST_ARGS) $(PYTEST_TIMEOUT_ARGS) \
-			$(CORE_UNIT_COV_ARGS) $(PYTEST_FOCUS_COV_ARGS) $(PYTEST_FOCUS_ARGS); \
-	fi; \
-	if [ -n "$(filter cli,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Unit testing quickscale_cli..."; \
-		$(PYTHON) -m pytest $(WS_TESTS_cli) -q --tb=short -m "not integration and not e2e" \
-			$(PYTEST_XDIST_ARGS) $(PYTEST_TIMEOUT_ARGS) \
-			$(CLI_UNIT_COV_ARGS) $(PYTEST_FOCUS_COV_ARGS) $(PYTEST_FOCUS_ARGS); \
-	fi; \
-	if [ -n "$(filter ui,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Unit testing quickscale_ui..."; \
-		$(PYTHON) -m pytest $(WS_TESTS_ui) -q --tb=short -m "not integration and not e2e and not browser" \
-			$(PYTEST_XDIST_ARGS) $(PYTEST_TIMEOUT_ARGS) \
-			$(UI_UNIT_COV_ARGS) $(PYTEST_FOCUS_COV_ARGS) $(PYTEST_FOCUS_ARGS); \
+	unit_sections=""; \
+	unit_section_count=0; \
+	if [ -n "$(filter core,$(ACTIVE_SECTIONS))" ]; then unit_sections="$$unit_sections core"; unit_section_count=$$((unit_section_count + 1)); fi; \
+	if [ -n "$(filter cli,$(ACTIVE_SECTIONS))" ]; then unit_sections="$$unit_sections cli"; unit_section_count=$$((unit_section_count + 1)); fi; \
+	if [ -n "$(filter ui,$(ACTIVE_SECTIONS))" ]; then unit_sections="$$unit_sections ui"; unit_section_count=$$((unit_section_count + 1)); fi; \
+	unit_parallel=0; \
+	case "$(PYTEST_XDIST_WORKERS)" in \
+		''|*[!0-9]*) : ;; \
+		*) if [ "$(PYTEST_XDIST_WORKERS)" -ge 8 ] && [ "$$unit_section_count" -ge 2 ]; then unit_parallel=1; fi ;; \
+	esac; \
+	if [ "$$unit_parallel" = 1 ] && [ -z "$(PYTEST_FOCUSED)" ]; then \
+		echo "🚀 Unit sections run concurrently ($$unit_section_count sections, PYTEST_XDIST_WORKERS=$(PYTEST_XDIST_WORKERS); focused and serial runs stay sequential)."; \
+		PYTHON=$(call shell_quote,$(PYTHON)) \
+		UNIT_SECTIONS="$$unit_sections" \
+		PYTEST_XDIST_WORKERS='$(PYTEST_XDIST_WORKERS)' \
+		PYTEST_TIMEOUT_ARGS=$(call shell_quote,$(PYTEST_TIMEOUT_ARGS)) \
+		WS_TESTS_core=$(call shell_quote,$(WS_TESTS_core)) \
+		WS_TESTS_cli=$(call shell_quote,$(WS_TESTS_cli)) \
+		WS_TESTS_ui=$(call shell_quote,$(WS_TESTS_ui)) \
+		CORE_UNIT_COV_ARGS=$(call shell_quote,$(CORE_UNIT_COV_ARGS_CONCURRENT)) \
+		CLI_UNIT_COV_ARGS=$(call shell_quote,$(CLI_UNIT_COV_ARGS_CONCURRENT)) \
+		UI_UNIT_COV_ARGS=$(call shell_quote,$(UI_UNIT_COV_ARGS_CONCURRENT)) \
+		UNIT_FAILED_SECTIONS_FILE="$$unit_failed_sections_file" \
+		QUIET=$(call shell_quote,$(QUIET)) \
+		"$(MAKEFILE_ROOT)scripts/run_unit_sections.sh"; \
+	else \
+		if [ -n "$(filter core,$(ACTIVE_SECTIONS))" ]; then \
+			echo "📦 Unit testing quickscale_core..."; \
+			$(PYTHON) -m pytest $(WS_TESTS_core) -q --tb=short -m "not integration and not e2e" \
+				$(PYTEST_XDIST_ARGS) $(PYTEST_TIMEOUT_ARGS) \
+				$(CORE_UNIT_COV_ARGS) $(PYTEST_FOCUS_COV_ARGS) $(PYTEST_FOCUS_ARGS) || { printf 'core\n' >> "$$unit_failed_sections_file"; false; }; \
+		fi; \
+		if [ -n "$(filter cli,$(ACTIVE_SECTIONS))" ]; then \
+			echo "📦 Unit testing quickscale_cli..."; \
+			$(PYTHON) -m pytest $(WS_TESTS_cli) -q --tb=short -m "not integration and not e2e" \
+				$(PYTEST_XDIST_ARGS) $(PYTEST_TIMEOUT_ARGS) \
+				$(CLI_UNIT_COV_ARGS) $(PYTEST_FOCUS_COV_ARGS) $(PYTEST_FOCUS_ARGS) || { printf 'cli\n' >> "$$unit_failed_sections_file"; false; }; \
+		fi; \
+		if [ -n "$(filter ui,$(ACTIVE_SECTIONS))" ]; then \
+			echo "📦 Unit testing quickscale_ui..."; \
+			$(PYTHON) -m pytest $(WS_TESTS_ui) -q --tb=short -m "not integration and not e2e and not browser" \
+				$(PYTEST_XDIST_ARGS) $(PYTEST_TIMEOUT_ARGS) \
+				$(UI_UNIT_COV_ARGS) $(PYTEST_FOCUS_COV_ARGS) $(PYTEST_FOCUS_ARGS) || { printf 'ui\n' >> "$$unit_failed_sections_file"; false; }; \
+		fi; \
 	fi; \
 	if [ -n "$(filter modules,$(SECTION_VARS) $(SELECTED_SECTIONS))" ]; then \
 		echo ""; \
@@ -1597,11 +1648,40 @@ retry:
 		$(PYTHON) scripts/record_failures.py replay; \
 		exit 0; \
 	fi; \
-	printf '%s\n' "$$commands" | while IFS= read -r command; do \
-		[ -n "$$command" ] || continue; \
-		echo "▶ $$command"; \
-		sh -c "$$command" || exit 1; \
-	done
+	record_stage=$$($(PYTHON) scripts/record_failures.py stage 2>/dev/null || printf 'unit'); \
+	retry_start=$$(date +%s); \
+	retry_failed_sections_file="$$(mktemp "$${TMPDIR:-/tmp}/quickscale-retry-failed.XXXXXX")"; \
+	retry_parent_record=0; \
+	if printf '%s\n' "$$commands" | grep -q 'SECTIONS='; then retry_parent_record=1; fi; \
+	retry_cleanup() { rm -f "$$retry_failed_sections_file" 2>/dev/null || true; }; \
+	trap 'retry_cleanup; trap - EXIT; exit 143' TERM INT HUP; \
+	trap retry_cleanup EXIT; \
+	printf '%s\n' "$$commands" | { \
+		retry_status=0; \
+		while IFS= read -r command; do \
+			[ -n "$$command" ] || continue; \
+			echo "▶ $$command"; \
+			case "$$command" in \
+				*SECTIONS=*) _QS_RETRY=1 sh -c "$$command" ;; \
+				*) sh -c "$$command" ;; \
+			esac; \
+			command_status=$$?; \
+			if [ "$$command_status" -ne 0 ]; then \
+				retry_status=1; \
+				section=$$(printf '%s\n' "$$command" | sed -n 's/.*SECTIONS=\([a-z]*\).*/\1/p'); \
+				if [ -n "$$section" ]; then printf '%s\n' "$$section" >> "$$retry_failed_sections_file"; fi; \
+			fi; \
+		done; \
+		exit "$$retry_status"; \
+	}; \
+	retry_loop_status=$$?; \
+	if [ "$$retry_loop_status" -eq 0 ]; then \
+		$(PYTHON) scripts/record_failures.py record --stage "$$record_stage" --since "$$retry_start" --failed-sections-file "$$retry_failed_sections_file" --clear-when-empty >/dev/null 2>&1 || true; \
+	elif [ "$$retry_parent_record" -eq 1 ]; then \
+		$(PYTHON) scripts/record_failures.py record --stage "$$record_stage" --since "$$retry_start" --failed-sections-file "$$retry_failed_sections_file" >/dev/null 2>&1 || true; \
+	fi; \
+	retry_cleanup; \
+	exit "$$retry_loop_status"
 
 # Show what `make retry` would run, without running it.
 retry-show:

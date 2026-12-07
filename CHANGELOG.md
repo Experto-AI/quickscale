@@ -38,6 +38,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **`make check` runs the repository gates concurrently.** Every registry gate starts in the
     background beside lint, typecheck and the unit tests, its log is replayed in registry order, and
     every failing gate is reported; `CHECK_PARALLEL=0` keeps the serial run.
+  - **Unit-test sections run concurrently.** `make test-unit` runs its core, CLI and UI sections
+    as concurrent worker pools with per-section coverage files and HTML reports, replaying each
+    section's log in order; focused runs and `PYTEST_XDIST_WORKERS=0` stay sequential.
   - **Website migration renames the prod-local Makefile names.** Fresh-first migration rewrites the
     generated `Makefile`'s prod-local image, database and container names to the donor identity.
   - **Site migration intake records ownership.** The v0.90 candidate migration record holds local

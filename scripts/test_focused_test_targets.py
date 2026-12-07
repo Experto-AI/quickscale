@@ -11,9 +11,13 @@ pin the focused-run behavior and the diagnostic unit coverage reports.
 
 from __future__ import annotations
 
+import json
 import os
+import shutil
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -406,6 +410,448 @@ def test_cache_dependent_flags_suppress_the_reset(flag: str) -> None:
     """`ARGS='--lf'` needs pytest's cache intact, so the reset must stand down."""
     recipe = _recipe("test-unit", f"ARGS={flag}")
     assert "rm -f quickscale_core/.pytest_cache" not in recipe
+
+
+def test_scoped_unit_run_clears_only_its_own_cache() -> None:
+    """A scoped run must not erase another section's failure selection."""
+    recipe = _recipe("test-unit", "SECTIONS=core")
+    assert "rm -f quickscale_core/.pytest_cache" in recipe
+    assert "quickscale_cli/.pytest_cache" not in recipe
+    assert "quickscale_ui/.pytest_cache" not in recipe
+
+
+# --- Unit-section fan-out wiring -------------------------------------------
+
+# The fixture runs the real Makefile with a fake interpreter, so the wiring
+# tests never touch this checkout's pytest caches or product files.  The fake
+# answers the parse-time gate-target probe, records the recorder invocation,
+# and can sleep or fail per section.
+_FAKE_UNIT_PYTHON = """\
+#!/usr/bin/env bash
+set -u
+if [ "${1:-}" = "scripts/sync_ci_gate_jobs.py" ] || [ "${1%*/sync_ci_gate_jobs.py}" != "$1" ]; then
+    echo "check-fake"
+    exit 0
+fi
+if [ "${1%*/record_failures.py}" != "$1" ]; then
+    if [ "${2:-}" = "stage" ]; then
+        echo unit
+        exit 0
+    fi
+    printf 'record|%s\\n' "$*" >> "$FAKE_UNIT_CALLS"
+    if [ "${2:-}" = "replay" ]; then
+        printf '%s\\n' "${FAKE_RETRY_COMMANDS:-}"
+    fi
+    if [ "${2:-}" = "record" ]; then
+        previous=""
+        for arg in "$@"; do
+            if [ "$previous" = "--failed-sections-file" ]; then
+                cp "$arg" "$FAKE_RECORD_SECTIONS" 2>/dev/null || true
+            fi
+            previous="$arg"
+        done
+    fi
+    exit 0
+fi
+tests_dir=""
+for arg in "$@"; do
+    case "$arg" in
+        */tests) tests_dir="$arg" ;;
+    esac
+done
+case "$tests_dir" in
+    *quickscale_core/tests) section=core ;;
+    *quickscale_cli/tests) section=cli ;;
+    *quickscale_ui/tests) section=ui ;;
+    *) section=unknown ;;
+esac
+printf '%s|%s\\n' "$section" "$*" >> "$FAKE_UNIT_ARGS"
+printf '%s|%s\\n' "$section" "${COVERAGE_FILE:-none}" >> "$FAKE_UNIT_COVERAGE"
+printf 'start %s %s\\n' "$section" "$$" >> "$FAKE_UNIT_EVENTS"
+if [ -n "${FAKE_UNIT_SLEEP:-}" ]; then
+    sleep "$FAKE_UNIT_SLEEP"
+fi
+echo "output of $section"
+for failing in ${FAKE_UNIT_FAIL:-}; do
+    if [ "$failing" = "$section" ]; then
+        echo "failure detail of $section" >&2
+        exit 7
+    fi
+done
+exit 0
+"""
+
+
+def _unit_fixture(tmp_path: Path) -> Path:
+    """Build a scratch checkout wired to the real Makefile and runner scripts."""
+    fixture = tmp_path / "repo"
+    fixture.mkdir()
+    (fixture / "Makefile").symlink_to(REPO_ROOT / "Makefile")
+    scripts = fixture / "scripts"
+    scripts.mkdir()
+    for name in ("gates.mk", "workspace_packages.mk", "_qs_jobs.sh", "run_unit_sections.sh"):
+        (scripts / name).symlink_to(REPO_ROOT / "scripts" / name)
+    return fixture
+
+
+def _unit_environment(tmp_path: Path, **extra: str) -> dict[str, str]:
+    fake_python = tmp_path / "fake_unit_python"
+    fake_python.write_text(_FAKE_UNIT_PYTHON, encoding="utf-8")
+    fake_python.chmod(0o755)
+    environment = {
+        key: value
+        for key, value in os.environ.items()
+        if key
+        not in {
+            "MAKEFLAGS",
+            "MFLAGS",
+            "MAKELEVEL",
+            "K",
+            "ARGS",
+            "MODULE",
+            "SECTIONS",
+            "SECTION",
+            "PYTHON",
+            "PYTEST_XDIST_WORKERS",
+            "QUIET",
+            "UNIT_FAILED_SECTIONS_FILE",
+            "COVERAGE_FILE",
+            "_QS_RETRY",
+        }
+    }
+    environment.update(
+        {
+            "PYTHON": str(fake_python),
+            "FAKE_UNIT_ARGS": str(tmp_path / "args.log"),
+            "FAKE_UNIT_COVERAGE": str(tmp_path / "coverage.log"),
+            "FAKE_UNIT_CALLS": str(tmp_path / "calls.log"),
+            "FAKE_UNIT_EVENTS": str(tmp_path / "events.log"),
+            "FAKE_RECORD_SECTIONS": str(tmp_path / "recorded-sections.log"),
+            "TMPDIR": str(tmp_path),
+        }
+    )
+    environment.update(extra)
+    return environment
+
+
+def _run_make(tmp_path: Path, *make_args: str, **extra: str) -> subprocess.CompletedProcess[str]:
+    fixture = _unit_fixture(tmp_path)
+    return subprocess.run(
+        ["make", *make_args],
+        cwd=fixture,
+        capture_output=True,
+        text=True,
+        timeout=180,
+        env=_unit_environment(tmp_path, **extra),
+    )
+
+
+def _read_pairs(path: Path) -> dict[str, str]:
+    pairs: dict[str, str] = {}
+    if path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            section, _, payload = line.partition("|")
+            pairs[section] = payload
+    return pairs
+
+
+def test_full_unit_run_fans_out_the_sections_when_workers_allow(tmp_path: Path) -> None:
+    """An unscoped run with enough workers delegates to the concurrent runner."""
+    result = _run_make(tmp_path, "test-unit", "PYTEST_XDIST_WORKERS=10")
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    outputs = [line for line in result.stdout.splitlines() if line.startswith("output of")]
+    assert outputs == ["output of core", "output of cli", "output of ui"]
+    arguments = _read_pairs(tmp_path / "args.log")
+    assert "-n 6 --dist loadfile" in arguments["core"]
+    assert "-n 3 --dist loadfile" in arguments["cli"]
+    assert "-n 1 --dist loadfile" in arguments["ui"]
+    assert "--cov-report=html:htmlcov_core" in arguments["core"]
+    assert "--cov-report=html:htmlcov_cli" in arguments["cli"]
+    assert "--cov-report=html:htmlcov_ui" in arguments["ui"]
+    assert len(set(_read_pairs(tmp_path / "coverage.log").values())) == 3
+
+
+def test_serial_unit_run_keeps_the_sequential_recipe(tmp_path: Path) -> None:
+    """PYTEST_XDIST_WORKERS=0 stays sequential with the inline coverage flags."""
+    result = _run_make(tmp_path, "test-unit", "PYTEST_XDIST_WORKERS=0")
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    arguments = _read_pairs(tmp_path / "args.log")
+    assert "-n " not in arguments["core"]
+    assert "--dist loadfile" not in arguments["core"]
+    assert "htmlcov_core" not in arguments["core"]
+    assert "--cov-report=html" in arguments["cli"]
+    outputs = [line for line in result.stdout.splitlines() if line.startswith("output of")]
+    assert outputs == ["output of core", "output of cli", "output of ui"]
+
+
+def test_focused_unit_run_keeps_the_sequential_recipe(tmp_path: Path) -> None:
+    """K= stays sequential with the coverage gate off."""
+    result = _run_make(tmp_path, "test-unit", "K=test_example")
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    arguments = _read_pairs(tmp_path / "args.log")
+    for section in ("core", "cli", "ui"):
+        assert "-k test_example" in arguments[section]
+        assert "--no-cov" in arguments[section]
+        assert "-o addopts=" in arguments[section]
+        assert "-n " not in arguments[section]
+
+
+def test_retry_attempts_every_recorded_command(tmp_path: Path) -> None:
+    """A failing first rerun must not stop the remaining recorded commands."""
+    result = _run_make(
+        tmp_path,
+        "retry",
+        FAKE_RETRY_COMMANDS="exit 3\necho second-command-ran",
+    )
+    assert result.returncode != 0
+    assert "▶ exit 3" in result.stdout
+    assert "▶ echo second-command-ran" in result.stdout
+    assert "second-command-ran" in result.stdout
+    calls = (tmp_path / "calls.log").read_text(encoding="utf-8")
+    assert "--stage" not in calls
+
+
+def test_unscoped_fallback_retry_keeps_the_child_record(tmp_path: Path) -> None:
+    """The child's aggregate record must survive an unscoped fallback retry."""
+    result = _run_make(
+        tmp_path,
+        "retry",
+        FAKE_RETRY_COMMANDS="make test-unit",
+        FAKE_UNIT_FAIL="core",
+    )
+    assert result.returncode != 0
+    calls = (tmp_path / "calls.log").read_text(encoding="utf-8")
+    record_calls = [line for line in calls.splitlines() if "--stage" in line]
+    assert len(record_calls) == 1
+    assert (tmp_path / "recorded-sections.log").read_text(encoding="utf-8").splitlines() == ["core"]
+
+
+def test_green_retry_clears_the_record(tmp_path: Path) -> None:
+    """Only a fully green replay clears the failure record."""
+    result = _run_make(tmp_path, "retry", FAKE_RETRY_COMMANDS="true")
+    assert result.returncode == 0
+    calls = (tmp_path / "calls.log").read_text(encoding="utf-8")
+    record_calls = [line for line in calls.splitlines() if "--stage" in line]
+    assert record_calls
+    assert all("--clear-when-empty" in line for line in record_calls)
+
+
+def test_serial_failure_records_its_section(tmp_path: Path) -> None:
+    """A serial coverage-only failure still names the failed section."""
+    result = _run_make(
+        tmp_path,
+        "test-unit",
+        "PYTEST_XDIST_WORKERS=0",
+        FAKE_UNIT_FAIL="core",
+    )
+    assert result.returncode != 0
+    assert (tmp_path / "recorded-sections.log").read_text(encoding="utf-8").splitlines() == ["core"]
+
+
+def _mixed_retry_fixture(tmp_path: Path) -> Path:
+    """Build a real-pytest checkout with core/UI coverage failures and a CLI assertion failure."""
+    fixture = tmp_path / "repo"
+    fixture.mkdir()
+    shutil.copy2(REPO_ROOT / "Makefile", fixture / "Makefile")
+    shutil.copy2(REPO_ROOT / ".coveragerc", fixture / ".coveragerc")
+    shutil.copytree(REPO_ROOT / "scripts", fixture / "scripts")
+    for package in ("quickscale_core", "quickscale_cli", "quickscale_ui"):
+        (fixture / package / "tests").mkdir(parents=True)
+        (fixture / package / "src" / package).mkdir(parents=True)
+        shutil.copy2(REPO_ROOT / package / "pyproject.toml", fixture / package / "pyproject.toml")
+        (fixture / package / "src" / package / "uncovered.py").write_text(
+            "def uncovered():\n    return 1\n", encoding="utf-8"
+        )
+    (fixture / "quickscale_ui" / "tests" / "settings.py").write_text(
+        'SECRET_KEY = "x"\nINSTALLED_APPS = []\nDATABASES = {}\nUSE_TZ = True\n',
+        encoding="utf-8",
+    )
+    (fixture / "quickscale_core" / "tests" / "test_control.py").write_text(
+        "def test_core_ok():\n    assert True\n", encoding="utf-8"
+    )
+    (fixture / "quickscale_cli" / "tests" / "test_control.py").write_text(
+        "def test_cli_target():\n    assert False\n\n\ndef test_cli_other():\n    assert True\n",
+        encoding="utf-8",
+    )
+    (fixture / "quickscale_ui" / "tests" / "test_control.py").write_text(
+        "def test_ui_ok():\n    assert True\n", encoding="utf-8"
+    )
+    (fixture / ".quickscale").mkdir()
+    (fixture / ".quickscale" / "last-failures.json").write_text(
+        json.dumps(
+            {
+                "stage": "unit",
+                "recorded_at": "2026-12-07T00:00:00+00:00",
+                "entries": [],
+                "fallback_repro": "make test-unit",
+            }
+        ),
+        encoding="utf-8",
+    )
+    return fixture
+
+
+def _mixed_retry_environment(tmp_path: Path) -> dict[str, str]:
+    environment = {
+        key: value
+        for key, value in os.environ.items()
+        if key
+        not in {
+            "MAKEFLAGS",
+            "MFLAGS",
+            "MAKELEVEL",
+            "MODULE",
+            "SECTIONS",
+            "SECTION",
+            "PYTHON",
+            "PYTEST_XDIST_WORKERS",
+            "PYTEST_ADDOPTS",
+            "PYTHONPATH",
+            "UNIT_COVERAGE_REPORT_ONLY",
+            "COVERAGE_FILE",
+            "_QS_RETRY",
+        }
+    }
+    environment.update(
+        {"PYTHON": sys.executable, "PYTEST_XDIST_WORKERS": "8", "TMPDIR": str(tmp_path)}
+    )
+    return environment
+
+
+def _run_mixed_retry(
+    tmp_path: Path, fixture: Path, *make_args: str
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["make", *make_args],
+        cwd=fixture,
+        capture_output=True,
+        text=True,
+        timeout=240,
+        env=_mixed_retry_environment(tmp_path),
+    )
+
+
+def test_two_retries_keep_mixed_assertion_and_coverage_failures(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The fallback child record keeps every section across a second retry."""
+    sentinel = tmp_path / "outside-coverage"
+    sentinel.write_bytes(b"sentinel")
+    monkeypatch.setenv("COVERAGE_FILE", str(sentinel))
+    fixture = _mixed_retry_fixture(tmp_path)
+
+    initial = _run_mixed_retry(tmp_path, fixture, "retry-show")
+    assert initial.returncode == 0
+    assert "Nearest re-run: make test-unit" in initial.stdout
+
+    first = _run_mixed_retry(tmp_path, fixture, "retry")
+    assert first.returncode != 0
+
+    after_first = _run_mixed_retry(tmp_path, fixture, "retry-show")
+    assert after_first.returncode == 0
+    for expected in (
+        "make test-unit SECTIONS=cli",
+        "make test-unit SECTIONS=core",
+        "make test-unit SECTIONS=ui",
+    ):
+        assert expected in after_first.stdout
+
+    second = _run_mixed_retry(tmp_path, fixture, "retry")
+    assert second.returncode != 0
+    for expected in (
+        "▶ make test-unit SECTIONS=cli",
+        "▶ make test-unit SECTIONS=core",
+        "▶ make test-unit SECTIONS=ui",
+    ):
+        assert expected in second.stdout
+
+    after_second = _run_mixed_retry(tmp_path, fixture, "retry-show")
+    assert after_second.returncode == 0
+    for expected in (
+        "make test-unit SECTIONS=cli",
+        "make test-unit SECTIONS=core",
+        "make test-unit SECTIONS=ui",
+    ):
+        assert expected in after_second.stdout
+    assert sentinel.read_bytes() == b"sentinel"
+
+
+def test_failed_section_is_passed_to_the_recorder(tmp_path: Path) -> None:
+    """A coverage-only section failure must reach the recorder with its name."""
+    result = _run_make(
+        tmp_path,
+        "test-unit",
+        "PYTEST_XDIST_WORKERS=10",
+        FAKE_UNIT_FAIL="core",
+    )
+    assert result.returncode != 0
+    calls = (tmp_path / "calls.log").read_text(encoding="utf-8")
+    assert "record|" in calls
+    assert "--failed-sections-file" in calls
+
+
+def test_retry_keeps_all_still_failing_sections(tmp_path: Path) -> None:
+    """A second retry must keep every section that still failed."""
+    result = _run_make(
+        tmp_path,
+        "retry",
+        FAKE_RETRY_COMMANDS=("make test-unit SECTIONS=core\nmake test-unit SECTIONS=cli"),
+        FAKE_UNIT_FAIL="core cli",
+    )
+    assert result.returncode != 0
+    assert "▶ make test-unit SECTIONS=core" in result.stdout
+    assert "▶ make test-unit SECTIONS=cli" in result.stdout
+    assert (tmp_path / "recorded-sections.log").read_text(encoding="utf-8").splitlines() == [
+        "core",
+        "cli",
+    ]
+
+
+def test_wiring_fixture_ignores_inherited_section_selectors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A scoped outer invocation must not narrow the fixture's unscoped run."""
+    monkeypatch.setenv("SECTIONS", "core")
+    monkeypatch.setenv("SECTION", "core")
+    result = _run_make(tmp_path, "test-unit", "PYTEST_XDIST_WORKERS=10")
+    assert result.returncode == 0, result.stdout + result.stderr
+    outputs = [line for line in result.stdout.splitlines() if line.startswith("output of")]
+    assert outputs == ["output of core", "output of cli", "output of ui"]
+
+
+def test_make_sigterm_stops_the_section_workers(tmp_path: Path) -> None:
+    """Cancelling the make process group must not leave pytest workers behind."""
+    fixture = _unit_fixture(tmp_path)
+    process = subprocess.Popen(
+        ["make", "test-unit", "PYTEST_XDIST_WORKERS=10"],
+        cwd=fixture,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=_unit_environment(tmp_path, FAKE_UNIT_SLEEP="30"),
+        # Ctrl-C and CI cancellation signal the foreground/job process group.
+        start_new_session=True,
+    )
+    events = tmp_path / "events.log"
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        if events.exists() and events.read_text(encoding="utf-8").count("start ") == 3:
+            break
+        time.sleep(0.05)
+    worker_pids = [int(line.split()[2]) for line in events.read_text(encoding="utf-8").splitlines()]
+    os.killpg(process.pid, signal.SIGTERM)
+    process.communicate(timeout=30)
+    deadline = time.monotonic() + 10
+    alive = worker_pids
+    while alive and time.monotonic() < deadline:
+        alive = [pid for pid in worker_pids if Path(f"/proc/{pid}").exists()]
+        time.sleep(0.05)
+    assert not alive, f"section workers survived make's signal: {alive}"
+    assert not list(tmp_path.glob("quickscale-unit-sections.*"))
+    assert not list(tmp_path.glob("quickscale-unit-failed.*"))
 
 
 def test_release_gate_skip_flag_drops_only_ci_e2e_covered_lanes() -> None:

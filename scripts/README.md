@@ -27,7 +27,8 @@ Preferred maintainer-facing command map:
 | `./scripts/lint_agentic_flow.sh` | `make lint-agent` |
 | `./scripts/lint_frontend.sh` | `make lint-frontend` |
 | `./scripts/compile_docs.sh` | `make docs` |
-| `./scripts/test_unit.sh` | `make test` or `make test-unit` |
+| `./scripts/run_unit_sections.sh` | `make test-unit` (the concurrent core/CLI/UI fan-out; focused or serial runs use the Makefile's sequential recipe) |
+| `./scripts/test_unit.sh` (legacy) | prefer `./scripts/run_unit_sections.sh` through `make test-unit` |
 | `./scripts/test_e2e.sh` | `make test-e2e` |
 | `poetry run python scripts/record_failures.py replay` | `make retry-show` (`make retry` also runs the printed commands) |
 | `./scripts/publish.sh build` | `make publish-build` |
@@ -97,11 +98,12 @@ If a script is part of a larger repo workflow, assume the Makefile is the prefer
 
 ### Test runners
 
-- [test_unit.sh](./test_unit.sh) — runs unit tests only (prefer `make test` or `make test-unit`)
+- [run_unit_sections.sh](./run_unit_sections.sh) — runs the concurrent core, CLI and UI unit sections for `make test-unit`: each section owns its `COVERAGE_FILE` and `htmlcov_<section>/` report, the worker budget is split across them, logs replay in section order, and a signal tears down every worker tree. Focused `K=`/`ARGS=` and `PYTEST_XDIST_WORKERS=0` runs use the Makefile's sequential recipe.
+- [test_unit.sh](./test_unit.sh) — legacy standalone unit runner retained for direct use; prefer `make test-unit`.
 - [test_e2e.sh](./test_e2e.sh) — runs local end-to-end tests and supporting setup (`make test-e2e`)
 - [record_failures.py](./record_failures.py) — snapshots the pytest `lastfailed` caches of every rootdir into `.quickscale/last-failures.json` after a failing run (`record`), and turns that file back into the exact rerun commands (`replay`). Prefer `make retry` / `make retry-show`. Uses only the standard library, so it runs under the bare `python3` the local CI script resolves. Recording is a convenience and never changes a target's exit status. Stages that run pytest with `-p no:cacheprovider` write no cache and record a stage-level command instead of individual node ids.
 - [test_record_failures.py](./test_record_failures.py) — hermetic tests for the failure recorder: rootdir discovery, node-id-to-keyword reduction, per-rootdir repro shaping (a core failure maps to `test-unit` even when the integration stage surfaced it), the freshness bound that excludes caches a run never touched, refusal to replay without a record, and round-trip `record` → `replay`.
-- [test_focused_test_targets.py](./test_focused_test_targets.py) — pins the scoping contract of the Makefile test targets through `make -n`: that `K=`/`ARGS=` drop the coverage gate (and that an unscoped run keeps it), that clearing `addopts` does not widen the marker selection, that scoped runs default to serial, that the recording trap restores the original exit status, and that `ci` forwards `ONLY`/`FROM`/`SKIP_INSTALL` only when asked.
+- [test_focused_test_targets.py](./test_focused_test_targets.py) — pins the scoping contract of the Makefile test targets through `make -n`: that `K=`/`ARGS=` drop the coverage gate (and that an unscoped run keeps it), that clearing `addopts` does not widen the marker selection, that scoped runs default to serial, that the recording trap restores the original exit status, that an unscoped run with enough workers fans out the three unit sections while serial and focused runs keep the sequential recipe, and that `ci` forwards `ONLY`/`FROM`/`SKIP_INSTALL` only when asked.
 
 ### Release and distribution
 
