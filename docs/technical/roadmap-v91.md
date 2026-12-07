@@ -160,7 +160,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 - [ ] **SA573 — Re-verify post-release update delivery on migrated vintages. Tier 2-full, Track 1.**
   After release. **Ownership** disposable fixtures from both migration shapes and installed-version
   update proof. **Scope and acceptance** Apply the supported version upgrade and sealed update to
-  both migrated v0.90 fixtures, using the site inventories in the [M5 intake rehearsal](../planning/migrations/v0.90-candidate.md#candidate-fixture-rehearsal-v090) and a sealed candidate with
+  both migrated v0.90 fixtures, using each migrated site checkout's own measured inventory and a sealed candidate with
   an observable module or managed-output change. Verify the new behavior after a normal redeploy,
   compare user-owned files before and after, and run status for managed drift. Use these fixtures
   as the baseline for SA488 and the deferred site-facing batches. Flag any site edit that defeats
@@ -288,7 +288,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   aliases. Inspect effective nested paths with Auth enabled and disabled.
   **Audit** `auth-single-allauth-mount`. **Dependencies** SA573, SA397.
   Use direct allauth for its account routes and keep QuickScale's named namespace for its own
-  routes. Inventory documented reverse names and the two site records. Escalate any required
+  routes. Inventory documented reverse names and the two migrated sites' Auth inventories. Escalate any required
   alias the canonical resolver cannot support before deleting it. Exercise duplicate-path
   rejection and valid distinct routes under a shared prefix.
 

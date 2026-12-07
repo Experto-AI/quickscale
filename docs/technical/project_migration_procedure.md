@@ -5,9 +5,9 @@
 This procedure moves any QuickScale-generated project onto a newer QuickScale release. It is
 generic: site names appear only as examples, and every migration follows the same route choice,
 phases, slicing rules and edge-case handling. What one migration did — its revisions, commands,
-results and review state — goes in that migration's [record](#7-migration-records), never here.
-What a migration taught goes in [Lessons learned](#6-lessons-learned) once it changes a step.
-[decisions.md](./decisions.md) remains the tie-breaker.
+results and review state — stays in its git history, the project's `CUTOVER.md` and its roadmap
+ticket, never here. What a migration taught goes in [Lessons learned](#6-lessons-learned) once it
+changes a step. [decisions.md](./decisions.md) remains the tie-breaker.
 
 Terms: the **donor** is the existing project, which stays in its own folder and changes only as
 §1 allows; the **recipient** is a fresh project generated from the candidate in a sibling folder
@@ -49,7 +49,7 @@ approved recipient into the donor's folder and keeps the donor as a backup.
   in QuickScale with its test; the project changes only project-owned code
   ([ownership rules](generated_file_ownership.md#rules)). A QuickScale fix during a migration
   MUST rerun the candidate's release gates.
-- **Measure, do not trust.** A local checkout is not deployed state, and a record is not a
+- **Measure, do not trust.** A local checkout is not deployed state, and a written claim is not a
   current measurement. Every phase MUST re-measure what it depends on.
 - **Operator gates.** Every push, tag push, deploy, platform setting change, restore, deletion and
   package upload is a human action. Agents prepare, rehearse on local fixtures and record; they
@@ -59,7 +59,7 @@ approved recipient into the donor's folder and keeps the donor as a backup.
   it into the recipient's own repository, never by copying or moving a `.git` folder.
 - **Preserve before reconcile.** Before discarding, replacing or reconciling any state file,
   ledger, embedded module tree or data, keep a byte-for-byte copy as evidence and name it in the
-  record. The only recoverable copy MUST NOT be deleted.
+  ticket. The only recoverable copy MUST NOT be deleted.
 - **Revocation trigger.** A second long-lived project or a template security fix MUST revoke the
   two-stage split: the prompt stage is written for one port at a time, and a security fix MUST ship
   in code the generator and the tool control, not in a prompt a port can skip.
@@ -121,7 +121,7 @@ packages).
 - the project's own test, browser and CI setup, and which commands write to a database;
 - data cleanup needs.
 
-**Exit:** the route (§2) and the phase list for this migration are written in its record, with
+**Exit:** the route (§2) and the phase list for this migration are written in its ticket, with
 every disagreement above either resolved or carried as a named stop.
 **Re-run:** read-only; repeat freely. **Who:** agent.
 
@@ -171,7 +171,10 @@ copy of the ledger. **Who:** agent, on local fixtures only.
   always explicit.
 - `make website-migrate-iterate DONOR=<abs> RECIPIENT=<abs>` regenerates the recipient from the
   donor's `quickscale.yml` and runs one iteration. Rerunning the same command recovers an
-  interrupted promotion journal first. `BASELINE=1` migrates an existing clean applied recipient
+  interrupted promotion journal first, after the publication check in
+  [partial-run continuation](#partial-run-continuation-agent): a recipient carrying the journal's
+  published ownership marker, or matching the staged identity, is preserved and never rerun.
+  `BASELINE=1` migrates an existing clean applied recipient
   in place as a reviewable diff.
 - Before publication: `make install`, a **local-only** version tag (never push it — a pushed
   version tag starts publication), `make publish-modules`, then apply with
@@ -188,9 +191,17 @@ copy of the ledger. **Who:** agent, on local fixtures only.
   commit, re-point the local tag and `make publish-modules`.
 - A partial run resumes from its report (`completed_steps`, `skipped_steps`, `changed_files`,
   `pending_manual_actions`), never by rerunning earlier mutations; an iterate journal recovers
-  first as above. Only a run that completed its verification stack writes
-  `MIGRATION_PROMPT.md`, so work its remaining items as the port below when the current run
-  wrote it.
+  first, applying the publication check in item 3. Only a run that completed its verification
+  stack writes `MIGRATION_PROMPT.md`, so work its remaining items as the port below when the
+  current run wrote it.
+- A project-app gap (a data migration with a cross-app dependency, or a model-less app whose
+  carried migration operations cannot be reproduced) is a donor preflight blocker: run the tool
+  from a classified donor copy without that app, or take the port route, then carry the app by
+  hand with its migration and registration recorded in the ticket. The refusal is the tool's
+  boundary; never edit the donor or the recipient between iterations.
+- Keep the managed `<pkg>/settings/modules.py` and `<pkg>/urls_modules.py` outside the project's
+  lint and format hooks, with pre-commit `--force-exclude`, so a formatter cannot turn managed
+  wiring into managed-file drift.
 
 **Effective runtime sources.** The compatibility preflight preserves donor precedence; the
 fresh-first workflow takes each runtime source from this owner:
@@ -241,6 +252,7 @@ fresh-first workflow:
 | `<project app>/` (beside `manage.py`) | detect, copy from donor without `migrations/`, register in `<pkg>/settings/base.py`, mount its `urls.py` in `<pkg>/urls.py`, regenerate migrations before `migrate` |
 | `media/`, `.env`, `poetry.lock` | never copy; the recipient's `.env` receives identity-only reconciliation for local verification and stays untracked through the swap |
 
+<a id="partial-run-continuation-agent"></a>
 **Partial-run continuation (agent).** When the maintainer tool is only partially implemented or stops
 before local verification completes:
 
@@ -249,13 +261,18 @@ before local verification completes:
    behavior.
 2. Treat the provided `DONOR` and `RECIPIENT` values as authoritative rather than inferring roles
    from directory names.
-3. For an iterate run that stopped with a promotion journal (the report's regeneration phase failed,
-   or its pending action is `rerun-to-recover-promotion`), rerun the same iterate command first.
-   Journal recovery restores the previous recipient before the commit point or finishes the
-   recorded cleanup after it, and only then does regeneration begin. Resume from the last completed
-   deterministic step in the tool's report — and from `MIGRATION_PROMPT.md` in the recipient after a
-   completed run — for a fresh-first run, or for an iterate run already past the promotion boundary
-   with no journal, instead of rerunning earlier destructive steps.
+3. For an iterate run that stopped with a promotion journal, compare the journal's recorded
+   recipient identity, staged identity and ownership token with the recipient before rerunning.
+   Rerun the same iterate command only on positive evidence the publication rename did not occur:
+   the staged project is still at its recorded path, the recipient still matches the recorded
+   previous identity, and no published ownership marker matches the token. Journal recovery then
+   restores the previous recipient or finishes the recorded cleanup, and regeneration begins. A
+   recipient that carries the journal's published ownership marker, or whose stable identity
+   equals the journal's staged identity, is the published tree even when the journal still says
+   `prepared`: preserve it and finish the carry, never rerun. Resume from the last completed
+   deterministic step in the tool's report — and from `MIGRATION_PROMPT.md` in the recipient after
+   a completed run — for a fresh-first run, or for an iterate run already past the promotion
+   boundary with no journal, instead of rerunning earlier destructive steps.
 4. The tool owns the fresh-first phase order; resume from its report instead of re-deriving the
    phases, after any journal-backed iterate retry has completed.
 5. If a step would require guessing about module adoption, deploy timing, or secrets, stop, record
@@ -263,6 +280,28 @@ before local verification completes:
    `pending_manual_actions`.
 6. The minimum handoff payload for partial automation is `mode`, `completed_steps`,
    `skipped_steps`, `changed_files`, and `pending_manual_actions`.
+
+**Post-promotion interruption.** A run interrupted after promotion, before it wrote its report or
+`MIGRATION_PROMPT.md`, is recovered by comparing the promotion journal with the recipient before
+any retry. The journal records the recipient identity, the staged identity and the ownership
+token. A recipient that carries the journal-recorded published ownership marker, or whose stable
+identity equals the journal's staged identity, is the published tree even when the journal still
+says `prepared`, because the rename happens before the `published` journal write: preserve it and
+finish the carry, never rerun the iterate command, which settles the journal and then regenerates
+and promotes another tree. A journal-backed rerun applies only on positive evidence that the
+rename did not occur: the staged project is still at its recorded path, the recipient still
+matches the recorded previous identity, and no published marker matches the token. A surviving
+report is evidence, not authority to run its rerun action: use it to continue from its last
+completed step, but preserve the recipient and do not execute a rerun action when publication is
+proved or ambiguous. When no journal or report
+survives, identify the recipient independently: `quickscale status` verifies the candidate
+modules, and a comparison of the donor's tracked files with the recipient's working tree names
+missing carries after excluding build artifacts and the deliberately uncarried files. Finish the
+carry idempotently from the donor and the recorded one-off adaptations, then run the project
+checks. Any other or ambiguous state is a stop: preserve the recipient and the journal and
+escalate. Status proves the applied candidate state, not which attempt published. When no
+recipient survives, rebuild from a classified donor copy and verify the wheel hashes and sealed
+commits before accepting it.
 
 **Port route.** In the recipient Phase 2 generated, carry the donor's project-owned code over
 (the [file classification](#fresh-first-file-classification) table names what is copied and what
@@ -287,6 +326,10 @@ one, its retained local volume:
   and rendered metadata;
 - the production launcher shape: `predeploy.sh` then `start.sh` serving `/ready/` and
   `/healthcheck/` through the restricted runtime database URL;
+- `make prod-local` when the generated project carries it: it builds the production image,
+  rehearses the pre-deploy and serving steps against a disposable database and requires `/ready/`
+  200. Run it before every deploy attempt and apply its downstream-site re-entry note to bring a
+  QuickScale fix into the site;
 - the Compose stack on non-default ports;
 - the project's own routes and admin sections;
 - browser parity with the live site (below), once the pages are in their final shape.
@@ -317,7 +360,7 @@ when the kit or a module causes it) and reruns it. Each difference it cannot or 
 goes to the maintainer, who decides to fix or accept it; record each accepted one as a
 `project decision` in the gap ledger, or in the ticket on the port route.
 
-**Exit:** each item has a command and a result in the record, and the parity summary shows no
+**Exit:** each item has a command and a result in the ticket, and the parity summary shows no
 unexpected difference left open. **Who:** agent, including the parity run. The maintainer only
 decides the differences the agent hands back.
 
@@ -345,10 +388,13 @@ difference decided). **Do (agent, local only):**
    branch is the whole migration. Then set `origin` to the backup's `origin` URL and remove the
    `donor` remote. Never push the recipient without this merge: its history would share no
    ancestor with the site's.
-5. Rerun `make check` in the renamed folder. The folder name now matches the donor's, so Docker
+5. Rebuild the project's environments: the rename invalidates the virtualenv's absolute entry
+   points and pnpm's virtual-store paths, so run `poetry env remove --all && poetry install` and a
+   clean `CI=true pnpm install`; neither changes tracked content.
+6. Rerun `make check` in the renamed folder. The folder name now matches the donor's, so Docker
    Compose reuses the donor's project name and local database volume: rerun migrations on it, or
    remove only that volume after confirming the backup holds nothing still needed.
-6. Prove upstream updates still work: `quickscale status` shows the candidate versions with no
+7. Prove upstream updates still work: `quickscale status` shows the candidate versions with no
    drift, then run `quickscale update` and confirm it (its only prompt comes before the checks).
    With every module already at the candidate it must pass the local-change, provenance and seal
    checks without a refusal and leave the working tree clean; review any commit it makes. A
@@ -368,14 +414,21 @@ the migration branch, whose diff carries the verified additions, changes and int
 (for example, a root `railway.json`/`railway.toml` stays deleted). Open it as a pull request, get
 its review and approval, set the environment the candidate needs (runtime role password and URL,
 module keys, storage backend, removal of retired names), and disable the platform's auto-deploy
-so the merge does not deploy. Merge the approved branch, deploy from a clean checkout of that
+so the merge does not deploy. Before the first deploy to any service, the develop service
+included, set every enabled module's vendor credential on that service; a module that requires
+another (Forms requires Analytics) needs the required module's key even when its feature stays
+off. Adopt the serving-preflight launcher step with a wheel that ships
+`quickscale_core.runtime.preflight` and run `quickscale deploy railway` from the fixed CLI that
+carries the pre-upload credential refusal; rehearse the production image with `make prod-local`
+before every attempt, and let `quickscale deploy railway` name every gap before the upload. Merge the
+approved branch, deploy from a clean checkout of that
 merged revision with `quickscale deploy railway`; when it prompts for a Config File clear, record
 the printed pre-clear path and verified project/environment/service IDs before authorizing the
 clear; after it finishes, record the final readback (same-instance IDs, the applied settings, and
 the Config File value, including an explicit `None` when no path existed); confirm the running
 revision, served pages, login and the agreed journeys; record the tested revert and the data
 recovery point.
-**Exit:** the maintainer's record in the project's `CUTOVER.md` and the migration record.
+**Exit:** the maintainer's record in the project's `CUTOVER.md` and the migration ticket.
 **Who:** operator only.
 
 ### Phase 6 — Data cleanup
@@ -387,9 +440,10 @@ records. **Exit:** the approved records are absent and a named unrelated set is 
 
 ### Phase 7 — Record and close
 
-Write the migration record's closing entry (revision, candidate identity, evidence, open leads),
-lift any recurring gap into a tool fix, procedure step or module change (§1 boundary rule), and add
-a lesson to §6 when the migration changed this procedure.
+Close the migration ticket with the revision, candidate identity, evidence and open leads, keep
+live evidence in the project's `CUTOVER.md`, lift any recurring gap into a tool fix, procedure
+step or module change (§1 boundary rule), and add a lesson to §6 when the migration changed this
+procedure.
 
 ### Maintenance route
 
@@ -418,7 +472,7 @@ verify the module's pages and routes resolve rather than looking for client-side
   override .env, concurrent local runs, …>.` A review scenario whose actor is not named is a known
   limit, not a blocker; adding an actor is a user decision recorded in the ticket.
 - **Review convergence.** A ticket that ends two delivery cycles without a clean round stops for
-  the user's keep/defer/drop triage (roadmap rule). Record the triage in the ticket and the record.
+  the user's keep/defer/drop triage (roadmap rule). Record the triage in the ticket.
   The kept findings get one more cycle; if it also ends unclean, the ticket stops for triage again.
 - **Ticket shape.** Scope (route, phases as slices, threat model) · Files · Acceptance per slice ·
   Dependencies (each slice after the previous) · Sizing · Gate (the project's own checks; a
@@ -450,7 +504,7 @@ test; **project** = project-owned code; **operator** = a gated human action).
 
 - **Intent-less or unfinished `apply-recovery.yml`.** Preserve it, then reconcile through
   `--discard-recovery`. If the ledger predates the loadable format, reconcile a compatibility copy
-  and keep the original as evidence. Owner: project, with the copy in the record.
+  and keep the original as evidence. Owner: project, with the copy in the ticket.
 - **Module tree embedded but absent from applied state.** It is not applied; preserve and remove
   it so the candidate apply re-embeds it from its sealed tag. Owner: project.
 - **Apply refused for an untracked `.quickscale/state.lock`.** Adopt the generated
@@ -467,6 +521,22 @@ test; **project** = project-owned code; **operator** = a gated human action).
   QS (pending lead).
 - **Real local edits inside embedded modules.** Re-express in project-owned code or upstream to
   the module; never keep a divergent embedded copy. Owner: project or QS.
+- **Promoted but reportless interruption.** Compare the journal's recorded recipient identity,
+  staged identity and ownership token with the recipient before any retry. A recipient carrying
+  the journal's published ownership marker, or matching the journal's staged identity, is the
+  published tree even under a `prepared` journal: preserve it and finish the carry, never rerun
+  the iterating tool, which settles the journal and regenerates and promotes another tree. A
+  journal-backed rerun applies only on positive evidence the rename did not occur: the staged
+  project is still at its recorded path, the recipient still matches the recorded previous
+  identity, and no published marker matches the token. A surviving report is evidence, not
+  authority to run its rerun action. Only
+  when no journal or report survives does the recipient itself identify the state — status
+  verifies the candidate modules and a donor-file comparison names missing carries after excluding
+  artifacts and deliberately uncarried files — for an idempotent carry and the project checks.
+  Any other or ambiguous state stops and preserves the recipient and journal; status proves the
+  applied state, not which attempt published. When no recipient survives, rebuild from a
+  classified donor copy and verify the wheel hashes and sealed commits before accepting it.
+  Owner: project (the reviewed recovery shape).
 
 ### Port and configuration
 
@@ -477,9 +547,16 @@ test; **project** = project-owned code; **operator** = a gated human action).
 - **Overlapping URL includes.** A direct third-party include (for example allauth) before the
   module's URLs owns overlapping paths; verify the effective routes after the port. Owner:
   project.
+- **A project app the tool cannot carry.** A data migration with a cross-app dependency, or a
+  model-less app whose carried migration operations cannot be reproduced, blocks donor preflight;
+  run the tool from a classified donor copy without that app, or take the port route, then carry
+  the app by hand with its migration and registration recorded in the ticket. Owner: project
+  (tool support is a recorded lead).
 - **Module coupling in production.** A module that requires another enabled (for example Forms
   requiring Analytics) needs that module's production keys even when its feature stays off.
   Owner: operator.
+- **Module enablement.** A module's `enabled` switch is a `quickscale.yml` change plus apply and
+  redeploy; it is not an environment variable. Owner: project.
 - **Old test settings.** SQLite test settings cannot run module PostgreSQL migration SQL; adopt
   the candidate's PostgreSQL test settings. Owner: project.
 - **Retained local database volume.** Apply the generated `db/init.sql` to the existing volume and
@@ -493,13 +570,19 @@ test; **project** = project-owned code; **operator** = a gated human action).
   command must clear it explicitly, including servers a test runner starts as child processes.
   Owner: project.
 - **Writable browser checks.** Browser tests that write data must run against a disposable
-  database the setup proves is disposable; a direct invocation must be refused or must clear the
-  runtime URL. Owner: project (copy a reviewed shape, §4).
+  database the setup proves is disposable, and every entry point (full, scoped, direct and CI)
+  must share one fixture: a direct invocation is refused, and the test server binds the verified
+  `DATABASE_URL` and clears any inherited `QS_RUNTIME_DB_URL`. The reviewed v0.90 shape uses an
+  `*_e2e` database name, a fixture guard on the seed path, fixed fixture ports and positive
+  identification of only its own stale listeners. Owner: project (copy a reviewed shape, §4).
 - **Deploy configuration as code.** Remove `railway.json`/`railway.toml`;
   `quickscale deploy railway` applies the contract's settings through the API and clears the
   Config File path. Owner: project + operator.
 - **Restore without Backups.** With no Backups module selected there is no supported restore
   route; stop until the operator chooses one. Owner: operator.
+- **Restore target without the runtime role.** A fresh restore target has no runtime role;
+  `predeploy.sh` needs `QS_RUNTIME_DB_PASSWORD` to create or update it. Set it before the drill.
+  Owner: operator.
 
 ### Host environment
 
@@ -537,6 +620,10 @@ test; **project** = project-owned code; **operator** = a gated human action).
   `-bookworm` variant.
 - The `django-markdownx` import fails at startup: the blog module requires it; confirm the fresh
   scaffold includes it before rerunning `poetry lock && poetry install`.
+- A formatter rewrote `settings/modules.py` or `urls_modules.py` into managed-file drift: exclude
+  both from the project's Ruff and format configuration and pass `--force-exclude` in pre-commit.
+- The deploy refuses with a missing vendor credential: set it on the service, the develop service
+  included, before retrying; the refusal names every gap.
 
 ### Module environment variables
 
@@ -554,6 +641,49 @@ Set before the first migrated deploy, for the modules the project selects:
 
 One entry per lesson, newest first: the lesson, its evidence (the migration it came from), and the step
 it changed. A lesson that changes no step stays a pending lead in the roadmap instead.
+
+- **2026-12-07 — The v0.90 site lessons become one checklist.** The experto port, its follow-up
+  and the candidate rehearsal taught checks that lived in migration records; every insight now
+  sits in one checklist with the phase that applies it. Changed: §9 experto-ai-web lessons
+  checklist; the phases and edge cases its items name. (found in the v0.90 migrations)
+
+- **2026-12-07 — Deploy readiness precedes the first upload.** A develop-service deploy
+  crash-looped on an empty Analytics key: the deploy now refuses before the upload and names
+  every missing vendor credential, the generated pre-deploy runs the core serving preflight, and
+  `make prod-local` rehearses the production image locally. Changed: Phase 4 production-image
+  rehearsal; Phase 5 environment and preflight; §5 troubleshooting. (found in the v0.90
+  experto-ai-web migration)
+
+- **2026-12-06 — The swap's folder rename invalidates dependency paths.** The renamed recipient
+  needed a rebuilt Poetry environment and a clean pnpm install because the virtualenv and pnpm's
+  virtual store hold absolute paths; `quickscale update` then committed only state timestamps.
+  Changed: the swap step that rebuilds the environments. (found in the v0.90 experto-ai-web
+  migration)
+
+- **2026-12-05 — A promoted recipient is recovered from its own state.** A reportless interruption
+  after promotion was identified from status and a donor-file comparison, then finished with an
+  idempotent carry and the project checks; rerunning the iterating tool would have regenerated the
+  recipient. Changed: Phase 3 post-promotion interruption; §5. (found in the v0.90
+  experto-ai-web migration)
+
+- **2026-12-05 — The tool refuses some project apps.** A data migration with a cross-app
+  dependency and an app with no models are refused, so the app is carried by hand with its
+  migration and registration recorded. Changed: Phase 3; §5. (found in the v0.90 experto-ai-web
+  migration)
+
+- **2026-12-05 — Managed wiring stays out of project formatters.** A project lint run can format
+  the generated `settings/modules.py` and `urls_modules.py` into managed-file drift; the generated
+  project excludes both from Ruff and passes `--force-exclude` in pre-commit. Changed: Phase 3;
+  §5 troubleshooting. (found in the v0.90 experto-ai-web migration)
+
+- **2026-12-05 — Project-owned navigation can bypass module enablement.** The experto port's
+  navigation and SPA flags hard-coded a module's links regardless of its `enabled` switch; module
+  state comes from `enabled_modules`, never `INSTALLED_APPS`. Changed: §5; §9. (found in the v0.90
+  experto-ai-web migration)
+
+- **2026-12-05 — A shared token is not a shared look.** The port kept its marketing SPA with its
+  own header and footer, so shared design tokens did not produce one look; every public page moves
+  to the kit templates. Changed: Phase 4 parity; §9. (found in the v0.90 experto-ai-web migration)
 
 - **2026-12-05 — Migrate into a fresh recipient, then swap folders.** One port ran in place on a
   branch of the site's checkout while the tool route built a fresh project, so the two routes
@@ -591,15 +721,11 @@ it changed. A lesson that changes no step stays a pending lead in the roadmap in
 
 ## 7. Migration records
 
-Each migration keeps its records under `docs/planning/migrations/`: one candidate-level record
-(`<release>-candidate.md`) and one record per migrated project (`<release>-<project>.md`). A
-record holds its intake measurements, route and slices, gap ledger, per-slice evidence
-(commands, results, revisions, evidence paths), review state and triage, and the maintainer's
-deploy summary.
-Live evidence stays in the project's `CUTOVER.md`. The v0.90 records are the
-[candidate record](../planning/migrations/v0.90-candidate.md) and the
-[experto-ai-web record](../planning/migrations/v0.90-experto-ai-web.md); the pending bap-web
-migration writes `docs/planning/migrations/v0.90-bap-web.md`.
+A migration's working record lives in its own git history, the project's `CUTOVER.md` (live
+evidence) and its roadmap ticket (candidate revision, wheels, seals, deploy evidence and open
+leads). Completed records are not kept in the repository: their lessons go to §6 and §9, and their
+still-needed handoff facts go to the owning ticket. The gap ledger below is used while a tool-route
+migration runs; closed rows are deleted and their evidence lives in git history.
 
 ### Gap ledger
 
@@ -645,6 +771,30 @@ with each release.
 [ ] Production smoke-test passed
 ```
 
+### Experto-ai-web lessons checklist
+
+Apply this checklist during Phase 3 and later phases, and mark each item applied or not applicable
+with the reason.
+
+```
+[ ] Module state comes from `enabled_modules`, never `INSTALLED_APPS`: project-owned navigation, SPA configuration flags and sitemaps can hard-code a module's links and ignore its `enabled` switch (Phase 3 port; Phase 4 parity).
+[ ] Every public page renders as a Django template on the kit under one project-owned header and footer; a shared design token is not a shared look, and a retained marketing SPA with its own header and footer does not qualify (Phase 3; Phase 4 parity; experto's prompt-driven port kept a marketing SPA, bap-web plans none).
+[ ] Browser parity with the live site ran before the deploy, because the local proof checks behavior only, and every unexpected difference is fixed or accepted by the maintainer (Phase 4).
+[ ] A project selecting Forms has a non-empty PostHog key in production, because Forms requires Analytics enabled at this candidate (Phase 4; Phase 5 environment review).
+[ ] A module's `enabled` switch is a `quickscale.yml` change plus apply and redeploy, not an environment variable (Phase 3; Maintenance route).
+[ ] Sealed module tags use the default version-tag path; `--split-ref` resolves remote branches only and refuses a sealed tag (§5 sealed tags).
+[ ] One host-port value reaches every phase: a shell export wins for Compose while `.env` wins for host make targets; derive the value once or record caller shells as out of scope (§5 `.env` precedence; Phase 4).
+[ ] Writable browser checks use one reviewed disposable-database fixture for every entry point (full, scoped, direct and CI): an `*_e2e` database, a fixture guard on the seed path, fixed fixture ports, the Django child bound to the verified `DATABASE_URL` with any inherited `QS_RUNTIME_DB_URL` cleared, and positive identification of only its own stale listeners (Phase 4; §5 writable browser checks).
+[ ] Every migration builds a fresh recipient and ends with the swap; no in-place port (§1; swap).
+[ ] Before the first deploy to any Railway service, the develop service included, every enabled module's vendor credential is set on that service; adopt the serving-preflight launcher step with a wheel that ships `quickscale_core.runtime.preflight` and run `quickscale deploy railway` from the CLI that carries the pre-upload credential refusal, so it names every gap before the upload (Phase 5).
+[ ] `make prod-local` built the production image and required `/ready/` 200 before each deploy attempt, and its downstream-site re-entry note brought any QuickScale fix into the site (Phase 4; Phase 5).
+[ ] A fresh restore target has `QS_RUNTIME_DB_PASSWORD` so `predeploy.sh` can create or update the runtime role (§5 restore target; Phase 4).
+[ ] A project app the tool refuses (a data migration with a cross-app dependency, or a model-less app whose carried migration operations cannot be reproduced) blocks donor preflight: the tool runs from a classified donor copy without that app, or the port route runs, and the app is carried by hand with its migration and registration recorded (Phase 3; §5).
+[ ] The project's lint and format hooks exclude the managed `settings/modules.py` and `urls_modules.py` and pass `--force-exclude`, so formatting cannot turn managed wiring into drift (Phase 3; §5 troubleshooting).
+[ ] A tool run interrupted after promotion compares the journal's recorded recipient identity, staged identity and ownership token with the recipient before any retry: a recipient carrying the journal's published ownership marker, or matching the journal's staged identity, is the published tree even under a `prepared` journal and is preserved and finished by hand, never rerun; a journal-backed rerun applies only on positive evidence the rename did not occur (the staged project is still at its recorded path, the recipient still matches the recorded previous identity, and no published marker matches the token); a surviving report is evidence, not authority to run its rerun action; no journal or report means independent recipient identification; any other or ambiguous state stops and preserves the evidence; status proves the applied state, not which attempt published; and a rebuild when no recipient survives starts from a classified donor copy with the wheel hashes and sealed commits verified (Phase 3 post-promotion interruption).
+[ ] The swap's folder rename rebuilds the project's dependency environments (a clean Poetry environment and pnpm install), because virtualenv entry points and pnpm's virtual store hold absolute paths (swap).
+[ ] The recipient keeps the donor's test suite shape; generated scaffold tests absent from the donor are recorded and reconciled rather than silently dropped (Phase 4; §4).
+```
 ### Ongoing maintenance checklist
 
 ```
