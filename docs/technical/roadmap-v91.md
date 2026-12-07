@@ -99,10 +99,10 @@ Next ready work: none ready
 | 1 | SA573 | in progress in `quickscale-wt-track1` (dirty tree) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
 | 2 | QST9 | no: SA397 | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
 | 3 | SA489 | no: SA397, SA573 | no: waits for publication closeout and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
-| 4 | SA530 | in progress in `quickscale-wt-track4` (1 commits ahead) | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
+| 4 | SA530 | no: SA397, SA573; WIP checkpoint on `archive/sa530-wip-checkpoint` | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 
 Track 2's early-lane work is complete; QST9 and later wait for SA397. Every `v90` merge after QST7's renames maps `scripts/`, `Makefile` and `.github/workflows/` changes onto the purpose-based paths and job names, then reruns gate parity and CI generation.
-Tracks 3 and 4 wait for SA397 and SA573. Track 1 starts here after publication closeout.
+Tracks 3 and 4 wait for SA397 and SA573; until then their worktrees run v0.90 CI and test-speed tickets from [roadmap.md](roadmap.md) on `v90` (since 2026-12-07), and Track 4's SA530 WIP checkpoint (`ad03915a4`, no delta found) waits on `archive/sa530-wip-checkpoint`. Track 1 starts here after publication closeout.
 
 ### Audit integration and sizing
 
