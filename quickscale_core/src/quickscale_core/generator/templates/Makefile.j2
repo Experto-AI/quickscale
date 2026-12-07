@@ -2,10 +2,19 @@
 
 FRONTEND_PACKAGE := frontend/package.json
 
+# Local production-image rehearsal. `make prod-local` builds the production
+# image and runs the pre-deploy and serving steps against a disposable
+# database on the Compose db service; it never reads the development database.
+PROD_LOCAL_IMAGE ?= {{ project_name }}-prod-local:latest
+PROD_LOCAL_DB ?= {{ package_name }}_prodlocal
+PROD_LOCAL_DB_ROLE ?= {{ runtime_db_role }}_prodlocal
+PROD_LOCAL_READY_TIMEOUT ?= 120
+PROD_LOCAL_PROBE := import http.client, os, sys; connection = http.client.HTTPConnection("127.0.0.1", int(os.environ.get("PORT", "8000")), timeout=float(os.environ.get("PROD_LOCAL_PROBE_TIMEOUT", "5"))); connection.request("GET", "/ready/", headers={"Host": "localhost"}); response = connection.getresponse(); sys.exit(0 if response.status == 200 else 1)
+
 # QuickScale module make targets (managed)
 {{ module_make | default("") }}# End QuickScale module make targets
 
-.PHONY: help setup lint lint-backend lint-frontend format test test-backend test-frontend check ci $(QS_MODULE_PHONY)
+.PHONY: help setup lint lint-backend lint-frontend format test test-backend test-frontend check ci prod-local $(QS_MODULE_PHONY)
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*## "}; /^[a-zA-Z0-9_-]+:.*## / {printf "%-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -66,3 +75,143 @@ test-frontend: ## Run frontend tests when frontend exists
 check: lint test ## Run the standard local quality checks
 
 ci: check ## Alias for check
+
+prod-local: ## Build the production image and rehearse pre-deploy, serving and /ready/
+	@set -eu; \
+	if [ ! -f .env ]; then \
+		echo "ERROR: .env is missing; create it before running make prod-local." >&2; \
+		exit 1; \
+	fi; \
+	if [ ! -f .env.prod.local ]; then \
+		echo "ERROR: .env.prod.local is missing; create it with the overrides documented in .env.example." >&2; \
+		exit 1; \
+	fi; \
+	prod_local_db="$(PROD_LOCAL_DB)"; \
+	prod_local_role="$(PROD_LOCAL_DB_ROLE)"; \
+	if [ -z "$$prod_local_db" ]; then \
+		echo "ERROR: PROD_LOCAL_DB must not be empty." >&2; \
+		exit 1; \
+	fi; \
+	if [ -z "$$prod_local_role" ]; then \
+		echo "ERROR: PROD_LOCAL_DB_ROLE must not be empty." >&2; \
+		exit 1; \
+	fi; \
+	if [ "$$prod_local_db" = "{{ package_name }}" ]; then \
+		echo "ERROR: PROD_LOCAL_DB must not be the development database '{{ package_name }}'." >&2; \
+		exit 1; \
+	fi; \
+	case "$$prod_local_db" in \
+		*_prodlocal) ;; \
+		*) echo "ERROR: PROD_LOCAL_DB must end with _prodlocal so the rehearsal owns it." >&2; exit 1 ;; \
+	esac; \
+	case "$$prod_local_db" in \
+		*[!a-z0-9_]*) echo "ERROR: PROD_LOCAL_DB may contain only lowercase letters, digits and underscores." >&2; exit 1 ;; \
+	esac; \
+	if [ "$$(printf %s "$$prod_local_db" | wc -c)" -gt 63 ]; then \
+		echo "ERROR: PROD_LOCAL_DB exceeds PostgreSQL's 63-byte identifier limit." >&2; \
+		exit 1; \
+	fi; \
+	if [ "$$prod_local_role" = "{{ runtime_db_role }}" ]; then \
+		echo "ERROR: PROD_LOCAL_DB_ROLE must not be the development runtime role '{{ runtime_db_role }}'." >&2; \
+		exit 1; \
+	fi; \
+	case "$$prod_local_role" in \
+		*_prodlocal) ;; \
+		*) echo "ERROR: PROD_LOCAL_DB_ROLE must end with _prodlocal so the rehearsal owns it." >&2; exit 1 ;; \
+	esac; \
+	case "$$prod_local_role" in \
+		*[!a-z0-9_]*) echo "ERROR: PROD_LOCAL_DB_ROLE may contain only lowercase letters, digits and underscores." >&2; exit 1 ;; \
+	esac; \
+	if [ "$$(printf %s "$$prod_local_role" | wc -c)" -gt 63 ]; then \
+		echo "ERROR: PROD_LOCAL_DB_ROLE exceeds PostgreSQL's 63-byte identifier limit." >&2; \
+		exit 1; \
+	fi; \
+	prod_local_password=$$(sed -n 's/^QS_RUNTIME_DB_PASSWORD=//p' .env.prod.local | tail -n 1); \
+	if [ -z "$$prod_local_password" ]; then \
+		echo "ERROR: .env.prod.local must set QS_RUNTIME_DB_PASSWORD." >&2; \
+		exit 1; \
+	fi; \
+	prod_local_password=$$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$$prod_local_password"); \
+	prod_local_secret=$$(python3 -c 'from secrets import token_urlsafe; print(token_urlsafe(50))'); \
+	prod_local_owner="quickscale prod-local rehearsal"; \
+	docker compose up -d --wait db; \
+	db_container=$$(docker compose ps -q db); \
+	if [ -z "$$db_container" ]; then \
+		echo "ERROR: the Compose db service is not running." >&2; \
+		exit 1; \
+	fi; \
+	network=$$(docker inspect "$$db_container" --format '{% raw %}{{range $$name, $$network := .NetworkSettings.Networks}}{{$$name}}{{end}}{% endraw %}'); \
+	if [ -z "$$network" ]; then \
+		echo "ERROR: the Compose db service has no network." >&2; \
+		exit 1; \
+	fi; \
+	db_exists=$$(docker compose exec -T db psql -U postgres -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '$$prod_local_db'"); \
+	if [ "$$db_exists" = "1" ]; then \
+		db_owner=$$(docker compose exec -T db psql -U postgres -d postgres -tAc "SELECT COALESCE(shobj_description(oid, 'pg_database'), '') FROM pg_database WHERE datname = '$$prod_local_db'"); \
+		if [ "$$db_owner" != "$$prod_local_owner" ]; then \
+			echo "ERROR: database '$$prod_local_db' already exists but is not rehearsal-owned; refusing to drop it." >&2; \
+			exit 1; \
+		fi; \
+	fi; \
+	role_exists=$$(docker compose exec -T db psql -U postgres -d postgres -tAc "SELECT 1 FROM pg_roles WHERE rolname = '$$prod_local_role'"); \
+	if [ "$$role_exists" = "1" ]; then \
+		role_owner=$$(docker compose exec -T db psql -U postgres -d postgres -tAc "SELECT COALESCE(shobj_description(oid, 'pg_authid'), '') FROM pg_authid WHERE rolname = '$$prod_local_role'"); \
+		if [ "$$role_owner" != "$$prod_local_owner" ]; then \
+			echo "ERROR: role '$$prod_local_role' already exists but is not rehearsal-owned; refusing to alter it." >&2; \
+			exit 1; \
+		fi; \
+	fi; \
+	role_preexisting="$${role_exists:-0}"; \
+	docker compose exec -T db psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
+		-c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$$prod_local_db' AND pid <> pg_backend_pid()" \
+		-c "DROP DATABASE IF EXISTS \"$$prod_local_db\"" \
+		-c "CREATE DATABASE \"$$prod_local_db\""; \
+	docker compose exec -T db psql -U postgres -d postgres -c "COMMENT ON DATABASE \"$$prod_local_db\" IS '$$prod_local_owner'"; \
+	docker build --build-arg INSTALL_DEV=false -t "$(PROD_LOCAL_IMAGE)" .; \
+	predeploy_container="{{ project_name }}-prod-local-predeploy"; \
+	serve_container="{{ project_name }}-prod-local"; \
+	mark_rehearsal_role() { docker compose exec -T db psql -U postgres -d postgres -c "COMMENT ON ROLE \"$$prod_local_role\" IS '$$prod_local_owner'" >/dev/null 2>&1 || true; }; \
+	cleanup() { docker rm -f "$$serve_container" "$$predeploy_container" >/dev/null 2>&1 || true; if [ "$$role_preexisting" = "0" ]; then mark_rehearsal_role; fi; }; \
+	trap cleanup EXIT INT TERM; \
+	docker rm -f "$$serve_container" "$$predeploy_container" >/dev/null 2>&1 || true; \
+	docker run --rm --name "$$predeploy_container" --network "$$network" \
+		--env-file .env --env-file .env.prod.local \
+		-e DATABASE_URL="postgresql://postgres:postgres@db:5432/$$prod_local_db" \
+		-e QS_RUNTIME_DB_ROLE="$$prod_local_role" \
+		-e QS_RUNTIME_DB_URL="postgresql://$$prod_local_role:$$prod_local_password@db:5432/$$prod_local_db" \
+		-e SECRET_KEY="$$prod_local_secret" \
+		"$(PROD_LOCAL_IMAGE)" ./predeploy.sh; \
+	docker compose exec -T db psql -U postgres -d postgres -c "COMMENT ON ROLE \"$$prod_local_role\" IS '$$prod_local_owner'"; \
+	docker run -d --name "$$serve_container" --network "$$network" \
+		--env-file .env --env-file .env.prod.local \
+		-e DATABASE_URL="postgresql://postgres:postgres@db:5432/$$prod_local_db" \
+		-e QS_RUNTIME_DB_ROLE="$$prod_local_role" \
+		-e QS_RUNTIME_DB_URL="postgresql://$$prod_local_role:$$prod_local_password@db:5432/$$prod_local_db" \
+		-e SECRET_KEY="$$prod_local_secret" \
+		-e PORT=8000 \
+		"$(PROD_LOCAL_IMAGE)" ./start.sh; \
+	ready_deadline=$$(python3 -c 'import time; print(time.monotonic() + $(PROD_LOCAL_READY_TIMEOUT))'); \
+	while :; do \
+		remaining=$$(python3 -c 'import sys, time; print(max(0.0, float(sys.argv[1]) - time.monotonic()))' "$$ready_deadline"); \
+		if [ "$$(python3 -c 'import sys; print(1 if float(sys.argv[1]) > 0 else 0)' "$$remaining")" != "1" ]; then \
+			echo "ERROR: /ready/ did not answer HTTP 200 within $(PROD_LOCAL_READY_TIMEOUT) seconds." >&2; \
+			docker logs --tail=200 "$$serve_container" >&2 || true; \
+			exit 1; \
+		fi; \
+		if python3 -c 'import subprocess, sys; r = subprocess.run(["docker", "exec", "-e", "PROD_LOCAL_PROBE_TIMEOUT=" + sys.argv[2], sys.argv[1], "python", "-c", sys.argv[3]], timeout=float(sys.argv[2]), stdout=subprocess.DEVNULL); sys.exit(r.returncode)' "$$serve_container" "$$remaining" '$(PROD_LOCAL_PROBE)' >/dev/null 2>&1; then \
+			if [ "$$(python3 -c 'import sys, time; print(1 if time.monotonic() <= float(sys.argv[1]) else 0)' "$$ready_deadline")" = "1" ]; then \
+				break; \
+			fi; \
+			echo "ERROR: /ready/ answered HTTP 200 after the $(PROD_LOCAL_READY_TIMEOUT)-second readiness deadline." >&2; \
+			docker logs --tail=200 "$$serve_container" >&2 || true; \
+			exit 1; \
+		fi; \
+		if ! docker inspect --format '{% raw %}{{.State.Running}}{% endraw %}' "$$serve_container" 2>/dev/null | grep -qx true; then \
+			echo "ERROR: the production serving container exited before /ready/ answered." >&2; \
+			docker logs --tail=200 "$$serve_container" >&2 || true; \
+			exit 1; \
+		fi; \
+		sleep 1; \
+	done; \
+	echo "✅ /ready/ answered HTTP 200 from the production image."; \
+	docker stop "$$serve_container" >/dev/null

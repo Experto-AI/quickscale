@@ -1,5 +1,6 @@
 {
   "_provenance": {
+    "prod-local-rehearsal": "Regenerated 2026-12-07 \u2014 the generated Makefile gains the prod-local target, which builds the production image and runs the pre-deploy and serving steps against a disposable database on the Compose db service with a rehearsal-only runtime role and positive database/role ownership markers, refuses the development database name and role, and requires a direct HTTP 200; the generated .env.example documents the .env.prod.local overrides. 2 fixture hashes updated per variant: Makefile, .env.example. All unrelated paths, hashes, and modes remain authoritative.",
     "generated-lint-contract": "Regenerated 2026-12-05 \u2014 the generated project's Ruff configuration and pre-commit hooks exclude the apply-managed settings/modules.py and urls_modules.py, and scripts/lint.sh keeps the --backend alias while rejecting unknown or empty arguments. 3 fixture hashes updated per variant: .pre-commit-config.yaml, pyproject.toml, scripts/lint.sh. All unrelated paths, hashes, and modes remain authoritative.",
     "nested-node-modules-build-exclusion": "Regenerated 2026-12-06 \u2014 the generated .dockerignore keeps the root node_modules/ rule and adds **/node_modules, so Docker's build context excludes a nested frontend/node_modules tree that pnpm 11 aborts on when the frontend stage's COPY . /app lays the host store over the builder's own install. 1 fixture hash updated per variant: .dockerignore. All unrelated paths, hashes, and modes remain authoritative.",
     "baseline_evidence": {
@@ -179,7 +180,7 @@
     },
     ".env.example": {
       "mode": "644",
-      "sha256": "782f90910c3203e96d0585849709248a970e2648916d44df34a5efd5afbaae74"
+      "sha256": "7c9a533f79db49540e08df58b6a3c0b45e1f75a52f42f06122342322e8c4a2de"
     },
     ".github/quickscale-ci-env": {
       "mode": "644",
@@ -203,7 +204,7 @@
     },
     "Makefile": {
       "mode": "644",
-      "sha256": "01256effc6735a2c878e2bd9ce0470cd587ba3546b469d7f7c1be7f3c27f693b"
+      "sha256": "a69efc8218a2f0f71f36b65a6fc333a8809ccf55f950f3866377c5a43beb9d57"
     },
     "OPERATIONS.md": {
       "mode": "644",
@@ -537,7 +538,7 @@
     },
     ".env.example": {
       "mode": "644",
-      "sha256": "782f90910c3203e96d0585849709248a970e2648916d44df34a5efd5afbaae74"
+      "sha256": "7c9a533f79db49540e08df58b6a3c0b45e1f75a52f42f06122342322e8c4a2de"
     },
     ".github/quickscale-ci-env": {
       "mode": "644",
@@ -561,7 +562,7 @@
     },
     "Makefile": {
       "mode": "644",
-      "sha256": "09b7c3cae5863fa2e871cc13e8810fd0278afb190f94433252bca4c0a67b8ea4"
+      "sha256": "7be591b4588aa5a321e8356844896117a93529ae16b31105e3820a41d678e46c"
     },
     "OPERATIONS.md": {
       "mode": "644",
@@ -895,7 +896,7 @@
     },
     ".env.example": {
       "mode": "644",
-      "sha256": "782f90910c3203e96d0585849709248a970e2648916d44df34a5efd5afbaae74"
+      "sha256": "7c9a533f79db49540e08df58b6a3c0b45e1f75a52f42f06122342322e8c4a2de"
     },
     ".github/quickscale-ci-env": {
       "mode": "644",
@@ -919,7 +920,7 @@
     },
     "Makefile": {
       "mode": "644",
-      "sha256": "09b7c3cae5863fa2e871cc13e8810fd0278afb190f94433252bca4c0a67b8ea4"
+      "sha256": "7be591b4588aa5a321e8356844896117a93529ae16b31105e3820a41d678e46c"
     },
     "OPERATIONS.md": {
       "mode": "644",

@@ -210,9 +210,8 @@ operation or failed release proof that requires early delivery.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA602 | Rehearse the production image locally before a Railway deploy | 1 | — | Required |
-| SA395 | Migrate experto-ai-web | 1 | SA602 | Required |
-| SA600 | Carry the experto-ai-web lessons into the migration procedure | 1 | SA602 | Required |
+| SA395 | Migrate experto-ai-web | 1 | — | Required |
+| SA600 | Carry the experto-ai-web lessons into the migration procedure | 1 | — | Required |
 | SA396 | Migrate bap-web | 1 | SA600 | Required |
 | SA397 | Release v0.90 | 1 | SA395, SA396 | Required |
 
@@ -232,28 +231,28 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | SA602 → SA600 → SA395 → SA396 | SA397 | — |
+| 1 | SA600 → SA395 → SA396 | SA397 | — |
 | 2 | — | — | — |
 | 3 | — | — | — |
 | 4 | — | — | — |
 
 ```text
          Before migration                Before publication     After release
-Track 1: SA602 → SA600 … SA396 ► SA397 ► —
+Track 1: SA600 → SA395 … SA396 ► SA397 ► —
 Track 2: — ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: SA602 (Track 1)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA602 | yes: no open dependency | yes: SA602 | when `make prod-local` reaches `/ready/` 200 in a generated project and in experto, fails at the preflight on an unset module credential, reruns without touching the development database, and the doc sections are linked | after a clean review of SA602, serialized queue | — |
+| 1 | SA600 | in progress in `quickscale-wt-track1` (dirty tree) | yes: SA600 | when every listed insight is in the procedure's checklist or explicitly marked experto-only with the reason, and no link targets the deleted migration records | after a clean review of SA600, serialized queue | — |
 | 2 | — | no queued work | — | — | — | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 
-Track 1's next dispatch is SA602, the local production-image rehearsal (Tier 2-full), added 2026-12-07 so SA395's deploy retries are rehearsed locally first; SA600 follows and adds the rehearsal to the migration procedure. SA601 closed 2026-12-06: the generated `.dockerignore` keeps the root `node_modules/` rule and adds `**/node_modules`, with its contract adoption step and tests; experto-ai-web adopted both on `develop` (site commits `06a1790` and `54e68c3`) and its `docker compose up --build` on `PORT=8001`/`QS_FRONTEND_HOST_PORT=5174` came up healthy with the stock image and no `quickscale status` drift. SA599 closed 2026-12-06: slice (6), the swap, delivered `~/code/experto-ai-web` as the migrated recipient on site branch `migrate/v0.90.0` at `cb95651`, with the donor `fec74c5` history joined and the donor preserved untouched at `~/code/experto-ai-web-pre-v0.90`; the swapped checkout passed `make check` (104 backend/25 frontend), `make test-e2e` (62 Chromium), `quickscale status` (no drift) and a confirmed `quickscale update`, with no push. The preceding slices' evidence is in the migration record.
+Track 1's next dispatch is SA600, the migration-procedure lessons (Tier 2-fast). SA602 closed 2026-12-07: the generated `make prod-local` target builds the production image, rehearses the pre-deploy and serving steps against a disposable database and requires `/ready/` 200, with its contract adoption step, tests and docs; experto-ai-web adopted it. SA601 closed 2026-12-06: the generated `.dockerignore` keeps the root `node_modules/` rule and adds `**/node_modules`, with its contract adoption step and tests; experto-ai-web adopted both on `develop` (site commits `06a1790` and `54e68c3`) and its `docker compose up --build` on `PORT=8001`/`QS_FRONTEND_HOST_PORT=5174` came up healthy with the stock image and no `quickscale status` drift. SA599 closed 2026-12-06: slice (6), the swap, delivered `~/code/experto-ai-web` as the migrated recipient on site branch `migrate/v0.90.0` at `cb95651`, with the donor `fec74c5` history joined and the donor preserved untouched at `~/code/experto-ai-web-pre-v0.90`; the swapped checkout passed `make check` (104 backend/25 frontend), `make test-e2e` (62 Chromium), `quickscale status` (no drift) and a confirmed `quickscale update`, with no push. The preceding slices' evidence is in the migration record.
 
 Site migrations stay serial.
 Tracks 3 and 4 run the early post-release lane from the [v0.91 backlog](roadmap-v91.md).
@@ -377,55 +376,12 @@ deletion is operator-gated.
   settings refuse container-local media.
   This must land before 2027-01-01. **Files:** `docs/planning/migrations/v0.90-candidate.md` and any QuickScale fix
   with its tests. **Acceptance:** (b) the maintainer records served pages, login, the tested revert
-  result and the verified Railway settings for the candidate. **Dependencies:** SA602, so every
-  deploy retry is rehearsed locally with `make prod-local` first. **Sizing:** the deploy (b) is the
+  result and the verified Railway settings for the candidate. **Dependencies:** none. Every deploy
+  retry is rehearsed locally with `make prod-local` first. **Sizing:** the deploy (b) is the
   remaining slice. **Gate:** the site's own checks; any
   QuickScale fix reruns the SA448 gates. why → design-system step 15
 
-- [ ] **SA602 — Rehearse the production image locally before a Railway deploy. Tier 2-full, Track 1.**
-  **Why:** `quickscale up` runs the Compose development stack (`runserver`, Vite, no image
-  build), so nothing local exercises what Railway runs: the `Dockerfile` build with its
-  `.dockerignore`, `predeploy.sh` (runtime role, serving preflight, privileged `migrate`, cache
-  table), `start.sh` (superuser URLs stripped, Gunicorn under the restricted role) and the `/ready/`
-  gate. experto's develop deploy failures sat in exactly those steps (the empty `POSTHOG_API_KEY`
-  crash loop in SA395, the nested `node_modules` in SA601), so every fix took a full remote deploy
-  to test. It lands before migration because the one-time deploy slices SA395 (b) and SA396 (b)
-  consume it. **Scope:** (1) the generated `Makefile.j2` gains a `prod-local` target: build the
-  production image, then run `./predeploy.sh` and `./start.sh` from that image on the Compose
-  project's network against a disposable database (`<package>_prodlocal`, recreated each run) on
-  the Compose `db` server, never the development database, and fail unless `/ready/` answers 200
-  within a bounded wait. The environment is `.env` (which already carries the managed module
-  credential blocks) layered with production-only overrides in `.env.prod.local`, git-ignored by
-  the existing `.env.*.local` rule: `ALLOWED_HOSTS` with `localhost`, `QS_RUNTIME_DB_PASSWORD` so
-  `predeploy.sh` provisions the runtime role, and S3 storage or `QS_ALLOW_LOCAL_MEDIA=1`.
-  `.env.example` documents those overrides in user-authored lines; no second example file. A
-  missing module credential surfaces through the serving preflight's one report. The `Makefile` is
-  user-owned (U1), so add a manual contract adoption step with its content check and tests, as
-  SA601 did for `.dockerignore`. (2) `docs/deployment/railway.md` gains a "Test locally before
-  deploying" section (`make prod-local` → fix → repeat → `quickscale deploy railway` →
-  `railway logs`); the user manual's [Docker deployment](user_manual.md#docker-deployment)
-  example, a bare `docker run` without the database wiring, the `predeploy.sh` order or the
-  `/ready/` check, points to it. (3) `publish_procedure.md`: Phase 4b runs `make prod-local`
-  before Step 1, and a downstream-site re-entry note next to the
-  [re-entry loop](publish_procedure.md#re-entry-loop-for-phase-4a4b-defects) covers trying a fix
-  in a migrated site before publication: a module fix is republished (Phase 3) and, once sealed,
-  resealed by deleting its unpublished `X.Y.Z` tag (Phase 5) before `quickscale update`, which
-  refuses a split branch that moved past its seal; a core or UI fix rebuilds the wheel with
-  `make build-core`, replaces it under `.quickscale/wheels/` and re-locks (experto `52ec9b9`);
-  a generated-file fix is adopted by hand and recorded with `--confirm-contract-adoption`. The
-  user manual's [update section](user_manual.md#what-quickscale-update-changes-and-what-stays-yours)
-  names that seal refusal and links the note. (4) experto-ai-web adopts the target and the
-  `.env.example` lines, and its `docs/railway.md` points at the new section. **Files:**
-  `Makefile.j2`, `.env.example.j2`, `project_contract.yml`, generator and contract-adoption tests,
-  `docs/deployment/railway.md`, `docs/technical/user_manual.md`,
-  `docs/technical/publish_procedure.md`; the site adoption. **Acceptance:** in a freshly generated
-  project and in experto, `make prod-local` builds the image, runs the pre-deploy and serving
-  steps and reaches `/ready/` 200; with one enabled module's credential unset it fails at the
-  preflight naming it; a rerun succeeds and leaves the development database untouched;
-  `.env.prod.local` is git-ignored; the doc sections exist and are linked.
-  **Dependencies:** none. **Sizing:** one make target, its contract step, three doc touches and
-  the site adoption. **Gate:** task tier plus the generated-project tests. why → user request
-  2026-12-07
+- [x] **SA602 — Rehearse the production image locally before a Railway deploy. Tier 2-full, Track 1.**
 
 - [x] **SA599 — Refine experto-ai-web before bap-web. Tier 2-full, Track 1. Plan first.**
 
@@ -461,7 +417,7 @@ deletion is operator-gated.
   and repoint every link; migrations keep lessons in the procedure, not logs. **Files:**
   `docs/technical/project_migration_procedure.md`, this roadmap, every doc linking the records. **Acceptance:** each listed insight is
   in the procedure's checklist or explicitly marked experto-only with the reason; no link targets
-  the deleted records. **Dependencies:** SA602.
+  the deleted records. **Dependencies:** none.
   **Sizing:** documentation only. **Gate:** the roadmap tool checks. why → user request 2026-12-04
 
 - [ ] **SA396 — Migrate bap-web. Tier 2-full, Track 1.**

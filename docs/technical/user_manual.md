@@ -188,7 +188,12 @@ Before the first pull, the update also resolves each module's immutable
 `splits/<module>-module/<version>` tag for the running QuickScale version and requires the split
 branch tip to carry the same tree. A missing tag or a branch that moved after sealing stops the
 update before any module is touched, so a fixed version label cannot silently change content. After
-the pulls, it refreshes `poetry.lock` once for the whole updated set.
+the pulls, it refreshes `poetry.lock` once for the whole updated set. When a fix must reach an
+existing or migrated site before publication, follow the
+[downstream-site re-entry note](publish_procedure.md#downstream-site-re-entry): a module fix is
+republished and its unpublished seal tag is recreated, a core or UI fix rebuilds the wheel and
+re-locks, and a generated-file fix is adopted by hand and recorded with
+`--confirm-contract-adoption`.
 
 An update journals the whole set before the first pull: `.quickscale/update-journal.yml` records
 the pre-update commit, every module's target and the digest of each tracking file and module tree
@@ -753,6 +758,10 @@ serving container starts, provision the restricted `NOSUPERUSER`/`NOBYPASSRLS` r
 container never applies migrations. Configure the storage module for uploads, or set
 `QS_ALLOW_LOCAL_MEDIA=1` for a development or test deployment that accepts container-local media
 loss.
+
+The bare `docker run` example above is a container smoke check, not a deploy rehearsal: it does not
+run `./predeploy.sh`, wire the disposable database, or check `/ready/`. Use `make prod-local` before
+a Railway deploy; see [Test locally before deploying](../deployment/railway.md#test-locally-before-deploying).
 
 The `Dockerfile` uses multi-stage builds (builder + runtime) for production efficiency. The generated project keeps the `docker-compose.yml` file name, and that file includes PostgreSQL for local development.
 

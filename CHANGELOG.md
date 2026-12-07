@@ -31,6 +31,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     The generated `predeploy.sh` runs `python -m quickscale_core.runtime.preflight` before
     migrations, so a push-triggered deploy lists every refusal at once and leaves the previous
     deployment serving.
+  - **Generated projects rehearse the production image locally.** `make prod-local` builds the
+    production image, runs `./predeploy.sh` and `./start.sh` against a disposable
+    `<package>_prodlocal` database on the Compose server, and fails unless `/ready/` answers 200;
+    `.env.prod.local` carries the local overrides and is git-ignored.
   - **Site migration intake records ownership.** The v0.90 candidate migration record holds local
     checkout shapes, managed and project-owned surfaces, recovery preconditions and deferred delivery boundaries.
   - **Site migration intake records candidate fixtures.** The v0.90 candidate migration record holds
