@@ -31,6 +31,7 @@ def _identity_replacements(
     package_replacements: tuple[IdentityReplacement, ...] = (
         (f"{source.package}_app_password", f"{target.package}_app_password", "package"),
         (f"{source.package}_app", f"{target.package}_app", "package"),
+        (f"{source.package}_prodlocal", f"{target.package}_prodlocal", "package"),
         (f"{source.package}-frontend", f"{target.package}-frontend", "package"),
         (source.package, target.package, "package"),
     )
@@ -38,6 +39,12 @@ def _identity_replacements(
         (f"{source.slug}_frontend", f"{target.slug}_frontend", "slug"),
         (f"{source.slug}_backend", f"{target.slug}_backend", "slug"),
         (f"{source.slug}_db", f"{target.slug}_db", "slug"),
+        (
+            f"{source.slug}-prod-local-predeploy",
+            f"{target.slug}-prod-local-predeploy",
+            "slug",
+        ),
+        (f"{source.slug}-prod-local", f"{target.slug}-prod-local", "slug"),
         (f":-{source.slug}", f":-{target.slug}", "slug"),
         (source.slug, target.slug, "slug"),
     )
@@ -112,6 +119,21 @@ _IDENTITY_LINE_RULES: dict[
         (re.compile(r"--cov=|DJANGO_SETTINGS_MODULE"), ("package",)),
     ),
     "manage.py": ((re.compile(r"DJANGO_SETTINGS_MODULE"), ("package",)),),
+    "Makefile": (
+        (
+            re.compile(
+                r"^\s*(?:PROD_LOCAL_IMAGE \?=|predeploy_container=|serve_container=)"
+            ),
+            ("slug",),
+        ),
+        (
+            re.compile(
+                r"^PROD_LOCAL_DB \?=|must not be the development database"
+                r'|prod_local_db" = "'
+            ),
+            ("package",),
+        ),
+    ),
     "docker-compose.yml": (
         (
             re.compile(
