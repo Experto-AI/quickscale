@@ -214,10 +214,17 @@ operation or failed release proof that requires early delivery.
 | SA600 | Carry the experto-ai-web lessons into the migration procedure | 1 | — | Required |
 | SA396 | Migrate bap-web | 1 | SA600 | Required |
 | SA397 | Release v0.90 | 1 | SA395, SA396 | Required |
-| SA607 | Run the unit-test sections concurrently | 2 | — | Optional |
 | SA605 | Cache the verified Trivy download | 2 | — | Optional |
+| SA609 | Stop `make ci` re-running its own harness suite serially | 2 | — | Optional |
+| SA611 | Compare module seal trees without a subtree split | 2 | — | Optional |
+| SA610 | Split the two unit test files that `loadfile` pins | 2 | — | Optional |
+| SA612 | Split the pinned CLI E2E development-workflow class | 2 | — | Optional |
+| SA607 | Run the unit-test sections concurrently | 2 | — | Optional |
 | SA606 | Merge the duplicated git base-ref helpers | 2 | — | Optional |
 | SA608 | Add a change-aware `make check-fast` | 2 | SA606 | Optional |
+| SA613 | Overlap the `test-cov` phases | 2 | — | Optional |
+| SA614 | Run the orgs integration suite on several workers | 2 | — | Optional |
+| SA615 | Run the coverage and integration stages of `make ci` at once | 2 | SA613 | Optional |
 
 A dash means the task consumes no other open task. Table order adds no edges. Track N uses
 `../quickscale-wt-trackN`. Integrate migration and publication work into `v90` and post-release
@@ -236,29 +243,29 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | SA600 → SA395 → SA396 | SA397 | — |
-| 2 | SA607 → SA605 → SA606 → SA608 | — | — |
+| 2 | SA605 → SA609 → SA611 → SA610 → SA612 → SA607 → SA606 → SA608 → SA613 → SA614 → SA615 | — | — |
 | 3 | — | — | — |
 | 4 | — | — | — |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA600 → SA395 … SA396 ► SA397 ► —
-Track 2: SA607 → SA605 → SA606 → SA608 ► — ► —
+Track 2: SA605 → SA609 → SA611 → SA610 → SA612 → SA607 → SA606 → SA608 → SA613 → SA614 → SA615 ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: SA600 (Track 1), SA607 (Track 2)
+Next ready work: SA600 (Track 1), SA605 (Track 2)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA600 | yes: no open dependency | yes: SA600 | when every listed insight is in the procedure's checklist or explicitly marked experto-only with the reason, and no link targets the deleted migration records | after a clean review of SA600, serialized queue | — |
-| 2 | SA607 | yes: no open dependency | yes: SA607 | when `make test-unit` runs core, cli and ui at once with separate coverage data and reports, every coverage threshold still applies, and the unit lane is clearly shorter | after a clean review of SA607, serialized queue | — |
+| 2 | SA605 | yes: no open dependency | yes: SA605 | when a warm run skips every scanner download, a corrupted cached archive is refused and replaced, and the negative probes still fail closed | after a clean review of SA605, serialized queue | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 
 Track 1's next dispatch is SA600, the migration-procedure lessons (Tier 2-fast). SA602 closed 2026-12-07: the generated `make prod-local` target builds the production image, rehearses the pre-deploy and serving steps against a disposable database and requires `/ready/` 200, with its contract adoption step, tests and docs; experto-ai-web adopted it. SA601 closed 2026-12-06: the generated `.dockerignore` keeps the root `node_modules/` rule and adds `**/node_modules`, with its contract adoption step and tests; experto-ai-web adopted both on `develop` (site commits `06a1790` and `54e68c3`) and its `docker compose up --build` on `PORT=8001`/`QS_FRONTEND_HOST_PORT=5174` came up healthy with the stock image and no `quickscale status` drift. SA599 closed 2026-12-06: slice (6), the swap, delivered `~/code/experto-ai-web` as the migrated recipient on site branch `migrate/v0.90.0` at `cb95651`, with the donor `fec74c5` history joined and the donor preserved untouched at `~/code/experto-ai-web-pre-v0.90`; the swapped checkout passed `make check` (104 backend/25 frontend), `make test-e2e` (62 Chromium), `quickscale status` (no drift) and a confirmed `quickscale update`, with no push. The preceding slices' evidence is in the migration record.
 
-Track 2's next dispatch is SA607, the concurrent unit-test sections (Tier 2-fast). Each Track 2 slice is self-contained: hand it to a fresh session with only its ticket. SA604 closed 2026-12-07: `make check` starts every registry gate in the background through `scripts/run_check_gates.sh` while lint, typecheck and the unit lane run, replays the gate logs in registry order and reports every failing gate; `CHECK_PARALLEL=0` keeps the serial run. Its wall time fell from 788 s to 468 s, and the unit lane (core 176 s then cli 238 s, under load) is now the critical path, with the gate lane (scripts suite 119 s) finishing well before it. SA603 closed 2026-12-07: `make check` is green on `v90` again (the rule 37 deploy-preflight exception, the fresh-first Makefile identity rewrite, filelock 4.3.3 for the dependency scan) and its serial run fell from 21.3 to 13.1 minutes, because the quality gate's module discovery no longer walks `.git` and `.venv` four times per run (the scripts suite fell from 528 s to about 15 s for that file). Baseline per step after SA603: test-unit 414 s, check-dependency-vulnerabilities 96 s, check-project-contract-vintage, check-core-compat, check-module-conventions and check-security-negative-probes about 35 s each, check-secret-scanning 26 s, every other step under 15 s.
+Track 2's next dispatch is SA605, the scanner download cache (Tier 2-fast), moved to the head because the per-run downloads failed every `make ci` attempt on 2026-12-07. Each Track 2 slice is self-contained: hand it to a fresh session with only its ticket. The slower lanes were measured on 2026-12-07 (24 cores, load under 7, 11–16 GB available): `make ci` stage by stage is about 13 minutes (harness prerequisite 55 s, static 203 s, coverage 382 s, integration 158 s) and its e2e stage another 24 minutes (1450 s), bound by one CLI E2E class that `--dist loadscope` pins to a single worker, while `make release-gate` spends 608 s of serial subtree splits on the seal check alone; SA609–SA615 hold the measured fixes, cheap ones first. `make quality` takes 28 s (complexity 11.3 s, duplication 10.7 s, dead code 2.6 s, large files 0.9 s) and already runs inside the static fan-out, so its analyzers get no ticket. SA604 closed 2026-12-07: `make check` starts every registry gate in the background through `scripts/run_check_gates.sh` while lint, typecheck and the unit lane run, replays the gate logs in registry order and reports every failing gate; `CHECK_PARALLEL=0` keeps the serial run. Its wall time fell from 788 s to 468 s, and the unit lane (core 176 s then cli 238 s, under load) is now the critical path, with the gate lane (scripts suite 119 s) finishing well before it. SA603 closed 2026-12-07: `make check` is green on `v90` again (the rule 37 deploy-preflight exception, the fresh-first Makefile identity rewrite, filelock 4.3.3 for the dependency scan) and its serial run fell from 21.3 to 13.1 minutes, because the quality gate's module discovery no longer walks `.git` and `.venv` four times per run (the scripts suite fell from 528 s to about 15 s for that file). Baseline per step after SA603: test-unit 414 s, check-dependency-vulnerabilities 96 s, check-project-contract-vintage, check-core-compat, check-module-conventions and check-security-negative-probes about 35 s each, check-secret-scanning 26 s, every other step under 15 s.
 
 Site migrations stay serial.
 Tracks 3 and 4 run the early post-release lane from the [v0.91 backlog](roadmap-v91.md).
@@ -528,12 +535,11 @@ deletion is operator-gated.
   `scripts/run_check_gates.sh` does), split the xdist workers between them instead of giving each
   the full `PYTEST_XDIST_WORKERS`, and keep `RESET_FAILURE_CACHES` / `RECORD_FAILURES_ON_FAIL`
   (`.quickscale/last-failures.json`, read by `make retry`) correct when several sections fail.
-  Start with the cheaper fix: the cli suite (4436 tests, 269 s with `-n 16 --dist loadfile
-  --no-cov`, 2026-12-07) has its slowest tests clustered in two files that `loadfile` pins to one
-  worker each: `quickscale_cli/tests/test_website_migration_iterate.py` (dozens of 2.6–5 s tests)
-  and `quickscale_cli/tests/utils/test_compose_namespace_recovery.py` (5–9.5 s tests). Sum each
-  file's durations; if one bounds the run, split it by theme (as the quality-gate file was the
-  whole scripts-suite slowdown in SA603) before or instead of the concurrent sections. Focused runs
+  The cheaper fix, splitting the files that `loadfile` pins to one worker, is SA610 (queued
+  ahead of this ticket): measured on 2026-12-07, `quickscale_cli/tests/test_website_migration_iterate.py`
+  alone sums to 265 s of a 274 s core+cli run. Re-measure the unit lane after SA610 before building
+  the concurrent sections, and drop them if the split already makes the lane clearly shorter than
+  the gate lane. Focused runs
   (`K=`/`ARGS=`) and `PYTEST_XDIST_WORKERS=0` stay serial. **Files:** `Makefile` (`test-unit`, the
   `*_UNIT_COV_ARGS`), possibly a small `scripts/run_unit_sections.sh`,
   `scripts/test_focused_test_targets.py` and `scripts/test_ci_coverage_policy.py` (they pin the
@@ -563,6 +569,14 @@ deletion is operator-gated.
   `scripts/_security_gates_support.py`, `scripts/test_security_gates.py`. **Acceptance:** a warm
   `make check-dependency-vulnerabilities` skips the download; a corrupted cached archive is refused
   and replaced; `make check-security-negative-probes` still fails closed on every known-bad input.
+  Measured again on 2026-12-07 under `make ci`: the download is the stage's single point of failure.
+  One standalone fetch of the v0.74.0 tarball took 28.9 s; under the static fan-out
+  `check-dependency-vulnerabilities` and `check-security-negative-probes` fetched it at once and both
+  died on `scanner download failed: The read operation timed out` (`urlopen(..., timeout=
+  _support.COMMAND_TIMEOUT)`, 180 s, `scripts/_security_gates_trivy.py:84`), failing two `make ci`
+  runs after about 200 s; a third run failed the same way on a DNS blip for Trivy, gitleaks and
+  actionlint together (`check-secret-scanning`, `check-generated-workflow-lint`), so cache all three.
+  A warm `make ci` must pass with the network unplugged.
   **Dependencies:** none. **Sizing:** one acquisition helper. **Gate:** release tier (security
   gate). why → user request 2026-12-07
 
@@ -602,6 +616,163 @@ deletion is operator-gated.
   covers selection; the Adaptive `change` tier names `make check-fast` and the `task` tier still
   names `make check`. **Dependencies:** SA606. **Sizing:** one selector plus wiring.
   **Gate:** release tier. why → user request 2026-12-07
+
+- [ ] **SA609 — Stop `make ci` re-running its own harness suite serially. Tier 1, Track 2.**
+  **Scope:** `ci: test-ci-local-parallel` (`Makefile:1581`) runs
+  `pytest scripts/test_ci_local_parallel.py -q` (`Makefile:873-874`) serially before every `make ci`,
+  partial runs (`ONLY=`/`FROM=`) included: 42 tests, measured 55.5 s, 57.8 s and 52.5 s on
+  2026-12-07 (load under 7), the slowest test 7.9 s. The static stage then runs the same file again
+  inside `check-gate-suites` (`pytest scripts/ -p no:cacheprovider --no-cov -q -n auto --dist loadfile`,
+  `Makefile:1221`). The static fan-out also starts `coverage-policy` (`make test-cov-policy`,
+  `scripts/check_ci_locally.sh:820`, 36 s in the fan-out) and `worker-pool`
+  (`make test-integration-worker-pool`, `scripts/check_ci_locally.sh:823`, 65 s), whose files
+  (`scripts/test_ci_coverage_policy.py`, `scripts/test_integration_worker_pool.py`,
+  `scripts/test_e2e_parallel.py`) `check-gate-suites` also runs, so each runs twice per `make ci`.
+  Keep the self-test's purpose (the comment at `Makefile:870-872` describes it as the TP1 local-CI
+  fan-out, signal-lifecycle and serial/post-static tests, safe as a prerequisite): either run the prerequisite with xdist (`-n auto --dist loadfile`) or drop it and
+  the two duplicate static workers because `check-gate-suites` covers them; pick the one whose
+  failure output stays as clear, and keep `make test-ci-local-parallel` as a standalone target.
+  `ci-e2e` (`Makefile:1585`) has no such prerequisite; keep the two targets consistent.
+  **Files:** `Makefile` (`ci`, `test-ci-local-parallel`), `scripts/check_ci_locally.sh` (static
+  workers, help text), `scripts/test_ci_local_parallel.py` and `scripts/test_gate_parity.py` if they
+  pin the worker list, `docs/technical/validation_policy.md`. **Acceptance:** `make ci ONLY=coverage`
+  starts its stage within about 10 s instead of 55 s; each of the four suites runs once per `make ci`;
+  a seeded failure in `scripts/test_ci_local_parallel.py` still fails `make ci`.
+  **Dependencies:** none. **Sizing:** a prerequisite and two worker lines. **Gate:** `make check`
+  and `make check-gate-suites`. why → user request 2026-12-07
+
+- [ ] **SA610 — Split the two unit test files that `loadfile` pins. Tier 1, Track 2.**
+  **Scope:** every unit and coverage run uses `-n $(PYTEST_XDIST_WORKERS) --dist loadfile`
+  (`Makefile:154`), which keeps a whole file on one worker. Measured on 2026-12-07 with
+  `PYTEST_ADDOPTS=--durations=0` under `make ci ONLY=coverage` (13 workers, load under 7): the
+  `test-cov` core+cli phase ran 9918 tests in 273.9 s, and per-file sums were
+  `quickscale_cli/tests/test_website_migration_iterate.py` 265.0 s (174 timed tests, slowest
+  3.6 s; 9716 lines, no classes) and `quickscale_core/tests/test_generator/test_templates.py`
+  198.5 s (308 tests, slowest 4.1 s; 5054 lines, 30 classes). The next file is 66.9 s
+  (`quickscale_core/tests/test_react_theme_integration.py`). So the first file is the whole phase,
+  and the second becomes the bound once the first is split. The same files bound `make test-unit`
+  (SA607's unit lane). Split each into themed files of about 60 s or less (shared helpers into a
+  local module or `conftest.py`, not duplicated), as SA603 did for the quality-gate tests. Keep test
+  ids findable: `scripts/test_focused_test_targets.py:213` and `:227` name the iterate tests, and
+  `scripts/gate_registry.json:297` lists `test_generator/test_templates.py` in the
+  `check-csrf-exempt` `trigger_inputs`, so add every new file there. **Files:** the two test files
+  and their split successors, `scripts/gate_registry.json` (plus regenerated outputs it drives),
+  `scripts/test_focused_test_targets.py` if a path moves. **Acceptance:** the same test count
+  (9918 passed, 27 skipped in that phase); no file in either suite sums above about 70 s with
+  `--durations=0`; the `make ci` coverage phase 1 and the `make test-unit` cli and core sections are
+  clearly shorter (record before/after with load). **Dependencies:** none. **Sizing:** two test-file
+  splits. **Gate:** `make check`. why → user request 2026-12-07
+
+- [ ] **SA611 — Compare module seal trees without a subtree split. Tier 2-fast, Track 2.**
+  **Scope:** `make release-check-module-seals` (`scripts/gates.mk:160`, the first step of
+  `make release-gate` and the publish workflow's `check-module-seals`) took 608 s on 2026-12-07
+  (load under 4). `_inspect` (`scripts/check_module_seals.py:80`) calls
+  `_git._get_local_split_sha` (`scripts/_publish_module_git.py:120-135`, `git subtree split
+  --prefix=<module> --ignore-joins`) once per module, serially, for 12 modules; one split of
+  `quickscale_modules/storage` alone took 47.9 s. Freshness only compares trees
+  (`_publish_module_status.py:136-142`: `split_tree_sha == tag_tree_sha`), and the split commit's
+  tree is the prefix's tree at HEAD: measured, the storage split's tree and
+  `git rev-parse HEAD:quickscale_modules/storage` are both `6da66870ae4d`. Read the current tree
+  with `git rev-parse HEAD:<module path>` for the comparison; compute the subtree split only where
+  a SHA must still be shown (the "current split" line, `check_module_seals.py:104`), for example
+  only for a stale module, or drop that SHA from the message. Leave the publish flow's own split
+  callers (`_publish_module_publish.py:116`, `:207`, `_publish_module_status.py:60`) unchanged.
+  **Files:** `scripts/check_module_seals.py`, `scripts/_publish_module_status.py` if the inspection
+  signature changes, `scripts/test_check_module_seals.py`, the docstring's freshness wording.
+  **Acceptance:** the check takes under 10 s on this repository; exit codes 0/1/2 and the stale and
+  branch-moved messages are unchanged; a test proves the HEAD-tree read equals the split tree and a
+  seeded content change still reports **sealed but stale**. **Dependencies:** none. **Sizing:** one
+  helper swap. **Gate:** release tier (publish gate). why → user request 2026-12-07
+
+- [ ] **SA612 — Split the pinned CLI E2E development-workflow class. Tier 2-fast, Track 2.**
+  **Scope:** `scripts/test_e2e.sh` runs each lane with `-n $E2E_XDIST_WORKERS --dist loadscope`
+  (`scripts/test_e2e.sh:824`; the worker default is
+  `min(nproc/2, MemAvailable_GiB/4, 4)`, `scripts/test_e2e.sh:172-189`, which gave 2 workers per lane
+  at 11 GB available). `loadscope` keeps a class on one worker. Measured on 2026-12-07 (`make ci
+  ONLY=e2e`, 1504 s wall including the 52 s `make ci` prerequisite): the Core lane passed 42 tests
+  in 760.8 s and the CLI lane 57 tests in 1443.0 s, and the 11 tests of
+  `TestDevelopmentCommandsE2E` (`quickscale_cli/tests/test_e2e_development_workflow.py:639`) sum to
+  1418.4 s, so that one class is the whole CLI lane and the stage's critical path. Its slowest
+  tests: `test_apply_with_docker_runs_migrations_in_container` 375 s,
+  `test_option_change_apply_reconciles_running_backend` 260 s, `test_up_reconciles_own_running_backend`
+  172 s, `test_full_development_workflow` 145 s, `test_up_down_lifecycle` 105 s,
+  `test_up_with_build_flag` 104 s, three more about 76 s. The tests do not share class state: the
+  `test_project` fixture is function-scoped (`:823`) and each node gets its own Docker namespace
+  (`_node_resource_scope`, `:139`). Split the class into three or four classes (or files) balanced
+  by measured time, keeping the autouse cleanup fixtures (`:780`, `:807`) on each. The other CLI
+  lane file, `test_e2e_installed_wheel_lifecycle.py`, is one 396 s test, which becomes the floor.
+  **Files:** `quickscale_cli/tests/test_e2e_development_workflow.py` (and any split successor). **Acceptance:** with 2 workers per
+  lane the CLI lane falls from 1443 s to about 1000 s or less and the e2e stage follows it (record
+  workers and load); the same 57 CLI tests pass; no Docker resource is left behind (`make test-e2e`
+  cleanup report). **Dependencies:** none. **Sizing:** one class split. **Gate:** `make test-e2e`.
+  why → user request 2026-12-07
+
+- [ ] **SA613 — Overlap the `test-cov` phases. Tier 2-fast, Track 2.**
+  **Scope:** `make test-cov REQUIRE_BACKUPS_COVERAGE=1` (`Makefile:677`, called from
+  `scripts/check_ci_locally.sh:918`) runs its phases one after another, although each already
+  writes its own `COVERAGE_FILE` in one `mktemp -d` and Phase 3 combines them: so it needs no
+  SA607 change to overlap. Measured on 2026-12-07 (`make ci ONLY=coverage`, 13 workers, load under
+  7): Phase 1 core+cli (`Makefile:702`, one xdist pool over `$(TEST_DIRS)`) 274 s, Phase 1 UI
+  (`:716`) 4 s, Phase 2 backups (`:761`, serial `-n 0` because worker database suffixes do not
+  match the backup URL) 88 s, Phases 3–4 (combine, html, report, json, policy) about 10 s; 382 s in
+  all. Run the UI and backups phases as background workers while Phase 1 runs (reuse
+  `scripts/_qs_jobs.sh` for ordered log replay), give Phase 1 one worker fewer, join before
+  Phase 3, and keep `record_failure` first-failure semantics, the missing-data checks and
+  `REQUIRE_BACKUPS_COVERAGE`. The backups phase needs PostgreSQL; Phase 1 does not, so the overlap
+  adds no database contention. Phase 1 runs core and cli tests marked `integration` too
+  (`-m "not e2e"`), unlike `test-unit`. **Files:** `Makefile` (`test-cov`), possibly a small runner
+  under `scripts/`, `scripts/test_ci_coverage_policy.py` (pins the recipe),
+  `docs/technical/validation_policy.md`. **Acceptance:** the combined result is unchanged (TOTAL
+  93%, equal-weight mean 93.91% on that commit); a failure in any phase still fails the target; the
+  coverage stage takes about Phase 1 plus the combine, not the sum. **Dependencies:** none (after
+  SA610 Phase 1 is shorter, so record both). **Sizing:** one recipe. **Gate:** release tier (shared
+  coverage gate); run `make ci ONLY=coverage`. why → user request 2026-12-07
+
+- [ ] **SA614 — Run the orgs integration suite on several workers. Tier 2-fast, Track 2.**
+  **Scope:** `scripts/test_integration.sh` starts one background pytest per module (unbounded by
+  default, `_QS_INTEGRATION_JOBS`, line ~469) with no xdist, so the largest module bounds the stage.
+  Measured on 2026-12-07 (`make ci ONLY=integration`, load under 7): the module workers ran in
+  158 s, and orgs alone took 151.1 s (1500 tests); the others: backups 99.7 s, billing 70.0 s,
+  crm 64.8 s, blog 39.0 s, auth 25.5 s, forms 21.1 s, the rest under 15 s. The orgs time is
+  spread thinly (147 s over 39 files, largest `tests/test_views.py` 21.7 s), so xdist with `-n 4
+  --dist loadfile` should bring it near 40 s, making backups (which cannot use xdist: its settings
+  pin the test database name, `quickscale_modules/backups/tests/settings.py:75`) the bound at about
+  100 s. Orgs uses the default `test_<name>` database (`suite_database`,
+  `quickscale_core/src/quickscale_core/testing/settings.py:73`), so pytest-django can suffix it per
+  worker; prove that the restricted role (CREATEDB, NOBYPASSRLS) can create the worker databases
+  and that RLS and GUC-priming tests stay honest per worker. Make the per-module worker count a
+  declared, data-driven setting (not an orgs special case in the shell) and keep coverage
+  combining per module (`COVERAGE_FILE` per worker, `:543`). **Files:**
+  `scripts/test_integration.sh`, where the module's worker count is declared (its `pyproject.toml`
+  or the module discovery data), `scripts/test_integration_worker_pool.py`, orgs `conftest.py` only
+  if a fixture assumes one database. **Acceptance:** the orgs suite passes with 4 workers and its
+  coverage (93.76%) is unchanged; the integration stage drops to about the backups time; one
+  worker remains the default for every other module. **Dependencies:** none. **Sizing:** one
+  per-module setting. **Gate:** `make test-integration`. why → user request 2026-12-07
+
+- [ ] **SA615 — Run the coverage and integration stages of `make ci` at once. Tier 2-full, Track 2.**
+  **Scope:** after the static stage, `scripts/check_ci_locally.sh` runs coverage (`:918`) and
+  integration (`:935`) strictly in sequence, 382 s + 158 s measured on 2026-12-07; both need the
+  PostgreSQL that `provision_ci_postgres.sh run` owns for the whole script. Three things block a
+  plain overlap. (1) The backups suite runs twice against one database: `test-cov` Phase 2 and the
+  integration backups worker both use `QS_BACKUPS_DB_NAME` (exported with its `_QS_BACKUPS_DB_*`
+  twin by `scripts/provision_ci_postgres.sh:244-260`), and the suite pins its test database to that
+  name (`quickscale_modules/backups/tests/settings.py:75`), so concurrent runs would drop each
+  other's database; they are also duplicate work (536 tests: 88 s in coverage, 100 s in
+  integration). Remove the duplicate: let the integration backups worker also measure
+  `--cov=quickscale_core` into a data file that `test-cov` combines, or give Phase 2 its own
+  provisioned database. (2) `mark_stage_start` (`:205`) clears every `lastfailed` cache and
+  `record_stage_failure` (`:217`) records one stage, so `make retry` must still see both stages'
+  failures. (3) CPU: coverage uses `PYTEST_XDIST_WORKERS` (13 here) and integration up to 12 module
+  processes on 24 cores; share the budget. Keep the serial order under `_QS_CI_PARALLEL=0`, keep
+  the stop-at-first-failed-stage report readable, and keep e2e after both. **Files:**
+  `scripts/check_ci_locally.sh`, `Makefile` (`test-cov`), `scripts/test_integration.sh`,
+  `scripts/test_ci_local_parallel.py`, `docs/technical/validation_policy.md`. **Acceptance:** the
+  backups suite runs once per `make ci`; coverage numbers and the integration mean (95.58%) are
+  unchanged; the two stages finish in about the longer one's time; `make retry` replays failures
+  from either stage; `CI_PARALLEL=0` keeps the old order. **Dependencies:** SA613. **Sizing:** one
+  stage fan-out plus the backups dedupe. **Gate:** release tier (shared local gate); run `make ci`
+  and `make ci CI_PARALLEL=0`. why → user request 2026-12-07
 
 ## Out of scope for this release
 
