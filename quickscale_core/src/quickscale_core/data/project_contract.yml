@@ -2459,3 +2459,20 @@ steps:
       - "Update the QuickScale dependency to this release first: `quickscale_core.runtime.preflight` loads the settings and runs `django.setup()` with every module's startup-check failure collected instead of raised, prints one report and exits non-zero; only that entry point collects, so every other process still refuses to start on the first failing module. An older `quickscale-core` does not ship the module, and the adopted pre-deploy step would then fail on every deploy."
       - "Compare and manually adopt the current predeploy.sh: Step 3/5 `Serving preflight` runs after the runtime database role step and before migrations, as the static heredoc `python - <<'PY'` / `from quickscale_core.runtime.preflight import main` / `raise SystemExit(main([]))` / `PY`, with no privileged-command selector so the settings take serving mode. Renumber the remaining steps to 4/5 and 5/5. A refusal (an enabled module's empty vendor credential, container-local media without QS_ALLOW_LOCAL_MEDIA, an unusable runtime role) then fails the pre-deploy step with one report and the previous deployment keeps serving."
       - "Run `quickscale apply` (or `quickscale update` when the project embeds modules) from a clean tree to record the step once the check verifies; a plain `quickscale deploy railway` refuses while the step is missing. The content check proves the call is present, not its position, so confirm by reading that it sits between the role step and the migrations."
+
+  - id: makefile-prod-local-rehearsal
+    class: manual
+    minimum: "0.90.0"
+    content_check:
+      targets:
+        - path: "Makefile"
+          contains: "\nprod-local: ## "
+        - path: "Makefile"
+          contains: "\nPROD_LOCAL_DB ?= "
+        - path: ".env.example"
+          contains: "# Production-image rehearsal (make prod-local)"
+    title: "Adopt the local production-image rehearsal target"
+    adoption_steps:
+      - "Compare and manually adopt the current Makefile: add the `PROD_LOCAL_*` variables, the `prod-local` target and its `.PHONY` entry from a fresh generated project. The target builds the production image with `INSTALL_DEV=false`, creates a disposable `<package>_prodlocal` database on the Compose `db` service, runs `./predeploy.sh` and `./start.sh` from that image on the Compose network, and fails unless `/ready/` answers HTTP 200 within its elapsed-time timeout. It refuses the development database name and the development runtime role before any drop, uses a rehearsal-only `<runtime role>_prodlocal` role, and marks its database and role with a fixed comment; an existing target without that marker is refused instead of dropped or altered, so drop a leftover unmarked target once. Also copy the `Production-image rehearsal (make prod-local)` block into `.env.example`. Keep it outside the marker-paired module region: it is user-owned and `quickscale update` never writes it."
+      - "Create `.env.prod.local` beside `.env` with `ALLOWED_HOSTS=localhost,127.0.0.1`, a local-only `QS_RUNTIME_DB_PASSWORD`, and either `QS_ALLOW_LOCAL_MEDIA=1` or the S3-compatible storage credentials. The existing `.env.*.local` rule ignores the file; do not commit it. The target layers it over `.env`, so the module credentials in `.env` reach the rehearsal."
+      - "Run `make prod-local` from a clean tree and fix any refusal it reports; an enabled module's missing vendor credential fails at the serving preflight and is named there. Then run `quickscale apply` (or `quickscale update` when the project embeds modules) to record this step once the checks pass. A project generated at this version already carries the target; only an earlier project needs the edit. The content check is textual: it proves the target heading, the `PROD_LOCAL_DB` declaration and the `.env.example` marker, not that the recipe is complete or that Docker runs it, so read the adopted recipe."

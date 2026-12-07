@@ -405,6 +405,14 @@ want the same site shape next release.
 Deploy the same generated project from Phase 4a. Replace `myapp` with your project slug; it is also
 the Railway app service name.
 
+**Step 0 — Rehearse the image locally.** From the Phase 4a project, create `.env.prod.local` as
+described in [railway.md § Test locally before deploying](../deployment/railway.md#test-locally-before-deploying)
+and run `make prod-local` until it reaches `/ready/` 200. The rehearsal builds the production image,
+runs the pre-deploy and serving steps against a disposable database on the Compose server, and names
+every missing module credential at the serving preflight. It reads `.env` and `.env.prod.local`,
+so put the Phase 4a test-only module credentials in one of those files; the target does not forward
+a shell export. It MUST pass before Step 1: a failure fixed here costs no Railway deployment.
+
 **Step 1 — Deploy.** From the project directory, choosing *create a new project* when prompted:
 
 ```bash
@@ -517,6 +525,20 @@ looping again — a repeating failure means the cause was located in the wrong l
 This loop runs **before** any tag is sealed. The superficially similar loop for a mistake discovered *after*
 sealing is narrower and is described in [Phase 5](#phase-5--seal-the-split-tags) and the
 [re-entrancy summary](#re-entrancy-summary); it additionally requires deleting the affected split tags.
+
+<a id="downstream-site-re-entry"></a>
+
+#### Downstream-site re-entry after a fix
+
+An existing or migrated site that must carry a fix before publication re-enters here. A module fix
+is republished through [Phase 3](#phase-3--publish-the-split-branches-re-enterable) and, when its
+immutable tag already exists but the version is unpublished, the affected
+`splits/<module>-module/X.Y.Z` tags are deleted and recreated through
+[Phase 5](#phase-5--seal-the-split-tags); `quickscale update` refuses a split branch that moved
+past its seal. A core fix rebuilds the core wheel with `make build-core`; a UI fix builds the UI package wheel
+(`make build`, or `cd quickscale_ui && poetry build`). Replace the changed wheel under
+`.quickscale/wheels/` and re-lock. A generated-file fix is adopted by the site by hand and
+recorded with `quickscale apply --confirm-contract-adoption` (or `quickscale update`).
 
 ### Phase 5 — Seal the split tags
 

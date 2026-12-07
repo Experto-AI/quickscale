@@ -1493,6 +1493,65 @@ def test_adoption_requires_the_nested_node_modules_exclusion(
     ] == [CHECK_FAILED, CHECK_PASSED]
 
 
+def test_adoption_requires_the_prod_local_rehearsal(tmp_path: Path) -> None:
+    """A Makefile without the target or an env example without the marker fails."""
+    declaration = load_project_contract_vintage()
+    step = next(
+        step for step in declaration.steps if step.id == "makefile-prod-local-rehearsal"
+    )
+
+    makefile = (
+        "PROD_LOCAL_IMAGE ?= example-prod-local:latest\n"
+        "PROD_LOCAL_DB ?= example_prodlocal\n"
+        "\n.PHONY: prod-local\n"
+        "prod-local: ## Build the production image and rehearse pre-deploy, serving and /ready/\n"
+        "\t@docker compose up -d --wait db; ./predeploy.sh; ./start.sh; /ready/\n"
+    )
+    env_example = (
+        "# Production-image rehearsal (make prod-local)\n"
+        "QS_RUNTIME_DB_PASSWORD=example\n"
+    )
+    (tmp_path / "Makefile").write_text(makefile, encoding="utf-8")
+    (tmp_path / ".env.example").write_text(env_example, encoding="utf-8")
+    assert all(
+        result.outcome == CHECK_PASSED
+        for result in check_contract_content(step, tmp_path, package="example")
+    )
+
+    # A CRLF checkout carries the same lines and still verifies.
+    (tmp_path / "Makefile").write_text(makefile.replace("\n", "\r\n"), encoding="utf-8")
+    (tmp_path / ".env.example").write_text(
+        env_example.replace("\n", "\r\n"), encoding="utf-8"
+    )
+    assert all(
+        result.outcome == CHECK_PASSED
+        for result in check_contract_content(step, tmp_path, package="example")
+    )
+
+    # The pre-fix Makefile keeps the variables but has no rehearsal target.
+    (tmp_path / "Makefile").write_text(
+        makefile.replace(
+            "prod-local: ## Build the production image and rehearse pre-deploy, "
+            "serving and /ready/\n"
+            "\t@docker compose up -d --wait db; ./predeploy.sh; ./start.sh; /ready/\n",
+            "",
+        ),
+        encoding="utf-8",
+    )
+    assert [
+        result.outcome
+        for result in check_contract_content(step, tmp_path, package="example")
+    ] == [CHECK_FAILED, CHECK_PASSED, CHECK_PASSED]
+
+    # The target alone is not enough: the env guidance must carry the marker.
+    (tmp_path / "Makefile").write_text(makefile, encoding="utf-8")
+    (tmp_path / ".env.example").write_text("# no rehearsal marker\n", encoding="utf-8")
+    assert [
+        result.outcome
+        for result in check_contract_content(step, tmp_path, package="example")
+    ] == [CHECK_PASSED, CHECK_PASSED, CHECK_FAILED]
+
+
 def test_adoption_requires_the_threaded_gunicorn_launcher(tmp_path: Path) -> None:
     """A launcher without the thread setting or its flag cannot record the step."""
     declaration = load_project_contract_vintage()

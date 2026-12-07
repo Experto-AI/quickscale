@@ -41,6 +41,47 @@ Railway project setup, including the restricted runtime database role. Before th
 
 **Note**: Railway CLI 5.77.1+ is required for multi-service project support and the `railway api` command. QuickScale handles the upgrade, refuses an unverifiable or older CLI before remote setup, and never continues with an unsupported version.
 
+## Test locally before deploying
+
+`make prod-local` runs the production image steps a Railway deploy runs, without a Railway
+project: it builds the `Dockerfile` with `INSTALL_DEV=false`, creates a disposable
+`<package>_prodlocal` database on the Compose `db` service, runs `./predeploy.sh` and
+`./start.sh` from that image on the Compose network, and fails unless `/ready/` answers HTTP 200
+within its bounded wait. The development database is never touched.
+
+Create `.env.prod.local` beside `.env` before the first run; the existing `.env.*.local` rule
+keeps it out of Git. It layers over `.env`, which already carries the module credential blocks,
+and sets:
+
+- `ALLOWED_HOSTS=localhost,127.0.0.1`
+- `QS_RUNTIME_DB_PASSWORD` — a local-only password so `./predeploy.sh` provisions the
+  rehearsal-only `<runtime role>_prodlocal` role; the development runtime role is not touched
+- `QS_ALLOW_LOCAL_MEDIA=1`, or the S3-compatible storage settings when the project configures
+  object storage
+
+The served rehearsal holds only the rehearsal role's URL; the pre-deploy step uses the
+disposable database's superuser URL. The target refuses the development database name and the
+development runtime role before any drop, creates or updates its rehearsal-only role, and generates
+an ephemeral `SECRET_KEY` for the run; it never reads or changes a deployment secret. It marks its
+database and role with a fixed comment and refuses an existing target without that marker instead
+of dropping or altering it; drop a leftover unmarked `<package>_prodlocal` database or
+`<runtime role>_prodlocal` role once before the first run. A missing enabled-module credential, container-local media
+without the allowance, or an unusable runtime role fails the serving preflight with one report
+naming every gap, exactly as a Railway pre-deploy does.
+
+Loop until the rehearsal passes:
+
+```bash
+make prod-local      # fix any refusal, then repeat
+make prod-local
+quickscale deploy railway
+railway logs --service myapp
+```
+
+The target lives in the generated `Makefile`, which is user-owned: an existing project adds it by
+hand through the project contract's `makefile-prod-local-rehearsal` step. The target never pushes,
+deploys or changes a Railway service.
+
 ## Quick Start (CLI Automated)
 
 **Recommended**: Use the QuickScale CLI command for the initial Railway setup:
