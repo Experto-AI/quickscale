@@ -41,6 +41,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Unit-test sections run concurrently.** `make test-unit` runs its core, CLI and UI sections
     as concurrent worker pools with per-section coverage files and HTML reports, replaying each
     section's log in order; focused runs and `PYTEST_XDIST_WORKERS=0` stay sequential.
+  - **A change-aware inner-loop check.** `make check-fast` runs lint, typecheck and unit tests for
+    the sections a changed path touches plus the registry gates whose trigger inputs match, and
+    prints every skipped gate; a shared gate path, an unplaced path, a detached HEAD or a missing
+    Git repository runs the full local set.
   - **Unit-test modules are split by theme.** The website-migration iterate and generator-template
     cases keep their names and parametrizations but now live in focused sibling modules with shared
     helpers, so a moved test's pytest selector names its new file.

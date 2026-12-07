@@ -214,7 +214,6 @@ operation or failed release proof that requires early delivery.
 | SA397 | Release v0.90 | 1 | SA396 | Required |
 | SA609 | Stop `make ci` re-running its own harness suite serially | 2 | — | Optional |
 | SA612 | Split the pinned CLI E2E development-workflow class | 4 | — | Optional |
-| SA608 | Add a change-aware `make check-fast` | 3 | — | Optional |
 | SA613 | Overlap the `test-cov` phases | 2 | — | Optional |
 | SA614 | Run the orgs integration suite on several workers | 4 | — | Optional |
 | SA615 | Run the coverage and integration stages of `make ci` at once | 2 | SA613, SA614 | Optional |
@@ -237,14 +236,14 @@ a join and reads the merged files.
 |---|---|---|---|
 | 1 | SA396 | SA397 | — |
 | 2 | SA609 → SA613 → SA615 | — | — |
-| 3 | SA608 | — | — |
+| 3 | — | — | — |
 | 4 | SA612 → SA614 | — | — |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA396 ► SA397 ► —
 Track 2: SA609 → SA613 … SA615 ► — ► —
-Track 3: SA608 ► — ► —
+Track 3: — ► — ► —
 Track 4: SA612 → SA614 ► — ► —
 Next ready work: SA396 (Track 1), SA609 (Track 2)
 ```
@@ -253,7 +252,7 @@ Next ready work: SA396 (Track 1), SA609 (Track 2)
 |---|---|---|---|---|---|---|
 | 1 | SA396 | yes: no open dependency | yes: SA396 (a1) | when the migration tool's preflight accepts the bap-web donor and the donor's own checks pass | after a clean review of SA396 (a1), serialized queue | — |
 | 2 | SA609 | yes: no open dependency | yes: SA609 | when `make ci ONLY=coverage` starts its stage within about 10 s, each of the four suites runs once per `make ci`, and a seeded failure in `scripts/test_ci_local_parallel.py` still fails `make ci` | after a clean review of SA609, serialized queue | — |
-| 3 | SA608 | in progress in `quickscale-wt-track3` (2 commits ahead) | yes: SA608 | when a docs-only change skips the heavy gates, a registry change and every fail-open case run every gate, the path-to-gates table test covers selection, and the Adaptive `change` tier names `make check-fast` | after a clean review of SA608, serialized queue | — |
+| 3 | — | no queued work | — | — | — | — |
 | 4 | SA612 | in progress in `quickscale-wt-track4` (1 commits ahead) | no: user triage of the open findings | `make test-e2e` | after a clean review of `5a20fc7eb..HEAD`, serialized queue | — |
 
 Track 1's next item is SA396 (a1), the bap-web donor adoption; SA395 closed on 2026-12-07 with experto-ai-web live in production.
@@ -261,7 +260,7 @@ Track 1's next item is SA396 (a1), the bap-web donor adoption; SA395 closed on 2
 Track 2's next dispatch is SA609, the serial harness-suite prerequisite removal. Each Track 2 slice is self-contained: hand it to a fresh session with only its ticket. SA607 closed 2026-12-07: `make test-unit` runs its core, CLI and UI sections as concurrent worker pools through `scripts/run_unit_sections.sh`, with a per-section `COVERAGE_FILE`, `htmlcov_<section>/` reports, ordered log replay and the worker budget split across the sections; the measured unit lane fell from 414 s to 241 s, and focused or `PYTEST_XDIST_WORKERS=0` runs stay sequential. The slower lanes were measured on 2026-12-07 (24 cores, load under 7, 11–16 GB available): `make ci` stage by stage is about 13 minutes (harness prerequisite 55 s, static 203 s, coverage 382 s, integration 158 s) and its e2e stage another 24 minutes (1450 s), bound by one CLI E2E class that `--dist loadscope` pins to a single worker, while `make release-gate` spends 608 s of serial subtree splits on the seal check alone. A green end-to-end `make ci-e2e` took 1864 s (31 minutes, load 0.9 at start and 5.0 at the end): static 125 s, coverage 356 s, integration 144 s (orgs 141 s), e2e 1223 s (CLI lane 1221 s, Core 496 s), bypass-RLS 15 s. SA609–SA615 hold the measured fixes, cheap ones first; the full baseline and the re-measure procedure for after them are in [validation-lanes-baseline.md](../others/validation-lanes-baseline.md). `make quality` takes 28 s (complexity 11.3 s, duplication 10.7 s, dead code 2.6 s, large files 0.9 s) and already runs inside the static fan-out, so its analyzers get no ticket. SA604 closed 2026-12-07: `make check` starts every registry gate in the background through `scripts/run_check_gates.sh` while lint, typecheck and the unit lane run, replays the gate logs in registry order and reports every failing gate; `CHECK_PARALLEL=0` keeps the serial run. Its wall time fell from 788 s to 468 s, and the unit lane (core 176 s then cli 238 s, under load) is now the critical path, with the gate lane (scripts suite 119 s) finishing well before it. SA603 closed 2026-12-07: `make check` is green on `v90` again (the rule 37 deploy-preflight exception, the fresh-first Makefile identity rewrite, filelock 4.3.3 for the dependency scan) and its serial run fell from 21.3 to 13.1 minutes, because the quality gate's module discovery no longer walks `.git` and `.venv` four times per run (the scripts suite fell from 528 s to about 15 s for that file). Baseline per step after SA603: test-unit 414 s, check-dependency-vulnerabilities 96 s, check-project-contract-vintage, check-core-compat, check-module-conventions and check-security-negative-probes about 35 s each, check-secret-scanning 26 s, every other step under 15 s.
 
 Site migrations stay serial.
-Since 2026-12-07 Tracks 3 and 4 take Track 2's queued CI and test-speed tickets on `v90` (Track 3: SA608, `make check-fast`; Track 4: SA612 → SA614, the e2e class split and the orgs workers), so their early post-release lane from the [v0.91 backlog](roadmap-v91.md) is paused; Track 4's SA530 WIP checkpoint is kept on `archive/sa530-wip-checkpoint`. SA615 waits for SA614 because both change `scripts/test_integration.sh`. SA606 was folded into SA608 as its part (a). Shared files (`Makefile`, `CHANGELOG.md`, `validation_policy.md`) merge through the serialized queue; timing acceptance runs record the load, since three lanes may run suites at once.
+Since 2026-12-07 Track 4 takes Track 2's queued CI and test-speed tickets on `v90` (SA612 → SA614, the e2e class split and the orgs workers), so its early post-release lane from the [v0.91 backlog](roadmap-v91.md) is paused; Track 4's SA530 WIP checkpoint is kept on `archive/sa530-wip-checkpoint`. SA615 waits for SA614 because both change `scripts/test_integration.sh`. SA606 was folded into SA608 as its part (a). Shared files (`Makefile`, `CHANGELOG.md`, `validation_policy.md`) merge through the serialized queue; timing acceptance runs record the load, since three lanes may run suites at once.
 
 ### Audit integration and sizing
 
@@ -521,39 +520,7 @@ deletion is operator-gated.
 
 - [x] **SA605 — Cache the verified Trivy download. Tier 2-fast, Track 2.**
 
-- [ ] **SA608 — Add a change-aware `make check-fast` for the inner loop. Tier 2-full, Track 3.**
-  **Scope:** (a) Merge the duplicated git base-ref helpers first (formerly SA606, folded in
-  2026-12-07 because this ticket is its only consumer): `scripts/check_commit_testimony.py`
-  (`_event_base_ref`, `_select_base_ref`, `_resolve_commit`, `_range_base`, `_commit_paths`,
-  `_staged_paths`) and `scripts/_vintage_git.py` (`_select_base_ref`, `_range_base`,
-  `_commit_paths`, `_staged_paths`, `_is_ancestor`) hold two copies of the same logic keyed on
-  different environment variables (`TESTIMONY_BASE_REF`, `PROJECT_VINTAGE_BASE_REF`). Move it into
-  one private module under `scripts/` with the variable as a parameter, keep both gates' behaviour
-  and messages unchanged (their suites, `scripts/test_check_commit_testimony.py` and
-  `scripts/test_check_project_contract_vintage*.py`, pass unchanged), and add a working-tree
-  changed-path helper (`git diff --name-only` against the index and HEAD, plus untracked files)
-  that reports git failure distinctly from an empty change set. (b) Then a new target that runs lint, typecheck and unit tests for the touched sections only,
-  plus the registry gates whose `trigger_inputs` path globs (`scripts/gate_registry.json`) match a
-  changed path: working tree, index and commits since the merge base with the base branch, through
-  the (a) helper. A change to the registry, the `Makefile`, `scripts/gates.mk` or any path no rule
-  places runs every gate; no git or a detached head fails open to the full set. Print the skipped
-  gates and why, and end with a note that the target does not replace `make check`. The registry's
-  description says `trigger_inputs` never decide whether a gate runs: amend it to "never in `make
-  check` or CI; `make check-fast` may skip a gate whose inputs did not change", and keep
-  `scripts/sync_ci_gate_jobs.py` and `scripts/check_gate_parity.py` passing. Launch the selected
-  gates through `scripts/run_check_gates.sh`. Wire it into Adaptive: in `adaptive.intake.yml`
-  (`quality_gate_authority.gates`) the `change` tier runs `make check-fast QUIET=1` in place of
-  `make lint` + `make typecheck` (keep the narrow pytest node line), and the `task` tier keeps
-  `make check QUIET=1`, because a task never closes on a selection that trusts `trigger_inputs`
-  to be complete; mirror the tier text in `docs/technical/validation_policy.md#validation-tiers`.
-  **Files:** the two base-ref modules, the new helper and its tests, `Makefile` (`check-fast`, help under "Inner loop"), a selector script and its tests,
-  the `scripts/gate_registry.json` description, `adaptive.intake.yml`,
-  `docs/technical/validation_policy.md`. **Acceptance:** a docs-only change skips the heavy gates;
-  a registry change runs every gate; the fail-open cases run every gate; a path → gates table test
-  covers selection; the Adaptive `change` tier names `make check-fast` and the `task` tier still
-  names `make check`; one base-ref implementation remains. **Dependencies:** none. **Sizing:** one
-  extraction, one selector plus wiring.
-  **Gate:** release tier. why → user request 2026-12-07
+- [x] **SA608 — Add a change-aware `make check-fast` for the inner loop. Tier 2-full, Track 3.**
 
 - [ ] **SA609 — Stop `make ci` re-running its own harness suite serially. Tier 1, Track 2.**
   **Scope:** `ci: test-ci-local-parallel` (`Makefile:1581`) runs
@@ -739,6 +706,7 @@ Post-release watches are in the [v0.91 backlog](roadmap-v91.md#deferred-and-moni
 - The fresh scaffold's generated backend tests absent from the pre-recipient site branch (performance budgets and public caching) are not carried, so the site suite keeps the branch's counts; reconcile them with slice (5)'s retirement work. (found in SA599)
 - The generated-Dockerfile security gate still renders a full showcase_react project because `ProjectGenerator` assembles its template context inside `_generate_project`; a single-template render needs that context extracted first. (found in SA605)
 - `quickscale_core/tests/test_e2e_full_workflow.py::TestDockerIntegration::test_backend_image_reuse_and_warm_build` can fail when a generated frontend container exits during `quickscale up --no-cache` under concurrent load; it passed alone in 387 s on the same tree. (found in SA611)
+- `make check-fast` selects only the local check gates, so a UI-only change selects no gate even though the release-only `ui-snapshots` gate names `quickscale_ui/src/**`; work that needs that gate still runs `make ui-snapshots` or the release tier. (found in SA608)
 
 **Audit-side watches.** The [architecture](../others/arch-audit.md),
 [technical](../others/tech-audit.md) and [coherence](../others/coherence-audit.md) audits retain

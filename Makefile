@@ -10,6 +10,7 @@
 #   make fix                  - Auto-format + auto-fix lint (write mode)
 #   make check                - Fast pre-commit gate (lint + typecheck + unit + gates)
 #   make check QUIET=1        - Same commands as `check`, output captured on success
+#   make check-fast           - Change-aware inner loop: touched sections + matching registry gates
 #   make ci                   - Full local-CI parity (adds integration)
 #   make test                 - Run all tests
 #   make test-unit            - Run unit tests only
@@ -71,7 +72,7 @@
         test test-unit test-integration test-bypassrls test-cov test-cov-policy test-integration-worker-pool test-ci-local-parallel test-e2e test-postgres-provisioning \
         ui-snapshots-update \
         lint lint-fix lint-frontend lint-agent typecheck format \
-        fix check ci ci-e2e release-gate check-module-seals retry retry-show \
+        fix check check-fast ci ci-e2e release-gate check-module-seals retry retry-show \
         docs \
         build build-core clean \
 		website-migrate-fresh \
@@ -309,6 +310,7 @@ help:
 	@echo "  make typecheck            - Run mypy type checking"
 	@echo "  make format               - Format code with ruff"
 	@echo "  make test-unit            - Run DB-free unit tests only (core + CLI + UI kit)"
+	@echo "  make check-fast           - Change-aware: touched sections + matching gates (not a make check substitute)"
 	@echo ""
 	@echo "Before you push (gates):"
 	@echo "  make check                - Fast gate: lint + typecheck + unit tests, repo gates in parallel"
@@ -1442,6 +1444,15 @@ sa117-check-containers:
 # Auto-format and auto-fix lint across the active sections (write mode).
 fix: format lint-fix
 	@echo "✨ Formatted and lint-fixed!"
+
+# Change-aware inner-loop check: run lint, typecheck and unit tests for the
+# sections a changed path touches, plus the registry gates whose trigger_inputs
+# globs match a changed path.  A change to the registry, this Makefile,
+# scripts/gates.mk or an unplaced path, a detached HEAD and a missing Git
+# repository run the full local set.  This is a selection convenience; it never
+# replaces `make check`.
+check-fast:
+	@MAKE="$(MAKE)" QUIET="$(QUIET)" $(PYTHON) "$(MAKEFILE_ROOT)scripts/check_fast.py" --registry "$(GATE_REGISTRY)"
 
 # Fast pre-commit gate: lint + typecheck + UNIT tests + repository gates.
 # (Integration/E2E live in `make ci` / `make ci-e2e`.)
