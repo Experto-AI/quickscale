@@ -177,15 +177,15 @@ purge executors; Compose as the owner of its project's containers.
 
 ## Schedule and parallel execution
 
-The schedule reflects the confirmed audit decisions. Required **Before migration** work joins
-at SA448. Required **Before publication** work joins at SA397. **After release** work lives in the
+The schedule reflects the confirmed audit decisions. Required **Before migration** and **Before
+publication** work join at SA397. **After release** work lives in the
 [v0.91 backlog](roadmap-v91.md), targets `v91` and can merge before SA397 only under the early
 lane rule.
 
 **Early post-release lane (`v91`).** An After release task with all prerequisites satisfied and no
 dependency on SA397 can be delivered before publication. It merges into the `v91` integration
 branch, never into `v90`, so the release candidate and SA448's verification stay unchanged. Merge
-`v90` into `v91` after every `v90` merge, including SA448/SA395/SA396 fixes, and resolve conflicts
+`v90` into `v91` after every `v90` merge, including SA395/SA396 fixes, and resolve conflicts
 there. After SA397 closes publication and merges the release into `main`, merge `main` into `v91`.
 
 **Two boards.** This file is the v0.90 board, edited on `v90` only; a `v90` → `v91` merge takes
@@ -193,8 +193,8 @@ there. After SA397 closes publication and merges the release into `main`, merge 
 `v90` is the split-time snapshot). A `v91` delivery records its closure, leads and board sync in
 `roadmap-v91.md` on `v91`, with no commit on `v90`. Check the backlog with
 `--roadmap docs/technical/roadmap-v91.md --upstream docs/technical/roadmap.md` so its edges to
-SA397, SA476 and other release tickets resolve. A task with an SA397 prerequisite waits for
-publication closeout. Track 1 runs the migration chain from SA448 to SA397; early work resumes
+SA397 and other release tickets resolve. A task with an SA397 prerequisite waits for
+publication closeout. Track 1 runs the migration chain to SA397; early work resumes
 only if that chain cannot start.
 
 Use the installed [update contract](user_manual.md#what-quickscale-update-changes-and-what-stays-yours)
@@ -258,11 +258,11 @@ Next ready work: SA395 (Track 1)
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA395 | yes: no open dependency | yes: SA395 (b) | when the maintainer records served pages, login, the contact POST, the tested revert result and the verified Railway settings for the candidate in its `CUTOVER.md` | after the deploy evidence closes the ticket, serialized queue | — |
-| 2 | SA605 | in progress in `quickscale-wt-track2` (dirty tree) | yes: SA605 | when a warm run skips every scanner download, a corrupted cached archive is refused and replaced, and the negative probes still fail closed | after a clean review of SA605, serialized queue | — |
+| 2 | SA605 | in progress in `quickscale-wt-track2` (2 commits ahead) | yes: SA605 | when a warm run skips every scanner download, a corrupted cached archive is refused and replaced, and the negative probes still fail closed | after a clean review of SA605, serialized queue | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 
-Track 1's next item is SA395 (b), the maintainer-gated experto-ai-web deploy; SA600 closed 2026-12-07: the migration procedure carries the experto-ai-web lessons as a checklist and the v0.90 records are retired, with their candidate revision, wheel hashes, seals and deploy evidence moved into the SA395/SA396/SA397 tickets and no link left targeting the deleted records. SA602 closed 2026-12-07: the generated `make prod-local` target builds the production image, rehearses the pre-deploy and serving steps against a disposable database and requires `/ready/` 200, with its contract adoption step, tests and docs; experto-ai-web adopted it. SA601 closed 2026-12-06: the generated `.dockerignore` keeps the root `node_modules/` rule and adds `**/node_modules`, with its contract adoption step and tests; experto-ai-web adopted both on `develop` (site commits `06a1790` and `54e68c3`) and its `docker compose up --build` on `PORT=8001`/`QS_FRONTEND_HOST_PORT=5174` came up healthy with the stock image and no `quickscale status` drift. SA599 closed 2026-12-06: slice (6), the swap, delivered `~/code/experto-ai-web` as the migrated recipient on site branch `migrate/v0.90.0` at `cb95651`, with the donor `fec74c5` history joined and the donor preserved untouched at `~/code/experto-ai-web-pre-v0.90`; the swapped checkout passed `make check` (104 backend/25 frontend), `make test-e2e` (62 Chromium), `quickscale status` (no drift) and a confirmed `quickscale update`, with no push. The preceding slices' evidence is in git history and the site's own repository.
+Track 1's next item is SA395 (b), the maintainer-gated experto-ai-web deploy retry; SA396 follows it.
 
 Track 2's next dispatch is SA605, the scanner download cache (Tier 2-fast), moved to the head because the per-run downloads failed three of four full `make ci` runs on 2026-12-07. Each Track 2 slice is self-contained: hand it to a fresh session with only its ticket. The slower lanes were measured on 2026-12-07 (24 cores, load under 7, 11–16 GB available): `make ci` stage by stage is about 13 minutes (harness prerequisite 55 s, static 203 s, coverage 382 s, integration 158 s) and its e2e stage another 24 minutes (1450 s), bound by one CLI E2E class that `--dist loadscope` pins to a single worker, while `make release-gate` spends 608 s of serial subtree splits on the seal check alone. A green end-to-end `make ci-e2e` took 1864 s (31 minutes, load 0.9 at start and 5.0 at the end): static 125 s, coverage 356 s, integration 144 s (orgs 141 s), e2e 1223 s (CLI lane 1221 s, Core 496 s), bypass-RLS 15 s. SA609–SA615 hold the measured fixes, cheap ones first; the full baseline and the re-measure procedure for after them are in [validation-lanes-baseline.md](../others/validation-lanes-baseline.md). `make quality` takes 28 s (complexity 11.3 s, duplication 10.7 s, dead code 2.6 s, large files 0.9 s) and already runs inside the static fan-out, so its analyzers get no ticket. SA604 closed 2026-12-07: `make check` starts every registry gate in the background through `scripts/run_check_gates.sh` while lint, typecheck and the unit lane run, replays the gate logs in registry order and reports every failing gate; `CHECK_PARALLEL=0` keeps the serial run. Its wall time fell from 788 s to 468 s, and the unit lane (core 176 s then cli 238 s, under load) is now the critical path, with the gate lane (scripts suite 119 s) finishing well before it. SA603 closed 2026-12-07: `make check` is green on `v90` again (the rule 37 deploy-preflight exception, the fresh-first Makefile identity rewrite, filelock 4.3.3 for the dependency scan) and its serial run fell from 21.3 to 13.1 minutes, because the quality gate's module discovery no longer walks `.git` and `.venv` four times per run (the scripts suite fell from 528 s to about 15 s for that file). Baseline per step after SA603: test-unit 414 s, check-dependency-vulnerabilities 96 s, check-project-contract-vintage, check-core-compat, check-module-conventions and check-security-negative-probes about 35 s each, check-secret-scanning 26 s, every other step under 15 s.
 
@@ -357,33 +357,26 @@ deletion is operator-gated.
 
 - [ ] **SA395 — Migrate experto-ai-web. Tier 2-full, Track 1.**
   **Scope:** step 15, the prompt-driven port of experto-ai-web (it predates the `>=0.88.0` source
-  window). (a1) **delivered 2026-12-04** — seven-module applied state from the sealed refs.
-  (a2) **delivered 2026-12-04** — the local port on the site branch `migrate/v0.90.0` at `5534542`,
-  reviewed clean with the site Gate green.
+  window). (a1) the applied state and (a2) the local port on `migrate/v0.90.0` are delivered.
   **Threat model:** interruption then a
   re-run of any fixture phase; actors are `make test-e2e`, the four scoped targets, the hosted CI
   e2e job and a direct Playwright run that passes the config guard; out of scope is a shell-exported
   `QS_DB_HOST_PORT` that differs from `.env` (deferred).
   (b) the maintainer
-  pushes `migrate/v0.90.0` from the swapped `~/code/experto-ai-web` checkout (SA599 slice 6; the
-  pre-swap folder `~/code/experto-ai-web-pre-v0.90` is the code rollback point), opens and merges
+  pushes `migrate/v0.90.0` from the swapped `~/code/experto-ai-web` checkout (the pre-swap folder `~/code/experto-ai-web-pre-v0.90` is the code rollback point), opens and merges
   its pull request with auto-deploy off, and
   executes the gated deploy after rehearsing code and data rollback, using the contract's
   API-applied settings and cutover in `quickscale deploy railway` so the service no longer reads Config as Code;
   when the deploy prompts for a Config File clear, record the printed pre-clear path with the
   verified project/environment/service IDs before authorizing it, then the final readback
   (same-instance settings and the Config File value, including `None` when no path existed).
-  **Status 2026-12-06:** `origin/develop` holds the migrated branch (`fffa0fe`), and the first
-  Railway deploy to the develop service failed: analytics' `POSTHOG_API_KEY` was empty, so the
-  pre-deploy step crash-looped one module refusal per build. The QuickScale fix (deploy refuses up
-  front; the generated `predeploy.sh` gains a serving preflight) is on `v90`. The site adopted it
-  on its local branch `deploy-preflight-adoption` (`52ec9b9`, `645c34e`, not pushed): the core
-  wheel rebuilt from `v90` so it ships `quickscale_core.runtime.preflight`, the
-  `deploy-serving-preflight-launcher` and `sa599-generated-lint-contract` steps recorded by a
-  confirmed `quickscale update` (contract 188/188, no drift), `make check` green (104 backend/25
-  frontend). Before retrying, the maintainer merges that branch and sets every credential the
-  refusal names on the service, plus S3 storage or `QS_ALLOW_LOCAL_MEDIA=1`, since production
-  settings refuse container-local media.
+  **Status 2026-12-07:** the first Railway deploy to the develop service crash-looped on an empty
+  `POSTHOG_API_KEY`; the fix (deploy refuses up front, the generated `predeploy.sh` runs a serving
+  preflight) is on `v90`. `origin/develop` (`645c34e`) holds the migrated branch with that adoption
+  (contract 188/188, `make check` green); local `develop` adds the `.dockerignore` and
+  `make prod-local` adoptions (`06a1790`, `54e68c3`, `e140fff`), not pushed. Before retrying, the
+  maintainer pushes `develop` and sets every credential the refusal names on the service, plus S3
+  storage or `QS_ALLOW_LOCAL_MEDIA=1`, since production settings refuse container-local media.
   **Candidate and deploy evidence:** the site's a1/a2 baseline is the stamped `0.90.0` =
   `ed98fbd28` and the twelve `splits/<module>-module/0.90.0` seals; its checks compared the
   installed wheel hashes and each embedded module commit with the hashes and seal commits in
@@ -406,14 +399,6 @@ deletion is operator-gated.
   remaining slice. **Gate:** the site's own checks; any
   QuickScale fix reruns the SA448 gates. why → design-system step 15
 
-- [x] **SA602 — Rehearse the production image locally before a Railway deploy. Tier 2-full, Track 1.**
-
-- [x] **SA599 — Refine experto-ai-web before bap-web. Tier 2-full, Track 1. Plan first.**
-
-- [x] **SA601 — Keep nested `node_modules` out of generated image builds. Tier 2-fast, Track 1.**
-
-- [x] **SA600 — Carry the experto-ai-web lessons into the migration procedure. Tier 2-fast, Track 1.**
-
 - [ ] **SA396 — Migrate bap-web. Tier 2-full, Track 1.**
   **Scope:** step 15. bap-web is at 0.89.0, inside the supported source window, so the route is the
   **migration tool** (`make website-migrate-iterate`, which generates the recipient), not the prompt-driven port. Apply the confirmed
@@ -433,7 +418,7 @@ deletion is operator-gated.
   `properties` stays project-owned on the kit partials, with `client_extensions/` and the
   forms/admin/social/shell/error overrides preserved, and `forms_seed_presets` re-expressed where
   the recipient launcher no longer carries it. **No SPA** (design-system step 15, as
-  SA599 does for experto): every public and logged-in page (home, properties with search and
+  experto-ai-web's migration did): every public and logged-in page (home, properties with search and
   gallery, property detail, about, contact questionnaire, privacy, social pages, dashboard,
   profile, settings, orgs and the module pages) becomes a Django template on the kit partials
   under the one `base.html` header and footer, with Alpine or islands for interaction; the React
@@ -441,8 +426,8 @@ deletion is operator-gated.
   moving to Django view tests and Playwright checks. This is a planned slice of its own inside
   (a2), with its Plan block written before the code. Drop the static `/properties/` sitemap
   entry in this local slice and remove the site's `railway.json`. Once the pages are in their final shape, run the procedure's Phase 4 browser parity check
-  against the live site with the site's existing harness (`frontend/e2e/parity/`), updated to the
-  reviewed SA599 (4) shape, as an agent step; the maintainer only decides the differences it hands
+  against the live site with the site's existing harness (`frontend/e2e/parity/`), updated to
+  experto-ai-web's reviewed parity shape, as an agent step; the maintainer only decides the differences it hands
   back. Keep the site's other existing
   browser checks (`frontend/e2e`) as they are: a disposable-database browser fixture like
   experto's is not part of this ticket; if the local proof needs one, copy the SA395 (a2) shape
@@ -478,7 +463,7 @@ deletion is operator-gated.
   The [external verification decision](decisions.md#beta-site-external-verification-scope)
   assigns live actions and evidence to the maintainer.
   Follow the [project migration procedure](project_migration_procedure.md) and apply every item
-  of its experto-ai-web lessons checklist (SA600); the ticket marks each item applied or not
+  of its experto-ai-web lessons checklist; the ticket marks each item applied or not
   applicable, and any new lesson goes into the procedure.
   **Dependencies:** each slice after the previous. **Sizing:** donor adoption (a1), the
   tool run, page move and local proof (a2), the swap (a3), the deploy (b) and the deletion (c) are separate slices; each
