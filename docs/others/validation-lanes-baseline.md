@@ -106,8 +106,8 @@ own step and inside `test-e2e`.
    file again, and the `coverage-policy` and `worker-pool` static workers re-run three
    more files that `check-gate-suites` already covers.
 3. **The seal check needs no subtree split** (SA611). Freshness compares trees only
-   (`scripts/_publish_module_status.py:136-142`), and the split's tree equals `HEAD:<module path>`
-   (storage: both `6da66870ae4d`).
+    (`scripts/_publish_module_status.py:136-142`), and the split's tree equals `HEAD:<module path>`
+    (storage: both `6da66870ae4d`).
 4. **Two unit test files are pinned by `loadfile`** (SA610; SA607 amended to depend on the
    re-measure).
 5. **One E2E class is the CLI lane** (SA612). Its tests are independent: function-scoped
@@ -178,3 +178,10 @@ The raw logs and the exact scripts used are outside the repository, in
 `~/code/quickscale-lane-baseline-2026-12-07/` (`logs/`, `harness/chain.sh` runs §5 steps 1–2,
 `harness/gatewatch.sh`, `harness/sumdur.py`). They are local to the machine that produced them; this
 document holds every number the tickets rely on.
+
+## 7. SA611 re-measurement (2026-12-07)
+
+`make release-check-module-seals` took 1.69 s (2026-12-07, load 2.94/5.04/4.18, available memory
+13 GB) with all twelve modules sealed and exit 0, after freshness began reading `HEAD:<module path>`
+and the seal tags and split branches were resolved in one batched `ls-remote`. The baseline remains
+608 s in §2.
