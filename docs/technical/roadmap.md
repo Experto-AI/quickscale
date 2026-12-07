@@ -254,8 +254,8 @@ Next ready work: SA395 (Track 1), SA609 (Track 2)
 |---|---|---|---|---|---|---|
 | 1 | SA395 | yes: no open dependency | yes: SA395 (b) | when the maintainer records served pages, login, the contact POST, the tested revert result and the verified Railway settings for the candidate in its `CUTOVER.md` | after the deploy evidence closes the ticket, serialized queue | — |
 | 2 | SA609 | yes: no open dependency | yes: SA609 | when `make ci ONLY=coverage` starts its stage within about 10 s, each of the four suites runs once per `make ci`, and a seeded failure in `scripts/test_ci_local_parallel.py` still fails `make ci` | after a clean review of SA609, serialized queue | — |
-| 3 | SA608 | in progress in `quickscale-wt-track3` (dirty tree) | yes: SA608 | when a docs-only change skips the heavy gates, a registry change and every fail-open case run every gate, the path-to-gates table test covers selection, and the Adaptive `change` tier names `make check-fast` | after a clean review of SA608, serialized queue | — |
-| 4 | SA612 | in progress in `quickscale-wt-track4` (dirty tree) | yes: SA612 | when with 2 workers per lane the CLI lane falls from 1443 s to about 1000 s or less and the e2e stage follows it (record workers and load); the same 57 CLI tests pass; no Docker resource is left behind (`make test-e2e` cleanup report) | after a clean review of SA612, serialized queue | — |
+| 3 | SA608 | in progress in `quickscale-wt-track3` (2 commits ahead) | yes: SA608 | when a docs-only change skips the heavy gates, a registry change and every fail-open case run every gate, the path-to-gates table test covers selection, and the Adaptive `change` tier names `make check-fast` | after a clean review of SA608, serialized queue | — |
+| 4 | SA612 | in progress in `quickscale-wt-track4` (1 commits ahead) | no: user triage of the open findings | `make test-e2e` | after a clean review of `5a20fc7eb..HEAD`, serialized queue | — |
 
 Track 1's next item is SA395 (b): production is live, and the maintainer's login, contact POST and revert checks close it; SA396 follows it.
 
@@ -608,6 +608,18 @@ deletion is operator-gated.
   workers and load); the same 57 CLI tests pass; no Docker resource is left behind (`make test-e2e`
   cleanup report). **Dependencies:** none. **Sizing:** one class split. **Gate:** `make test-e2e`.
   why → user request 2026-12-07
+  **Progress 2026-12-07:** checkpoint `2ca899221` on the detached track-4 worktree, not merged,
+  green: focused checks; the two-worker gate has not run. The class split, per-worker port
+  reservation, retained lock, tests and docs are in the checkpoint.
+  **Closure criteria:** (1) the E2E runner rejects pytest argument-file and unsupported selector
+  tokens before port allocation, with controls that observe the allocation and launch; (2) the
+  retained-port lock path resolves without `CDPATH` lookup and cleanup removes only the `mktemp`
+  directory, covered for the Make recipe's relative invocation and success/early-failure cleanup;
+  (3) a documented node-id focus selects only the intended tests in its lane, or the interface
+  narrows to `-k`, proven with real collection; (4) the E2E re-measurement procedure uses the
+  runner's supported duration output. Re-review `5a20fc7eb..HEAD` as one delta.
+  **Resume:** read `git log -1 2ca899221` first. The next delivery reviews `5a20fc7eb..HEAD` as
+  one delta, checkpoint included.
 
 - [ ] **SA613 — Overlap the `test-cov` phases. Tier 2-fast, Track 2.**
   **Scope:** `make test-cov REQUIRE_BACKUPS_COVERAGE=1` (`Makefile:677`, called from
