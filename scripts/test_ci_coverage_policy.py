@@ -706,6 +706,10 @@ class TestMakefileGateTargetDerivation:
             str(self.MAKEFILE_PATH),
             f"PYTHON={sys.executable}",
             "MAKE=true",
+            # The serial opt-out keeps the literal `$(MAKE) $(CHECK_GATE_TARGETS)`
+            # line; the default concurrent lane passes the same list to
+            # scripts/run_check_gates.sh (SA604).
+            "CHECK_PARALLEL=0",
         ]
         if registry is not None:
             command.append(f"GATE_REGISTRY={registry}")
@@ -726,7 +730,11 @@ class TestMakefileGateTargetDerivation:
         )
 
         expected = "true " + " ".join(_registry_check_targets())
-        assert expected in result.stdout.splitlines(), (
+        recipe_lines = [
+            line.strip().removesuffix("\\").strip().removesuffix(";")
+            for line in result.stdout.splitlines()
+        ]
+        assert expected in recipe_lines, (
             f"Make did not derive the bounded registry target list from {cwd}: {result.stdout}"
         )
         return expected

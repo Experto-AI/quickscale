@@ -214,9 +214,10 @@ operation or failed release proof that requires early delivery.
 | SA600 | Carry the experto-ai-web lessons into the migration procedure | 1 | — | Required |
 | SA396 | Migrate bap-web | 1 | SA600 | Required |
 | SA397 | Release v0.90 | 1 | SA395, SA396 | Required |
-| SA604 | Run the `make check` lanes concurrently | 2 | — | Optional |
-| SA605 | Cache the verified Trivy download | 2 | SA604 | Optional |
-| SA606 | Add a change-aware `make check-fast` | 2 | SA604 | Optional |
+| SA607 | Run the unit-test sections concurrently | 2 | — | Optional |
+| SA605 | Cache the verified Trivy download | 2 | — | Optional |
+| SA606 | Merge the duplicated git base-ref helpers | 2 | — | Optional |
+| SA608 | Add a change-aware `make check-fast` | 2 | SA606 | Optional |
 
 A dash means the task consumes no other open task. Table order adds no edges. Track N uses
 `../quickscale-wt-trackN`. Integrate migration and publication work into `v90` and post-release
@@ -235,29 +236,29 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | SA600 → SA395 → SA396 | SA397 | — |
-| 2 | SA604 → SA605 → SA606 | — | — |
+| 2 | SA607 → SA605 → SA606 → SA608 | — | — |
 | 3 | — | — | — |
 | 4 | — | — | — |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA600 → SA395 … SA396 ► SA397 ► —
-Track 2: SA604 → SA605 → SA606 ► — ► —
+Track 2: SA607 → SA605 → SA606 → SA608 ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: SA600 (Track 1), SA604 (Track 2)
+Next ready work: SA600 (Track 1), SA607 (Track 2)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA600 | yes: no open dependency | yes: SA600 | when every listed insight is in the procedure's checklist or explicitly marked experto-only with the reason, and no link targets the deleted migration records | after a clean review of SA600, serialized queue | — |
-| 2 | SA604 | yes: no open dependency | yes: SA604 | when `make check` runs its gate lane beside the unit lane, reports every failing gate with its log, and `CHECK_PARALLEL=0` keeps the serial run | after a clean review of SA604, serialized queue | — |
+| 2 | SA607 | yes: no open dependency | yes: SA607 | when `make test-unit` runs core, cli and ui at once with separate coverage data and reports, every coverage threshold still applies, and the unit lane is clearly shorter | after a clean review of SA607, serialized queue | — |
 | 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 | 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
 
 Track 1's next dispatch is SA600, the migration-procedure lessons (Tier 2-fast). SA602 closed 2026-12-07: the generated `make prod-local` target builds the production image, rehearses the pre-deploy and serving steps against a disposable database and requires `/ready/` 200, with its contract adoption step, tests and docs; experto-ai-web adopted it. SA601 closed 2026-12-06: the generated `.dockerignore` keeps the root `node_modules/` rule and adds `**/node_modules`, with its contract adoption step and tests; experto-ai-web adopted both on `develop` (site commits `06a1790` and `54e68c3`) and its `docker compose up --build` on `PORT=8001`/`QS_FRONTEND_HOST_PORT=5174` came up healthy with the stock image and no `quickscale status` drift. SA599 closed 2026-12-06: slice (6), the swap, delivered `~/code/experto-ai-web` as the migrated recipient on site branch `migrate/v0.90.0` at `cb95651`, with the donor `fec74c5` history joined and the donor preserved untouched at `~/code/experto-ai-web-pre-v0.90`; the swapped checkout passed `make check` (104 backend/25 frontend), `make test-e2e` (62 Chromium), `quickscale status` (no drift) and a confirmed `quickscale update`, with no push. The preceding slices' evidence is in the migration record.
 
-Track 2's next dispatch is SA604, the concurrent `make check` lanes (Tier 2-fast). SA603 closed 2026-12-07: `make check` is green on `v90` again (the rule 37 deploy-preflight exception, the fresh-first Makefile identity rewrite, filelock 4.3.3 for the dependency scan) and its serial run fell from 21.3 to 13.1 minutes, because the quality gate's module discovery no longer walks `.git` and `.venv` four times per run (the scripts suite fell from 528 s to about 15 s for that file). Baseline per step after SA603: test-unit 414 s, check-dependency-vulnerabilities 96 s, check-project-contract-vintage, check-core-compat, check-module-conventions and check-security-negative-probes about 35 s each, check-secret-scanning 26 s, every other step under 15 s.
+Track 2's next dispatch is SA607, the concurrent unit-test sections (Tier 2-fast). Each Track 2 slice is self-contained: hand it to a fresh session with only its ticket. SA604 closed 2026-12-07: `make check` starts every registry gate in the background through `scripts/run_check_gates.sh` while lint, typecheck and the unit lane run, replays the gate logs in registry order and reports every failing gate; `CHECK_PARALLEL=0` keeps the serial run. Its wall time fell from 788 s to 468 s, and the unit lane (core 176 s then cli 238 s, under load) is now the critical path, with the gate lane (scripts suite 119 s) finishing well before it. SA603 closed 2026-12-07: `make check` is green on `v90` again (the rule 37 deploy-preflight exception, the fresh-first Makefile identity rewrite, filelock 4.3.3 for the dependency scan) and its serial run fell from 21.3 to 13.1 minutes, because the quality gate's module discovery no longer walks `.git` and `.venv` four times per run (the scripts suite fell from 528 s to about 15 s for that file). Baseline per step after SA603: test-unit 414 s, check-dependency-vulnerabilities 96 s, check-project-contract-vintage, check-core-compat, check-module-conventions and check-security-negative-probes about 35 s each, check-secret-scanning 26 s, every other step under 15 s.
 
 Site migrations stay serial.
 Tracks 3 and 4 run the early post-release lane from the [v0.91 backlog](roadmap-v91.md).
@@ -511,49 +512,90 @@ deletion is operator-gated.
 
 - [x] **SA603 — Restore a green `make check` and fix the gate-suite slowdown. Tier 2-fast, Track 2.**
 
-- [ ] **SA604 — Run the `make check` lanes concurrently. Tier 2-fast, Track 2.**
-  **Scope:** `make check` runs every registry gate one after another although none declares a
-  dependency and `make ci` already fans the same gates out. Run two lanes at once: the unit lane
-  (`test-unit`, still core → cli → ui, because the sections share `./.coverage` and `htmlcov/`) and
-  the static lane (lint, typecheck, then every `CHECK_GATE_TARGETS` gate concurrently through a
-  launcher that reuses the `make ci` worker primitives in `scripts/_qs_jobs.sh`: per-gate log,
-  join all, replay in registry order, failing-gate summary). The generated-wiring checks and the
-  frontend lint stay after the join. `CHECK_PARALLEL=0` keeps today's serial run; `QUIET=1` keeps
-  its contract. Child makes get no inherited jobserver flags, and the gate-suite pytest pool is
-  sized so the two lanes do not oversubscribe CPU. **Files:** `Makefile` (`check`, help),
-  `scripts/_qs_jobs.sh`, a new `scripts/run_check_gates.sh`, `scripts/test_ci_coverage_policy.py`
-  (the dry-run target line and the two fake-make gate-failure tests pin the old line), a new launcher
-  test beside `scripts/test_ci_local_parallel.py`, `docs/technical/development.md`.
-  **Acceptance:** a green run passes in clearly less wall time than the serial run; an injected gate
-  failure exits non-zero, replays that gate's log and still reports the other gates; the serial
-  opt-out matches the old order; an interrupt leaves no worker behind. **Dependencies:** none.
-  **Sizing:** one recipe, one launcher, their tests. **Gate:** release tier (shared local gate).
-  why → user request 2026-12-07
+- [x] **SA604 — Run the `make check` gates concurrently. Tier 2-fast, Track 2.**
+
+- [ ] **SA607 — Run the unit-test sections concurrently. Tier 2-fast, Track 2.**
+  **Scope:** after SA604 the unit lane is `make check`'s critical path. `test-unit` (`Makefile`,
+  target `test-unit`) runs core, then cli, then ui, each a `pytest -n $(PYTEST_XDIST_WORKERS)
+  --dist loadfile` run from the repo root (measured under `make check` load on 2026-12-07: core
+  176 s, cli 238 s, ui a few seconds; the gate lane ends at about 120 s). The sections cannot simply
+  overlap today because they share coverage output: no `COVERAGE_FILE` is set, so all write
+  `./.coverage` (pytest-cov erases it at start and combines xdist parts at the end), and both core
+  (`--cov-report=html` in `quickscale_core/pyproject.toml` addopts) and cli (`CLI_UNIT_COV_ARGS`)
+  write `./htmlcov/`. Give each section its own `COVERAGE_FILE` and HTML directory (the safe
+  pattern is `make test-cov`: per-phase `COVERAGE_FILE` in a `mktemp -d`, then `coverage combine`),
+  run the sections as concurrent workers with ordered log replay (reuse `scripts/_qs_jobs.sh`, as
+  `scripts/run_check_gates.sh` does), split the xdist workers between them instead of giving each
+  the full `PYTEST_XDIST_WORKERS`, and keep `RESET_FAILURE_CACHES` / `RECORD_FAILURES_ON_FAIL`
+  (`.quickscale/last-failures.json`, read by `make retry`) correct when several sections fail.
+  Start with the cheaper fix: the cli suite (4436 tests, 269 s with `-n 16 --dist loadfile
+  --no-cov`, 2026-12-07) has its slowest tests clustered in two files that `loadfile` pins to one
+  worker each: `quickscale_cli/tests/test_website_migration_iterate.py` (dozens of 2.6–5 s tests)
+  and `quickscale_cli/tests/utils/test_compose_namespace_recovery.py` (5–9.5 s tests). Sum each
+  file's durations; if one bounds the run, split it by theme (as the quality-gate file was the
+  whole scripts-suite slowdown in SA603) before or instead of the concurrent sections. Focused runs
+  (`K=`/`ARGS=`) and `PYTEST_XDIST_WORKERS=0` stay serial. **Files:** `Makefile` (`test-unit`, the
+  `*_UNIT_COV_ARGS`), possibly a small `scripts/run_unit_sections.sh`,
+  `scripts/test_focused_test_targets.py` and `scripts/test_ci_coverage_policy.py` (they pin the
+  `test-unit` recipe and the QUIET unit delegation), `docs/technical/validation_policy.md`.
+  **Acceptance:** each section's coverage threshold still fails a short run; the core, cli and ui
+  XML reports land where CI reads them (`quickscale_*/coverage.xml`); `make retry` replays every
+  failed section; `make check` wall time drops clearly below 468 s. **Dependencies:** none.
+  **Sizing:** one recipe plus coverage plumbing. **Gate:** release tier (shared local gate); run
+  `make check` and `make check-gate-suites`. why → user request 2026-12-07
 
 - [ ] **SA605 — Cache the verified Trivy download. Tier 2-fast, Track 2.**
-  **Scope:** `acquire_trivy()` downloads the pinned release on every run, and the negative probes
-  download it again. Keep the verified binary under the user cache keyed by version and pinned
-  sha256, re-verify it on every use and download only on a miss; give the three Trivy users one
-  explicit database cache directory so concurrent gates do not refresh it at once. **Files:**
-  `scripts/_security_gates_trivy.py`, `scripts/_security_gates_probes.py`, `scripts/_security_gates_support.py`,
-  their tests. **Acceptance:** a warm run of `make check-dependency-vulnerabilities` skips the
-  download; a corrupted cached binary is refused and replaced; the negative probes still fail
-  closed. **Dependencies:** SA604. **Sizing:** one acquisition helper. **Gate:** release tier
-  (security gate). why → user request 2026-12-07
+  **Scope:** `acquire_trivy()` (`scripts/_security_gates_trivy.py`) downloads the pinned v0.74.0
+  tarball from GitHub into a throwaway temp dir on every run, verifies its sha256 and extracts it;
+  `scripts/_security_gates_probes.py` downloads it again for the negative probes. Keep the verified
+  archive under the user cache (for example `~/.cache/quickscale/tools/trivy-<version>/`) keyed by
+  version and pinned sha256; re-verify the hash on every use and download only on a miss or
+  mismatch. The Trivy invocations pass no `--cache-dir`, so the vulnerability database lives in the
+  shared `~/.cache/trivy` (1.8 GB, refreshed about daily), and since SA604 the three Trivy users
+  (`check-dependency-vulnerabilities`, `check-security-negative-probes`,
+  `check-security-static-analysis`) run at the same time under `make check`: give them one explicit
+  cache directory and make sure only one database refresh runs at a time (a lock or a pre-warm
+  step). Measured 2026-12-07: the dependency gate took 96 s including a database refresh; it also
+  renders a full `showcase_react` project only to scan its Dockerfile, so check whether the
+  Dockerfile can be rendered alone. gitleaks (`scripts/check_secret_scanning.py`) and actionlint
+  (`scripts/check_generated_workflow_lint.py`) download the same way; share the helper if it fits
+  without new risk. **Files:** `scripts/_security_gates_trivy.py`, `scripts/_security_gates_probes.py`,
+  `scripts/_security_gates_support.py`, `scripts/test_security_gates.py`. **Acceptance:** a warm
+  `make check-dependency-vulnerabilities` skips the download; a corrupted cached archive is refused
+  and replaced; `make check-security-negative-probes` still fails closed on every known-bad input.
+  **Dependencies:** none. **Sizing:** one acquisition helper. **Gate:** release tier (security
+  gate). why → user request 2026-12-07
 
-- [ ] **SA606 — Add a change-aware `make check-fast` for the inner loop. Tier 2-full, Track 2.**
-  **Scope:** run lint, typecheck and unit tests for the touched sections and only the gates whose
-  registry `trigger_inputs` match a changed path (working tree, index and commits since the merge
-  base); a registry, Makefile or unknown change runs everything. Print the skipped gates and why,
-  and say the target does not replace `make check`. Amend the registry contract that
-  `trigger_inputs` never decide whether a gate runs: still true for `make check` and CI. First
-  merge the duplicated base-ref helpers of `scripts/check_commit_testimony.py` and
-  `scripts/_vintage_git.py` into one module. **Files:** `Makefile`, `scripts/gate_registry.json`
-  description, `scripts/sync_ci_gate_jobs.py` validation, the shared git helper, a selection
-  script and its tests, `docs/technical/development.md`. **Acceptance:** a docs-only change skips
-  the heavy gates; a registry change runs every gate; no git or a detached head fails open to the
-  full set. **Dependencies:** SA604. **Sizing:** one selector plus the helper merge. **Gate:**
-  release tier. why → user request 2026-12-07
+- [ ] **SA606 — Merge the duplicated git base-ref helpers. Tier 1, Track 2.**
+  **Scope:** `scripts/check_commit_testimony.py` (`_event_base_ref`, `_select_base_ref`,
+  `_resolve_commit`, `_range_base`, `_commit_paths`, `_staged_paths`) and `scripts/_vintage_git.py`
+  (`_select_base_ref`, `_range_base`, `_commit_paths`, `_staged_paths`, `_is_ancestor`) hold two
+  copies of the same base-ref and changed-path logic, keyed on different environment variables
+  (`TESTIMONY_BASE_REF`, `PROJECT_VINTAGE_BASE_REF`). Move the shared logic into one private module
+  under `scripts/` with the environment variable as a parameter, keep each gate's behaviour and
+  messages unchanged, and add a working-tree changed-path helper (`git diff --name-only` against
+  the index and HEAD, plus untracked files) for SA608. **Files:** the two modules, the new helper,
+  `scripts/test_check_commit_testimony.py`, `scripts/test_check_project_contract_vintage*.py`.
+  **Acceptance:** both gates' suites pass unchanged; one implementation remains.
+  **Dependencies:** none. **Sizing:** a mechanical extraction. **Gate:** `make check`.
+  why → user request 2026-12-07
+
+- [ ] **SA608 — Add a change-aware `make check-fast` for the inner loop. Tier 2-full, Track 2.**
+  **Scope:** a new target that runs lint, typecheck and unit tests for the touched sections only,
+  plus the registry gates whose `trigger_inputs` path globs (`scripts/gate_registry.json`) match a
+  changed path: working tree, index and commits since the merge base with the base branch, through
+  SA606's helper. A change to the registry, the `Makefile`, `scripts/gates.mk` or any path no rule
+  places runs every gate; no git or a detached head fails open to the full set. Print the skipped
+  gates and why, and end with a note that the target does not replace `make check`. The registry's
+  description says `trigger_inputs` never decide whether a gate runs: amend it to "never in `make
+  check` or CI; `make check-fast` may skip a gate whose inputs did not change", and keep
+  `scripts/sync_ci_gate_jobs.py` and `scripts/check_gate_parity.py` passing. Launch the selected
+  gates through `scripts/run_check_gates.sh`. **Files:** `Makefile` (`check-fast`, help under
+  "Inner loop"), a selector script and its tests, the `scripts/gate_registry.json` description,
+  `docs/technical/validation_policy.md`. **Acceptance:** a docs-only change skips the heavy gates;
+  a registry change runs every gate; the fail-open cases run every gate; a path → gates table test
+  covers selection. **Dependencies:** SA606. **Sizing:** one selector plus wiring.
+  **Gate:** release tier. why → user request 2026-12-07
 
 ## Out of scope for this release
 

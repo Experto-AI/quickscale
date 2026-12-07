@@ -194,6 +194,10 @@ CI_STAGE_ARGS := $(strip \
 #   make ci CI_PARALLEL=0
 JOBS_TRANSPORT := $(call transport_value,JOBS)
 CI_PARALLEL_TRANSPORT := $(call transport_value,CI_PARALLEL)
+# `make check` runs the registry gates concurrently with lint, typecheck and
+# the unit lane unless CHECK_PARALLEL=0 (SA604).  Only the literal opt-out
+# words are recognised, so the value never reaches a shell.
+CHECK_GATES_SERIAL := $(filter 0 off serial none,$(CHECK_PARALLEL))
 
 # A narrowed run measures almost no code, so the 90% coverage gate would fail
 # even when every selected test passes.  That failure is meaningless and it is
@@ -293,7 +297,8 @@ help:
 	@echo "  make test-unit            - Run DB-free unit tests only (core + CLI + UI kit)"
 	@echo ""
 	@echo "Before you push (gates):"
-	@echo "  make check                - Fast gate: lint + typecheck + unit tests + repo gates"
+	@echo "  make check                - Fast gate: lint + typecheck + unit tests, repo gates in parallel"
+	@echo "                             (every failing gate is reported; CHECK_PARALLEL=0 runs them serially)"
 	@echo "  make check QUIET=1        - Same commands as check, output captured on success"
 	@echo "  make ci                   - Full local-CI parity (adds integration when PostgreSQL available)"
 	@echo "  make ci-e2e               - Full local CI including E2E (slow — Docker + Playwright)"
@@ -337,6 +342,7 @@ help:
 	@echo "  PYTEST_XDIST_WORKERS=0|N  - Serial run (0) or pinned worker count (default: auto)"
 	@echo "  JOBS=N                    - Cap concurrent module workers for test-integration (default: unlimited)"
 	@echo "  CI_PARALLEL=0             - Run make ci static stages serially instead of concurrent fan-out"
+	@echo "  CHECK_PARALLEL=0          - Run make check's repository gates serially after the unit tests"
 	@echo ""
 	@echo "Docs:"
 	@echo "  make docs                 - Mirror docs/contrib guides into .cursor/rules"
@@ -1389,6 +1395,11 @@ fix: format lint-fix
 # Fast pre-commit gate: lint + typecheck + UNIT tests + repository gates.
 # (Integration/E2E live in `make ci` / `make ci-e2e`.)
 #
+# The repository gates start first, in the background, through
+# scripts/run_check_gates.sh (one worker per gate, logs replayed in registry
+# order after lint, typecheck and the unit lane finish).  CHECK_PARALLEL=0
+# keeps the serial `$(MAKE) $(CHECK_GATE_TARGETS)` run after the unit lane.
+#
 #   make check           - full output, respects section flags (-- --core, MODULE=…)
 #   make check QUIET=1    - quiet on success for LLM/agent use (flat SRC/TEST dirs,
 #                           ruff/mypy --quiet, pytest output shown only on failure)
@@ -1400,6 +1411,17 @@ fix: format lint-fix
 check:
 	@$(PYTHON) scripts/check_workflow_security.py --preflight
 	@set -e; \
+	check_gates_pid=""; \
+	check_gates_log=""; \
+	if [ -z "$(CHECK_GATES_SERIAL)" ]; then \
+		check_gates_log=$$(mktemp "$${TMPDIR:-/tmp}/quickscale-check-gates-log.XXXXXX"); \
+		MAKE="$(MAKE)" QUIET="$(QUIET)" "$(MAKEFILE_ROOT)scripts/run_check_gates.sh" $(CHECK_GATE_TARGETS) > "$$check_gates_log" 2>&1 & \
+		check_gates_pid=$$!; \
+		trap 'if [ -n "$$check_gates_pid" ]; then kill -TERM "$$check_gates_pid" 2>/dev/null || true; wait "$$check_gates_pid" 2>/dev/null || true; fi; rm -f "$$check_gates_log"' EXIT; \
+		if [ -z "$(QUIET)" ]; then \
+			echo "🚀 Repository gates run concurrently in the background (CHECK_PARALLEL=0 runs them serially)."; \
+		fi; \
+	fi; \
 	if [ -n "$(QUIET)" ]; then \
 		q_src_dirs=""; \
 		if [ -n "$(filter quickscale,$(ACTIVE_SECTIONS))" ]; then \
@@ -1480,7 +1502,20 @@ check:
 			$(MAKE) test-unit SECTIONS="$$sections_for_test_unit" MODULE="$(MODULE)"; \
 		fi; \
 	fi; \
-	$(MAKE) $(CHECK_GATE_TARGETS)
+	if [ -n "$$check_gates_pid" ]; then \
+		if [ -z "$(QUIET)" ]; then \
+			echo "⏳ Waiting for the repository gates..."; \
+		fi; \
+		check_gates_status=0; \
+		wait "$$check_gates_pid" || check_gates_status=$$?; \
+		check_gates_pid=""; \
+		cat "$$check_gates_log"; \
+		if [ "$$check_gates_status" -ne 0 ]; then \
+			exit "$$check_gates_status"; \
+		fi; \
+	else \
+		$(MAKE) $(CHECK_GATE_TARGETS); \
+	fi
 	@# SA425: the workspace-package roster and its generated Make include must be current.
 	$(PYTHON) "$(MAKEFILE_ROOT)scripts/workspace_packages.py" --check \
 		--registry "$(GATE_REGISTRY)" \
