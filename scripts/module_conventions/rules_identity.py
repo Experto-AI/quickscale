@@ -225,6 +225,11 @@ RULE_37_ALLOWED_BRANCHES: dict[tuple[str, str, str], str] = {
         "dependencies from its backend option; the manifest dependency model "
         "carries names only, so the condition has no generic home yet"
     ),
+    ("cli", "commands/_deploy_service_config.py", "storage"): (
+        "the deploy preflight mirrors production serving's local-media refusal, "
+        "which turns on storage's backend option; the manifest declares no "
+        "media-backend capability, so the condition has no generic home yet"
+    ),
     ("cli", "commands/_module_embed.py", "auth"): (
         "auth's split-branch migration gate runs before the embedded module is "
         "importable, so it cannot live in the module's adapter"

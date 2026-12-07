@@ -139,7 +139,10 @@ discover_python_modules() {
 
     local modules=()
 
-    # Find all directories with pyproject.toml (excluding root repo pyproject.toml)
+    # Find all directories with pyproject.toml (excluding root repo pyproject.toml).
+    # Hidden directories (.git, .venv, .quickscale scratch projects) and
+    # node_modules hold no workspace packages; pruning them keeps discovery
+    # from walking the whole object store and site-packages.
     while IFS= read -r pyproject_file; do
         local package_dir=$(dirname "$pyproject_file")
         local src_dir="$package_dir/src"
@@ -151,7 +154,8 @@ discover_python_modules() {
                 modules+=("$src_dir")
             fi
         fi
-    done < <(find "$ROOT" -name "pyproject.toml" -type f ! -path "$ROOT/pyproject.toml" 2>/dev/null)
+    done < <(find "$ROOT" \( -type d ! -path "$ROOT" \( -name ".*" -o -name node_modules \) \) -prune \
+        -o -name "pyproject.toml" -type f ! -path "$ROOT/pyproject.toml" -print 2>/dev/null)
 
     # SA278(b): the governance code under scripts/ meets the same quality bar
     # as package source.  Its test files stay out, named the way this
@@ -180,8 +184,14 @@ get_module_paths() {
     #
     # Discovery is the only source: when it finds nothing, the gate fails
     # closed instead of silently analyzing a hardcoded fallback list (SA259).
+    # main() discovers once into DISCOVERED_MODULE_PATHS; each analyzer reads
+    # that result instead of repeating the filesystem walk.
     local discovered
-    discovered=$(discover_python_modules)
+    if [ -n "${DISCOVERED_MODULE_PATHS+set}" ]; then
+        discovered="$DISCOVERED_MODULE_PATHS"
+    else
+        discovered=$(discover_python_modules)
+    fi
 
     if [ -z "$discovered" ]; then
         print_error "Auto-discovery found no modules — refusing a hardcoded fallback list" >&2
@@ -1118,6 +1128,9 @@ main() {
 
     # Check all dependencies are installed
     check_dependencies
+
+    # Discover the analyzed paths once for every analyzer below.
+    DISCOVERED_MODULE_PATHS=$(discover_python_modules)
 
     # Run all analyses
     analyze_dead_code
