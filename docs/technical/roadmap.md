@@ -248,14 +248,14 @@ Track 1: SA395 → SA396 ► SA397 ► —
 Track 2: SA605 → SA609 … SA615 ► — ► —
 Track 3: SA608 ► — ► —
 Track 4: SA612 → SA614 ► — ► —
-Next ready work: SA395 (Track 1), SA612 (Track 4)
+Next ready work: SA395 (Track 1), SA608 (Track 3), SA612 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA395 | yes: no open dependency | yes: SA395 (b) | when the maintainer records served pages, login, the contact POST, the tested revert result and the verified Railway settings for the candidate in its `CUTOVER.md` | after the deploy evidence closes the ticket, serialized queue | — |
 | 2 | SA605 | in progress in `quickscale-wt-track2` (dirty tree) | yes: SA605 | when a warm run skips every scanner download, a corrupted cached archive is refused and replaced, and the negative probes still fail closed | after a clean review of SA605, serialized queue | — |
-| 3 | SA608 | in progress in `quickscale-wt-track3` (2 commits ahead) | yes: SA608 | when a docs-only change skips the heavy gates, a registry change and every fail-open case run every gate, the path-to-gates table test covers selection, and the Adaptive `change` tier names `make check-fast` | after a clean review of SA608, serialized queue | — |
+| 3 | SA608 | yes: no open dependency | yes: SA608 | when a docs-only change skips the heavy gates, a registry change and every fail-open case run every gate, the path-to-gates table test covers selection, and the Adaptive `change` tier names `make check-fast` | after a clean review of SA608, serialized queue | — |
 | 4 | SA612 | yes: no open dependency | yes: SA612 | when with 2 workers per lane the CLI lane falls from 1443 s to about 1000 s or less and the e2e stage follows it (record workers and load); the same 57 CLI tests pass; no Docker resource is left behind (`make test-e2e` cleanup report) | after a clean review of SA612, serialized queue | — |
 
 Track 1's next item is SA395 (b), the maintainer-gated experto-ai-web deploy retry; SA396 follows it.
