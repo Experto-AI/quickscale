@@ -215,14 +215,13 @@ operation or failed release proof that requires early delivery.
 | SA397 | Release v0.90 | 1 | SA395, SA396 | Required |
 | SA605 | Cache the verified Trivy download | 2 | — | Optional |
 | SA609 | Stop `make ci` re-running its own harness suite serially | 2 | — | Optional |
-| SA611 | Compare module seal trees without a subtree split | 2 | — | Optional |
-| SA610 | Split the two unit test files that `loadfile` pins | 2 | — | Optional |
-| SA612 | Split the pinned CLI E2E development-workflow class | 2 | — | Optional |
-| SA606 | Merge the duplicated git base-ref helpers | 2 | — | Optional |
-| SA608 | Add a change-aware `make check-fast` | 2 | SA606 | Optional |
+| SA611 | Compare module seal trees without a subtree split | 3 | — | Optional |
+| SA610 | Split the two unit test files that `loadfile` pins | 4 | — | Optional |
+| SA612 | Split the pinned CLI E2E development-workflow class | 4 | — | Optional |
+| SA608 | Add a change-aware `make check-fast` | 3 | — | Optional |
 | SA613 | Overlap the `test-cov` phases | 2 | — | Optional |
-| SA614 | Run the orgs integration suite on several workers | 2 | — | Optional |
-| SA615 | Run the coverage and integration stages of `make ci` at once | 2 | SA613 | Optional |
+| SA614 | Run the orgs integration suite on several workers | 4 | — | Optional |
+| SA615 | Run the coverage and integration stages of `make ci` at once | 2 | SA613, SA614 | Optional |
 
 A dash means the task consumes no other open task. Table order adds no edges. Track N uses
 `../quickscale-wt-trackN`. Integrate migration and publication work into `v90` and post-release
@@ -241,32 +240,32 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | SA395 → SA396 | SA397 | — |
-| 2 | SA605 → SA609 → SA611 → SA610 → SA612 → SA606 → SA608 → SA613 → SA614 → SA615 | — | — |
-| 3 | — | — | — |
-| 4 | — | — | — |
+| 2 | SA605 → SA609 → SA613 → SA615 | — | — |
+| 3 | SA611 → SA608 | — | — |
+| 4 | SA610 → SA612 → SA614 | — | — |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA395 → SA396 ► SA397 ► —
 Track 2: SA605 → SA609 … SA615 ► — ► —
-Track 3: — ► — ► —
-Track 4: — ► — ► —
-Next ready work: SA395 (Track 1), SA605 (Track 2)
+Track 3: SA611 → SA608 ► — ► —
+Track 4: SA610 → SA612 … SA614 ► — ► —
+Next ready work: SA395 (Track 1), SA605 (Track 2), SA611 (Track 3), SA610 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA395 | yes: no open dependency | yes: SA395 (b) | when the maintainer records served pages, login, the contact POST, the tested revert result and the verified Railway settings for the candidate in its `CUTOVER.md` | after the deploy evidence closes the ticket, serialized queue | — |
 | 2 | SA605 | yes: no open dependency | yes: SA605 | when a warm run skips every scanner download, a corrupted cached archive is refused and replaced, and the negative probes still fail closed | after a clean review of SA605, serialized queue | — |
-| 3 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
-| 4 | — | no queued work | early lane: see `roadmap-v91.md` | — | — | — |
+| 3 | SA611 | yes: no open dependency | yes: SA611 | when `make release-check-module-seals` takes under 10 s with unchanged exit codes and stale messages | after a clean review of SA611, serialized queue | — |
+| 4 | SA610 | yes: no open dependency | yes: SA610 | when the split keeps 9918 passed and 27 skipped and no file sums above about 70 s | after a clean review of SA610, serialized queue | — |
 
 Track 1's next item is SA395 (b), the maintainer-gated experto-ai-web deploy retry; SA396 follows it.
 
 Track 2's next dispatch is SA605, the scanner download cache (Tier 2-fast), moved to the head because the per-run downloads failed three of four full `make ci` runs on 2026-12-07. Each Track 2 slice is self-contained: hand it to a fresh session with only its ticket. SA607 closed 2026-12-07: `make test-unit` runs its core, CLI and UI sections as concurrent worker pools through `scripts/run_unit_sections.sh`, with a per-section `COVERAGE_FILE`, `htmlcov_<section>/` reports, ordered log replay and the worker budget split across the sections; the measured unit lane fell from 414 s to 241 s, and focused or `PYTEST_XDIST_WORKERS=0` runs stay sequential. The slower lanes were measured on 2026-12-07 (24 cores, load under 7, 11–16 GB available): `make ci` stage by stage is about 13 minutes (harness prerequisite 55 s, static 203 s, coverage 382 s, integration 158 s) and its e2e stage another 24 minutes (1450 s), bound by one CLI E2E class that `--dist loadscope` pins to a single worker, while `make release-gate` spends 608 s of serial subtree splits on the seal check alone. A green end-to-end `make ci-e2e` took 1864 s (31 minutes, load 0.9 at start and 5.0 at the end): static 125 s, coverage 356 s, integration 144 s (orgs 141 s), e2e 1223 s (CLI lane 1221 s, Core 496 s), bypass-RLS 15 s. SA609–SA615 hold the measured fixes, cheap ones first; the full baseline and the re-measure procedure for after them are in [validation-lanes-baseline.md](../others/validation-lanes-baseline.md). `make quality` takes 28 s (complexity 11.3 s, duplication 10.7 s, dead code 2.6 s, large files 0.9 s) and already runs inside the static fan-out, so its analyzers get no ticket. SA604 closed 2026-12-07: `make check` starts every registry gate in the background through `scripts/run_check_gates.sh` while lint, typecheck and the unit lane run, replays the gate logs in registry order and reports every failing gate; `CHECK_PARALLEL=0` keeps the serial run. Its wall time fell from 788 s to 468 s, and the unit lane (core 176 s then cli 238 s, under load) is now the critical path, with the gate lane (scripts suite 119 s) finishing well before it. SA603 closed 2026-12-07: `make check` is green on `v90` again (the rule 37 deploy-preflight exception, the fresh-first Makefile identity rewrite, filelock 4.3.3 for the dependency scan) and its serial run fell from 21.3 to 13.1 minutes, because the quality gate's module discovery no longer walks `.git` and `.venv` four times per run (the scripts suite fell from 528 s to about 15 s for that file). Baseline per step after SA603: test-unit 414 s, check-dependency-vulnerabilities 96 s, check-project-contract-vintage, check-core-compat, check-module-conventions and check-security-negative-probes about 35 s each, check-secret-scanning 26 s, every other step under 15 s.
 
 Site migrations stay serial.
-Tracks 3 and 4 run the early post-release lane from the [v0.91 backlog](roadmap-v91.md).
+Since 2026-12-07 Tracks 3 and 4 take Track 2's queued CI and test-speed tickets on `v90` (Track 3: SA611 → SA608, the seal check and `make check-fast`; Track 4: SA610 → SA612 → SA614, the test splits and the orgs workers), so their early post-release lane from the [v0.91 backlog](roadmap-v91.md) is paused; Track 4's SA530 WIP checkpoint is kept on `archive/sa530-wip-checkpoint`. SA615 waits for SA614 because both change `scripts/test_integration.sh`. SA606 was folded into SA608 as its part (a). Shared files (`Makefile`, `CHANGELOG.md`, `validation_policy.md`) merge through the serialized queue; timing acceptance runs record the load, since three lanes may run suites at once.
 
 ### Audit integration and sizing
 
@@ -552,25 +551,21 @@ deletion is operator-gated.
   **Dependencies:** none. **Sizing:** one acquisition helper. **Gate:** release tier (security
   gate). why → user request 2026-12-07
 
-- [ ] **SA606 — Merge the duplicated git base-ref helpers. Tier 1, Track 2.**
-  **Scope:** `scripts/check_commit_testimony.py` (`_event_base_ref`, `_select_base_ref`,
-  `_resolve_commit`, `_range_base`, `_commit_paths`, `_staged_paths`) and `scripts/_vintage_git.py`
-  (`_select_base_ref`, `_range_base`, `_commit_paths`, `_staged_paths`, `_is_ancestor`) hold two
-  copies of the same base-ref and changed-path logic, keyed on different environment variables
-  (`TESTIMONY_BASE_REF`, `PROJECT_VINTAGE_BASE_REF`). Move the shared logic into one private module
-  under `scripts/` with the environment variable as a parameter, keep each gate's behaviour and
-  messages unchanged, and add a working-tree changed-path helper (`git diff --name-only` against
-  the index and HEAD, plus untracked files) for SA608. **Files:** the two modules, the new helper,
-  `scripts/test_check_commit_testimony.py`, `scripts/test_check_project_contract_vintage*.py`.
-  **Acceptance:** both gates' suites pass unchanged; one implementation remains.
-  **Dependencies:** none. **Sizing:** a mechanical extraction. **Gate:** `make check`.
-  why → user request 2026-12-07
-
-- [ ] **SA608 — Add a change-aware `make check-fast` for the inner loop. Tier 2-full, Track 2.**
-  **Scope:** a new target that runs lint, typecheck and unit tests for the touched sections only,
+- [ ] **SA608 — Add a change-aware `make check-fast` for the inner loop. Tier 2-full, Track 3.**
+  **Scope:** (a) Merge the duplicated git base-ref helpers first (formerly SA606, folded in
+  2026-12-07 because this ticket is its only consumer): `scripts/check_commit_testimony.py`
+  (`_event_base_ref`, `_select_base_ref`, `_resolve_commit`, `_range_base`, `_commit_paths`,
+  `_staged_paths`) and `scripts/_vintage_git.py` (`_select_base_ref`, `_range_base`,
+  `_commit_paths`, `_staged_paths`, `_is_ancestor`) hold two copies of the same logic keyed on
+  different environment variables (`TESTIMONY_BASE_REF`, `PROJECT_VINTAGE_BASE_REF`). Move it into
+  one private module under `scripts/` with the variable as a parameter, keep both gates' behaviour
+  and messages unchanged (their suites, `scripts/test_check_commit_testimony.py` and
+  `scripts/test_check_project_contract_vintage*.py`, pass unchanged), and add a working-tree
+  changed-path helper (`git diff --name-only` against the index and HEAD, plus untracked files)
+  that reports git failure distinctly from an empty change set. (b) Then a new target that runs lint, typecheck and unit tests for the touched sections only,
   plus the registry gates whose `trigger_inputs` path globs (`scripts/gate_registry.json`) match a
   changed path: working tree, index and commits since the merge base with the base branch, through
-  SA606's helper. A change to the registry, the `Makefile`, `scripts/gates.mk` or any path no rule
+  the (a) helper. A change to the registry, the `Makefile`, `scripts/gates.mk` or any path no rule
   places runs every gate; no git or a detached head fails open to the full set. Print the skipped
   gates and why, and end with a note that the target does not replace `make check`. The registry's
   description says `trigger_inputs` never decide whether a gate runs: amend it to "never in `make
@@ -581,12 +576,13 @@ deletion is operator-gated.
   `make lint` + `make typecheck` (keep the narrow pytest node line), and the `task` tier keeps
   `make check QUIET=1`, because a task never closes on a selection that trusts `trigger_inputs`
   to be complete; mirror the tier text in `docs/technical/validation_policy.md#validation-tiers`.
-  **Files:** `Makefile` (`check-fast`, help under "Inner loop"), a selector script and its tests,
+  **Files:** the two base-ref modules, the new helper and its tests, `Makefile` (`check-fast`, help under "Inner loop"), a selector script and its tests,
   the `scripts/gate_registry.json` description, `adaptive.intake.yml`,
   `docs/technical/validation_policy.md`. **Acceptance:** a docs-only change skips the heavy gates;
   a registry change runs every gate; the fail-open cases run every gate; a path → gates table test
   covers selection; the Adaptive `change` tier names `make check-fast` and the `task` tier still
-  names `make check`. **Dependencies:** SA606. **Sizing:** one selector plus wiring.
+  names `make check`; one base-ref implementation remains. **Dependencies:** none. **Sizing:** one
+  extraction, one selector plus wiring.
   **Gate:** release tier. why → user request 2026-12-07
 
 - [ ] **SA609 — Stop `make ci` re-running its own harness suite serially. Tier 1, Track 2.**
@@ -613,7 +609,7 @@ deletion is operator-gated.
   **Dependencies:** none. **Sizing:** a prerequisite and two worker lines. **Gate:** `make check`
   and `make check-gate-suites`. why → user request 2026-12-07
 
-- [ ] **SA610 — Split the two unit test files that `loadfile` pins. Tier 1, Track 2.**
+- [ ] **SA610 — Split the two unit test files that `loadfile` pins. Tier 1, Track 4.**
   **Scope:** every unit and coverage run uses `-n $(PYTEST_XDIST_WORKERS) --dist loadfile`
   (`Makefile:154`), which keeps a whole file on one worker. Measured on 2026-12-07 with
   `PYTEST_ADDOPTS=--durations=0` under `make ci ONLY=coverage` (13 workers, load under 7): the
@@ -635,7 +631,7 @@ deletion is operator-gated.
   clearly shorter (record before/after with load). **Dependencies:** none. **Sizing:** two test-file
   splits. **Gate:** `make check`. why → user request 2026-12-07
 
-- [ ] **SA611 — Compare module seal trees without a subtree split. Tier 2-fast, Track 2.**
+- [ ] **SA611 — Compare module seal trees without a subtree split. Tier 2-fast, Track 3.**
   **Scope:** `make release-check-module-seals` (`scripts/gates.mk:160`, the first step of
   `make release-gate` and the publish workflow's `check-module-seals`) took 608 s on 2026-12-07
   (load under 4). `_inspect` (`scripts/check_module_seals.py:80`) calls
@@ -656,7 +652,7 @@ deletion is operator-gated.
   seeded content change still reports **sealed but stale**. **Dependencies:** none. **Sizing:** one
   helper swap. **Gate:** release tier (publish gate). why → user request 2026-12-07
 
-- [ ] **SA612 — Split the pinned CLI E2E development-workflow class. Tier 2-fast, Track 2.**
+- [ ] **SA612 — Split the pinned CLI E2E development-workflow class. Tier 2-fast, Track 4.**
   **Scope:** `scripts/test_e2e.sh` runs each lane with `-n $E2E_XDIST_WORKERS --dist loadscope`
   (`scripts/test_e2e.sh:824`; the worker default is
   `min(nproc/2, MemAvailable_GiB/4, 4)`, `scripts/test_e2e.sh:172-189`, which gave 2 workers per lane
@@ -705,7 +701,7 @@ deletion is operator-gated.
   SA610 Phase 1 is shorter, so record both). **Sizing:** one recipe. **Gate:** release tier (shared
   coverage gate); run `make ci ONLY=coverage`. why → user request 2026-12-07
 
-- [ ] **SA614 — Run the orgs integration suite on several workers. Tier 2-fast, Track 2.**
+- [ ] **SA614 — Run the orgs integration suite on several workers. Tier 2-fast, Track 4.**
   **Scope:** `scripts/test_integration.sh` starts one background pytest per module (unbounded by
   default, `_QS_INTEGRATION_JOBS`, line ~469) with no xdist, so the largest module bounds the stage.
   Measured on 2026-12-07 (`make ci ONLY=integration`, load under 7): the module workers ran in
