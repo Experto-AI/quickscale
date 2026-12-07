@@ -373,7 +373,7 @@ The `quickscale deploy railway` command follows this contract-applied workflow:
    - Railway gates the deployment on ``/ready/`` (database reached, no pending migrations, and
      the database cache table present when that backend is selected); ``/healthcheck/`` stays a
      DB-free liveness probe
-   - Gunicorn defaults to 1 worker for the low-cost baseline unless ``GUNICORN_WORKERS`` or ``WEB_CONCURRENCY`` is set
+   - Gunicorn defaults to 1 worker with 4 threads for the low-cost baseline unless ``GUNICORN_WORKERS``/``WEB_CONCURRENCY`` or ``GUNICORN_THREADS`` is set
    - No separate migration or static file steps needed
 
 **Important Notes**:
@@ -387,7 +387,8 @@ The `quickscale deploy railway` command follows this contract-applied workflow:
 - **QS_RUNTIME_DB_URL Required**: Production serving fails closed without it. The CLI deploy sets it together with the role credentials; manual deployments must follow [Runtime Role Setup](#runtime-role-setup).
 - **Live State Required**: Re-deploys abort when Railway variables or services cannot be read. The CLI never treats an unreadable environment as empty, and it requires exactly one PostgreSQL service before writing configuration.
 - **Database URL Validation**: The selected database URL is validated at settings load. Production serving fails closed without `QS_RUNTIME_DB_URL`; the privileged pre-deploy commands require the superuser `DATABASE_URL`.
-- **Default Scaling Baseline**: Generated projects start with one Railway replica and one Gunicorn worker. Increase replicas in Railway if you want more containers; set `GUNICORN_WORKERS` or `WEB_CONCURRENCY` if you want more workers inside each container. These controls are independent.
+- **Default Scaling Baseline**: Generated projects start with one Railway replica and one Gunicorn worker running 4 threads. Increase replicas in Railway if you want more containers; set `GUNICORN_WORKERS` or `WEB_CONCURRENCY` if you want more workers inside each container, and `GUNICORN_THREADS` (default 4) for threads inside each worker. These controls are independent.
+- **Threads Before Workers**: One worker with 4 threads serves 4 requests at once. A thread waiting on the database or a vendor API lets another run, and each extra thread costs a few megabytes where each extra worker loads another full copy of the application. Add workers only when the container's CPU stays saturated. Persistent database connections are per thread, so expect up to workers × threads open PostgreSQL connections per replica. With more than one thread Gunicorn runs its `gthread` worker, whose `--timeout 60` restarts a stalled worker but does not cut off a single slow request. Set the sizing through these variables, not `GUNICORN_CMD_ARGS`: `start.sh` passes `--workers` and `--threads` on the command line, which Gunicorn applies after that variable.
 
 ## Runtime Role Setup
 

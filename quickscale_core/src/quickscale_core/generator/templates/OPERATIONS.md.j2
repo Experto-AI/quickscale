@@ -120,6 +120,23 @@ The generated project serves two separate probes:
 
 > **Note:** If you change `QS_RUNTIME_DB_URL` after deploying, restart the app services so the new connection takes effect.
 
+## Concurrency
+
+`start.sh` runs one Gunicorn worker with 4 threads, so a container serves 4 requests at once. A
+thread waiting on the database or a vendor API lets another run, and each extra thread costs a few
+megabytes where each extra worker loads another copy of the application, so raise threads before
+workers:
+
+- `GUNICORN_THREADS` — threads per worker (default `4`).
+- `GUNICORN_WORKERS`, then `WEB_CONCURRENCY` — worker processes (default `1`). Add workers only
+  when the container's CPU stays saturated.
+
+Each thread keeps its own persistent database connection, so plan for up to workers × threads
+PostgreSQL connections per replica. Set these variables rather than `--workers` or `--threads` in
+`GUNICORN_CMD_ARGS`: `start.sh` passes both flags on the command line, which Gunicorn applies after
+that variable. With more than one thread Gunicorn runs its `gthread` worker, whose `--timeout 60`
+restarts a stalled worker but does not cut off a single slow request.
+
 ## Logging
 
 Django application records and Gunicorn access events are JSON lines. `gunicorn.conf.py` binds the

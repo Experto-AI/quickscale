@@ -2076,6 +2076,20 @@ steps:
       - "Run `quickscale apply` (or `quickscale update` when the project embeds modules) from a clean tree to record the step once both targets verify. A project generated from the updated template already carries both lines; an existing project that is missing either line needs the edit regardless of its recorded contract version."
       - "Rebuild and replace any image built before this edit: the exclusion changes the build context, not the layers of an already-built image, and a build-disabled `quickscale up` reuses the existing image."
 
+  - id: gunicorn-threaded-default
+    class: manual
+    minimum: "0.90.0"
+    content_check:
+      targets:
+        - path: "start.sh"
+          contains: "gunicorn_threads=\"${GUNICORN_THREADS:-4}\""
+        - path: "start.sh"
+          contains: "--threads \"${gunicorn_threads}\""
+    title: "Adopt the threaded Gunicorn default in start.sh"
+    adoption_steps:
+      - "Compare and manually adopt the current start.sh: it reads `gunicorn_threads=\"${GUNICORN_THREADS:-4}\"` beside the unchanged worker count and passes `--threads \"${gunicorn_threads}\"` to Gunicorn, so the one-worker baseline serves 4 requests at once through Gunicorn's `gthread` worker for a few megabytes per thread. Each thread keeps its own persistent database connection, so plan for up to workers × threads PostgreSQL connections per replica. With more than one thread, `--timeout 60` restarts a stalled worker but no longer cuts off a single slow request. Set the sizing through `GUNICORN_THREADS`, `GUNICORN_WORKERS` or `WEB_CONCURRENCY`: Gunicorn applies the launcher's `--workers` and `--threads` flags after `GUNICORN_CMD_ARGS`, so remove any `--threads` or `--workers` value from that variable. Optionally copy the current OPERATIONS.md `Concurrency` section, which documents the same variables. The content check proves the two launcher lines are present, not that the served command executes them."
+      - "Run `quickscale apply` (or `quickscale update` when the project embeds modules) from a clean tree to record the step once both targets verify; a plain `quickscale deploy railway` refuses while the step is missing. A project generated from the updated template already carries both lines."
+
   - id: sa484-runtime-privilege-owner
     class: package
     package_minimum: "0.90.0"

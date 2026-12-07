@@ -2,6 +2,7 @@
   "_provenance": {
     "prod-local-rehearsal": "Regenerated 2026-12-07 \u2014 the generated Makefile gains the prod-local target, which builds the production image and runs the pre-deploy and serving steps against a disposable database on the Compose db service with a rehearsal-only runtime role and positive database/role ownership markers, refuses the development database name and role, and requires a direct HTTP 200; the generated .env.example documents the .env.prod.local overrides. 2 fixture hashes updated per variant: Makefile, .env.example. All unrelated paths, hashes, and modes remain authoritative.",
     "generated-lint-contract": "Regenerated 2026-12-05 \u2014 the generated project's Ruff configuration and pre-commit hooks exclude the apply-managed settings/modules.py and urls_modules.py, and scripts/lint.sh keeps the --backend alias while rejecting unknown or empty arguments. 3 fixture hashes updated per variant: .pre-commit-config.yaml, pyproject.toml, scripts/lint.sh. All unrelated paths, hashes, and modes remain authoritative.",
+    "gunicorn-threaded-default": "Regenerated 2026-12-07 \u2014 the generated start.sh runs each Gunicorn worker with GUNICORN_THREADS threads (default 4), so the one-worker baseline serves four concurrent requests through the gthread worker for a few megabytes per thread, and OPERATIONS.md gains a Concurrency section naming the sizing variables. 2 fixture hashes updated per variant: OPERATIONS.md, start.sh. All unrelated paths, hashes, and modes remain authoritative.",
     "nested-node-modules-build-exclusion": "Regenerated 2026-12-06 \u2014 the generated .dockerignore keeps the root node_modules/ rule and adds **/node_modules, so Docker's build context excludes a nested frontend/node_modules tree that pnpm 11 aborts on when the frontend stage's COPY . /app lays the host store over the builder's own install. 1 fixture hash updated per variant: .dockerignore. All unrelated paths, hashes, and modes remain authoritative.",
     "baseline_evidence": {
       "module-declared-serving-strip": "Regenerated 2026-11-29 \u2014 the generated start.sh strip block and operator guidance render from the backups module's `project_blocks.serving_strip_env` declaration instead of a core template literal; the emitted start.sh and OPERATIONS.md bytes are unchanged, and README.md reflows the same strip sentence. 1 fixture hash updated per variant: README.md. All unrelated paths, hashes, and modes remain authoritative.",
@@ -208,7 +209,7 @@
     },
     "OPERATIONS.md": {
       "mode": "644",
-      "sha256": "3a638d5081316f93f63d770968c0da7da170551f903b95550167a7d1e39a37f2"
+      "sha256": "b3640e3f66a445a561a4b69d8f07b122b0670f78b1558388462e9d381bb0386c"
     },
     "README.md": {
       "mode": "644",
@@ -408,7 +409,7 @@
     },
     "start.sh": {
       "mode": "644",
-      "sha256": "4fa1c606d71ef50f266fd1898f798fdf1a054aff71c1108a9f013840f1d83b5b"
+      "sha256": "d41fe2a796a02b7533147445547931dbea3e06232e007e4c4fce789907151a3d"
     },
     "templates/404.html": {
       "mode": "644",
@@ -566,7 +567,7 @@
     },
     "OPERATIONS.md": {
       "mode": "644",
-      "sha256": "3a638d5081316f93f63d770968c0da7da170551f903b95550167a7d1e39a37f2"
+      "sha256": "b3640e3f66a445a561a4b69d8f07b122b0670f78b1558388462e9d381bb0386c"
     },
     "README.md": {
       "mode": "644",
@@ -766,7 +767,7 @@
     },
     "start.sh": {
       "mode": "644",
-      "sha256": "4fa1c606d71ef50f266fd1898f798fdf1a054aff71c1108a9f013840f1d83b5b"
+      "sha256": "d41fe2a796a02b7533147445547931dbea3e06232e007e4c4fce789907151a3d"
     },
     "templates/404.html": {
       "mode": "644",
@@ -924,7 +925,7 @@
     },
     "OPERATIONS.md": {
       "mode": "644",
-      "sha256": "3a638d5081316f93f63d770968c0da7da170551f903b95550167a7d1e39a37f2"
+      "sha256": "b3640e3f66a445a561a4b69d8f07b122b0670f78b1558388462e9d381bb0386c"
     },
     "README.md": {
       "mode": "644",
@@ -1128,7 +1129,7 @@
     },
     "start.sh": {
       "mode": "644",
-      "sha256": "4fa1c606d71ef50f266fd1898f798fdf1a054aff71c1108a9f013840f1d83b5b"
+      "sha256": "d41fe2a796a02b7533147445547931dbea3e06232e007e4c4fce789907151a3d"
     },
     "templates/404.html": {
       "mode": "644",
