@@ -40,24 +40,13 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     every failing gate is reported; `CHECK_PARALLEL=0` keeps the serial run.
   - **Website migration renames the prod-local Makefile names.** Fresh-first migration rewrites the
     generated `Makefile`'s prod-local image, database and container names to the donor identity.
-  - **Site migration intake records ownership.** The v0.90 candidate migration record holds local
-    checkout shapes, managed and project-owned surfaces, recovery preconditions and deferred delivery boundaries.
-  - **Site migration intake records candidate fixtures.** The v0.90 candidate migration record holds
-    each site shape's rendered fixture, its ownership changes and workflow rehearsal, and the
-    site-owned edits the migration still needs.
-  - **Site migration records each deferred protection's avoiding workflow.** The v0.90 candidate
-    migration record names, for every deferred protection, the avoiding workflow the site migration
-    uses, including checking apply or deploy admission rather than `quickscale status` for a pending
-    apply recovery.
-  - **Site migration records the candidate seam inventory.** The v0.90 candidate migration record
-    names the current candidate's routes, templates and settings for each deferred delivery seam,
-    the generated ownership and launcher surfaces, and the restore reconciliation commands and limits.
-  - **The v0.90 migration records are split by scope.** The candidate evidence and each site
-    record live under `docs/planning/migrations/`, and the migration procedure carries the
-    file-classification, runtime-source, continuation and checklist guidance.
-  - **The v0.90 experto-ai-web record closes the site swap.** The record carries the migrated
-    checkout on its migration branch, with the donor history joined and the pre-migration donor
-    preserved as the rollback copy.
+  - **The migration procedure carries the v0.90 site lessons.** Its checklist covers module
+    enablement, browser parity, deploy credentials and rehearsal, disposable browser fixtures,
+    restore-target prerequisites and interruption recovery, with each item naming the phase that
+    applies it.
+  - **The experto-ai-web migration closes the site swap.** The migrated checkout sits on its
+    migration branch, with the donor history joined and the pre-migration donor preserved as the
+    rollback copy.
   - **Contract guidance avoids internal ticket references.** Restore adoption guidance describes the unfinished-runner boundary without an internal ticket number; adoption checks and identifiers remain unchanged.
   - **UI kit docstrings avoid internal ticket references.** The settings, shell, theme toggle, and island docstrings describe their behavior without ticket numbers.
   - **Core package prose avoids internal ticket references.** Comments and docstrings describe adoption, manifests, runtime interfaces, scaffold generation, project state, apply recovery, managed-output helpers and disaster-recovery persistence and restore without changing behavior or generated output.
