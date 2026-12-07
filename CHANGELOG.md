@@ -41,6 +41,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Unit-test sections run concurrently.** `make test-unit` runs its core, CLI and UI sections
     as concurrent worker pools with per-section coverage files and HTML reports, replaying each
     section's log in order; focused runs and `PYTEST_XDIST_WORKERS=0` stay sequential.
+  - **Unit-test modules are split by theme.** The website-migration iterate and generator-template
+    cases keep their names and parametrizations but now live in focused sibling modules with shared
+    helpers, so a moved test's pytest selector names its new file.
   - **Website migration renames the prod-local Makefile names.** Fresh-first migration rewrites the
     generated `Makefile`'s prod-local image, database and container names to the donor identity.
   - **The migration procedure carries the v0.90 site lessons.** Its checklist covers module
