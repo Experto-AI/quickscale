@@ -352,7 +352,7 @@ Small:
 
 Medium:
 
-- **P2a, P2b, P2d, Dockerfile changes (S to M, product change).** Remove `# syntax=`, add BuildKit cache mounts, build pnpm into the image. All in `Dockerfile.j2` (242 lines), plus the template tests (`test_templates.py`, `test_generated_production_contract.py`) and a release note.
+- **P2a, P2b, P2d, Dockerfile changes (S to M, product change).** Remove `# syntax=`, add BuildKit cache mounts, build pnpm into the image. All in `Dockerfile.j2` (242 lines), plus the template tests (`test_templates_project_files.py`, `test_templates_devops.py`, `test_generated_production_contract.py`) and a release note.
 - **P4 and P10, share read-only projects and installs (M).** Touches three large test files (about 900 to 2,600 lines each), and moves the mocked tests out of the E2E lanes.
 - **P9, local mirrors (M).** Mostly local service setup, plus a small hook in `test_e2e.sh`.
 

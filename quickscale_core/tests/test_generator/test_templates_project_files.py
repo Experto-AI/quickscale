@@ -1,0 +1,809 @@
+"""Project configuration file tests for QuickScale generator templates."""
+
+from pathlib import Path
+import subprocess
+import sys
+import pytest
+from jinja2 import Environment
+from quickscale_core.generator.runtime_pins import (
+    DJANGO_CONSTRAINT,
+    POSTGRES_DOCKER_TAG,
+    POSTGRES_VERSION,
+    PYTHON_DOCKER_TAG,
+    QS_CORE_PIN,
+    QS_UI_PIN,
+)
+
+from ._template_test_support import _render_template
+
+
+class TestPyprojectTomlContent:
+    """Verify pyproject.toml contains required production dependencies and configuration."""
+
+    def test_django_dependency(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Test pyproject.toml includes Django dependency."""
+        template = jinja_env.get_template("pyproject.toml.j2")
+        output = template.render(test_context)
+        assert "Django" in output
+        assert f'Django = "{DJANGO_CONSTRAINT}"' in output
+
+    def test_postgresql_driver(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Test pyproject.toml includes PostgreSQL driver."""
+        template = jinja_env.get_template("pyproject.toml.j2")
+        output = template.render(test_context)
+        assert "psycopg2-binary" in output
+
+    def test_environment_config(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Test pyproject.toml includes environment configuration library."""
+        template = jinja_env.get_template("pyproject.toml.j2")
+        output = template.render(test_context)
+        assert "python-decouple" in output
+
+    def test_whitenoise_static_files(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Test pyproject.toml includes WhiteNoise for static files."""
+        template = jinja_env.get_template("pyproject.toml.j2")
+        output = template.render(test_context)
+        assert "whitenoise" in output
+
+    def test_gunicorn_server(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Test pyproject.toml includes Gunicorn production server."""
+        template = jinja_env.get_template("pyproject.toml.j2")
+        output = template.render(test_context)
+        assert "gunicorn" in output
+
+    def test_dev_dependencies(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Test pyproject.toml includes development dependencies."""
+        template = jinja_env.get_template("pyproject.toml.j2")
+        output = template.render(test_context)
+        assert "[tool.poetry.group.dev.dependencies]" in output
+        assert "pytest" in output
+        assert "pytest-django" in output
+        assert "ruff" in output
+        assert "mypy" in output
+
+    def test_quickscale_core_lockstep_pin(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """pyproject.toml must declare the bounded quickscale-core lockstep pin."""
+        template = jinja_env.get_template("pyproject.toml.j2")
+        output = template.render(test_context)
+        assert f'quickscale-core = "{QS_CORE_PIN}"' in output
+
+    def test_quickscale_ui_lockstep_pin(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """pyproject.toml must declare the bounded quickscale-ui lockstep pin."""
+        template = jinja_env.get_template("pyproject.toml.j2")
+        output = template.render(test_context)
+        assert f'quickscale-ui = "{QS_UI_PIN}"' in output
+        assert QS_UI_PIN == QS_CORE_PIN
+
+    def test_mypy_overrides_for_optional_and_untyped_imports(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Test mypy ignores known modules without complete type metadata."""
+        template = jinja_env.get_template("pyproject.toml.j2")
+        output = template.render(test_context)
+        assert 'module = ["decouple", "debug_toolbar", "debug_toolbar.*"]' in output
+        assert "ignore_missing_imports = true" in output
+
+    def test_pytest_configuration(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Test pyproject.toml includes pytest configuration."""
+        template = jinja_env.get_template("pyproject.toml.j2")
+        output = template.render(test_context)
+        assert "[tool.pytest.ini_options]" in output
+        assert "DJANGO_SETTINGS_MODULE" in output
+
+    def test_ruff_configuration(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Test pyproject.toml includes ruff formatter and linter configuration."""
+        template = jinja_env.get_template("pyproject.toml.j2")
+        output = template.render(test_context)
+        assert "[tool.ruff]" in output
+        assert "select" in output
+        assert "line-length" in output
+        # Managed module wiring is regenerated by apply, so the formatter must
+        # leave it alone; formatting it would record managed-file drift.
+        assert '"*/settings/modules.py"' in output
+        assert '"*/urls_modules.py"' in output
+        # Verify comment about ruff format replacing black
+        assert "handled by ruff format" in output
+
+    def test_ruff_excludes_managed_wiring_on_explicit_paths(
+        self,
+        jinja_env: Environment,
+        test_context: dict[str, str],
+        tmp_path: Path,
+    ) -> None:
+        """The emitted config keeps managed wiring unformatted on hook paths."""
+        template = jinja_env.get_template("pyproject.toml.j2")
+        (tmp_path / "pyproject.toml").write_text(template.render(test_context))
+        managed = tmp_path / "testproject" / "settings" / "modules.py"
+        managed.parent.mkdir(parents=True)
+        managed.write_text("THROTTLES = {'a': 1, 'b': 2, 'c': 3, 'd': 4, 'e': 5}\n")
+        relative = "testproject/settings/modules.py"
+
+        excluded = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "ruff",
+                "format",
+                "--check",
+                "--force-exclude",
+                relative,
+            ],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert excluded.returncode == 0, excluded.stdout + excluded.stderr
+
+        unexcluded = subprocess.run(
+            [sys.executable, "-m", "ruff", "format", "--check", relative],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert unexcluded.returncode == 1, unexcluded.stdout + unexcluded.stderr
+
+
+class TestDockerfileContent:
+    """Verify Dockerfile contains production-ready multi-stage build configuration."""
+
+    def test_multi_stage_build(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Test Dockerfile uses multi-stage build pattern."""
+        template = jinja_env.get_template("Dockerfile.j2")
+        output = template.render(test_context)
+        assert f"FROM python:{PYTHON_DOCKER_TAG} as builder" in output
+        assert f"FROM python:{PYTHON_DOCKER_TAG}" in output
+        assert "bookworm-pgdg" in output
+        assert "apt.postgresql.org.asc" in output
+        assert f"postgresql-client-{POSTGRES_VERSION}" in output
+        assert "gpg --dearmor" not in output
+        assert "gnupg" not in output
+
+    def test_non_root_user(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Test Dockerfile creates and uses non-root user."""
+        template = jinja_env.get_template("Dockerfile.j2")
+        output = template.render(test_context)
+        assert "groupadd" in output
+        assert "useradd -r -m -g django django" in output
+        assert "USER django" in output
+
+    def test_final_image_has_fixed_quickscale_contract_labels(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """The runtime image must carry only fixed ownership and digest metadata."""
+        output = _render_template(jinja_env, "Dockerfile.j2", test_context)
+
+        assert "ARG QS_BACKEND_IMAGE_DIGEST=direct-compose" in output
+        assert "ARG QS_IMAGE_CONTRACT=sa142" in output
+        assert 'com.quickscale.owner="quickscale"' in output
+        assert 'com.quickscale.image-contract="${QS_IMAGE_CONTRACT}"' in output
+        assert 'com.quickscale.image-digest="${QS_BACKEND_IMAGE_DIGEST}"' in output
+        assert "QS_RESOURCE_PREFIX" not in output
+
+    def test_poetry_installation(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Test Dockerfile installs Poetry for dependency management."""
+        template = jinja_env.get_template("Dockerfile.j2")
+        output = template.render(test_context)
+        assert "pip install poetry==2.4.1" in output
+
+    def test_optimized_layers(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Test Dockerfile optimizes layer caching with dependency files first."""
+        template = jinja_env.get_template("Dockerfile.j2")
+        output = template.render(test_context)
+        assert "COPY pyproject.toml poetry.lock ./" in output
+        # Dependencies installed before copying application code
+        lines = output.split("\n")
+        poetry_install_idx = next(
+            i for i, line in enumerate(lines) if "poetry install" in line.lower()
+        )
+        copy_app_idx = next(i for i, line in enumerate(lines) if "COPY --chown" in line)
+        assert poetry_install_idx < copy_app_idx
+
+    def test_dockerfile_requires_the_generated_poetry_lock(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """An image build fails without the lock instead of re-resolving dependencies."""
+        output = _render_template(jinja_env, "Dockerfile.j2", test_context)
+
+        assert "COPY pyproject.toml poetry.lock ./" in output
+        assert "poetry.lock*" not in output
+
+    @pytest.mark.parametrize("theme", ["showcase_react"])
+    def test_collectstatic_uses_build_time_secret_key(
+        self,
+        jinja_env: Environment,
+        test_context: dict[str, str],
+        theme: str,
+    ) -> None:
+        """Collectstatic should use a build-time-only SECRET_KEY."""
+        template = jinja_env.get_template("Dockerfile.j2")
+        output = template.render({**test_context, "theme": theme})
+
+        lines = output.splitlines()
+        collectstatic_start = next(
+            index
+            for index, line in enumerate(lines)
+            if "Collecting static files" in line
+        )
+        collectstatic_block: list[str] = []
+        for line in lines[collectstatic_start:]:
+            collectstatic_block.append(line)
+            if not line.rstrip().endswith("\\"):
+                break
+        collectstatic_line = " ".join(line.strip() for line in collectstatic_block)
+
+        assert "QS_NON_DB_COMMAND=collectstatic" in collectstatic_line, (
+            "Dockerfile collectstatic must include QS_NON_DB_COMMAND"
+        )
+        assert 'SECRET_KEY="$(python -c' in collectstatic_line
+        assert "token_urlsafe(50)" in collectstatic_line
+        assert "QS_SKIP_MODULE_CHECKS=all" in collectstatic_line, (
+            "Dockerfile collectstatic must exempt the build from the eager module checks"
+        )
+        assert "ENV SECRET_KEY" not in output
+
+    def test_healthcheck(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Test Dockerfile includes health check."""
+        template = jinja_env.get_template("Dockerfile.j2")
+        output = template.render(test_context)
+        assert "HEALTHCHECK" in output
+
+    def test_dockerfile_cmd_runs_start_sh(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Dockerfile CMD must run start.sh, not gunicorn directly.
+
+        A service can start before its API-applied settings land; a direct
+        gunicorn CMD skips runtime-role provisioning, and
+        the app fails password auth as the runtime role. Schema work stays in
+        the pre-deploy step, which the readiness endpoint enforces.
+        """
+        template = jinja_env.get_template("Dockerfile.j2")
+        output = template.render(test_context)
+        assert 'CMD ["./start.sh"]' in output
+        assert "exec gunicorn" not in output
+
+    def test_poetry_requests_timeout_variable(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Dockerfile must export POETRY_REQUESTS_TIMEOUT (the identifier
+        Poetry 2.4.1 reads) instead of the legacy POETRY_HTTP_TIMEOUT."""
+        template = jinja_env.get_template("Dockerfile.j2")
+        output = template.render(test_context)
+        assert "POETRY_REQUESTS_TIMEOUT" in output, (
+            "Rendered Dockerfile must contain POETRY_REQUESTS_TIMEOUT"
+        )
+
+    def test_poetry_http_timeout_variable_absent(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Rendered Dockerfile must not contain the legacy POETRY_HTTP_TIMEOUT."""
+        template = jinja_env.get_template("Dockerfile.j2")
+        output = template.render(test_context)
+        assert "POETRY_HTTP_TIMEOUT" not in output, (
+            "Rendered Dockerfile must not contain the legacy POETRY_HTTP_TIMEOUT"
+        )
+
+    def test_emitted_dockerfile_contains_poetry_requests_timeout(
+        self, generated_project_path: Path
+    ) -> None:
+        """A freshly ProjectGenerator-emitted Dockerfile must contain
+        POETRY_REQUESTS_TIMEOUT and must not contain the legacy
+        POETRY_HTTP_TIMEOUT identifier.
+
+        Regression: exercises the actual service-free
+        ProjectGenerator emission path (file on disk) rather than
+        the direct Jinja2 render path, proving the identifier is
+        wired end-to-end through the generator.
+        """
+        dockerfile = (generated_project_path / "Dockerfile").read_text()
+        assert "POETRY_REQUESTS_TIMEOUT" in dockerfile, (
+            "Emitted Dockerfile must contain POETRY_REQUESTS_TIMEOUT"
+        )
+        assert "POETRY_HTTP_TIMEOUT" not in dockerfile, (
+            "Emitted Dockerfile must not contain the legacy POETRY_HTTP_TIMEOUT"
+        )
+
+
+class TestDockerComposeContent:
+    """Verify docker-compose.yml contains complete development environment."""
+
+    def test_postgres_service(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Test docker-compose.yml includes PostgreSQL service."""
+        template = jinja_env.get_template("docker-compose.yml.j2")
+        output = template.render(test_context)
+        assert "db:" in output
+        assert f"postgres:{POSTGRES_DOCKER_TAG}" in output
+        assert "POSTGRES_DB" in output
+
+    def test_backend_service(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Test docker-compose.yml includes backend service."""
+        template = jinja_env.get_template("docker-compose.yml.j2")
+        output = template.render(test_context)
+        assert "backend:" in output
+        assert "build:" in output
+
+    def test_backend_image_and_build_contract_use_stable_defaults(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Compose should consume P1 values and use project-stable direct defaults."""
+        output = _render_template(jinja_env, "docker-compose.yml.j2", test_context)
+
+        assert 'image: "${QS_BACKEND_IMAGE:-quickscale-backend:testproject}"' in output
+        assert (
+            'QS_BACKEND_IMAGE_DIGEST: "${QS_BACKEND_IMAGE_DIGEST:-direct-compose}"'
+            in output
+        )
+        assert 'QS_IMAGE_CONTRACT: "sa142"' in output
+
+    def test_backend_forwards_vendor_credential_variables(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Compose routes vendor credentials through .env and default names."""
+        output = _render_template(jinja_env, "docker-compose.yml.j2", test_context)
+
+        assert "env_file:" in output
+        assert "- .env" in output
+        assert any(
+            line.strip() == "- QS_SKIP_MODULE_CHECKS=" for line in output.splitlines()
+        ), "Compose must clear the build-only check skip for serving processes"
+        for variable in (
+            "STRIPE_PUBLISHABLE_KEY",
+            "STRIPE_SECRET_KEY",
+            "QS_BILLING_WEBHOOK_SECRET",
+            "RESEND_API_KEY",
+            "QS_NOTIFICATIONS_WEBHOOK_SECRET",
+            "POSTHOG_API_KEY",
+            "AWS_ACCESS_KEY_ID",
+            "AWS_SECRET_ACCESS_KEY",
+            "QS_BACKUPS_REMOTE_ACCESS_KEY_ID",
+            "QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY",
+        ):
+            assert f"- {variable}=${{{variable}:-}}" in output
+
+    def test_removable_resources_have_owner_lifecycle_scope_labels(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Every generated service, named volume, and default network is owned."""
+        output = _render_template(jinja_env, "docker-compose.yml.j2", test_context)
+
+        assert output.count('com.quickscale.owner: "quickscale"') == 7
+        assert output.count('com.quickscale.lifecycle: "e2e"') == 7
+        assert (
+            output.count('com.quickscale.scope: "${QS_RESOURCE_PREFIX:-testproject}"')
+            == 7
+        )
+        assert 'container_name: "${QS_RESOURCE_PREFIX:-testproject}_db"' in output
+        assert 'container_name: "${QS_RESOURCE_PREFIX:-testproject}_backend"' in output
+
+    def test_react_frontend_uses_non_root_safe_corepack_command(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """React frontend service should avoid `corepack enable` under non-root user."""
+        template = jinja_env.get_template("docker-compose.yml.j2")
+        output = template.render({**test_context, "theme": "showcase_react"})
+        assert 'command: sh -c "corepack pnpm install --no-frozen-lockfile' in output
+        assert 'command: sh -c "corepack enable' not in output
+
+    def test_persistent_volumes(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Test docker-compose.yml defines persistent volumes."""
+        template = jinja_env.get_template("docker-compose.yml.j2")
+        output = template.render(test_context)
+        assert "volumes:" in output
+        assert "postgres_data:" in output
+        assert "static_volume:" in output
+        assert "media_volume:" in output
+
+    def test_backend_media_volume_is_writable_by_the_compose_runtime_user(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """The image owns /app/media for the host UID/GID Compose runs as."""
+        dockerfile = _render_template(jinja_env, "Dockerfile.j2", test_context)
+        compose = _render_template(jinja_env, "docker-compose.yml.j2", test_context)
+
+        assert "ARG DOCKER_UID=django" in dockerfile
+        assert "ARG DOCKER_GID=django" in dockerfile
+        assert 'chown "${DOCKER_UID}:${DOCKER_GID}" /app/media' in dockerfile
+        assert 'DOCKER_UID: "${DOCKER_UID:-1000}"' in compose
+        assert 'DOCKER_GID: "${DOCKER_GID:-1000}"' in compose
+
+    def test_postgres_18_uses_parent_data_mount(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Test docker-compose.yml uses Postgres 18-compatible data mount point."""
+        template = jinja_env.get_template("docker-compose.yml.j2")
+        output = template.render(test_context)
+        assert "- postgres_data:/var/lib/postgresql" in output
+        assert "- postgres_data:/var/lib/postgresql/data" not in output
+
+    def test_healthchecks(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Test docker-compose.yml includes healthchecks."""
+        template = jinja_env.get_template("docker-compose.yml.j2")
+        output = template.render(test_context)
+        assert "healthcheck:" in output
+        assert "condition: service_healthy" in output
+
+    def test_environment_variables(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Test docker-compose.yml configures environment variables."""
+        template = jinja_env.get_template("docker-compose.yml.j2")
+        output = template.render(test_context)
+        assert "DATABASE_URL" in output
+        assert "QS_RUNTIME_DB_URL" in output
+        assert "DJANGO_SETTINGS_MODULE" in output
+
+
+class TestEnvExampleContent:
+    """Verify .env.example contains all required environment variables."""
+
+    def test_secret_key(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Test .env.example includes SECRET_KEY."""
+        template = jinja_env.get_template(".env.example.j2")
+        output = template.render(test_context)
+        assert "SECRET_KEY=" in output
+        assert "testproject" in output
+
+    def test_debug_flag(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Test .env.example includes DEBUG flag."""
+        template = jinja_env.get_template(".env.example.j2")
+        output = template.render(test_context)
+        assert "DEBUG=" in output
+
+    def test_allowed_hosts(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Test .env.example includes ALLOWED_HOSTS."""
+        template = jinja_env.get_template(".env.example.j2")
+        output = template.render(test_context)
+        assert "ALLOWED_HOSTS=" in output
+
+    def test_allowed_hosts_includes_docker_address(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """
+        Test that ALLOWED_HOSTS in .env.example includes 0.0.0.0 for Docker.
+
+        Regression test for: DisallowedHost error when accessing Django on 0.0.0.0:8000
+        """
+        template = jinja_env.get_template(".env.example.j2")
+        output = template.render(test_context)
+
+        # Check that 0.0.0.0 is included for Docker compatibility
+        assert "0.0.0.0" in output, (
+            ".env.example should include 0.0.0.0 in ALLOWED_HOSTS for Docker containers"
+        )
+        # Verify standard localhost entries are also present
+        assert "localhost" in output, ".env.example should include localhost"
+        assert "127.0.0.1" in output, ".env.example should include 127.0.0.1"
+
+    def test_local_settings_includes_docker_address(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """
+        Test that local.py settings includes 0.0.0.0 for Docker.
+
+        Regression test for: DisallowedHost error when accessing Django on 0.0.0.0:8000
+        """
+        template = jinja_env.get_template("project_name/settings/local.py.j2")
+        output = template.render(test_context)
+
+        # Check that 0.0.0.0 is included in ALLOWED_HOSTS for Docker compatibility
+        assert "0.0.0.0" in output, (
+            "local.py should include 0.0.0.0 in ALLOWED_HOSTS for Docker containers"
+        )
+        # Also check for the catch-all wildcard for development flexibility
+        assert '"*"' in output or "'*'" in output, (
+            "local.py should allow all hosts (* wildcard) for development"
+        )
+
+    def test_database_url(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Test .env.example includes DATABASE_URL with PostgreSQL."""
+        template = jinja_env.get_template(".env.example.j2")
+        output = template.render(test_context)
+        assert "DATABASE_URL=" in output
+        assert "postgresql://" in output
+        assert "testproject" in output
+
+    def test_helpful_comments(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Test .env.example includes explanatory comments."""
+        template = jinja_env.get_template(".env.example.j2")
+        output = template.render(test_context)
+        assert "#" in output
+        assert "SECURITY WARNING" in output
+
+    def test_env_example_has_no_static_managed_module_block(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Managed module blocks are derived at apply time, not hardcoded.
+
+        The template must not carry a module-managed block: `quickscale apply`
+        renders one block per enabled credential-bearing module from that
+        module's declared ``*_env_var`` options.
+        """
+        template = jinja_env.get_template(".env.example.j2")
+        output = template.render(test_context)
+
+        assert "(managed)" not in output
+        assert "# End QuickScale" not in output
+
+
+class TestGitignoreContent:
+    """Verify .gitignore excludes appropriate files and directories."""
+
+    def test_python_artifacts(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Test .gitignore excludes Python artifacts."""
+        template = jinja_env.get_template(".gitignore.j2")
+        output = template.render(test_context)
+        assert "__pycache__" in output
+        assert "*.py[cod]" in output  # Matches .pyc, .pyo, .pyd
+
+    def test_virtual_environments(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Test .gitignore excludes virtual environments."""
+        template = jinja_env.get_template(".gitignore.j2")
+        output = template.render(test_context)
+        assert ".venv" in output
+        assert "venv/" in output
+
+    def test_django_artifacts(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Test .gitignore excludes Django-specific files."""
+        template = jinja_env.get_template(".gitignore.j2")
+        output = template.render(test_context)
+        assert "db.sqlite3" in output
+        assert "/media" in output
+        assert "/staticfiles" in output
+
+    def test_environment_files(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Test .gitignore excludes environment variable files."""
+        template = jinja_env.get_template(".gitignore.j2")
+        output = template.render(test_context)
+        assert ".env" in output
+
+    def test_ide_files(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Test .gitignore excludes IDE-specific files."""
+        template = jinja_env.get_template(".gitignore.j2")
+        output = template.render(test_context)
+        assert ".vscode/" in output
+        assert ".idea/" in output
+
+    def test_testing_artifacts(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Test .gitignore excludes testing artifacts."""
+        template = jinja_env.get_template(".gitignore.j2")
+        output = template.render(test_context)
+        assert ".pytest_cache" in output
+        assert ".coverage" in output
+
+    def test_private_quickscale_backup_artifacts(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Test .gitignore excludes private backup artifacts without hiding state files."""
+        template = jinja_env.get_template(".gitignore.j2")
+        output = template.render(test_context)
+        assert ".quickscale/backups/" in output
+        assert "\n.quickscale/\n" not in output
+        assert ".quickscale/state.yml" not in output
+
+
+class TestEditorconfigContent:
+    """Verify .editorconfig defines consistent editor settings."""
+
+    def test_root_declaration(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Test .editorconfig declares root = true."""
+        template = jinja_env.get_template(".editorconfig.j2")
+        output = template.render(test_context)
+        assert "root = true" in output
+
+    def test_charset_setting(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Test .editorconfig sets UTF-8 charset."""
+        template = jinja_env.get_template(".editorconfig.j2")
+        output = template.render(test_context)
+        assert "charset = utf-8" in output
+
+    def test_line_endings(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Test .editorconfig sets line endings."""
+        template = jinja_env.get_template(".editorconfig.j2")
+        output = template.render(test_context)
+        assert "end_of_line" in output
+
+    def test_python_indent(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Test .editorconfig sets Python indentation to 4 spaces."""
+        template = jinja_env.get_template(".editorconfig.j2")
+        output = template.render(test_context)
+        assert "[*.{py,pyi}]" in output or "[*.py]" in output
+        assert "indent_size = 4" in output
+
+
+class TestLauncherOneShotCommandContract:
+    """Verify the one-shot command-mode env var contract in generated artifacts.
+
+    Phase 2 validation: both QS_PRIVILEGED_COMMAND and
+    QS_NON_DB_COMMAND are one-shot inline prefixes only — never
+    exported, never persistent environment configuration.
+    """
+
+    # ── production.py.j2 — known-command sets ─────────────────────────
+
+    def test_privileged_commands_include_migrate(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """production.py must delegate the privileged allowlist to the facade."""
+        from quickscale_core.runtime.privilege import PRIVILEGED_COMMANDS
+
+        output = _render_template(
+            jinja_env, "project_name/settings/production.py.j2", test_context
+        )
+        assert "resolve_runtime_database_url" in output, (
+            "production.py must delegate command-mode selection to the runtime facade"
+        )
+        assert "migrate" in PRIVILEGED_COMMANDS
+        assert "createcachetable" in PRIVILEGED_COMMANDS
+
+    def test_non_db_commands_include_compilemessages(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """production.py must delegate the non-DB allowlist to the facade."""
+        from quickscale_core.runtime.settings import KNOWN_NON_DB_COMMANDS
+
+        output = _render_template(
+            jinja_env, "project_name/settings/production.py.j2", test_context
+        )
+        assert "resolve_runtime_database_url" in output, (
+            "production.py must delegate command-mode selection to the runtime facade"
+        )
+        assert KNOWN_NON_DB_COMMANDS == frozenset(
+            {"collectstatic", "compilemessages"}
+        ), (
+            "the runtime facade must list collectstatic and compilemessages as non-DB commands"
+        )
+
+    # ── production.py.j2 — mutual exclusivity ─────────────────────────
+
+    def test_privileged_and_non_db_mutually_exclusive(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """production.py must fail closed when both command vars are set."""
+        from quickscale_core.runtime.settings import resolve_runtime_database_url
+
+        output = _render_template(
+            jinja_env, "project_name/settings/production.py.j2", test_context
+        )
+        assert "resolve_runtime_database_url" in output, (
+            "production.py must delegate command-mode selection to the runtime facade"
+        )
+        with pytest.raises(ValueError, match="mutually exclusive"):
+            resolve_runtime_database_url(
+                runtime_database_url="",
+                database_url="postgresql://user:pass@localhost:5432/app",
+                privileged_command="migrate",
+                non_db_command="collectstatic",
+            )
+
+    # ── start.sh.j2 — one-shot inline prefix only ────────────────────
+
+    def test_start_sh_does_not_export_privileged_command(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """start.sh must not export QS_PRIVILEGED_COMMAND."""
+        output = _render_template(jinja_env, "start.sh.j2", test_context)
+        for line in output.splitlines():
+            assert "export QS_PRIVILEGED_COMMAND" not in line, (
+                "start.sh must not export QS_PRIVILEGED_COMMAND — "
+                "it must be a one-shot inline prefix only"
+            )
+
+    def test_start_sh_does_not_export_privileged_command_assignment(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """start.sh must not set QS_PRIVILEGED_COMMAND on its own line (export or plain)."""
+        output = _render_template(jinja_env, "start.sh.j2", test_context)
+        for line in output.splitlines():
+            stripped = line.strip()
+            # Allow inline prefix lines (command followed by python manage.py)
+            if "python manage.py" in stripped:
+                continue
+            # Allow comment lines
+            if stripped.startswith("#"):
+                continue
+            # Allow blank lines
+            if not stripped:
+                continue
+            assert "QS_PRIVILEGED_COMMAND" not in stripped, (
+                f"start.sh must only use QS_PRIVILEGED_COMMAND as an inline "
+                f"prefix on the command line, not as a standalone assignment: {stripped!r}"
+            )
+
+    # ── Dockerfile.j2 — one-shot inline prefix only ──────────────────
+
+    def test_dockerfile_does_not_export_non_db_command(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Dockerfile must not ENV QS_NON_DB_COMMAND."""
+        output = _render_template(jinja_env, "Dockerfile.j2", test_context)
+        assert "ENV QS_NON_DB_COMMAND" not in output, (
+            "Dockerfile must not export QS_NON_DB_COMMAND via ENV — "
+            "it must be a one-shot inline prefix only"
+        )
+
+    def test_dockerfile_collectstatic_uses_inline_prefix(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """Dockerfile collectstatic must use QS_NON_DB_COMMAND as an inline prefix."""
+        output = _render_template(jinja_env, "Dockerfile.j2", test_context)
+        collectstatic_line = next(
+            line.strip()
+            for line in output.splitlines()
+            if "python manage.py collectstatic --noinput" in line
+        )
+        assert collectstatic_line.startswith("QS_NON_DB_COMMAND=collectstatic"), (
+            "QS_NON_DB_COMMAND must be an inline prefix on the collectstatic command"
+        )
+        assert "ENV" not in collectstatic_line, (
+            "The collectstatic command must not have ENV — it's an inline prefix"
+        )

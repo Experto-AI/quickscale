@@ -215,7 +215,6 @@ operation or failed release proof that requires early delivery.
 | SA397 | Release v0.90 | 1 | SA395, SA396 | Required |
 | SA605 | Cache the verified Trivy download | 2 | — | Optional |
 | SA609 | Stop `make ci` re-running its own harness suite serially | 2 | — | Optional |
-| SA610 | Split the two unit test files that `loadfile` pins | 4 | — | Optional |
 | SA612 | Split the pinned CLI E2E development-workflow class | 4 | — | Optional |
 | SA608 | Add a change-aware `make check-fast` | 3 | — | Optional |
 | SA613 | Overlap the `test-cov` phases | 2 | — | Optional |
@@ -241,15 +240,15 @@ a join and reads the merged files.
 | 1 | SA395 → SA396 | SA397 | — |
 | 2 | SA605 → SA609 → SA613 → SA615 | — | — |
 | 3 | SA608 | — | — |
-| 4 | SA610 → SA612 → SA614 | — | — |
+| 4 | SA612 → SA614 | — | — |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA395 → SA396 ► SA397 ► —
 Track 2: SA605 → SA609 … SA615 ► — ► —
 Track 3: SA608 ► — ► —
-Track 4: SA610 → SA612 … SA614 ► — ► —
-Next ready work: SA395 (Track 1), SA610 (Track 4)
+Track 4: SA612 → SA614 ► — ► —
+Next ready work: SA395 (Track 1), SA612 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
@@ -257,14 +256,14 @@ Next ready work: SA395 (Track 1), SA610 (Track 4)
 | 1 | SA395 | yes: no open dependency | yes: SA395 (b) | when the maintainer records served pages, login, the contact POST, the tested revert result and the verified Railway settings for the candidate in its `CUTOVER.md` | after the deploy evidence closes the ticket, serialized queue | — |
 | 2 | SA605 | in progress in `quickscale-wt-track2` (dirty tree) | yes: SA605 | when a warm run skips every scanner download, a corrupted cached archive is refused and replaced, and the negative probes still fail closed | after a clean review of SA605, serialized queue | — |
 | 3 | SA608 | in progress in `quickscale-wt-track3` (dirty tree) | yes: SA608 | when a docs-only change skips the heavy gates, a registry change and every fail-open case run every gate, the path-to-gates table test covers selection, and the Adaptive `change` tier names `make check-fast` | after a clean review of SA608, serialized queue | — |
-| 4 | SA610 | yes: no open dependency | yes: SA610 | when the split keeps 9918 passed and 27 skipped and no file sums above about 70 s | after a clean review of SA610, serialized queue | — |
+| 4 | SA612 | yes: no open dependency | yes: SA612 | when with 2 workers per lane the CLI lane falls from 1443 s to about 1000 s or less and the e2e stage follows it (record workers and load); the same 57 CLI tests pass; no Docker resource is left behind (`make test-e2e` cleanup report) | after a clean review of SA612, serialized queue | — |
 
 Track 1's next item is SA395 (b), the maintainer-gated experto-ai-web deploy retry; SA396 follows it.
 
 Track 2's next dispatch is SA605, the scanner download cache (Tier 2-fast), moved to the head because the per-run downloads failed three of four full `make ci` runs on 2026-12-07. Each Track 2 slice is self-contained: hand it to a fresh session with only its ticket. SA607 closed 2026-12-07: `make test-unit` runs its core, CLI and UI sections as concurrent worker pools through `scripts/run_unit_sections.sh`, with a per-section `COVERAGE_FILE`, `htmlcov_<section>/` reports, ordered log replay and the worker budget split across the sections; the measured unit lane fell from 414 s to 241 s, and focused or `PYTEST_XDIST_WORKERS=0` runs stay sequential. The slower lanes were measured on 2026-12-07 (24 cores, load under 7, 11–16 GB available): `make ci` stage by stage is about 13 minutes (harness prerequisite 55 s, static 203 s, coverage 382 s, integration 158 s) and its e2e stage another 24 minutes (1450 s), bound by one CLI E2E class that `--dist loadscope` pins to a single worker, while `make release-gate` spends 608 s of serial subtree splits on the seal check alone. A green end-to-end `make ci-e2e` took 1864 s (31 minutes, load 0.9 at start and 5.0 at the end): static 125 s, coverage 356 s, integration 144 s (orgs 141 s), e2e 1223 s (CLI lane 1221 s, Core 496 s), bypass-RLS 15 s. SA609–SA615 hold the measured fixes, cheap ones first; the full baseline and the re-measure procedure for after them are in [validation-lanes-baseline.md](../others/validation-lanes-baseline.md). `make quality` takes 28 s (complexity 11.3 s, duplication 10.7 s, dead code 2.6 s, large files 0.9 s) and already runs inside the static fan-out, so its analyzers get no ticket. SA604 closed 2026-12-07: `make check` starts every registry gate in the background through `scripts/run_check_gates.sh` while lint, typecheck and the unit lane run, replays the gate logs in registry order and reports every failing gate; `CHECK_PARALLEL=0` keeps the serial run. Its wall time fell from 788 s to 468 s, and the unit lane (core 176 s then cli 238 s, under load) is now the critical path, with the gate lane (scripts suite 119 s) finishing well before it. SA603 closed 2026-12-07: `make check` is green on `v90` again (the rule 37 deploy-preflight exception, the fresh-first Makefile identity rewrite, filelock 4.3.3 for the dependency scan) and its serial run fell from 21.3 to 13.1 minutes, because the quality gate's module discovery no longer walks `.git` and `.venv` four times per run (the scripts suite fell from 528 s to about 15 s for that file). Baseline per step after SA603: test-unit 414 s, check-dependency-vulnerabilities 96 s, check-project-contract-vintage, check-core-compat, check-module-conventions and check-security-negative-probes about 35 s each, check-secret-scanning 26 s, every other step under 15 s.
 
 Site migrations stay serial.
-Since 2026-12-07 Tracks 3 and 4 take Track 2's queued CI and test-speed tickets on `v90` (Track 3: SA608, `make check-fast`; Track 4: SA610 → SA612 → SA614, the test splits and the orgs workers), so their early post-release lane from the [v0.91 backlog](roadmap-v91.md) is paused; Track 4's SA530 WIP checkpoint is kept on `archive/sa530-wip-checkpoint`. SA615 waits for SA614 because both change `scripts/test_integration.sh`. SA606 was folded into SA608 as its part (a). Shared files (`Makefile`, `CHANGELOG.md`, `validation_policy.md`) merge through the serialized queue; timing acceptance runs record the load, since three lanes may run suites at once.
+Since 2026-12-07 Tracks 3 and 4 take Track 2's queued CI and test-speed tickets on `v90` (Track 3: SA608, `make check-fast`; Track 4: SA612 → SA614, the e2e class split and the orgs workers), so their early post-release lane from the [v0.91 backlog](roadmap-v91.md) is paused; Track 4's SA530 WIP checkpoint is kept on `archive/sa530-wip-checkpoint`. SA615 waits for SA614 because both change `scripts/test_integration.sh`. SA606 was folded into SA608 as its part (a). Shared files (`Makefile`, `CHANGELOG.md`, `validation_policy.md`) merge through the serialized queue; timing acceptance runs record the load, since three lanes may run suites at once.
 
 ### Audit integration and sizing
 
@@ -547,6 +546,19 @@ deletion is operator-gated.
   runs after about 200 s; a third run failed the same way on a DNS blip for Trivy, gitleaks and
   actionlint together (`check-secret-scanning`, `check-generated-workflow-lint`), so cache all three.
   A warm `make ci` must pass with the network unplugged.
+  **Threat model:** interruption at any step then a re-run (a partial download leaves only a
+  temporary file the next run replaces; an interrupted refresh holds the lock until its child stops
+  and leaves no fresh marker; every scan still fails closed). Actors are the concurrent
+  `make check`/`make ci` gate processes named above and a re-run after interruption; out of scope:
+  other users or machines sharing one cache, a cache writer, and a cold cache with the network down.
+  **Plan**
+  - **Files** `scripts/_security_gates_support.py` (shared verified-download helper), `scripts/_security_gates_trivy.py` (acquisition, database cache, reader/writer lock and refresh marker), `scripts/_security_gates_probes.py` (shared flags), `scripts/check_secret_scanning.py` and `scripts/check_generated_workflow_lint.py` (same helper), `scripts/test_security_gates.py`, `scripts/test_check_secret_scanning.py`, `scripts/test_check_generated_workflow_lint.py`, `docs/technical/validation_policy.md`, `CHANGELOG.md` and one CHANGELOG line.
+  - **Archive cache:** cache each verified release archive under `${XDG_CACHE_HOME:-~/.cache}/quickscale/tools/<program>-<version>/`, keyed by version and pinned SHA-256 and re-verified on every use; on a miss or mismatch take an exclusive `flock`, re-check, remove the abandoned `.tmp` files for that archive left by an interrupted run, download over HTTPS to a fresh unique temporary file, verify and `os.replace` it; share the safe-member extraction, and fail closed with the supported-host message when POSIX locking is unavailable.
+  - **Database cache:** pass one explicit `--cache-dir` (`.../quickscale/trivy`) plus `--skip-version-check --disable-telemetry` to every Trivy invocation; the vulnerability scans and probes additionally pass `--skip-db-update`, while the misconfiguration scan keeps `--skip-check-update` (`trivy config` has no vulnerability-database flags). Write a completion marker only after a successful `trivy fs --download-db-only --cache-dir <cache>` and a present `db/trivy.db`, treat it as fresh for 24 h, hold a shared `flock` on the cache lock from each scan's freshness check through the scan and pass that descriptor to the scan child (`pass_fds`) so the shared lock survives a killed gate until the Trivy child exits; the refresh takes the lock exclusively, re-checks freshness before deleting the marker so two stale callers share one completed refresh, deletes the marker only when a refresh is still needed, passes the lock descriptor to its own child (`pass_fds`) so a killed gate cannot release the lock while the child writes, verifies the database, and writes the marker.
+  - **Other tools:** gitleaks and actionlint keep their pinned assets and version checks but use the shared archive helper; their duplicate download and extraction code is deleted.
+  - **Tests:** a warm cache skips the download (download faked to fail); a corrupted cached archive is refused and replaced; a download interrupted mid-write then rerun publishes the verified archive and removes the abandoned partial; a download checksum mismatch fails closed; the cache is keyed by version; extraction rejects symlinks and traversal; a fresh marker skips the refresh while a stale or missing one refreshes once under the exclusive lock, a held shared lock blocks a refresh, a held refresh lock blocks a scan, a killed parent with an active refresh child does not release the lock or let a second refresh start, a killed scan parent with an active scan child keeps the shared lock and blocks a refresh until the child stops, two stale callers share one completed refresh, and a rerun after an interrupted refresh (marker absent) refreshes again; refresh and scanner infrastructure failures fail closed; every vulnerability scan and probe carries the shared cache directory and `--skip-db-update`, the config scan carries the cache directory with `--skip-check-update`, and Trivy carries `--skip-version-check --disable-telemetry`; the probes still observe every known-bad identity.
+  - **Acceptance runs:** pre-warm the dependency environment, the three verified archives, the vulnerability database and the Docker images `make ci` uses (including the provisioned PostgreSQL image), then run the unscoped warm `make ci` with external network access denied for the CI tree, the Docker daemon and any delegated service and their forwarded traffic (a loopback-only namespace plus the daemon's own denial, or the host's offline mode), keeping required local connectivity; record the command and exit, and prove the denial at each denied layer -- an outbound request from the CI tree, an uncached image pull through the daemon, and an outbound request from the provisioned service's own network namespace all fail while the required local connectivity works -- or record the failed prerequisite and stop; additionally measure `make check-dependency-vulnerabilities` cold and warm (the warm run skips the download), run `make check-security-negative-probes`, and repeat the warm security gates with `HTTP(S)_PROXY` pointed at a closed port; if the host cannot deny that external access safely or a pre-existing stage outside this ticket's files needs it, record the evidence and stop for the user rather than weakening the acceptance.
+  - **Stop conditions:** a corrupted or unverified archive is ever used, a refresh runs outside the lock or a scan reads across one, a probe can pass on a known-bad input, the warm `make ci` needs the network outside this ticket's files, the host cannot deny external network access for the Docker daemon, delegated services and their forwarded traffic, or the cache cannot be written on a supported host; the Dockerfile-alone render is out of scope because the generator builds its context inside `_generate_project`, recorded as a pending lead.
   **Dependencies:** none. **Sizing:** one acquisition helper. **Gate:** release tier (security
   gate). why → user request 2026-12-07
 
@@ -608,27 +620,7 @@ deletion is operator-gated.
   **Dependencies:** none. **Sizing:** a prerequisite and two worker lines. **Gate:** `make check`
   and `make check-gate-suites`. why → user request 2026-12-07
 
-- [ ] **SA610 — Split the two unit test files that `loadfile` pins. Tier 1, Track 4.**
-  **Scope:** every unit and coverage run uses `-n $(PYTEST_XDIST_WORKERS) --dist loadfile`
-  (`Makefile:154`), which keeps a whole file on one worker. Measured on 2026-12-07 with
-  `PYTEST_ADDOPTS=--durations=0` under `make ci ONLY=coverage` (13 workers, load under 7): the
-  `test-cov` core+cli phase ran 9918 tests in 273.9 s, and per-file sums were
-  `quickscale_cli/tests/test_website_migration_iterate.py` 265.0 s (174 timed tests, slowest
-  3.6 s; 9716 lines, no classes) and `quickscale_core/tests/test_generator/test_templates.py`
-  198.5 s (308 tests, slowest 4.1 s; 5054 lines, 30 classes). The next file is 66.9 s
-  (`quickscale_core/tests/test_react_theme_integration.py`). So the first file is the whole phase,
-  and the second becomes the bound once the first is split. The same files bound `make test-unit`
-  (SA607's unit lane). Split each into themed files of about 60 s or less (shared helpers into a
-  local module or `conftest.py`, not duplicated), as SA603 did for the quality-gate tests. Keep test
-  ids findable: `scripts/test_focused_test_targets.py:213` and `:227` name the iterate tests, and
-  `scripts/gate_registry.json:297` lists `test_generator/test_templates.py` in the
-  `check-csrf-exempt` `trigger_inputs`, so add every new file there. **Files:** the two test files
-  and their split successors, `scripts/gate_registry.json` (plus regenerated outputs it drives),
-  `scripts/test_focused_test_targets.py` if a path moves. **Acceptance:** the same test count
-  (9918 passed, 27 skipped in that phase); no file in either suite sums above about 70 s with
-  `--durations=0`; the `make ci` coverage phase 1 and the `make test-unit` cli and core sections are
-  clearly shorter (record before/after with load). **Dependencies:** none. **Sizing:** two test-file
-  splits. **Gate:** `make check`. why → user request 2026-12-07
+- [x] **SA610 — Split the two unit test files that `loadfile` pins. Tier 1, Track 4.**
 
 - [x] **SA611 — Compare module seal trees without a subtree split. Tier 2-fast, Track 3.**
 
@@ -677,8 +669,8 @@ deletion is operator-gated.
   under `scripts/`, `scripts/test_ci_coverage_policy.py` (pins the recipe),
   `docs/technical/validation_policy.md`. **Acceptance:** the combined result is unchanged (TOTAL
   93%, equal-weight mean 93.91% on that commit); a failure in any phase still fails the target; the
-  coverage stage takes about Phase 1 plus the combine, not the sum. **Dependencies:** none (after
-  SA610 Phase 1 is shorter, so record both). **Sizing:** one recipe. **Gate:** release tier (shared
+  coverage stage takes about Phase 1 plus the combine, not the sum. **Dependencies:** none (Phase 1
+  is shorter after the `loadfile` split, so record both). **Sizing:** one recipe. **Gate:** release tier (shared
   coverage gate); run `make ci ONLY=coverage`. why → user request 2026-12-07
 
 - [ ] **SA614 — Run the orgs integration suite on several workers. Tier 2-fast, Track 4.**
@@ -765,11 +757,13 @@ Post-release watches are in the [v0.91 backlog](roadmap-v91.md#deferred-and-moni
 - The Apply `.railway` auto-deploy path still keys on a `.railway` directory the Railway CLI no longer writes; align it with the deploy's link and recovery flow as a v0.91 task. (found in SA596)
 - The `quickscale apply --split-ref` override resolves remote branches only: a sealed `splits/<module>-module/<version>` tag passed to it is refused before embedding, so sealed tags must use the default version-tag path. Document the distinction between pre-seal branch overrides and sealed tags. (found in SA395)
 - experto-ai-web's host make targets source `.env` with `set -a` after inheriting the shell, while Docker Compose gives the shell precedence, so a shell-exported `QS_DB_HOST_PORT` that differs from `.env` can publish one port while the fixture phases use another; the site's `.env` sets no port today. Deferred by the 2026-12-04 triage. (found in SA395)
+- A project data migration that writes FORCE-RLS tenant rows must run inside `org_scope(...)`: the generated tenant-isolation lane builds its test database as the NOBYPASSRLS runtime role and refuses an unscoped insert, while privileged deploy migrations hide it (experto's `case_studies` seed, fixed in the site). Add the rule to organizations.md's non-request paths and the migration procedure's Phase 3 carry notes. (found in SA395)
 - A hosted CI lane that loads experto-ai-web's built-asset pages and contact submit and fails on uncaught exceptions, console errors, CSP violations or non-200 scripts/stylesheets would catch production-policy breakage the local gates miss; queue it as its own site task after SA599. (found in SA599)
 - The kit's vendored icon set has no `map-pin` or `clock`; the contact info cards use the closest `compass` and `bell` icons until the kit grows the two. (found in SA599)
 - The deployed live build omits the design layer's Playfair `font-accent` value and the home hero's dark overlay gradient (its classes do not render); the migrated marketing pages match the live computed look (body font, raw hero image). Revisit when the site adopts those design-layer values. (found in SA599)
 - The website-migration tool refuses a project-owned app whose migration depends on another app or that declares no models; the experto `case_studies` app was carried by hand. Design that shape into the tool or keep it a recorded prompt step. (found in SA599)
 - The fresh scaffold's generated backend tests absent from the pre-recipient site branch (performance budgets and public caching) are not carried, so the site suite keeps the branch's counts; reconcile them with slice (5)'s retirement work. (found in SA599)
+- The generated-Dockerfile security gate still renders a full showcase_react project because `ProjectGenerator` assembles its template context inside `_generate_project`; a single-template render needs that context extracted first. (found in SA605)
 
 **Audit-side watches.** The [architecture](../others/arch-audit.md),
 [technical](../others/tech-audit.md) and [coherence](../others/coherence-audit.md) audits retain
