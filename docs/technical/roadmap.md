@@ -689,8 +689,8 @@ deletion is operator-gated.
   under `scripts/`, `scripts/test_ci_coverage_policy.py` (pins the recipe),
   `docs/technical/validation_policy.md`. **Acceptance:** the combined result is unchanged (TOTAL
   93%, equal-weight mean 93.91% on that commit); a failure in any phase still fails the target; the
-  coverage stage takes about Phase 1 plus the combine, not the sum. **Dependencies:** none (after
-  SA610 Phase 1 is shorter, so record both). **Sizing:** one recipe. **Gate:** release tier (shared
+  coverage stage takes about Phase 1 plus the combine, not the sum. **Dependencies:** none (Phase 1
+  is shorter after the `loadfile` split, so record both). **Sizing:** one recipe. **Gate:** release tier (shared
   coverage gate); run `make ci ONLY=coverage`. why → user request 2026-12-07
 
 - [ ] **SA614 — Run the orgs integration suite on several workers. Tier 2-fast, Track 4.**
