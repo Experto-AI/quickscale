@@ -398,9 +398,13 @@ deletion is operator-gated.
   **Scope:** step 15. bap-web is at 0.89.0, inside the supported source window, so the route is the
   **migration tool** (`make website-migrate-iterate`, which generates the recipient), not the prompt-driven port. Apply the confirmed
   D10 site policy and the generated ownership rules in [generated_file_ownership.md](generated_file_ownership.md#rules).
-  The recipient builds from the candidate identity recorded in SA397 and its wheel hashes and
-  seals; the post-stamp serving-preflight fix (`abf9556a7`) enters through a core wheel rebuilt
-  from `v90` and the fixed CLI, or through the restamped wheel set and CLI once SA397 restamps.
+  The recipient builds from the restamped candidate recorded in SA397 (`0.90.0` = `4e54bdc6e`,
+  restamped 2026-12-07) with its wheel hashes and twelve seals, with no `--split-ref` override and
+  no rebuilt wheel. That stamp already ships the serving-preflight fix (`abf9556a7`), the CLI's
+  pre-upload vendor-credential refusal and the orgs admin-scope fix (`84b6931e4`; orgs was resealed
+  at `afa467973`). Before the tool run in (a2), `make check-module-seals VERSION=0.90.0` must pass;
+  if `v90` gains a module or package change that bap-web needs before then, restamp and reseal
+  first, as in SA397.
   (a1) confirm the donor revision first: production runs
   `86ba951b`, and local `main` `2735f0ac` adds notifications module changes. The tool refuses the
   donor until its preflight passes, so adopt these steps in the donor: the Tailwind 4
@@ -477,32 +481,40 @@ deletion is operator-gated.
   monitored list, then replace `roadmap.md` on `v91` with `roadmap-v91.md`, renamed, so the
   backlog becomes the next release plan. Tag push, any reseal push, and package upload are operator-gated.
   <a id="v090-candidate-identity"></a>
-  **Candidate identity (retired v0.90 record).** `0.90.0` =
-  `ed98fbd28025593f3e78c5df25b752d79eae0010` on `v90`, local annotated tag (not pushed); the
-  release tier passed on `7a3010c74` (unscoped `make ci-e2e`; its diff to the tip is docs-only)
-  and on `ed98fbd28` (`make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1`). `make install` from a
-  clean `ed98fbd28` checkout reproduced the same hashes on a rebuild for `quickscale`
-  `a2993396266c5b478ef77c28f8a25dba0cfc2ce5536d8efcc105df60de2c9a41`, `quickscale_cli`
-  `97b72951aa7d1e1271c2d33f1611ad6e15e09727edb49a4102a07c33a3267d31`, `quickscale_core`
-  `e1d3fe2deaf75fbb12b9e23fafe0c04aa3c0d77372636ad46eb642f09f4d996a` and `quickscale_ui`
-  `930f00b88090a259cf8d4b8f0756234cc711b953c5783da6d743b75fad379691`. The twelve seals
-  `splits/<module>-module/0.90.0` resolve to analytics `265904c953ebf35dd94343f0f96d4c2a9ede37bf`,
-  auth `f2a9796f602eb6f3e7e47dd6cbb9c43165dc6fb2`, backups `75943d83780be9790da93a8d1c054bb4b566433e`,
-  billing `73690598fad6d8e6050ec41989320208cfcf9a08`, blog `853b0d630f2081547be12d0f732a714e1b8ec79c`,
+  **Candidate identity (retired v0.90 record).** Restamped 2026-12-07 so bap-web migrates on the
+  post-stamp fixes: `0.90.0` = `4e54bdc6e0669502e85f01b24c21d83bbc166144` on `v90` (the orgs
+  rejoin merge on top of the SA608 merge `56232315b`), local annotated tag (not pushed). `make check`
+  passed on `dd3f37a28`; the SA608 merge after it changed tooling and docs only (no package source
+  outside the `adaptive.rules.md` files). The release tier has **not** run on this stamp; it reruns
+  here on the final tagged tree. Two `make build` runs from a clean checkout of the tag gave the same
+  hashes: `quickscale` `a2993396266c5b478ef77c28f8a25dba0cfc2ce5536d8efcc105df60de2c9a41`
+  (unchanged), `quickscale_cli` `3a5108f92a14b699896f1dbec13a8b4ec6ebba8856c032eecc79228896bef381`,
+  `quickscale_core` `4f1edd7fae565f712021dc1d5e1f6308857b70da99fd2047cf502ce4eb92a70c` and
+  `quickscale_ui` `930f00b88090a259cf8d4b8f0756234cc711b953c5783da6d743b75fad379691` (unchanged).
+  The core wheel ships `quickscale_core.runtime.preflight` (`abf9556a7`) and the CLI the pre-upload
+  vendor-credential refusal. The twelve seals `splits/<module>-module/0.90.0` resolve to analytics
+  `265904c953ebf35dd94343f0f96d4c2a9ede37bf`, auth `f2a9796f602eb6f3e7e47dd6cbb9c43165dc6fb2`,
+  backups `75943d83780be9790da93a8d1c054bb4b566433e`, billing
+  `73690598fad6d8e6050ec41989320208cfcf9a08`, blog `853b0d630f2081547be12d0f732a714e1b8ec79c`,
   crm `22e328aeb5e50ad0520f7470dedacac84aa7d247`, forms `f4e8b4e93184f279d8392b71dcfb903b55881b4b`,
-  listings `77a3cd2a5f400799602be43eb909f5ff09505bdc`, notifications `1974c79f2d62f8ebff09d4b2200eb179a6725748`,
-  orgs `7f6d23533ba6789db7e65de23fb5cbbd890684af`, social `e65356cca8080c8dc0ff242602d3bc4260f9909e`
-  and storage `553622115530fe5bae809ff99a3b5d696abc74a0`; the tag objects are in git history. A
-  fresh all-module apply with no split-ref flag embedded each sealed commit at `ed98fbd28`; the
-  `c34c186a7` Phase 4b deployment recorded the API-applied settings and both health probes, and
-  the `ed98fbd28` handoff added the sealed override-free apply and the live same-server
-  cross-database rehearsal. Their logs are host-local and the record text is in git history. The
-  stamped tree predates the serving-preflight fix (`abf9556a7`). The restamped release candidate
-  must ship `quickscale_core.runtime.preflight` and the CLI's pre-upload vendor-credential
-  refusal: until the restamp, a site pins the core wheel rebuilt from `v90`, runs the fixed CLI,
-  and records both the wheel SHA-256 and the CLI version/hash; after it, both sites pin the
-  restamped wheel set and CLI and re-prove the affected checks. Bind both site handoffs to this
-  identity before publication.
+  listings `77a3cd2a5f400799602be43eb909f5ff09505bdc`, notifications
+  `1974c79f2d62f8ebff09d4b2200eb179a6725748`, orgs `afa467973fb496140de1b7aadaccc1bcdf04f50b`
+  (resealed 2026-12-07 for `84b6931e4`; the stale `7f6d23533` seal was deleted locally and on the
+  remote), social `e65356cca8080c8dc0ff242602d3bc4260f9909e` and storage
+  `553622115530fe5bae809ff99a3b5d696abc74a0`; `make check-module-seals VERSION=0.90.0` passed
+  twelve of twelve after the reseal.
+  **Previous stamp:** `ed98fbd28025593f3e78c5df25b752d79eae0010`, where the release tier passed
+  (unscoped `make ci-e2e` on `7a3010c74` and `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1` on
+  `ed98fbd28`), with `quickscale_cli` `97b72951aa7d1e1271c2d33f1611ad6e15e09727edb49a4102a07c33a3267d31`,
+  `quickscale_core` `e1d3fe2deaf75fbb12b9e23fafe0c04aa3c0d77372636ad46eb642f09f4d996a` and the
+  orgs seal `7f6d23533ba6789db7e65de23fb5cbbd890684af`. Its fresh all-module apply with no split-ref
+  flag, the `c34c186a7` Phase 4b deployment (API-applied settings and both health probes) and the
+  `ed98fbd28` sealed override-free apply and live same-server cross-database rehearsal passed;
+  their logs are host-local and the record text is in git history. experto-ai-web is live on that
+  stamp plus a core wheel rebuilt from `v90` and the fixed CLI; before publication it pins the
+  restamped wheel set and CLI and re-proves the affected checks. Bind both site handoffs to the
+  final stamp before publication, and restamp again (moving the local tag, republishing and
+  resealing any changed module) if `v90` changes a package or module first.
   **Files:** CHANGELOG, `docs/releases/`, version pins. **Acceptance:** the actual tag candidate
   passes installed and generated behavior, the normal promotion verifies TestPyPI, and the Phase 7
   live closeout matches every expected release file on both indexes (PyPI alone only on the
