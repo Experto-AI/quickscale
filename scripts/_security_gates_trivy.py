@@ -3,25 +3,26 @@ Trivy acquisition, dependency scanning, and misconfiguration scanning.
 
 The scanner contract is preserved from the pre-split ``check_security_gates``
 module: a checksum-pinned Trivy release is acquired from the official GitHub
-release, the committed lockfile is scanned with an exact package-inventory and
-dev-sentinel proof, and one freshly rendered generated Dockerfile is judged
-for blocking misconfigurations.  Collaborators resolve through the support
-and adjudication siblings at call time (decisions.md, Split-Facade Seams).
+release through the shared verified-archive cache, the committed lockfile is
+scanned with an exact package-inventory and dev-sentinel proof under one
+shared vulnerability-database cache, and one freshly rendered generated
+Dockerfile is judged for blocking misconfigurations.  Collaborators resolve
+through the support and adjudication siblings at call time (decisions.md,
+Split-Facade Seams).
 """
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import platform
 import re
 import stat
-import tarfile
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
-from urllib.request import Request, urlopen
 
 import _security_gates_adjudication as _adjudication
 import _security_gates_support as _support
@@ -54,6 +55,12 @@ LOCK_NAME = "poetry.lock"
 GENERATED_PROJECT_SLUG = "generated-dockerfile-probe"
 # "High-severity findings" means high and above.
 MISCONFIG_SEVERITIES = ("HIGH", "CRITICAL")
+TRIVY_USER_AGENT = "quickscale-security-gate/1"
+#: One cache directory every Trivy invocation shares, beside the tool cache.
+DATABASE_CACHE_DIRECTORY = "trivy"
+DATABASE_LOCK_NAME = "cache.lock"
+DATABASE_MARKER_NAME = "database-freshness"
+DATABASE_FRESHNESS_SECONDS = 24 * 60 * 60
 
 
 def _trivy_asset() -> tuple[str, str]:
@@ -75,65 +82,151 @@ def _trivy_asset() -> tuple[str, str]:
         ) from exc
 
 
-def _download(url: str, destination: Path) -> None:
-    if urlparse(url).scheme != "https":
-        raise _support.GateError("scanner acquisition URL must use HTTPS")
-    try:
-        request = Request(url, headers={"User-Agent": "quickscale-security-gate/1"})
-        with (
-            urlopen(request, timeout=_support.COMMAND_TIMEOUT) as response,
-            destination.open("wb") as output,
-        ):
-            while chunk := response.read(1024 * 1024):
-                output.write(chunk)
-    except OSError as exc:
-        raise _support.GateError(f"scanner download failed: {exc}") from exc
-
-
-def _safe_archive_members(archive: tarfile.TarFile, destination: Path) -> list[tarfile.TarInfo]:
-    safe: list[tarfile.TarInfo] = []
-    destination = destination.resolve()
-    for member in archive.getmembers():
-        if member.issym() or member.islnk() or not member.isfile():
-            raise _support.GateError(f"unsafe Trivy archive member: {member.name}")
-        member_path = (destination / member.name).resolve()
-        try:
-            member_path.relative_to(destination)
-        except ValueError as exc:
-            raise _support.GateError(
-                f"Trivy archive path escapes extraction directory: {member.name}"
-            ) from exc
-        safe.append(member)
-    return safe
-
-
 def acquire_trivy() -> Path:
+    """Return the pinned Trivy executable from the verified archive cache."""
     archive_name, expected_sha256 = _trivy_asset()
-    run_dir = _support._new_temp_dir("quickscale-trivy-")
-    archive_path = run_dir / archive_name
-    _download(f"{TRIVY_RELEASE_URL}/{archive_name}", archive_path)
-    digest = hashlib.sha256(archive_path.read_bytes()).hexdigest()
-    if digest != expected_sha256:
-        raise _support.GateError(
-            f"Trivy archive checksum mismatch: expected {expected_sha256}, got {digest}"
-        )
-    extract_dir = run_dir / "extract"
-    extract_dir.mkdir()
-    try:
-        with tarfile.open(archive_path, mode="r:gz") as archive:
-            for member in _safe_archive_members(archive, extract_dir):
-                archive.extract(member, extract_dir)
-    except (OSError, tarfile.TarError) as exc:
-        raise _support.GateError(f"Trivy archive extraction failed: {exc}") from exc
-    executable = extract_dir / "trivy"
-    if not executable.is_file() or executable.is_symlink():
-        raise _support.GateError("Trivy archive did not contain a regular trivy executable")
-    executable.chmod(executable.stat().st_mode | stat.S_IXUSR)
-    version = _support.run_command([str(executable), "--version"]).stdout
+    archive_path = _support.acquire_verified_archive(
+        program="trivy",
+        version=TRIVY_VERSION,
+        archive_name=archive_name,
+        url=f"{TRIVY_RELEASE_URL}/{archive_name}",
+        expected_sha256=expected_sha256,
+        user_agent=TRIVY_USER_AGENT,
+    )
+    executable = _support.extract_archive_executable(
+        archive_path,
+        _support._new_temp_dir("quickscale-trivy-"),
+        "trivy",
+        program="trivy",
+    )
+    # Verified exception to the scan-flag contract: ``--version`` is a root
+    # command, and the pinned CLI rejects the scan-only flags on it
+    # (``unknown flag: --skip-version-check``). It can read default-cache
+    # database metadata, so it still takes the supported global ``--cache-dir``
+    # and never refreshes or queries the database; only scan and refresh
+    # invocations carry the remaining shared flags.
+    version = _support.run_command(
+        [str(executable), "--version", "--cache-dir", str(_database_cache_directory())]
+    ).stdout
     match = re.search(r"Version:\s*([0-9]+\.[0-9]+\.[0-9]+)", version)
     if not match or match.group(1) != TRIVY_VERSION:
         raise _support.GateError(f"unexpected Trivy version output: {version.strip()}")
     return executable
+
+
+def _database_cache_directory() -> Path:
+    """Return the shared Trivy vulnerability-database cache directory."""
+    return _support.user_cache_root() / "quickscale" / DATABASE_CACHE_DIRECTORY
+
+
+def _database_marker(cache_directory: Path) -> Path:
+    return cache_directory / DATABASE_MARKER_NAME
+
+
+def _database_file(cache_directory: Path) -> Path:
+    return cache_directory / "db" / "trivy.db"
+
+
+def _database_is_fresh(cache_directory: Path) -> bool:
+    """Return whether the marker and database prove a recent completed refresh."""
+    try:
+        marker_stat = _database_marker(cache_directory).stat()
+        database_stat = _database_file(cache_directory).stat()
+    except OSError:
+        return False
+    if not stat.S_ISREG(database_stat.st_mode) or database_stat.st_size == 0:
+        return False
+    age = time.time() - marker_stat.st_mtime
+    return 0 <= age < DATABASE_FRESHNESS_SECONDS
+
+
+def _refresh_database(trivy: Path, cache_directory: Path, lock_descriptor: int) -> None:
+    """Download the vulnerability database under the exclusive cache lock."""
+    marker = _database_marker(cache_directory)
+    try:
+        marker.unlink()
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        raise _support.GateError(f"could not clear the stale Trivy database marker: {exc}") from exc
+    result = _support.run_command(
+        [
+            str(trivy),
+            "fs",
+            "--download-db-only",
+            "--cache-dir",
+            str(cache_directory),
+            "--skip-version-check",
+            "--disable-telemetry",
+        ],
+        pass_fds=(lock_descriptor,),
+    )
+    if result.returncode != 0:
+        raise _support.GateError(
+            f"Trivy database refresh failed: exit {result.returncode}: {result.stderr.strip()}"
+        )
+    try:
+        database_stat = _database_file(cache_directory).stat()
+    except OSError as exc:
+        raise _support.GateError(f"Trivy database refresh left no database: {exc}") from exc
+    if not stat.S_ISREG(database_stat.st_mode) or database_stat.st_size == 0:
+        raise _support.GateError("Trivy database refresh left an unusable database")
+    try:
+        marker.touch()
+    except OSError as exc:
+        raise _support.GateError(f"could not write the Trivy database marker: {exc}") from exc
+
+
+@contextmanager
+def _database_ready(trivy: Path) -> Iterator[int]:
+    """Yield the shared cache-lock descriptor after ensuring a fresh database."""
+    cache_directory = _database_cache_directory()
+    try:
+        cache_directory.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise _support.GateError(
+            f"could not create the Trivy cache directory {cache_directory}: {exc}"
+        ) from exc
+    lock_path = cache_directory / DATABASE_LOCK_NAME
+    descriptor = _support.acquire_file_lock(lock_path, exclusive=False)
+    held = True
+    try:
+        if not _database_is_fresh(cache_directory):
+            # A refresh needs the exclusive lock; the shared lock is dropped
+            # first because two stale callers would otherwise deadlock.
+            _support.release_file_lock(descriptor)
+            held = False
+            descriptor = _support.acquire_file_lock(lock_path, exclusive=True)
+            held = True
+            if not _database_is_fresh(cache_directory):
+                _refresh_database(trivy, cache_directory, descriptor)
+            _support.convert_file_lock(descriptor, exclusive=False)
+        yield descriptor
+    finally:
+        if held:
+            _support.release_file_lock(descriptor)
+
+
+def run_vulnerability_scan(
+    trivy: Path, arguments: list[str], *, cwd: Path | None = None
+) -> _support.Completed:
+    """Run one Trivy vulnerability command under the shared database cache lock."""
+    cache_directory = _database_cache_directory()
+    with _database_ready(trivy) as lock_descriptor:
+        return _support.run_command(
+            [
+                str(trivy),
+                "fs",
+                "--cache-dir",
+                str(cache_directory),
+                "--skip-version-check",
+                "--disable-telemetry",
+                "--skip-db-update",
+                *arguments,
+            ],
+            cwd=cwd,
+            pass_fds=(lock_descriptor,),
+        )
 
 
 def _load_toml(path: Path) -> dict[str, Any]:
@@ -233,10 +326,9 @@ def _trivy_scan(
     trivy: Path, project: str, lock_path: Path
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     expected, sentinel, expects_dev = _lock_inventory(lock_path)
-    result = _support.run_command(
+    result = run_vulnerability_scan(
+        trivy,
         [
-            str(trivy),
-            "fs",
             "--scanners",
             "vuln",
             "--format",
@@ -313,6 +405,10 @@ def _misconfig_command(trivy: Path, dockerfile: Path) -> list[str]:
         # Embedded checks keep the scan deterministic: the gate must not
         # drift with a downloaded checks bundle.
         "--skip-check-update",
+        "--cache-dir",
+        str(_database_cache_directory()),
+        "--skip-version-check",
+        "--disable-telemetry",
         "--severity",
         ",".join(MISCONFIG_SEVERITIES),
         "--format",

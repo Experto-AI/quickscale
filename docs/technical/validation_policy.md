@@ -296,12 +296,26 @@ local host server or database set is implied by this target or policy.
 Trivy is acquired on demand from the v0.74.0 release for Linux x86_64/arm64 or
 macOS x86_64/arm64 and verified against the official release-manifest SHA-256
 before extraction. Windows uses WSL and therefore the Linux asset. Unsupported
-native hosts fail explicitly; there is no skip path. Network/database refresh is
-an explicit online prerequisite for the vulnerability target, while Bandit and
-the committed gate/parity checks remain local. `check-generated-workflow-lint`
+native hosts fail explicitly; there is no skip path. `check-generated-workflow-lint`
 uses a matching actionlint 1.7.12 on `PATH` when present and otherwise acquires
 the same checksum-pinned release archive; `check-secret-scanning` acquires
 gitleaks 8.30.1 the same way.
+
+Every verified release archive is reused from
+`${XDG_CACHE_HOME:-~/.cache}/quickscale/tools/<program>-<version>/`: each run
+re-verifies the pinned SHA-256, and one exclusive `flock` guards a missing or
+mismatched archive while it downloads, so concurrent gate processes share one
+download and a warm run needs no network. The `XDG_CACHE_HOME` override
+applies only when it is an absolute path; otherwise both caches live under
+`~/.cache`. Trivy keeps its vulnerability
+database under `${XDG_CACHE_HOME:-~/.cache}/quickscale/trivy` behind an
+explicit `--cache-dir`, a completion marker that keeps it fresh for 24 hours,
+and one cache lock: vulnerability scans and probes hold that lock shared for
+the whole scan and pass the descriptor to the scanner child, while the
+`trivy fs --download-db-only` refresh holds it exclusively, so one refresh
+serves every waiting scan. A cold vulnerability run needs network for the
+database refresh and the pinned archives; a warm run reuses both caches.
+Bandit and the committed gate/parity checks remain local.
 
 **Secret scanning covers history.** `check-secret-scanning` runs gitleaks over
 the working tree and every commit reachable from `HEAD`, so a credential deleted
