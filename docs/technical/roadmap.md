@@ -250,14 +250,14 @@ Track 1: SA395 → SA396 ► SA397 ► —
 Track 2: SA605 → SA609 … SA615 ► — ► —
 Track 3: SA611 → SA608 ► — ► —
 Track 4: SA610 → SA612 … SA614 ► — ► —
-Next ready work: SA395 (Track 1), SA611 (Track 3), SA610 (Track 4)
+Next ready work: SA395 (Track 1), SA605 (Track 2), SA610 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA395 | yes: no open dependency | yes: SA395 (b) | when the maintainer records served pages, login, the contact POST, the tested revert result and the verified Railway settings for the candidate in its `CUTOVER.md` | after the deploy evidence closes the ticket, serialized queue | — |
-| 2 | SA605 | in progress in `quickscale-wt-track2` (dirty tree) | yes: SA605 | when a warm run skips every scanner download, a corrupted cached archive is refused and replaced, and the negative probes still fail closed | after a clean review of SA605, serialized queue | — |
-| 3 | SA611 | yes: no open dependency | yes: SA611 | when `make release-check-module-seals` takes under 10 s with unchanged exit codes and stale messages | after a clean review of SA611, serialized queue | — |
+| 2 | SA605 | yes: no open dependency | yes: SA605 | when a warm run skips every scanner download, a corrupted cached archive is refused and replaced, and the negative probes still fail closed | after a clean review of SA605, serialized queue | — |
+| 3 | SA611 | in progress in `quickscale-wt-track3` (dirty tree) | yes: SA611 | when `make release-check-module-seals` takes under 10 s with unchanged exit codes and stale messages | after a clean review of SA611, serialized queue | — |
 | 4 | SA610 | yes: no open dependency | yes: SA610 | when the split keeps 9918 passed and 27 skipped and no file sums above about 70 s | after a clean review of SA610, serialized queue | — |
 
 Track 1's next item is SA395 (b), the maintainer-gated experto-ai-web deploy retry; SA396 follows it.
