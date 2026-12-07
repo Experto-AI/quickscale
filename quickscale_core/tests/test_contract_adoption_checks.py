@@ -1493,6 +1493,50 @@ def test_adoption_requires_the_nested_node_modules_exclusion(
     ] == [CHECK_FAILED, CHECK_PASSED]
 
 
+def test_adoption_requires_the_threaded_gunicorn_launcher(tmp_path: Path) -> None:
+    """A launcher without the thread setting or its flag cannot record the step."""
+    declaration = load_project_contract_vintage()
+    step = next(
+        step for step in declaration.steps if step.id == "gunicorn-threaded-default"
+    )
+
+    fresh_launcher = (
+        'gunicorn_workers="${GUNICORN_WORKERS:-${WEB_CONCURRENCY:-1}}"\n'
+        'gunicorn_threads="${GUNICORN_THREADS:-4}"\n'
+        "exec gunicorn example.wsgi:application \\\n"
+        '    --workers "${gunicorn_workers}" \\\n'
+        '    --threads "${gunicorn_threads}" \\\n'
+        "    --timeout 60\n"
+    )
+    (tmp_path / "start.sh").write_text(fresh_launcher, encoding="utf-8")
+    assert all(
+        result.outcome == CHECK_PASSED
+        for result in check_contract_content(step, tmp_path, package="example")
+    )
+
+    # The pre-change launcher passes only --workers and stays single-threaded.
+    (tmp_path / "start.sh").write_text(
+        fresh_launcher.replace(
+            'gunicorn_threads="${GUNICORN_THREADS:-4}"\n', ""
+        ).replace('    --threads "${gunicorn_threads}" \\\n', ""),
+        encoding="utf-8",
+    )
+    assert [
+        result.outcome
+        for result in check_contract_content(step, tmp_path, package="example")
+    ] == [CHECK_FAILED, CHECK_FAILED]
+
+    # Declaring the variable without passing the flag leaves Gunicorn at 1 thread.
+    (tmp_path / "start.sh").write_text(
+        fresh_launcher.replace('    --threads "${gunicorn_threads}" \\\n', ""),
+        encoding="utf-8",
+    )
+    assert [
+        result.outcome
+        for result in check_contract_content(step, tmp_path, package="example")
+    ] == [CHECK_PASSED, CHECK_FAILED]
+
+
 def test_adoption_requires_both_social_templates(tmp_path: Path) -> None:
     """A project that adopts only one social template cannot record the step."""
     from quickscale_core.manifest.loader import load_project_contract_vintage

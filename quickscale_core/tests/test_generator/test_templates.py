@@ -4241,6 +4241,26 @@ class TestDevOpsTemplateRendering:
         assert '--workers "${gunicorn_workers}"' in output
         assert "--workers 4" not in output
 
+    def test_start_sh_gunicorn_threads_default(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """start.sh should run 4 threads per worker unless GUNICORN_THREADS is set."""
+        template = jinja_env.get_template("start.sh.j2")
+        output = template.render(test_context)
+
+        assert 'gunicorn_threads="${GUNICORN_THREADS:-4}"' in output
+        assert '--threads "${gunicorn_threads}"' in output
+
+    def test_operations_guide_documents_gunicorn_sizing(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """OPERATIONS.md should name the sizing variables start.sh reads."""
+        operations = _render_template(jinja_env, "OPERATIONS.md.j2", test_context)
+
+        assert "## Concurrency" in operations
+        for variable in ("GUNICORN_THREADS", "GUNICORN_WORKERS", "WEB_CONCURRENCY"):
+            assert f"`{variable}`" in operations
+
 
 class TestPyprojectTomlContent:
     """Verify pyproject.toml contains required production dependencies and configuration."""
