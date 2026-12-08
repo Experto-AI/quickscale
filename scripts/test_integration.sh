@@ -8,6 +8,9 @@
 # Unit tests (core + CLI) are run via scripts/test_unit.sh.
 # E2E tests are run via scripts/test_e2e.sh.
 #
+# Per-module pytest-xdist worker counts are declared in
+# scripts/integration_workers.toml; a module not listed there runs one worker.
+#
 # Prerequisites:
 #   - provision_ci_postgres.sh has supplied a validated lifecycle lease
 #   - Poetry installed, dependencies installed
@@ -109,6 +112,17 @@ run_repo_tool() {
   "$venv_python" -m "$tool_name" "$@"
 }
 
+run_repo_python() {
+  if [ "$POETRY_AVAILABLE" = true ]; then
+    poetry run python "$@"
+    return
+  fi
+
+  local venv_python
+  venv_python="$(get_repo_venv_python)" || return 1
+  "$venv_python" "$@"
+}
+
 run_with_pythonpath() {
   local pythonpath="$1"
   shift
@@ -177,6 +191,9 @@ show_help() {
   echo "                        Positive N = at most N workers at once."
   echo "                        Must be a non-negative decimal integer with no leading zeros."
   echo "                        Values exceeding the number of eligible test modules are capped."
+  echo "  Worker counts          An unfocused run uses a module's declared pytest-xdist"
+  echo "                        count from scripts/integration_workers.toml; every other"
+  echo "                        module, and every focused run, defaults to one worker."
   echo ""
   echo "Required environment (PostgreSQL 18):"
   echo "  - A validated lease from provision_ci_postgres.sh"
@@ -222,7 +239,7 @@ if [[ "${GITHUB_ACTIONS:-}" != true ]]; then
       exit 1
     fi
     exec "$REPO_ROOT/scripts/provision_ci_postgres.sh" run \
-      --profile restricted -- "$REPO_ROOT/scripts/test_integration.sh" "${PYTEST_EXTRA_ARGS[@]}"
+      --profile restricted -- "$REPO_ROOT/scripts/test_integration.sh" -- "${PYTEST_EXTRA_ARGS[@]}"
   fi
   "$REPO_ROOT/scripts/provision_ci_postgres.sh" validate --profile "$lease_profile"
 fi
@@ -502,6 +519,26 @@ if [ -d "quickscale_modules" ]; then
   # Cap _QS_JOBS at the eligible worker count for positive values.
   _qs_cap_at_eligible "${#WORKER_ORDER[@]}"
 
+  # Load the per-module pytest-xdist counts.  The declaration is repository
+  # tooling data (scripts/integration_workers.toml), not a module-tree file:
+  # the release seals and candidate wheel identity bind each module tree, so a
+  # test-runner setting must not stale a sealed module.
+  module_worker_counts_file="$WORKER_TEMP_DIR/module_worker_counts"
+  if ! run_repo_python "$REPO_ROOT/scripts/_integration_worker_counts.py" > "$module_worker_counts_file"; then
+    echo "Error: could not read per-module integration worker counts." >&2
+    exit 1
+  fi
+  _qs_load_module_worker_counts "$module_worker_counts_file" || exit 1
+
+  # A focused run (K=/ARGS= or a direct `-- <args>`) keeps the runner's serial
+  # default, so xdist does not reject flags such as `-x` or `--pdb`; an
+  # explicit `-n` in the forwarded arguments still applies.  Worker output is
+  # still captured, so interactive debugging is not supported.
+  focused_run=0
+  if [ "${#PYTEST_EXTRA_ARGS[@]}" -gt 0 ] || [ "${_QS_SKIP_COVERAGE_GATE:-}" = "1" ]; then
+    focused_run=1
+  fi
+
   for mod in quickscale_modules/*; do
     if [ -d "$mod" ]; then
       mod_name=$(basename "$mod")
@@ -531,6 +568,10 @@ if [ -d "quickscale_modules" ]; then
           else
             echo "  → Testing module: $mod_name"
           fi
+          _qs_module_xdist_args "$mod_name" "$focused_run"
+          if [ "${#XDIST_ARGS[@]}" -gt 0 ]; then
+            echo "  → ${mod_name}: pytest ${XDIST_ARGS[*]}"
+          fi
 
           # Each worker uses its own COVERAGE_RESULTS_FILE and COVERAGE_FILE
           # so concurrent coverage-append writes and .coverage data file
@@ -540,14 +581,20 @@ if [ -d "quickscale_modules" ]; then
           # subprocess via pytest-cov and the `coverage report` command)
           # reads it from os.environ rather than defaulting to the shared
           # `.coverage` path, which would race across parallel workers.
+          # pytest-cov combines the module's xdist worker data into this one
+          # file before the XML report and the per-file floor read it.
           export COVERAGE_FILE="$WORKER_TEMP_DIR/.coverage.${mod_name}"
+          stage_command=(
+            run_with_pythonpath "$(build_module_pythonpath "$mod")${PYTHONPATH:+:$PYTHONPATH}" run_repo_tool pytest "$mod/tests/" \
+              -m "not e2e" -p pytest_django --ds=tests.settings
+          )
+          stage_command+=("${XDIST_ARGS[@]}")
           run_pytest_stage \
             "module ${mod_name}" \
             "$pkg_name" \
             false \
             "$quarantine_flag" \
-            run_with_pythonpath "$(build_module_pythonpath "$mod")${PYTHONPATH:+:$PYTHONPATH}" run_repo_tool pytest "$mod/tests/" \
-              -m "not e2e" -p pytest_django --ds=tests.settings
+            "${stage_command[@]}"
         ) > "$worker_log" 2>&1 &
 
         WORKER_NAMES+=("$mod_name")

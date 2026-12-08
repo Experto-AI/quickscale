@@ -139,6 +139,82 @@ _qs_cap_at_eligible() {
     fi
 }
 
+# _qs_load_module_worker_counts — load the runner's per-module xdist counts
+#
+# Usage: _qs_load_module_worker_counts <counts_file>
+#   counts_file  output of scripts/_integration_worker_counts.py: one
+#                "<module> <workers>" line per declared module
+# Populates the global MODULE_WORKERS associative array.  A module with no
+# declaration keeps the one-worker default returned by
+# _qs_module_worker_count.
+# Returns 0 on success, 1 for a missing file or a malformed line.
+_qs_load_module_worker_counts() {
+    local counts_file="$1"
+    declare -gA MODULE_WORKERS=()
+    if [ ! -f "$counts_file" ]; then
+        echo "Error: integration worker counts file not found: ${counts_file}" >&2
+        return 1
+    fi
+    local mod_name worker_count
+    while read -r mod_name worker_count _; do
+        [ -z "$mod_name" ] && continue
+        if [[ ! "$mod_name" =~ ^[a-z0-9_]+$ ]]; then
+            echo "Error: invalid module name in integration worker counts: '${mod_name}'" >&2
+            return 1
+        fi
+        if [[ ! "$worker_count" =~ ^[1-9][0-9]*$ ]]; then
+            echo "Error: invalid integration worker count for '${mod_name}': '${worker_count}'" >&2
+            return 1
+        fi
+        # Reject values beyond bash's signed 64-bit range before the count
+        # reaches an arithmetic comparison (`-gt`), which would report an
+        # integer-expression error and silently fall back to serial.
+        if [ "${#worker_count}" -gt 19 ] || { [ "${#worker_count}" -eq 19 ] && [ "$worker_count" \> "9223372036854775807" ]; }; then
+            echo "Error: integration worker count for '${mod_name}' overflows signed 64-bit integer: '${worker_count}'" >&2
+            return 1
+        fi
+        MODULE_WORKERS["$mod_name"]="$worker_count"
+    done < "$counts_file"
+}
+
+# _qs_module_worker_count — declared pytest-xdist count for one module
+#
+# Usage: _qs_module_worker_count <module_name>
+# Prints the module's declared count, or 1 when it declares none (or the
+# counts were never loaded).
+_qs_module_worker_count() {
+    local mod_name="$1"
+    local worker_count=1
+    if declare -p MODULE_WORKERS >/dev/null 2>&1; then
+        worker_count="${MODULE_WORKERS[$mod_name]:-1}"
+    fi
+    printf '%s\n' "$worker_count"
+}
+
+# _qs_module_xdist_args — build one module's pytest-xdist arguments
+#
+# Usage: _qs_module_xdist_args <module_name> <focused>
+#   focused  "1" when the caller forwards explicit pytest arguments (K=/ARGS=
+#            or a direct `-- <args>` invocation)
+# Sets the global XDIST_ARGS array.  It stays empty for a module that declares
+# one worker and for a focused run: scoped runs keep their serial default so
+# xdist does not reject flags such as `-x` or `--pdb`.  The runner still
+# captures each worker's output, so interactive debugging is not supported.
+# An explicit `-n` in the forwarded arguments still reaches pytest unchanged.
+_qs_module_xdist_args() {
+    local mod_name="$1"
+    local focused="$2"
+    XDIST_ARGS=()
+    if [ "$focused" = "1" ]; then
+        return 0
+    fi
+    local worker_count
+    worker_count="$(_qs_module_worker_count "$mod_name")"
+    if [ "$worker_count" -gt 1 ] 2>/dev/null; then
+        XDIST_ARGS=(-n "$worker_count" --dist loadfile)
+    fi
+}
+
 # _qs_merge_worker_results  — concatenate per-worker coverage results in
 #                             discovery order
 #
