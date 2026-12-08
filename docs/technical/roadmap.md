@@ -471,8 +471,8 @@ deletion is operator-gated.
   The [external verification decision](decisions.md#beta-site-external-verification-scope)
   assigns live actions and evidence to the maintainer.
   Follow the [project migration procedure](project_migration_procedure.md) and apply every item
-  of its experto-ai-web lessons checklist; the ticket marks each item applied or not
-  applicable, and any new lesson goes into the procedure.
+  of its [checklist](project_migration_procedure.md#8-checklist); the ticket marks each item
+  done or not applicable, and any new lesson edits the procedure's steps.
   **Dependencies:** each slice after the previous. **Sizing:** donor adoption (a1), the
   tool run, page move and local proof (a2), the swap (a3), the deploy (b) and the deletion (c) are separate slices; each
   merges when it reviews clean, and each review covers only its own slice's delta.

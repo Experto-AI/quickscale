@@ -426,7 +426,7 @@ MUST / MUST NOT (enforced by `quickscale_core/tests/test_doc_phrasing.py`).
 | repository_layout.md | maintainer-repo layout, naming/import matrix | **A** |
 | module-extension.md | module extension contract, module-authoring checklist | **A** |
 | generated_file_ownership.md | website-migration generated-file ownership rules and `INTENTIONALLY_UNMANAGED` inventory | **A** |
-| project_migration_procedure.md | project migration procedure: two-stage path, boundary rule, revocation trigger, route choice, phases, slicing and review, edge cases, lessons learned, step count | **A** |
+| project_migration_procedure.md | project migration procedure: binding rules, route choice, phases as steps, slicing and review, edge cases, gap ledger, checklist | **A** |
 | publish_procedure.md | pre-publish gate, ordered release phases, release-note format, closeout attestation | **A** |
 | ai_hydration_topology.md | `adaptive.rules.md` include graph and its change rules | **A** |
 | GLOSSARY.md | terminology | **A** |
@@ -856,8 +856,9 @@ Rules and inventory: [generated_file_ownership.md](generated_file_ownership.md#r
 
 ### Website Migration Upgrade Path {#website-migration-upgrade-path}
 
-**Decision:** One upgrade path in two stages; the boundary rule, revocation trigger and step count
-are binding in the [project migration procedure](project_migration_procedure.md#1-binding-rules).
+**Decision:** One upgrade path in two stages; the boundary rule and revocation trigger are binding
+in the [project migration procedure](project_migration_procedure.md#1-binding-rules), which also
+tracks the [adoption step count](project_migration_procedure.md#7-count-to-watch).
 
 ---
 
@@ -880,7 +881,7 @@ contract's correctness in the templates it emits. Live inspection and patching r
 **Standing rule for future findings:** any roadmap item, tech-audit finding, or arch-audit red
 flag whose acceptance criteria requires inspecting or patching the live `bap-web` deployment is
 closed on discovery with a pointer to this section. Record the manual-verification ask as a
-maintainer to-do in the project's `CUTOVER.md` and its roadmap ticket (see [§ Migration records](project_migration_procedure.md#7-migration-records)); the roadmap
+maintainer to-do in the project's `CUTOVER.md` and its roadmap ticket (see [Phase 7 — Record and close](project_migration_procedure.md#phase-7--record-and-close)); the roadmap
 tracks repo-local implementation work, not manual maintainer operations against external
 infrastructure.
 
