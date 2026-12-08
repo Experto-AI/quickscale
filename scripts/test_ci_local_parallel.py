@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -16,7 +17,7 @@ import pytest
 SCRIPT = Path(__file__).with_name("check_ci_locally.sh")
 
 
-def _signal_ready_script_command() -> list[str]:
+def _signal_ready_script_command(script: Path = SCRIPT) -> list[str]:
     """
     Return the CI script command with lifecycle signals reset to defaults.
 
@@ -29,7 +30,7 @@ def _signal_ready_script_command() -> list[str]:
         "--default-signal=HUP",
         "--default-signal=INT",
         "--default-signal=TERM",
-        str(SCRIPT),
+        str(script),
     ]
 
 
@@ -266,7 +267,12 @@ def _run_ci(
     registry: Path | None = None,
     poetry_forwards_python: bool = False,
     args: tuple[str, ...] = (),
+    script: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
+    if script is None:
+        # Run against a scratch checkout: a failing stage records its retry
+        # state under the script's ROOT, which must never be this checkout.
+        script = _copy_stage_recording_repo(tmp_path) / "scripts" / "check_ci_locally.sh"
     _, environment = _fake_environment(
         tmp_path,
         missing_tools=missing_tools,
@@ -286,8 +292,8 @@ def _run_ci(
     if registry is not None:
         environment["GATE_REGISTRY"] = str(registry)
     return subprocess.run(
-        [str(SCRIPT), *args],
-        cwd=SCRIPT.parents[1],
+        [str(script), *args],
+        cwd=script.parents[1],
         env=environment,
         capture_output=True,
         text=True,
@@ -539,11 +545,12 @@ def test_serial_opt_out_has_no_overlap_and_stops_before_db_stages(tmp_path: Path
 
 def test_registry_loader_uses_python_from_path(tmp_path: Path) -> None:
     """Registry loading uses the supported PATH interpreter when no override is set."""
+    script = _copy_stage_recording_repo(tmp_path) / "scripts" / "check_ci_locally.sh"
     _, environment = _fake_environment(tmp_path)
     environment.pop("PYTHON3", None)
     result = subprocess.run(
-        [str(SCRIPT), "--help"],
-        cwd=SCRIPT.parents[1],
+        [str(script), "--help"],
+        cwd=script.parents[1],
         env=environment,
         capture_output=True,
         text=True,
@@ -557,8 +564,8 @@ def test_registry_loader_uses_python_from_path(tmp_path: Path) -> None:
 
     environment.pop("GATE_REGISTRY", None)
     result = subprocess.run(
-        [str(SCRIPT)],
-        cwd=SCRIPT.parents[1],
+        [str(script)],
+        cwd=script.parents[1],
         env=environment,
         capture_output=True,
         text=True,
@@ -567,6 +574,16 @@ def test_registry_loader_uses_python_from_path(tmp_path: Path) -> None:
     assert result.returncode != 0  # PostgreSQL is intentionally unavailable here.
     python_invocations = (tmp_path / "python.log").read_text(encoding="utf-8").splitlines()
     assert any(invocation.startswith("- ") for invocation in python_invocations)
+
+
+def test_failure_injection_does_not_touch_the_caller_retry_record(tmp_path: Path) -> None:
+    """The harness's injected failures must not become this checkout's retry state."""
+    live_record = SCRIPT.parents[1] / ".quickscale" / "last-failures.json"
+    before = live_record.read_bytes() if live_record.exists() else None
+    result = _run_ci(tmp_path, failures="test-cov")
+    assert result.returncode != 0
+    after = live_record.read_bytes() if live_record.exists() else None
+    assert after == before
 
 
 @pytest.mark.parametrize("option", ["-h", "--help"])
@@ -907,13 +924,26 @@ def test_signals_after_static_fanout_use_foreground_semantics(
     tmp_path: Path, signum: signal.Signals, expected: int
 ) -> None:
     """Post-static commands cannot target stale, already-reaped worker PIDs."""
+    script = _copy_stage_recording_repo(tmp_path) / "scripts" / "check_ci_locally.sh"
+    caller = tmp_path / "caller"
+    caller_caches = [
+        caller / ".pytest_cache" / "v" / "cache" / "lastfailed",
+        caller / "quickscale_cli" / ".pytest_cache" / "v" / "cache" / "lastfailed",
+    ]
+    seeded = '{"tests/t.py::test_keep": true}'
+    for cache in caller_caches:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(seeded, encoding="utf-8")
+    caller_record = caller / ".quickscale" / "last-failures.json"
+    caller_record.parent.mkdir(parents=True, exist_ok=True)
+    caller_record.write_text('{"stage": "unit"}', encoding="utf-8")
     _, environment = _fake_environment(tmp_path)
     environment.pop("_QS_CI_PARALLEL", None)
     environment["FAKE_CI_DELAY"] = "0.05"
     environment["FAKE_CI_DELAY_TEST_COV"] = "10"
     process = subprocess.Popen(
-        _signal_ready_script_command(),
-        cwd=SCRIPT.parents[1],
+        _signal_ready_script_command(script),
+        cwd=caller,
         env=environment,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -938,6 +968,9 @@ def test_signals_after_static_fanout_use_foreground_semantics(
     events = _events(tmp_path)
     _assert_pids_dead(events)
     _assert_pids_dead(events, target="test-cov")
+    for cache in caller_caches:
+        assert cache.read_text(encoding="utf-8") == seeded
+    assert caller_record.read_text(encoding="utf-8") == '{"stage": "unit"}'
 
 
 # --- Partial-run stage selection (--only / --from / --skip-install) ---------
@@ -1052,3 +1085,109 @@ def test_recording_never_masks_the_stage_failure(tmp_path: Path) -> None:
     result = _run_ci(tmp_path, failures="test-cov")
     assert result.returncode == 1
     assert "All CI Checks Passed" not in result.stdout
+
+
+def _copy_stage_recording_repo(tmp_path: Path) -> Path:
+    """Copy the CI script and its stage-record helper into a scratch checkout."""
+    repo = tmp_path / "stage-recording-repo"
+    scripts = repo / "scripts"
+    scripts.mkdir(parents=True, exist_ok=True)
+    for name in ("check_ci_locally.sh", "record_failures.py", "_qs_jobs.sh"):
+        shutil.copy2(SCRIPT.with_name(name), scripts / name)
+    shutil.copy2(REGISTRY, scripts / "gate_registry.json")
+    return repo
+
+
+def test_failing_stages_accumulate_and_a_green_retry_clears_them(tmp_path: Path) -> None:
+    """A coverage failure and an integration failure replay together, then clear."""
+    repo = _copy_stage_recording_repo(tmp_path)
+    script = repo / "scripts" / "check_ci_locally.sh"
+    tool = repo / "scripts" / "record_failures.py"
+    coverage_dir = tmp_path / "coverage-run"
+    integration_dir = tmp_path / "integration-run"
+    coverage_dir.mkdir()
+    integration_dir.mkdir()
+    root_cache = repo / ".pytest_cache" / "v" / "cache" / "lastfailed"
+    root_cache.parent.mkdir(parents=True)
+    root_cache.write_text(
+        json.dumps({"quickscale_core/tests/test_old.py::test_old": True}),
+        encoding="utf-8",
+    )
+
+    coverage = _run_ci(
+        coverage_dir,
+        failures="test-cov",
+        args=("--only", "coverage"),
+        script=script,
+    )
+    assert coverage.returncode != 0
+    # The stage start clears the repository-root cache as well as the package
+    # caches, so a previous run's carried-forward entry cannot be recorded.
+    assert not root_cache.exists()
+    integration = _run_ci(
+        integration_dir,
+        args=("--only", "integration"),
+        script=script,
+    )
+    assert integration.returncode != 0  # the scratch checkout has no integration runner
+
+    # Each stage records against its own start time, not the later stage's.
+    coverage_log = (coverage_dir / "python.log").read_text(encoding="utf-8")
+    integration_log = (integration_dir / "python.log").read_text(encoding="utf-8")
+    assert re.search(r"record_failures\.py record --stage coverage --since \d+", coverage_log)
+    assert re.search(r"record_failures\.py record --stage integration --since \d+", integration_log)
+
+    record_path = repo / ".quickscale" / "last-failures.json"
+    records = json.loads(record_path.read_text(encoding="utf-8"))["records"]
+    assert [record["stage"] for record in records] == ["coverage", "integration"]
+
+    replay = subprocess.run(
+        [sys.executable, str(tool), "replay", "--quiet"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert replay.returncode == 0
+    assert replay.stdout.splitlines() == [
+        "make ci ONLY=coverage",
+        "make ci ONLY=integration",
+    ]
+
+    stage_map = subprocess.run(
+        [sys.executable, str(tool), "replay", "--quiet", "--stage-map"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert stage_map.returncode == 0
+    assert stage_map.stdout.splitlines() == [
+        "coverage:fallback\tmake ci ONLY=coverage",
+        "integration:fallback\tmake ci ONLY=integration",
+    ]
+
+    clear = subprocess.run(
+        [
+            sys.executable,
+            str(tool),
+            "record",
+            "--stage",
+            "integration",
+            "--since",
+            str(int(time.time()) + 60),
+            "--clear-when-empty",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert clear.returncode == 0
+    assert not record_path.exists()
+
+    replay_after = subprocess.run(
+        [sys.executable, str(tool), "replay", "--quiet"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert replay_after.returncode == 0
+    assert replay_after.stdout.strip() == ""

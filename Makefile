@@ -1628,45 +1628,111 @@ ifeq ($(strip $(CI_STAGE_ARGS)),)
 endif
 
 # Re-run only the tests that failed in the last recorded run.
-# `record_failures.py replay --quiet` prints one make command per rootdir that
-# had failures; with nothing recorded it prints nothing and this is a no-op.
+# `record_failures.py replay --quiet` prints one make command per rootdir (and
+# one stage fallback per stage that recorded no node ids); `--stage-map` also
+# names each command's originating entries or stage fallback, so this recipe
+# can reconcile the records per entry.  A focused entry runs with child
+# recording suppressed, so it cannot overwrite a sibling entry or another
+# stage's record; a stage fallback may refresh its own stage's record.  A green
+# replay reconciles to an empty keep set (clearing the records it replayed)
+# instead of rescanning the live pytest caches; a failed replay keeps only the
+# entries and fallbacks that still fail.  The saved record is snapshotted before
+# the replay: if the selector bookkeeping this recipe wrote cannot be read back,
+# or the replay cannot record its failed selectors, the recipe aborts with a
+# diagnostic and restores the snapshot, keeping it and naming its path if the
+# restore itself fails, so a bookkeeping error cannot silently change the saved
+# record.
 retry:
-	@commands="$$($(PYTHON) scripts/record_failures.py replay --quiet)"; \
+	@commands="$$($(PYTHON) scripts/record_failures.py replay --quiet --stage-map)"; \
 	if [ -z "$$commands" ]; then \
 		$(PYTHON) scripts/record_failures.py replay; \
 		exit 0; \
 	fi; \
-	record_stage=$$($(PYTHON) scripts/record_failures.py stage 2>/dev/null || printf 'unit'); \
 	retry_start=$$(date +%s); \
-	retry_failed_sections_file="$$(mktemp "$${TMPDIR:-/tmp}/quickscale-retry-failed.XXXXXX")"; \
-	retry_parent_record=0; \
-	if printf '%s\n' "$$commands" | grep -q 'SECTIONS='; then retry_parent_record=1; fi; \
-	retry_cleanup() { rm -f "$$retry_failed_sections_file" 2>/dev/null || true; }; \
+	retry_record_path="$(MAKEFILE_ROOT).quickscale/last-failures.json"; \
+	retry_record_snapshot="$$(mktemp "$${TMPDIR:-/tmp}/quickscale-retry-record.XXXXXX")" || { \
+		echo "ERROR: cannot snapshot the saved failures; leaving them untouched." >&2; \
+		exit 1; \
+	}; \
+	retry_record_existed=false; \
+	retry_snapshot_keep=false; \
+	if [ -f "$$retry_record_path" ]; then \
+		cp "$$retry_record_path" "$$retry_record_snapshot" || { \
+			echo "ERROR: cannot snapshot the saved failures; leaving them untouched." >&2; \
+			rm -f "$$retry_record_snapshot" 2>/dev/null || true; \
+			exit 1; \
+		}; \
+		retry_record_existed=true; \
+	fi; \
+	retry_restore_record() { \
+		if [ "$$retry_record_existed" = true ]; then \
+			if cp "$$retry_record_snapshot" "$$retry_record_path"; then \
+				return 0; \
+			fi; \
+			retry_snapshot_keep=true; \
+			echo "ERROR: retry could not restore the saved failures; the pre-retry snapshot is kept at $$retry_record_snapshot." >&2; \
+			return 1; \
+		fi; \
+		if rm -f "$$retry_record_path"; then \
+			return 0; \
+		fi; \
+		echo "ERROR: retry could not remove the retry-written failure record; inspect $$retry_record_path." >&2; \
+		return 1; \
+	}; \
+	retry_failed_stages_file="$$(mktemp "$${TMPDIR:-/tmp}/quickscale-retry-stages.XXXXXX")" || { \
+		echo "ERROR: cannot create the retry failure record; leaving the saved failures untouched." >&2; \
+		rm -f "$$retry_record_snapshot" 2>/dev/null || true; \
+		exit 1; \
+	}; \
+	retry_cleanup() { \
+		rm -f "$$retry_failed_stages_file" 2>/dev/null || true; \
+		if [ "$$retry_snapshot_keep" = false ]; then \
+			rm -f "$$retry_record_snapshot" 2>/dev/null || true; \
+		fi; \
+	}; \
 	trap 'retry_cleanup; trap - EXIT; exit 143' TERM INT HUP; \
 	trap retry_cleanup EXIT; \
 	printf '%s\n' "$$commands" | { \
 		retry_status=0; \
-		while IFS= read -r command; do \
+		while IFS="$$(printf '\t')" read -r selectors command; do \
 			[ -n "$$command" ] || continue; \
 			echo "▶ $$command"; \
-			case "$$command" in \
-				*SECTIONS=*) _QS_RETRY=1 sh -c "$$command" ;; \
-				*) sh -c "$$command" ;; \
+			case "$$selectors" in \
+				*fallback*) sh -c "$$command" ;; \
+				*) _QS_RETRY=1 sh -c "$$command" ;; \
 			esac; \
 			command_status=$$?; \
 			if [ "$$command_status" -ne 0 ]; then \
 				retry_status=1; \
-				section=$$(printf '%s\n' "$$command" | sed -n 's/.*SECTIONS=\([a-z]*\).*/\1/p'); \
-				if [ -n "$$section" ]; then printf '%s\n' "$$section" >> "$$retry_failed_sections_file"; fi; \
+				printf '%s\n' "$$selectors" >> "$$retry_failed_stages_file" || exit 4; \
 			fi; \
 		done; \
 		exit "$$retry_status"; \
 	}; \
 	retry_loop_status=$$?; \
+	if [ "$$retry_loop_status" -eq 4 ]; then \
+		if retry_restore_record; then \
+			echo "ERROR: retry could not record its failed selectors; leaving the saved failures untouched." >&2; \
+		else \
+			echo "ERROR: retry could not record its failed selectors, and the saved failures could not be restored." >&2; \
+		fi; \
+		retry_cleanup; \
+		exit 1; \
+	fi; \
+	if ! failed_stage_lines="$$(sort -u "$$retry_failed_stages_file" 2>/dev/null)"; then \
+		if retry_restore_record; then \
+			echo "ERROR: retry could not read back its failed-selector bookkeeping; leaving the saved failures untouched." >&2; \
+		else \
+			echo "ERROR: retry could not read back its failed-selector bookkeeping, and the saved failures could not be restored." >&2; \
+		fi; \
+		retry_cleanup; \
+		exit 1; \
+	fi; \
+	failed_stages="$$(printf '%s\n' "$$failed_stage_lines" | tr '\n' ',')"; \
 	if [ "$$retry_loop_status" -eq 0 ]; then \
-		$(PYTHON) scripts/record_failures.py record --stage "$$record_stage" --since "$$retry_start" --failed-sections-file "$$retry_failed_sections_file" --clear-when-empty >/dev/null 2>&1 || true; \
-	elif [ "$$retry_parent_record" -eq 1 ]; then \
-		$(PYTHON) scripts/record_failures.py record --stage "$$record_stage" --since "$$retry_start" --failed-sections-file "$$retry_failed_sections_file" >/dev/null 2>&1 || true; \
+		$(PYTHON) scripts/record_failures.py retain --keep "" --since "$$retry_start" >/dev/null 2>&1 || true; \
+	else \
+		$(PYTHON) scripts/record_failures.py retain --keep "$$failed_stages" --since "$$retry_start" >/dev/null 2>&1 || true; \
 	fi; \
 	retry_cleanup; \
 	exit "$$retry_loop_status"

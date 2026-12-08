@@ -194,6 +194,8 @@ stage_enabled() {
 
 # Marks where a stage began, so the failure recorder can ignore pytest caches
 # that this run never touched (they would otherwise replay older failures).
+# Each stage keeps its own start time: a coverage failure recorded after the
+# integration stage started must still be bounded by the coverage stage's start.
 #
 # The caches are also cleared here.  pytest only rewrites lastfailed for the
 # tests a run actually collected, so entries for deselected tests (every e2e
@@ -201,10 +203,12 @@ stage_enabled() {
 # a recorded stage would hand `make retry` a pile of failures from unrelated
 # sessions.  Only ever called from the command tail, never from the declaration
 # prefix that derives the registry inventory and must stay side-effect free.
-STAGE_STARTED_AT=""
+declare -A STAGE_STARTED_AT=()
 mark_stage_start() {
-    STAGE_STARTED_AT="$(date +%s)"
+    local stage="$1"
+    STAGE_STARTED_AT["$stage"]="$(date +%s)"
     rm -f \
+        "$ROOT"/.pytest_cache/v/cache/lastfailed \
         "$ROOT"/quickscale_core/.pytest_cache/v/cache/lastfailed \
         "$ROOT"/quickscale_cli/.pytest_cache/v/cache/lastfailed \
         "$ROOT"/quickscale_ui/.pytest_cache/v/cache/lastfailed \
@@ -213,14 +217,18 @@ mark_stage_start() {
 }
 
 # Snapshot the failing tests for `make retry`. Recording is a convenience and
-# must never change the outcome, so every failure here is swallowed.
+# must never change the outcome, so every failure here is swallowed.  The
+# recorder keeps one record per stage, so a coverage and an integration failure
+# remain replayable together and a green retry can clear each stage's record.
 record_stage_failure() {
-    if [ -n "${STAGE_STARTED_AT:-}" ]; then
+    local stage="$1"
+    local since="${STAGE_STARTED_AT[$stage]:-}"
+    if [ -n "$since" ]; then
         "${REGISTRY_PYTHON[@]}" "$ROOT/scripts/record_failures.py" record \
-            --stage "$1" --since "$STAGE_STARTED_AT" || true
+            --stage "$stage" --since "$since" || true
     else
         "${REGISTRY_PYTHON[@]}" "$ROOT/scripts/record_failures.py" record \
-            --stage "$1" || true
+            --stage "$stage" || true
     fi
 }
 
@@ -878,7 +886,7 @@ FAILED=false
 if stage_enabled coverage; then
     echo ""
     echo "[10/${TOTAL_STAGES}] Running coverage checks (core + CLI + UI kit + backups)..."
-    mark_stage_start
+    mark_stage_start coverage
     make test-cov REQUIRE_BACKUPS_COVERAGE=1 || FAILED=true
 
     if [ "$FAILED" = true ]; then
@@ -895,7 +903,7 @@ fi
 if stage_enabled integration; then
     echo ""
     echo "[11/${TOTAL_STAGES}] Running integration tests..."
-    mark_stage_start
+    mark_stage_start integration
     ./scripts/test_integration.sh || FAILED=true
     if [ "$FAILED" = true ]; then
         record_stage_failure integration
@@ -912,7 +920,7 @@ fi
 if stage_enabled e2e; then
     echo ""
     echo "[12/${TOTAL_STAGES}] Running E2E tests (this may take several minutes)..."
-    mark_stage_start
+    mark_stage_start e2e
     ./scripts/test_e2e.sh || FAILED=true
 
     if [ "$FAILED" = true ]; then

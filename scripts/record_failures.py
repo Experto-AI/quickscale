@@ -9,13 +9,22 @@ step.
 
 No new dependency is involved: pytest already records failing node ids in
 `.pytest_cache/v/cache/lastfailed` under each rootdir.  ``record`` snapshots
-those caches together with the CI stage that failed and writes a consolidated
+those caches together with the CI stage that failed and writes
 `.quickscale/last-failures.json`; ``replay`` turns that file back into the exact
 ``make`` commands (``make retry`` runs them).
 
-Known limitation: stages that run pytest with ``-p no:cacheprovider``
+The file keeps one record per stage, so a coverage failure and an integration
+failure stay replayable together.  ``replay --stage-map`` names each command's
+originating entries or stage fallback, so ``make retry`` can keep only what
+still fails (dropping a fixed entry inside a still-red stage) and drop the
+rest; a green retry clears every record it replayed.  A legacy single-record
+file is still read.
+
+Known limitations: stages that run pytest with ``-p no:cacheprovider``
 (``check-gate-suites``, ``test-postgres-provisioning``) write no cache, so those
-produce a stage-level repro command rather than individual node ids.
+produce a stage-level repro command rather than individual node ids.  Record
+timestamps have whole-second resolution, so a record written in the second a
+retry starts is conservatively kept and may replay once more.
 """
 
 from __future__ import annotations
@@ -38,6 +47,49 @@ STAGE_FALLBACK = {
     "e2e": "make test-e2e",
     "unit": "make test-unit",
 }
+
+RECORD_VERSION = 2
+
+
+def _read_records() -> list[dict]:
+    """Load the stage records; a legacy single-record file maps to one record."""
+    if not RECORD_PATH.is_file():
+        return []
+    data = json.loads(RECORD_PATH.read_text(encoding="utf-8"))
+    if isinstance(data, dict) and isinstance(data.get("records"), list):
+        return [record for record in data["records"] if isinstance(record, dict)]
+    if isinstance(data, dict) and isinstance(data.get("stage"), str):
+        return [data]
+    raise ValueError("unrecognized failure-record shape")
+
+
+def _write_records(records: list[dict]) -> None:
+    RECORD_PATH.parent.mkdir(parents=True, exist_ok=True)
+    payload = {"version": RECORD_VERSION, "records": records}
+    RECORD_PATH.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
+
+def _recorded_before(record: dict, since: float) -> bool:
+    """Return True when the record predates the run that may have replayed it."""
+    try:
+        return datetime.fromisoformat(str(record.get("recorded_at"))).timestamp() < since
+    except ValueError:
+        return True
+
+
+def _upsert_record(records: list[dict], record: dict) -> list[dict]:
+    """Replace the stage's record in place, or append a first record for it."""
+    updated: list[dict] = []
+    replaced = False
+    for existing in records:
+        if existing.get("stage") == record["stage"]:
+            updated.append(record)
+            replaced = True
+        else:
+            updated.append(existing)
+    if not replaced:
+        updated.append(record)
+    return updated
 
 
 def _roots() -> list[tuple[str, Path]]:
@@ -105,10 +157,18 @@ def _repro(stage: str, kind: str, root: Path, names: list[str]) -> str:
 
     The target is chosen from the rootdir kind rather than from the stage:
     `make test-integration` only runs module suites, so a core or CLI failure
-    must map to `test-unit` (or `test-e2e`) whatever stage surfaced it.
+    must map to `test-unit` (or `test-e2e`) whatever stage surfaced it.  A node
+    id the repository-root cache does not attribute to a package keeps the
+    all-section unit target.
     """
     if kind == "module":
         parts = ["make", "test-integration", f"MODULE={root.name}"]
+    elif kind == "coverage-root":
+        parts = ["make", "test"]
+    elif kind.startswith("coverage-"):
+        parts = ["make", "test", f"SECTIONS={kind.removeprefix('coverage-')}"]
+    elif kind == "root":
+        parts = ["make", "test-unit"]
     elif stage == "e2e":
         parts = ["make", "test-e2e"]
     else:
@@ -117,6 +177,64 @@ def _repro(stage: str, kind: str, root: Path, names: list[str]) -> str:
     if keyword:
         parts.append(f"K={shlex.quote(keyword)}")
     return " ".join(parts)
+
+
+def _root_groups(node_ids: list[str]) -> list[tuple[str, str | None, Path, list[str]]]:
+    """
+    Group repository-root cache node ids by the package root their path names.
+
+    The combined coverage phase runs one pytest invocation for
+    ``quickscale_core/tests`` and ``quickscale_cli/tests`` from the repository
+    root, so its cache holds ids for both packages (and, for any other
+    root-run lane, modules too).  Each group replays through its own target.
+    """
+    groups: dict[tuple[str, str | None, Path], list[str]] = {}
+    for node_id in node_ids:
+        parts = Path(node_id.split("::", 1)[0]).parts
+        if len(parts) >= 3 and parts[0] == "quickscale_modules":
+            module = parts[1]
+            key: tuple[str, str | None, Path] = (
+                "module",
+                module,
+                REPO_ROOT / "quickscale_modules" / module,
+            )
+        elif parts and parts[0] in {"quickscale_core", "quickscale_cli", "quickscale_ui"}:
+            package = parts[0]
+            # The combined coverage phase runs its package tests with the
+            # wider "not e2e" marker, so replay through `make test`, which
+            # keeps integration-marked core/CLI/UI tests selectable.
+            key = (
+                f"coverage-{package.removeprefix('quickscale_')}",
+                None,
+                REPO_ROOT / package,
+            )
+        else:
+            key = ("coverage-root", None, REPO_ROOT)
+        groups.setdefault(key, []).append(node_id)
+    return [(kind, module, root, ids) for (kind, module, root), ids in groups.items()]
+
+
+def _entry_repro(stage: str, kind: str, root: Path, node_ids: list[str]) -> str:
+    """
+    Build a group's rerun command.
+
+    pytest records a collection error under its file path rather than a
+    ``::``-separated node id, which a ``-k`` expression cannot match.  A
+    collection error therefore replays the originating stage, whose settings
+    match the lane that saw it, instead of a stricter focused target.
+    """
+    if any("::" not in node_id for node_id in node_ids):
+        return STAGE_FALLBACK.get(stage, "make ci")
+    return _repro(stage, kind, root, _test_names(node_ids))
+
+
+def _add_entry(entries: list[dict], seen_repros: set[str], entry: dict) -> None:
+    """Append one entry unless the same rerun command is already present."""
+    repro = entry["repro"]
+    if repro in seen_repros:
+        return
+    seen_repros.add(repro)
+    entries.append(entry)
 
 
 def _failed_sections(failed_sections_file: Path | None) -> list[str]:
@@ -139,36 +257,53 @@ def _failed_sections(failed_sections_file: Path | None) -> list[str]:
 def _collect(
     stage: str, since: float | None = None, failed_sections_file: Path | None = None
 ) -> dict:
-    entries = []
+    entries: list[dict] = []
+    seen_repros: set[str] = set()
     seen_kinds: set[str] = set()
     for kind, root in _roots():
         node_ids = _read_lastfailed(root, since)
         if not node_ids:
             continue
-        names = _test_names(node_ids)
-        entries.append(
+        _add_entry(
+            entries,
+            seen_repros,
             {
                 "kind": kind,
                 "root": str(root.relative_to(REPO_ROOT)),
                 "module": root.name if kind == "module" else None,
                 "ids": node_ids,
-                "repro": _repro(stage, kind, root, names),
-            }
+                "repro": _entry_repro(stage, kind, root, node_ids),
+            },
         )
         seen_kinds.add(kind)
+    for kind, module, root, node_ids in _root_groups(_read_lastfailed(REPO_ROOT, since)):
+        _add_entry(
+            entries,
+            seen_repros,
+            {
+                "kind": kind,
+                "root": "." if root == REPO_ROOT else str(root.relative_to(REPO_ROOT)),
+                "module": module,
+                "ids": node_ids,
+                "repro": _entry_repro(stage, kind, root, node_ids),
+            },
+        )
+        seen_kinds.add(kind.removeprefix("coverage-"))
     roots_by_kind = dict(_roots())
     for kind in _failed_sections(failed_sections_file):
         if kind in seen_kinds or kind not in roots_by_kind:
             continue
         root = roots_by_kind[kind]
-        entries.append(
+        _add_entry(
+            entries,
+            seen_repros,
             {
                 "kind": kind,
                 "root": str(root.relative_to(REPO_ROOT)),
                 "module": None,
                 "ids": [],
                 "repro": _repro(stage, kind, root, []),
-            }
+            },
         )
     return {
         "stage": stage,
@@ -179,17 +314,32 @@ def _collect(
 
 
 def _cmd_record(args: argparse.Namespace) -> int:
+    try:
+        records = _read_records()
+    except OSError, ValueError:
+        # Recording is a convenience; a corrupt record must not fail the stage.
+        records = []
     record = _collect(args.stage, args.since, args.failed_sections_file)
-    if not record["entries"] and args.clear_when_empty:
-        try:
-            RECORD_PATH.unlink()
-        except FileNotFoundError:
-            pass
-        print("No failures recorded — cleared the failure record.")
+    if args.clear_when_empty and not record["entries"]:
+        if args.since is None:
+            records = []
+        else:
+            # The run replayed every record older than its start.
+            records = [record for record in records if not _recorded_before(record, args.since)]
+        if not records:
+            try:
+                RECORD_PATH.unlink()
+            except FileNotFoundError:
+                pass
+            print("No failures recorded — cleared the failure record.")
+            return 0
+        _write_records(records)
+        stages = ", ".join(str(item.get("stage", "unknown")) for item in records)
+        print(f"Cleared the replayed failures — kept newer record(s): {stages}.")
         return 0
-    RECORD_PATH.parent.mkdir(parents=True, exist_ok=True)
-    RECORD_PATH.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
-    count = sum(len(entry["ids"]) for entry in record["entries"])
+    records = _upsert_record(records, record)
+    _write_records(records)
+    count = sum(len(item.get("ids", [])) for item in record["entries"])
     if count:
         print(f"Recorded {count} failing test(s) — re-run them with: make retry")
     elif record["entries"]:
@@ -200,6 +350,116 @@ def _cmd_record(args: argparse.Namespace) -> int:
         # -p no:cacheprovider. The stage-level command is still worth having.
         print("No fresh pytest failure cache found — re-run the stage with: make retry")
     return 0
+
+
+def _parse_keep(value: str) -> dict[str, set[str]]:
+    """Parse ``stage:selector`` tokens into a stage-to-selectors mapping."""
+    keep: dict[str, set[str]] = {}
+    for token in value.split(","):
+        token = token.strip()
+        if not token:
+            continue
+        stage, _, selector = token.partition(":")
+        if stage and selector:
+            keep.setdefault(stage, set()).add(selector)
+    return keep
+
+
+def _cmd_retain(args: argparse.Namespace) -> int:
+    """Keep only the entries or stage fallbacks whose replay still failed."""
+    keep = _parse_keep(args.keep)
+    if not RECORD_PATH.is_file():
+        print("No recorded failures to retain.")
+        return 0
+    try:
+        records = _read_records()
+    except (OSError, ValueError) as exc:
+        print(f"ERROR: unreadable {RECORD_PATH}: {exc}", file=sys.stderr)
+        return 2
+    retained: list[dict] = []
+    for record in records:
+        if args.since is not None and not _recorded_before(record, args.since):
+            # Written while the retry ran, so it was not replayed; selectors
+            # from the older snapshot do not describe this record.
+            retained.append(record)
+            continue
+        stage = str(record.get("stage", "unknown"))
+        selectors = keep.get(stage)
+        if selectors is None:
+            continue
+        entries = record.get("entries", [])
+        if "fallback" in selectors or not entries:
+            retained.append(record)
+            continue
+        kept_entries = [
+            entry for index, entry in enumerate(entries) if f"entry:{index}" in selectors
+        ]
+        if kept_entries:
+            retained.append({**record, "entries": kept_entries})
+    if retained:
+        _write_records(retained)
+        stages = ", ".join(str(item.get("stage", "unknown")) for item in retained)
+        print(f"Kept the still-failing record(s): {stages}.")
+    else:
+        try:
+            RECORD_PATH.unlink()
+        except FileNotFoundError:
+            pass
+        print("Cleared the failure record.")
+    return 0
+
+
+def _record_commands(record: dict) -> list[str]:
+    """Return one record's rerun commands, or its stage fallback."""
+    commands = [str(entry["repro"]) for entry in record.get("entries", []) if entry.get("repro")]
+    if not record.get("entries"):
+        commands.append(str(record.get("fallback_repro") or "make ci"))
+    return commands
+
+
+def _stage_map_lines(records: list[dict]) -> list[str]:
+    """
+    Return ``selectors<TAB>command`` lines for a stage-aware retry.
+
+    A selector is ``stage:entry:<index>`` for one focused command or
+    ``stage:fallback`` for a stage-level rerun.  An identical command from
+    several records shares one line and one execution; all of its originating
+    selectors travel with it, so a failure is recorded against each.  A retry
+    suppresses a child's own recording only for entry selectors: a fallback's
+    child refresh keeps that same stage's record current, while an entry must
+    not overwrite a sibling entry or another stage.
+    """
+    grouped: dict[str, list[str]] = {}
+    order: list[str] = []
+    for record in records:
+        stage = str(record.get("stage", "unknown"))
+        if record.get("entries"):
+            selectors = [f"{stage}:entry:{index}" for index in range(len(record["entries"]))]
+        else:
+            selectors = [f"{stage}:fallback"]
+        for selector, command in zip(selectors, _record_commands(record), strict=True):
+            if command not in grouped:
+                grouped[command] = []
+                order.append(command)
+            grouped[command].append(selector)
+    return [f"{','.join(grouped[command])}\t{command}" for command in order]
+
+
+def _print_replay(records: list[dict], commands: list[str]) -> None:
+    """Print the readable replay summary for a non-quiet caller."""
+    if len(records) == 1 and not records[0].get("entries"):
+        print("No individual failing tests were recorded.")
+        print(f"Nearest re-run: {commands[0]}")
+        return
+    stages = ", ".join(str(record.get("stage", "unknown")) for record in records)
+    recorded = records[-1].get("recorded_at", "unknown")
+    print(f"Last failing stage(s): {stages} (recorded {recorded})")
+    for record in records:
+        for entry in record.get("entries", []):
+            print(f"  {entry['root']}: {len(entry['ids'])} failing")
+    print("")
+    for command in commands:
+        print(command)
 
 
 def _cmd_replay(args: argparse.Namespace) -> int:
@@ -217,19 +477,25 @@ def _cmd_replay(args: argparse.Namespace) -> int:
         return 0
 
     try:
-        record = json.loads(RECORD_PATH.read_text(encoding="utf-8"))
+        records = _read_records()
     except (OSError, ValueError) as exc:
         print(f"ERROR: unreadable {RECORD_PATH}: {exc}", file=sys.stderr)
         return 2
 
-    commands = [entry["repro"] for entry in record.get("entries", []) if entry.get("repro")]
+    if args.stage_map:
+        for line in _stage_map_lines(records):
+            print(line)
+        return 0
+
+    # One failing root record is enough; two stages can snapshot the same cache.
+    commands = list(
+        dict.fromkeys(command for record in records for command in _record_commands(record))
+    )
     if not commands:
-        fallback = record.get("fallback_repro") or "make ci"
+        message = "No recorded failures. Run `make ci` (or a make test target) first."
         if args.quiet:
-            print(fallback)
-        else:
-            print("No individual failing tests were recorded.")
-            print(f"Nearest re-run: {fallback}")
+            return 0
+        print(message)
         return 0
 
     if args.quiet:
@@ -237,29 +503,28 @@ def _cmd_replay(args: argparse.Namespace) -> int:
             print(command)
         return 0
 
-    print(
-        f"Last failing stage: {record.get('stage', 'unknown')}"
-        f" (recorded {record.get('recorded_at', 'unknown')})"
-    )
-    for entry in record.get("entries", []):
-        print(f"  {entry['root']}: {len(entry['ids'])} failing")
-    print("")
-    for command in commands:
-        print(command)
+    _print_replay(records, commands)
     return 0
 
 
 def _cmd_stage(args: argparse.Namespace) -> int:
-    """Print the recorded stage so a retry can re-record with the same mapping."""
+    """Print the newest recorded stage so a retry can re-record with its mapping."""
     if not RECORD_PATH.is_file():
         print("unit")
         return 0
     try:
-        record = json.loads(RECORD_PATH.read_text(encoding="utf-8"))
+        records = _read_records()
     except (OSError, ValueError) as exc:
         print(f"ERROR: unreadable {RECORD_PATH}: {exc}", file=sys.stderr)
         return 2
-    print(record.get("stage") or "unit")
+    if not records:
+        print("unit")
+        return 0
+    newest = records[0]
+    for record in records[1:]:
+        if str(record.get("recorded_at") or "") >= str(newest.get("recorded_at") or ""):
+            newest = record
+    print(newest.get("stage") or "unit")
     return 0
 
 
@@ -297,10 +562,31 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="print only the commands, one per line (used by `make retry`)",
     )
+    replay.add_argument(
+        "--stage-map",
+        action="store_true",
+        help="prefix each command with its record's stage, tab-separated (used by `make retry`)",
+    )
     replay.set_defaults(func=_cmd_replay)
 
     stage = sub.add_parser("stage", help="print the recorded stage")
     stage.set_defaults(func=_cmd_stage)
+
+    retain = sub.add_parser("retain", help="keep only what still failed")
+    retain.add_argument(
+        "--keep",
+        default="",
+        help=(
+            "comma-separated stage:selector tokens that still failed (entry:<index> or fallback)"
+        ),
+    )
+    retain.add_argument(
+        "--since",
+        type=float,
+        default=None,
+        help="also keep records recorded at or after this epoch time (not replayed)",
+    )
+    retain.set_defaults(func=_cmd_retain)
 
     args = parser.parse_args(argv)
     return args.func(args)
