@@ -244,15 +244,15 @@ Track 1: SA396 ► SA397 ► —
 Track 2: SA613 → SA615 ► — ► —
 Track 3: SA614 ► — ► —
 Track 4: SA612 ► — ► —
-Next ready work: SA614 (Track 3)
+Next ready work: SA396 (Track 1)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA396 | in progress in `quickscale-wt-track1` (dirty tree) | yes: SA396 (a2) plan written; next is the tool run | when the tool run, page move and local proof complete per (a2) | after a clean review of SA396 (a2), serialized queue | — |
+| 1 | SA396 | yes: no open dependency | yes: SA396 (a2) plan written; next is the tool run | when the tool run, page move and local proof complete per (a2) | after a clean review of SA396 (a2), serialized queue | — |
 | 2 | SA613 | in progress in `quickscale-wt-track2` (dirty tree) | yes: SA613 | when the coverage stage takes about Phase 1 plus the combine | after a clean review of SA613, serialized queue | — |
-| 3 | SA614 | yes: no open dependency | yes: SA614 | when the orgs suite passes with 4 workers (93.76% coverage) and the integration stage drops to about the backups time | after a clean review of SA614, serialized queue | — |
-| 4 | SA612 | in progress in `quickscale-wt-track4` (4 commits ahead) | yes: resume note `2ca899221` | `make test-e2e` | after a clean review of `5a20fc7eb..HEAD`, serialized queue | — |
+| 3 | SA614 | in progress in `quickscale-wt-track3` (dirty tree) | yes: SA614 | when the orgs suite passes with 4 workers (93.76% coverage) and the integration stage drops to about the backups time | after a clean review of SA614, serialized queue | — |
+| 4 | SA612 | in progress in `quickscale-wt-track4` (dirty tree) | yes: resume note `2ca899221` | `make test-e2e` | after a clean review of `5a20fc7eb..HEAD`, serialized queue | — |
 
 Track 1's next item is SA396 (a2), the bap-web tool run and page move; (a1) closed 2026-12-08 with the donor adoption on the donor's `main` and the tool's preflight accepting it. SA395 closed on 2026-12-07 with experto-ai-web live in production.
 
