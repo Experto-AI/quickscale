@@ -440,9 +440,21 @@ deletion is operator-gated.
   `migrate/v0.90.0` with the donor's `main` (which holds the merged a1 adoption) fetched from the
   backup and merged (`-s ours --allow-unrelated-histories`), checks rerun, `quickscale status`
   shows no drift and a confirmed `quickscale update` passes its checks with a clean tree. (b) the
-  maintainer pushes the migration branch from the swapped checkout and records the
-  gated deploy, served pages and login, and the tested revert in its `CUTOVER.md`, deploying with
-  the API-applied settings and cutover as in SA395 before 2027-01-01.
+  maintainer deploys from the swapped checkout with the API-applied settings and cutover as in
+  SA395, before 2027-01-01, and records the gated deploy, served pages and login, and the tested
+  revert in its `CUTOVER.md`. Order matters because bap-web's services still read its
+  `railway.json`: the first deploy to each existing service (develop, then production) runs
+  through `quickscale deploy railway` with the Railway CLI linked to that environment and the
+  readback's environment ID checked, and the migration branch is pushed only after that, or with
+  auto-deploy off, so a push never auto-deploys onto the stored settings. Before the production
+  deploy, list production's `django_migrations` apps and rehearse `migrate` on a copy of the
+  production database; the listing data must survive and (c) depends on it, so experto's
+  fresh-schema fallback is not an option and any history mismatch stops for a planned data route.
+  Live email: the donor's `quickscale.yml` already configures Notifications on Resend, and the
+  tool regenerates the recipient from that file's module settings, so (a2) confirms the
+  recipient's generated `settings/modules.py` uses the Resend backend (the console-mail fix
+  `53f92d8f3` is in the stamp); (b) confirms `RESEND_API_KEY` on each service. Set the `django_site` domain on any database
+  created fresh (a develop or rehearsal target); production keeps its existing database.
   (c) the maintainer approves exact identifiers for the 12 demo listings, reviews the cascade
   effects, proves recovery from the named artifact on a disposable target, deletes the approved
   records, and verifies on the live sitemap that their URLs are absent, recording the result in
@@ -451,7 +463,8 @@ deletion is operator-gated.
   checked before updating in place of the recovery reconciliation), including the sitemap, the
   effective form definitions and reserved names after `forms_seed_presets`, the Analytics
   exclusions, the nested-allauth Auth routes, the project apps and overrides, every page served
-  as a Django template with its content in the HTML under one header and footer, and the
+  as a Django template with its content in the HTML under one header and footer, `make prod-local`
+  on the recipient (the donor cannot build its production image), and the
   verified Railway settings, with the served sitemap checked after (c) against the removed demo
   listing URLs;
   the handoff records the deploy's printed pre-clear path and verified IDs when a clear is
