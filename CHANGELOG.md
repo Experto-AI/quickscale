@@ -53,6 +53,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     `scripts/test_integration_worker_pool.py` and `scripts/test_e2e_parallel.py` only through
     `make check-gate-suites`; `make ci` no longer repeats them as a prerequisite or separate
     workers, and the standalone harness targets remain.
+  - **The orgs integration suite runs on four workers.** `make test-integration`
+    reads a module's declared pytest-xdist worker count from
+    `scripts/integration_workers.toml` and runs an unfocused module's pool with
+    `-n N --dist loadfile`, while every module not listed and every focused run
+    defaults to serial.
   - **Unit-test modules are split by theme.** The website-migration iterate and generator-template
     cases keep their names and parametrizations but now live in focused sibling modules with shared
     helpers, so a moved test's pytest selector names its new file.
