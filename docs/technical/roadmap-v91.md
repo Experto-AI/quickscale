@@ -61,6 +61,7 @@ and pass `--base v91` to `ready` and `sync`.
 | SA571 | Validate adopted package proof against the effective pin | 1 | SA570, SA397 | Optional |
 | SA574 | Verify a backend’s zero-send result is a delivery failure | 4 | SA569, SA397 | Optional |
 | SA576 | Apply Forms public metadata through the packaged hook | 4 | SA397, SA573 | Optional |
+| SA616 | Derive the PostHog CSP origins from the configured host, with no fallback | 4 | SA397, SA573 | Optional |
 | QST15 | Speed up module seal and status checks | 2 | SA397 | Optional |
 | QST9 | Enforce ticket-ID placement across the tree | 2 | SA397 | Optional |
 
@@ -83,14 +84,14 @@ a join and reads the merged files.
 | 1 | — | — | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | — | QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 → QST15 |
 | 3 | — | — | SA489 → SA514 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 → SA601 |
-| 4 | — | — | SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 |
+| 4 | — | — | SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA573 → SA488 … SA571
 Track 2: — ► — ► QST9 → SA528 … QST15
 Track 3: — ► — ► SA489 → SA514 … SA601
-Track 4: — ► — ► SA530 → SA531 … SA576
+Track 4: — ► — ► SA530 → SA531 … SA616
 Next ready work: none ready
 ```
 
@@ -580,6 +581,77 @@ integration branch and inspecting its working tree.
   **Audit** T `public-page-seo-head`. **Dependencies** SA397, SA573.
   Enumerate declared public routes and cover unpublished, preview, or tokenized access
   where present. The kit must classify these before choosing whether to emit a public canonical.
+
+- [ ] **SA616 — Derive the PostHog CSP origins from the configured host, with no fallback. Tier 2-full, Track 4. Plan first.**
+  After release. **Problem** (measured 2026-12-08, when experto-ai-web moved to the PostHog EU
+  cloud): (1) The generated Content Security Policy blocks browser analytics in every region.
+  `settings/base.py.j2:310-326` allows only `'self'` plus the kit hash in `script-src` and only
+  `'self'` in `connect-src`. The analytics module adds no origins, yet the generated
+  `base.html.j2:75` loads `analytics.js` on every page. In production, where the policy is
+  enforced, the browser blocks posthog-js calls to the ingestion host and the scripts it loads
+  lazily from the `*-assets` host. Only server-side `capture_event` arrives. The template comment
+  (`base.py.j2:304`) leaves the origins as a manual edit, so experto-ai-web hand-wrote the US hosts,
+  and switching to EU needed a code change and a deploy (experto-ai-web `d3fef19`), not just
+  `POSTHOG_HOST`. (2) The host resolution falls back silently, against the
+  [fail-hard principle](decisions.md#fail-hard-principle). The `posthog_host` option in
+  `quickscale_modules/analytics/module.yml` defaults to `https://us.i.posthog.com` as the "fallback
+  … when the host env var is blank". `_settings.py` `resolve_posthog_host()` returns the override,
+  else that fallback. The generated `themes/showcase_react/src/analytics.ts:3` hard-codes
+  `POSTHOG_DEFAULT_HOST`. `quickscale_cli/.../commands/_finalize.py:220-229` prints
+  `app.posthog.com` links and "leave blank to fall back". A blank host with an EU key silently sends
+  events to the US host, which rejects them. (3) Two sources for the browser key and host: the
+  generated `analytics.ts` reads the build-time `VITE_POSTHOG_KEY` and `VITE_POSTHOG_HOST`, apart
+  from the server's `POSTHOG_*` values, and so ignores the server's `exclude_debug` and
+  `exclude_staff` policy. experto-ai-web replaced it with the server-rendered
+  `quickscale-analytics` JSON block that `analytics_public_config_json` fills.
+  **PostHog docs** (read 2026-12-08: `posthog.com/docs/advanced/content-security-policy`,
+  `/advanced/proxy`, `/libraries/js`, `/libraries/js/config`, `/libraries/python`,
+  `/libraries/django`): the CSP page recommends `https://*.posthog.com` in `script-src` and
+  `connect-src`, plus `worker-src 'self' blob: data:` for session replay. It advises against
+  stricter lists because "the exact subdomains may change". Behind a reverse proxy, only the
+  proxy's own domain is needed, with `ui_host` set to the PostHog app host. SDK conformance gaps
+  found in the same review: `capture_event`'s `TypeError` retry `capture(distinct_id, event,
+  payload)` cannot work on the `capture(event, **kwargs)` signature of SDK 6 and later, and it is
+  itself a fallback. Server-side anonymous IDs (`anonymous:<hex>`) create person profiles; the docs
+  mark such events personless (`process_person_profile: False`). The browser `posthog.init` omits
+  the recommended `defaults` snapshot, and `capture_pageview: true` records only the first load, not
+  client-side React route changes (`'history_change'`). The docs now cover the Python SDK 8.x; the
+  module pins `<8`. Verified fine: the client is built in `ready()` (gunicorn does not preload), and
+  SDK 7.91 registers its own exit flush.
+  **Slices** (dispatch one at a time):
+  (a) **Plan and decide**: a read-only Adaptive-mini cycle that writes a **Plan** block into this
+  ticket and stops for the user's decision; no code. Present each option plainly with its
+  trade-offs and a recommendation, and settle: (i) who owns the CSP origins: an analytics-owned
+  source the generated policy composes (a generic module CSP-source surface in
+  `settings/modules.py`), analytics-owned middleware that extends the header, or another owner the
+  evidence shows; (ii) one required source for the host, with no default: the environment
+  variable, the `quickscale.yml` value, or both with a defined precedence. A live runtime with a
+  blank or invalid host fails startup, like the empty key does now (`checks.py`), and the
+  `posthog_host` fallback option is retired or redefined; (iii) the assets origin: a
+  deterministic rule from the host (cloud `<region>.i.posthog.com` → `<region>-assets.i.posthog.com`;
+  self-hosted and reverse proxies serve assets from the host itself) that refuses shapes it cannot
+  map, or a second required setting; (iv) the browser side: remove `POSTHOG_DEFAULT_HOST` and
+  decide how a missing host surfaces (no silent skip, consistent with the frontend rule in
+  `decisions.md`); (v) the adoption path for existing projects: a `project_contract.yml` step that
+  removes hand-written PostHog origins (experto-ai-web `settings/base.py:331-340`) and the
+  retired option, plus the CLI finalize text; (vi) shared files with SA569 and SA557 (both touch
+  module settings) and the dependency edges they need; (vii) the documented wildcard against
+  exact derived origins (the wildcard covers both clouds but not self-hosting or a proxy); (viii)
+  one browser config source, server JSON or build-time `VITE_*`; (ix) whether the SDK conformance
+  gaps above stay in this ticket or become their own, within the slice size. A choice the user
+  makes is recorded in the ticket with its date.
+  (b) **Implement** the decided plan.
+  **Files** (starting points) `quickscale_core/src/quickscale_core/generator/templates/project_name/settings/base.py.j2`,
+  `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/src/analytics.ts`,
+  `quickscale_modules/analytics/module.yml`, `quickscale_modules/analytics/src/quickscale_modules_analytics/{_settings,checks,services}.py`,
+  `quickscale_cli/src/quickscale_cli/commands/_finalize.py`, `quickscale_core/src/quickscale_core/data/project_contract.yml`.
+  **Acceptance** Changing only the configured host (US, EU or self-hosted) changes the served CSP
+  header and the browser config, with no code edit. With analytics live, a blank or unmappable host
+  fails startup. No US default remains in the module manifest, runtime, generated frontend or CLI
+  output. A disabled analytics module adds no origins. Tests assert the exact origins in the header
+  for each host shape and the refusals.
+  **Dependencies** SA397, SA573. **Gate** Task tier with the analytics module suite and a
+  generated-project lane.
 
 ## Out of scope
 
