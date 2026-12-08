@@ -921,8 +921,9 @@ test-integration-worker-pool:
 	@$(PYTHON) -m pytest scripts/test_integration_worker_pool.py scripts/test_e2e_parallel.py -q --tb=short
 
 # Run TP1 local-CI fan-out, signal-lifecycle, and serial/post-static tests.
-# The test fixture replaces make/poetry, so this target is safe as a prerequisite
-# of ci and cannot recurse through the real ci target.
+# Standalone debugging entrypoint: check-gate-suites already runs this file in
+# `make ci` and `make check`, so ci does not repeat it as a prerequisite. The
+# test fixture replaces make/poetry, so a direct call cannot recurse through ci.
 test-ci-local-parallel:
 	@$(PYTHON) -m pytest scripts/test_ci_local_parallel.py -q --tb=short
 
@@ -1640,7 +1641,9 @@ else
 endif
 
 # Run primary local development checks with an owned PostgreSQL lifecycle.
-ci: test-ci-local-parallel
+# The static stage's check-gate-suites runs the scripts harness suites once, so
+# ci carries no separate harness prerequisite (ci-e2e stays prerequisite-free).
+ci:
 	@_QS_CI_PARALLEL=$(call shell_quote,$(CI_PARALLEL_TRANSPORT)) scripts/provision_ci_postgres.sh run --profile restricted -- scripts/check_ci_locally.sh $(CI_STAGE_ARGS)
 
 # Run full CI including E2E tests with the same owned PostgreSQL lifecycle.

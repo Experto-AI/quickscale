@@ -45,6 +45,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     the sections a changed path touches plus the registry gates whose trigger inputs match, and
     prints every skipped gate; a shared gate path, an unplaced path, a detached HEAD or a missing
     Git repository runs the full local set.
+  - **`make ci` runs its harness suites once.** The local CI static fan-out runs
+    `scripts/test_ci_local_parallel.py`, `scripts/test_ci_coverage_policy.py`,
+    `scripts/test_integration_worker_pool.py` and `scripts/test_e2e_parallel.py` only through
+    `make check-gate-suites`; `make ci` no longer repeats them as a prerequisite or separate
+    workers, and the standalone harness targets remain.
   - **Unit-test modules are split by theme.** The website-migration iterate and generator-template
     cases keep their names and parametrizations but now live in focused sibling modules with shared
     helpers, so a moved test's pytest selector names its new file.

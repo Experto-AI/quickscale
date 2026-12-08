@@ -212,7 +212,6 @@ operation or failed release proof that requires early delivery.
 |---|---|---|---|---|
 | SA396 | Migrate bap-web | 1 | — | Required |
 | SA397 | Release v0.90 | 1 | SA396 | Required |
-| SA609 | Stop `make ci` re-running its own harness suite serially | 2 | — | Optional |
 | SA612 | Split the pinned CLI E2E development-workflow class | 4 | — | Optional |
 | SA613 | Overlap the `test-cov` phases | 2 | — | Optional |
 | SA614 | Run the orgs integration suite on several workers | 4 | — | Optional |
@@ -534,29 +533,7 @@ deletion is operator-gated.
 
 - [x] **SA608 — Add a change-aware `make check-fast` for the inner loop. Tier 2-full, Track 3.**
 
-- [ ] **SA609 — Stop `make ci` re-running its own harness suite serially. Tier 1, Track 2.**
-  **Scope:** `ci: test-ci-local-parallel` (`Makefile:1581`) runs
-  `pytest scripts/test_ci_local_parallel.py -q` (`Makefile:873-874`) serially before every `make ci`,
-  partial runs (`ONLY=`/`FROM=`) included: 42 tests, measured 55.5 s, 57.8 s and 52.5 s on
-  2026-12-07 (load under 7), the slowest test 7.9 s. The static stage then runs the same file again
-  inside `check-gate-suites` (`pytest scripts/ -p no:cacheprovider --no-cov -q -n auto --dist loadfile`,
-  `Makefile:1221`). The static fan-out also starts `coverage-policy` (`make test-cov-policy`,
-  `scripts/check_ci_locally.sh:820`, 36 s in the fan-out) and `worker-pool`
-  (`make test-integration-worker-pool`, `scripts/check_ci_locally.sh:823`, 65 s), whose files
-  (`scripts/test_ci_coverage_policy.py`, `scripts/test_integration_worker_pool.py`,
-  `scripts/test_e2e_parallel.py`) `check-gate-suites` also runs, so each runs twice per `make ci`.
-  Keep the self-test's purpose (the comment at `Makefile:870-872` describes it as the TP1 local-CI
-  fan-out, signal-lifecycle and serial/post-static tests, safe as a prerequisite): either run the prerequisite with xdist (`-n auto --dist loadfile`) or drop it and
-  the two duplicate static workers because `check-gate-suites` covers them; pick the one whose
-  failure output stays as clear, and keep `make test-ci-local-parallel` as a standalone target.
-  `ci-e2e` (`Makefile:1585`) has no such prerequisite; keep the two targets consistent.
-  **Files:** `Makefile` (`ci`, `test-ci-local-parallel`), `scripts/check_ci_locally.sh` (static
-  workers, help text), `scripts/test_ci_local_parallel.py` and `scripts/test_gate_parity.py` if they
-  pin the worker list, `docs/technical/validation_policy.md`. **Acceptance:** `make ci ONLY=coverage`
-  starts its stage within about 10 s instead of 55 s; each of the four suites runs once per `make ci`;
-  a seeded failure in `scripts/test_ci_local_parallel.py` still fails `make ci`.
-  **Dependencies:** none. **Sizing:** a prerequisite and two worker lines. **Gate:** `make check`
-  and `make check-gate-suites`. why → user request 2026-12-07
+- [x] **SA609 — Stop `make ci` re-running its own harness suite serially. Tier 1, Track 2.**
 
 - [x] **SA610 — Split the two unit test files that `loadfile` pins. Tier 1, Track 4.**
 
@@ -721,6 +698,7 @@ Post-release watches are in the [v0.91 backlog](roadmap-v91.md#deferred-and-moni
 - The generated-Dockerfile security gate still renders a full showcase_react project because `ProjectGenerator` assembles its template context inside `_generate_project`; a single-template render needs that context extracted first. (found in SA605)
 - `quickscale_core/tests/test_e2e_full_workflow.py::TestDockerIntegration::test_backend_image_reuse_and_warm_build` can fail when a generated frontend container exits during `quickscale up --no-cache` under concurrent load; it passed alone in 387 s on the same tree. (found in SA611)
 - `make check-fast` selects only the local check gates, so a UI-only change selects no gate even though the release-only `ui-snapshots` gate names `quickscale_ui/src/**`; work that needs that gate still runs `make ui-snapshots` or the release tier. (found in SA608)
+- Hosted CI still duplicates harness suites: `ci.yml` runs `make test-integration-worker-pool` and `make test-ci-local-parallel` in its `test` job, which depends on the separate `check-gate-suites` job, and `publish.yml` runs `make test-integration-worker-pool` after `make check-gate-suites` in the same job. (found in SA609)
 
 **Audit-side watches.** The [architecture](../others/arch-audit.md),
 [technical](../others/tech-audit.md) and [coherence](../others/coherence-audit.md) audits retain
