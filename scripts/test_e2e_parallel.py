@@ -1229,7 +1229,7 @@ def test_retained_port_lock_path_is_absolute_under_a_relative_tmpdir(
         assert os.path.realpath(path).startswith(os.path.realpath(base) + os.sep)
     # The EXIT trap removes only the runner's mktemp directory.
     assert sentinel.read_text(encoding="utf-8") == "keep\n"
-    assert not [entry for entry in base.iterdir() if entry.name.startswith("quickscale-e2e.")]
+    assert not [entry for entry in base.iterdir() if entry.name.startswith("tmp.")]
 
 
 def test_early_failure_cleanup_removes_only_the_run_temp_directory(
@@ -1246,7 +1246,7 @@ def test_early_failure_cleanup_removes_only_the_run_temp_directory(
     assert result.returncode != 0
     assert "Docker is not running" in result.stdout
     assert sentinel.read_text(encoding="utf-8") == "keep\n"
-    assert not [entry for entry in base.iterdir() if entry.name.startswith("quickscale-e2e.")]
+    assert not [entry for entry in base.iterdir() if entry.name.startswith("tmp.")]
 
 
 def test_relative_invocation_keeps_the_retained_lock_usable(tmp_path: Path) -> None:
@@ -1264,7 +1264,7 @@ def test_relative_invocation_keeps_the_retained_lock_usable(tmp_path: Path) -> N
     assert {fields[1] for fields in lock_open} == {"core", "cli"}
     assert all(fields[2] == "1" for fields in lock_open)
     assert sentinel.read_text(encoding="utf-8") == "keep\n"
-    assert not [entry for entry in base.iterdir() if entry.name.startswith("quickscale-e2e.")]
+    assert not [entry for entry in base.iterdir() if entry.name.startswith("tmp.")]
 
 
 def test_parallel_lanes_disable_worker_restarts(tmp_path: Path) -> None:

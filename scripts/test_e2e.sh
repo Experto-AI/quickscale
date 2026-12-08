@@ -639,12 +639,14 @@ trap '_handle_worker_signal HUP 129' HUP
 # output with `cd`: a relative TMPDIR would otherwise leave the retained-port
 # lock path relative to whichever process opens it, and `cd` resolves a
 # relative directory through CDPATH.  The EXIT trap removes only this run's
-# directory.
+# directory.  Keep mktemp's default basename length: the run scope feeds
+# generated database names, and a longer prefix can push them past
+# PostgreSQL's 63-byte identifier limit.
 TEMP_BASE="${TMPDIR:-/tmp}"
 if [[ "$TEMP_BASE" != /* ]]; then
     TEMP_BASE="$PWD/$TEMP_BASE"
 fi
-WORKER_TEMP_DIR="$(mktemp -d "$TEMP_BASE/quickscale-e2e.XXXXXXXXXX")"
+WORKER_TEMP_DIR="$(mktemp -d "$TEMP_BASE/tmp.XXXXXXXXXX")"
 RUN_SCOPE="$(sanitize_scope "qs-e2e-${WORKER_TEMP_DIR##*/}")"
 RUN_SCOPE="${RUN_SCOPE:0:63}"
 validate_scope "$RUN_SCOPE"

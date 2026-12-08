@@ -216,3 +216,18 @@ Per-file sums before the split, same command: `test_website_migration_iterate.py
 13 GB) with all twelve modules sealed and exit 0, after freshness began reading `HEAD:<module path>`
 and the seal tags and split branches were resolved in one batched `ls-remote`. The baseline remains
 608 s in §2.
+
+## 9. SA612 re-measurement (2026-12-08)
+
+`make test-e2e` with `_QS_E2E_XDIST_WORKERS=2` (2 workers per lane) on the track-4 worktree after
+the CLI development-command class split: Core lane 42 passed in 1014.8 s, CLI lane 57 passed in
+1578.0 s, and both lanes' labelled-scope cleanup completed with no Docker resources left behind.
+Host load at start 6.58 / 12.03 / 10.49 and at end 3.04 / 3.62 / 7.39 (1/5/15-minute), 13–14 GB
+available, swap free 0–1 GB; other worktrees ran suites during the run, so the absolute times are
+not comparable with §2's load-under-7 baseline. The CLI lane's per-class sums were Workflow 1015 s,
+ApplyAndBuild 950 s and ApplyAndLifecycle 476 s, with the installed-wheel file 376 s; the two
+Docker-heavy tests took 602 s and 598 s against 172 s and 260 s in §2, which is the load's effect.
+The split balances the three classes at this load; the two-worker critical path is the scope
+distribution, not one pinned class. A first gate run exposed a Docker Hub DNS timeout in
+`test_up_with_build_flag`; the test passed alone in 84.3 s and in the re-run, so it is a host
+network flake, not a regression.
