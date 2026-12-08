@@ -41,7 +41,7 @@ show_help() {
     echo "  6. Module app declaration and org-context primitives gates"
     echo "  7. Registered script suites, CSRF-exempt, dependency vulnerability, security static-analysis, security negative-probes, website-migration smoke, generated deploy posture, workflow security, generated workflow lint, migration hashes, and tree-and-history secret scanning gates"
     echo "  8. Type check (mypy)"
-    echo "  9. Coverage policy helper tests, worker-pool harness, and rendered frontend lint"
+    echo "  9. Rendered frontend lint"
     echo "     (frontend lint runs when Node.js and pnpm are available)"
     echo " 10. Combined coverage checks (core + CLI + backups module with dual-threshold policy)"
     echo " 11. Integration tests (requires PostgreSQL)"
@@ -615,8 +615,10 @@ run_serial_conformance_gate() {
 }
 
 run_static_gates_serial() {
-    # This is intentionally the pre-TP1 order and failure behaviour. It is
-    # the debugging escape hatch selected by _QS_CI_PARALLEL=0.
+    # The fail-fast alternative to the parallel fan-out, selected by
+    # _QS_CI_PARALLEL=0: each stage runs to completion before the next, and the
+    # first failure stops the run. The registry gates, including
+    # check-gate-suites, still own the scripts harness suites.
     local FAILED=false
 
     echo "[2/${TOTAL_STAGES}] Running linters (ruff)..."
@@ -635,29 +637,6 @@ run_static_gates_serial() {
     echo "[8/${TOTAL_STAGES}] Running type checks (mypy)..."
     make typecheck -- --core --cli --modules --devtools --ui
     echo "✓ Type checks passed"
-
-    echo ""
-    echo "[9/${TOTAL_STAGES}] Running coverage policy helper tests..."
-    make test-cov-policy || FAILED=true
-    if [ "$FAILED" = true ]; then
-        echo ""
-        echo "╔════════════════════════════════════════╗"
-        echo "║   ✗ Coverage Policy Helper Tests Failed║"
-        echo "╚════════════════════════════════════════╝"
-        exit 1
-    fi
-    echo "✓ Coverage policy helper tests passed"
-
-    echo ""
-    make test-integration-worker-pool || FAILED=true
-    if [ "$FAILED" = true ]; then
-        echo ""
-        echo "╔════════════════════════════════════════╗"
-        echo "║   ✗ Worker Pool Harness Tests Failed   ║"
-        echo "╚════════════════════════════════════════╝"
-        exit 1
-    fi
-    echo "✓ Worker pool harness tests passed"
 
     echo ""
     echo "[9/${TOTAL_STAGES}] Running rendered frontend lint..."
@@ -771,16 +750,6 @@ report_static_failure_banner() {
             echo "║   ✗ Type Checks Failed                 ║"
             echo "╚════════════════════════════════════════╝"
             ;;
-        coverage-policy)
-            echo "╔════════════════════════════════════════╗"
-            echo "║   ✗ Coverage Policy Helper Tests Failed║"
-            echo "╚════════════════════════════════════════╝"
-            ;;
-        worker-pool)
-            echo "╔════════════════════════════════════════╗"
-            echo "║   ✗ Worker Pool Harness Tests Failed   ║"
-            echo "╚════════════════════════════════════════╝"
-            ;;
         frontend-lint)
             echo "╔════════════════════════════════════════╗"
             echo "║   ✗ Frontend Lint Failed               ║"
@@ -803,9 +772,10 @@ run_static_gates_parallel() {
     STATIC_EXIT_CODES=()
     save_worker_traps
 
-    # Every independent static gate is launched before any wait. The two
-    # existing stage-9 harnesses and frontend lint are separate workers but retain the same
-    # stage number and declaration order in replay/failure attribution.
+    # Every independent static gate is launched before any wait. Rendered
+    # frontend lint is a separate stage-9 worker; its declaration order is kept
+    # in replay/failure attribution. The scripts harness suites run only through
+    # the registered check-gate-suites gate, so they are not separate workers.
     launch_static_gate lint 2 "Running linters (ruff)..." "✓ Linting passed" "Linting" \
         make lint -- --core --cli --modules --devtools --ui
     for i in "${!LOCAL_CONFORMANCE_GATE_TARGETS[@]}"; do
@@ -817,12 +787,6 @@ run_static_gates_parallel() {
     done
     launch_static_gate typecheck 8 "Running type checks (mypy)..." "✓ Type checks passed" \
         "Type Checks" make typecheck -- --core --cli --modules --devtools --ui
-    launch_static_gate coverage-policy 9 "Running coverage policy helper tests..." \
-        "✓ Coverage policy helper tests passed" "Coverage Policy Helper Tests" \
-        make test-cov-policy
-    launch_static_gate worker-pool 9 "Running worker pool harness tests..." \
-        "✓ Worker pool harness tests passed" "Worker Pool Harness Tests" \
-        make test-integration-worker-pool
     launch_static_gate frontend-lint 9 "Running rendered frontend lint..." \
         "✓ Rendered frontend lint passed" "Frontend Lint" run_frontend_lint
 

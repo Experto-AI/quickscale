@@ -27,7 +27,7 @@ This companion owns repository validation entrypoints, testing standards, covera
 - `make ci-e2e` - CI-parity release-gate validation including E2E and the dedicated BYPASSRLS lane.
 - `make version-check` - Verify `VERSION` parity across the versioned packages.
 - `make check-commit-testimony` - Require each behavioural control commit to carry a vNN roadmap reference, bare (`v88`) or dotted (`v0.88.0`). Merge commits are exempt. Authorship-time enforcement is the `commit-msg` hook from `poetry run pre-commit install`; this target re-checks a range and is a hosted gate, not part of the local static fan-out.
-- `make check-gate-suites` - Run every `scripts/test_*.py` suite with pytest's cache provider and product coverage disabled.
+- `make check-gate-suites` - Run every `scripts/test_*.py` suite with pytest's cache provider and product coverage disabled. It is the local CI fan-out's single execution of the harness suites: `make ci` runs `scripts/test_ci_local_parallel.py`, `scripts/test_ci_coverage_policy.py`, `scripts/test_integration_worker_pool.py` and `scripts/test_e2e_parallel.py` only here, while the standalone `make test-ci-local-parallel`, `make test-cov-policy` and `make test-integration-worker-pool` targets remain.
 - `make check-dependency-vulnerabilities` - Run the blocking Trivy v0.74.0 scan of the root and `quickscale_core` Poetry lockfiles plus the generated-project Dockerfile misconfiguration scan.
 - `make check-security-static-analysis` - Run the blocking focused Bandit 1.9.4 source scan.
 - `make check-website-migration-smoke` - Exercise fresh-first website migration compatibility on isolated generated fixtures.

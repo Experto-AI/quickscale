@@ -35,11 +35,13 @@ def _signal_ready_script_command() -> list[str]:
 
 REGISTRY = SCRIPT.with_name("gate_registry.json")
 
+# The static fan-out's fixed workers. The scripts harness suites
+# (test_ci_local_parallel, test_ci_coverage_policy,
+# test_integration_worker_pool, test_e2e_parallel) are intentionally absent:
+# check-gate-suites owns them once, so the fan-out starts no second run.
 FIXED_STATIC_WORKER_TARGETS: tuple[str, ...] = (
     "lint",
     "typecheck",
-    "test-cov-policy",
-    "test-integration-worker-pool",
     "lint-frontend",
 )
 
@@ -395,6 +397,36 @@ def test_ci_lint_typecheck_sites_require_devtools() -> None:
     assert {"devtools", "ui"} <= set(sections)
 
 
+def _rule_carries_no_prerequisite(makefile: str, target: str) -> bool:
+    """
+    Return True when every rule line for target carries no prerequisite.
+
+    Trailing comments are ignored. The scan is textual, so a ``target:`` token
+    inside a backslash-continued comment is rejected conservatively; the
+    repository Makefile does not use that form.
+    """
+    rules = re.findall(rf"^{re.escape(target)}:([^\n]*)$", makefile, re.MULTILINE)
+    assert rules, f"missing {target} target"
+    return all(rule.split("#", 1)[0].strip() == "" for rule in rules)
+
+
+def test_ci_target_has_no_duplicate_harness_prerequisite() -> None:
+    """check-gate-suites runs the scripts harness suites once; ci adds no rerun."""
+    makefile = (SCRIPT.parents[1] / "Makefile").read_text(encoding="utf-8")
+    assert _rule_carries_no_prerequisite(makefile, "ci"), (
+        "the ci target must stay prerequisite-free: check-gate-suites already runs "
+        "scripts/test_ci_local_parallel.py and the other harness suites"
+    )
+    assert re.search(r"^test-ci-local-parallel:", makefile, re.MULTILINE), (
+        "make test-ci-local-parallel must stay a standalone target"
+    )
+    script = SCRIPT.read_text(encoding="utf-8")
+    for target in ("test-cov-policy", "test-integration-worker-pool", "test-ci-local-parallel"):
+        assert f"make {target}" not in script, (
+            f"the static fan-out must not rerun scripts suites through {target}"
+        )
+
+
 def test_frontend_workflows_match_maintained_toolchain_pattern() -> None:
     """Frontend jobs use the maintained Node/pnpm majors and store cache shape."""
     repository_root = SCRIPT.parents[1]
@@ -436,7 +468,7 @@ def test_parallel_replay_and_aggregate_failures(tmp_path: Path) -> None:
     assert "[10/" not in result.stdout
 
     # Every declared static worker started before the replay, and at least two
-    # overlapped.  This also proves the worker-pool stage-9 harness was kept.
+    # overlapped. The scripts harness suites are not separate workers.
     events = _events(tmp_path)
     expected_worker_count = len(_registry_local_gate_targets()) + len(FIXED_STATIC_WORKER_TARGETS)
     assert sum(event.startswith("START ") for event in events) == expected_worker_count
@@ -450,8 +482,6 @@ def test_parallel_replay_and_aggregate_failures(tmp_path: Path) -> None:
             for stage, target in _registry_local_gate_entries()
         ],
         "[8/11] Running type checks",
-        "[9/11] Running coverage policy",
-        "[9/11] Running worker pool",
         "[9/11] Running rendered frontend",
     ]
     positions = [result.stdout.index(marker) for marker in replay_markers]
@@ -461,6 +491,14 @@ def test_parallel_replay_and_aggregate_failures(tmp_path: Path) -> None:
     calls = [event for event in events if event.startswith("CALL ")]
     assert "CALL lint lint -- --core --cli --modules --devtools --ui" in calls
     assert "CALL typecheck typecheck -- --core --cli --modules --devtools --ui" in calls
+    # A duplicate harness run would show up as its own CALL; the four suites
+    # run only inside check-gate-suites.
+    for redundant in (
+        "test-cov-policy",
+        "test-integration-worker-pool",
+        "test-ci-local-parallel",
+    ):
+        assert not any(call.startswith(f"CALL {redundant} ") for call in calls), redundant
 
 
 @pytest.mark.parametrize(
@@ -578,7 +616,7 @@ def test_help_stage_numbers_match_runtime_stage_order(tmp_path: Path) -> None:
         "security static-analysis, security negative-probes, website-migration smoke, "
         "generated deploy posture, workflow security, generated workflow lint, "
         "migration hashes, and tree-and-history secret scanning gates",
-        "  9. Coverage policy helper tests, worker-pool harness, and rendered frontend lint",
+        "  9. Rendered frontend lint",
         " 12. E2E tests (optional, with --e2e flag)",
     ):
         assert grouped_heading in help_result.stdout
