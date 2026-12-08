@@ -245,12 +245,12 @@ Track 1: SA396 ► SA397 ► —
 Track 2: SA609 → SA613 … SA615 ► — ► —
 Track 3: — ► — ► —
 Track 4: SA612 → SA614 ► — ► —
-Next ready work: none ready
+Next ready work: SA396 (Track 1)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA396 | in progress in `quickscale-wt-track1` (dirty tree) | yes: SA396 (a2) | when the tool run, page move and local proof complete per (a2) | after a clean review of SA396 (a2), serialized queue | — |
+| 1 | SA396 | yes: no open dependency | yes: SA396 (a2) | when the tool run, page move and local proof complete per (a2) | after a clean review of SA396 (a2), serialized queue | — |
 | 2 | SA609 | in progress in `quickscale-wt-track2` (dirty tree) | yes: SA609 | when `make ci ONLY=coverage` starts its stage within about 10 s, each of the four suites runs once per `make ci`, and a seeded failure in `scripts/test_ci_local_parallel.py` still fails `make ci` | after a clean review of SA609, serialized queue | — |
 | 3 | — | no queued work | — | — | — | — |
 | 4 | SA612 | in progress in `quickscale-wt-track4` (dirty tree) | yes: resume note `2ca899221` | `make test-e2e` | after a clean review of `5a20fc7eb..HEAD`, serialized queue | — |
