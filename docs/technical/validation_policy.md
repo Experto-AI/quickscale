@@ -452,7 +452,7 @@ repeating the full lane; none of them changes what an unscoped run means.
 | --- | --- | --- |
 | `K=<expr>` | `test-unit`, `test`, `test-integration`, `test-e2e` | Passes `-k <expr>` to pytest. Composes with `SECTIONS=` and `MODULE=`. |
 | `MODULE=<name>` | `test`, `test-integration`, `lint`, `typecheck` | Scopes the modules section (or, for `test-integration`, the whole run) to `quickscale_modules/<name>`. An unknown module fails fast. On `test-integration` a scoped run also skips the cross-module coverage-mean gate — one module's coverage is not the repo mean — while the 80% per-file floor still applies; composes with `K=`. |
-| `ARGS=<flags>` | same | Raw pytest flags, word-split by the recipe (`ARGS='-x --lf -vv'`). For `test-e2e`, only `-k <expr>` and node ids are forwarded; the runner owns xdist and the E2E marker, and ignores `PYTEST_ADDOPTS`. |
+| `ARGS=<flags>` | same | Raw pytest flags, word-split by the recipe (`ARGS='-x --lf -vv'`). For `test-e2e`, only `-k <expr>` is forwarded: node ids and other flags are refused, the runner owns xdist and the E2E marker, and `PYTEST_ADDOPTS` is ignored. A lane with no `-k` match is skipped; no match in either lane fails the run. |
 | `ONLY=<stage>` | `ci`, `ci-e2e` | Run only the named stages: `install`, `static`, `coverage`, `integration`, `e2e` (comma-separated). |
 | `FROM=<stage>` | `ci`, `ci-e2e` | Run that stage and every stage after it. |
 | `SKIP_INSTALL=1` | `ci`, `ci-e2e` | Skip the dependency-install stage. |
@@ -498,7 +498,7 @@ only when diagnosing a run or working under constrained resources. See
 | `_QS_E2E_PARALLEL` | `1` | `0` runs the Core and CLI E2E lanes serially instead of concurrently. |
 | `JOBS` (make) | `0` | Caps concurrent module workers for `make test-integration`. `0` or unset = unlimited; `1` = serial; positive `N` = at most `N` workers. |
 | `PYTEST_XDIST_WORKERS` | `auto` | Pins the total xdist worker budget for unit tests. Under `make test-unit` the budget is split across the concurrent core/CLI/UI sections (UI 1, CLI at least 3, core the rest) when at least eight workers are available; `0` = true serial run, and focused runs stay serial. Positive integers cap workers. |
-| `_QS_E2E_XDIST_WORKERS` | `min(max(1,floor(nproc/2)), max(1,floor(MemAvailable_GiB/4)), 4)` | Pins pytest-xdist workers per E2E lane. `0` or `1` runs each lane serially with `-n 0`; values `>=2` append `-n N --dist loadscope`. The runner places these flags last and ignores `PYTEST_ADDOPTS`; `ARGS=` forwards only `-k` and node ids. A direct `pytest -n` run with explicit lane ports is unsupported: use the runner for parallel lanes. |
+| `_QS_E2E_XDIST_WORKERS` | `min(max(1,floor(nproc/2)), max(1,floor(MemAvailable_GiB/4)), 4)` | Pins pytest-xdist workers per E2E lane. `0` or `1` runs each lane serially with `-n 0`; values `>=2` append `-n N --dist loadscope --max-worker-restart=0`, so a crashed worker stops the lane rather than taking an id outside the reserved port table. The runner places these flags last and ignores `PYTEST_ADDOPTS`; `ARGS=` forwards only `-k <expr>`, and a lane with no match is skipped. A direct `pytest -n` run with explicit lane ports is unsupported: use the runner for parallel lanes. |
 
 **E2E memory guard.** A preflight check falls back to serial lanes when resting
 memory headroom is low, guarding against `systemd-oomd` reaping the run.

@@ -973,6 +973,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **The module seal check reads the current tree directly.** `make release-check-module-seals`
     compares each module's tree at `HEAD` with its seal tag and computes a subtree split only to
     name a stale module, so a clean check no longer splits every module.
+  - **E2E development-command tests run in parallel classes.** The CLI development-command E2E
+    cases are split into three workflow classes with runner-reserved per-worker ports, so
+    `--dist loadscope` spreads them across workers; `make test-e2e` forwards only `-k <expr>`,
+    ignores `PYTEST_ADDOPTS`, and skips a lane with no matching test.
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in
     `docs/technical/module_conventions.md` — `QUICKSCALE_<MODULE>_<NAME>` settings, one

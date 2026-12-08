@@ -145,6 +145,19 @@ def _node_resource_scope(base: str, node_id: str) -> str:
     return f"{prefix}-{digest}"
 
 
+def _bounded_project_name(scope: str, purpose: str) -> str:
+    """Return a unique project name within PostgreSQL's 63-byte identifier limit.
+
+    The generated Compose file uses the project name as the database name, and
+    Django refuses a longer identifier. The time stamp keeps repeated runs
+    distinct; the scope head is truncated to fit.
+    """
+    stamp = str(int(time.time()))
+    tail = f"_{purpose}_{stamp}"
+    head = scope[: 63 - len(tail)].rstrip("_-") or "e2e"
+    return f"{head}{tail}"
+
+
 def _retire_namespace_owner(scope: str) -> None:
     """Remove the namespace's owner record once its Docker resources are gone."""
     try:
@@ -217,6 +230,33 @@ def _unreserved_port(find_free_port: Callable[[], int], reserved: set[str]) -> i
     while str(port) in reserved:
         port = find_free_port()
     return port
+
+
+def _retained_blocked_port(
+    find_free_port: Callable[[], int], reserved: set[str]
+) -> int:
+    """Reserve the intentional blocker's port through the retained-port lock.
+
+    A retained node records its pair before Compose binds it, so probing
+    outside the lock could hand the blocker a sibling's recorded port and make
+    that sibling fail to bind. The blocker records its own pick under the same
+    lock so the allocator skips it too.
+    """
+    if not _retain_e2e_resources():
+        return _unreserved_port(find_free_port, reserved)
+    lock_path = _retained_port_lock_path()
+    with lock_path.open("a+", encoding="utf-8") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        lock.seek(0)
+        used = {line.strip() for line in lock if line.strip()}
+        used.update(reserved)
+        port = find_free_port()
+        while str(port) in used:
+            port = find_free_port()
+        lock.seek(0, os.SEEK_END)
+        lock.write(f"{port}\n")
+        lock.flush()
+        return port
 
 
 def _e2e_host_ports(
@@ -781,6 +821,28 @@ def test_reserved_ports_include_runner_siblings(monkeypatch):
     assert _unreserved_port(lambda: next(ports), reserved) == 42105
 
 
+def test_retained_blocked_port_skips_recorded_sibling_ports(monkeypatch, tmp_path):
+    """The blocker never takes a retained node's recorded-but-unbound port."""
+    monkeypatch.setenv("_QS_E2E_NO_CLEANUP", "1")
+    monkeypatch.setenv("_QS_E2E_PORT_LOCK_PATH", str(tmp_path / "ports.lock"))
+    lock_path = tmp_path / "ports.lock"
+    lock_path.write_text("42101\n", encoding="utf-8")
+    ports = iter((42101, 42102))
+    try:
+        assert _retained_blocked_port(lambda: next(ports), set()) == 42102
+        assert lock_path.read_text(encoding="utf-8").split() == ["42101", "42102"]
+    finally:
+        lock_path.unlink(missing_ok=True)
+
+
+def test_blocked_port_outside_retained_mode_keeps_the_static_exclusions(monkeypatch):
+    """Without retained mode the blocker still skips the runner's reservations."""
+    monkeypatch.setenv("_QS_E2E_NO_CLEANUP", "0")
+    ports = iter((42101, 42102))
+
+    assert _retained_blocked_port(lambda: next(ports), {"42101"}) == 42102
+
+
 def test_node_resource_scopes_are_unique_and_docker_safe():
     """Per-node suffixes stay distinct and within Docker's scope limits."""
     base = f"e2e-{'lane' * 16}"
@@ -791,6 +853,18 @@ def test_node_resource_scopes_are_unique_and_docker_safe():
     for scope in (first, second):
         assert len(scope) <= 63
         assert re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", scope)
+
+
+def test_bounded_project_names_fit_postgres_identifiers():
+    """A maximum-length runner scope keeps both fixture database names under 63."""
+    scope = "e2e_" + "a" * 59
+    assert len(scope) == 63
+    names = [_bounded_project_name(scope, purpose) for purpose in ("opt", "apply")]
+
+    for name in names:
+        assert len(name) <= 63
+    assert len(set(names)) == 2
+    assert _bounded_project_name("short", "opt").startswith("short_opt_")
 
 
 class TestDevelopmentCommandsE2E:
@@ -1140,7 +1214,7 @@ class TestDevelopmentWorkflowCommandsE2E(TestDevelopmentCommandsE2E):
             # Exclude every runner-reserved endpoint, not just this node's
             # pair: the kernel can hand back a sibling worker's reservation.
             reserved_ports = _reserved_ports(docker_env)
-            blocked_port = _unreserved_port(self._get_free_port, reserved_ports)
+            blocked_port = _retained_blocked_port(self._get_free_port, reserved_ports)
             with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as blocker:
                 blocker.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 blocker.bind(("0.0.0.0", blocked_port))
@@ -1427,7 +1501,7 @@ class TestDevelopmentApplyAndBuildE2E(TestDevelopmentCommandsE2E):
         """A mutable option change applies while this stack keeps its port."""
         runner = CliRunner()
         scope = self._container_prefix()
-        project_slug = f"{scope}_opt_{int(time.time())}".replace("-", "_")
+        project_slug = _bounded_project_name(scope, "opt").replace("-", "_")
         app_port, frontend_port = e2e_ports
         original_cwd = os.getcwd()
 
@@ -1666,7 +1740,7 @@ class TestDevelopmentApplyAndLifecycleE2E(TestDevelopmentCommandsE2E):
     ):
         """Apply with Docker auto-start should run migrations via backend container."""
         runner = CliRunner()
-        project_name = f"{self._container_prefix()}_apply_{int(time.time())}"
+        project_name = _bounded_project_name(self._container_prefix(), "apply")
         port, frontend_port = e2e_ports
         resource_scope = self._container_prefix()
         env = {

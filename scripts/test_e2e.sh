@@ -22,6 +22,10 @@
 #   --verbose         Alias for --full
 #   --help            Show this help message
 #
+# Positional arguments:
+#   -k EXPR           Run only tests matching EXPR in each lane; any other
+#                     positional argument (a node id included) is refused
+#
 # Environment:
 #   _QS_E2E_PARALLEL=0          Run Core and CLI lanes serially (default: concurrent)
 #   _QS_E2E_XDIST_WORKERS=N     pytest-xdist workers per lane (default: heuristic; 0/1 = serial)
@@ -49,6 +53,35 @@ CLEANUP=true
 CLEANUP_SCOPE=""
 SHOW_FULL_OUTPUT=false
 PYTEST_ARGS=()
+
+# Validate a -k operand before the option parser can consume it: `-k --help`
+# and `-k --full` are invalid focus requests, not runner options. The operand
+# must be one non-blank token that does not look like an option; a quoted
+# multiword expression arrives here as one token and stays intact.
+for ((raw_index = 1; raw_index <= $#; raw_index++)); do
+    [ "${!raw_index}" = "-k" ] || continue
+    if [ $((raw_index + 1)) -gt $# ]; then
+        echo -e "${RED}Error: test-e2e requires an expression after -k${NC}" >&2
+        exit 2
+    fi
+    next_index=$((raw_index + 1))
+    focus_expression="${!next_index}"
+    # Match pytest's own filter semantics: it lstrips the operand and runs
+    # unfiltered when the result is empty, so a Unicode-blank operand is not a
+    # focus. Python supplies the same whitespace definition pytest uses.
+    focus_stripped="$(python3 -c 'import sys; print(sys.argv[1].lstrip())' "$focus_expression")"
+    case "$focus_stripped" in
+        "")
+            echo -e "${RED}Error: test-e2e requires a non-empty keyword expression after -k${NC}" >&2
+            exit 2
+            ;;
+        -*)
+            echo -e "${RED}Error: test-e2e requires a keyword expression after -k; got $focus_expression${NC}" >&2
+            exit 2
+            ;;
+    esac
+    raw_index=$((raw_index + 1))
+done
 
 # Parse arguments
 while [[ $# -gt 0 ]]; do
@@ -103,30 +136,23 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-# test-e2e forwards only a -k expression and node ids: the runner owns xdist,
-# the E2E marker and the retained-mode failure limit. Ambient PYTEST_ADDOPTS is
-# ignored so an inherited option cannot change the lane.
+# test-e2e forwards only a -k expression: the runner owns xdist, the E2E
+# marker, the retained-mode failure limit and each lane's node selection.
+# Ambient PYTEST_ADDOPTS is ignored so an inherited option cannot change the
+# lane, and any other token (a node id included) is refused before a port is
+# allocated or a container starts. The pre-scan above already validated every
+# -k operand; this pass collects the pairs and refuses every other token.
 unset PYTEST_ADDOPTS
 FORWARDED_PYTEST_ARGS=()
 for ((arg_index = 0; arg_index < ${#PYTEST_ARGS[@]}; arg_index++)); do
     arg="${PYTEST_ARGS[$arg_index]}"
-    case "$arg" in
-        -k)
-            if [ $((arg_index + 1)) -ge "${#PYTEST_ARGS[@]}" ]; then
-                echo -e "${RED}Error: test-e2e requires an expression after -k${NC}" >&2
-                exit 2
-            fi
-            FORWARDED_PYTEST_ARGS+=("$arg" "${PYTEST_ARGS[$((arg_index + 1))]}")
-            arg_index=$((arg_index + 1))
-            ;;
-        -*)
-            echo -e "${RED}Error: test-e2e forwards only -k and node ids; got $arg${NC}" >&2
-            exit 2
-            ;;
-        *)
-            FORWARDED_PYTEST_ARGS+=("$arg")
-            ;;
-    esac
+    if [ "$arg" = "-k" ]; then
+        FORWARDED_PYTEST_ARGS+=("$arg" "${PYTEST_ARGS[$((arg_index + 1))]}")
+        arg_index=$((arg_index + 1))
+        continue
+    fi
+    echo -e "${RED}Error: test-e2e forwards only -k <expr>; got $arg${NC}" >&2
+    exit 2
 done
 PYTEST_ARGS=("${FORWARDED_PYTEST_ARGS[@]}")
 
@@ -609,8 +635,16 @@ trap '_handle_worker_signal HUP 129' HUP
 
 # Arm obligations before allocating the run scope.  The scope is frozen once
 # from the unique temp directory and is never recomputed during cleanup.
-WORKER_TEMP_DIR="$(mktemp -d)"
-WORKER_TEMP_DIR="$(cd -- "$WORKER_TEMP_DIR" >/dev/null 2>&1 && pwd)"
+# Build the template from an absolute base rather than normalizing `mktemp`'s
+# output with `cd`: a relative TMPDIR would otherwise leave the retained-port
+# lock path relative to whichever process opens it, and `cd` resolves a
+# relative directory through CDPATH.  The EXIT trap removes only this run's
+# directory.
+TEMP_BASE="${TMPDIR:-/tmp}"
+if [[ "$TEMP_BASE" != /* ]]; then
+    TEMP_BASE="$PWD/$TEMP_BASE"
+fi
+WORKER_TEMP_DIR="$(mktemp -d "$TEMP_BASE/quickscale-e2e.XXXXXXXXXX")"
 RUN_SCOPE="$(sanitize_scope "qs-e2e-${WORKER_TEMP_DIR##*/}")"
 RUN_SCOPE="${RUN_SCOPE:0:63}"
 validate_scope "$RUN_SCOPE"
@@ -815,6 +849,34 @@ run_e2e_lane() {
     export POETRY_REQUESTS_TIMEOUT="60"
     export POETRY_REQUESTS_MAX_RETRIES="3"
 
+    # A focused lane is skipped only when pytest's real collection selects no
+    # test: --collect-only exits 5 for an empty selection. The run itself must
+    # never treat exit 5 as "no match": with worker restarts disabled, a worker
+    # crash before collection also exits 5.
+    if [ "${#PYTEST_ARGS[@]}" -gt 0 ]; then
+        local -a collect_cmd
+        local collect_status
+        collect_cmd=(poetry run pytest "$lane_tests" "--rootdir=$lane_rootdir"
+            -o addopts= --collect-only -q -p no:cacheprovider -p no:xdist
+            "${PYTEST_ARGS[@]}" -m e2e)
+        if PYTHONPATH="$lane_pythonpath" "${collect_cmd[@]}" \
+            > "$WORKER_TEMP_DIR/collect_$lane" 2>&1; then
+            collect_status=0
+        else
+            collect_status=$?
+        fi
+        if [ "$collect_status" -eq 5 ]; then
+            echo -e "${YELLOW}[$lane_label] No tests matched the -k focus in this lane${NC}"
+            printf '1\n' > "$WORKER_TEMP_DIR/focus_empty_$lane"
+            return 0
+        fi
+        if [ "$collect_status" -ne 0 ]; then
+            echo -e "${RED}[$lane_label] ✗ Focused collection failed${NC}" >&2
+            cat "$WORKER_TEMP_DIR/collect_$lane" >&2
+            return 1
+        fi
+    fi
+
     lane_exact_scopes() {
         local worker_index
         printf '%s\n' "$lane_resource_scope"
@@ -901,11 +963,13 @@ run_e2e_lane() {
     if [ "${#PYTEST_ARGS[@]}" -gt 0 ]; then
         pytest_cmd+=("${PYTEST_ARGS[@]}")
     fi
-    # Keep the runner's worker count and distribution last: pytest's last
-    # -n/--dist wins, so forwarded clusters and ambient overrides cannot change
-    # the effective worker set after the port table was allocated.
+    # Keep the runner's worker count, distribution and restart policy last:
+    # pytest's last -n/--dist wins, so forwarded clusters and ambient overrides
+    # cannot change the effective worker set after the port table was
+    # allocated. A crashed worker stops the lane instead of taking a worker id
+    # the reserved port table does not cover.
     if [ "${E2E_XDIST_WORKERS:-0}" -ge 2 ]; then
-        pytest_cmd+=(-n "$E2E_XDIST_WORKERS" --dist loadscope)
+        pytest_cmd+=(-n "$E2E_XDIST_WORKERS" --dist loadscope --max-worker-restart=0)
     else
         pytest_cmd+=(-n 0)
     fi
@@ -1060,6 +1124,13 @@ else
     # Serial lanes stream their output live, so progress is already visible and
     # no heartbeat is needed.
     run_lanes_serial || LANES_FAILED=true
+fi
+
+if [ "${#PYTEST_ARGS[@]}" -gt 0 ] \
+    && [ -f "$WORKER_TEMP_DIR/focus_empty_core" ] \
+    && [ -f "$WORKER_TEMP_DIR/focus_empty_cli" ]; then
+    echo -e "${RED}Error: no E2E test matched the -k focus in either lane${NC}" >&2
+    LANES_FAILED=true
 fi
 
 echo ""

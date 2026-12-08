@@ -145,14 +145,18 @@ Run from the repository root with the machine otherwise idle; record `uptime` an
 every timing, and the xdist worker counts (`grep -o -- '-n [0-9]* --dist' <log>`), because both the
 unit and e2e worker defaults follow available memory.
 
-1. Time each stage alone, with per-test durations, writing logs outside the repository:
-   `PYTEST_ADDOPTS=--durations=0 make ci ONLY=coverage` (then `integration`, `e2e`), and
+1. Time each stage alone, writing logs outside the repository:
+   `PYTEST_ADDOPTS=--durations=0 make ci ONLY=coverage` (then `integration`), `make ci ONLY=e2e`
+   (the E2E runner ignores `PYTEST_ADDOPTS`; its lane logs carry the supported
+   `--durations=30 --durations-min=5` output, a slowest-first list with a 5 s floor), and
    `make test-bypassrls`, `make quality`, `make release-check-module-seals`, `make ui-snapshots`,
    `make typecheck`, the two `release-gate` pytest steps, `make ci ONLY=static`.
 2. Run one full `make ci-e2e`.
 3. Prefix every output line with an epoch timestamp so stage boundaries can be read from the log.
    With mawk the filter must be unbuffered: `mawk -W interactive '{ print strftime("%s"), $0; fflush() }'`.
 4. Sum durations per file and compare each file's sum with its lane's wall time (script below).
+   The E2E runner reports only the slowest 30 tests at 5 s and up, so treat its list as the lane's
+   slow-test ranking rather than a complete per-file sum.
 5. For per-gate static times, poll the fan-out's worker logs (`/tmp/tmp.*/log_<gate>`) every two
    seconds and record each log's first-seen time and last modification time.
 

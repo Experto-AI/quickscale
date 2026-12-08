@@ -213,7 +213,6 @@ operation or failed release proof that requires early delivery.
 | SA396 | Migrate bap-web | 1 | — | Required |
 | SA397 | Release v0.90 | 1 | SA396 | Required |
 | SA609 | Stop `make ci` re-running its own harness suite serially | 2 | — | Optional |
-| SA612 | Split the pinned CLI E2E development-workflow class | 4 | — | Optional |
 | SA613 | Overlap the `test-cov` phases | 2 | — | Optional |
 | SA614 | Run the orgs integration suite on several workers | 4 | — | Optional |
 | SA615 | Run the coverage and integration stages of `make ci` at once | 2 | SA613, SA614 | Optional |
@@ -237,30 +236,30 @@ a join and reads the merged files.
 | 1 | SA396 | SA397 | — |
 | 2 | SA609 → SA613 → SA615 | — | — |
 | 3 | — | — | — |
-| 4 | SA612 → SA614 | — | — |
+| 4 | SA614 | — | — |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA396 ► SA397 ► —
 Track 2: SA609 → SA613 … SA615 ► — ► —
 Track 3: — ► — ► —
-Track 4: SA612 → SA614 ► — ► —
-Next ready work: SA396 (Track 1), SA609 (Track 2)
+Track 4: SA614 ► — ► —
+Next ready work: SA396 (Track 1)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA396 | yes: no open dependency | yes: SA396 (a1) | when the migration tool's preflight accepts the bap-web donor and the donor's own checks pass | after a clean review of SA396 (a1), serialized queue | — |
-| 2 | SA609 | yes: no open dependency | yes: SA609 | when `make ci ONLY=coverage` starts its stage within about 10 s, each of the four suites runs once per `make ci`, and a seeded failure in `scripts/test_ci_local_parallel.py` still fails `make ci` | after a clean review of SA609, serialized queue | — |
+| 2 | SA609 | in progress in `quickscale-wt-track2` (dirty tree) | yes: SA609 | when `make ci ONLY=coverage` starts its stage within about 10 s, each of the four suites runs once per `make ci`, and a seeded failure in `scripts/test_ci_local_parallel.py` still fails `make ci` | after a clean review of SA609, serialized queue | — |
 | 3 | — | no queued work | — | — | — | — |
-| 4 | SA612 | in progress in `quickscale-wt-track4` (1 commits ahead) | yes: resume note `2ca899221` | `make test-e2e` | after a clean review of `5a20fc7eb..HEAD`, serialized queue | — |
+| 4 | SA614 | in progress in `quickscale-wt-track4` (dirty tree) | yes: SA614 | when the orgs suite passes with 4 workers, its coverage is unchanged, the integration stage drops to about the backups time, and one worker remains the default for every other module | after a clean review of SA614, serialized queue | — |
 
 Track 1's next item is SA396 (a1), the bap-web donor adoption; SA395 closed on 2026-12-07 with experto-ai-web live in production.
 
 Track 2's next dispatch is SA609, the serial harness-suite prerequisite removal. Each Track 2 slice is self-contained: hand it to a fresh session with only its ticket. SA607 closed 2026-12-07: `make test-unit` runs its core, CLI and UI sections as concurrent worker pools through `scripts/run_unit_sections.sh`, with a per-section `COVERAGE_FILE`, `htmlcov_<section>/` reports, ordered log replay and the worker budget split across the sections; the measured unit lane fell from 414 s to 241 s, and focused or `PYTEST_XDIST_WORKERS=0` runs stay sequential. The slower lanes were measured on 2026-12-07 (24 cores, load under 7, 11–16 GB available): `make ci` stage by stage is about 13 minutes (harness prerequisite 55 s, static 203 s, coverage 382 s, integration 158 s) and its e2e stage another 24 minutes (1450 s), bound by one CLI E2E class that `--dist loadscope` pins to a single worker, while `make release-gate` spends 608 s of serial subtree splits on the seal check alone. A green end-to-end `make ci-e2e` took 1864 s (31 minutes, load 0.9 at start and 5.0 at the end): static 125 s, coverage 356 s, integration 144 s (orgs 141 s), e2e 1223 s (CLI lane 1221 s, Core 496 s), bypass-RLS 15 s. SA609–SA615 hold the measured fixes, cheap ones first; the full baseline and the re-measure procedure for after them are in [validation-lanes-baseline.md](../others/validation-lanes-baseline.md). `make quality` takes 28 s (complexity 11.3 s, duplication 10.7 s, dead code 2.6 s, large files 0.9 s) and already runs inside the static fan-out, so its analyzers get no ticket. SA604 closed 2026-12-07: `make check` starts every registry gate in the background through `scripts/run_check_gates.sh` while lint, typecheck and the unit lane run, replays the gate logs in registry order and reports every failing gate; `CHECK_PARALLEL=0` keeps the serial run. Its wall time fell from 788 s to 468 s, and the unit lane (core 176 s then cli 238 s, under load) is now the critical path, with the gate lane (scripts suite 119 s) finishing well before it. SA603 closed 2026-12-07: `make check` is green on `v90` again (the rule 37 deploy-preflight exception, the fresh-first Makefile identity rewrite, filelock 4.3.3 for the dependency scan) and its serial run fell from 21.3 to 13.1 minutes, because the quality gate's module discovery no longer walks `.git` and `.venv` four times per run (the scripts suite fell from 528 s to about 15 s for that file). Baseline per step after SA603: test-unit 414 s, check-dependency-vulnerabilities 96 s, check-project-contract-vintage, check-core-compat, check-module-conventions and check-security-negative-probes about 35 s each, check-secret-scanning 26 s, every other step under 15 s.
 
 Site migrations stay serial.
-Since 2026-12-07 Track 4 takes Track 2's queued CI and test-speed tickets on `v90` (SA612 → SA614, the e2e class split and the orgs workers), so its early post-release lane from the [v0.91 backlog](roadmap-v91.md) is paused; Track 4's SA530 WIP checkpoint is kept on `archive/sa530-wip-checkpoint`. SA615 waits for SA614 because both change `scripts/test_integration.sh`. SA606 was folded into SA608 as its part (a). Shared files (`Makefile`, `CHANGELOG.md`, `validation_policy.md`) merge through the serialized queue; timing acceptance runs record the load, since three lanes may run suites at once.
+Since 2026-12-07 Track 4 takes Track 2's queued CI and test-speed tickets on `v90` (SA614, the orgs workers), so its early post-release lane from the [v0.91 backlog](roadmap-v91.md) is paused; Track 4's SA530 WIP checkpoint is kept on `archive/sa530-wip-checkpoint`. SA615 waits for SA614 because both change `scripts/test_integration.sh`. SA606 was folded into SA608 as its part (a). Shared files (`Makefile`, `CHANGELOG.md`, `validation_policy.md`) merge through the serialized queue; timing acceptance runs record the load, since three lanes may run suites at once.
 
 ### Audit integration and sizing
 
@@ -562,47 +561,7 @@ deletion is operator-gated.
 
 - [x] **SA611 — Compare module seal trees without a subtree split. Tier 2-fast, Track 3.**
 
-- [ ] **SA612 — Split the pinned CLI E2E development-workflow class. Tier 2-fast, Track 4.**
-  **Scope:** `scripts/test_e2e.sh` runs each lane with `-n $E2E_XDIST_WORKERS --dist loadscope`
-  (`scripts/test_e2e.sh:824`; the worker default is
-  `min(nproc/2, MemAvailable_GiB/4, 4)`, `scripts/test_e2e.sh:172-189`, which gave 2 workers per lane
-  at 11 GB available). `loadscope` keeps a class on one worker. Measured on 2026-12-07 (`make ci
-  ONLY=e2e`, 1504 s wall including the 52 s `make ci` prerequisite): the Core lane passed 42 tests
-  in 760.8 s and the CLI lane 57 tests in 1443.0 s, and the 11 tests of
-  `TestDevelopmentCommandsE2E` (`quickscale_cli/tests/test_e2e_development_workflow.py:639`) sum to
-  1418.4 s, so that one class is the whole CLI lane and the stage's critical path. A green
-  `make ci-e2e` the same day with 3 workers per lane repeated it: CLI lane 1220.8 s, the class
-  1193.2 s (10 timed tests), Core lane 495.9 s. Its slowest
-  tests: `test_apply_with_docker_runs_migrations_in_container` 375 s,
-  `test_option_change_apply_reconciles_running_backend` 260 s, `test_up_reconciles_own_running_backend`
-  172 s, `test_full_development_workflow` 145 s, `test_up_down_lifecycle` 105 s,
-  `test_up_with_build_flag` 104 s, three more about 76 s. The tests do not share class state: the
-  `test_project` fixture is function-scoped (`:823`) and each node gets its own Docker namespace
-  (`_node_resource_scope`, `:139`). Split the class into three or four classes (or files) balanced
-  by measured time, keeping the autouse cleanup fixtures (`:780`, `:807`) on each. The other CLI
-  lane file, `test_e2e_installed_wheel_lifecycle.py`, is one 396 s test, which becomes the floor.
-  This is option P8 of [e2e-performance-analysis.md](../others/e2e-performance-analysis.md), which
-  also suggests `--dist load` or `worksteal` instead of a split; check the Core lane's class-scoped
-  fixtures before changing the lane-wide mode.
-  **Files:** `quickscale_cli/tests/test_e2e_development_workflow.py` (and any split successor). **Acceptance:** with 2 workers per
-  lane the CLI lane falls from 1443 s to about 1000 s or less and the e2e stage follows it (record
-  workers and load); the same 57 CLI tests pass; no Docker resource is left behind (`make test-e2e`
-  cleanup report). **Dependencies:** none. **Sizing:** one class split. **Gate:** `make test-e2e`.
-  why → user request 2026-12-07
-  **Progress 2026-12-07:** checkpoint `2ca899221` on the detached track-4 worktree, not merged,
-  green: focused checks; the two-worker gate has not run. The class split, per-worker port
-  reservation, retained lock, tests and docs are in the checkpoint.
-  **Triage 2026-12-08 (user):** after two unclean cycles: argument-file and selector-token
-  rejection dropped; lock/cleanup kept without the `CDPATH` part; focus kept, narrowed to `-k`;
-  re-measurement doc kept. This restarts the convergence count with one cycle.
-  **Closure criteria:** (1) the runner's focus interface accepts only `-k <expr>` (node-id and
-  other pytest passthrough removed, with its token guard), proven with real collection per lane;
-  (2) cleanup removes only the runner's `mktemp` directory and the retained-port lock path resolves
-  under the Make recipe's relative invocation, covered for success and early-failure cleanup;
-  (3) the E2E re-measurement procedure uses the runner's supported duration output; (4) the
-  two-worker `make test-e2e` gate passes per Acceptance. Re-review `5a20fc7eb..HEAD` as one delta.
-  **Resume:** read `git log -1 2ca899221` first. The next delivery reviews `5a20fc7eb..HEAD` as
-  one delta, checkpoint included.
+- [x] **SA612 — Split the pinned CLI E2E development-workflow class. Tier 2-fast, Track 4.**
 
 - [ ] **SA613 — Overlap the `test-cov` phases. Tier 2-fast, Track 2.**
   **Scope:** `make test-cov REQUIRE_BACKUPS_COVERAGE=1` (`Makefile:677`, called from
@@ -721,6 +680,7 @@ Post-release watches are in the [v0.91 backlog](roadmap-v91.md#deferred-and-moni
 - The generated-Dockerfile security gate still renders a full showcase_react project because `ProjectGenerator` assembles its template context inside `_generate_project`; a single-template render needs that context extracted first. (found in SA605)
 - `quickscale_core/tests/test_e2e_full_workflow.py::TestDockerIntegration::test_backend_image_reuse_and_warm_build` can fail when a generated frontend container exits during `quickscale up --no-cache` under concurrent load; it passed alone in 387 s on the same tree. (found in SA611)
 - `make check-fast` selects only the local check gates, so a UI-only change selects no gate even though the release-only `ui-snapshots` gate names `quickscale_ui/src/**`; work that needs that gate still runs `make ui-snapshots` or the release tier. (found in SA608)
+- A relative `scripts/test_e2e.sh` invocation fails before sourcing the lane helpers when `CDPATH` contains the repo root, because the script-directory lookup runs `cd` before `pwd`; the lookup predates SA612 and the retained lock path no longer depends on it. (found in SA612)
 
 **Audit-side watches.** The [architecture](../others/arch-audit.md),
 [technical](../others/tech-audit.md) and [coherence](../others/coherence-audit.md) audits retain
