@@ -22,6 +22,10 @@
 #   --verbose         Alias for --full
 #   --help            Show this help message
 #
+# Positional arguments:
+#   -k EXPR           Run only tests matching EXPR in each lane; any other
+#                     positional argument (a node id included) is refused
+#
 # Environment:
 #   _QS_E2E_PARALLEL=0          Run Core and CLI lanes serially (default: concurrent)
 #   _QS_E2E_XDIST_WORKERS=N     pytest-xdist workers per lane (default: heuristic; 0/1 = serial)
@@ -49,6 +53,35 @@ CLEANUP=true
 CLEANUP_SCOPE=""
 SHOW_FULL_OUTPUT=false
 PYTEST_ARGS=()
+
+# Validate a -k operand before the option parser can consume it: `-k --help`
+# and `-k --full` are invalid focus requests, not runner options. The operand
+# must be one non-blank token that does not look like an option; a quoted
+# multiword expression arrives here as one token and stays intact.
+for ((raw_index = 1; raw_index <= $#; raw_index++)); do
+    [ "${!raw_index}" = "-k" ] || continue
+    if [ $((raw_index + 1)) -gt $# ]; then
+        echo -e "${RED}Error: test-e2e requires an expression after -k${NC}" >&2
+        exit 2
+    fi
+    next_index=$((raw_index + 1))
+    focus_expression="${!next_index}"
+    # Match pytest's own filter semantics: it lstrips the operand and runs
+    # unfiltered when the result is empty, so a Unicode-blank operand is not a
+    # focus. Python supplies the same whitespace definition pytest uses.
+    focus_stripped="$(python3 -c 'import sys; print(sys.argv[1].lstrip())' "$focus_expression")"
+    case "$focus_stripped" in
+        "")
+            echo -e "${RED}Error: test-e2e requires a non-empty keyword expression after -k${NC}" >&2
+            exit 2
+            ;;
+        -*)
+            echo -e "${RED}Error: test-e2e requires a keyword expression after -k; got $focus_expression${NC}" >&2
+            exit 2
+            ;;
+    esac
+    raw_index=$((raw_index + 1))
+done
 
 # Parse arguments
 while [[ $# -gt 0 ]]; do
@@ -102,6 +135,26 @@ while [[ $# -gt 0 ]]; do
             ;;
     esac
 done
+
+# test-e2e forwards only a -k expression: the runner owns xdist, the E2E
+# marker, the retained-mode failure limit and each lane's node selection.
+# Ambient PYTEST_ADDOPTS is ignored so an inherited option cannot change the
+# lane, and any other token (a node id included) is refused before a port is
+# allocated or a container starts. The pre-scan above already validated every
+# -k operand; this pass collects the pairs and refuses every other token.
+unset PYTEST_ADDOPTS
+FORWARDED_PYTEST_ARGS=()
+for ((arg_index = 0; arg_index < ${#PYTEST_ARGS[@]}; arg_index++)); do
+    arg="${PYTEST_ARGS[$arg_index]}"
+    if [ "$arg" = "-k" ]; then
+        FORWARDED_PYTEST_ARGS+=("$arg" "${PYTEST_ARGS[$((arg_index + 1))]}")
+        arg_index=$((arg_index + 1))
+        continue
+    fi
+    echo -e "${RED}Error: test-e2e forwards only -k <expr>; got $arg${NC}" >&2
+    exit 2
+done
+PYTEST_ARGS=("${FORWARDED_PYTEST_ARGS[@]}")
 
 # Get script directory
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
@@ -193,6 +246,8 @@ case "$E2E_XDIST_WORKERS" in
         exit 1
         ;;
 esac
+# Bash reads a leading zero as octal; pytest reads the same text as decimal.
+E2E_XDIST_WORKERS="$((10#$E2E_XDIST_WORKERS))"
 
 # _meminfo_kb  — read a /proc/meminfo field (KB) by name; prints 0 if absent.
 _meminfo_kb() {
@@ -580,7 +635,18 @@ trap '_handle_worker_signal HUP 129' HUP
 
 # Arm obligations before allocating the run scope.  The scope is frozen once
 # from the unique temp directory and is never recomputed during cleanup.
-WORKER_TEMP_DIR="$(mktemp -d)"
+# Build the template from an absolute base rather than normalizing `mktemp`'s
+# output with `cd`: a relative TMPDIR would otherwise leave the retained-port
+# lock path relative to whichever process opens it, and `cd` resolves a
+# relative directory through CDPATH.  The EXIT trap removes only this run's
+# directory.  Keep mktemp's default basename length: the run scope feeds
+# generated database names, and a longer prefix can push them past
+# PostgreSQL's 63-byte identifier limit.
+TEMP_BASE="${TMPDIR:-/tmp}"
+if [[ "$TEMP_BASE" != /* ]]; then
+    TEMP_BASE="$PWD/$TEMP_BASE"
+fi
+WORKER_TEMP_DIR="$(mktemp -d "$TEMP_BASE/tmp.XXXXXXXXXX")"
 RUN_SCOPE="$(sanitize_scope "qs-e2e-${WORKER_TEMP_DIR##*/}")"
 RUN_SCOPE="${RUN_SCOPE:0:63}"
 validate_scope "$RUN_SCOPE"
@@ -599,52 +665,89 @@ if [[ "$E2E_CACHE_HOME" != /* ]]; then
 fi
 export _QS_E2E_POETRY_CACHE_BASE="$E2E_CACHE_HOME/quickscale-e2e"
 
-# Allocate lane ports in the parent before concurrent workers are launched.
-# Asking the kernel for a free port independently inside each worker can return
-# the same just-released ephemeral port to both lanes, making otherwise
-# isolated Compose projects contend for one host socket.
-if [ -n "${_QS_E2E_APP_PORT:-}" ]; then
-    CORE_APP_PORT="$_QS_E2E_APP_PORT"
-else
-    CORE_APP_PORT="$(find_free_port)"
+# Allocate one app/frontend pair per lane and xdist worker in the parent before
+# concurrent workers are launched. Asking the kernel for a free port
+# independently inside each worker can return the same just-released ephemeral
+# port to two concurrent stacks, making otherwise isolated Compose projects
+# contend for one host socket. Worker 0 keeps a caller-selected port (and, in
+# serial mode, both lanes may share it because they run one after the other).
+E2E_PORT_SLOTS="${E2E_XDIST_WORKERS:-0}"
+if [ "$E2E_PORT_SLOTS" -lt 1 ]; then
+    E2E_PORT_SLOTS=1
 fi
-if [ "$E2E_PARALLEL" = false ] && [ -n "${_QS_E2E_APP_PORT:-}" ]; then
-    CLI_APP_PORT="$_QS_E2E_APP_PORT"
-else
-    CLI_APP_PORT="$(find_free_port)"
-    while [ "$CLI_APP_PORT" = "$CORE_APP_PORT" ]; do
-        CLI_APP_PORT="$(find_free_port)"
-    done
-fi
-validate_host_port CORE_APP_PORT "$CORE_APP_PORT"
-validate_host_port CLI_APP_PORT "$CLI_APP_PORT"
 
-if [ -n "${_QS_E2E_FRONTEND_PORT:-}" ]; then
-    CORE_FRONTEND_PORT="$_QS_E2E_FRONTEND_PORT"
-else
-    CORE_FRONTEND_PORT="$(find_free_port)"
-    while [ "$CORE_FRONTEND_PORT" = "$CORE_APP_PORT" ] \
-        || [ "$CORE_FRONTEND_PORT" = "$CLI_APP_PORT" ]; do
-        CORE_FRONTEND_PORT="$(find_free_port)"
+ALLOCATED_HOST_PORTS=()
+ALLOCATED_HOST_PORT=""
+
+allocate_host_port() {
+    local port
+    while :; do
+        port="$(find_free_port)"
+        case " ${ALLOCATED_HOST_PORTS[*]} " in
+            *" $port "*) continue ;;
+        esac
+        ALLOCATED_HOST_PORTS+=("$port")
+        ALLOCATED_HOST_PORT="$port"
+        return 0
     done
-fi
-if [ "$E2E_PARALLEL" = false ] && [ -n "${_QS_E2E_FRONTEND_PORT:-}" ]; then
-    CLI_FRONTEND_PORT="$_QS_E2E_FRONTEND_PORT"
-else
-    CLI_FRONTEND_PORT="$(find_free_port)"
-    while [ "$CLI_FRONTEND_PORT" = "$CORE_FRONTEND_PORT" ] \
-        || [ "$CLI_FRONTEND_PORT" = "$CORE_APP_PORT" ] \
-        || [ "$CLI_FRONTEND_PORT" = "$CLI_APP_PORT" ]; do
-        CLI_FRONTEND_PORT="$(find_free_port)"
-    done
-fi
-validate_host_port CORE_FRONTEND_PORT "$CORE_FRONTEND_PORT"
-validate_host_port CLI_FRONTEND_PORT "$CLI_FRONTEND_PORT"
+}
+
+CORE_APP_PORTS=()
+CORE_FRONTEND_PORTS=()
+CLI_APP_PORTS=()
+CLI_FRONTEND_PORTS=()
+
+for ((slot = 0; slot < E2E_PORT_SLOTS; slot++)); do
+    if [ "$slot" -eq 0 ] && [ -n "${_QS_E2E_APP_PORT:-}" ]; then
+        CORE_APP_PORTS+=("$_QS_E2E_APP_PORT")
+        ALLOCATED_HOST_PORTS+=("$_QS_E2E_APP_PORT")
+    else
+        allocate_host_port
+        CORE_APP_PORTS+=("$ALLOCATED_HOST_PORT")
+    fi
+    if [ "$slot" -eq 0 ] && [ -n "${_QS_E2E_FRONTEND_PORT:-}" ]; then
+        CORE_FRONTEND_PORTS+=("$_QS_E2E_FRONTEND_PORT")
+        ALLOCATED_HOST_PORTS+=("$_QS_E2E_FRONTEND_PORT")
+    else
+        allocate_host_port
+        CORE_FRONTEND_PORTS+=("$ALLOCATED_HOST_PORT")
+    fi
+    if [ "$slot" -eq 0 ] && [ "$E2E_PARALLEL" = false ] \
+        && [ -n "${_QS_E2E_APP_PORT:-}" ]; then
+        CLI_APP_PORTS+=("$_QS_E2E_APP_PORT")
+    else
+        allocate_host_port
+        CLI_APP_PORTS+=("$ALLOCATED_HOST_PORT")
+    fi
+    if [ "$slot" -eq 0 ] && [ "$E2E_PARALLEL" = false ] \
+        && [ -n "${_QS_E2E_FRONTEND_PORT:-}" ]; then
+        CLI_FRONTEND_PORTS+=("$_QS_E2E_FRONTEND_PORT")
+    else
+        allocate_host_port
+        CLI_FRONTEND_PORTS+=("$ALLOCATED_HOST_PORT")
+    fi
+done
+
+CORE_APP_PORT="${CORE_APP_PORTS[0]}"
+CORE_FRONTEND_PORT="${CORE_FRONTEND_PORTS[0]}"
+CLI_APP_PORT="${CLI_APP_PORTS[0]}"
+CLI_FRONTEND_PORT="${CLI_FRONTEND_PORTS[0]}"
+
+for port in "${CORE_APP_PORTS[@]}" "${CORE_FRONTEND_PORTS[@]}" \
+    "${CLI_APP_PORTS[@]}" "${CLI_FRONTEND_PORTS[@]}"; do
+    validate_host_port host_port "$port" || exit 1
+done
 if [ "$CORE_FRONTEND_PORT" = "$CORE_APP_PORT" ] \
     || [ "$CORE_FRONTEND_PORT" = "$CLI_APP_PORT" ]; then
     echo -e "${RED}Error: _QS_E2E_FRONTEND_PORT must differ from both app ports${NC}" >&2
     exit 1
 fi
+
+# The retained-port lock lives inside the run's private temp directory, so the
+# EXIT trap only ever removes a path this run created. One explicit path keeps
+# the record and its cleanup in the same directory regardless of TMPDIR/TEMP.
+export _QS_E2E_PORT_LOCK_PATH="$WORKER_TEMP_DIR/ports.lock"
+export _QS_E2E_RESERVED_HOST_PORTS="${CORE_APP_PORTS[*]} ${CORE_FRONTEND_PORTS[*]} ${CLI_APP_PORTS[*]} ${CLI_FRONTEND_PORTS[*]}"
 
 run_e2e_lane() {
     local lane="$1"
@@ -664,6 +767,9 @@ run_e2e_lane() {
     local lane_cleanup_done=false
     local lane_tests_passed=false
     local -a pytest_cmd
+    local -a lane_app_ports
+    local -a lane_frontend_ports
+    local worker_index
 
     if [ "$lane" = "core" ]; then
         lane_label="Core"
@@ -706,9 +812,13 @@ run_e2e_lane() {
     if [ "$lane" = "core" ]; then
         lane_app_port="$CORE_APP_PORT"
         lane_frontend_port="$CORE_FRONTEND_PORT"
+        lane_app_ports=("${CORE_APP_PORTS[@]}")
+        lane_frontend_ports=("${CORE_FRONTEND_PORTS[@]}")
     else
         lane_app_port="$CLI_APP_PORT"
         lane_frontend_port="$CLI_FRONTEND_PORT"
+        lane_app_ports=("${CLI_APP_PORTS[@]}")
+        lane_frontend_ports=("${CLI_FRONTEND_PORTS[@]}")
     fi
 
     export _QS_E2E_LANE="$lane"
@@ -725,6 +835,10 @@ run_e2e_lane() {
     export QS_RESOURCE_PREFIX="$lane_resource_scope"
     export _QS_E2E_APP_PORT="$lane_app_port"
     export _QS_E2E_FRONTEND_PORT="$lane_frontend_port"
+    for worker_index in "${!lane_app_ports[@]}"; do
+        export "_QS_E2E_APP_PORT_GW${worker_index}=${lane_app_ports[$worker_index]}"
+        export "_QS_E2E_FRONTEND_PORT_GW${worker_index}=${lane_frontend_ports[$worker_index]}"
+    done
     export COMPOSE_PROJECT_NAME="$lane_compose_project"
     # A generated-project install must not depend on the caller's keyring
     # backend.  The request settings raise Poetry's per-request timeout from its
@@ -736,6 +850,34 @@ run_e2e_lane() {
     export POETRY_KEYRING_ENABLED="false"
     export POETRY_REQUESTS_TIMEOUT="60"
     export POETRY_REQUESTS_MAX_RETRIES="3"
+
+    # A focused lane is skipped only when pytest's real collection selects no
+    # test: --collect-only exits 5 for an empty selection. The run itself must
+    # never treat exit 5 as "no match": with worker restarts disabled, a worker
+    # crash before collection also exits 5.
+    if [ "${#PYTEST_ARGS[@]}" -gt 0 ]; then
+        local -a collect_cmd
+        local collect_status
+        collect_cmd=(poetry run pytest "$lane_tests" "--rootdir=$lane_rootdir"
+            -o addopts= --collect-only -q -p no:cacheprovider -p no:xdist
+            "${PYTEST_ARGS[@]}" -m e2e)
+        if PYTHONPATH="$lane_pythonpath" "${collect_cmd[@]}" \
+            > "$WORKER_TEMP_DIR/collect_$lane" 2>&1; then
+            collect_status=0
+        else
+            collect_status=$?
+        fi
+        if [ "$collect_status" -eq 5 ]; then
+            echo -e "${YELLOW}[$lane_label] No tests matched the -k focus in this lane${NC}"
+            printf '1\n' > "$WORKER_TEMP_DIR/focus_empty_$lane"
+            return 0
+        fi
+        if [ "$collect_status" -ne 0 ]; then
+            echo -e "${RED}[$lane_label] ✗ Focused collection failed${NC}" >&2
+            cat "$WORKER_TEMP_DIR/collect_$lane" >&2
+            return 1
+        fi
+    fi
 
     lane_exact_scopes() {
         local worker_index
@@ -807,7 +949,7 @@ run_e2e_lane() {
 
     # Per-test durations (the slowest 30 at 5 s and up) make each lane's cost
     # measurable from its log.
-    pytest_cmd=(poetry run pytest "$lane_tests" -m e2e "--rootdir=$lane_rootdir" -o addopts= --tb=long -ra
+    pytest_cmd=(poetry run pytest "$lane_tests" "--rootdir=$lane_rootdir" -o addopts= --tb=long -ra
         --durations=30 --durations-min=5)
     if [ "$SHOW_FULL_OUTPUT" = false ]; then
         pytest_cmd+=(-q)
@@ -820,12 +962,22 @@ run_e2e_lane() {
         # describes one failure rather than a later cascade.
         pytest_cmd+=(--maxfail=1)
     fi
-    if [ "${E2E_XDIST_WORKERS:-0}" -ge 2 ]; then
-        pytest_cmd+=(-n "$E2E_XDIST_WORKERS" --dist loadscope)
-    fi
     if [ "${#PYTEST_ARGS[@]}" -gt 0 ]; then
         pytest_cmd+=("${PYTEST_ARGS[@]}")
     fi
+    # Keep the runner's worker count, distribution and restart policy last:
+    # pytest's last -n/--dist wins, so forwarded clusters and ambient overrides
+    # cannot change the effective worker set after the port table was
+    # allocated. A crashed worker stops the lane instead of taking a worker id
+    # the reserved port table does not cover.
+    if [ "${E2E_XDIST_WORKERS:-0}" -ge 2 ]; then
+        pytest_cmd+=(-n "$E2E_XDIST_WORKERS" --dist loadscope --max-worker-restart=0)
+    else
+        pytest_cmd+=(-n 0)
+    fi
+    # Keep the E2E marker last as well: an ambient PYTEST_ADDOPTS -m must not
+    # replace the lane's selection.
+    pytest_cmd+=(-m e2e)
 
     printf '%s' "[$lane_label] Command: PYTHONPATH=$lane_pythonpath"
     printf ' %q' "${pytest_cmd[@]}"
@@ -974,6 +1126,13 @@ else
     # Serial lanes stream their output live, so progress is already visible and
     # no heartbeat is needed.
     run_lanes_serial || LANES_FAILED=true
+fi
+
+if [ "${#PYTEST_ARGS[@]}" -gt 0 ] \
+    && [ -f "$WORKER_TEMP_DIR/focus_empty_core" ] \
+    && [ -f "$WORKER_TEMP_DIR/focus_empty_cli" ]; then
+    echo -e "${RED}Error: no E2E test matched the -k focus in either lane${NC}" >&2
+    LANES_FAILED=true
 fi
 
 echo ""
