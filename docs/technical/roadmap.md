@@ -253,7 +253,7 @@ Next ready work: SA396 (Track 1), SA609 (Track 2)
 | 1 | SA396 | yes: no open dependency | yes: SA396 (a1) | when the migration tool's preflight accepts the bap-web donor and the donor's own checks pass | after a clean review of SA396 (a1), serialized queue | — |
 | 2 | SA609 | yes: no open dependency | yes: SA609 | when `make ci ONLY=coverage` starts its stage within about 10 s, each of the four suites runs once per `make ci`, and a seeded failure in `scripts/test_ci_local_parallel.py` still fails `make ci` | after a clean review of SA609, serialized queue | — |
 | 3 | — | no queued work | — | — | — | — |
-| 4 | SA612 | in progress in `quickscale-wt-track4` (1 commits ahead) | no: user triage of the open findings | `make test-e2e` | after a clean review of `5a20fc7eb..HEAD`, serialized queue | — |
+| 4 | SA612 | in progress in `quickscale-wt-track4` (1 commits ahead) | yes: resume note `2ca899221` | `make test-e2e` | after a clean review of `5a20fc7eb..HEAD`, serialized queue | — |
 
 Track 1's next item is SA396 (a1), the bap-web donor adoption; SA395 closed on 2026-12-07 with experto-ai-web live in production.
 
@@ -592,13 +592,15 @@ deletion is operator-gated.
   **Progress 2026-12-07:** checkpoint `2ca899221` on the detached track-4 worktree, not merged,
   green: focused checks; the two-worker gate has not run. The class split, per-worker port
   reservation, retained lock, tests and docs are in the checkpoint.
-  **Closure criteria:** (1) the E2E runner rejects pytest argument-file and unsupported selector
-  tokens before port allocation, with controls that observe the allocation and launch; (2) the
-  retained-port lock path resolves without `CDPATH` lookup and cleanup removes only the `mktemp`
-  directory, covered for the Make recipe's relative invocation and success/early-failure cleanup;
-  (3) a documented node-id focus selects only the intended tests in its lane, or the interface
-  narrows to `-k`, proven with real collection; (4) the E2E re-measurement procedure uses the
-  runner's supported duration output. Re-review `5a20fc7eb..HEAD` as one delta.
+  **Triage 2026-12-08 (user):** after two unclean cycles: argument-file and selector-token
+  rejection dropped; lock/cleanup kept without the `CDPATH` part; focus kept, narrowed to `-k`;
+  re-measurement doc kept. This restarts the convergence count with one cycle.
+  **Closure criteria:** (1) the runner's focus interface accepts only `-k <expr>` (node-id and
+  other pytest passthrough removed, with its token guard), proven with real collection per lane;
+  (2) cleanup removes only the runner's `mktemp` directory and the retained-port lock path resolves
+  under the Make recipe's relative invocation, covered for success and early-failure cleanup;
+  (3) the E2E re-measurement procedure uses the runner's supported duration output; (4) the
+  two-worker `make test-e2e` gate passes per Acceptance. Re-review `5a20fc7eb..HEAD` as one delta.
   **Resume:** read `git log -1 2ca899221` first. The next delivery reviews `5a20fc7eb..HEAD` as
   one delta, checkpoint included.
 
