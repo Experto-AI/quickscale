@@ -231,3 +231,30 @@ The split balances the three classes at this load; the two-worker critical path 
 distribution, not one pinned class. A first gate run exposed a Docker Hub DNS timeout in
 `test_up_with_build_flag`; the test passed alone in 84.3 s and in the re-run, so it is a host
 network flake, not a regression.
+
+## 10. SA614 re-measurement (2026-12-08)
+
+Orgs integration on `v90` at `a238e3fe4` before the change, through
+`scripts/provision_ci_postgres.sh run --profile restricted` with `_QS_TEST_MODULE=orgs`:
+1,505 passed in 148.8 s serial versus 44.0 s with `-n 4 --dist loadfile`; both runs recorded
+93.83% orgs coverage. The ticket's 93.76% predates the orgs admin change on the base, which added
+five tests, so the same-tree serial/parallel pair is the comparison.
+
+After the change, `make test-integration` on the merged tree (start load 9.61/9.69/7.81, 13 GB
+available) took 97 s wall (14:58:10–14:59:47): orgs 1,505 passed in 45.0 s with
+`-n 4 --dist loadfile`, backups 536 passed in 89.5 s, and every other module stayed at one worker.
+Backups is now the stage's bound, down from the §2 158 s whose orgs row was 151.1 s. The declaration
+is `orgs = 4` in `scripts/integration_workers.toml`; the module's four worker databases are created
+and dropped by the restricted `quickscale_test_role` (`LOGIN CREATEDB NOINHERIT NOBYPASSRLS
+NOSUPERUSER`), and the RLS and GUC-priming tests pass per worker. A teardown can still warn that a
+worker database is in use when a threaded test holds a session; the run passes and the roadmap
+records it as a pending lead.
+
+The merged `make ci` static fan-out passed 20 of 21 gates and stopped on the §2-preexisting
+very-large-file quality findings (`runtime/settings.py` 821, `orgs/admin.py` 810); `make release-gate`
+ran seals, migration topology, the generated-project proof, integration, typecheck, UI snapshots and
+E2E green before the same quality gate. The coverage policy measured 93.91% (all 309 files above
+80%), but the core + CLI coverage phase failed on a port-8000 collision with another session's
+`bap-web-parity` container in the untouched
+`quickscale_cli/tests/utils/test_compose_namespace_recovery.py::test_startup_binding_survives_parent_exit_under_a_changed_namespace`;
+the policy check itself passed.

@@ -32,7 +32,9 @@ These tests are fast, self-contained, and do not require PostgreSQL.
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
+import sys
 import tempfile
 
 # ---------------------------------------------------------------------------
@@ -40,6 +42,9 @@ import tempfile
 # ---------------------------------------------------------------------------
 
 _QS_JOBS_HELPER = os.path.join(os.path.dirname(__file__), "_qs_jobs.sh")
+_INTEGRATION_WORKER_COUNTS_HELPER = os.path.join(
+    os.path.dirname(__file__), "_integration_worker_counts.py"
+)
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -420,6 +425,499 @@ echo "_QS_JOBS=$_QS_JOBS"
         assert result.returncode == 0
         assert "_QS_JOBS=12" in result.stdout
         assert result.stderr.strip() == ""
+
+
+class TestModuleWorkerCounts:
+    """Per-module pytest-xdist counts loaded from the runner's declaration."""
+
+    def test_declared_counts_loaded_and_undeclared_defaults_to_one(self) -> None:
+        """A declared module keeps its count; an unlisted module uses one worker."""
+        tmpdir = tempfile.mkdtemp()
+        try:
+            counts_file = os.path.join(tmpdir, "module_worker_counts")
+            with open(counts_file, "w") as f:
+                f.write("orgs 4\nbackups 1\n")
+            result = _source_and_call(
+                f"""
+_qs_load_module_worker_counts "{counts_file}"
+_qs_module_worker_count orgs
+_qs_module_worker_count backups
+_qs_module_worker_count blog
+"""
+            )
+            assert result.returncode == 0
+            assert result.stdout.strip().split() == ["4", "1", "1"]
+        finally:
+            _rmrf(tmpdir)
+
+    def test_empty_declaration_defaults_to_one(self) -> None:
+        """An empty counts file loads and every module keeps one worker."""
+        tmpdir = tempfile.mkdtemp()
+        try:
+            counts_file = os.path.join(tmpdir, "module_worker_counts")
+            with open(counts_file, "w"):
+                pass
+            result = _source_and_call(
+                f"""
+_qs_load_module_worker_counts "{counts_file}"
+_qs_module_worker_count orgs
+"""
+            )
+            assert result.returncode == 0
+            assert result.stdout.strip() == "1"
+        finally:
+            _rmrf(tmpdir)
+
+    def test_zero_count_rejected(self) -> None:
+        """A zero worker count is not a valid declaration."""
+        tmpdir = tempfile.mkdtemp()
+        try:
+            counts_file = os.path.join(tmpdir, "module_worker_counts")
+            with open(counts_file, "w") as f:
+                f.write("orgs 0\n")
+            result = _source_and_call(f'_qs_load_module_worker_counts "{counts_file}"')
+            assert result.returncode != 0
+            assert "invalid integration worker count" in result.stderr
+        finally:
+            _rmrf(tmpdir)
+
+    def test_non_numeric_count_rejected(self) -> None:
+        """A non-numeric worker count is refused."""
+        tmpdir = tempfile.mkdtemp()
+        try:
+            counts_file = os.path.join(tmpdir, "module_worker_counts")
+            with open(counts_file, "w") as f:
+                f.write("orgs four\n")
+            result = _source_and_call(f'_qs_load_module_worker_counts "{counts_file}"')
+            assert result.returncode != 0
+            assert "invalid integration worker count" in result.stderr
+        finally:
+            _rmrf(tmpdir)
+
+    def test_invalid_module_name_rejected(self) -> None:
+        """A module name outside the lowercase identifier shape is refused."""
+        tmpdir = tempfile.mkdtemp()
+        try:
+            counts_file = os.path.join(tmpdir, "module_worker_counts")
+            with open(counts_file, "w") as f:
+                f.write("Orgs 4\n")
+            result = _source_and_call(f'_qs_load_module_worker_counts "{counts_file}"')
+            assert result.returncode != 0
+            assert "invalid module name" in result.stderr
+        finally:
+            _rmrf(tmpdir)
+
+    def test_missing_counts_file_rejected(self) -> None:
+        """A missing declaration file fails instead of silently running serial."""
+        result = _source_and_call(
+            '_qs_load_module_worker_counts "/nonexistent/integration_workers"'
+        )
+        assert result.returncode != 0
+        assert "not found" in result.stderr
+
+    def test_count_without_loading_defaults_to_one(self) -> None:
+        """The accessor defaults to one before any declaration is loaded."""
+        result = _source_and_call("_qs_module_worker_count orgs")
+        assert result.returncode == 0
+        assert result.stdout.strip() == "1"
+
+    def test_out_of_range_count_rejected(self) -> None:
+        """A count beyond bash's signed 64-bit range fails instead of going serial."""
+        tmpdir = tempfile.mkdtemp()
+        try:
+            counts_file = os.path.join(tmpdir, "module_worker_counts")
+            with open(counts_file, "w") as f:
+                f.write("orgs 9223372036854775808\n")
+            result = _source_and_call(f'_qs_load_module_worker_counts "{counts_file}"')
+            assert result.returncode != 0
+            assert "overflows signed 64-bit integer" in result.stderr
+        finally:
+            _rmrf(tmpdir)
+
+
+class TestModuleXdistArgs:
+    """The production argument builder the integration runner uses."""
+
+    def test_declared_module_gets_xdist_args(self) -> None:
+        """A declared module gets `-n N --dist loadfile` on an unfocused run."""
+        tmpdir = tempfile.mkdtemp()
+        try:
+            counts_file = os.path.join(tmpdir, "module_worker_counts")
+            with open(counts_file, "w") as f:
+                f.write("orgs 4\n")
+            result = _source_and_call(
+                f"""
+_qs_load_module_worker_counts "{counts_file}"
+_qs_module_xdist_args orgs 0
+echo "${{XDIST_ARGS[*]}}"
+"""
+            )
+            assert result.returncode == 0
+            assert result.stdout.strip() == "-n 4 --dist loadfile"
+        finally:
+            _rmrf(tmpdir)
+
+    def test_unlisted_module_gets_no_xdist_args(self) -> None:
+        """A module with no declaration keeps the one-worker default."""
+        tmpdir = tempfile.mkdtemp()
+        try:
+            counts_file = os.path.join(tmpdir, "module_worker_counts")
+            with open(counts_file, "w") as f:
+                f.write("orgs 4\n")
+            result = _source_and_call(
+                f"""
+_qs_load_module_worker_counts "{counts_file}"
+_qs_module_xdist_args blog 0
+echo "ARGS=${{XDIST_ARGS[*]}}"
+"""
+            )
+            assert result.returncode == 0
+            assert result.stdout.strip() == "ARGS="
+        finally:
+            _rmrf(tmpdir)
+
+    def test_focused_run_gets_no_declared_xdist_args(self) -> None:
+        """A focused run keeps the serial default so xdist does not reject the flags."""
+        tmpdir = tempfile.mkdtemp()
+        try:
+            counts_file = os.path.join(tmpdir, "module_worker_counts")
+            with open(counts_file, "w") as f:
+                f.write("orgs 4\n")
+            result = _source_and_call(
+                f"""
+_qs_load_module_worker_counts "{counts_file}"
+_qs_module_xdist_args orgs 1
+echo "ARGS=${{XDIST_ARGS[*]}}"
+"""
+            )
+            assert result.returncode == 0
+            assert result.stdout.strip() == "ARGS="
+        finally:
+            _rmrf(tmpdir)
+
+    def test_checked_in_declaration_drives_the_production_arguments(self) -> None:
+        """The checked-in TOML reaches the runner's argument builder."""
+        counts_file = os.path.join(tempfile.mkdtemp(), "module_worker_counts")
+        try:
+            with open(counts_file, "w") as f:
+                subprocess.run(
+                    [
+                        sys.executable,
+                        _INTEGRATION_WORKER_COUNTS_HELPER,
+                    ],
+                    check=True,
+                    stdout=f,
+                    text=True,
+                )
+            result = _source_and_call(
+                f"""
+_qs_load_module_worker_counts "{counts_file}"
+_qs_module_xdist_args orgs 0
+printf 'ORGS=%s\\n' "${{XDIST_ARGS[*]}}"
+_qs_module_xdist_args blog 0
+printf 'BLOG=%s\\n' "${{XDIST_ARGS[*]}}"
+"""
+            )
+            assert result.returncode == 0
+            assert "ORGS=-n 4 --dist loadfile" in result.stdout
+            assert "BLOG=" in result.stdout
+            assert "BLOG=-n" not in result.stdout
+        finally:
+            _rmrf(os.path.dirname(counts_file))
+
+
+class TestIntegrationWorkerCountsScript:
+    """The TOML declaration reader behind the integration runner."""
+
+    def _run(self, config_text: str, tmpdir: str) -> subprocess.CompletedProcess:
+        config_path = os.path.join(tmpdir, "integration_workers.toml")
+        with open(config_path, "w") as f:
+            f.write(config_text)
+        return subprocess.run(
+            [
+                sys.executable,
+                _INTEGRATION_WORKER_COUNTS_HELPER,
+                "--config",
+                config_path,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+
+    def test_declared_counts_are_printed_sorted(self) -> None:
+        """Declared counts print one sorted ``<module> <workers>`` line each."""
+        tmpdir = tempfile.mkdtemp()
+        try:
+            result = self._run("[workers]\norgs = 4\nbackups = 2\n", tmpdir)
+            assert result.returncode == 0
+            assert result.stdout.splitlines() == ["backups 2", "orgs 4"]
+        finally:
+            _rmrf(tmpdir)
+
+    def test_absent_workers_table_prints_nothing(self) -> None:
+        """A declaration with no [workers] table is valid and declares nothing."""
+        tmpdir = tempfile.mkdtemp()
+        try:
+            result = self._run("", tmpdir)
+            assert result.returncode == 0
+            assert result.stdout == ""
+        finally:
+            _rmrf(tmpdir)
+
+    def test_non_positive_count_rejected(self) -> None:
+        """A zero or negative declared count exits 2 with the module named."""
+        tmpdir = tempfile.mkdtemp()
+        try:
+            for value in ("0", "-1"):
+                result = self._run(f"[workers]\norgs = {value}\n", tmpdir)
+                assert result.returncode == 2
+                assert "must be a positive integer" in result.stderr
+        finally:
+            _rmrf(tmpdir)
+
+    def test_out_of_range_count_rejected(self) -> None:
+        """A count beyond bash's signed 64-bit range exits 2 with the module named."""
+        tmpdir = tempfile.mkdtemp()
+        try:
+            result = self._run("[workers]\norgs = 9223372036854775808\n", tmpdir)
+            assert result.returncode == 2
+            assert "overflows signed 64-bit integer" in result.stderr
+        finally:
+            _rmrf(tmpdir)
+
+    def test_boolean_count_rejected(self) -> None:
+        """A boolean is not an integer worker count."""
+        tmpdir = tempfile.mkdtemp()
+        try:
+            result = self._run("[workers]\norgs = true\n", tmpdir)
+            assert result.returncode == 2
+            assert "must be a positive integer" in result.stderr
+        finally:
+            _rmrf(tmpdir)
+
+    def test_unknown_top_level_key_rejected(self) -> None:
+        """The declaration is a closed world; an unknown key fails."""
+        tmpdir = tempfile.mkdtemp()
+        try:
+            result = self._run("[workers]\norgs = 4\n[extra]\nblog = 2\n", tmpdir)
+            assert result.returncode == 2
+            assert "unknown top-level key" in result.stderr
+        finally:
+            _rmrf(tmpdir)
+
+    def test_invalid_module_name_rejected(self) -> None:
+        """A module name outside the lowercase identifier shape fails."""
+        tmpdir = tempfile.mkdtemp()
+        try:
+            result = self._run("[workers]\nOrgs = 4\n", tmpdir)
+            assert result.returncode == 2
+            assert "invalid module name" in result.stderr
+        finally:
+            _rmrf(tmpdir)
+
+    def test_missing_config_rejected(self) -> None:
+        """A missing declaration exits 2 rather than declaring nothing."""
+        result = subprocess.run(
+            [
+                sys.executable,
+                _INTEGRATION_WORKER_COUNTS_HELPER,
+                "--config",
+                "/nonexistent/integration_workers.toml",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert result.returncode == 2
+        assert "ERROR:" in result.stderr
+
+
+class TestIntegrationRunnerArguments:
+    """The real runner's final pytest argv, using the checked-in declaration."""
+
+    _SCRIPT_NAMES = (
+        "test_integration.sh",
+        "_qs_jobs.sh",
+        "_integration_worker_counts.py",
+        "integration_workers.toml",
+    )
+
+    def _build_tree(self, tmpdir: str) -> tuple[str, str, str]:
+        """Create a throwaway repo with the runner, its data, and fake tools."""
+        scripts_dir = os.path.join(tmpdir, "scripts")
+        os.makedirs(scripts_dir)
+        source_dir = os.path.dirname(__file__)
+        for name in self._SCRIPT_NAMES:
+            shutil.copy2(os.path.join(source_dir, name), os.path.join(scripts_dir, name))
+        with open(os.path.join(scripts_dir, "_python_requirement.sh"), "w") as f:
+            f.write(
+                "quickscale_min_python_version() { printf '3.14\\n'; }\n"
+                "quickscale_find_compatible_python() { command -v python3; }\n"
+            )
+        for module_name in ("blog", "orgs"):
+            os.makedirs(os.path.join(tmpdir, "quickscale_modules", module_name, "tests"))
+        argv_dir = os.path.join(tmpdir, "argv")
+        os.makedirs(argv_dir)
+        bin_dir = os.path.join(tmpdir, "bin")
+        os.makedirs(bin_dir)
+        poetry_path = os.path.join(bin_dir, "poetry")
+        with open(poetry_path, "w") as f:
+            f.write(
+                "#!/usr/bin/env bash\n"
+                'if [ "$1" = "run" ] && [ "$2" = "python" ]; then\n'
+                "  shift 2\n"
+                f'  exec "{sys.executable}" "$@"\n'
+                "fi\n"
+                'if [ "$1" = "run" ] && [ "$2" = "pytest" ]; then\n'
+                "  shift 2\n"
+                f'  printf \'%s\\n\' "$@" > "{argv_dir}/pytest_$$"\n'
+                "  exit 0\n"
+                "fi\n"
+                'if [ "$1" = "run" ] && [ "$2" = "coverage" ]; then\n'
+                "  exit 0\n"
+                "fi\n"
+                "exit 0\n"
+            )
+        os.chmod(poetry_path, 0o755)
+        return scripts_dir, argv_dir, bin_dir
+
+    def _run(
+        self,
+        tmpdir: str,
+        argv_dir: str,
+        bin_dir: str,
+        extra_args: tuple[str, ...] = (),
+    ) -> subprocess.CompletedProcess:
+        env = os.environ.copy()
+        env["PATH"] = bin_dir + os.pathsep + env["PATH"]
+        env["GITHUB_ACTIONS"] = "true"
+        env["_QS_INTEGRATION_JOBS"] = "1"
+        env.pop("_QS_TEST_MODULE", None)
+        env.pop("_QS_SKIP_COVERAGE_GATE", None)
+        env.pop("_QS_POSTGRES_LEASE_TOKEN", None)
+        env.pop("_QS_POSTGRES_LEASE_VALIDATED", None)
+        env.pop("_QS_POSTGRES_PROFILE", None)
+        command = ["bash", os.path.join(tmpdir, "scripts", "test_integration.sh")]
+        if extra_args:
+            command.append("--")
+            command.extend(extra_args)
+        return subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=60,
+            cwd=tmpdir,
+        )
+
+    def _pytest_args_for(self, argv_dir: str, module_name: str) -> list[str]:
+        marker = os.path.join("quickscale_modules", module_name, "tests")
+        for name in sorted(os.listdir(argv_dir)):
+            if not name.startswith("pytest_"):
+                continue
+            with open(os.path.join(argv_dir, name)) as f:
+                args = f.read().splitlines()
+            if any(marker in arg for arg in args):
+                return args
+        raise AssertionError(
+            f"no pytest invocation for {module_name}; recorded: {os.listdir(argv_dir)}"
+        )
+
+    def test_unfocused_run_applies_declared_count_to_orgs_only(self) -> None:
+        """The checked-in declaration reaches pytest for orgs, not for blog."""
+        tmpdir = tempfile.mkdtemp()
+        try:
+            scripts_dir, argv_dir, bin_dir = self._build_tree(tmpdir)
+            result = self._run(tmpdir, argv_dir, bin_dir)
+            assert result.returncode == 0, result.stdout + result.stderr
+            orgs_args = self._pytest_args_for(argv_dir, "orgs")
+            blog_args = self._pytest_args_for(argv_dir, "blog")
+            assert "-n" in orgs_args
+            assert orgs_args[orgs_args.index("-n") + 1] == "4"
+            assert "--dist" in orgs_args
+            assert orgs_args[orgs_args.index("--dist") + 1] == "loadfile"
+            assert "-n" not in blog_args
+            assert "--dist" not in blog_args
+        finally:
+            _rmrf(tmpdir)
+
+    def test_focused_run_forwards_pdb_without_declared_xdist(self) -> None:
+        """A forwarded pytest flag keeps the serial default and reaches pytest."""
+        tmpdir = tempfile.mkdtemp()
+        try:
+            scripts_dir, argv_dir, bin_dir = self._build_tree(tmpdir)
+            result = self._run(tmpdir, argv_dir, bin_dir, ("--pdb",))
+            assert result.returncode == 0, result.stdout + result.stderr
+            orgs_args = self._pytest_args_for(argv_dir, "orgs")
+            blog_args = self._pytest_args_for(argv_dir, "blog")
+            assert "--pdb" in orgs_args
+            assert "--pdb" in blog_args
+            assert "-n" not in orgs_args
+            assert "--dist" not in orgs_args
+        finally:
+            _rmrf(tmpdir)
+
+    def test_explicit_worker_override_wins(self) -> None:
+        """An explicit `-n` in forwarded args is not replaced by the declaration."""
+        tmpdir = tempfile.mkdtemp()
+        try:
+            scripts_dir, argv_dir, bin_dir = self._build_tree(tmpdir)
+            result = self._run(tmpdir, argv_dir, bin_dir, ("-n", "2"))
+            assert result.returncode == 0, result.stdout + result.stderr
+            orgs_args = self._pytest_args_for(argv_dir, "orgs")
+            assert "-n" in orgs_args
+            assert orgs_args[orgs_args.index("-n") + 1] == "2"
+            assert "--dist" not in orgs_args
+        finally:
+            _rmrf(tmpdir)
+
+    def test_local_reentry_preserves_pytest_argument_boundary(self) -> None:
+        """Local self-provisioning re-enters the runner with `--` intact."""
+        tmpdir = tempfile.mkdtemp()
+        try:
+            scripts_dir, argv_dir, bin_dir = self._build_tree(tmpdir)
+            provisioner_path = os.path.join(scripts_dir, "provision_ci_postgres.sh")
+            with open(provisioner_path, "w") as f:
+                f.write(
+                    "#!/usr/bin/env bash\n"
+                    f'printf \'%s\\n\' "$@" > "{argv_dir}/provision_$$"\n'
+                    "exit 0\n"
+                )
+            os.chmod(provisioner_path, 0o755)
+            env = os.environ.copy()
+            env["PATH"] = bin_dir + os.pathsep + env["PATH"]
+            env["_QS_INTEGRATION_JOBS"] = "1"
+            for name in (
+                "GITHUB_ACTIONS",
+                "_QS_SKIP_COVERAGE_GATE",
+                "_QS_POSTGRES_LEASE_TOKEN",
+                "_QS_POSTGRES_LEASE_VALIDATED",
+                "_QS_POSTGRES_PROFILE",
+            ):
+                env.pop(name, None)
+            result = subprocess.run(
+                ["bash", os.path.join(scripts_dir, "test_integration.sh"), "--", "-v"],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=60,
+                cwd=tmpdir,
+            )
+            assert result.returncode == 0, result.stdout + result.stderr
+            recorded_files = [
+                name for name in os.listdir(argv_dir) if name.startswith("provision_")
+            ]
+            assert len(recorded_files) == 1, os.listdir(argv_dir)
+            with open(os.path.join(argv_dir, recorded_files[0])) as f:
+                recorded = f.read().splitlines()
+            assert recorded[0] == "run"
+            runner_path = os.path.join(scripts_dir, "test_integration.sh")
+            runner_index = recorded.index(runner_path)
+            assert recorded[runner_index + 1] == "--"
+            assert recorded[-1] == "-v"
+        finally:
+            _rmrf(tmpdir)
 
 
 class TestMergeReplayOrder:

@@ -203,6 +203,18 @@ validated resources; preserve the runners' exact-scope cleanup contracts.
 
 `make test` runs both gates sequentially as a combined check.
 
+`make test-integration` reads per-module pytest-xdist worker counts from
+`scripts/integration_workers.toml` and passes `-n <count> --dist loadfile` for
+a declared module on an unfocused run; the orgs suite declares four workers and
+every unlisted module runs one. A focused run (`K=`/`ARGS=` or a direct
+`-- <args>` invocation) keeps the serial default so flags that xdist does not
+accept, such as `-x` or `--pdb`, are not combined with it; an explicit `-n` in
+those arguments still applies. The runner still captures each module worker's
+output, so interactive debugging is not supported. Each
+module keeps one `COVERAGE_FILE`, which pytest-cov combines across the module's
+workers before the per-file floor and the module XML report read it. A module
+whose test settings pin the test database name stays serial.
+
 `make test-unit` runs the core, CLI and UI sections as concurrent worker pools
 when the default xdist fan-out applies. Each section keeps its own
 `COVERAGE_FILE` in a temporary directory and writes its HTML report to
@@ -496,7 +508,7 @@ only when diagnosing a run or working under constrained resources. See
 | --- | --- | --- |
 | `CI_PARALLEL` (make) | `1` | `0` runs `make ci` static stages serially instead of concurrent fan-out. |
 | `_QS_E2E_PARALLEL` | `1` | `0` runs the Core and CLI E2E lanes serially instead of concurrently. |
-| `JOBS` (make) | `0` | Caps concurrent module workers for `make test-integration`. `0` or unset = unlimited; `1` = serial; positive `N` = at most `N` workers. |
+| `JOBS` (make) | `0` | Caps concurrent module workers for `make test-integration`. `0` or unset = unlimited; `1` = one module at a time; positive `N` = at most `N` modules. A module's declared pytest worker count (`scripts/integration_workers.toml`) is separate and unchanged by `JOBS`. |
 | `PYTEST_XDIST_WORKERS` | `auto` | Pins the total xdist worker budget for unit tests. Under `make test-unit` the budget is split across the concurrent core/CLI/UI sections (UI 1, CLI at least 3, core the rest) when at least eight workers are available; `0` = true serial run, and focused runs stay serial. Under `make test-cov`, Phase 1 gets one worker fewer and the UI kit phase takes that worker; a budget of 1 leaves Phase 1 serial, `auto` forces the UI kit serial, and the backups phase stays serial. Positive integers cap workers. |
 | `_QS_E2E_XDIST_WORKERS` | `min(max(1,floor(nproc/2)), max(1,floor(MemAvailable_GiB/4)), 4)` | Pins pytest-xdist workers per E2E lane. `0` or `1` runs each lane serially with `-n 0`; values `>=2` append `-n N --dist loadscope --max-worker-restart=0`, so a crashed worker stops the lane rather than taking an id outside the reserved port table. The runner places these flags last and ignores `PYTEST_ADDOPTS`; `ARGS=` forwards only `-k <expr>`, and a lane with no match is skipped. A direct `pytest -n` run with explicit lane ports is unsupported: use the runner for parallel lanes. |
 
