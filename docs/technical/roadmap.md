@@ -241,13 +241,13 @@ Track 1: SA396 ► SA397 ► —
 Track 2: SA615 ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: SA615 (Track 2)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA396 | in progress; a2 delivered, a3 waits for the maintainer's phase-4 parity approval | yes: a2 review-clean; a3 follows the maintainer's approval | green: make check, make prod-local, read-only chromium set 59 passed/14 skipped, contact CSRF browser proof, parity 10/10, tenant isolation 2 passed | after a clean review of the a2 slice (recipient `4e38a70..9cf532a`), serialized queue | — |
-| 2 | SA615 | yes: no open dependency | yes: dispatch SA615 in `quickscale-wt-track2` | release tier (`make ci`; `make ci CI_PARALLEL=0`) | into `v90` after review, serialized queue | — |
+| 2 | SA615 | in progress in `quickscale-wt-track2` (dirty tree) | yes: dispatch SA615 in `quickscale-wt-track2` | release tier (`make ci`; `make ci CI_PARALLEL=0`) | into `v90` after review, serialized queue | — |
 | 3 | — | no queued work | — | — | — | — |
 | 4 | — | no queued work | — | — | — | — |
 
