@@ -213,9 +213,8 @@ operation or failed release proof that requires early delivery.
 | SA396 | Migrate bap-web | 1 | — | Required |
 | SA397 | Release v0.90 | 1 | SA396 | Required |
 | SA612 | Split the pinned CLI E2E development-workflow class | 4 | — | Optional |
-| SA613 | Overlap the `test-cov` phases | 2 | — | Optional |
 | SA614 | Run the orgs integration suite on several workers | 3 | — | Optional |
-| SA615 | Run the coverage and integration stages of `make ci` at once | 2 | SA613, SA614 | Optional |
+| SA615 | Run the coverage and integration stages of `make ci` at once | 2 | SA614 | Optional |
 
 A dash means the task consumes no other open task. Table order adds no edges. Track N uses
 `../quickscale-wt-trackN`. Integrate migration and publication work into `v90` and post-release
@@ -234,29 +233,29 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | SA396 | SA397 | — |
-| 2 | SA613 → SA615 | — | — |
+| 2 | SA615 | — | — |
 | 3 | SA614 | — | — |
 | 4 | SA612 | — | — |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA396 ► SA397 ► —
-Track 2: SA613 → SA615 ► — ► —
+Track 2: SA615 ► — ► —
 Track 3: SA614 ► — ► —
 Track 4: SA612 ► — ► —
-Next ready work: SA396 (Track 1), SA613 (Track 2), SA614 (Track 3)
+Next ready work: SA396 (Track 1), SA614 (Track 3)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA396 | yes: no open dependency | yes: SA396 (a2) | when the tool run, page move and local proof complete per (a2) | after a clean review of SA396 (a2), serialized queue | — |
-| 2 | SA613 | yes: no open dependency | yes: SA613 | when the coverage stage takes about Phase 1 plus the combine | after a clean review of SA613, serialized queue | — |
+| 2 | SA615 | in progress in `quickscale-wt-track2` (dirty tree) | no: waits for SA614 | when the two stages finish in about the longer one and `make retry` replays either stage's failures | after a clean review of SA615, serialized queue | SA614 |
 | 3 | SA614 | yes: no open dependency | yes: SA614 | when the orgs suite passes with 4 workers (93.76% coverage) and the integration stage drops to about the backups time | after a clean review of SA614, serialized queue | — |
 | 4 | SA612 | in progress in `quickscale-wt-track4` (dirty tree) | yes: resume note `2ca899221` | `make test-e2e` | after a clean review of `5a20fc7eb..HEAD`, serialized queue | — |
 
 Track 1's next item is SA396 (a2), the bap-web tool run and page move; (a1) closed 2026-12-08 with the donor adoption on the donor's `main` and the tool's preflight accepting it. SA395 closed on 2026-12-07 with experto-ai-web live in production.
 
-Track 2's next dispatch is SA613, the `test-cov` phase overlap. Each Track 2 slice is self-contained: hand it to a fresh session with only its ticket. SA609 closed 2026-12-08: `make ci` no longer repeats its harness suites; `check-gate-suites` runs all four once in the static stage, so the coverage stage starts about 4.5 s after invocation instead of after a 55 s prerequisite. SA607 closed 2026-12-07: `make test-unit` runs its core, CLI and UI sections as concurrent worker pools through `scripts/run_unit_sections.sh`, with a per-section `COVERAGE_FILE`, `htmlcov_<section>/` reports, ordered log replay and the worker budget split across the sections; the measured unit lane fell from 414 s to 241 s, and focused or `PYTEST_XDIST_WORKERS=0` runs stay sequential. The slower lanes were measured on 2026-12-07 (24 cores, load under 7, 11–16 GB available): `make ci` stage by stage is about 13 minutes (harness prerequisite 55 s, static 203 s, coverage 382 s, integration 158 s) and its e2e stage another 24 minutes (1450 s), bound by one CLI E2E class that `--dist loadscope` pins to a single worker, while `make release-gate` spends 608 s of serial subtree splits on the seal check alone. A green end-to-end `make ci-e2e` took 1864 s (31 minutes, load 0.9 at start and 5.0 at the end): static 125 s, coverage 356 s, integration 144 s (orgs 141 s), e2e 1223 s (CLI lane 1221 s, Core 496 s), bypass-RLS 15 s. SA612–SA615 hold the remaining measured fixes, cheap ones first; the full baseline and the re-measure procedure for after them are in [validation-lanes-baseline.md](../others/validation-lanes-baseline.md). `make quality` takes 28 s (complexity 11.3 s, duplication 10.7 s, dead code 2.6 s, large files 0.9 s) and already runs inside the static fan-out, so its analyzers get no ticket. SA604 closed 2026-12-07: `make check` starts every registry gate in the background through `scripts/run_check_gates.sh` while lint, typecheck and the unit lane run, replays the gate logs in registry order and reports every failing gate; `CHECK_PARALLEL=0` keeps the serial run. Its wall time fell from 788 s to 468 s, and the unit lane (core 176 s then cli 238 s, under load) is now the critical path, with the gate lane (scripts suite 119 s) finishing well before it. SA603 closed 2026-12-07: `make check` is green on `v90` again (the rule 37 deploy-preflight exception, the fresh-first Makefile identity rewrite, filelock 4.3.3 for the dependency scan) and its serial run fell from 21.3 to 13.1 minutes, because the quality gate's module discovery no longer walks `.git` and `.venv` four times per run (the scripts suite fell from 528 s to about 15 s for that file). Baseline per step after SA603: test-unit 414 s, check-dependency-vulnerabilities 96 s, check-project-contract-vintage, check-core-compat, check-module-conventions and check-security-negative-probes about 35 s each, check-secret-scanning 26 s, every other step under 15 s.
+Track 2's next dispatch is SA615, after SA614 closes; the track has no other queued work until then. Each Track 2 slice is self-contained: hand it to a fresh session with only its ticket. SA613 closed 2026-12-08: `make test-cov` runs its core + CLI, UI kit and backups measurement phases concurrently through `scripts/run_coverage_phases.sh`, each with its own `COVERAGE_FILE`, Phase 1 one worker fewer (the UI kit takes that worker; `auto` forces the UI kit serial), backups serial, and joins before the combine. SA609 closed 2026-12-08: `make ci` no longer repeats its harness suites; `check-gate-suites` runs all four once in the static stage, so the coverage stage starts about 4.5 s after invocation instead of after a 55 s prerequisite. SA607 closed 2026-12-07: `make test-unit` runs its core, CLI and UI sections as concurrent worker pools through `scripts/run_unit_sections.sh`, with a per-section `COVERAGE_FILE`, `htmlcov_<section>/` reports, ordered log replay and the worker budget split across the sections; the measured unit lane fell from 414 s to 241 s, and focused or `PYTEST_XDIST_WORKERS=0` runs stay sequential. The slower lanes were measured on 2026-12-07 (24 cores, load under 7, 11–16 GB available): `make ci` stage by stage is about 13 minutes (harness prerequisite 55 s, static 203 s, coverage 382 s, integration 158 s) and its e2e stage another 24 minutes (1450 s), bound by one CLI E2E class that `--dist loadscope` pins to a single worker, while `make release-gate` spends 608 s of serial subtree splits on the seal check alone. A green end-to-end `make ci-e2e` took 1864 s (31 minutes, load 0.9 at start and 5.0 at the end): static 125 s, coverage 356 s, integration 144 s (orgs 141 s), e2e 1223 s (CLI lane 1221 s, Core 496 s), bypass-RLS 15 s. SA612, SA614 and SA615 hold the remaining measured fixes, cheap ones first; the full baseline and the re-measure procedure for after them are in [validation-lanes-baseline.md](../others/validation-lanes-baseline.md). `make quality` takes 28 s (complexity 11.3 s, duplication 10.7 s, dead code 2.6 s, large files 0.9 s) and already runs inside the static fan-out, so its analyzers get no ticket. SA604 closed 2026-12-07: `make check` starts every registry gate in the background through `scripts/run_check_gates.sh` while lint, typecheck and the unit lane run, replays the gate logs in registry order and reports every failing gate; `CHECK_PARALLEL=0` keeps the serial run. Its wall time fell from 788 s to 468 s, and the unit lane (core 176 s then cli 238 s, under load) is now the critical path, with the gate lane (scripts suite 119 s) finishing well before it. SA603 closed 2026-12-07: `make check` is green on `v90` again (the rule 37 deploy-preflight exception, the fresh-first Makefile identity rewrite, filelock 4.3.3 for the dependency scan) and its serial run fell from 21.3 to 13.1 minutes, because the quality gate's module discovery no longer walks `.git` and `.venv` four times per run (the scripts suite fell from 528 s to about 15 s for that file). Baseline per step after SA603: test-unit 414 s, check-dependency-vulnerabilities 96 s, check-project-contract-vintage, check-core-compat, check-module-conventions and check-security-negative-probes about 35 s each, check-secret-scanning 26 s, every other step under 15 s.
 
 Site migrations stay serial.
 Since 2026-12-07 Track 4 takes Track 2's queued CI and test-speed tickets on `v90` (SA612, the e2e class split; SA614 moved to Track 3 for the orgs workers), so its early post-release lane from the [v0.91 backlog](roadmap-v91.md) is paused; Track 4's SA530 WIP checkpoint is kept on `archive/sa530-wip-checkpoint`. SA615 waits for SA614 because both change `scripts/test_integration.sh`. SA606 was folded into SA608 as its part (a). Shared files (`Makefile`, `CHANGELOG.md`, `validation_policy.md`) merge through the serialized queue; timing acceptance runs record the load, since three lanes may run suites at once.
@@ -589,26 +588,7 @@ deletion is operator-gated.
   **Resume:** read `git log -1 2ca899221` first. The next delivery reviews `5a20fc7eb..HEAD` as
   one delta, checkpoint included.
 
-- [ ] **SA613 — Overlap the `test-cov` phases. Tier 2-fast, Track 2.**
-  **Scope:** `make test-cov REQUIRE_BACKUPS_COVERAGE=1` (`Makefile:677`, called from
-  `scripts/check_ci_locally.sh:918`) runs its phases one after another, although each already
-  writes its own `COVERAGE_FILE` in one `mktemp -d` and Phase 3 combines them: so it needs no
-  SA607 change to overlap. Measured on 2026-12-07 (`make ci ONLY=coverage`, 13 workers, load under
-  7): Phase 1 core+cli (`Makefile:702`, one xdist pool over `$(TEST_DIRS)`) 274 s, Phase 1 UI
-  (`:716`) 4 s, Phase 2 backups (`:761`, serial `-n 0` because worker database suffixes do not
-  match the backup URL) 88 s, Phases 3–4 (combine, html, report, json, policy) about 10 s; 382 s in
-  all. Run the UI and backups phases as background workers while Phase 1 runs (reuse
-  `scripts/_qs_jobs.sh` for ordered log replay), give Phase 1 one worker fewer, join before
-  Phase 3, and keep `record_failure` first-failure semantics, the missing-data checks and
-  `REQUIRE_BACKUPS_COVERAGE`. The backups phase needs PostgreSQL; Phase 1 does not, so the overlap
-  adds no database contention. Phase 1 runs core and cli tests marked `integration` too
-  (`-m "not e2e"`), unlike `test-unit`. **Files:** `Makefile` (`test-cov`), possibly a small runner
-  under `scripts/`, `scripts/test_ci_coverage_policy.py` (pins the recipe),
-  `docs/technical/validation_policy.md`. **Acceptance:** the combined result is unchanged (TOTAL
-  93%, equal-weight mean 93.91% on that commit); a failure in any phase still fails the target; the
-  coverage stage takes about Phase 1 plus the combine, not the sum. **Dependencies:** none (Phase 1
-  is shorter after the `loadfile` split, so record both). **Sizing:** one recipe. **Gate:** release tier (shared
-  coverage gate); run `make ci ONLY=coverage`. why → user request 2026-12-07
+- [x] **SA613 — Overlap the `test-cov` phases. Tier 2-fast, Track 2.**
 
 - [ ] **SA614 — Run the orgs integration suite on several workers. Tier 2-fast, Track 3.**
   **Scope:** `scripts/test_integration.sh` starts one background pytest per module (unbounded by
@@ -652,7 +632,7 @@ deletion is operator-gated.
   `scripts/test_ci_local_parallel.py`, `docs/technical/validation_policy.md`. **Acceptance:** the
   backups suite runs once per `make ci`; coverage numbers and the integration mean (95.58%) are
   unchanged; the two stages finish in about the longer one's time; `make retry` replays failures
-  from either stage; `CI_PARALLEL=0` keeps the old order. **Dependencies:** SA613. **Sizing:** one
+  from either stage; `CI_PARALLEL=0` keeps the old order. **Dependencies:** SA614. **Sizing:** one
   stage fan-out plus the backups dedupe. **Gate:** release tier (shared local gate); run `make ci`
   and `make ci CI_PARALLEL=0`. why → user request 2026-12-07
 

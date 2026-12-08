@@ -41,6 +41,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Unit-test sections run concurrently.** `make test-unit` runs its core, CLI and UI sections
     as concurrent worker pools with per-section coverage files and HTML reports, replaying each
     section's log in order; focused runs and `PYTEST_XDIST_WORKERS=0` stay sequential.
+  - **`make test-cov` overlaps its measurement phases.** The core + CLI, UI kit and backups
+    coverage phases run concurrently with isolated coverage files, and the combine starts only
+    after every phase that owns coverage data has finished.
   - **A change-aware inner-loop check.** `make check-fast` runs lint, typecheck and unit tests for
     the sections a changed path touches plus the registry gates whose trigger inputs match, and
     prints every skipped gate; a shared gate path, an unplaced path, a detached HEAD or a missing
