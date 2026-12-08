@@ -23,7 +23,7 @@ This companion owns repository validation entrypoints, testing standards, covera
 - `make test-integration` - Shared integration-test entrypoint for module suites through the owned PostgreSQL 18 lifecycle and its NOBYPASSRLS role.
 - `make test-cov` - Combined coverage path (core + CLI + UI kit + optional backups module) with dual-threshold enforcement; the measurement phases run concurrently with isolated coverage files.
 - `make test-e2e` - End-to-end validation with PostgreSQL and browser automation.
-- `make retry` - Re-run only the tests recorded as failing by the last run; `make retry-show` prints those commands without running them.
+- `make retry` - Re-run the tests and stage fallbacks recorded as failing across stages; `make retry-show` prints those commands without running them.
 - `make ci-e2e` - CI-parity release-gate validation including E2E and the dedicated BYPASSRLS lane.
 - `make version-check` - Verify `VERSION` parity across the versioned packages.
 - `make check-commit-testimony` - Require each behavioural control commit to carry a vNN roadmap reference, bare (`v88`) or dotted (`v0.88.0`). Merge commits are exempt. Authorship-time enforcement is the `commit-msg` hook from `poetry run pre-commit install`; this target re-checks a range and is a hosted gate, not part of the local static fan-out.
@@ -483,15 +483,23 @@ under xdist; an explicit `PYTEST_XDIST_WORKERS=` still wins.
 
 **Replaying a failure.** A failing test target or CI stage records the failing
 node ids to `.quickscale/last-failures.json`; `make retry` re-runs exactly those
-and `make retry-show` prints the commands without running them. A concurrent
-unit run records every failing section's cache, so `make retry` replays each
-failed section. A unit section that fails only its coverage threshold has no
-failing node id, so the record keeps a section-level rerun
-(`make test-unit SECTIONS=<section>`) for it. A failed retry keeps its record;
-a fully green retry clears it, so the next `make retry` is a no-op instead of
-widening to the full stage. Stages that run pytest with `-p no:cacheprovider`
+and `make retry-show` prints the commands without running them. The file keeps
+one record per stage, so a coverage failure and an integration failure stay
+replayable together and one retry re-runs both. A concurrent unit run records
+every failing section's cache, so `make retry` replays each failed section. A
+section or stage that fails only its coverage threshold has no failing node id,
+so its record keeps a section- or stage-level rerun (`make test-unit
+SECTIONS=<section>`, `make ci ONLY=<stage>`) for it. A failed retry keeps the
+entries and stage fallbacks whose replay still failed and drops the ones that
+passed; a retry keeps any record written while it ran whole, and a green retry
+clears the records it replayed, so the next `make retry` is a no-op when no
+record remains instead of widening to the full stage. Stages that run pytest with `-p no:cacheprovider`
 (`check-gate-suites`, `test-postgres-provisioning`) write no cache, so those
-record a stage-level command instead of individual tests.
+record a stage-level command instead of individual tests. If `make retry` cannot
+read back the selector bookkeeping it wrote, it prints a diagnostic, exits
+nonzero and leaves every saved record untouched. Record timestamps have
+whole-second resolution, so a record written in the second a retry starts is
+conservatively kept and may replay once more.
 
 ### Runner Tuning Knobs
 
