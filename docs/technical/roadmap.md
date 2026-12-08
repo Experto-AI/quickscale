@@ -246,8 +246,8 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA396 | in progress in `quickscale-wt-track1` (1 commits ahead) | yes: resume note `c5aa730ae` | the site's own checks (make check; make prod-local; the read-only Playwright set; the parity) | after a clean review of `4e38a70..13954e2`, serialized queue | — |
-| 2 | SA615 | in progress in `quickscale-wt-track2` (dirty tree) | yes: dispatch SA615 in `quickscale-wt-track2` | release tier (`make ci`; `make ci CI_PARALLEL=0`) | into `v90` after review, serialized queue | — |
+| 1 | SA396 | in progress in `quickscale-wt-track1` (2 commits ahead) | yes: resume note `c5aa730ae` | the site's own checks (make check; make prod-local; the read-only Playwright set; the parity) | after a clean review of `4e38a70..13954e2`, serialized queue | — |
+| 2 | SA615 | in progress in `quickscale-wt-track2` (1 commits ahead) | yes: dispatch SA615 in `quickscale-wt-track2` | release tier (`make ci`; `make ci CI_PARALLEL=0`) | into `v90` after review, serialized queue | — |
 | 3 | — | no queued work | — | — | — | — |
 | 4 | — | no queued work | — | — | — | — |
 
