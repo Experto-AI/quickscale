@@ -242,12 +242,12 @@ Track 1: SA396 ► SA397 ► —
 Track 2: SA615a → SA615 ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: SA396 (Track 1)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA396 | yes: no open dependency | yes: SA396 (a2) tool run complete 2026-12-08; the page move waits on the CLI-artifact decision | when the page move and local proof complete per (a2) | after a clean review of SA396 (a2), serialized queue | — |
+| 1 | SA396 | in progress in `quickscale-wt-track1` (dirty tree) | yes: SA396 (a2) tool run complete 2026-12-08; the page move waits on the CLI-artifact decision | when the page move and local proof complete per (a2) | after a clean review of SA396 (a2), serialized queue | — |
 | 2 | SA615a | in progress in `quickscale-wt-track2` (dirty tree) | yes: SA615a | when `make retry` replays both stages' failures and a green retry clears them | after a clean review of SA615a, serialized queue | — |
 | 3 | — | no queued work | — | — | — | — |
 | 4 | — | no queued work | — | — | — | — |
