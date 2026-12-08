@@ -13,9 +13,11 @@ the accountable suppression ledger is interpreted.
 #
 # The implementation lives in private ``_security_gates_*`` siblings (SA267):
 # ``_security_gates_support`` (gate errors, the fail-closed command runner, the
-# strict JSON decoder, and the process/temporary-directory cleanup),
-# ``_security_gates_trivy`` (checksum-pinned Trivy acquisition, the lockfile
-# vulnerability scan, and the generated-Dockerfile misconfiguration scan),
+# strict JSON decoder, the verified-archive cache with its POSIX lock helpers,
+# and the process/temporary-directory cleanup),
+# ``_security_gates_trivy`` (checksum-pinned Trivy acquisition, the shared
+# vulnerability-database cache, the lockfile vulnerability scan, and the
+# generated-Dockerfile misconfiguration scan),
 # ``_security_gates_bandit`` (source discovery and the Bandit static scan),
 # ``_security_gates_adjudication`` (suppression-ledger loading and finding
 # adjudication), and ``_security_gates_probes`` (the negative-probe controls).
@@ -93,6 +95,7 @@ from _security_gates_support import (
     FindingsError,
     GateError,
     _cleanup,
+    _download,
     _new_temp_dir,
     _signal_handler,
     _terminate_process_group,
@@ -106,13 +109,11 @@ from _security_gates_trivy import (
     TRIVY_ASSETS,
     TRIVY_RELEASE_URL,
     TRIVY_VERSION,
-    _download,
     _generated_dockerfile,
     _load_toml,
     _lock_inventory,
     _misconfig_command,
     _run_dependency_gate,
-    _safe_archive_members,
     _trivy_asset,
     _trivy_finding,
     _trivy_misconfig_scan,
@@ -162,7 +163,6 @@ __all__ = [
     "_new_temp_dir",
     "_probe_lock",
     "_run_dependency_gate",
-    "_safe_archive_members",
     "_signal_handler",
     "_source_files",
     "_source_roots",

@@ -20,13 +20,13 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
-import json
-import os
 import re
 import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+
+import _git_refs
 
 ROADMAP_REFERENCE_RE = re.compile(
     r"(?<![A-Za-z0-9.])v\d+(?:\.\d+)*(?![A-Za-z0-9.])",
@@ -40,7 +40,6 @@ PROVISIONING_STATION_PATHS = (
     "scripts/test_isolation_conformance.sh",
 )
 PROVISIONING_MARKER = "provision_ci_postgres.sh"
-ZERO_SHA_RE = re.compile(r"^0+$")
 
 
 class TestimonyError(RuntimeError):
@@ -55,105 +54,29 @@ class Violation:
 
 
 def _git(*args: str) -> str:
-    result = subprocess.run(
-        ["git", *args],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
-    if result.returncode != 0:
-        detail = result.stderr.strip() or result.stdout.strip() or f"exit {result.returncode}"
-        raise TestimonyError(f"git {' '.join(args)!r} failed: {detail}")
-    return result.stdout
+    return _git_refs.git(*args, error_cls=TestimonyError)
 
 
 def _event_base_ref() -> str | None:
-    event_path_text = os.environ.get("GITHUB_EVENT_PATH", "").strip()
-    if not event_path_text:
-        return None
-    event_path = Path(event_path_text)
-    try:
-        event = json.loads(event_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise TestimonyError(f"cannot read GitHub event payload {event_path}: {exc}") from None
-    if not isinstance(event, dict):
-        raise TestimonyError(f"GitHub event payload {event_path} must be a JSON object")
-
-    pull_request = event.get("pull_request")
-    if isinstance(pull_request, dict):
-        base = pull_request.get("base")
-        if isinstance(base, dict):
-            sha = base.get("sha")
-            if isinstance(sha, str) and sha:
-                return sha
-    before = event.get("before")
-    if isinstance(before, str) and before and not ZERO_SHA_RE.fullmatch(before):
-        return before
-    return None
+    return _git_refs.event_base_ref(TestimonyError)
 
 
 def _select_base_ref(explicit: str | None) -> str:
-    if explicit:
-        return explicit
-    override = os.environ.get("TESTIMONY_BASE_REF", "").strip()
-    if override:
-        return override
-    event_ref = _event_base_ref()
-    if event_ref:
-        return event_ref
-    github_base = os.environ.get("GITHUB_BASE_REF", "").strip()
-    if github_base:
-        for candidate in (f"origin/{github_base}", github_base):
-            try:
-                _resolve_commit(candidate)
-            except TestimonyError:
-                continue
-            return candidate
-        raise TestimonyError(
-            f"GITHUB_BASE_REF {github_base!r} is unavailable; use a full-history checkout"
-        )
-    return "HEAD^"
+    return _git_refs.select_base_ref(
+        explicit, env_var="TESTIMONY_BASE_REF", error_cls=TestimonyError
+    )
 
 
 def _resolve_commit(ref: str) -> str:
-    if not ref or ref.startswith("-"):
-        raise TestimonyError(f"unsafe or empty Git ref: {ref!r}")
-    resolved = _git("rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}").strip()
-    if not re.fullmatch(r"[0-9a-f]{40,64}", resolved):
-        raise TestimonyError(f"Git ref {ref!r} did not resolve to a full commit SHA")
-    return resolved
+    return _git_refs.resolve_commit(ref, TestimonyError)
 
 
 def _range_base(base: str, head: str) -> str:
-    ancestor = subprocess.run(
-        ["git", "merge-base", "--is-ancestor", base, head],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
-    if ancestor.returncode == 0:
-        return base
-    if ancestor.returncode != 1:
-        detail = ancestor.stderr.strip() or ancestor.stdout.strip() or f"exit {ancestor.returncode}"
-        raise TestimonyError(f"cannot compare selected commits: {detail}")
-    merged = _git("merge-base", base, head).strip()
-    if not re.fullmatch(r"[0-9a-f]{40,64}", merged):
-        raise TestimonyError("selected base and head have no valid merge base")
-    return merged
+    return _git_refs.range_base(base, head, TestimonyError)
 
 
 def _commit_paths(commit: str) -> tuple[str, ...]:
-    output = _git(
-        "diff-tree",
-        "--root",
-        "--no-commit-id",
-        "--name-only",
-        "-r",
-        commit,
-    )
-    return tuple(line for line in output.splitlines() if line)
+    return _git_refs.commit_paths(commit, TestimonyError)
 
 
 def _file_at_commit(commit: str, path: str) -> str:
@@ -221,8 +144,7 @@ def _protected_surfaces(commit: str, paths: tuple[str, ...]) -> tuple[str, ...]:
 
 
 def _staged_paths() -> tuple[str, ...]:
-    output = _git("diff", "--cached", "--name-only")
-    return tuple(line for line in output.splitlines() if line)
+    return _git_refs.staged_paths(TestimonyError)
 
 
 def _file_in_index(path: str) -> str:

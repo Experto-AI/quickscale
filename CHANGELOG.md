@@ -41,6 +41,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Unit-test sections run concurrently.** `make test-unit` runs its core, CLI and UI sections
     as concurrent worker pools with per-section coverage files and HTML reports, replaying each
     section's log in order; focused runs and `PYTEST_XDIST_WORKERS=0` stay sequential.
+  - **A change-aware inner-loop check.** `make check-fast` runs lint, typecheck and unit tests for
+    the sections a changed path touches plus the registry gates whose trigger inputs match, and
+    prints every skipped gate; a shared gate path, an unplaced path, a detached HEAD or a missing
+    Git repository runs the full local set.
   - **Unit-test modules are split by theme.** The website-migration iterate and generator-template
     cases keep their names and parametrizations but now live in focused sibling modules with shared
     helpers, so a moved test's pytest selector names its new file.
@@ -961,6 +965,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     Poetry with the keyring disabled and bounded request retries, and each checkout, lane and xdist
     worker keeps its own warm Poetry cache under `$XDG_CACHE_HOME/quickscale-e2e`, locked per run and
     reclaimed after 14 days unused; lane logs list the slowest tests.
+  - **Security gates reuse verified scanner downloads.** The pinned Trivy, gitleaks and actionlint
+    archives are cached under `$XDG_CACHE_HOME/quickscale` (default `~/.cache/quickscale`) and
+    re-verified on every use, and the Trivy vulnerability database is shared behind one lock and a
+    24-hour freshness marker, so a warm `make check-dependency-vulnerabilities` run needs no
+    network.
   - **The module seal check reads the current tree directly.** `make release-check-module-seals`
     compares each module's tree at `HEAD` with its seal tag and computes a subtree split only to
     name a stale module, so a clean check no longer splits every module.

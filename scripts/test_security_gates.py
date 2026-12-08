@@ -8,10 +8,8 @@ requiring network access or rerunning the scanners.
 from __future__ import annotations
 
 import hashlib
-import io
 import json
 import sys
-import tarfile
 import tomllib
 from pathlib import Path
 
@@ -29,9 +27,22 @@ from scripts.check_security_gates import (
     _load_suppressions,
     _lock_inventory,
     _probe_lock,
-    _safe_archive_members,
     strict_json,
 )
+
+
+@pytest.fixture(autouse=True)
+def _isolated_cache(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Keep every security-gate cache write inside the test's temporary directory."""
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+
+
+def _prime_trivy_database() -> None:
+    """Write a fresh completion marker and database so no refresh is attempted."""
+    cache = trivy_module._database_cache_directory()
+    (cache / "db").mkdir(parents=True, exist_ok=True)
+    (cache / "db" / "trivy.db").write_bytes(b"database")
+    (cache / trivy_module.DATABASE_MARKER_NAME).touch()
 
 
 def test_strict_json_rejects_duplicate_keys() -> None:
@@ -44,34 +55,6 @@ def test_strict_json_rejects_trailing_data() -> None:
     """Trailing JSON data must fail closed."""
     with pytest.raises(GateError, match="malformed JSON"):
         strict_json('{"ok": true}\nfalse', source="probe")
-
-
-def test_archive_member_path_traversal_is_rejected(tmp_path: Path) -> None:
-    """Trivy archives may not write outside their extraction directory."""
-    archive = tarfile.open(fileobj=io.BytesIO(), mode="w")
-    member = tarfile.TarInfo("../../outside")
-    member.size = 1
-    archive.addfile(member, io.BytesIO(b"x"))
-    try:
-        with pytest.raises(GateError, match="escapes extraction directory"):
-            _safe_archive_members(archive, tmp_path)
-    finally:
-        archive.close()
-
-
-def test_archive_symlink_is_rejected(tmp_path: Path) -> None:
-    """Trivy archives may not install symlink members."""
-    archive = tarfile.open(fileobj=io.BytesIO(), mode="w")
-    archive.addfile(tarfile.TarInfo("trivy"))
-    member = tarfile.TarInfo("link")
-    member.type = tarfile.SYMTYPE
-    member.linkname = "/etc/passwd"
-    archive.addfile(member)
-    try:
-        with pytest.raises(GateError, match="unsafe Trivy archive member"):
-            _safe_archive_members(archive, tmp_path)
-    finally:
-        archive.close()
 
 
 def test_probe_lock_is_parseable_and_contains_exact_probe_package(tmp_path: Path) -> None:
@@ -359,6 +342,7 @@ def test_adjudication_rejects_stale_entry_when_scanner_is_clean(
 
 def test_trivy_scan_accepts_clean_report(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """A valid clean report returns no findings and preserves scan evidence."""
+    _prime_trivy_database()
     report = {
         "SchemaVersion": 2,
         "Trivy": {"Version": "0.74.0"},
@@ -389,6 +373,7 @@ def test_trivy_scan_rejects_infrastructure_exit(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """Unexpected scanner exits are infrastructure failures, not findings."""
+    _prime_trivy_database()
     monkeypatch.setattr(trivy_module, "_lock_inventory", lambda _path: (set(), "sentinel", False))
     monkeypatch.setattr(
         support,
@@ -399,21 +384,30 @@ def test_trivy_scan_rejects_infrastructure_exit(
         gates._trivy_scan(Path("trivy"), "probe", tmp_path / "poetry.lock")
 
 
-def test_trivy_acquisition_rejects_wrong_checksum(
+def test_trivy_version_check_keeps_the_version_only_command(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Trivy bytes must match the committed release digest before extraction."""
-    payload = b"not a Trivy archive"
+    """The pinned CLI rejects scan flags on --version, so the check stays minimal."""
+    commands: list[list[str]] = []
+
+    def _run(argv: list[str], **_kwargs: object) -> support.Completed:
+        commands.append(list(argv))
+        return support.Completed(0, "Version: 0.74.0\n", "")
+
+    monkeypatch.setattr(support, "acquire_verified_archive", lambda **_kwargs: Path("archive"))
     monkeypatch.setattr(
-        trivy_module, "_download", lambda _url, destination: destination.write_bytes(payload)
+        support, "extract_archive_executable", lambda *_args, **_kwargs: Path("trivy")
     )
-    monkeypatch.setattr(
-        trivy_module,
-        "_trivy_asset",
-        lambda: ("trivy_0.74.0_Linux-64bit.tar.gz", hashlib.sha256(b"different").hexdigest()),
-    )
-    with pytest.raises(GateError, match="checksum mismatch"):
-        gates.acquire_trivy()
+    monkeypatch.setattr(support, "run_command", _run)
+    assert gates.acquire_trivy() == Path("trivy")
+    assert commands == [
+        [
+            "trivy",
+            "--version",
+            "--cache-dir",
+            str(trivy_module._database_cache_directory()),
+        ]
+    ]
 
 
 @pytest.mark.parametrize(

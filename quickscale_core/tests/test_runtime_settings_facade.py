@@ -998,6 +998,107 @@ class TestAdminEmailRedaction:
         )
         assert result.returncode == 0, result.stdout + result.stderr
 
+    @pytest.mark.parametrize(
+        ("backend", "sends"),
+        [
+            ("django.core.mail.backends.console.EmailBackend", False),
+            ("django.core.mail.backends.locmem.EmailBackend", True),
+            ("anymail.backends.resend.EmailBackend", True),
+        ],
+    )
+    def test_emit_skips_only_the_console_backend(
+        self, monkeypatch: pytest.MonkeyPatch, backend: str, sends: bool
+    ) -> None:
+        """A console 'mail' would print the whole error report to stdout."""
+        calls: list[logging.LogRecord] = []
+        monkeypatch.setattr(
+            facade.AdminEmailHandler,
+            "emit",
+            lambda self, record: calls.append(record),
+        )
+        handler = object.__new__(facade.RedactingAdminEmailHandler)
+        handler.email_backend = backend
+        record = logging.LogRecord(
+            "django.request", logging.ERROR, __file__, 1, "error", (), None
+        )
+        handler.emit(record)
+        assert calls == ([record] if sends else [])
+
+    def test_console_backend_prints_no_error_report_end_to_end(self) -> None:
+        """Under the console backend a request error writes nothing to stdout."""
+        root = Path(__file__).parents[2]
+        script = textwrap.dedent(
+            """
+                import logging
+                import types
+
+                from django.conf import settings
+
+                settings.configure(
+                    DEBUG=False,
+                    SECRET_KEY="test-secret",
+                    ALLOWED_HOSTS=["testserver"],
+                    ADMINS=[("Admin", "admin@example.com")],
+                    DEFAULT_FROM_EMAIL="root@example.com",
+                    SERVER_EMAIL="root@example.com",
+                    EMAIL_BACKEND=(
+                        "django.core.mail.backends.console.EmailBackend"
+                    ),
+                )
+
+                import django
+
+                django.setup()
+
+                from django.test import RequestFactory
+
+                from quickscale_core.runtime.settings import (
+                    RedactingAdminEmailHandler,
+                )
+
+                handler = RedactingAdminEmailHandler()
+                handler.include_html = True
+                request = RequestFactory().get("/admin/")
+                request.resolver_match = types.SimpleNamespace(
+                    _func_path="tests.view"
+                )
+                try:
+                    raise RuntimeError("boom")
+                except RuntimeError:
+                    import sys
+
+                    exc_info = sys.exc_info()
+                record = logging.LogRecord(
+                    "django.request",
+                    logging.ERROR,
+                    "test",
+                    1,
+                    "Internal Server Error: /admin/",
+                    (),
+                    exc_info,
+                )
+                record.request = request
+                handler.handle(record)
+                """
+        )
+        env = dict(os.environ)
+        env.pop("DJANGO_SETTINGS_MODULE", None)
+        core_src = str(root / "quickscale_core" / "src")
+        env["PYTHONPATH"] = os.pathsep.join(
+            [core_src, env.get("PYTHONPATH", "")]
+        ).rstrip(os.pathsep)
+        result = subprocess.run(
+            [sys.executable, "-c", script],
+            cwd=root,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert result.stdout == "", result.stdout
+
 
 class TestSecretKeyGuard:
     """The production SECRET_KEY guard rejects blank and shipped values."""

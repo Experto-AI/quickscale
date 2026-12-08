@@ -39,7 +39,8 @@ Public API:
   logging redaction policy: token-shaped path segments, query strings and email
   addresses never reach a handler or the JSON formatter.
 * :class:`RedactingAdminEmailHandler` — Django's error-mail handler with that
-  policy applied to the final subject, text body and HTML body.
+  policy applied to the final subject, text body and HTML body; it sends
+  nothing while the console mail backend is active.
 * :func:`retired_env_var_replacements` and
   :func:`require_no_retired_env_vars` — the ENV rename map and the generated
   settings' refusal of a leftover ``QUICKSCALE_*`` or unprefixed ``RUNTIME_*``
@@ -497,6 +498,9 @@ class _RedactedRequest:
         return getattr(self._request, name)
 
 
+_CONSOLE_EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+
+
 class RedactingAdminEmailHandler(AdminEmailHandler):
     """Error-mail handler applying the redaction policy to the final report.
 
@@ -505,9 +509,27 @@ class RedactingAdminEmailHandler(AdminEmailHandler):
     filter on the record cannot reach that content.  This handler hands the
     reporter a :class:`_RedactedRequest` and redacts the final subject, text
     body and HTML body before Django passes them to the mail backend.
+
+    When the mail backend is Django's console backend (a project without live
+    email delivery configured), the handler sends nothing: the console
+    handler already logged the error and its traceback as one line, and the
+    console "mail" would print the full multi-hundred-line error report to
+    stdout, where a burst of errors exceeds a platform log-rate limit (Railway
+    drops lines above 500 per second) and buries the useful line.
     """
 
+    def _sends_to_console(self) -> bool:
+        """Return whether this handler's mail would go to the console backend."""
+        from django.conf import settings
+
+        backend = getattr(self, "email_backend", None)
+        if not backend and settings.configured:
+            backend = getattr(settings, "EMAIL_BACKEND", None)
+        return backend == _CONSOLE_EMAIL_BACKEND
+
     def emit(self, record: logging.LogRecord) -> None:
+        if self._sends_to_console():
+            return
         request = getattr(record, "request", None)
         if request is None:
             super().emit(record)

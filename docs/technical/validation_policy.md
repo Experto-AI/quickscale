@@ -19,6 +19,7 @@ This companion owns repository validation entrypoints, testing standards, covera
 - `make test` - Shared unit and integration test entrypoint.
 - `make test-unit` - Shared unit-only entrypoint with section and module scoping. The core, CLI and UI sections run as concurrent worker pools under the default fan-out; focused `K=`/`ARGS=`, `PYTEST_XDIST_WORKERS=0` and single-section runs stay sequential.
 - `make check` - Pre-push gate: lint, typecheck and unit tests (the three unit sections run concurrently), with every repository gate running concurrently in the background (one worker per gate, logs replayed in registry order, every failing gate reported). `CHECK_PARALLEL=0` runs the gates serially after the unit tests.
+- `make check-fast` - Change-aware inner-loop check: lint, typecheck and unit tests for the sections a changed path touches, plus the registry gates whose `trigger_inputs` match. A change to the gate registry, the `Makefile`, `scripts/gates.mk` or an unplaced path, a detached HEAD or a missing Git repository runs the full local set; `CHECK_FAST_BASE_REF=<ref>` overrides the range base. It prints every skipped gate and is never a substitute for `make check`; `QUIET=1` captures successful lint, typecheck and unit output while the plan and skipped gates stay visible.
 - `make test-integration` - Shared integration-test entrypoint for module suites through the owned PostgreSQL 18 lifecycle and its NOBYPASSRLS role.
 - `make test-cov` - Combined coverage path (core + CLI + UI kit + optional backups module) with dual-threshold enforcement.
 - `make test-e2e` - End-to-end validation with PostgreSQL and browser automation.
@@ -59,7 +60,7 @@ run the tier the current work owns and stop there.
 
 | Tier | Applies to | Command |
 |------|-----------|---------|
-| `change` | one implementation phase, one correction, one edit session | `make lint`, `make typecheck`, then a focused `make test-unit K=<expr>` (or `SECTIONS=<section> K=<expr>`) over the changed behavior; equivalently `poetry run pytest <path-or-node> --tb=short -m "not e2e" -o addopts= --no-cov` |
+| `change` | one implementation phase, one correction, one edit session | `make check-fast QUIET=1`, then a focused `poetry run pytest <path-or-node> --tb=short -m "not e2e" -o addopts= --no-cov` over the changed behavior |
 | `task` | a completed plan, a convergence pass, or a delta crossing a package or module boundary | the owning section suite — `make test-unit -- --core` or `-- --cli`, or `make test-integration MODULE=<name>` — or `make check QUIET=1` when repository gates sit in the delta's surface |
 | `release` | milestone or release closeout, version bump, shared build/CI/test infrastructure | `make ci`, or `make ci-e2e` when an [E2E trigger](#e2e-testing-policy) applies, followed by `make release-gate` (`make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1` after a green unscoped `make ci-e2e` on the same bytes) — the closeout lanes in [Clean-Initial Migration Acceptance](#clean-initial-migration-acceptance) |
 
@@ -296,12 +297,26 @@ local host server or database set is implied by this target or policy.
 Trivy is acquired on demand from the v0.74.0 release for Linux x86_64/arm64 or
 macOS x86_64/arm64 and verified against the official release-manifest SHA-256
 before extraction. Windows uses WSL and therefore the Linux asset. Unsupported
-native hosts fail explicitly; there is no skip path. Network/database refresh is
-an explicit online prerequisite for the vulnerability target, while Bandit and
-the committed gate/parity checks remain local. `check-generated-workflow-lint`
+native hosts fail explicitly; there is no skip path. `check-generated-workflow-lint`
 uses a matching actionlint 1.7.12 on `PATH` when present and otherwise acquires
 the same checksum-pinned release archive; `check-secret-scanning` acquires
 gitleaks 8.30.1 the same way.
+
+Every verified release archive is reused from
+`${XDG_CACHE_HOME:-~/.cache}/quickscale/tools/<program>-<version>/`: each run
+re-verifies the pinned SHA-256, and one exclusive `flock` guards a missing or
+mismatched archive while it downloads, so concurrent gate processes share one
+download and a warm run needs no network. The `XDG_CACHE_HOME` override
+applies only when it is an absolute path; otherwise both caches live under
+`~/.cache`. Trivy keeps its vulnerability
+database under `${XDG_CACHE_HOME:-~/.cache}/quickscale/trivy` behind an
+explicit `--cache-dir`, a completion marker that keeps it fresh for 24 hours,
+and one cache lock: vulnerability scans and probes hold that lock shared for
+the whole scan and pass the descriptor to the scanner child, while the
+`trivy fs --download-db-only` refresh holds it exclusively, so one refresh
+serves every waiting scan. A cold vulnerability run needs network for the
+database refresh and the pinned archives; a warm run reuses both caches.
+Bandit and the committed gate/parity checks remain local.
 
 **Secret scanning covers history.** `check-secret-scanning` runs gitleaks over
 the working tree and every commit reachable from `HEAD`, so a credential deleted

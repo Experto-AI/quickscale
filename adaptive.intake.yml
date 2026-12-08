@@ -24,8 +24,7 @@ quality_gate_authority:
   # docs/technical/validation_policy.md#validation-tiers is authoritative.
   gates:
     change:                   # one phase, one correction - the default
-      - make lint
-      - make typecheck
+      - make check-fast QUIET=1
       - poetry run pytest <path-or-node> --tb=short -m "not e2e" -o addopts= --no-cov
     task:                     # a completed plan or roadmap task, a convergence pass, a cross-package delta
       - make test-unit -- --core        # or -- --cli, per the owning section

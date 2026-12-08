@@ -3785,6 +3785,7 @@ class TestLoadProjectContractVintage:
             "dr-primitives-defining-module": "0.90.0",
             "quality-refactor-core-runtime": "0.90.0",
             "core-restore-diagnostic-withholding": "0.90.0",
+            "console-backend-skips-error-mail": "0.90.0",
         }
 
     def test_packaged_declaration_reissues_only_live_step_ids(self) -> None:

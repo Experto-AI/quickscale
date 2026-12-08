@@ -414,7 +414,15 @@ the migration branch, whose diff carries the verified additions, changes and int
 (for example, a root `railway.json`/`railway.toml` stays deleted). Open it as a pull request, get
 its review and approval, set the environment the candidate needs (runtime role password and URL,
 module keys, storage backend, removal of retired names), and disable the platform's auto-deploy
-so the merge does not deploy. Before the first deploy to any service, the develop service
+so the merge does not deploy. An existing service keeps whatever start, pre-deploy and healthcheck
+settings were last stored for it, and a push that auto-deploys skips the command that replaces
+them: the first deploy to every existing service goes through `quickscale deploy railway`, which
+also targets the environment the Railway CLI is linked to, so link it (`railway environment
+<name>`) and check the readback's environment ID. Before the first production deploy, list the
+production database's `django_migrations` apps and rehearse `migrate` against a copy of it: a
+develop database that started empty cannot show a migration history recorded under older app
+labels. Configure live email delivery before the first hosted deploy, and set the `django_site`
+domain on a fresh database. Before the first deploy to any service, the develop service
 included, set every enabled module's vendor credential on that service; a module that requires
 another (Forms requires Analytics) needs the required module's key even when its feature stays
 off. Adopt the serving-preflight launcher step with a wheel that ships
@@ -642,6 +650,32 @@ Set before the first migrated deploy, for the modules the project selects:
 One entry per lesson, newest first: the lesson, its evidence (the migration it came from), and the step
 it changed. A lesson that changes no step stays a pending lead in the roadmap instead.
 
+- **2026-12-07 — Production's migration history can predate the module labels.** The first
+  experto production deploy failed in pre-deploy with `InconsistentMigrationHistory`
+  (`account.0001_initial` before `quickscale_auth.0001_initial`): the pre-0.88 database recorded
+  `quickscale_modules_auth`, `_blog` and `_forms`, while develop had started empty and passed. The
+  site's data was small, so it was exported and the schema rebuilt. Changed: Phase 5 inspects the
+  production `django_migrations` apps and rehearses `migrate` on a production copy; checklist.
+  (found in the v0.90 experto-ai-web migration)
+
+- **2026-12-07 — An existing service keeps its stored settings until the deploy command runs.**
+  A develop push auto-deployed without `quickscale deploy railway` and returned 502 because the
+  service still had an old manual `startCommand=./predeploy.sh`; production read the deleted
+  `railway.json` and stored empty settings, with a `main` trigger. The deploy command ran first
+  and the branch was pushed after it. Changed: Phase 5 first deploy per service, linked
+  environment check; checklist. (found in the v0.90 experto-ai-web migration)
+
+- **2026-12-07 — Hosted logs need live email delivery.** With the console email backend, Django's
+  error reports and every notification went to stdout and hit Railway's 500 logs/sec limit on
+  develop. QuickScale stopped sending error mail through the console backend; the site configured
+  Resend in `quickscale.yml` and applied it. Changed: Phase 5 environment. (found in the v0.90
+  experto-ai-web migration)
+
+- **2026-12-07 — A fresh database serves `example.com` URLs.** Django's `sites` migration seeds
+  `example.com`, which the sitemap and allauth mail use; the old experto database had the same
+  value. Changed: Phase 5 sets the `django_site` domain, then restarts to clear the per-process
+  Site cache. (found in the v0.90 experto-ai-web migration)
+
 - **2026-12-07 — The v0.90 site lessons become one checklist.** The experto port, its follow-up
   and the candidate rehearsal taught checks that lived in migration records; every insight now
   sits in one checklist with the phase that applies it. Changed: §9 experto-ai-web lessons
@@ -793,6 +827,9 @@ with the reason.
 [ ] The project's lint and format hooks exclude the managed `settings/modules.py` and `urls_modules.py` and pass `--force-exclude`, so formatting cannot turn managed wiring into drift (Phase 3; §5 troubleshooting).
 [ ] A tool run interrupted after promotion compares the journal's recorded recipient identity, staged identity and ownership token with the recipient before any retry: a recipient carrying the journal's published ownership marker, or matching the journal's staged identity, is the published tree even under a `prepared` journal and is preserved and finished by hand, never rerun; a journal-backed rerun applies only on positive evidence the rename did not occur (the staged project is still at its recorded path, the recipient still matches the recorded previous identity, and no published marker matches the token); a surviving report is evidence, not authority to run its rerun action; no journal or report means independent recipient identification; any other or ambiguous state stops and preserves the evidence; status proves the applied state, not which attempt published; and a rebuild when no recipient survives starts from a classified donor copy with the wheel hashes and sealed commits verified (Phase 3 post-promotion interruption).
 [ ] The swap's folder rename rebuilds the project's dependency environments (a clean Poetry environment and pnpm install), because virtualenv entry points and pnpm's virtual store hold absolute paths (swap).
+[ ] Before the first production deploy, the production `django_migrations` apps were listed and `migrate` rehearsed on a production copy; a history under older app labels (pre-0.88 `quickscale_modules_<name>`) needs a planned route (data carry or fresh schema) before cutover, because an empty develop database cannot reveal it (Phase 5).
+[ ] The first deploy to every existing Railway service ran through `quickscale deploy railway` with the CLI linked to that environment and the readback's environment ID checked; the branch was pushed only after, or with auto-deploy off (Phase 5).
+[ ] Live email delivery was configured before the first hosted deploy, and the `django_site` domain set on a fresh database (Phase 5).
 [ ] The recipient keeps the donor's test suite shape; generated scaffold tests absent from the donor are recorded and reconciled rather than silently dropped (Phase 4; §4).
 ```
 ### Ongoing maintenance checklist
