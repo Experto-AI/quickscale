@@ -58,6 +58,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     `scripts/integration_workers.toml` and runs an unfocused module's pool with
     `-n N --dist loadfile`, while every module not listed and every focused run
     defaults to serial.
+  - **`make retry` keeps every stage's failures.** A coverage failure and an
+    integration failure stay replayable together, a retry keeps only the entries
+    that still fail, a green retry clears what it replayed, and a bookkeeping
+    read failure leaves the saved records untouched and fails the command.
   - **Unit-test modules are split by theme.** The website-migration iterate and generator-template
     cases keep their names and parametrizations but now live in focused sibling modules with shared
     helpers, so a moved test's pytest selector names its new file.

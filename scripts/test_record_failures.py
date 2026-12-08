@@ -208,6 +208,391 @@ def test_stage_command_defaults_to_unit_without_a_record(fake_repo: Path, capsys
     assert capsys.readouterr().out.strip() == "unit"
 
 
+def _record(
+    stage: str,
+    recorded_at: str,
+    *,
+    entries: list[dict] | None = None,
+    fallback: str | None = None,
+) -> dict:
+    return {
+        "stage": stage,
+        "recorded_at": recorded_at,
+        "entries": entries or [],
+        "fallback_repro": fallback or f"make ci ONLY={stage}",
+    }
+
+
+def _write_records(records: list[dict]) -> None:
+    record_failures.RECORD_PATH.parent.mkdir(parents=True, exist_ok=True)
+    record_failures.RECORD_PATH.write_text(
+        json.dumps({"version": 2, "records": records}), encoding="utf-8"
+    )
+
+
+def test_two_stages_keep_separate_records_and_both_replay(fake_repo: Path, capsys) -> None:
+    """A later stage's snapshot must not erase the earlier stage's failures."""
+    _write_lastfailed(fake_repo / "quickscale_core", {"tests/t.py::test_core": True})
+    assert record_failures.main(["record", "--stage", "coverage"]) == 0
+    # The next stage's own cache clear removes the earlier run's cache.
+    (fake_repo / "quickscale_core" / ".pytest_cache" / "v" / "cache" / "lastfailed").unlink()
+    _write_lastfailed(fake_repo / "quickscale_modules" / "blog", {"tests/t.py::test_blog": True})
+    assert record_failures.main(["record", "--stage", "integration"]) == 0
+    capsys.readouterr()
+
+    assert record_failures.main(["replay", "--quiet"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "make test-unit SECTIONS=core K=test_core",
+        "make test-integration MODULE=blog K=test_blog",
+    ]
+
+
+def test_each_stage_keeps_its_own_threshold_fallback(fake_repo: Path, capsys) -> None:
+    """A threshold-only failure in each stage keeps that stage's rerun command."""
+    assert record_failures.main(["record", "--stage", "coverage"]) == 0
+    assert record_failures.main(["record", "--stage", "integration"]) == 0
+    capsys.readouterr()
+
+    assert record_failures.main(["replay", "--quiet"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "make ci ONLY=coverage",
+        "make ci ONLY=integration",
+    ]
+    assert record_failures.main(["stage"]) == 0
+    assert capsys.readouterr().out.strip() == "integration"
+
+
+def test_green_retry_clears_only_the_records_it_replayed(fake_repo: Path, capsys) -> None:
+    """A record written after the retry started was not replayed and survives."""
+    _write_records(
+        [
+            _record("coverage", "2026-12-07T00:00:00+00:00"),
+            _record("integration", "2026-12-07T00:01:00+00:00"),
+            _record("e2e", "2999-01-01T00:00:00+00:00"),
+        ]
+    )
+    assert (
+        record_failures.main(
+            [
+                "record",
+                "--stage",
+                "integration",
+                "--since",
+                "1796650000",
+                "--clear-when-empty",
+            ]
+        )
+        == 0
+    )
+    capsys.readouterr()
+    assert record_failures.main(["replay", "--quiet"]) == 0
+    assert capsys.readouterr().out.strip() == "make ci ONLY=e2e"
+
+    assert (
+        record_failures.main(
+            [
+                "record",
+                "--stage",
+                "e2e",
+                "--since",
+                "40000000000",
+                "--clear-when-empty",
+            ]
+        )
+        == 0
+    )
+    assert not record_failures.RECORD_PATH.exists()
+
+
+def test_replay_stage_map_names_each_command_record(fake_repo: Path, capsys) -> None:
+    """`make retry` needs each command's stage to reconcile the record set."""
+    _write_records(
+        [
+            _record("coverage", "2026-12-07T00:00:00+00:00"),
+            _record(
+                "integration",
+                "2026-12-07T00:01:00+00:00",
+                entries=[
+                    {
+                        "kind": "module",
+                        "root": "quickscale_modules/blog",
+                        "module": "blog",
+                        "ids": ["tests/t.py::test_blog"],
+                        "repro": "make test-integration MODULE=blog K=test_blog",
+                    }
+                ],
+            ),
+        ]
+    )
+    assert record_failures.main(["replay", "--quiet", "--stage-map"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "coverage:fallback\tmake ci ONLY=coverage",
+        "integration:entry:0\tmake test-integration MODULE=blog K=test_blog",
+    ]
+
+
+def test_stage_map_dedupes_a_command_shared_by_two_stages(fake_repo: Path, capsys) -> None:
+    """One command runs once and carries every originating selector."""
+    shared = "make test-integration MODULE=backups K=test_backup"
+    entry = {
+        "kind": "module",
+        "root": "quickscale_modules/backups",
+        "module": "backups",
+        "ids": ["tests/t.py::test_backup"],
+        "repro": shared,
+    }
+    _write_records(
+        [
+            _record("coverage", "2026-12-07T00:00:00+00:00", entries=[entry]),
+            _record("integration", "2026-12-07T00:01:00+00:00", entries=[entry]),
+        ]
+    )
+    assert record_failures.main(["replay", "--quiet"]) == 0
+    assert capsys.readouterr().out.strip() == shared
+
+    assert record_failures.main(["replay", "--quiet", "--stage-map"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"coverage:entry:0,integration:entry:0\t{shared}"
+    ]
+
+
+def test_retain_keeps_failed_stages_and_newer_records(fake_repo: Path, capsys) -> None:
+    """A failed retry keeps the red stage and drops the green one."""
+    _write_records(
+        [
+            _record("coverage", "2026-12-07T00:00:00+00:00"),
+            _record("integration", "2026-12-07T00:01:00+00:00"),
+            _record("e2e", "2999-01-01T00:00:00+00:00"),
+        ]
+    )
+    assert (
+        record_failures.main(["retain", "--keep", "integration:fallback", "--since", "1796650000"])
+        == 0
+    )
+    capsys.readouterr()
+    assert record_failures.main(["replay", "--quiet"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "make ci ONLY=integration",
+        "make ci ONLY=e2e",
+    ]
+
+
+def test_retain_keeps_a_newer_same_stage_record_whole(fake_repo: Path, capsys) -> None:
+    """Selectors from the retry snapshot do not apply to a newer replacement."""
+    _write_records(
+        [
+            _record(
+                "unit",
+                "2999-01-01T00:00:00+00:00",
+                entries=[
+                    {
+                        "kind": "ui",
+                        "root": "quickscale_ui",
+                        "module": None,
+                        "ids": ["tests/t.py::test_ui"],
+                        "repro": "make test-unit SECTIONS=ui K=test_ui",
+                    }
+                ],
+            )
+        ]
+    )
+    assert record_failures.main(["retain", "--keep", "unit:entry:1", "--since", "1796650000"]) == 0
+    capsys.readouterr()
+    assert record_failures.main(["replay", "--quiet"]) == 0
+    assert capsys.readouterr().out.strip() == "make test-unit SECTIONS=ui K=test_ui"
+    assert record_failures.RECORD_PATH.is_file()
+
+
+def test_retain_clears_the_record_when_no_stage_remains(fake_repo: Path) -> None:
+    _write_records([_record("coverage", "2026-12-07T00:00:00+00:00")])
+    assert record_failures.main(["retain", "--keep", "", "--since", "1796650000"]) == 0
+    assert not record_failures.RECORD_PATH.exists()
+
+
+def test_retain_keeps_only_the_failed_entries_within_a_stage(fake_repo: Path, capsys) -> None:
+    """A fixed entry is dropped from a still-red stage; its red siblings stay."""
+    _write_records(
+        [
+            _record(
+                "unit",
+                "2026-12-07T00:00:00+00:00",
+                entries=[
+                    {
+                        "kind": "core",
+                        "root": "quickscale_core",
+                        "module": None,
+                        "ids": ["tests/t.py::test_cli"],
+                        "repro": "make test-unit SECTIONS=core K=test_cli",
+                    },
+                    {
+                        "kind": "core",
+                        "root": "quickscale_core",
+                        "module": None,
+                        "ids": ["tests/t.py::test_core"],
+                        "repro": "make test-unit SECTIONS=core K=test_core",
+                    },
+                    {
+                        "kind": "ui",
+                        "root": "quickscale_ui",
+                        "module": None,
+                        "ids": ["tests/t.py::test_ui"],
+                        "repro": "make test-unit SECTIONS=ui K=test_ui",
+                    },
+                ],
+            )
+        ]
+    )
+    assert (
+        record_failures.main(
+            ["retain", "--keep", "unit:entry:1,unit:entry:2", "--since", "1796650000"]
+        )
+        == 0
+    )
+    capsys.readouterr()
+    record = json.loads(record_failures.RECORD_PATH.read_text(encoding="utf-8"))["records"][0]
+    assert [entry["repro"] for entry in record["entries"]] == [
+        "make test-unit SECTIONS=core K=test_core",
+        "make test-unit SECTIONS=ui K=test_ui",
+    ]
+
+
+def test_repository_root_cache_maps_each_package_group(fake_repo: Path) -> None:
+    """The combined coverage phase writes one repository-root cache."""
+    _write_lastfailed(
+        fake_repo,
+        {
+            "quickscale_core/tests/test_a.py::test_core": True,
+            "quickscale_cli/tests/test_b.py::test_cli": True,
+            "quickscale_modules/blog/tests/test_c.py::test_blog": True,
+        },
+    )
+    record = record_failures._collect("coverage")
+    assert sorted(entry["repro"] for entry in record["entries"]) == [
+        "make test SECTIONS=cli K=test_cli",
+        "make test SECTIONS=core K=test_core",
+        "make test-integration MODULE=blog K=test_blog",
+    ]
+
+
+def test_root_coverage_replay_selects_integration_marked_core_tests(fake_repo: Path) -> None:
+    """The coverage phase runs integration-marked core tests; the replay must keep them."""
+    node = (
+        "quickscale_core/tests/test_integration.py::"
+        "TestProjectGenerationIntegration::test_generate_and_validate_project"
+    )
+    _write_lastfailed(fake_repo, {node: True})
+    entry = record_failures._collect("coverage")["entries"][0]
+    assert entry["repro"] == "make test SECTIONS=core K=test_generate_and_validate_project"
+
+    real_root = Path(record_failures.__file__).resolve().parents[1]
+    wanted = "TestProjectGenerationIntegration::test_generate_and_validate_project"
+    for marker, selected in (("not integration and not e2e", False), ("not e2e", True)):
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pytest",
+                node,
+                "--collect-only",
+                "-q",
+                "-m",
+                marker,
+                "-o",
+                "addopts=",
+                "--no-cov",
+                "-p",
+                "no:cacheprovider",
+            ],
+            cwd=real_root,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        assert (wanted in result.stdout) is selected, (marker, result.stdout, result.stderr)
+
+
+def test_repository_root_cache_respects_the_since_bound(fake_repo: Path) -> None:
+    cache = _write_lastfailed(fake_repo, {"quickscale_core/tests/test_a.py::test_old": True})
+    import os
+
+    os.utime(cache, (1_000_000, 1_000_000))
+    assert record_failures._collect("coverage", since=2_000_000)["entries"] == []
+
+
+def test_collection_error_replays_the_section_not_a_keyword(
+    fake_repo: Path, tmp_path: Path
+) -> None:
+    """A collection-error id is a file path; a -k selector cannot match it."""
+    broken = fake_repo / "quickscale_core" / "tests" / "test_broken.py"
+    broken.write_text("import definitely_missing_module_for_retry_probe\n", encoding="utf-8")
+    failed = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "quickscale_core/tests/test_broken.py",
+            "-q",
+            "-o",
+            "addopts=",
+            "--no-cov",
+        ],
+        cwd=fake_repo,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert failed.returncode != 0
+    cache = fake_repo / ".pytest_cache" / "v" / "cache" / "lastfailed"
+    assert "quickscale_core/tests/test_broken.py" in cache.read_text(encoding="utf-8")
+
+    record = record_failures._collect("coverage")
+    assert [entry["repro"] for entry in record["entries"]] == ["make ci ONLY=coverage"]
+
+    broken.write_text("def test_fixed():\n    assert True\n", encoding="utf-8")
+    collected = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "quickscale_core",
+            "--collect-only",
+            "-q",
+            "-m",
+            "not e2e",
+            "-o",
+            "addopts=",
+            "--no-cov",
+            "-p",
+            "no:cacheprovider",
+        ],
+        cwd=fake_repo,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert "test_fixed" in collected.stdout
+
+
+def test_legacy_single_record_still_replays(fake_repo: Path, capsys) -> None:
+    """A file written before records were kept per stage still replays."""
+    record_failures.RECORD_PATH.parent.mkdir(parents=True, exist_ok=True)
+    record_failures.RECORD_PATH.write_text(
+        json.dumps(
+            {
+                "stage": "coverage",
+                "recorded_at": "2026-12-07T00:00:00+00:00",
+                "entries": [],
+                "fallback_repro": "make ci ONLY=coverage",
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert record_failures.main(["replay", "--quiet"]) == 0
+    assert capsys.readouterr().out.strip() == "make ci ONLY=coverage"
+    assert record_failures.main(["stage"]) == 0
+    assert capsys.readouterr().out.strip() == "coverage"
+
+
 def test_module_is_executable_as_a_script() -> None:
     """`make retry` shells out to this file, so the CLI entrypoint must work."""
     result = subprocess.run(
