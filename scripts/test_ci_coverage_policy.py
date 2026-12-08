@@ -659,35 +659,24 @@ class TestCheckCoveragePolicy:
 
     # -- Wiring / marker assertion ----------------------------------------
 
-    def test_makefile_uses_not_e2e_marker(self) -> None:
+    def test_runner_uses_not_e2e_marker(self) -> None:
         """
-        Makefile ``test-cov`` target uses ``-m "not e2e"`` marker.
+        The ``test-cov`` measurement phases exclude only E2E tests.
 
         Behavioural contract test: ``make test-cov`` must exclude only E2E
         tests (not integration tests) so the combined coverage measurement
         includes both unit and integration-tagged tests from core and CLI
         directories.
         """
-        repo_root = os.path.join(os.path.dirname(__file__), "..")
-        makefile = os.path.join(repo_root, "Makefile")
-        with open(makefile, encoding="utf-8") as fh:
-            content = fh.read()
+        runner = Path(__file__).resolve().parents[1] / "scripts" / "run_coverage_phases.sh"
+        content = runner.read_text(encoding="utf-8")
 
-        # Find the test-cov target section
-        cov_section_start = content.find("test-cov:")
-        assert cov_section_start >= 0, "Makefile must have a test-cov target"
-
-        # Search for marker in the target recipe lines
-        section = content[cov_section_start:]
-        found = False
-        for line in section.split("\n"):
-            if '-m "not e2e"' in line:
-                found = True
-                break
-
-        assert found, (
-            "test-cov target must include '-m \"not e2e\"' to include "
+        assert '-m "not e2e"' in content, (
+            "test-cov must include '-m \"not e2e\"' to include "
             "integration-tagged tests in the coverage measurement"
+        )
+        assert "not e2e and not browser" in content, (
+            "the UI kit phase must exclude browser tests as well"
         )
 
 
@@ -1069,6 +1058,7 @@ class TestMakefileCoveragePipeline:
     """Bounded behavioural assertions for the ``make test-cov`` pipeline."""
 
     MAKEFILE_PATH = os.path.join(os.path.dirname(__file__), "..", "Makefile")
+    RUNNER_PATH = os.path.join(os.path.dirname(__file__), "..", "scripts", "run_coverage_phases.sh")
 
     def _write_fake_tools(self, tmp_path: Path) -> tuple[Path, Path, Path]:
         """Create deterministic Python and PostgreSQL fakes for recipe tests."""
@@ -1083,6 +1073,7 @@ class TestMakefileCoveragePipeline:
                 from pathlib import Path
                 import signal
                 import sys
+                import time
 
                 args = sys.argv[1:]
                 log_path = Path(os.environ["FAKE_LOG"])
@@ -1104,17 +1095,41 @@ class TestMakefileCoveragePipeline:
                     raise SystemExit(0)
 
                 if args[:1] == ["-c"]:
+                    if os.environ.get("FAKE_PG_SIGNAL") == "1":
+                        os.kill(os.getppid(), signal.SIGTERM)
+                        raise SystemExit(0)
                     raise SystemExit(int(os.environ.get("FAKE_PG_EXIT", "1")))
 
                 if args[:2] == ["-m", "pytest"]:
                     coverage_file = os.environ["COVERAGE_FILE"]
-                    phase = "phase2" if "phase2" in coverage_file else "phase1"
+                    if "phase1_ui" in coverage_file:
+                        phase = "phase1_ui"
+                    elif "phase2" in coverage_file:
+                        phase = "phase2"
+                    else:
+                        phase = "phase1"
                     event(
                         "pytest",
                         phase=phase,
                         args=args,
                         coverage_file=coverage_file,
                     )
+                    marker_dir = os.environ.get("FAKE_DIR")
+                    if marker_dir:
+                        Path(marker_dir, f"started_{phase}").write_text(
+                            "1", encoding="utf-8"
+                        )
+                        for spec in os.environ.get("FAKE_WAIT_FOR", "").split():
+                            waiter, _, other = spec.partition("=")
+                            if waiter != phase or not other:
+                                continue
+                            deadline = time.monotonic() + 10
+                            while time.monotonic() < deadline:
+                                if Path(marker_dir, f"started_{other}").exists():
+                                    break
+                                time.sleep(0.02)
+                            else:
+                                raise SystemExit(3)
                     if os.environ.get("FAKE_SIGNAL") == phase:
                         os.kill(os.getppid(), signal.SIGTERM)
                         raise SystemExit(0)
@@ -1200,6 +1215,7 @@ class TestMakefileCoveragePipeline:
             {
                 "FAKE_LOG": str(event_log),
                 "FAKE_PG_EXIT": str(pg_exit),
+                "FAKE_DIR": str(tmp_path),
                 "PATH": f"{fake_bin}{os.pathsep}{env['PATH']}",
                 "TMPDIR": str(temp_dir),
             }
@@ -1246,28 +1262,43 @@ class TestMakefileCoveragePipeline:
             end = len(remainder)
         return remainder[:end]
 
+    def _read_runner(self) -> str:
+        """Return the concurrent measurement-phase runner's source."""
+        with open(self.RUNNER_PATH, encoding="utf-8") as fh:
+            return fh.read()
+
     def test_phase1_uses_fail_under_zero(self) -> None:
         """Every isolated phase defers threshold enforcement to the helper."""
-        section = self._read_makefile_section("test-cov")
-        assert section.count("--cov-fail-under=0") == 3
+        runner = self._read_runner()
+        assert runner.count("--cov-fail-under=0") == 3
 
     def test_phases_use_isolated_coverage_files(self) -> None:
         """Each test phase writes to its own coverage data file."""
         section = self._read_makefile_section("test-cov")
+        runner = self._read_runner()
         assert 'phase1_file="$$coverage_dir/combined.phase1"' in section
         assert 'phase1_ui_file="$$coverage_dir/combined.phase1_ui"' in section
         assert 'phase2_file="$$coverage_dir/combined.phase2"' in section
-        assert 'COVERAGE_FILE="$$phase1_file"' in section
-        assert 'COVERAGE_FILE="$$phase1_ui_file"' in section
-        assert 'COVERAGE_FILE="$$phase2_file"' in section
-        assert "--cov-append" not in section, (
-            "Coverage phases must not append to a shared data file"
-        )
+        assert 'COV_PHASE1_FILE="$$phase1_file"' in section
+        assert 'COV_PHASE1_UI_FILE="$$phase1_ui_file"' in section
+        assert 'COV_PHASE2_FILE="$$phase2_file"' in section
+        assert 'COVERAGE_FILE="$PHASE1_FILE"' in runner
+        assert 'COVERAGE_FILE="$PHASE1_UI_FILE"' in runner
+        assert 'COVERAGE_FILE="$PHASE2_FILE"' in runner
+        assert "--cov-append" not in section
+        assert "--cov-append" not in runner, "Coverage phases must not append to a shared data file"
 
     def test_phases_forward_xdist_args(self) -> None:
-        """Every coverage phase inherits the configured xdist arguments."""
+        """The recipe forwards the worker budget; the runner splits it per phase."""
         section = self._read_makefile_section("test-cov")
-        assert section.count("$(PYTEST_XDIST_ARGS)") == 3
+        runner = self._read_runner()
+        assert (
+            "PYTEST_XDIST_WORKERS=$(call shell_quote,$(call transport_value,PYTEST_XDIST_WORKERS))"
+            in section
+        )
+        assert "phase1_workers=$((10#$RAW_WORKERS))" in runner
+        assert 'PHASE1_XDIST=(-n "$((phase1_workers - 1))" --dist loadfile)' in runner
+        assert "UI_XDIST=(-n 1 --dist loadfile)" in runner
 
     def test_combines_once_before_reports(self) -> None:
         """One explicit combine feeds all coverage reports."""
@@ -1284,11 +1315,19 @@ class TestMakefileCoveragePipeline:
     def test_coverage_temp_dir_has_cleanup_and_signal_traps(self) -> None:
         """Per-run coverage state is cleaned up on normal and signal exits."""
         section = self._read_makefile_section("test-cov")
+        runner = self._read_runner()
         assert "coverage_dir=$$(mktemp -d " in section
         assert "trap cleanup_coverage EXIT" in section
         assert "trap 'exit 130' INT" in section
         assert "trap 'exit 143' TERM" in section
         assert "trap 'exit 129' HUP" in section
+        # The runner owns its own worker temp tree and signal handlers so a
+        # cancelled run cannot leave phase workers behind.
+        assert 'source "$ROOT/scripts/_qs_jobs.sh"' in runner
+        assert "trap cleanup_temp_files EXIT" in runner
+        assert "trap '_handle_worker_signal TERM 143' TERM" in runner
+        assert "trap '_handle_worker_signal INT 130' INT" in runner
+        assert "trap '_handle_worker_signal HUP 129' HUP" in runner
 
     def test_phase3_fail_under_zero(self) -> None:
         """Phase 3 coverage report uses ``--fail-under=0`` (deferred)."""
@@ -1428,8 +1467,24 @@ class TestMakefileCoveragePipeline:
         assert "Expected coverage data file is missing" in output
         assert not any(event["kind"] == "combine_inputs" for event in events)
 
+    @staticmethod
+    def _last_workers(args: list[str]) -> str | None:
+        """Return the effective -n value, or None when no xdist argument is passed."""
+        positions = [index for index, value in enumerate(args) if value == "-n"]
+        if not positions:
+            return None
+        return args[positions[-1] + 1]
+
+    @staticmethod
+    def _marker(args: list[str]) -> str | None:
+        """Return the last -m value (the marker, not the ``-m pytest`` module)."""
+        positions = [index for index, value in enumerate(args) if value == "-m"]
+        if not positions:
+            return None
+        return args[positions[-1] + 1]
+
     def test_xdist_and_serial_arguments_reach_both_phases(self, tmp_path: Path) -> None:
-        """Configured xdist arguments reach both phases, with serial opt-out."""
+        """Phase 1 gets one worker fewer, the UI kit one, and backups stays serial."""
         parallel_result, parallel_events, _ = self._run_pipeline(
             tmp_path / "parallel",
             pg_exit=0,
@@ -1443,16 +1498,203 @@ class TestMakefileCoveragePipeline:
 
         assert parallel_result.returncode == 0
         assert serial_result.returncode == 0
-        for event in self._pytest_events(parallel_events):
-            worker_index = event["args"].index("-n")
-            assert event["args"][worker_index : worker_index + 4] == [
-                "-n",
-                "2",
-                "--dist",
-                "loadfile",
-            ]
+        parallel_phases = {event["phase"]: event for event in self._pytest_events(parallel_events)}
+        phase1_args = parallel_phases["phase1"]["args"]
+        assert phase1_args[phase1_args.index("-n") : phase1_args.index("-n") + 4] == [
+            "-n",
+            "1",
+            "--dist",
+            "loadfile",
+        ]
+        assert self._marker(phase1_args) == "not e2e"
+        ui_args = parallel_phases["phase1_ui"]["args"]
+        assert ui_args[ui_args.index("-n") : ui_args.index("-n") + 4] == [
+            "-n",
+            "1",
+            "--dist",
+            "loadfile",
+        ]
+        assert self._marker(ui_args) == "not e2e and not browser"
+        phase2_args = parallel_phases["phase2"]["args"]
+        assert self._last_workers(phase2_args) == "0", (
+            "the backups phase pins its test database, so it must stay serial"
+        )
+        assert self._marker(phase2_args) == "not e2e"
         for event in self._pytest_events(serial_events):
-            assert "-n" not in event["args"]
+            assert self._last_workers(event["args"]) == "0", (
+                f"serial mode must force zero workers: {event['args']}"
+            )
+
+    @pytest.mark.parametrize(
+        ("budget", "phase1_workers", "ui_workers"),
+        [
+            ("1", "0", "1"),
+            ("auto", "auto", "0"),
+        ],
+        ids=["one-worker-budget", "auto-budget"],
+    )
+    def test_edge_worker_budgets_stay_within_the_shared_pool(
+        self,
+        tmp_path: Path,
+        budget: str,
+        phase1_workers: str,
+        ui_workers: str,
+    ) -> None:
+        """A budget of 1 and `auto` never add a worker beyond the shared pool."""
+        result, events, _ = self._run_pipeline(
+            tmp_path,
+            pg_exit=0,
+            extra_env={
+                "PYTEST_XDIST_WORKERS": budget,
+                "PYTEST_ADDOPTS": "-n 2",
+            },
+        )
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        phases = {event["phase"]: event for event in self._pytest_events(events)}
+        assert self._last_workers(phases["phase1"]["args"]) == phase1_workers
+        assert self._last_workers(phases["phase1_ui"]["args"]) == ui_workers
+        assert self._last_workers(phases["phase2"]["args"]) == "0"
+
+    def test_backups_phase_forces_serial_despite_inherited_addopts(self, tmp_path: Path) -> None:
+        """The backups phase passes an explicit serial override."""
+        result, events, _ = self._run_pipeline(
+            tmp_path,
+            pg_exit=0,
+            extra_env={"PYTEST_ADDOPTS": "-n 2"},
+        )
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        phase2 = next(event for event in self._pytest_events(events) if event["phase"] == "phase2")
+        assert self._last_workers(phase2["args"]) == "0"
+
+    def test_backups_worker_failure_before_attempt_fails_the_target(self, tmp_path: Path) -> None:
+        """A backups worker that dies before its attempt marker still fails."""
+        result, events, _ = self._run_pipeline(
+            tmp_path,
+            extra_env={"FAKE_PG_SIGNAL": "1"},
+        )
+
+        output = result.stdout + result.stderr
+        assert result.returncode != 0
+        assert "Error 143" in output
+        assert "Backups phase failed before reporting coverage data" in output
+        # The core, UI and backups data files exist, so the combine still runs.
+        assert any(event["kind"] == "combine_inputs" for event in events)
+
+    def _run_with_scratch_runner(
+        self, tmp_path: Path, runner_body: str
+    ) -> subprocess.CompletedProcess[str]:
+        """Run the real recipe with a scratch runner that misreports its status."""
+        scratch = tmp_path / "scratch"
+        scripts = scratch / "scripts"
+        scripts.mkdir(parents=True)
+        makefile = Path(self.MAKEFILE_PATH).resolve()
+        (scratch / "Makefile").symlink_to(makefile)
+        repo_scripts = makefile.parent / "scripts"
+        for name in ("gates.mk", "workspace_packages.mk", "gate_registry.json"):
+            (scripts / name).symlink_to(repo_scripts / name)
+        runner = scripts / "run_coverage_phases.sh"
+        runner.write_text("#!/usr/bin/env bash\n" + runner_body, encoding="utf-8")
+        runner.chmod(0o755)
+        fake_python = tmp_path / "fake_gate_python.py"
+        fake_python.write_text(
+            "#!/usr/bin/env python3\n"
+            "import sys\n"
+            "if '--print-check-targets' in sys.argv:\n"
+            "    print('check-fake')\n"
+            "    raise SystemExit(0)\n"
+            "raise SystemExit('unexpected fake python invocation')\n",
+            encoding="utf-8",
+        )
+        fake_python.chmod(0o755)
+        env = _isolated_make_environment()
+        for key in ("REQUIRE_BACKUPS_COVERAGE", "PYTEST_XDIST_WORKERS"):
+            env.pop(key, None)
+        return subprocess.run(
+            [
+                "make",
+                "--no-print-directory",
+                "-f",
+                str(scratch / "Makefile"),
+                f"PYTHON={fake_python}",
+                "test-cov",
+            ],
+            cwd=scratch,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+
+    @pytest.mark.parametrize(
+        "runner_body",
+        [
+            "",
+            "printf 'phase1_exit=7\\n' > \"$COVERAGE_DIR/phase-status\"\nexit 1\n",
+        ],
+        ids=["absent", "truncated"],
+    )
+    def test_missing_or_truncated_status_fails_before_combine(
+        self, tmp_path: Path, runner_body: str
+    ) -> None:
+        """A failed status handoff cannot pass as a successful run."""
+        result = self._run_with_scratch_runner(tmp_path, runner_body)
+
+        output = result.stdout + result.stderr
+        assert result.returncode != 0
+        assert "incomplete status" in output
+        assert "Phase 3" not in output
+
+    def test_measurement_phases_run_concurrently(self, tmp_path: Path) -> None:
+        """The three measurement phases overlap and their logs replay in order."""
+        result, events, _ = self._run_pipeline(
+            tmp_path,
+            pg_exit=0,
+            extra_env={
+                "FAKE_WAIT_FOR": "phase1=phase2 phase1_ui=phase1 phase2=phase1_ui",
+            },
+        )
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert {event["phase"] for event in self._pytest_events(events)} == {
+            "phase1",
+            "phase1_ui",
+            "phase2",
+        }
+        output = result.stdout
+        core_index = output.index("Phase 1 — Running core + CLI")
+        ui_index = output.index("Phase 1 — Running UI kit")
+        backups_index = output.index("Phase 2 — Running backups-module")
+        assert core_index < ui_index < backups_index, output
+
+    def test_ui_failure_fails_the_target(self, tmp_path: Path) -> None:
+        """A UI kit measurement failure still fails the combined target."""
+        result, events, _ = self._run_pipeline(
+            tmp_path,
+            pg_exit=0,
+            extra_env={"FAKE_PHASE1_UI_EXIT": "6"},
+        )
+
+        output = result.stdout + result.stderr
+        assert result.returncode != 0
+        assert "Error 6" in output
+        assert "Phase 1 — UI kit tests had failures" in output
+        assert any(event["kind"] == "combine_inputs" for event in events)
+
+    def test_backups_failure_fails_the_target(self, tmp_path: Path) -> None:
+        """A backups measurement failure still fails the combined target."""
+        result, _, _ = self._run_pipeline(
+            tmp_path,
+            pg_exit=0,
+            extra_env={"FAKE_PHASE2_EXIT": "8"},
+        )
+
+        output = result.stdout + result.stderr
+        assert result.returncode != 0
+        assert "Error 8" in output
+        assert "Phase 2 — Backups-module tests had failures" in output
 
     def test_normal_cleanup_removes_isolated_directory(self, tmp_path: Path) -> None:
         """The EXIT trap removes the temporary coverage directory."""

@@ -712,13 +712,16 @@ ui-snapshots-update:
 
 # Run tests with coverage (90% equal-weight package mean, 80% per-file threshold)
 #
-# Phase 1: Core + CLI + UI kit unit tests (threshold deferred via --cov-fail-under=0)
-# Phase 2: Backups-module tests (when PostgreSQL is available) — aggregates
-#          legitimate DR-engine exercise into the combined coverage measurement.
-#          It runs serially: worker database suffixes do not match the backup URL.
-#          Set REQUIRE_BACKUPS_COVERAGE=1 to fail when PostgreSQL or the DR
-#          toolchain is not available (instead of silently skipping).
-# Phase 3: Combined coverage report (threshold deferred via --fail-under=0).
+# Measurement phases run concurrently through scripts/run_coverage_phases.sh:
+#   Phase 1 core + CLI, Phase 1 UI kit and Phase 2 backups each write their own
+#   COVERAGE_FILE, so they run at once.  Phase 1 gets one worker fewer than
+#   PYTEST_XDIST_WORKERS and the UI kit phase one worker (a budget of 1 leaves
+#   Phase 1 serial; `auto` runs the UI kit serially); the backups phase stays
+#   serial because worker database suffixes do not match the backup URL.
+#   Backups runs when PostgreSQL and the DR tools are available; set
+#   REQUIRE_BACKUPS_COVERAGE=1 to fail instead of skipping.
+# Phase 3: Combined coverage report (threshold deferred via --fail-under=0);
+#          it runs only after every measurement phase joined.
 # Phase 4: Explicit dual-threshold policy check via check_coverage_policy.py
 #          (90% equal-weight package mean + 80% per-file minimum).
 # Phase 5: Final exit code (test failures are captured but coverage is always reported).
@@ -726,7 +729,7 @@ ui-snapshots-update:
 # Usage:
 #   make test-cov                          — standalone (backups optional)
 #   make test-cov REQUIRE_BACKUPS_COVERAGE=1 — CI mode (backups required)
-#   make test-cov QUIET=1                  — same five phases with output captured
+#   make test-cov QUIET=1                  — same phases with output captured
 test-cov:
 	@set -e; \
 	if [ -n "$(QUIET)" ]; then \
@@ -752,32 +755,41 @@ test-cov:
 	trap 'exit 130' INT; \
 	trap 'exit 143' TERM; \
 	trap 'exit 129' HUP; \
-	echo "📦 Phase 1 — Running core + CLI unit tests with coverage..."; \
+	echo "📦 Coverage measurement phases — core + CLI, UI kit and backups run concurrently (backups when PostgreSQL is available)..."; \
 	set +e; \
-	COVERAGE_FILE="$$phase1_file" $(PYTHON) -m pytest $(TEST_DIRS) -q --tb=short -m "not e2e" \
-		$(PYTEST_XDIST_ARGS) \
-		--cov=quickscale_core \
-		--cov=quickscale_cli \
-		--cov-report= \
-		--cov-fail-under=0; \
-	phase1_exit=$$?; \
+	PYTHON=$(call shell_quote,$(PYTHON)) \
+	COVERAGE_DIR="$$coverage_dir" \
+	COV_PHASE1_FILE="$$phase1_file" \
+	COV_PHASE1_UI_FILE="$$phase1_ui_file" \
+	COV_PHASE2_FILE="$$phase2_file" \
+	COV_PHASE1_TESTS=$(call shell_quote,$(TEST_DIRS)) \
+	COV_UI_TESTS=$(call shell_quote,$(WS_TESTS_ui)) \
+	PYTEST_XDIST_WORKERS=$(call shell_quote,$(call transport_value,PYTEST_XDIST_WORKERS)) \
+	REQUIRE_BACKUPS_COVERAGE=$(call shell_quote,$(call transport_value,REQUIRE_BACKUPS_COVERAGE)) \
+	"$(MAKEFILE_ROOT)scripts/run_coverage_phases.sh"; \
+	runner_exit=$$?; \
 	set -e; \
-	if [ $$phase1_exit -ne 0 ]; then \
-		echo "⚠️  Phase 1 — Core/CLI/UI tests had failures (exit $$phase1_exit) — coverage data still captured"; \
+	phase1_exit=""; phase1_ui_exit=""; phase2_attempted=""; phase2_exit=""; \
+	if [ -f "$$coverage_dir/phase-status" ]; then . "$$coverage_dir/phase-status"; fi; \
+	phase_status_complete() { \
+		case "$$1" in ''|*[!0-9]*) return 1;; esac; \
+		case "$$2" in ''|*[!0-9]*) return 1;; esac; \
+		case "$$3" in 0|1) ;; *) return 1;; esac; \
+		case "$$4" in ''|*[!0-9]*) return 1;; esac; \
+		return 0; \
+	}; \
+	if ! phase_status_complete "$$phase1_exit" "$$phase1_ui_exit" "$$phase2_attempted" "$$phase2_exit"; then \
+		if [ "$$runner_exit" -eq 0 ]; then runner_exit=1; fi; \
+		echo "❌ Coverage measurement phases produced an incomplete status; treating the run as failed (exit $$runner_exit)."; \
+		exit "$$runner_exit"; \
+	fi; \
+	if [ "$$phase1_exit" -ne 0 ]; then \
+		echo "⚠️  Phase 1 — Core/CLI tests had failures (exit $$phase1_exit) — coverage data still captured"; \
 		record_failure "$$phase1_exit"; \
 	fi; \
-	echo "📦 Phase 1 — Running UI kit unit tests with coverage..."; \
-	set +e; \
-	COVERAGE_FILE="$$phase1_ui_file" $(PYTHON) -m pytest $(WS_TESTS_ui) -q --tb=short -m "not e2e and not browser" \
-		$(PYTEST_XDIST_ARGS) \
-		--cov=quickscale_ui/src/quickscale_ui \
-		--cov-report= \
-		--cov-fail-under=0; \
-	ui_exit=$$?; \
-	set -e; \
-	if [ $$ui_exit -ne 0 ]; then \
-		echo "⚠️  Phase 1 — UI kit tests had failures (exit $$ui_exit) — coverage data still captured"; \
-		record_failure "$$ui_exit"; \
+	if [ "$$phase1_ui_exit" -ne 0 ]; then \
+		echo "⚠️  Phase 1 — UI kit tests had failures (exit $$phase1_ui_exit) — coverage data still captured"; \
+		record_failure "$$phase1_ui_exit"; \
 	fi; \
 	phase1_missing=false; \
 	if [ ! -f "$$phase1_file" ]; then \
@@ -793,67 +805,29 @@ test-cov:
 	backups_required=false; \
 	if [ -n "$(REQUIRE_BACKUPS_COVERAGE)" ]; then backups_required=true; fi; \
 	required_backups_missing=false; \
-	pg_available=false; \
-	dr_tools_missing=false; \
-	for tool in pg_dump pg_restore; do \
-		if ! command -v "$$tool" >/dev/null 2>&1; then \
-			echo "ℹ️  Required DR tool '$$tool' not found in PATH"; \
-			dr_tools_missing=true; \
-		fi; \
-	done; \
-	if [ "$$dr_tools_missing" = false ] && $(PYTHON) -c "import psycopg2; conn = psycopg2.connect(\
-		host='$${_QS_BACKUPS_DB_HOST:-localhost}',\
-		port='$${_QS_BACKUPS_DB_PORT:-5432}',\
-		dbname='postgres',\
-		user='$${_QS_BACKUPS_DB_USER:-postgres}',\
-		password='$${_QS_BACKUPS_DB_PASSWORD:-}'\
-	); conn.close()" >/dev/null 2>&1; then \
-		pg_available=true; \
-	fi; \
-	if [ "$$pg_available" = true ]; then \
-		echo "📦 Phase 2 — Running backups-module tests with isolated coverage..."; \
-		mod="quickscale_modules/backups"; \
-		module_pythonpath="$$mod:."; \
-		if [ -d "$$mod/src" ]; then \
-			module_pythonpath="$$module_pythonpath:$$mod/src"; \
-		fi; \
-		for sibling in quickscale_modules/*; do \
-			if [ "$$sibling" != "$$mod" ] && [ -d "$$sibling/src" ]; then \
-				module_pythonpath="$$module_pythonpath:$$sibling/src"; \
-			fi; \
-		 done; \
-		set +e; \
-		QS_BACKUPS_DB_NAME="$${_QS_BACKUPS_DB_NAME:-test_quickscale_backups}" \
-		QS_BACKUPS_DB_USER="$${_QS_BACKUPS_DB_USER:-postgres}" \
-		QS_BACKUPS_DB_HOST="$${_QS_BACKUPS_DB_HOST:-localhost}" \
-		QS_BACKUPS_DB_PORT="$${_QS_BACKUPS_DB_PORT:-5432}" \
-		QS_BACKUPS_DB_PASSWORD="$${_QS_BACKUPS_DB_PASSWORD:-}" \
-		PYTHONPATH="$$module_pythonpath" COVERAGE_FILE="$$phase2_file" $(PYTHON) -m pytest "$$mod/tests/" \
-			-q --tb=short -o "addopts=" -m "not e2e" -p pytest_django --ds=tests.settings \
-			$(PYTEST_XDIST_ARGS) $(if $(filter 0 off serial none,$(PYTEST_XDIST_WORKERS)),,-n 0) \
-			--cov=quickscale_core \
-			--cov-report= \
-			--cov-fail-under=0; \
-		phase2_exit=$$?; \
-		set -e; \
-		if [ $$phase2_exit -ne 0 ]; then \
+	if [ "$$phase2_attempted" = "1" ]; then \
+		if [ "$$phase2_exit" -ne 0 ]; then \
 			echo "⚠️  Phase 2 — Backups-module tests had failures (exit $$phase2_exit) — coverage data still captured"; \
 			record_failure "$$phase2_exit"; \
 		fi; \
 		if [ ! -f "$$phase2_file" ]; then \
 			echo "❌ Phase 2 — Expected coverage data file is missing: $$phase2_file"; \
-			if [ $$phase2_exit -eq 0 ]; then record_failure 1; fi; \
+			if [ "$$phase2_exit" -eq 0 ]; then record_failure 1; fi; \
 			if [ "$$backups_required" = true ]; then required_backups_missing=true; fi; \
 		fi; \
 	else \
-		if [ -n "$(REQUIRE_BACKUPS_COVERAGE)" ]; then \
-			echo "❌ REQUIRE_BACKUPS_COVERAGE is set but PostgreSQL or DR toolchain is not available."; \
-			echo "   Ensure PostgreSQL 18 is running on localhost:5432 and the _QS_BACKUPS_DB_*"; \
-			echo "   environment variables point to a valid LOGIN CREATEDB NOINHERIT NOBYPASSRLS role."; \
-			record_failure 1; \
+		if [ "$$phase2_exit" -ne 0 ]; then \
+			echo "⚠️  Phase 2 — Backups phase failed before reporting coverage data (exit $$phase2_exit)"; \
+			record_failure "$$phase2_exit"; \
+		fi; \
+		if [ "$$backups_required" = true ]; then \
+			if [ "$$phase2_exit" -eq 0 ]; then record_failure 1; fi; \
 			required_backups_missing=true; \
 		fi; \
-		echo "ℹ️ Phase 2 — PostgreSQL or DR toolchain not available — skipping module coverage (backups)"; \
+	fi; \
+	if [ "$$overall_exit" -eq 0 ] && [ "$$runner_exit" -ne 0 ]; then \
+		echo "⚠️  Coverage measurement runner exited $$runner_exit without a recorded phase failure"; \
+		record_failure "$$runner_exit"; \
 	fi; \
 	if [ "$$phase1_missing" = false ] && [ "$$required_backups_missing" = false ]; then \
 		echo "📊 Phase 3 — Combining isolated coverage data and generating report (threshold deferred to Phase 4)..."; \

@@ -329,7 +329,7 @@ def test_concurrency_make_variables_transport_make_syntax_literally() -> None:
 
 def test_coverage_phase_transports_the_tooling_backups_connection() -> None:
     """Standalone test-cov maps _QS_BACKUPS_DB_* onto the suite's product names."""
-    makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
+    runner = (REPO_ROOT / "scripts" / "run_coverage_phases.sh").read_text(encoding="utf-8")
     expected = {
         "NAME": "test_quickscale_backups",
         "USER": "postgres",
@@ -338,7 +338,7 @@ def test_coverage_phase_transports_the_tooling_backups_connection() -> None:
         "PASSWORD": "",
     }
     for suffix, default in expected.items():
-        assert f'QS_BACKUPS_DB_{suffix}="$${{_QS_BACKUPS_DB_{suffix}:-{default}}}"' in makefile
+        assert f'QS_BACKUPS_DB_{suffix}="${{_QS_BACKUPS_DB_{suffix}:-{default}}}"' in runner
 
 
 def test_integration_rejects_an_unknown_module() -> None:

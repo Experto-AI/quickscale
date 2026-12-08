@@ -41,6 +41,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Unit-test sections run concurrently.** `make test-unit` runs its core, CLI and UI sections
     as concurrent worker pools with per-section coverage files and HTML reports, replaying each
     section's log in order; focused runs and `PYTEST_XDIST_WORKERS=0` stay sequential.
+  - **`make test-cov` overlaps its measurement phases.** The core + CLI, UI kit and backups
+    coverage phases run concurrently with isolated coverage files, and the combine starts only
+    after every phase that owns coverage data has finished.
   - **A change-aware inner-loop check.** `make check-fast` runs lint, typecheck and unit tests for
     the sections a changed path touches plus the registry gates whose trigger inputs match, and
     prints every skipped gate; a shared gate path, an unplaced path, a detached HEAD or a missing
@@ -983,6 +986,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **The module seal check reads the current tree directly.** `make release-check-module-seals`
     compares each module's tree at `HEAD` with its seal tag and computes a subtree split only to
     name a stale module, so a clean check no longer splits every module.
+  - **E2E development-command tests run in parallel classes.** The CLI development-command E2E
+    cases are split into three workflow classes with runner-reserved per-worker ports, so
+    `--dist loadscope` spreads them across workers; `make test-e2e` forwards only `-k <expr>`,
+    ignores `PYTEST_ADDOPTS`, and skips a lane with no matching test.
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in
     `docs/technical/module_conventions.md` — `QUICKSCALE_<MODULE>_<NAME>` settings, one

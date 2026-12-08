@@ -212,9 +212,8 @@ operation or failed release proof that requires early delivery.
 |---|---|---|---|---|
 | SA396 | Migrate bap-web | 1 | — | Required |
 | SA397 | Release v0.90 | 1 | SA396 | Required |
-| SA612 | Split the pinned CLI E2E development-workflow class | 4 | — | Optional |
-| SA613 | Overlap the `test-cov` phases | 2 | — | Optional |
-| SA615 | Run the coverage and integration stages of `make ci` at once | 2 | SA613 | Optional |
+| SA615a | Record both stage failures for `make retry` | 2 | — | Optional |
+| SA615 | Run the coverage and integration stages of `make ci` at once | 2 | SA615a | Optional |
 
 A dash means the task consumes no other open task. Table order adds no edges. Track N uses
 `../quickscale-wt-trackN`. Integrate migration and publication work into `v90` and post-release
@@ -233,32 +232,32 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | SA396 | SA397 | — |
-| 2 | SA613 → SA615 | — | — |
+| 2 | SA615a → SA615 | — | — |
 | 3 | — | — | — |
-| 4 | SA612 | — | — |
+| 4 | — | — | — |
 
 ```text
          Before migration                Before publication     After release
 Track 1: SA396 ► SA397 ► —
-Track 2: SA613 → SA615 ► — ► —
+Track 2: SA615a → SA615 ► — ► —
 Track 3: — ► — ► —
-Track 4: SA612 ► — ► —
+Track 4: — ► — ► —
 Next ready work: SA396 (Track 1)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA396 | yes: no open dependency | yes: SA396 (a2) | when the tool run, page move and local proof complete per (a2) | after a clean review of SA396 (a2), serialized queue | — |
-| 2 | SA613 | in progress in `quickscale-wt-track2` (dirty tree) | yes: SA613 | when the coverage stage takes about Phase 1 plus the combine | after a clean review of SA613, serialized queue | — |
+| 1 | SA396 | yes: no open dependency | yes: SA396 (a2) tool run complete 2026-12-08; the page move waits on the CLI-artifact decision | when the page move and local proof complete per (a2) | after a clean review of SA396 (a2), serialized queue | — |
+| 2 | SA615a | in progress in `quickscale-wt-track2` (dirty tree) | yes: SA615a | when `make retry` replays both stages' failures and a green retry clears them | after a clean review of SA615a, serialized queue | — |
 | 3 | — | no queued work | — | — | — | — |
-| 4 | SA612 | in progress in `quickscale-wt-track4` (dirty tree) | yes: resume note `2ca899221` | `make test-e2e` | after a clean review of `5a20fc7eb..HEAD`, serialized queue | — |
+| 4 | — | no queued work | — | — | — | — |
 
-Track 1's next item is SA396 (a2), the bap-web tool run and page move; (a1) closed 2026-12-08 with the donor adoption on the donor's `main` and the tool's preflight accepting it. SA395 closed on 2026-12-07 with experto-ai-web live in production.
+Track 1's next item is SA396 (a2), the bap-web page move and Phase 4 local proof; the (a2) tool run completed 2026-12-08 into `~/code/bap-web-v0.90` (report `/home/victor/code/qs-evidence/sa396/a2-migration-report-run2.json`; the recipient's core/ui lock hashes and its seven applied module commits match the SA397 record; `MIGRATION_PROMPT.md` lists the remaining port). The page move waits on the Plan's CLI-identity stop: the host `quickscale_cli` wheel is `db6f15df…`, not the recorded `3a5108f9…`, and a tag rebuild gives `a6343bd4…`. (a1) closed 2026-12-08 with the donor adoption on the donor's `main` and the tool's preflight accepting it. SA395 closed on 2026-12-07 with experto-ai-web live in production.
 
-Track 2's next dispatch is SA613, the `test-cov` phase overlap. Each Track 2 slice is self-contained: hand it to a fresh session with only its ticket. SA609 closed 2026-12-08: `make ci` no longer repeats its harness suites; `check-gate-suites` runs all four once in the static stage, so the coverage stage starts about 4.5 s after invocation instead of after a 55 s prerequisite. SA607 closed 2026-12-07: `make test-unit` runs its core, CLI and UI sections as concurrent worker pools through `scripts/run_unit_sections.sh`, with a per-section `COVERAGE_FILE`, `htmlcov_<section>/` reports, ordered log replay and the worker budget split across the sections; the measured unit lane fell from 414 s to 241 s, and focused or `PYTEST_XDIST_WORKERS=0` runs stay sequential. The slower lanes were measured on 2026-12-07 (24 cores, load under 7, 11–16 GB available): `make ci` stage by stage is about 13 minutes (harness prerequisite 55 s, static 203 s, coverage 382 s, integration 158 s) and its e2e stage another 24 minutes (1450 s), bound by one CLI E2E class that `--dist loadscope` pins to a single worker, while `make release-gate` spends 608 s of serial subtree splits on the seal check alone. A green end-to-end `make ci-e2e` took 1864 s (31 minutes, load 0.9 at start and 5.0 at the end): static 125 s, coverage 356 s, integration 144 s (orgs 141 s), e2e 1223 s (CLI lane 1221 s, Core 496 s), bypass-RLS 15 s. SA612–SA615 hold the remaining measured fixes, cheap ones first; the full baseline and the re-measure procedure for after them are in [validation-lanes-baseline.md](../others/validation-lanes-baseline.md). `make quality` takes 28 s (complexity 11.3 s, duplication 10.7 s, dead code 2.6 s, large files 0.9 s) and already runs inside the static fan-out, so its analyzers get no ticket. SA604 closed 2026-12-07: `make check` starts every registry gate in the background through `scripts/run_check_gates.sh` while lint, typecheck and the unit lane run, replays the gate logs in registry order and reports every failing gate; `CHECK_PARALLEL=0` keeps the serial run. Its wall time fell from 788 s to 468 s, and the unit lane (core 176 s then cli 238 s, under load) is now the critical path, with the gate lane (scripts suite 119 s) finishing well before it. SA603 closed 2026-12-07: `make check` is green on `v90` again (the rule 37 deploy-preflight exception, the fresh-first Makefile identity rewrite, filelock 4.3.3 for the dependency scan) and its serial run fell from 21.3 to 13.1 minutes, because the quality gate's module discovery no longer walks `.git` and `.venv` four times per run (the scripts suite fell from 528 s to about 15 s for that file). Baseline per step after SA603: test-unit 414 s, check-dependency-vulnerabilities 96 s, check-project-contract-vintage, check-core-compat, check-module-conventions and check-security-negative-probes about 35 s each, check-secret-scanning 26 s, every other step under 15 s.
+Track 2's next dispatch is SA615a, the retry accounting for the two stages; SA615 follows SA615a. Each Track 2 slice is self-contained: hand it to a fresh session with only its ticket. SA613 closed 2026-12-08: `make test-cov` runs its core + CLI, UI kit and backups measurement phases concurrently through `scripts/run_coverage_phases.sh`, each with its own `COVERAGE_FILE`, Phase 1 one worker fewer (the UI kit takes that worker; `auto` forces the UI kit serial), backups serial, and joins before the combine. SA609 closed 2026-12-08: `make ci` no longer repeats its harness suites; `check-gate-suites` runs all four once in the static stage, so the coverage stage starts about 4.5 s after invocation instead of after a 55 s prerequisite. SA607 closed 2026-12-07: `make test-unit` runs its core, CLI and UI sections as concurrent worker pools through `scripts/run_unit_sections.sh`, with a per-section `COVERAGE_FILE`, `htmlcov_<section>/` reports, ordered log replay and the worker budget split across the sections; the measured unit lane fell from 414 s to 241 s, and focused or `PYTEST_XDIST_WORKERS=0` runs stay sequential. The slower lanes were measured on 2026-12-07 (24 cores, load under 7, 11–16 GB available): `make ci` stage by stage is about 13 minutes (harness prerequisite 55 s, static 203 s, coverage 382 s, integration 158 s) and its e2e stage another 24 minutes (1450 s), bound by one CLI E2E class that `--dist loadscope` pins to a single worker, while `make release-gate` spends 608 s of serial subtree splits on the seal check alone. A green end-to-end `make ci-e2e` took 1864 s (31 minutes, load 0.9 at start and 5.0 at the end): static 125 s, coverage 356 s, integration 144 s (orgs 141 s), e2e 1223 s (CLI lane 1221 s, Core 496 s), bypass-RLS 15 s. SA615 holds the remaining measured fix; the full baseline and the re-measure procedure for after it are in [validation-lanes-baseline.md](../others/validation-lanes-baseline.md). `make quality` takes 28 s (complexity 11.3 s, duplication 10.7 s, dead code 2.6 s, large files 0.9 s) and already runs inside the static fan-out, so its analyzers get no ticket. SA604 closed 2026-12-07: `make check` starts every registry gate in the background through `scripts/run_check_gates.sh` while lint, typecheck and the unit lane run, replays the gate logs in registry order and reports every failing gate; `CHECK_PARALLEL=0` keeps the serial run. Its wall time fell from 788 s to 468 s, and the unit lane (core 176 s then cli 238 s, under load) is now the critical path, with the gate lane (scripts suite 119 s) finishing well before it. SA603 closed 2026-12-07: `make check` is green on `v90` again (the rule 37 deploy-preflight exception, the fresh-first Makefile identity rewrite, filelock 4.3.3 for the dependency scan) and its serial run fell from 21.3 to 13.1 minutes, because the quality gate's module discovery no longer walks `.git` and `.venv` four times per run (the scripts suite fell from 528 s to about 15 s for that file). Baseline per step after SA603: test-unit 414 s, check-dependency-vulnerabilities 96 s, check-project-contract-vintage, check-core-compat, check-module-conventions and check-security-negative-probes about 35 s each, check-secret-scanning 26 s, every other step under 15 s.
 
 Site migrations stay serial.
-Since 2026-12-07 Track 4 takes Track 2's queued CI and test-speed tickets on `v90` (SA612, the e2e class split), while Track 3 delivered SA614 for the orgs workers, so its early post-release lane from the [v0.91 backlog](roadmap-v91.md) is paused; Track 4's SA530 WIP checkpoint is kept on `archive/sa530-wip-checkpoint`. SA615 now waits only for SA613; it changes `scripts/test_integration.sh` after SA614's worker-count change. SA606 was folded into SA608 as its part (a). Shared files (`Makefile`, `CHANGELOG.md`, `validation_policy.md`) merge through the serialized queue; timing acceptance runs record the load, since three lanes may run suites at once.
+Since 2026-12-07 Track 4 takes Track 2's queued CI and test-speed tickets on `v90` (SA612, the e2e class split, now closed; SA614 moved to Track 3 for the orgs workers and closed 2026-12-08), so its early post-release lane from the [v0.91 backlog](roadmap-v91.md) is paused; Track 4's SA530 WIP checkpoint is kept on `archive/sa530-wip-checkpoint`. SA615 waits for SA615a, its retry-accounting prerequisite, and changes `scripts/test_integration.sh`. SA606 was folded into SA608 as its part (a). Shared files (`Makefile`, `CHANGELOG.md`, `validation_policy.md`) merge through the serialized queue; timing acceptance runs record the load, since three lanes may run suites at once.
 
 ### Audit integration and sizing
 
@@ -479,14 +478,17 @@ deletion is operator-gated.
   tool run, page move and local proof (a2), the swap (a3), the deploy (b) and the deletion (c) are separate slices; each
   merges when it reviews clean, and each review covers only its own slice's delta.
   **Gate:** as SA395. why → design-system step 15
-  **Progress 2026-12-08:** (a1) is delivered on the donor's `main` at `a270a304`: the Tailwind 4
-  design layer across search, gallery, the contact questionnaire and the logged-in screens;
-  package-owned runtime settings reads in `settings/production.py`; and the retired environment
-  names in `settings/production.py` and `predeploy.sh`. The tool's donor preflight passed
-  (`website_migrate.py iterate --dry-run`: donor inventory, frontend manifest, project-owned apps
-  and design sources) and the donor's own checks passed (`make lint`; backend 73 passed, 1 xfailed,
-  98.84% coverage; frontend 247 tests, 97.12%). The next slice is (a2): the tool run into
-  `~/code/bap-web-v0.90`, whose page-move Plan block is written before that code.
+  **Plan** (the deterministic tool run precedes this plan: `make check-module-seals VERSION=0.90.0`, then `make website-migrate-iterate DONOR=/home/victor/code/bap-web RECIPIENT=/home/victor/code/bap-web-v0.90 REPORT=<outside the recipient and promotion paths>` on candidate `0.90.0` = `4e54bdc6e`, no `--split-ref` override and no rebuilt wheel; a completed run proves only the scaffold and its report/`MIGRATION_PROMPT.md`, not page behavior and not the candidate identity: before the page move, verify the installed CLI/recipient wheel digests and applied module commits against SA397's candidate record (stop on mismatch or missing evidence, not as a pre-port page failure); the copied SPA is not runnable (`index.html` and its glue are not carried), a pre-port check failure is recorded rather than retried, and an interrupted run applies the publication check before any retry; the page move then runs in that recipient and the Phase 4 local proof closes (a2)):
+  - **Files:** recipient `templates/{base,home,about,privacy,contact,404,500}.html`, `templates/properties/{list,detail}.html`, the manually carried admin/social/forms-email/shell/error overrides, `bap_web/{views,urls,public_listings,context_processors}.py`, `bap_web/settings/base.py`, `properties/{views,public_pages,urls}.py`, `client_extensions/`, `predeploy.sh` (or the deploy runbook);
+    the contact Alpine behavior registered in the user-owned `frontend/vite.config.ts` build input (or a project island under `frontend/src/islands/`) and loaded from the contact template; site `tests/test_public_pages.py`, the manually carried and reconciled donor `tests/*.py`/fixtures (retargeting `tests/{test_sa153_baseline,test_example,test_forms_presets}.py`), `frontend/e2e/{home,public-pages}.spec.ts`, `frontend/e2e/parity/` with `frontend/playwright.parity.config.ts`, `frontend/package.json` (`test:parity`), `frontend/playwright.config.ts` (ordinary suite excludes `e2e/parity/**`, allowlists the read-only specs for the documented local command and hosted CI), the recipient CI e2e step (prove the same read-only collection; writable `auth-flows` stays in the fixture slice), `docs/`, `README.md`; deleted SPA `frontend/src/{App.tsx,main.tsx,renderQuickScaleRoot.tsx,quickscaleSeam.*,pages,components/{forms,home,layout,orgs,properties,seo,shared,social},hooks,lib,data,types,stores}` and their tests.
+  - **Shell and public pages:** one `templates/base.html` on the kit (`{% qs_page_metadata %}`, `{% qs_head %}`, `{% qs_shell_head %}`, `{% qs_shell_scripts %}`, kit header/footer) carrying the BAP brand, the Inicio/Propiedades/Nosotros/Contacto nav (Propiedades hidden while listings are off) and the company/RGPD footer; `home`, `about`, `privacy` and the six-service `contact` questionnaire (one `project_context` + `gdpr_consent` schema, the `forms_seed_presets` slugs, CSRF POST to `/forms/api/<slug>/submit/`) move their copy from `frontend/src/pages/*` and `frontend/src/data/`; `properties/list` follows the kit htmx `partialdef` filter pattern with a kit-dialog gallery, and `properties/detail` reuses `properties/public_pages.py`'s published/System-org scope, price/spec formatting and OG image;
+    preserve `PUBLIC_LISTINGS_ENABLED` in `settings/base.py` and use the candidate's enabled-module context as the one installed-and-enabled decision for nav, HTML routes, API and sitemap, with the default and installed-but-disabled states covered by direct list/detail requests; `forms_seed_presets` moves from `start.sh` to `predeploy.sh` or the deploy runbook because the recipient launcher no longer carries it.
+  - **Views, routes and preservation:** merge the donor's public routes, `sitemap.xml`/`robots.txt` and module mount into the **candidate** `urls.py` (not the copied 0.89 one), preserving the candidate's cache-aware `/ready/` (`database_cache_table_missing`), the kit's `/csp-report/` mount and the admin; replace `react_shell_view`, `orgs_react_shell_view` and the `re_path(r".*", ...)` catch-all with the page `TemplateView`s (`PublicPageMixin`/`NoIndexPageMixin` + `build_seo`) and mount the marketing home at `/`, the logged-in dashboard/profile/settings at `/dashboard/`/`/profile/`/`/settings/`, and the auth/orgs/forms/listings/analytics module pages;
+    every live spelling resolves (`/`, `/about`, `/contact`, `/privacidad`, `/properties` and `/properties/`, `/properties/<slug>` and `/properties/<slug>/`) with its existing canonical spelling and a 301 only from an alternate; drop the static `/properties/` sitemap entry; `railway.json` stays absent; cover the merged routes and the missing-cache readiness with tests.
+  - **SPA retirement and tests:** delete the copied SPA sources, seam glue, `templates/index.html`/`public_summary.html` and their tests, keep `components/kit`, `design/`, `alpine.ts`, `analytics.ts`, `index.css` and the managed route/source/island files; retarget the SPA route/head/flag assertions to Django view tests: every page's content in the served HTML under the one header/footer, `seo` canonical/OG/robots/sitemap with listings on and off, the six contact presets and a real submission/CSRF, the effective admin/forms/social/error overrides, 404/500, and the route spellings;
+    carry the donor's surviving test files and fixtures (import, catalog, admin parity, deployment, readiness, tenant isolation) and reconcile them with the candidate's generated tests instead of replacing them wholesale; reduce the frontend unit suite to the surviving asset/kit/analytics checks; keep `frontend/e2e/home.spec.ts` and the site's existing local-stack browser checks, add the ordinary public-page/link/CSP Playwright checks as a read-only spec set (the manual-stack command excludes the generated writable `auth-flows` specs, which run only on the separately scoped disposable fixture or are deferred to that slice), and reshape `frontend/e2e/parity/` to the reviewed recording/reporting/global setup/teardown/expected-difference/GET-only shape while keeping the six-service comparison and live menu/footer inventory, with its own config and `test:parity` script over the manual local stack (no `_e2e`/fixture guard or managed servers; SA395's disposable-database fixture is a separate slice); add a built-asset interaction check that loads the contact questionnaire and advances it without submitting, and the read-only filtered list, keeping real contact POST/CSRF coverage in the isolated Django tests; run `make check`, the read-only Playwright set, the parity run and `quickscale status`; update the recipient parity/runbook docs.
+  - **Stop conditions:** a kit/module fault is fixed in QuickScale with its test and the SA448 gates rerun, or the pages ship and the fix is queued as a dependency without claiming closure; stop for a page whose content cannot be served without JS, a preset/schema or RLS-scope mismatch, an undeclared parity difference (the maintainer decides it), or a managed-file edit that `quickscale apply` does not regenerate.
+  **Progress 2026-12-08:** (a1) closed on the donor's `main` at `a270a304` (Tailwind 4 design layer, package-owned settings reads, retired env names; the tool's preflight and the donor's checks passed). (a2) tool run 2026-12-08: `make check-module-seals VERSION=0.90.0` passed 12/12; `make website-migrate-iterate` regenerated `~/code/bap-web-v0.90` and wrote `MIGRATION_PROMPT.md` plus the report `/home/victor/code/qs-evidence/sa396/a2-migration-report-run2.json` (`status: ready`; the recipient's core/ui lock hashes and its seven applied module commits equal the SA397 record; `quickscale status` reports matching applied state). The page move and Phase 4 local proof remain queued but must not start until the Plan's CLI-identity stop clears: the host `quickscale_cli` wheel digest is `db6f15df4222d3d987d3796325b98401b93f644a5b32326101fcfdc851e4ccf6`, not the recorded `3a5108f92a14b699896f1dbec13a8b4ec6ebba8856c032eecc79228896bef381`, and a clean rebuild of the CLI wheel from tag `0.90.0` gives `a6343bd44e609c17ba28843d8683afcae6ddafc4c901d37916f9134af256a1ec`; the exact stamped artifact is not reproducible here. Supply the stamped CLI artifact or approve re-stamping and regenerating the recipient before the page move.
 
 - [ ] **SA397 — Release v0.90. Tier 2-full, Track 1.**
   **Scope:** consume the final site evidence and the SA547/SA577 publication proof. Follow
@@ -559,92 +561,46 @@ deletion is operator-gated.
 
 - [x] **SA611 — Compare module seal trees without a subtree split. Tier 2-fast, Track 3.**
 
-- [ ] **SA612 — Split the pinned CLI E2E development-workflow class. Tier 2-fast, Track 4.**
-  **Scope:** `scripts/test_e2e.sh` runs each lane with `-n $E2E_XDIST_WORKERS --dist loadscope`
-  (`scripts/test_e2e.sh:824`; the worker default is
-  `min(nproc/2, MemAvailable_GiB/4, 4)`, `scripts/test_e2e.sh:172-189`, which gave 2 workers per lane
-  at 11 GB available). `loadscope` keeps a class on one worker. Measured on 2026-12-07 (`make ci
-  ONLY=e2e`, 1504 s wall including the 52 s `make ci` prerequisite): the Core lane passed 42 tests
-  in 760.8 s and the CLI lane 57 tests in 1443.0 s, and the 11 tests of
-  `TestDevelopmentCommandsE2E` (`quickscale_cli/tests/test_e2e_development_workflow.py:639`) sum to
-  1418.4 s, so that one class is the whole CLI lane and the stage's critical path. A green
-  `make ci-e2e` the same day with 3 workers per lane repeated it: CLI lane 1220.8 s, the class
-  1193.2 s (10 timed tests), Core lane 495.9 s. Its slowest
-  tests: `test_apply_with_docker_runs_migrations_in_container` 375 s,
-  `test_option_change_apply_reconciles_running_backend` 260 s, `test_up_reconciles_own_running_backend`
-  172 s, `test_full_development_workflow` 145 s, `test_up_down_lifecycle` 105 s,
-  `test_up_with_build_flag` 104 s, three more about 76 s. The tests do not share class state: the
-  `test_project` fixture is function-scoped (`:823`) and each node gets its own Docker namespace
-  (`_node_resource_scope`, `:139`). Split the class into three or four classes (or files) balanced
-  by measured time, keeping the autouse cleanup fixtures (`:780`, `:807`) on each. The other CLI
-  lane file, `test_e2e_installed_wheel_lifecycle.py`, is one 396 s test, which becomes the floor.
-  This is option P8 of [e2e-performance-analysis.md](../others/e2e-performance-analysis.md), which
-  also suggests `--dist load` or `worksteal` instead of a split; check the Core lane's class-scoped
-  fixtures before changing the lane-wide mode.
-  **Files:** `quickscale_cli/tests/test_e2e_development_workflow.py` (and any split successor). **Acceptance:** with 2 workers per
-  lane the CLI lane falls from 1443 s to about 1000 s or less and the e2e stage follows it (record
-  workers and load); the same 57 CLI tests pass; no Docker resource is left behind (`make test-e2e`
-  cleanup report). **Dependencies:** none. **Sizing:** one class split. **Gate:** `make test-e2e`.
-  why → user request 2026-12-07
-  **Progress 2026-12-07:** checkpoint `2ca899221` on the detached track-4 worktree, not merged,
-  green: focused checks; the two-worker gate has not run. The class split, per-worker port
-  reservation, retained lock, tests and docs are in the checkpoint.
-  **Triage 2026-12-08 (user):** after two unclean cycles: argument-file and selector-token
-  rejection dropped; lock/cleanup kept without the `CDPATH` part; focus kept, narrowed to `-k`;
-  re-measurement doc kept. This restarts the convergence count with one cycle.
-  **Closure criteria:** (1) the runner's focus interface accepts only `-k <expr>` (node-id and
-  other pytest passthrough removed, with its token guard), proven with real collection per lane;
-  (2) cleanup removes only the runner's `mktemp` directory and the retained-port lock path resolves
-  under the Make recipe's relative invocation, covered for success and early-failure cleanup;
-  (3) the E2E re-measurement procedure uses the runner's supported duration output; (4) the
-  two-worker `make test-e2e` gate passes per Acceptance. Re-review `5a20fc7eb..HEAD` as one delta.
-  **Resume:** read `git log -1 2ca899221` first. The next delivery reviews `5a20fc7eb..HEAD` as
-  one delta, checkpoint included.
+- [x] **SA612 — Split the pinned CLI E2E development-workflow class. Tier 2-fast, Track 4.**
 
-- [ ] **SA613 — Overlap the `test-cov` phases. Tier 2-fast, Track 2.**
-  **Scope:** `make test-cov REQUIRE_BACKUPS_COVERAGE=1` (`Makefile:677`, called from
-  `scripts/check_ci_locally.sh:918`) runs its phases one after another, although each already
-  writes its own `COVERAGE_FILE` in one `mktemp -d` and Phase 3 combines them: so it needs no
-  SA607 change to overlap. Measured on 2026-12-07 (`make ci ONLY=coverage`, 13 workers, load under
-  7): Phase 1 core+cli (`Makefile:702`, one xdist pool over `$(TEST_DIRS)`) 274 s, Phase 1 UI
-  (`:716`) 4 s, Phase 2 backups (`:761`, serial `-n 0` because worker database suffixes do not
-  match the backup URL) 88 s, Phases 3–4 (combine, html, report, json, policy) about 10 s; 382 s in
-  all. Run the UI and backups phases as background workers while Phase 1 runs (reuse
-  `scripts/_qs_jobs.sh` for ordered log replay), give Phase 1 one worker fewer, join before
-  Phase 3, and keep `record_failure` first-failure semantics, the missing-data checks and
-  `REQUIRE_BACKUPS_COVERAGE`. The backups phase needs PostgreSQL; Phase 1 does not, so the overlap
-  adds no database contention. Phase 1 runs core and cli tests marked `integration` too
-  (`-m "not e2e"`), unlike `test-unit`. **Files:** `Makefile` (`test-cov`), possibly a small runner
-  under `scripts/`, `scripts/test_ci_coverage_policy.py` (pins the recipe),
-  `docs/technical/validation_policy.md`. **Acceptance:** the combined result is unchanged (TOTAL
-  93%, equal-weight mean 93.91% on that commit); a failure in any phase still fails the target; the
-  coverage stage takes about Phase 1 plus the combine, not the sum. **Dependencies:** none (Phase 1
-  is shorter after the `loadfile` split, so record both). **Sizing:** one recipe. **Gate:** release tier (shared
-  coverage gate); run `make ci ONLY=coverage`. why → user request 2026-12-07
+- [x] **SA613 — Overlap the `test-cov` phases. Tier 2-fast, Track 2.**
 
 - [x] **SA614 — Run the orgs integration suite on several workers. Tier 2-fast, Track 3.**
+
+- [ ] **SA615a — Record both stage failures for `make retry`. Tier 2-fast, Track 2.**
+  **Scope:** `scripts/check_ci_locally.sh` runs the coverage and integration stages;
+  `mark_stage_start` (`:205`) clears every `lastfailed` cache and `record_stage_failure` (`:217`)
+  records one stage, so when both stages can fail, `make retry` must still see both stages'
+  failures. Keep each stage's bookkeeping and the stage-level fallback for a threshold-only
+  failure, and make a green retry clear only what it replayed. This is the retry-accounting part
+  of SA615, independent of the stage overlap. **Files:** `scripts/check_ci_locally.sh`,
+  `scripts/test_ci_local_parallel.py`. **Acceptance:** a failing coverage stage and a failing
+  integration stage both leave their failing tests replayable by `make retry`; a green retry
+  clears its stage's record; a fully green retry leaves no replay; `CI_PARALLEL=0` keeps the
+  serial path. **Dependencies:** none. **Sizing:** one stage-bookkeeping change.
+  **Gate:** `make test-ci-local-parallel`. why → SA615 part
 
 - [ ] **SA615 — Run the coverage and integration stages of `make ci` at once. Tier 2-full, Track 2.**
   **Scope:** after the static stage, `scripts/check_ci_locally.sh` runs coverage (`:918`) and
   integration (`:935`) strictly in sequence, 382 s + 158 s measured on 2026-12-07; both need the
-  PostgreSQL that `provision_ci_postgres.sh run` owns for the whole script. Three things block a
-  plain overlap. (1) The backups suite runs twice against one database: `test-cov` Phase 2 and the
+  PostgreSQL that `provision_ci_postgres.sh run` owns for the whole script. Two things block a
+  plain overlap once SA615a records both stages' failures. (1) The backups suite runs twice against
+  one database: `test-cov` Phase 2 and the
   integration backups worker both use `QS_BACKUPS_DB_NAME` (exported with its `_QS_BACKUPS_DB_*`
   twin by `scripts/provision_ci_postgres.sh:244-260`), and the suite pins its test database to that
   name (`quickscale_modules/backups/tests/settings.py:75`), so concurrent runs would drop each
   other's database; they are also duplicate work (536 tests: 88 s in coverage, 100 s in
   integration). Remove the duplicate: let the integration backups worker also measure
   `--cov=quickscale_core` into a data file that `test-cov` combines, or give Phase 2 its own
-  provisioned database. (2) `mark_stage_start` (`:205`) clears every `lastfailed` cache and
-  `record_stage_failure` (`:217`) records one stage, so `make retry` must still see both stages'
-  failures. (3) CPU: coverage uses `PYTEST_XDIST_WORKERS` (13 here) and integration up to 12 module
-  processes on 24 cores; share the budget. Keep the serial order under `_QS_CI_PARALLEL=0`, keep
+  provisioned database. (2) CPU: coverage uses `PYTEST_XDIST_WORKERS` (13 here) and integration up
+  to 12 module processes on 24 cores; share the budget. Keep the serial order under `_QS_CI_PARALLEL=0`, keep
   the stop-at-first-failed-stage report readable, and keep e2e after both. **Files:**
   `scripts/check_ci_locally.sh`, `Makefile` (`test-cov`), `scripts/test_integration.sh`,
   `scripts/test_ci_local_parallel.py`, `docs/technical/validation_policy.md`. **Acceptance:** the
   backups suite runs once per `make ci`; coverage numbers and the integration mean (95.58%) are
   unchanged; the two stages finish in about the longer one's time; `make retry` replays failures
-  from either stage; `CI_PARALLEL=0` keeps the old order. **Dependencies:** SA613. **Sizing:** one
+  from either stage (SA615a); `CI_PARALLEL=0` keeps the old order.
+  **Dependencies:** SA615a. **Sizing:** one
   stage fan-out plus the backups dedupe. **Gate:** release tier (shared local gate); run `make ci`
   and `make ci CI_PARALLEL=0`. why → user request 2026-12-07
 
@@ -700,7 +656,11 @@ Post-release watches are in the [v0.91 backlog](roadmap-v91.md#deferred-and-moni
 - `quickscale_core/tests/test_e2e_full_workflow.py::TestDockerIntegration::test_backend_image_reuse_and_warm_build` can fail when a generated frontend container exits during `quickscale up --no-cache` under concurrent load; it passed alone in 387 s on the same tree. (found in SA611)
 - `make check-fast` selects only the local check gates, so a UI-only change selects no gate even though the release-only `ui-snapshots` gate names `quickscale_ui/src/**`; work that needs that gate still runs `make ui-snapshots` or the release tier. (found in SA608)
 - The bap-web donor carries the 0.90 package-owned production settings while it still pins quickscale-core 0.89.0, so its production-settings image build (the Dockerfile's `collectstatic` step) fails until the recipient pins the candidate in (a2); keep the donor read-only and do not build or run its production image before the swap. (found in SA396)
+- The website-migration iterate run executes its blocking `makemigrations` step with the `.env.example` runtime-role URL, so a host without the declared `quickscale_runtime` role fails password authentication; create the role or export a working `QS_RUNTIME_DB_URL` before the run. (found in SA396)
+- The website-migration handoff prompt lists a copy-into-the-existing-repository cutover instead of the procedure's folder swap; follow the procedure's swap and never the generated copy step. (found in SA396)
+- The bap-web recipient's bare `poetry run pytest` fails before the suite at `CREATE DATABASE test_bap_web` because the host runtime role lacks CREATEDB; run the queued Phase 4 backend checks through the recipient's `make test-backend`/`QS_TEST_ENV` together with a database-creating test connection (the procedure's local-only setup or a dedicated role with CREATEDB). (found in SA396)
 - Hosted CI still duplicates harness suites: `ci.yml` runs `make test-integration-worker-pool` and `make test-ci-local-parallel` in its `test` job, which depends on the separate `check-gate-suites` job, and `publish.yml` runs `make test-integration-worker-pool` after `make check-gate-suites` in the same job. (found in SA609)
+- A relative `scripts/test_e2e.sh` invocation fails before sourcing the lane helpers when `CDPATH` contains the repo root, because the script-directory lookup runs `cd` before `pwd`; the lookup predates SA612 and the retained lock path no longer depends on it. (found in SA612)
 
 **Audit-side watches.** The [architecture](../others/arch-audit.md),
 [technical](../others/tech-audit.md) and [coherence](../others/coherence-audit.md) audits retain
