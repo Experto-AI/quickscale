@@ -209,12 +209,13 @@ publication. Upstream-only improvements that do not affect those operations go a
 |---|---|---|---|---|
 | SA619 | Release-gate: split the core runtime settings module | 1 | — | Required |
 | SA620 | Release-gate: split the orgs admin module | 1 | — | Required |
-| SA621 | Release-gate: split decisions.md below its doc cap | 1 | — | Required |
+| SA621 | Release-gate: split decisions.md below its doc cap | 2 | — | Required |
 | SA397 | Release v0.90 | 1 | SA619, SA620, SA621 | Required |
 
 A dash means the task consumes no other open task. Table order adds no edges. SA619–SA621 are one
 grouped v0.90 release-gate delivery: each ticket keeps its own focused gate and review, and the
 group merges back once after the reviewed joined candidate passes the unmodified `make check`
+(SA621 runs on Track 2; its reviewed delta joins Track 1's candidate first)
 ([validation policy](validation_policy.md#candidate-review-and-integration)). Track N uses
 `../quickscale-wt-trackN`. Integrate migration and publication work into `v90` and post-release
 work into `v91`. The readiness tool reports the written queue head and its open dependencies.
@@ -231,24 +232,24 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | SA619 → SA620 → SA621 → SA397 | — |
-| 2 | — | — | — |
+| 1 | — | SA619 → SA620 → SA397 | — |
+| 2 | — | SA621 | — |
 | 3 | — | — | — |
 | 4 | — | — | — |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► SA619 → SA620 … SA397 ► —
-Track 2: — ► — ► —
+Track 2: — ► SA621 ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: SA619 (Track 1)
+Next ready work: SA619 (Track 1), SA621 (Track 2)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA619 | yes: no open dependency | yes: SA619 (scope, files, acceptance and Tier set) | task tier: core facade tests + the file's quality result + vintage gate; joined `make check` before SA397 | as one grouped SA619–SA621 candidate, after clean reviews and the unmodified `make check` | — |
-| 2 | — | no queued work | — | — | — | — |
+| 2 | SA621 | yes: no open dependency | yes: SA621 (scope, files, acceptance and Tier set) | task tier: `test_doc_phrasing.py` + roadmap/docs checks; joined `make check` before SA397 | into Track 1's grouped SA619–SA621 candidate after a clean review | — |
 | 3 | — | no queued work | — | — | — | — |
 | 4 | — | no queued work | — | — | — | — |
 
@@ -381,23 +382,6 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   `make check` before the final merge-back and before SA397; no gate is waived.
   why → v0.90 release gate; the pre-existing quality lead (found in SA615a)
 
-- [ ] **SA621 — Release-gate: split the authoritative decisions document below its cap. Tier 2-full, Track 1.**
-  **Scope:** Move one cohesive topic out of `docs/technical/decisions.md` into a new authoritative
-  companion and leave a short pointer; candidate: the Test-Commons Ownership Rule (anchor
-  `#test-commons-ownership`, no inbound references). Add the new document to the ownership map as
-  **A** and to `docs/index.md`, and preserve every rule and its binding wording.
-  **Files** `docs/technical/decisions.md`, a new `docs/technical/decisions-test-commons.md`,
-  `docs/index.md`, and `docs/technical/ai_hydration_topology.md` only if the include graph needs it.
-  **Acceptance:** `decisions.md` is below 1000 lines; the moved rule keeps its MUST/MUST NOT wording;
-  the ownership map lists the new **A** doc; `docs/index.md` indexes it; `test_doc_phrasing.py` passes;
-  no anchor needs a redirect. **Dependencies:** independent of every other delivery. **Sizing:**
-  Tier 2-full: bounded discovery of the section's inbound references and the docs index/hydration
-  graph; the move is mechanical. **Gate:** focused task-tier evidence:
-  `poetry run pytest quickscale_core/tests/test_doc_phrasing.py -q -o addopts= --no-cov` and the
-  roadmap/docs checks. The joined tree after SA619–SA621 runs the unmodified `make check` before
-  its merge-back and before SA397; no gate is waived.
-  why → v0.90 release gate; the `decisions.md` doc-cap failure (found in SA615a)
-
 - [ ] **SA397 — Release v0.90. Tier 2-full, Track 1.**
   **Scope:** consume the final site evidence and the SA547/SA577 publication proof. Follow
   [publish Phases 6–7](publish_procedure.md#phase-6--publish) on `v90` using the stamped,
@@ -464,6 +448,25 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   documented production-only route).
   **Dependencies:** SA619, SA620, SA621. **Sizing:** release mechanics only. **Gate:** release tier.
   **Audit** `independently-rebuilt-release-candidates`. why → finish-line goal 2
+
+### Track 2 — Release-gate docs split
+
+- [ ] **SA621 — Release-gate: split the authoritative decisions document below its cap. Tier 2-full, Track 2.**
+  **Scope:** Move one cohesive topic out of `docs/technical/decisions.md` into a new authoritative
+  companion and leave a short pointer; candidate: the Test-Commons Ownership Rule (anchor
+  `#test-commons-ownership`, no inbound references). Add the new document to the ownership map as
+  **A** and to `docs/index.md`, and preserve every rule and its binding wording.
+  **Files** `docs/technical/decisions.md`, a new `docs/technical/decisions-test-commons.md`,
+  `docs/index.md`, and `docs/technical/ai_hydration_topology.md` only if the include graph needs it.
+  **Acceptance:** `decisions.md` is below 1000 lines; the moved rule keeps its MUST/MUST NOT wording;
+  the ownership map lists the new **A** doc; `docs/index.md` indexes it; `test_doc_phrasing.py` passes;
+  no anchor needs a redirect. **Dependencies:** independent of every other delivery. **Sizing:**
+  Tier 2-full: bounded discovery of the section's inbound references and the docs index/hydration
+  graph; the move is mechanical. **Gate:** focused task-tier evidence:
+  `poetry run pytest quickscale_core/tests/test_doc_phrasing.py -q -o addopts= --no-cov` and the
+  roadmap/docs checks. The joined tree after SA619–SA621 runs the unmodified `make check` before
+  its merge-back and before SA397; no gate is waived.
+  why → v0.90 release gate; the `decisions.md` doc-cap failure (found in SA615a)
 
 ## Out of scope for this release
 
