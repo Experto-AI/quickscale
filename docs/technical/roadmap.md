@@ -241,12 +241,12 @@ Track 1: SA396 ► SA397 ► —
 Track 2: SA615 ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: none ready
+Next ready work: SA396 (Track 1)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA396 | in progress; (a3) swap delivered on `migrate/v0.90.0`, record unmerged; (b) the maintainer's deploy is next | yes: swapped `~/code/bap-web` on `migrate/v0.90.0` (`c26cc2e`); (b) is the maintainer's deploy | (a3) checks green; (b) deploy and (c) cleanup recorded in `CUTOVER.md` | after (a3)'s roadmap record reviews clean, serialized queue | — |
+| 1 | SA396 | yes: no open dependency | yes: swapped `~/code/bap-web` on `migrate/v0.90.0` (`c26cc2e`); (b) is the maintainer's deploy | (a3) checks green; (b) deploy and (c) cleanup recorded in `CUTOVER.md` | after (a3)'s roadmap record reviews clean, serialized queue | — |
 | 2 | SA615 | in progress in `quickscale-wt-track2` (dirty tree) | yes: resume checkpoint `a6e0d9764` in `quickscale-wt-track2` | release tier (`make ci`; `make ci CI_PARALLEL=0`) | after a clean review of `5a6d88c55..HEAD` (stage-group lead deferred), serialized queue | — |
 | 3 | — | no queued work | — | — | — | — |
 | 4 | — | no queued work | — | — | — | — |
