@@ -524,6 +524,14 @@ def test_frontend_workflows_match_maintained_toolchain_pattern() -> None:
         assert "runner.os }}-pnpm-store-" in content
 
 
+def test_e2e_workflow_uses_maintained_node_pin() -> None:
+    """The hosted E2E workflow carries the maintained Node setup pin too."""
+    repository_root = SCRIPT.parents[1]
+    content = (repository_root / ".github/workflows/e2e.yml").read_text(encoding="utf-8")
+    assert "uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0" in content
+    assert 'node-version: "24.22.1"' in content
+
+
 def test_parallel_replay_and_aggregate_failures(tmp_path: Path) -> None:
     """All static gates run, replay in order, and report multiple failures."""
     result = _run_ci(

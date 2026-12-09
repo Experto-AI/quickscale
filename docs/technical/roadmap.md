@@ -244,7 +244,7 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA397 | in progress in `quickscale-wt-track1` (dirty tree) | yes: SA397 (candidate restamped and seals refreshed 2026-12-09; publication, site binding and Phase 7 closeout await the operator) | release tier on the final tagged tree: installed and generated behavior; TestPyPI promotion and Phase 7 live closeout | into `v90`, then the tagged history into `main`; tag push, site binding and upload are operator-gated | — |
+| 1 | SA397 | in progress; SA397 candidate restamped and orgs resealed 2026-12-09 — release tier, site binding, publication and Phase 7 closeout remain with the operator | yes: SA397 (candidate restamped and seals refreshed 2026-12-09; publication, site binding and Phase 7 closeout await the operator) | release tier on the final tagged tree: installed and generated behavior; TestPyPI promotion and Phase 7 live closeout | into `v90`, then the tagged history into `main`; tag push, site binding and upload are operator-gated | — |
 | 2 | — | no queued work | — | — | — | — |
 | 3 | — | no queued work | — | — | — | — |
 | 4 | — | no queued work | — | — | — | — |
