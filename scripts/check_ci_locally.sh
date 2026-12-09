@@ -31,7 +31,8 @@ show_help() {
     echo "after editing code an earlier stage covers can show a false green."
     echo ""
     echo "Environment:"
-    echo "  _QS_CI_PARALLEL=0  Run static stages serially (default: concurrent fan-out)"
+    echo "  _QS_CI_PARALLEL=0  Run stages serially, including coverage before integration"
+    echo "                     (default: static and database-stage concurrent fan-out)"
     echo ""
     echo "This script runs the primary local development checks:"
     echo "  1. Install dependencies"
@@ -43,8 +44,8 @@ show_help() {
     echo "  8. Type check (mypy)"
     echo "  9. Rendered frontend lint"
     echo "     (frontend lint runs when Node.js and pnpm are available)"
-    echo " 10. Combined coverage checks (core + CLI + backups module with dual-threshold policy)"
-    echo " 11. Integration tests (requires PostgreSQL)"
+    echo " 10. Combined coverage checks (core + CLI + UI kit + backups module with dual-threshold policy)"
+    echo " 11. Integration tests (requires PostgreSQL; overlaps coverage by default and reuses its backups measurement)"
     echo " 12. E2E tests (optional, with --e2e flag)"
     exit 0
 }
@@ -222,13 +223,38 @@ mark_stage_start() {
 # remain replayable together and a green retry can clear each stage's record.
 record_stage_failure() {
     local stage="$1"
+    if [ "${_QS_RETRY:-}" = "1" ]; then
+        # The retry recipe owns the saved record while a replay runs; a child
+        # run must not rewrite it before the outer reconciliation.
+        return 0
+    fi
     local since="${STAGE_STARTED_AT[$stage]:-}"
+    local -a path_args=()
+    local -a fallback_args=()
+    # The coverage and integration stages overlap, so each records only the
+    # test paths it owns: the coverage phase-1/UI caches plus the backups run
+    # belong to coverage, and the other module workers belong to integration.
+    case "$stage" in
+        coverage)
+            path_args=(--include-paths "quickscale_core/,quickscale_cli/,quickscale_ui/,quickscale_modules/backups/")
+            ;;
+        integration)
+            path_args=(--include-paths "quickscale_modules/")
+            if [ "$COVERAGE_HANDOFF_ENABLED" = true ]; then
+                path_args+=(--exclude-paths "quickscale_modules/backups/")
+                # A handoff failure must replay the paired path and report the
+                # integration stage's own result; the standalone integration
+                # run would start its own backups worker.
+                fallback_args=(--fallback "scripts/ci_handoff_retry.sh" --always-fallback)
+            fi
+            ;;
+    esac
     if [ -n "$since" ]; then
         "${REGISTRY_PYTHON[@]}" "$ROOT/scripts/record_failures.py" record \
-            --stage "$stage" --since "$since" || true
+            --stage "$stage" --since "$since" "${path_args[@]}" "${fallback_args[@]}" || true
     else
         "${REGISTRY_PYTHON[@]}" "$ROOT/scripts/record_failures.py" record \
-            --stage "$stage" || true
+            --stage "$stage" "${path_args[@]}" "${fallback_args[@]}" || true
     fi
 }
 
@@ -245,6 +271,17 @@ elif command -v poetry >/dev/null 2>&1; then
 else
     echo "ERROR: unable to locate a supported Python interpreter for $GATE_REGISTRY" >&2
     exit 1
+fi
+# Read the integration worker declaration through the same interpreter
+# selection the integration runner uses: Poetry when available, then the repo
+# venv, then the registry interpreter.  The system registry interpreter may
+# lack tomllib, and the provisioner's own PYTHON path input is untouched.
+if command -v poetry >/dev/null 2>&1; then
+    PROJECT_PYTHON=(poetry run python)
+elif [ -x "$ROOT/.venv/bin/python" ]; then
+    PROJECT_PYTHON=("$ROOT/.venv/bin/python")
+else
+    PROJECT_PYTHON=("${REGISTRY_PYTHON[@]}")
 fi
 declare -a LOCAL_CONFORMANCE_GATE_IDS=()
 declare -a LOCAL_CONFORMANCE_GATE_TARGETS=()
@@ -318,17 +355,37 @@ load_local_conformance_gates
 source "$ROOT/scripts/_qs_jobs.sh"
 
 WORKER_TEMP_DIR=""
+COVERAGE_HANDOFF_DIR=""
+DATABASE_STAGE_TEMP_DIR=""
 declare -a WORKER_PIDS=()
 declare -a WORKER_ORDER=()
 WORKER_TRAP_TERM=""
 WORKER_TRAP_INT=""
 WORKER_TRAP_HUP=""
 WORKER_SIGNAL_HANDLING=false
+DB_SIGNAL_HANDLING=false
+DB_STAGE_PIDS_READY=false
+DB_PENDING_SIGNAL=""
+KEEP_TEMP_FILES_ON_EXIT=false
 WORKER_WAIT_PID=""
+COVERAGE_STAGE_PID=""
+INTEGRATION_STAGE_PID=""
+DB_TRAP_TERM=""
+DB_TRAP_INT=""
+DB_TRAP_HUP=""
 
 cleanup_temp_files() {
+    if [ "$KEEP_TEMP_FILES_ON_EXIT" = true ]; then
+        return 0
+    fi
     if [ -n "${WORKER_TEMP_DIR:-}" ] && [ -d "$WORKER_TEMP_DIR" ]; then
         rm -rf "$WORKER_TEMP_DIR"
+    fi
+    if [ -n "${DATABASE_STAGE_TEMP_DIR:-}" ] && [ -d "$DATABASE_STAGE_TEMP_DIR" ]; then
+        rm -rf "$DATABASE_STAGE_TEMP_DIR"
+    fi
+    if [ -n "${COVERAGE_HANDOFF_DIR:-}" ] && [ -d "$COVERAGE_HANDOFF_DIR" ]; then
+        rm -rf "$COVERAGE_HANDOFF_DIR"
     fi
 }
 
@@ -388,6 +445,28 @@ _worker_pid_is_owned() {
     return 1
 }
 
+_collect_owned_descendants() {
+    local pid="$1"
+    local child
+
+    while IFS= read -r child; do
+        [ -n "$child" ] || continue
+        printf '%s\n' "$child"
+        _collect_owned_descendants "$child"
+    done < <(pgrep -P "$pid" 2>/dev/null || true)
+}
+
+_pid_is_running() {
+    local pid="$1"
+    local stat
+
+    stat="$(ps -o stat= -p "$pid" 2>/dev/null)" || return 1
+    case "$stat" in
+        ''|Z*) return 1 ;;
+    esac
+    return 0
+}
+
 _handle_static_gate_signal() {
     local signal_name="$1"
     local exit_code="$2"
@@ -427,6 +506,88 @@ _handle_static_gate_signal() {
     cleanup_temp_files
     WORKER_TEMP_DIR=""
     exit "$exit_code"
+}
+
+_handle_db_stage_signal() {
+    local signal_name="$1"
+    local pid
+    local child
+    local deadline
+    local alive=1
+    local -a owned_pids=()
+
+    # The first signal is authoritative, including one deferred across worker
+    # registration; a later different signal must not replace it.
+    if [ -n "$DB_PENDING_SIGNAL" ] && [ "$signal_name" != "$DB_PENDING_SIGNAL" ]; then
+        return 0
+    fi
+    if [ "$DB_STAGE_PIDS_READY" != true ]; then
+        # A signal can land after a worker starts but before its PID is
+        # recorded.  Remember it and handle it once both PIDs are registered,
+        # so the launched worker is not left behind.
+        if [ -z "$DB_PENDING_SIGNAL" ]; then
+            DB_PENDING_SIGNAL="$signal_name"
+        fi
+        return 0
+    fi
+    # A second signal while reaping must not recurse.
+    if [ "$DB_SIGNAL_HANDLING" = true ]; then
+        return 0
+    fi
+    DB_SIGNAL_HANDLING=true
+    echo "" >&2
+    echo "⚠ Received SIG${signal_name}, terminating database stage workers..." >&2
+    # Capture the whole tree before signalling: a wrapper can exit on the
+    # signal while a descendant is still shutting down or ignoring it.
+    for pid in "${COVERAGE_STAGE_PID:-}" "${INTEGRATION_STAGE_PID:-}"; do
+        if [ -n "$pid" ] && _worker_pid_is_active "$pid"; then
+            while IFS= read -r child; do
+                owned_pids+=("$child")
+            done < <(_collect_owned_descendants "$pid")
+            owned_pids+=("$pid")
+            _kill_descendants "$pid" "$signal_name"
+        fi
+    done
+    for pid in "${COVERAGE_STAGE_PID:-}" "${INTEGRATION_STAGE_PID:-}"; do
+        if [ -n "$pid" ] && _worker_pid_is_owned "$pid"; then
+            wait "$pid" 2>/dev/null || true
+        fi
+    done
+    deadline=$((SECONDS + 10))
+    while [ "$SECONDS" -lt "$deadline" ]; do
+        alive=0
+        for pid in "${owned_pids[@]:-}"; do
+            if [ -n "$pid" ] && _pid_is_running "$pid"; then
+                alive=1
+                break
+            fi
+        done
+        [ "$alive" -eq 0 ] && break
+        sleep 0.1
+    done
+    if [ "$alive" -eq 1 ]; then
+        for pid in "${owned_pids[@]:-}"; do
+            if [ -n "$pid" ]; then
+                kill -KILL "$pid" 2>/dev/null || true
+            fi
+        done
+        sleep 0.2
+        for pid in "${owned_pids[@]:-}"; do
+            if [ -n "$pid" ] && _pid_is_running "$pid"; then
+                KEEP_TEMP_FILES_ON_EXIT=true
+                echo "⚠ A database stage descendant (PID ${pid}) survived; keeping the stage logs and handoff for diagnosis." >&2
+                break
+            fi
+        done
+    fi
+    COVERAGE_STAGE_PID=""
+    INTEGRATION_STAGE_PID=""
+    cleanup_temp_files
+    # Keep the other signal traps armed while shutting down (a second signal is
+    # ignored by the re-entry guard); then die by the first signal.
+    trap - "$signal_name"
+    kill -"$signal_name" "$$" 2>/dev/null || true
+    exit 1
 }
 
 echo "╔════════════════════════════════════════╗"
@@ -883,37 +1044,409 @@ if [ -n "$SAVED_PGPORT" ]; then export PGPORT="$SAVED_PGPORT"; else unset PGPORT
 # Track overall status for the serial stages that follow the static fan-out.
 FAILED=false
 
-if stage_enabled coverage; then
+# --- Database-dependent stages: coverage and integration -------------------
+#
+# Both stages use the PostgreSQL lease and, today, the same backups test
+# database.  When both are selected the coverage stage runs the backups suite
+# once (its Phase 2 now measures core + backups) and hands the data to the
+# integration stage, which rebuilds the module mean/floor from it instead of
+# running the suite again.  That makes a safe overlap possible; the default is
+# concurrent, and _QS_CI_PARALLEL=0 keeps the old serial order.
+COVERAGE_HANDOFF_ENABLED=false
+INTEGRATION_JOB_CAP=""
+COMPUTED_COVERAGE_WORKERS=""
+DB_STAGE_OVERLAP=true
+DB_STAGE_OVERLAP_REASON=""
+MAX_MODULE_WORKERS_UNREADABLE=false
+MODULE_WORKER_COSTS=()
+PAIRED_RETRY_COVERAGE_FAILED=false
+
+compute_coverage_worker_budget() {
+    local raw="${PYTEST_XDIST_WORKERS:-}"
+    local cpus
+    local memgb
+    local budget
+    case "$raw" in
+        '')
+            cpus="$(nproc 2>/dev/null || echo 4)"
+            memgb="$(awk '/MemAvailable/{printf "%d", $2/1024/1024}' /proc/meminfo 2>/dev/null || echo 8)"
+            budget="$cpus"
+            [ "$memgb" -lt "$budget" ] && budget="$memgb"
+            [ "$budget" -gt 16 ] && budget=16
+            [ "$budget" -lt 1 ] && budget=1
+            ;;
+        0|off|serial|none)
+            budget=0
+            ;;
+        auto|logical)
+            budget="$(nproc 2>/dev/null || echo 4)"
+            ;;
+        *[!0-9]*)
+            # pytest owns the error for an unknown value; assume one worker for
+            # the overlap budget so the second stage is not over-subscribed.
+            budget=1
+            ;;
+        *)
+            budget=$((10#$raw))
+            ;;
+    esac
+    printf '%s\n' "$budget"
+}
+
+read_module_worker_costs() {
+    local counts
+    local module
+    local workers
+    local tests_dir
+    local -A declared=()
+    MODULE_WORKER_COSTS=()
+    if ! counts=$("${PROJECT_PYTHON[@]}" "$ROOT/scripts/_integration_worker_counts.py" 2>/dev/null); then
+        MAX_MODULE_WORKERS_UNREADABLE=true
+        return 0
+    fi
+    while read -r module workers _; do
+        case "$workers" in ''|*[!0-9]*) continue ;; esac
+        declared["$module"]="$workers"
+    done <<< "$counts"
+    for tests_dir in "$ROOT"/quickscale_modules/*/tests; do
+        [ -d "$tests_dir" ] || continue
+        module="$(basename "$(dirname "$tests_dir")")"
+        # The coverage stage owns the single backups run when both stages are
+        # selected; the integration stage never launches that worker then, so
+        # its declaration must not consume the integration share.
+        [ "$module" = "backups" ] && continue
+        MODULE_WORKER_COSTS+=("${declared[$module]:-1}")
+    done
+    return 0
+}
+
+coverage_phase_processes() {
+    local workers="$1"
+    case "$workers" in
+        0|1)
+            # Phase 1, UI kit and backups each run one process concurrently.
+            printf '3\n'
+            ;;
+        *)
+            # run_coverage_phases.sh gives Phase 1 workers-1, the UI kit one
+            # and backups one for normal values.  Its digit-count guard (more
+            # than six digits) forwards an absurd value instead of splitting.
+            # These are worker slots; pytest's controller processes are not
+            # counted.
+            if [ "${#workers}" -gt 6 ]; then
+                printf '%s\n' "$((workers + 2))"
+            else
+                printf '%s\n' "$((workers + 1))"
+            fi
+            ;;
+    esac
+}
+
+compute_db_stage_budgets() {
+    local raw="${PYTEST_XDIST_WORKERS:-}"
+    local coverage_budget
+    local original_coverage_budget
+    local coverage_processes
+    local cpus
+    local integration_available
+    local max_module_workers=1
+    local shortfall
+    local cost
+    local cost_sum
+    local cap
+    local -a sorted_costs=()
+    case "$raw" in
+        ''|auto|logical|off|serial|none) : ;;
+        *[!0-9]*)
+            # Leave the coverage lane to reject its own invalid value; keep the
+            # integration lane from fanning out beside it.
+            COMPUTED_COVERAGE_WORKERS=""
+            INTEGRATION_JOB_CAP=1
+            return 0
+            ;;
+    esac
+    cpus="$(nproc 2>/dev/null || echo 4)"
+    coverage_budget="$(compute_coverage_worker_budget)"
+    original_coverage_budget="$coverage_budget"
+    read_module_worker_costs
+    for cost in "${MODULE_WORKER_COSTS[@]:-}"; do
+        [ -n "$cost" ] || continue
+        [ "$cost" -gt "$max_module_workers" ] && max_module_workers="$cost"
+    done
+    if [ "$MAX_MODULE_WORKERS_UNREADABLE" = true ]; then
+        DB_STAGE_OVERLAP=false
+        DB_STAGE_OVERLAP_REASON="integration worker declaration unreadable"
+        COMPUTED_COVERAGE_WORKERS="$original_coverage_budget"
+        INTEGRATION_JOB_CAP=""
+        return 0
+    fi
+    coverage_processes="$(coverage_phase_processes "$coverage_budget")"
+    integration_available=$((cpus - coverage_processes))
+    if [ "$integration_available" -lt "$max_module_workers" ]; then
+        # A module's declared xdist fan-out is the integration lane's floor;
+        # take the shortfall from coverage so both stages fit the host.
+        shortfall=$((max_module_workers - integration_available))
+        coverage_budget=$((coverage_budget - shortfall))
+        [ "$coverage_budget" -lt 1 ] && coverage_budget=1
+        coverage_processes="$(coverage_phase_processes "$coverage_budget")"
+        integration_available=$((cpus - coverage_processes))
+    fi
+    if [ $((coverage_processes + max_module_workers)) -gt "$cpus" ]; then
+        # Even the smallest concurrent coverage lane plus one module's declared
+        # fan-out cannot fit: keep the serial order, still handing the single
+        # backups run from coverage to integration.
+        DB_STAGE_OVERLAP=false
+        DB_STAGE_OVERLAP_REASON="Host worker budget cannot fit both database stages at once"
+        COMPUTED_COVERAGE_WORKERS="$original_coverage_budget"
+        INTEGRATION_JOB_CAP=""
+        return 0
+    fi
+    # `_QS_INTEGRATION_JOBS` counts modules, not their xdist workers.  Several
+    # declared modules can run together, so the worst case is the sum of the
+    # largest admitted fan-outs; take the largest module count whose costs fit.
+    mapfile -t sorted_costs < <(printf '%s\n' "${MODULE_WORKER_COSTS[@]:-}" | sort -rn)
+    cap=0
+    cost_sum=0
+    for cost in "${sorted_costs[@]:-}"; do
+        [ -n "$cost" ] || continue
+        if [ $((cost_sum + cost)) -le "$integration_available" ]; then
+            cost_sum=$((cost_sum + cost))
+            cap=$((cap + 1))
+        else
+            break
+        fi
+    done
+    if [ "$cap" -lt 1 ]; then
+        # Even the smallest module fan-out cannot fit beside coverage.
+        DB_STAGE_OVERLAP=false
+        DB_STAGE_OVERLAP_REASON="Host worker budget cannot fit both database stages at once"
+        COMPUTED_COVERAGE_WORKERS="$original_coverage_budget"
+        INTEGRATION_JOB_CAP=""
+        return 0
+    fi
+    COMPUTED_COVERAGE_WORKERS="$coverage_budget"
+    INTEGRATION_JOB_CAP="$cap"
+    if [ -n "${_QS_INTEGRATION_JOBS:-}" ]; then
+        case "$_QS_INTEGRATION_JOBS" in
+            ''|*[!0-9]*) : ;;
+            *)
+                # A positive caller limit is an upper bound, never permission
+                # to bypass the host-fit share; 0 keeps the computed share.
+                if [ "$_QS_INTEGRATION_JOBS" -gt 0 ] && [ "$_QS_INTEGRATION_JOBS" -lt "$INTEGRATION_JOB_CAP" ]; then
+                    INTEGRATION_JOB_CAP="$_QS_INTEGRATION_JOBS"
+                fi
+                ;;
+        esac
+    fi
+    return 0
+}
+
+report_database_stage_failure() {
+    local stage="$1"
+    echo ""
+    echo "╔════════════════════════════════════════╗"
+    case "$stage" in
+        coverage)
+            echo "║   ✗ Coverage Checks Failed             ║"
+            ;;
+        integration)
+            echo "║   ✗ Integration Tests Failed           ║"
+            ;;
+    esac
+    echo "╚════════════════════════════════════════╝"
+}
+
+write_coverage_handoff_marker() {
+    local coverage_exit="$1"
+    if [ "$COVERAGE_HANDOFF_ENABLED" = true ]; then
+        printf 'exit=%s\n' "$coverage_exit" > "$COVERAGE_HANDOFF_DIR/coverage-stage.done.tmp"
+        mv "$COVERAGE_HANDOFF_DIR/coverage-stage.done.tmp" "$COVERAGE_HANDOFF_DIR/coverage-stage.done"
+    fi
+}
+
+write_db_stage_results() {
+    local coverage_result="$1"
+    local integration_result="$2"
+    if [ -n "${_QS_CI_STAGE_RESULT_FILE:-}" ]; then
+        printf 'coverage=%s\nintegration=%s\n' "$coverage_result" "$integration_result" > "$_QS_CI_STAGE_RESULT_FILE.tmp"
+        mv "$_QS_CI_STAGE_RESULT_FILE.tmp" "$_QS_CI_STAGE_RESULT_FILE"
+    fi
+}
+
+run_coverage_stage() {
+    if [ "$COVERAGE_HANDOFF_ENABLED" = true ]; then
+        if [ -n "$COMPUTED_COVERAGE_WORKERS" ]; then
+            # A command-line assignment is authoritative over the caller's
+            # PYTEST_XDIST_WORKERS propagated through MAKEFLAGS; an environment
+            # assignment would lose to a `make ci PYTEST_XDIST_WORKERS=...`.
+            _QS_CI_COVERAGE_DIR="$COVERAGE_HANDOFF_DIR" \
+                make test-cov REQUIRE_BACKUPS_COVERAGE=1 \
+                PYTEST_XDIST_WORKERS="$COMPUTED_COVERAGE_WORKERS"
+        else
+            _QS_CI_COVERAGE_DIR="$COVERAGE_HANDOFF_DIR" make test-cov REQUIRE_BACKUPS_COVERAGE=1
+        fi
+    else
+        make test-cov REQUIRE_BACKUPS_COVERAGE=1
+    fi
+}
+
+run_integration_stage() {
+    if [ "$COVERAGE_HANDOFF_ENABLED" = true ]; then
+        _QS_BACKUPS_COVERAGE_DIR="$COVERAGE_HANDOFF_DIR" \
+            _QS_INTEGRATION_JOBS="${INTEGRATION_JOB_CAP:-${_QS_INTEGRATION_JOBS:-}}" \
+            ./scripts/test_integration.sh
+    else
+        ./scripts/test_integration.sh
+    fi
+}
+
+if stage_enabled coverage && stage_enabled integration; then
+    COVERAGE_HANDOFF_ENABLED=true
+    COVERAGE_HANDOFF_DIR="$(mktemp -d "${TMPDIR:-/tmp}/quickscale-ci-coverage.XXXXXX")"
+    if [ "${_QS_CI_PARALLEL:-1}" != "0" ]; then
+        if [ -n "${_QS_INTEGRATION_JOBS:-}" ]; then
+            if ! qs_validate_jobs "$_QS_INTEGRATION_JOBS" >/dev/null; then
+                exit 2
+            fi
+        fi
+        compute_db_stage_budgets
+    fi
+fi
+
+if stage_enabled coverage && stage_enabled integration && [ "${_QS_CI_PARALLEL:-1}" != "0" ] && [ "$DB_STAGE_OVERLAP" = true ]; then
     echo ""
     echo "[10/${TOTAL_STAGES}] Running coverage checks (core + CLI + UI kit + backups)..."
+    echo "[11/${TOTAL_STAGES}] Running integration tests..."
+    echo "  The two stages overlap; the backups suite runs once in the coverage stage."
+    if [ -n "$INTEGRATION_JOB_CAP" ]; then
+        echo "  Integration module slots are capped at ${INTEGRATION_JOB_CAP} (with declared xdist fan-out) while coverage runs."
+    fi
     mark_stage_start coverage
-    make test-cov REQUIRE_BACKUPS_COVERAGE=1 || FAILED=true
-
-    if [ "$FAILED" = true ]; then
-        record_stage_failure coverage
+    mark_stage_start integration
+    DB_STAGE_PIDS_READY=false
+    DB_PENDING_SIGNAL=""
+    DB_TRAP_TERM=$(trap -p TERM)
+    DB_TRAP_INT=$(trap -p INT)
+    DB_TRAP_HUP=$(trap -p HUP)
+    trap '_handle_db_stage_signal TERM' TERM
+    trap '_handle_db_stage_signal INT' INT
+    trap '_handle_db_stage_signal HUP' HUP
+    DATABASE_STAGE_TEMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/quickscale-ci-db.XXXXXX")"
+    coverage_log="$DATABASE_STAGE_TEMP_DIR/coverage.log"
+    integration_log="$DATABASE_STAGE_TEMP_DIR/integration.log"
+    # Each stage gets its own session/process group.  The provisioner signals
+    # the CI's process group on interruption; without this the wrappers would
+    # die before the handler could observe their descendant trees.
+    export COVERAGE_HANDOFF_ENABLED COMPUTED_COVERAGE_WORKERS COVERAGE_HANDOFF_DIR INTEGRATION_JOB_CAP
+    export -f run_coverage_stage run_integration_stage
+    if command -v setsid >/dev/null 2>&1; then
+        setsid --wait env --default-signal=HUP --default-signal=INT --default-signal=TERM \
+            bash -c 'set -euo pipefail; trap - HUP INT TERM; run_coverage_stage' > "$coverage_log" 2>&1 &
+        COVERAGE_STAGE_PID=$!
+        setsid --wait env --default-signal=HUP --default-signal=INT --default-signal=TERM \
+            bash -c 'set -euo pipefail; trap - HUP INT TERM; run_integration_stage' > "$integration_log" 2>&1 &
+        INTEGRATION_STAGE_PID=$!
+    else
+        ( trap - HUP INT TERM; run_coverage_stage ) > "$coverage_log" 2>&1 &
+        COVERAGE_STAGE_PID=$!
+        ( trap - HUP INT TERM; run_integration_stage ) > "$integration_log" 2>&1 &
+        INTEGRATION_STAGE_PID=$!
+    fi
+    DB_STAGE_PIDS_READY=true
+    if [ -n "$DB_PENDING_SIGNAL" ]; then
+        _handle_db_stage_signal "$DB_PENDING_SIGNAL"
+    fi
+    coverage_pid="$COVERAGE_STAGE_PID"
+    integration_pid="$INTEGRATION_STAGE_PID"
+    coverage_exit=0
+    wait "$coverage_pid" || coverage_exit=$?
+    write_coverage_handoff_marker "$coverage_exit"
+    integration_exit=0
+    wait "$integration_pid" || integration_exit=$?
+    write_db_stage_results "$coverage_exit" "$integration_exit"
+    COVERAGE_STAGE_PID=""
+    INTEGRATION_STAGE_PID=""
+    if [ -n "$DB_TRAP_TERM" ]; then eval "$DB_TRAP_TERM"; else trap - TERM; fi
+    if [ -n "$DB_TRAP_INT" ]; then eval "$DB_TRAP_INT"; else trap - INT; fi
+    if [ -n "$DB_TRAP_HUP" ]; then eval "$DB_TRAP_HUP"; else trap - HUP; fi
+    DB_TRAP_TERM=""
+    DB_TRAP_INT=""
+    DB_TRAP_HUP=""
+    # Keep the DB handler authoritative until the original traps are back: a
+    # signal in that window must not fall through to a success message.
+    DB_STAGE_PIDS_READY=false
+    cat "$coverage_log"
+    cat "$integration_log"
+    if [ "$coverage_exit" -ne 0 ] || [ "$integration_exit" -ne 0 ]; then
         echo ""
-        echo "╔════════════════════════════════════════╗"
-        echo "║   ✗ Coverage Checks Failed             ║"
-        echo "╚════════════════════════════════════════╝"
+        echo "Database stage failure attribution:"
+        if [ "$coverage_exit" -ne 0 ]; then
+            echo "  ✗ Coverage Checks (exit ${coverage_exit})"
+            report_database_stage_failure coverage
+            record_stage_failure coverage
+        fi
+        if [ "$integration_exit" -ne 0 ]; then
+            echo "  ✗ Integration Tests (exit ${integration_exit})"
+            report_database_stage_failure integration
+            record_stage_failure integration
+        fi
         exit 1
     fi
     echo "✓ Combined coverage checks passed (90% equal-weight package mean, 80% per-file)"
-fi
-
-if stage_enabled integration; then
-    echo ""
-    echo "[11/${TOTAL_STAGES}] Running integration tests..."
-    mark_stage_start integration
-    ./scripts/test_integration.sh || FAILED=true
-    if [ "$FAILED" = true ]; then
-        record_stage_failure integration
+    echo "✓ Integration tests passed"
+else
+    if stage_enabled coverage && stage_enabled integration && [ "${_QS_CI_PARALLEL:-1}" != "0" ]; then
         echo ""
-        echo "╔════════════════════════════════════════╗"
-        echo "║   ✗ Integration Tests Failed           ║"
-        echo "╚════════════════════════════════════════╝"
+        echo "  ${DB_STAGE_OVERLAP_REASON:-Host worker budget cannot fit both database stages at once}; keeping the serial order."
+    fi
+    if stage_enabled coverage; then
+        echo ""
+        echo "[10/${TOTAL_STAGES}] Running coverage checks (core + CLI + UI kit + backups)..."
+        mark_stage_start coverage
+        coverage_exit=0
+        run_coverage_stage || coverage_exit=$?
+        write_coverage_handoff_marker "$coverage_exit"
+        write_db_stage_results "$coverage_exit" "skipped"
+
+        if [ "$coverage_exit" -ne 0 ]; then
+            FAILED=true
+            record_stage_failure coverage
+            report_database_stage_failure coverage
+            if [ "${_QS_CI_PAIRED_RETRY:-0}" != "1" ]; then
+                exit 1
+            fi
+            # A paired retry must still evaluate integration against the
+            # single backups handoff; ordinary serial CI keeps its stop rule.
+            PAIRED_RETRY_COVERAGE_FAILED=true
+        else
+            echo "✓ Combined coverage checks passed (90% equal-weight package mean, 80% per-file)"
+        fi
+    fi
+
+    if stage_enabled integration; then
+        echo ""
+        echo "[11/${TOTAL_STAGES}] Running integration tests..."
+        mark_stage_start integration
+        integration_exit=0
+        run_integration_stage || integration_exit=$?
+        if [ "${coverage_exit:-}" != "" ]; then
+            write_db_stage_results "$coverage_exit" "$integration_exit"
+        else
+            write_db_stage_results "skipped" "$integration_exit"
+        fi
+        if [ "$integration_exit" -ne 0 ]; then
+            FAILED=true
+            record_stage_failure integration
+            report_database_stage_failure integration
+            exit 1
+        fi
+        echo "✓ Integration tests passed"
+    fi
+    if [ "$PAIRED_RETRY_COVERAGE_FAILED" = true ]; then
+        echo ""
+        echo "Coverage failed independently; the paired retry still evaluated integration against the single backups handoff."
         exit 1
     fi
-    echo "✓ Integration tests passed"
 fi
 
 # Optional E2E tests

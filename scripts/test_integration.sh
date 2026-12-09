@@ -33,6 +33,17 @@ SHOW_FULL_OUTPUT=false
 COVERAGE_MEAN_THRESHOLD=90
 FILE_COVERAGE_THRESHOLD=80
 
+# Local-CI overlap handoff.  When check_ci_locally.sh overlaps the coverage and
+# integration stages, the coverage stage's Phase 2 runs the backups suite once
+# and leaves its coverage data behind; this runner skips its own backups worker
+# and evaluates that single run for the module mean and the per-file floor.
+BACKUPS_COVERAGE_HANDOFF_DIR="${_QS_BACKUPS_COVERAGE_DIR:-}"
+BACKUPS_COVERAGE_HANDOFF=false
+BACKUPS_COVERAGE_HANDOFF_TIMEOUT="${_QS_BACKUPS_COVERAGE_HANDOFF_TIMEOUT:-1800}"
+if [ -n "$BACKUPS_COVERAGE_HANDOFF_DIR" ]; then
+  BACKUPS_COVERAGE_HANDOFF=true
+fi
+
 # ---------------------------------------------------------------------------
 # SA76 — Ticketed quarantine for known integration-gate failures
 # ---------------------------------------------------------------------------
@@ -448,6 +459,89 @@ run_pytest_stage() {
   return 0
 }
 
+wait_for_backups_coverage_handoff() {
+  local marker="$BACKUPS_COVERAGE_HANDOFF_DIR/coverage-stage.done"
+  local deadline=$((SECONDS + BACKUPS_COVERAGE_HANDOFF_TIMEOUT))
+  while [ ! -f "$marker" ]; do
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      echo "  → backups coverage handoff did not arrive within ${BACKUPS_COVERAGE_HANDOFF_TIMEOUT}s"
+      return 1
+    fi
+    sleep 2
+  done
+}
+
+evaluate_backups_coverage_handoff() {
+  # The coverage stage's Phase 2 measured quickscale_core and the backups
+  # module in one run.  Rebuild the module-only XML/mean and per-file floor
+  # from that data file, so the integration mean is the same value the module
+  # worker would have produced without running the suite a second time.
+  local handoff_dir="$1"
+  local data_file=""
+  local coverage_xml
+  local coverage_report
+  local handoff_pct
+  local low_coverage_lines
+  local coverage_policy_exit=0
+  local quarantine_ticket=""
+
+  wait_for_backups_coverage_handoff || return 1
+  if [ ! -f "$handoff_dir/phase2-data-file" ]; then
+    echo "  → backups coverage handoff is missing its data-file declaration"
+    return 1
+  fi
+  IFS= read -r data_file < "$handoff_dir/phase2-data-file" || true
+  if [ -z "$data_file" ] || [ ! -f "$data_file" ]; then
+    echo "  → backups coverage handoff data file is missing: ${data_file:-<unset>}"
+    return 1
+  fi
+
+  coverage_xml="$(mktemp)"
+  coverage_report="$(mktemp)"
+  if ! run_repo_tool coverage xml \
+    --data-file="$data_file" \
+    --include='quickscale_modules/backups/*' \
+    --fail-under=0 \
+    -o "$coverage_xml"; then
+    echo "  → backups coverage handoff has no measurable module data"
+    rm -f "$coverage_xml" "$coverage_report"
+    return 1
+  fi
+  handoff_pct="$(extract_coverage_percent "$coverage_xml" || true)"
+  if [ -z "$handoff_pct" ]; then
+    echo "  → backups coverage handoff produced no readable coverage percentage"
+    rm -f "$coverage_xml" "$coverage_report"
+    return 1
+  fi
+  persist_module_coverage_xml "module backups" "$coverage_xml"
+
+  if is_quarantined backups; then
+    quarantine_ticket="$(get_quarantine_ticket backups)"
+    echo "  → module backups coverage recorded: ${handoff_pct}% (quarantined — ${quarantine_ticket})"
+  else
+    printf 'module backups|%s\n' "$handoff_pct" >> "$COVERAGE_RESULTS_FILE"
+    echo "  → module backups coverage recorded: ${handoff_pct}%"
+    if [ "${_QS_SKIP_COVERAGE_GATE:-}" != "1" ]; then
+      if run_repo_tool coverage report \
+        --data-file="$data_file" \
+        --include='quickscale_modules/backups/*' \
+        -m --fail-under=0 > "$coverage_report"; then
+        low_coverage_lines="$(extract_low_coverage_lines "$coverage_report")"
+        if [ -n "$low_coverage_lines" ]; then
+          coverage_policy_exit=1
+          echo "  → Files below ${FILE_COVERAGE_THRESHOLD}% coverage:"
+          printf '%s\n' "$low_coverage_lines"
+        fi
+      else
+        coverage_policy_exit=1
+        echo "  → backups coverage report failed for the handoff data"
+      fi
+    fi
+  fi
+  rm -f "$coverage_xml" "$coverage_report"
+  return "$coverage_policy_exit"
+}
+
 echo "🧪 Running integration tests (module suites requiring PostgreSQL)..."
 echo "  Required role attributes: LOGIN CREATEDB NOINHERIT NOBYPASSRLS NOSUPERUSER"
 echo "  (see scripts/test_isolation_conformance.sh for role-creation pattern)"
@@ -549,6 +643,15 @@ if [ -d "quickscale_modules" ]; then
         # WORKER_ORDER already populated in first pass; second pass launches
         # workers with the (possibly capped) _QS_JOBS bound.
 
+        # In the local-CI overlap the coverage stage already ran this suite and
+        # left its data behind; evaluate it after the other workers join
+        # instead of dropping the shared database a second time.
+        if [ "$mod_name" = "backups" ] && [ "$BACKUPS_COVERAGE_HANDOFF" = true ]; then
+          if [ -z "${_QS_TEST_MODULE:-}" ] || [ "$_QS_TEST_MODULE" = "backups" ]; then
+            continue
+          fi
+        fi
+
         quarantine_flag=""
         if is_quarantined "$mod_name"; then
           quarantine_flag="$(get_quarantine_ticket "$mod_name")"
@@ -611,6 +714,16 @@ if [ -d "quickscale_modules" ]; then
 
   # Wait for remaining workers and capture exit codes
   _qs_join_workers || EXIT_CODE=1
+
+  # The coverage stage's single backups run feeds this stage's mean and floor.
+  if [ "$BACKUPS_COVERAGE_HANDOFF" = true ]; then
+    if [ -z "${_QS_TEST_MODULE:-}" ] || [ "$_QS_TEST_MODULE" = "backups" ]; then
+      (
+        COVERAGE_RESULTS_FILE="$WORKER_TEMP_DIR/results_backups"
+        evaluate_backups_coverage_handoff "$BACKUPS_COVERAGE_HANDOFF_DIR"
+      ) > "$WORKER_TEMP_DIR/log_backups" 2>&1 || EXIT_CODE=1
+    fi
+  fi
 
   # Replay captured worker output in original module order so the
   # deterministic summary structure is preserved.

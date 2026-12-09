@@ -616,8 +616,8 @@ def test_retry_attempts_every_recorded_command(tmp_path: Path) -> None:
     assert " record " not in calls
 
 
-def test_unscoped_fallback_retry_keeps_the_child_record(tmp_path: Path) -> None:
-    """The child's aggregate record must survive an unscoped fallback retry."""
+def test_unscoped_fallback_retry_suppresses_the_child_record(tmp_path: Path) -> None:
+    """The retry recipe owns the record; a fallback child must not rewrite it."""
     result = _run_make(
         tmp_path,
         "retry",
@@ -626,9 +626,10 @@ def test_unscoped_fallback_retry_keeps_the_child_record(tmp_path: Path) -> None:
     )
     assert result.returncode != 0
     calls = (tmp_path / "calls.log").read_text(encoding="utf-8")
-    record_calls = [line for line in calls.splitlines() if " record " in line]
-    assert len(record_calls) == 1
-    assert (tmp_path / "recorded-sections.log").read_text(encoding="utf-8").splitlines() == ["core"]
+    assert " record " not in calls
+    retain_calls = [line for line in calls.splitlines() if " retain " in line]
+    assert len(retain_calls) == 1
+    assert "--keep unit:fallback," in retain_calls[0]
 
 
 def test_green_retry_clears_the_record(tmp_path: Path) -> None:
@@ -686,10 +687,8 @@ def test_both_failed_stages_are_retained_together(tmp_path: Path) -> None:
     assert "--keep coverage:fallback,integration:fallback," in retain_calls[0]
 
 
-def test_entry_commands_suppress_child_recording_but_fallbacks_do_not(
-    tmp_path: Path,
-) -> None:
-    """A focused entry cannot overwrite a sibling/stage record; a fallback can refresh it."""
+def test_all_replay_commands_suppress_child_recording(tmp_path: Path) -> None:
+    """Every replay command suppresses child recording; the outer reconciliation owns the record."""
     result = _run_make(
         tmp_path,
         "retry",
@@ -700,7 +699,7 @@ def test_entry_commands_suppress_child_recording_but_fallbacks_do_not(
     )
     assert result.returncode == 0
     assert "entry-1" in result.stdout
-    assert "fallback-none" in result.stdout
+    assert "fallback-1" in result.stdout
 
 
 def _persisted_retry_fixture(tmp_path: Path, records: list[dict]) -> tuple[Path, Path]:
@@ -1130,10 +1129,10 @@ def _run_mixed_retry(
     )
 
 
-def test_two_retries_keep_mixed_assertion_and_coverage_failures(
+def test_repeated_fallback_retries_keep_the_stage_fallback(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The fallback child record keeps every section across a second retry."""
+    """The outer reconciliation keeps a still-red fallback across repeated retries."""
     sentinel = tmp_path / "outside-coverage"
     sentinel.write_bytes(b"sentinel")
     monkeypatch.setenv("COVERAGE_FILE", str(sentinel))
@@ -1148,30 +1147,17 @@ def test_two_retries_keep_mixed_assertion_and_coverage_failures(
 
     after_first = _run_mixed_retry(tmp_path, fixture, "retry-show")
     assert after_first.returncode == 0
-    for expected in (
-        "make test-unit SECTIONS=cli",
-        "make test-unit SECTIONS=core",
-        "make test-unit SECTIONS=ui",
-    ):
-        assert expected in after_first.stdout
+    assert "Nearest re-run: make test-unit" in after_first.stdout
+    assert "SECTIONS=" not in after_first.stdout
 
     second = _run_mixed_retry(tmp_path, fixture, "retry")
     assert second.returncode != 0
-    for expected in (
-        "▶ make test-unit SECTIONS=cli",
-        "▶ make test-unit SECTIONS=core",
-        "▶ make test-unit SECTIONS=ui",
-    ):
-        assert expected in second.stdout
+    assert "▶ make test-unit" in second.stdout
 
     after_second = _run_mixed_retry(tmp_path, fixture, "retry-show")
     assert after_second.returncode == 0
-    for expected in (
-        "make test-unit SECTIONS=cli",
-        "make test-unit SECTIONS=core",
-        "make test-unit SECTIONS=ui",
-    ):
-        assert expected in after_second.stdout
+    assert "Nearest re-run: make test-unit" in after_second.stdout
+    assert "SECTIONS=" not in after_second.stdout
     assert sentinel.read_bytes() == b"sentinel"
 
 

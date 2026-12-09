@@ -72,7 +72,7 @@
         test test-unit test-integration test-bypassrls test-cov test-cov-policy test-integration-worker-pool test-ci-local-parallel test-e2e test-postgres-provisioning \
         ui-snapshots-update \
         lint lint-fix lint-frontend lint-agent typecheck format \
-        fix check check-fast ci ci-e2e release-gate check-module-seals retry retry-show \
+        fix check check-fast ci ci-e2e ci-handoff-retry release-gate check-module-seals retry retry-show \
         docs \
         build build-core clean \
 		website-migrate-fresh \
@@ -322,6 +322,7 @@ help:
 	@echo "Iterating on a failure (fast reruns):"
 	@echo "  make retry                - Re-run only the tests that failed last time"
 	@echo "  make retry-show           - Show what retry would run, without running it"
+	@echo "  make ci-handoff-retry     - Re-run the paired coverage/integration stages for retry"
 	@echo "  make test-unit K=<expr>   - Run only tests matching <expr> (-k), coverage gate off"
 	@echo "  make test-unit ARGS='-x --lf' - Raw pytest flags (--lf replays per package)"
 	@echo "  make test-integration MODULE=blog K=<expr> - Narrow one module suite (coverage-mean gate off; per-file floor still applies)"
@@ -357,7 +358,7 @@ help:
 	@echo "  QUIET=1                   - Capture output only; commands and gates stay identical"
 	@echo "  PYTEST_XDIST_WORKERS=0|N  - Serial run (0) or pinned worker count (default: auto)"
 	@echo "  JOBS=N                    - Cap concurrent module workers for test-integration (default: unlimited)"
-	@echo "  CI_PARALLEL=0             - Run make ci static stages serially instead of concurrent fan-out"
+	@echo "  CI_PARALLEL=0             - Run make ci serially (static gates, then coverage before integration)"
 	@echo "  CHECK_PARALLEL=0          - Run make check's repository gates serially after the unit tests"
 	@echo ""
 	@echo "Docs:"
@@ -718,6 +719,11 @@ ui-snapshots-update:
 #   PYTEST_XDIST_WORKERS and the UI kit phase one worker (a budget of 1 leaves
 #   Phase 1 serial; `auto` runs the UI kit serially); the backups phase stays
 #   serial because worker database suffixes do not match the backup URL.
+#   Phase 2 measures quickscale_core and the backups module: the local-CI
+#   overlap hands that data file to the integration stage, which reuses the
+#   module measurement instead of running the backups suite again.  The
+#   combined report omits module paths, so `make test-cov`'s package set and
+#   thresholds are unchanged.
 #   Backups runs when PostgreSQL and the DR tools are available; set
 #   REQUIRE_BACKUPS_COVERAGE=1 to fail instead of skipping.
 # Phase 3: Combined coverage report (threshold deferred via --fail-under=0);
@@ -725,6 +731,14 @@ ui-snapshots-update:
 # Phase 4: Explicit dual-threshold policy check via check_coverage_policy.py
 #          (90% equal-weight package mean + 80% per-file minimum).
 # Phase 5: Final exit code (test failures are captured but coverage is always reported).
+#
+# `_QS_CI_COVERAGE_DIR` lets the local-CI stage runner own the coverage
+# directory, so the integration stage can read the Phase 2 data after this
+# target exits; an unset value keeps today's private temporary directory.  The
+# combine keeps its phase inputs (`--keep`), and the recipe copies the phase-2
+# file to a dedicated handoff path before the report commands, whose implicit
+# combine deletes every `combined.*` input; the copy is what survives for the
+# integration stage.
 #
 # Usage:
 #   make test-cov                          — standalone (backups optional)
@@ -739,12 +753,21 @@ test-cov:
 		exit 0; \
 	fi; \
 	overall_exit=0; \
-	coverage_dir=$$(mktemp -d "$${TMPDIR:-/tmp}/quickscale-test-cov.XXXXXX"); \
+	coverage_dir="$${_QS_CI_COVERAGE_DIR:-}"; \
+	coverage_dir_owned=false; \
+	if [ -z "$$coverage_dir" ]; then \
+		coverage_dir=$$(mktemp -d "$${TMPDIR:-/tmp}/quickscale-test-cov.XXXXXX"); \
+		coverage_dir_owned=true; \
+	elif [ ! -d "$$coverage_dir" ]; then \
+		echo "ERROR: _QS_CI_COVERAGE_DIR does not exist: $$coverage_dir"; \
+		exit 1; \
+	fi; \
 	phase1_file="$$coverage_dir/combined.phase1"; \
 	phase1_ui_file="$$coverage_dir/combined.phase1_ui"; \
 	phase2_file="$$coverage_dir/combined.phase2"; \
 	combined_file="$$coverage_dir/combined"; \
-	cleanup_coverage() { rm -rf "$$coverage_dir"; }; \
+	printf '%s\n' "$$phase2_file" > "$$coverage_dir/phase2-data-file"; \
+	cleanup_coverage() { if [ "$$coverage_dir_owned" = true ]; then rm -rf "$$coverage_dir"; fi; }; \
 	record_failure() { \
 		failure_exit="$$1"; \
 		if [ "$$overall_exit" -eq 0 ]; then \
@@ -829,10 +852,24 @@ test-cov:
 		echo "⚠️  Coverage measurement runner exited $$runner_exit without a recorded phase failure"; \
 		record_failure "$$runner_exit"; \
 	fi; \
+	phase2_handoff_file="$$coverage_dir/phase2-handoff"; \
+	if [ "$$coverage_dir_owned" = false ] && [ -f "$$phase2_file" ]; then \
+		if cp "$$phase2_file" "$$phase2_handoff_file"; then \
+			if printf '%s\n' "$$phase2_handoff_file" > "$$coverage_dir/phase2-data-file.tmp" \
+				&& mv "$$coverage_dir/phase2-data-file.tmp" "$$coverage_dir/phase2-data-file"; then \
+				:; \
+			else \
+				rm -f "$$coverage_dir/phase2-data-file.tmp" 2>/dev/null || true; \
+				echo "⚠️  Could not publish the phase-2 handoff declaration; the integration stage will report it missing"; \
+			fi; \
+		else \
+			echo "⚠️  Could not publish the phase-2 handoff copy; the integration stage will report it missing"; \
+		fi; \
+	fi; \
 	if [ "$$phase1_missing" = false ] && [ "$$required_backups_missing" = false ]; then \
 		echo "📊 Phase 3 — Combining isolated coverage data and generating report (threshold deferred to Phase 4)..."; \
 		set +e; \
-		$(PYTHON) -m coverage combine --data-file="$$combined_file" "$$coverage_dir"; \
+		$(PYTHON) -m coverage combine --keep --data-file="$$combined_file" "$$coverage_dir"; \
 		combine_exit=$$?; \
 		set -e; \
 		if [ $$combine_exit -ne 0 ]; then \
@@ -843,11 +880,11 @@ test-cov:
 			record_failure 1; \
 		else \
 			set +e; \
-			$(PYTHON) -m coverage html --data-file="$$combined_file"; \
+			$(PYTHON) -m coverage html --data-file="$$combined_file" --omit='quickscale_modules/*'; \
 			html_exit=$$?; \
-			$(PYTHON) -m coverage report --data-file="$$combined_file" --fail-under=0; \
+			$(PYTHON) -m coverage report --data-file="$$combined_file" --omit='quickscale_modules/*' --fail-under=0; \
 			report_exit=$$?; \
-			$(PYTHON) -m coverage json --data-file="$$combined_file"; \
+			$(PYTHON) -m coverage json --data-file="$$combined_file" --omit='quickscale_modules/*'; \
 			json_exit=$$?; \
 			set -e; \
 			if [ $$html_exit -ne 0 ]; then \
@@ -1617,6 +1654,9 @@ endif
 # Run primary local development checks with an owned PostgreSQL lifecycle.
 # The static stage's check-gate-suites runs the scripts harness suites once, so
 # ci carries no separate harness prerequisite (ci-e2e stays prerequisite-free).
+# After the static stage the coverage and integration stages overlap; the
+# coverage stage runs the backups suite once and hands its phase-2 data to the
+# integration stage. CI_PARALLEL=0 keeps the old serial order.
 ci:
 	@_QS_CI_PARALLEL=$(call shell_quote,$(CI_PARALLEL_TRANSPORT)) scripts/provision_ci_postgres.sh run --profile restricted -- scripts/check_ci_locally.sh $(CI_STAGE_ARGS)
 
@@ -1627,21 +1667,28 @@ ifeq ($(strip $(CI_STAGE_ARGS)),)
 	@$(MAKE) test-bypassrls
 endif
 
+# Re-run the overlapped coverage/integration pair and report only the
+# integration stage's status.  The recorded integration-stage fallback invokes
+# `scripts/ci_handoff_retry.sh` directly, so the wrapper's interruption status
+# reaches `make retry` without passing through a nested Make; this target
+# remains the human entry point.
+ci-handoff-retry:
+	@scripts/ci_handoff_retry.sh
+
 # Re-run only the tests that failed in the last recorded run.
 # `record_failures.py replay --quiet` prints one make command per rootdir (and
 # one stage fallback per stage that recorded no node ids); `--stage-map` also
 # names each command's originating entries or stage fallback, so this recipe
-# can reconcile the records per entry.  A focused entry runs with child
-# recording suppressed, so it cannot overwrite a sibling entry or another
-# stage's record; a stage fallback may refresh its own stage's record.  A green
-# replay reconciles to an empty keep set (clearing the records it replayed)
-# instead of rescanning the live pytest caches; a failed replay keeps only the
-# entries and fallbacks that still fail.  The saved record is snapshotted before
-# the replay: if the selector bookkeeping this recipe wrote cannot be read back,
-# or the replay cannot record its failed selectors, the recipe aborts with a
-# diagnostic and restores the snapshot, keeping it and naming its path if the
-# restore itself fails, so a bookkeeping error cannot silently change the saved
-# record.
+# can reconcile the records per entry.  Every replay command runs with child
+# recording suppressed (`_QS_RETRY=1`), so no child can rewrite the saved
+# record while this recipe owns it; the outer reconciliation keeps only the
+# entries and fallbacks whose replay failed.  A green replay reconciles to an
+# empty keep set (clearing the records it replayed) instead of rescanning the
+# live pytest caches.  The saved record is snapshotted before the replay: if
+# the selector bookkeeping this recipe wrote cannot be read back, or the replay
+# cannot record its failed selectors, the recipe aborts with a diagnostic and
+# restores the snapshot, keeping it and naming its path if the restore itself
+# fails, so a bookkeeping error cannot silently change the saved record.
 retry:
 	@commands="$$($(PYTHON) scripts/record_failures.py replay --quiet --stage-map)"; \
 	if [ -z "$$commands" ]; then \
@@ -1696,12 +1743,16 @@ retry:
 		retry_status=0; \
 		while IFS="$$(printf '\t')" read -r selectors command; do \
 			[ -n "$$command" ] || continue; \
-			echo "▶ $$command"; \
-			case "$$selectors" in \
-				*fallback*) sh -c "$$command" ;; \
-				*) _QS_RETRY=1 sh -c "$$command" ;; \
+			case "$$command" in \
+				"make ci-handoff-retry") command="scripts/ci_handoff_retry.sh" ;; \
 			esac; \
+			echo "▶ $$command"; \
+			_QS_RETRY=1 sh -c "$$command"; \
 			command_status=$$?; \
+			if [ "$$command_status" -ge 128 ]; then \
+				echo "ERROR: retry command was interrupted (exit $$command_status); leaving the saved failures untouched." >&2; \
+				exit 130; \
+			fi; \
 			if [ "$$command_status" -ne 0 ]; then \
 				retry_status=1; \
 				printf '%s\n' "$$selectors" >> "$$retry_failed_stages_file" || exit 4; \
@@ -1710,6 +1761,12 @@ retry:
 		exit "$$retry_status"; \
 	}; \
 	retry_loop_status=$$?; \
+	if [ "$$retry_loop_status" -ge 128 ]; then \
+		echo "ERROR: retry was interrupted (exit $$retry_loop_status); leaving the saved failures untouched." >&2; \
+		retry_restore_record || true; \
+		retry_cleanup; \
+		exit "$$retry_loop_status"; \
+	fi; \
 	if [ "$$retry_loop_status" -eq 4 ]; then \
 		if retry_restore_record; then \
 			echo "ERROR: retry could not record its failed selectors; leaving the saved failures untouched." >&2; \
