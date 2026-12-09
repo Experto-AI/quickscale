@@ -100,7 +100,7 @@ Next ready work: none ready
 |---|---|---|---|---|---|---|
 | 1 | SA573 | no: SA397 | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
 | 2 | QST9 | in progress in `quickscale-wt-track2` (10 commits ahead) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
-| 3 | SA489 | in progress in `quickscale-wt-track3` (dirty tree) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397, SA573 |
+| 3 | SA489 | no: SA397, SA573 | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 | 4 | SA530 | no: SA397, SA573 | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 
 Track 2's early-lane work is complete; QST9 and later wait for SA397. Every `v90` merge after QST7's renames maps `scripts/`, `Makefile` and `.github/workflows/` changes onto the purpose-based paths and job names, then reruns gate parity and CI generation.
