@@ -248,7 +248,7 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA619 | in progress in `quickscale-wt-track1` (4 commits ahead) | yes: SA619 (scope, files, acceptance and Tier set) | task tier: core facade tests + the file's quality result + vintage gate; joined `make check` before SA397 | as one grouped SA619–SA621 candidate, after clean reviews and the unmodified `make check` | — |
-| 2 | — | no queued work | yes: SA621 (scope, files, acceptance and Tier set) | task tier: `test_doc_phrasing.py` + roadmap/docs checks; joined `make check` before SA397 | into Track 1's grouped SA619–SA621 candidate after a clean review | — |
+| 2 | — | no queued work | — | — | — | — |
 | 3 | — | no queued work | — | — | — | — |
 | 4 | — | no queued work | — | — | — | — |
 
