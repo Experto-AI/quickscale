@@ -367,6 +367,42 @@ def _display_module_content_drift(diagnostics: dict) -> None:
             click.echo(f"     {entry['module']}: {entry['unverifiable_reason']}")
 
 
+def _display_template_overrides(diagnostics: dict) -> None:
+    """Display module template overrides and likely misplaced copies."""
+    entries = diagnostics.get("template_overrides") or {}
+    overrides = entries.get("overrides", [])
+    misplaced = entries.get("misplaced", [])
+    if not overrides and not misplaced:
+        return
+
+    click.echo("\n🧩 Module Template Overrides:")
+    for entry in overrides:
+        suffix = (
+            " — differs (this copy is behind the module template)"
+            if entry.get("differs")
+            else ""
+        )
+        click.echo(f"   • {entry['path']} (shadows {entry['module']}){suffix}")
+    for entry in misplaced:
+        kind = "folder" if entry.get("directory") else "file"
+        click.secho(
+            f"   • {entry['path']} (module {entry['module']}, {kind}) shadows no "
+            "module template — likely misplaced",
+            fg="yellow",
+        )
+    if misplaced:
+        click.echo(
+            "   Override at the module template's own relative path under "
+            "templates/, not under the module's package name."
+        )
+    if overrides:
+        click.echo(
+            "   An override stops receiving the module's fixes; compare and port "
+            "changes after an update, or delete the copy to take the module's "
+            "current template."
+        )
+
+
 def _display_version_drift(diagnostics: dict) -> None:
     """Display module-version drift."""
     vd = diagnostics["version_drift"]
@@ -591,6 +627,7 @@ def _display_text_status(
     # Phase 4: display explicit M2 drift & compatibility diagnostics.
     if drift_diagnostics is not None:
         _display_drift_diagnostics(drift_diagnostics)
+        _display_template_overrides(drift_diagnostics)
 
     resolved_manifests = manifests
     if resolved_manifests is None and state and state.modules:
