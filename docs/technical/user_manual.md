@@ -359,23 +359,32 @@ same domain, so session cookies and CSRF work without configuration. Moving it t
 repository or host adds CORS, cookie-domain, and `CSRF_TRUSTED_ORIGINS` configuration and a second
 deploy to coordinate, and it does not remove the dependency on module APIs.
 
+<a id="customizing-a-module-template"></a>
 **Customizing a module template.** Prefer module settings and documented extension surfaces first
 (see [module-extension.md](./module-extension.md)). When you do need a template override, copy the
 module template into the project's `templates/` directory at the same relative path — for example,
 `modules/auth/.../templates/account/login.html` becomes `templates/account/login.html`. Django
 searches `templates/` before module templates, so your copy wins. The path is the one under the
-module's own `templates/` folder, which starts with the module's app label, not its Python package
-name: the blog's post list is `templates/quickscale_blog/post_list.html`, not
-`templates/quickscale_modules_blog/...`. A copy at the wrong path changes nothing and raises no
-error, so after adding one, load the page and confirm your edit shows. The cost is drift: your copy no
-longer receives the module's fixes to that template, including security and accessibility fixes,
-and nothing warns you. Only the copied file freezes: the kit tags it calls (`{% qs_header %}` and
+module's own `templates/` folder: a module-owned template starts with the module's app label, not
+its Python package name (the blog's post list is `templates/quickscale_blog/post_list.html`, not
+`templates/quickscale_modules_blog/...`), while Django-provided admin and account templates keep
+their own prefix (for example `templates/admin/quickscale_backups/...` or
+`templates/account/login.html`). A copy at the wrong path changes nothing and raises no
+error, so after adding one, load the page and confirm your edit shows; `quickscale status` warns
+about a copy under a module's package name or another path that shadows no module template. The
+listing follows a linked template file or directory as Django does.
+The cost is drift: your copy no
+longer receives the module's fixes to that template, including security and accessibility fixes.
+`quickscale status` marks the copy when Git shows the module template changed since your copy's
+content last matched it (or since its first commit when it never matched), so you can port the
+fix. Only the copied file freezes: the kit tags it calls (`{% qs_header %}` and
 the other `qs_ui` partials) and any module template it includes (such as the blog's
 `_post_card.html`) still come from the module and the installed QuickScale version, so they keep
 changing on upgrade unless you copy them too. To undo an override, delete your copy; the module's
 current template serves the page from the next restart or deploy, and your edits survive only in
-Git history. Override as few templates as possible, keep a list of them, and do not
-override a template only to restyle it. Module pages extend your `base.html`, so change shared
+Git history. Override as few templates as possible; `quickscale status` lists your overrides and
+flags a likely misplaced copy, so you do not need to keep your own list. Do not override a
+template only to restyle it. Module pages extend your `base.html`, so change shared
 colors and radii in `frontend/design/tokens.css`, change shell structure in `base.html`, run `pnpm dev`
 for DEBUG development or rebuild for deployment, and leave each page's own styling to the module
 so updates keep delivering it.
@@ -391,9 +400,12 @@ and renders nothing.
 1. Run the project's test suite, including frontend tests.
 2. Exercise the pages that use the updated modules, including any project page or island that
    calls a module API (orgs, forms, CRM, and any project API).
-3. For each overridden template, compare your copy with the updated module version
-   (`git diff <commit-before-update> -- modules/<name>/templates/` shows what changed) and port
-   relevant changes.
+3. `quickscale status` lists each overridden template and marks the ones that are behind the
+   module template because Git shows it changed since your copy's content last matched it (or
+   since your copy's first commit when it never matched). Compare those with the updated module
+   version (`git diff <commit-before-update> -- modules/<name>/` shows what changed) and port
+   relevant changes, or delete your copy to take the module's current template. A copy without
+   the mark only means Git could not prove the module changed, so compare it when in doubt.
 4. Check `quickscale status` for contract-vintage warnings and follow any adoption steps it names.
 
 ### 4.3) Plan/Apply Commands

@@ -31,7 +31,6 @@ and pass `--base v91` to `ready` and `sync`.
 | SA523 | Rehearse exclusive backup maintenance and interrupted cleanup | 3 | SA522, SA397 | Optional |
 | SA524 | Enforce exclusive maintenance for prune, pins and restore sources | 3 | SA523, SA573, SA397 | Optional |
 | SA525 | Publish verification reports without losing history | 3 | SA522, SA573, SA397 | Optional |
-| SA601 | List template overrides in `quickscale status` | 3 | — | Optional |
 | SA528 | Serialize invitation revoke and acceptance | 2 | SA573, SA397 | Optional |
 | SA529 | Make organization slug promotion atomic | 2 | SA528, SA397 | Optional |
 | SA530 | Validate Forms answers through the scalar field contract | 4 | SA397, SA573 | Optional |
@@ -83,27 +82,27 @@ a join and reads the merged files.
 |---|---|---|---|
 | 1 | — | — | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
 | 2 | — | — | QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 → QST15 |
-| 3 | — | — | SA601 → SA489 → SA514 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 |
+| 3 | — | — | SA489 → SA514 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 |
 | 4 | — | — | SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA573 → SA488 … SA571
 Track 2: — ► — ► QST9 → SA528 … QST15
-Track 3: — ► — ► SA601 → SA489 … SA525
+Track 3: — ► — ► SA489 → SA514 … SA525
 Track 4: — ► — ► SA530 → SA531 … SA616
-Next ready work: SA601 (Track 3)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA573 | in progress in `quickscale-wt-track1` (135 commits ahead) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
+| 1 | SA573 | no: SA397 | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
 | 2 | QST9 | in progress in `quickscale-wt-track2` (dirty tree) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
-| 3 | SA601 | yes: no open dependency | yes: `quickscale-wt-track3` on `wt-track3` at `v91` | task tier | into `v91` after review, serialized queue | — |
-| 4 | SA530 | in progress in `quickscale-wt-track4` (98 commits ahead) | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
+| 3 | SA489 | in progress in `quickscale-wt-track3` (dirty tree) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397, SA573 |
+| 4 | SA530 | no: SA397, SA573 | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 
 Track 2's early-lane work is complete; QST9 and later wait for SA397. Every `v90` merge after QST7's renames maps `scripts/`, `Makefile` and `.github/workflows/` changes onto the purpose-based paths and job names, then reruns gate parity and CI generation.
-Track 3 takes SA601 in the early lane (no dependency; moved to its queue head 2026-12-09), then waits for SA397 and SA573. Track 4 waits for SA397 and SA573; until then its worktree runs v0.90 CI and test-speed tickets from [roadmap.md](roadmap.md) on `v90` (since 2026-12-07; Track 3 did too until SA614), and Track 4's SA530 WIP checkpoint (`ad03915a4`, no delta found) waits on `archive/sa530-wip-checkpoint`. Track 1 starts here after publication closeout.
+Track 3's early-lane work is complete; SA489 and later wait for SA397 and SA573. Track 4 waits for SA397 and SA573; until then its worktree runs v0.90 CI and test-speed tickets from [roadmap.md](roadmap.md) on `v90` (since 2026-12-07; Track 3 did too until SA614), and Track 4's SA530 WIP checkpoint (`ad03915a4`, no delta found) waits on `archive/sa530-wip-checkpoint`. Track 1 starts here after publication closeout.
 
 ### Audit integration and sizing
 
@@ -404,25 +403,7 @@ integration branch and inspecting its working tree.
   Use separate processes for the two appenders. Assert both entries survive and an
   unreadable existing report keeps its original bytes while the writer reports failure.
 
-- [ ] **SA601 — List template overrides in `quickscale status`. Tier 2-full, Track 3.**
-  After release. **Ownership** `quickscale_cli/src/quickscale_cli/commands/status_command.py`,
-  `_status_context.py`, `_status_diagnostics.py`, `_status_display.py`, their tests, and the
-  module-template section of `docs/technical/user_manual.md`. **Scope and acceptance** Today the
-  user manual tells operators to keep their own list of module template overrides, and an
-  override at the wrong path changes nothing and raises no error (experto-ai-web kept an empty
-  `templates/quickscale_modules_blog/` folder from an earlier version, named after the package
-  instead of the `quickscale_blog` app label). Read-only: `quickscale status` lists each project
-  file under `templates/` that shadows a template of an embedded module (`modules/<name>/`,
-  matched by the module's template-relative path), and marks the copy as differing from the
-  module's current template when its upstream source changed since the copy diverged from it, if
-  that is provable, otherwise just lists it. It warns about a project file or folder under a
-  module's app label or package name that shadows no module template (a likely misplaced
-  override). Output stays informational: no new failure exit, no writes. The user manual's
-  "keep a list of them" and after-update checklist point at the listing instead of a hand-kept
-  list. Controls: a correct override is listed; a package-named misplaced copy is warned; a
-  project with no overrides prints no section; a project template that shadows no module
-  (`base.html`, error pages) is neither listed nor warned. **Dependencies** none.
-  why → experto-ai-web migration review 2026-12-04
+- [x] **SA601 — List template overrides in `quickscale status`. Tier 2-full, Track 3.**
 
 ### Track 4 — Embedded module behavior
 

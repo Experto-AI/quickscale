@@ -78,6 +78,7 @@ def status(json_output: bool) -> None:
     Information displayed:
       - Project name, theme, and timestamps
       - Applied modules with versions
+      - Module template overrides and likely misplaced copies
       - Pending changes (diff between config and state)
       - Docker container status (if running)
     """
