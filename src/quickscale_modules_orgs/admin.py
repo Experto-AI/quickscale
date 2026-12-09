@@ -624,6 +624,22 @@ def _org_db_context(request: Any) -> Iterator[None]:
         yield
 
 
+def _render_in_scope(response: Any) -> Any:
+    """Render a lazy ``TemplateResponse`` while the caller's org scope is open.
+
+    Django renders a ``TemplateResponse`` after the view returns, which for
+    :class:`TenantModelAdmin` is after ``_org_db_context`` has exited and its
+    ``SET LOCAL app.current_org_id`` transaction has ended.  Any query the
+    template triggers would then run unscoped and, under FORCE RLS, see no
+    tenant rows.
+    """
+    if callable(getattr(response, "render", None)) and not getattr(
+        response, "is_rendered", True
+    ):
+        response.render()
+    return response
+
+
 class TenantModelAdmin(admin.ModelAdmin):
     """Base admin class that auto-scopes all views to the request's org.
 
@@ -713,7 +729,10 @@ class TenantModelAdmin(admin.ModelAdmin):
     # View wrappers — each wraps the super call in _org_db_context
     # so that query evaluation inside the view has both ContextVar and
     # DB ``app.current_org_id`` set.  The context manager restores the
-    # prior ContextVar on exit.
+    # prior ContextVar on exit, so each wrapper renders its response
+    # before leaving the scope: admin views return a lazy TemplateResponse,
+    # and template-time queries (inline ``__str__`` following a tenant FK,
+    # for example) would otherwise run with no org and see no RLS rows.
     # ------------------------------------------------------------------
 
     def changelist_view(self, request: Any, extra_context: Any = None) -> Any:  # type: ignore[override]
@@ -728,8 +747,10 @@ class TenantModelAdmin(admin.ModelAdmin):
         with _org_db_context(request):
             if getattr(request, "_admin_org_scope_malformed", False):
                 return HttpResponseBadRequest("The organization filter is not valid.")
-            return super().changelist_view(  # type: ignore[misc]
-                request, extra_context=extra_context
+            return _render_in_scope(
+                super().changelist_view(  # type: ignore[misc]
+                    request, extra_context=extra_context
+                )
             )
 
     def add_view(  # type: ignore[override]
@@ -743,8 +764,10 @@ class TenantModelAdmin(admin.ModelAdmin):
                 return HttpResponseForbidden(
                     "You cannot add records for the selected organization."
                 )
-            return super().add_view(  # type: ignore[misc]
-                request, form_url=form_url, extra_context=extra_context
+            return _render_in_scope(
+                super().add_view(  # type: ignore[misc]
+                    request, form_url=form_url, extra_context=extra_context
+                )
             )
 
     def change_view(  # type: ignore[override]
@@ -755,11 +778,13 @@ class TenantModelAdmin(admin.ModelAdmin):
         extra_context: Any = None,
     ) -> Any:
         with _org_db_context(request):
-            return super().change_view(  # type: ignore[misc]
-                request,
-                object_id,
-                form_url=form_url,
-                extra_context=extra_context,
+            return _render_in_scope(
+                super().change_view(  # type: ignore[misc]
+                    request,
+                    object_id,
+                    form_url=form_url,
+                    extra_context=extra_context,
+                )
             )
 
     def delete_view(  # type: ignore[override]
@@ -769,7 +794,9 @@ class TenantModelAdmin(admin.ModelAdmin):
         extra_context: Any = None,
     ) -> Any:
         with _org_db_context(request):
-            return super().delete_view(request, object_id, extra_context=extra_context)
+            return _render_in_scope(
+                super().delete_view(request, object_id, extra_context=extra_context)
+            )
 
     def history_view(  # type: ignore[override]
         self,
@@ -778,4 +805,6 @@ class TenantModelAdmin(admin.ModelAdmin):
         extra_context: Any = None,
     ) -> Any:
         with _org_db_context(request):
-            return super().history_view(request, object_id, extra_context=extra_context)
+            return _render_in_scope(
+                super().history_view(request, object_id, extra_context=extra_context)
+            )
