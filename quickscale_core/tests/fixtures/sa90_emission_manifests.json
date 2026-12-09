@@ -1,5 +1,6 @@
 {
   "_provenance": {
+    "release-action-pin-refresh": "Regenerated 2026-12-09 \u2014 the generated CI workflow pins actions/setup-node v7.2.0 (was v7.1.0), matching the repository workflows refreshed for the 0.90.0 release candidate. 1 fixture hash updated per variant: .github/workflows/ci.yml. All unrelated paths, hashes, and modes remain authoritative.",
     "prod-local-rehearsal": "Regenerated 2026-12-07 \u2014 the generated Makefile gains the prod-local target, which builds the production image and runs the pre-deploy and serving steps against a disposable database on the Compose db service with a rehearsal-only runtime role and positive database/role ownership markers, refuses the development database name and role, and requires a direct HTTP 200; the generated .env.example documents the .env.prod.local overrides. 2 fixture hashes updated per variant: Makefile, .env.example. All unrelated paths, hashes, and modes remain authoritative.",
     "generated-lint-contract": "Regenerated 2026-12-05 \u2014 the generated project's Ruff configuration and pre-commit hooks exclude the apply-managed settings/modules.py and urls_modules.py, and scripts/lint.sh keeps the --backend alias while rejecting unknown or empty arguments. 3 fixture hashes updated per variant: .pre-commit-config.yaml, pyproject.toml, scripts/lint.sh. All unrelated paths, hashes, and modes remain authoritative.",
     "gunicorn-threaded-default": "Regenerated 2026-12-07 \u2014 the generated start.sh runs each Gunicorn worker with GUNICORN_THREADS threads (default 4), so the one-worker baseline serves four concurrent requests through the gthread worker for a few megabytes per thread, and OPERATIONS.md gains a Concurrency section naming the sizing variables. 2 fixture hashes updated per variant: OPERATIONS.md, start.sh. All unrelated paths, hashes, and modes remain authoritative.",
@@ -190,7 +191,7 @@
     },
     ".github/workflows/ci.yml": {
       "mode": "644",
-      "sha256": "697dc466511623ca1aa84413f8982f585d711d8a11ee52397a6066f0787d56a1"
+      "sha256": "16c227c03bf6f6b1f30ee0b2b1775c4e77c0f48033eb5eb9a1fc502812a046e8"
     },
     ".gitignore": {
       "mode": "644",
@@ -548,7 +549,7 @@
     },
     ".github/workflows/ci.yml": {
       "mode": "644",
-      "sha256": "3a5ab4b89e500d48fb8797e14fb41b4577d8830d0b6c5fac49fb9835183f25fa"
+      "sha256": "7a232965bec99f0ec2901041504c9fd93376d9899040611f590cf97fd53da68b"
     },
     ".gitignore": {
       "mode": "644",
@@ -906,7 +907,7 @@
     },
     ".github/workflows/ci.yml": {
       "mode": "644",
-      "sha256": "3a5ab4b89e500d48fb8797e14fb41b4577d8830d0b6c5fac49fb9835183f25fa"
+      "sha256": "7a232965bec99f0ec2901041504c9fd93376d9899040611f590cf97fd53da68b"
     },
     ".gitignore": {
       "mode": "644",

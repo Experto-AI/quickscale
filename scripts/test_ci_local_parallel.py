@@ -505,7 +505,7 @@ def test_frontend_workflows_match_maintained_toolchain_pattern() -> None:
     for relative_path in FRONTEND_WORKFLOWS:
         content = (repository_root / relative_path).read_text(encoding="utf-8")
         node_setup = content.index(
-            "uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0"
+            "uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0"
         )
         pnpm_setup = content.index(
             "uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1"
