@@ -53,6 +53,12 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     `scripts/test_integration_worker_pool.py` and `scripts/test_e2e_parallel.py` only through
     `make check-gate-suites`; `make ci` no longer repeats them as a prerequisite or separate
     workers, and the standalone harness targets remain.
+  - **`make ci` overlaps its database stages.** The coverage and integration stages run
+    concurrently after the static fan-out; the coverage phase runs the backups suite once and hands
+    its retained data to the integration stage, which rebuilds its module mean and per-file floor
+    from it, while `CI_PARALLEL=0` keeps the serial order and `make retry` replays the pair through
+    the wrapper, leaving the saved failures untouched when either stage's result is interrupted or
+    missing.
   - **The orgs integration suite runs on four workers.** `make test-integration`
     reads a module's declared pytest-xdist worker count from
     `scripts/integration_workers.toml` and runs an unfocused module's pool with

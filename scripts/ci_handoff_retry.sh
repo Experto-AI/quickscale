@@ -10,10 +10,11 @@ set -euo pipefail
 # independently.  The paired retry owns the integration stage's record: replay
 # commands run with recording suppressed, so a coverage failure discovered
 # during a paired retry is reported by that run and recorded by the next full
-# stage run, not by the retry.  Only a completed 0/1 integration result is
-# reported as the pair's outcome; a missing, skipped or interrupted result
-# exits with a signal-derived status so the retry target restores the saved
-# record.
+# stage run, not by the retry.  Only a completed 0/1 integration result beside
+# a completed 0/1 coverage result is reported as the pair's outcome; a
+# signal-derived result from either database stage exits with that status, and
+# a missing, skipped or otherwise unusable result exits 130, so the retry
+# target restores the saved record.
 #
 # Usage: scripts/ci_handoff_retry.sh   (normally `make ci-handoff-retry`)
 
@@ -36,6 +37,26 @@ if [ "$status" -ge 128 ]; then
     echo "ERROR: the paired retry was interrupted (exit ${status}); leaving the saved failures untouched." >&2
     exit "$status"
 fi
+
+coverage_status=$(sed -n 's/^coverage=//p' "$result" 2>/dev/null || true)
+case "$coverage_status" in
+    0|1)
+        ;;
+    *)
+        # A coverage signal or unusable result means the pair did not finish;
+        # the integration result alone cannot authorize reconciliation.
+        echo "ERROR: the paired retry recorded an interrupted or unusable coverage status (${coverage_status:-<missing>}); leaving the saved failures untouched." >&2
+        case "$coverage_status" in
+            ''|*[!0-9]*) exit 130 ;;
+            *)
+                if [ "$coverage_status" -ge 128 ] && [ "$coverage_status" -le 255 ]; then
+                    exit "$coverage_status"
+                fi
+                exit 130
+                ;;
+        esac
+        ;;
+esac
 
 integration_status=$(sed -n 's/^integration=//p' "$result" 2>/dev/null || true)
 case "$integration_status" in

@@ -2508,6 +2508,69 @@ def test_retry_target_preserves_the_record_when_the_stage_result_is_interrupted(
     assert record_path.read_bytes() == before
 
 
+def test_retry_target_preserves_the_record_when_the_integration_result_is_missing(
+    tmp_path: Path,
+) -> None:
+    """A result file without an integration line exits 130 and keeps the record."""
+    scratch, record_path, makefile = _paired_retry_fixture(tmp_path)
+    check = scratch / "scripts" / "check_ci_locally.sh"
+    check.write_text(
+        "#!/usr/bin/env bash\nset -euo pipefail\n"
+        "printf 'coverage=1\\n' > \"$_QS_CI_STAGE_RESULT_FILE\"\n"
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    check.chmod(0o755)
+    _write_paired_retry_record(record_path)
+    before = record_path.read_bytes()
+
+    direct = subprocess.run(
+        ["bash", str(scratch / "scripts" / "ci_handoff_retry.sh")],
+        cwd=scratch,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert direct.returncode == 130, direct.stdout + direct.stderr
+    assert "unusable integration status (<missing>)" in direct.stderr
+
+    result = _run_retry_target(scratch, makefile)
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert record_path.read_bytes() == before
+
+
+def test_retry_target_preserves_the_record_when_the_coverage_result_is_a_signal(
+    tmp_path: Path,
+) -> None:
+    """A signal-derived coverage result aborts the pair and keeps the record."""
+    scratch, record_path, makefile = _paired_retry_fixture(
+        tmp_path, integration_status="0", check_exit="1"
+    )
+    check = scratch / "scripts" / "check_ci_locally.sh"
+    check.write_text(
+        "#!/usr/bin/env bash\nset -euo pipefail\n"
+        "printf 'coverage=143\\nintegration=0\\n' > \"$_QS_CI_STAGE_RESULT_FILE\"\n"
+        "exit 1\n",
+        encoding="utf-8",
+    )
+    check.chmod(0o755)
+    _write_paired_retry_record(record_path)
+    before = record_path.read_bytes()
+
+    direct = subprocess.run(
+        ["bash", str(scratch / "scripts" / "ci_handoff_retry.sh")],
+        cwd=scratch,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert direct.returncode == 143, direct.stdout + direct.stderr
+
+    result = _run_retry_target(scratch, makefile)
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert record_path.read_bytes() == before
+
+
 def test_retry_target_reconciles_a_completed_paired_retry(tmp_path: Path) -> None:
     """A completed coverage-red/integration-green pair clears its saved record."""
     scratch, record_path, makefile = _paired_retry_fixture(
