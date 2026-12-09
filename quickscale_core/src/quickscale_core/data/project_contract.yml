@@ -2495,3 +2495,10 @@ steps:
     title: "Carry the console-backend error-mail skip"
     adoption_steps:
       - "Update the QuickScale dependency to this release: `quickscale_core.runtime.settings.RedactingAdminEmailHandler` sends nothing while Django's console mail backend is active, which is what the notifications module wires when live Resend delivery is not configured. The console handler already logs the error and its traceback as one JSON line; the console \"mail\" printed the full error report (traceback, request and settings dump) to stdout, and a burst of request errors exceeded the platform log-rate limit and dropped lines. Any real backend still receives the redacted report. This is a package-only step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. No project-side file edit is needed."
+
+  - id: react-lock-advisories-2026-12
+    class: informational
+    minimum: "0.90.0"
+    title: "Adopt the React theme lockfile advisory refresh"
+    adoption_steps:
+      - "Compare and manually adopt the current frontend/pnpm-lock.yaml, or run `pnpm update --depth Infinity dompurify cross-spawn minimatch` in `frontend/`: the lock resolves DOMPurify 3.5.1 (pulled by posthog-js) and cross-spawn 7.1.2 and minimatch 11.0.11 (pulled by ESLint, minimatch inside the existing workspace override), clearing the open DOMPurify, cross-spawn and minimatch advisories. No frontend/package.json change is needed. Confirm `pnpm install --frozen-lockfile` and `pnpm audit` pass, rebuild the frontend (`pnpm build`)."
