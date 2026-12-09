@@ -4,6 +4,8 @@ Status: working draft for discussion. It collects evidence and options so we can
 
 Updated 2026-12-04 with the results after P0 and P1b (§9) and an effort and split plan for the pending work (§10).
 
+Updated 2026-12-07: P8 is roadmap ticket SA612; the later e2e timings (green `make ci-e2e` 1864 s, CLI lane 1221 s) and the other `make ci` lanes are in [validation-lanes-baseline.md](validation-lanes-baseline.md).
+
 Evidence date: 2026-12-03. Branch `v90` at `b338803ad`, which includes the SA597 simplified Poetry isolation. Machine: 24 cores, Linux, home network.
 
 ## 1. Summary
@@ -58,7 +60,7 @@ The heavy tests generate a project, run `poetry lock` and `poetry install` again
 
 These are 9 xdist scopes under `loadscope`, largest first:
 
-- `TestDevelopmentCommandsE2E`: 12. Docker `up`/`down`/`--build`/`logs`/`manage`, with a **fresh project per test** (function-scoped `test_project`, `test_e2e_development_workflow.py:823`).
+- `TestDevelopmentCommandsE2E`: 12. Docker `up`/`down`/`--build`/`logs`/`manage`, with a **fresh project per test** (function-scoped `test_project` in `test_e2e_development_workflow.py`).
 - `test_e2e_installed_wheel_lifecycle.py` module functions: 10. Installed-wheel plan/apply/up, cleanup semantics.
 - `TestReactThemeDockerIntegration`: 10.
 - `TestReactThemeUserWorkflow`: 7.
@@ -139,7 +141,7 @@ Each option below says what changes, what it costs and what it risks. The effect
 
 ### P0. Measure first (very low cost)
 
-Add `--durations=30 --durations-min=5` to the lane pytest command (`scripts/test_e2e.sh:815`), and record each lane's wall time in the final summary. Every later choice can then use measured seconds. Risk: none.
+Add `--durations=30 --durations-min=5` to the lane pytest command (`pytest_cmd` in `scripts/test_e2e.sh`), and record each lane's wall time in the final summary. Every later choice can then use measured seconds. Risk: none.
 
 ### P1. Restore a warm, isolated Poetry cache in the core lane (low cost)
 
@@ -337,9 +339,9 @@ Sizes: XS under an hour, S half a day, M one to two days, L more. Each item also
 
 Quick wins:
 
-- **P12, per-test ceiling (XS).** `pytest-timeout` is already a dependency (`pyproject.toml:40`). Add `--timeout=900` to the lane command (`scripts/test_e2e.sh:824`).
+- **P12, per-test ceiling (XS).** `pytest-timeout` is already a dependency (`pyproject.toml:40`). Add `--timeout=900` to the lane command (`pytest_cmd` in `scripts/test_e2e.sh`).
 - **P13, prefer IPv4 (XS, no code).** `/etc/gai.conf` or Docker's `daemon.json`. Needs sudo.
-- **P8, split the long scopes (S).** Cheaper than first assumed: `TestDevelopmentCommandsE2E` already gives each test its own Docker namespace (`per_node_docker_namespace`, `test_e2e_development_workflow.py:780`), not one per class. Switching `--dist loadscope` to `load` or `worksteal` may be enough. The core lane's class-scoped fixtures still need checking.
+- **P8, split the long scopes (S).** Cheaper than first assumed: `TestDevelopmentCommandsE2E` already gives each test its own Docker namespace (`per_node_docker_namespace` in `test_e2e_development_workflow.py`), not one per class. Switching `--dist loadscope` to `load` or `worksteal` may be enough. The core lane's class-scoped fixtures still need checking.
 - **D10, npm skip policy (XS code, needs a decision).**
 
 Small:
@@ -350,7 +352,7 @@ Small:
 
 Medium:
 
-- **P2a, P2b, P2d, Dockerfile changes (S to M, product change).** Remove `# syntax=`, add BuildKit cache mounts, build pnpm into the image. All in `Dockerfile.j2` (242 lines), plus the template tests (`test_templates.py`, `test_generated_production_contract.py`) and a release note.
+- **P2a, P2b, P2d, Dockerfile changes (S to M, product change).** Remove `# syntax=`, add BuildKit cache mounts, build pnpm into the image. All in `Dockerfile.j2` (242 lines), plus the template tests (`test_templates_project_files.py`, `test_templates_devops.py`, `test_generated_production_contract.py`) and a release note.
 - **P4 and P10, share read-only projects and installs (M).** Touches three large test files (about 900 to 2,600 lines each), and moves the mocked tests out of the E2E lanes.
 - **P9, local mirrors (M).** Mostly local service setup, plus a small hook in `test_e2e.sh`.
 

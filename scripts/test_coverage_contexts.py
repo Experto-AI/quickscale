@@ -91,7 +91,13 @@ def test_coverage_recipe_rejects_low_file(context: str, low: bool, tmp_path: Pat
     (tmp_path / "Makefile").symlink_to(ROOT / "Makefile")
     scripts = tmp_path / "scripts"
     scripts.mkdir()
-    for name in ("gates.mk", "workspace_packages.mk", "_qs_jobs.sh", "gate_registry.json"):
+    for name in (
+        "gates.mk",
+        "workspace_packages.mk",
+        "_qs_jobs.sh",
+        "gate_registry.json",
+        "run_coverage_phases.sh",
+    ):
         (scripts / name).symlink_to(ROOT / "scripts" / name)
     runner = scripts / "check_ci_locally.sh"
     runner.write_bytes((ROOT / "scripts/check_ci_locally.sh").read_bytes())

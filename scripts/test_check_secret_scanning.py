@@ -32,6 +32,12 @@ CHECKER = REPO_ROOT / "scripts" / "check_secret_scanning.py"
 CONFIG_PATH = REPO_ROOT / "scripts" / "gitleaks.toml"
 
 
+@pytest.fixture(autouse=True)
+def _isolated_cache(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Keep every scanner-cache write inside the test's temporary directory."""
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+
+
 def _completed(returncode: int, stdout: str, stderr: str = "") -> subprocess.CompletedProcess[str]:
     return subprocess.CompletedProcess(["gitleaks"], returncode, stdout, stderr)
 
@@ -44,14 +50,16 @@ def test_unsupported_host_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
         gate._asset()
 
 
-def test_checksum_mismatch_fails_closed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_checksum_mismatch_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
     """A downloaded archive whose digest differs from the pinned manifest fails closed."""
     monkeypatch.setattr(gate, "_asset", lambda: ("gitleaks_8.30.1_linux_x64.tar.gz", "0" * 64))
-    monkeypatch.setattr(gate, "_download", lambda url, destination: destination.write_bytes(b"x"))
-    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(
+        gate._support,
+        "_download",
+        lambda url, destination, **_kwargs: destination.write_bytes(b"x"),
+    )
     with pytest.raises(GateError, match="checksum mismatch"), gate.acquire_gitleaks():
         pytest.fail("an unverified scanner was yielded")
-    assert list(tmp_path.iterdir()) == []
 
 
 @pytest.mark.parametrize("failed_mode", [None, "dir", "git"])
@@ -71,7 +79,9 @@ def test_main_cleans_acquisition_after_scans(
     archive_name = "scanner.tar.gz"
     monkeypatch.setattr(gate, "_asset", lambda: (archive_name, hashlib.sha256(payload).hexdigest()))
     monkeypatch.setattr(
-        gate, "_download", lambda url, destination: destination.write_bytes(payload)
+        gate._support,
+        "_download",
+        lambda url, destination, **_kwargs: destination.write_bytes(payload),
     )
     monkeypatch.setattr(gate, "_load_suppressions", lambda path: [])
     monkeypatch.setattr(gate, "_ensure_full_history", lambda root: None)
@@ -80,7 +90,6 @@ def test_main_cleans_acquisition_after_scans(
     def run(command: list[str]) -> subprocess.CompletedProcess[str]:
         executable, mode = Path(command[0]), command[1]
         assert executable.read_bytes() == b"x"
-        assert (executable.parent.parent / archive_name).is_file()
         commands.append((executable, mode))
         if mode == failed_mode:
             return _completed(2, "", "injected scan failure")
@@ -96,7 +105,7 @@ def test_main_cleans_acquisition_after_scans(
         ["version", "dir"] if failed_mode == "dir" else ["version", "dir", "git"]
     )
     assert len({executable for executable, _ in commands}) == 1
-    assert list(tmp_path.iterdir()) == [local_binary]
+    assert not [path for path in tmp_path.iterdir() if path.name.startswith("quickscale-gitleaks-")]
     assert local_binary.read_bytes() == b"operator-owned binary"
 
 
@@ -111,13 +120,19 @@ def test_cleanup_error_is_reported_as_infrastructure_failure(
         cleanup(directory)
         raise OSError("injected cleanup error")
 
-    def install(run_dir: Path, archive_name: str, expected_sha256: str) -> Path:
+    def acquire(**_kwargs: object) -> Path:
         if acquisition_fails:
-            raise GateError("injected acquisition error")
-        return run_dir / "gitleaks"
+            raise gate._support.GateError("injected acquisition error")
+        return Path("/cache/scanner.tar.gz")
 
     monkeypatch.setattr(gate, "_asset", lambda: ("scanner.tar.gz", "unused"))
-    monkeypatch.setattr(gate, "_install_gitleaks", install)
+    monkeypatch.setattr(gate._support, "acquire_verified_archive", acquire)
+    monkeypatch.setattr(
+        gate._support,
+        "extract_archive_executable",
+        lambda _archive, _destination, _name, **_kwargs: Path("/cache/gitleaks"),
+    )
+    monkeypatch.setattr(gate, "_run", lambda command: _completed(0, "v8.30.1\n"))
     monkeypatch.setattr(tempfile.TemporaryDirectory, "cleanup", fail_cleanup)
     with pytest.raises(GateError, match="cleanup failed: injected cleanup error") as error:
         with gate.acquire_gitleaks():
@@ -125,31 +140,43 @@ def test_cleanup_error_is_reported_as_infrastructure_failure(
     assert ("injected acquisition error" in str(error.value)) == acquisition_fails
 
 
-def test_archive_member_path_traversal_is_rejected(tmp_path: Path) -> None:
-    """Archives may not write outside their extraction directory."""
-    archive = tarfile.open(fileobj=io.BytesIO(), mode="w")
-    member = tarfile.TarInfo("../../outside")
-    member.size = 1
-    archive.addfile(member, io.BytesIO(b"x"))
-    try:
-        with pytest.raises(GateError, match="escapes extraction directory"):
-            gate._safe_archive_members(archive, tmp_path)
-    finally:
-        archive.close()
+def test_acquisition_uses_the_verified_archive_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The gate requests its pinned archive from the shared verified cache."""
+    archive_name, digest = gate._asset()
+    requested: dict[str, object] = {}
+
+    def _acquire(**kwargs: object) -> Path:
+        requested.update(kwargs)
+        return Path("/cache/archive")
+
+    monkeypatch.setattr(gate._support, "acquire_verified_archive", _acquire)
+    monkeypatch.setattr(
+        gate._support,
+        "extract_archive_executable",
+        lambda _archive, _destination, _name, **_kwargs: Path("/cache/gitleaks"),
+    )
+    monkeypatch.setattr(gate, "_run", lambda command: _completed(0, "v8.30.1\n"))
+    with gate.acquire_gitleaks() as executable:
+        assert executable == Path("/cache/gitleaks")
+    assert requested["program"] == "gitleaks"
+    assert requested["version"] == gate.GITLEAKS_VERSION
+    assert requested["archive_name"] == archive_name
+    assert requested["expected_sha256"] == digest
+    assert requested["url"] == f"{gate.GITLEAKS_RELEASE_URL}/{archive_name}"
 
 
-def test_archive_symlink_is_rejected(tmp_path: Path) -> None:
-    """Archives may not install symlink members."""
-    archive = tarfile.open(fileobj=io.BytesIO(), mode="w")
-    member = tarfile.TarInfo("gitleaks")
-    member.type = tarfile.SYMTYPE
-    member.linkname = "/usr/bin/env"
-    archive.addfile(member)
-    try:
-        with pytest.raises(GateError, match="unsafe gitleaks archive member"):
-            gate._safe_archive_members(archive, tmp_path)
-    finally:
-        archive.close()
+def test_shared_cache_failure_translates_to_the_gate_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A shared-helper failure is reported through this gate's own error type."""
+
+    def _fail(**_kwargs: object) -> Path:
+        raise gate._support.GateError("scanner download failed: timed out")
+
+    monkeypatch.setattr(gate._support, "acquire_verified_archive", _fail)
+    with (
+        pytest.raises(GateError, match="scanner download failed: timed out"),
+        gate.acquire_gitleaks(),
+    ):
+        pytest.fail("an unverified scanner was yielded")
 
 
 def test_clean_report_returns_no_findings(monkeypatch: pytest.MonkeyPatch) -> None:

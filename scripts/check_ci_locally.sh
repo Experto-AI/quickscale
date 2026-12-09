@@ -41,7 +41,7 @@ show_help() {
     echo "  6. Module app declaration and org-context primitives gates"
     echo "  7. Registered script suites, CSRF-exempt, dependency vulnerability, security static-analysis, security negative-probes, website-migration smoke, generated deploy posture, workflow security, generated workflow lint, migration hashes, and tree-and-history secret scanning gates"
     echo "  8. Type check (mypy)"
-    echo "  9. Coverage policy helper tests, worker-pool harness, and rendered frontend lint"
+    echo "  9. Rendered frontend lint"
     echo "     (frontend lint runs when Node.js and pnpm are available)"
     echo " 10. Combined coverage checks (core + CLI + backups module with dual-threshold policy)"
     echo " 11. Integration tests (requires PostgreSQL)"
@@ -194,6 +194,8 @@ stage_enabled() {
 
 # Marks where a stage began, so the failure recorder can ignore pytest caches
 # that this run never touched (they would otherwise replay older failures).
+# Each stage keeps its own start time: a coverage failure recorded after the
+# integration stage started must still be bounded by the coverage stage's start.
 #
 # The caches are also cleared here.  pytest only rewrites lastfailed for the
 # tests a run actually collected, so entries for deselected tests (every e2e
@@ -201,10 +203,12 @@ stage_enabled() {
 # a recorded stage would hand `make retry` a pile of failures from unrelated
 # sessions.  Only ever called from the command tail, never from the declaration
 # prefix that derives the registry inventory and must stay side-effect free.
-STAGE_STARTED_AT=""
+declare -A STAGE_STARTED_AT=()
 mark_stage_start() {
-    STAGE_STARTED_AT="$(date +%s)"
+    local stage="$1"
+    STAGE_STARTED_AT["$stage"]="$(date +%s)"
     rm -f \
+        "$ROOT"/.pytest_cache/v/cache/lastfailed \
         "$ROOT"/quickscale_core/.pytest_cache/v/cache/lastfailed \
         "$ROOT"/quickscale_cli/.pytest_cache/v/cache/lastfailed \
         "$ROOT"/quickscale_ui/.pytest_cache/v/cache/lastfailed \
@@ -213,14 +217,18 @@ mark_stage_start() {
 }
 
 # Snapshot the failing tests for `make retry`. Recording is a convenience and
-# must never change the outcome, so every failure here is swallowed.
+# must never change the outcome, so every failure here is swallowed.  The
+# recorder keeps one record per stage, so a coverage and an integration failure
+# remain replayable together and a green retry can clear each stage's record.
 record_stage_failure() {
-    if [ -n "${STAGE_STARTED_AT:-}" ]; then
+    local stage="$1"
+    local since="${STAGE_STARTED_AT[$stage]:-}"
+    if [ -n "$since" ]; then
         "${REGISTRY_PYTHON[@]}" "$ROOT/scripts/record_failures.py" record \
-            --stage "$1" --since "$STAGE_STARTED_AT" || true
+            --stage "$stage" --since "$since" || true
     else
         "${REGISTRY_PYTHON[@]}" "$ROOT/scripts/record_failures.py" record \
-            --stage "$1" || true
+            --stage "$stage" || true
     fi
 }
 
@@ -615,8 +623,10 @@ run_serial_conformance_gate() {
 }
 
 run_static_gates_serial() {
-    # This is intentionally the pre-TP1 order and failure behaviour. It is
-    # the debugging escape hatch selected by _QS_CI_PARALLEL=0.
+    # The fail-fast alternative to the parallel fan-out, selected by
+    # _QS_CI_PARALLEL=0: each stage runs to completion before the next, and the
+    # first failure stops the run. The registry gates, including
+    # check-gate-suites, still own the scripts harness suites.
     local FAILED=false
 
     echo "[2/${TOTAL_STAGES}] Running linters (ruff)..."
@@ -635,29 +645,6 @@ run_static_gates_serial() {
     echo "[8/${TOTAL_STAGES}] Running type checks (mypy)..."
     make typecheck
     echo "✓ Type checks passed"
-
-    echo ""
-    echo "[9/${TOTAL_STAGES}] Running coverage policy helper tests..."
-    make test-cov-policy || FAILED=true
-    if [ "$FAILED" = true ]; then
-        echo ""
-        echo "╔════════════════════════════════════════╗"
-        echo "║   ✗ Coverage Policy Helper Tests Failed║"
-        echo "╚════════════════════════════════════════╝"
-        exit 1
-    fi
-    echo "✓ Coverage policy helper tests passed"
-
-    echo ""
-    make test-integration-worker-pool || FAILED=true
-    if [ "$FAILED" = true ]; then
-        echo ""
-        echo "╔════════════════════════════════════════╗"
-        echo "║   ✗ Worker Pool Harness Tests Failed   ║"
-        echo "╚════════════════════════════════════════╝"
-        exit 1
-    fi
-    echo "✓ Worker pool harness tests passed"
 
     echo ""
     echo "[9/${TOTAL_STAGES}] Running rendered frontend lint..."
@@ -771,16 +758,6 @@ report_static_failure_banner() {
             echo "║   ✗ Type Checks Failed                 ║"
             echo "╚════════════════════════════════════════╝"
             ;;
-        coverage-policy)
-            echo "╔════════════════════════════════════════╗"
-            echo "║   ✗ Coverage Policy Helper Tests Failed║"
-            echo "╚════════════════════════════════════════╝"
-            ;;
-        worker-pool)
-            echo "╔════════════════════════════════════════╗"
-            echo "║   ✗ Worker Pool Harness Tests Failed   ║"
-            echo "╚════════════════════════════════════════╝"
-            ;;
         frontend-lint)
             echo "╔════════════════════════════════════════╗"
             echo "║   ✗ Frontend Lint Failed               ║"
@@ -803,9 +780,10 @@ run_static_gates_parallel() {
     STATIC_EXIT_CODES=()
     save_worker_traps
 
-    # Every independent static gate is launched before any wait. The two
-    # existing stage-9 harnesses and frontend lint are separate workers but retain the same
-    # stage number and declaration order in replay/failure attribution.
+    # Every independent static gate is launched before any wait. Rendered
+    # frontend lint is a separate stage-9 worker; its declaration order is kept
+    # in replay/failure attribution. The scripts harness suites run only through
+    # the registered check-gate-suites gate, so they are not separate workers.
     launch_static_gate lint 2 "Running linters (ruff)..." "✓ Linting passed" "Linting" \
         make lint
     for i in "${!LOCAL_CONFORMANCE_GATE_TARGETS[@]}"; do
@@ -818,12 +796,6 @@ run_static_gates_parallel() {
     launch_static_gate typecheck 8 "Running type checks (mypy)..." "✓ Type checks passed" \
         "Type Checks" \
         make typecheck
-    launch_static_gate coverage-policy 9 "Running coverage policy helper tests..." \
-        "✓ Coverage policy helper tests passed" "Coverage Policy Helper Tests" \
-        make test-cov-policy
-    launch_static_gate worker-pool 9 "Running worker pool harness tests..." \
-        "✓ Worker pool harness tests passed" "Worker Pool Harness Tests" \
-        make test-integration-worker-pool
     launch_static_gate frontend-lint 9 "Running rendered frontend lint..." \
         "✓ Rendered frontend lint passed" "Frontend Lint" run_frontend_lint
 
@@ -915,7 +887,7 @@ FAILED=false
 if stage_enabled coverage; then
     echo ""
     echo "[10/${TOTAL_STAGES}] Running coverage checks (core + CLI + UI kit + backups)..."
-    mark_stage_start
+    mark_stage_start coverage
     make test-cov REQUIRE_BACKUPS_COVERAGE=1 || FAILED=true
 
     if [ "$FAILED" = true ]; then
@@ -932,7 +904,7 @@ fi
 if stage_enabled integration; then
     echo ""
     echo "[11/${TOTAL_STAGES}] Running integration tests..."
-    mark_stage_start
+    mark_stage_start integration
     ./scripts/test_integration.sh || FAILED=true
     if [ "$FAILED" = true ]; then
         record_stage_failure integration
@@ -949,7 +921,7 @@ fi
 if stage_enabled e2e; then
     echo ""
     echo "[12/${TOTAL_STAGES}] Running E2E tests (this may take several minutes)..."
-    mark_stage_start
+    mark_stage_start e2e
     ./scripts/test_e2e.sh || FAILED=true
 
     if [ "$FAILED" = true ]; then

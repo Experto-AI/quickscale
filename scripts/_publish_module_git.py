@@ -136,6 +136,45 @@ def _get_local_split_sha(
     return sha if sha else None
 
 
+def get_path_tree_sha(
+    module_path: str,
+    path: Path | None = None,
+    *,
+    runner: GitRunner,
+) -> str:
+    """
+    Resolve HEAD's tree for *module_path* through the trusted runner.
+
+    The subtree split of a module at HEAD carries the same tree as the
+    module's directory in HEAD, so seal freshness can read the current content
+    identity without computing the split.
+    """
+    result = runner.run(
+        ["rev-parse", f"HEAD:{module_path}"],
+        cwd=path or _core._REPO_ROOT,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        raise GitError(f"Failed to resolve HEAD tree for {module_path}: {result.stderr}")
+    tree_sha = _seal_sha(
+        result.stdout,
+        description=f"HEAD tree for {module_path}",
+        module="seal",
+        version="unknown",
+    )
+    kind = runner.run(
+        ["cat-file", "-t", tree_sha],
+        cwd=path or _core._REPO_ROOT,
+        capture_output=True,
+        text=True,
+    )
+    if kind.returncode != 0 or kind.stdout.strip() != "tree":
+        detail = (kind.stderr or kind.stdout).strip() or "not a tree object"
+        raise GitError(f"HEAD path {module_path} is not a tree: {detail}")
+    return tree_sha
+
+
 def _observe_remote_branch_sha(module_name: str, runner: GitRunner) -> str | None:
     """
     Freshly observe the remote split-branch SHA for *module_name*, read-only.
@@ -336,6 +375,67 @@ def resolve_remote_ref(
         version=version,
     )
     return parsed.get(peeled_ref) or parsed.get(direct_ref, "")
+
+
+def resolve_remote_seal_refs(
+    version: str,
+    modules: list[str],
+    *,
+    path: Path | None = None,
+    runner: GitRunner,
+) -> tuple[dict[str, str], dict[str, str]]:
+    """
+    Resolve every module seal tag and split branch in one remote read.
+
+    Returns ``(tag_shas, branch_shas)`` keyed by module name.  A module whose
+    tag or branch is absent from ``origin`` maps to the empty string in the
+    corresponding mapping; a failed remote read raises :class:`GitError` for
+    the caller to report as unobservable.
+    """
+    if not modules:
+        return {}, {}
+    tag_refs: dict[str, tuple[str, str]] = {}
+    branch_refs: dict[str, str] = {}
+    expected_refs: set[str] = set()
+    for module_name in modules:
+        try:
+            tag = resolve_split_tag(module_name, version)
+            branch = resolve_split_branch(module_name)
+        except (GitError, ModuleNotFoundError) as exc:
+            raise GitError(f"Failed to resolve seal refs for {module_name!r}: {exc}") from exc
+        direct_ref = f"refs/tags/{tag}"
+        peeled_ref = f"{direct_ref}^{{}}"
+        branch_ref = f"refs/heads/{branch}"
+        tag_refs[module_name] = (direct_ref, peeled_ref)
+        branch_refs[module_name] = branch_ref
+        expected_refs.update((direct_ref, peeled_ref, branch_ref))
+
+    refs = [
+        ref for module_name in modules for ref in (*tag_refs[module_name], branch_refs[module_name])
+    ]
+    result = runner.run(
+        ["ls-remote", "--tags", "--heads", "--", "origin", *refs],
+        cwd=path or _core._REPO_ROOT,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        raise GitError(f"Failed to resolve module seal refs: {result.stderr}")
+    parsed = _parse_remote_records(
+        result.stdout,
+        expected_refs=expected_refs,
+        description="module seal refs",
+        module="seal",
+        version=version,
+    )
+    tag_shas = {
+        module_name: parsed.get(peeled_ref) or parsed.get(direct_ref, "")
+        for module_name, (direct_ref, peeled_ref) in tag_refs.items()
+    }
+    branch_shas = {
+        module_name: parsed.get(branch_ref, "") for module_name, branch_ref in branch_refs.items()
+    }
+    return tag_shas, branch_shas
 
 
 def get_tree_sha(

@@ -34,13 +34,13 @@ Exit codes
 ``trigger_inputs`` contract
 ---------------------------
 The legacy field name does not mean that a matching change conditionally runs
-or skips a gate.  It is each E2E-bound gate's ordered share of the hand-declared
-partition of ``e2e.yml``'s pull-request path allowlist; the generator renders
-the flattened registry sequence plus the derived wheel-build inputs into the
-workflow, so the two cannot drift and a wheel input is never hand-declared a
-second time.  If any execution context ever skips a gate on the basis of
-``trigger_inputs``, that is the promotion trigger for renaming or redesigning
-this contract rather than overloading the legacy name.
+or skips a gate in ``make check`` or CI.  It is each E2E-bound gate's ordered
+share of the hand-declared partition of ``e2e.yml``'s pull-request path
+allowlist; the generator renders the flattened registry sequence plus the
+derived wheel-build inputs into the workflow, so the two cannot drift and a
+wheel input is never hand-declared a second time.  ``make check-fast`` may
+skip a gate whose inputs did not change; that selection is an inner-loop
+convenience, not a gate contract.
 """
 
 from __future__ import annotations

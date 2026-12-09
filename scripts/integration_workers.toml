@@ -1,0 +1,18 @@
+# Per-module pytest-xdist worker counts for the integration runner
+# (`scripts/test_integration.sh`, normally entered through
+# `make test-integration`).
+#
+# A module listed under [workers] runs its integration suite with
+# `-n <count> --dist loadfile` on an unfocused run; every module not listed
+# runs one worker. A focused run (`K=`/`ARGS=` or a direct `-- <args>`
+# invocation) keeps the runner's serial default so flags xdist does not accept
+# (such as `-x` or `--pdb`) are not combined with it; an explicit `-n` in those
+# arguments still applies. Worker output is captured, so interactive debugging
+# is not supported.
+# The declaration lives in repository tooling rather than in the module's
+# `pyproject.toml` or `module.yml`: the release seals and candidate wheel
+# identity bind each module tree, so a test-runner setting must not stale a
+# sealed module. A module whose test settings pin the test database name
+# cannot use more than one worker.
+[workers]
+orgs = 4

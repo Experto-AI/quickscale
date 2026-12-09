@@ -1151,6 +1151,71 @@ class TestTenantModelAdminGetQueryset:
 
 
 # ---------------------------------------------------------------------------
+# TenantModelAdmin — responses render inside the org scope
+# ---------------------------------------------------------------------------
+
+
+class _OrgProbe:
+    """Template value that records the org scope active when it renders."""
+
+    def __init__(self) -> None:
+        self.seen: list[uuid.UUID | None] = []
+
+    def __str__(self) -> str:
+        self.seen.append(get_current_org_id())
+        return "probe"
+
+
+_WRAPPED_VIEW_CALLS: dict[str, tuple[Any, ...]] = {
+    "changelist_view": (),
+    "add_view": (),
+    "change_view": ("1",),
+    "delete_view": ("1",),
+    "history_view": ("1",),
+}
+
+
+@pytest.mark.django_db
+class TestTenantModelAdminRendersInScope:
+    """Wrapped admin views render their TemplateResponse inside the org scope.
+
+    Django renders a ``TemplateResponse`` after the view returns.  When that
+    happened outside ``_org_db_context``, template-time queries ran with no
+    org and, under FORCE RLS, found no rows: the Forms change page crashed
+    with ``Form.DoesNotExist`` from ``FormField.__str__`` in the inline.  The
+    probe records the org seen at render time; the test transaction keeps the
+    ``SET LOCAL`` GUC alive, so the ContextVar is the reliable signal here.
+    """
+
+    @pytest.mark.parametrize("view_name", sorted(_WRAPPED_VIEW_CALLS))
+    def test_template_renders_with_request_org_scope(
+        self, rf: RequestFactory, org: Organization, view_name: str
+    ) -> None:
+        from django.template import engines
+        from django.template.response import TemplateResponse
+        from quickscale_modules_social.models import SocialLink
+
+        probe = _OrgProbe()
+        request = _request_with_session(rf, **{ACTIVE_ORG_SESSION_KEY: str(org.id)})
+        request.user = _actor(superuser=True)
+
+        def _lazy_response(*_args: Any, **_kwargs: Any) -> TemplateResponse:
+            template = engines["django"].from_string("{{ probe }}")
+            return TemplateResponse(request, template, {"probe": probe})
+
+        admin_instance = TenantModelAdmin(SocialLink, AdminSite())
+        with patch.object(admin.ModelAdmin, view_name, _lazy_response):
+            response = getattr(admin_instance, view_name)(
+                request, *_WRAPPED_VIEW_CALLS[view_name]
+            )
+
+        assert response.is_rendered
+        assert response.content == b"probe"
+        assert probe.seen == [org.id]
+        assert get_current_org_id() != org.id
+
+
+# ---------------------------------------------------------------------------
 # TenantModelAdmin — end-to-end HTTP tests
 # ---------------------------------------------------------------------------
 

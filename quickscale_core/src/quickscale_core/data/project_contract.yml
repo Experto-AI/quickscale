@@ -2074,6 +2074,35 @@ steps:
       - "Compare and manually adopt the current .gitignore: `settings.ini` and `.env` are ignored at every directory depth. Keep the block intact and verify no later `!` exception re-includes one of these files; the same content-check limit applies. Run `quickscale apply` (or `quickscale update` when the project embeds modules) to record the step once every target verifies. A project generated at this version already carries the lines; only an earlier project needs the edit."
       - "Rebuild and replace any image built before this edit: the exclusion changes the build context, not the layers of an already-built image, and a build-disabled `quickscale up` reuses the existing image. A rebuilt image protects only future builds: restrict or retire a registry or otherwise distributed copy that still carries the old layers, and rotate a credential that local file carried."
 
+  - id: dockerignore-nested-node-modules
+    class: manual
+    minimum: "0.90.0"
+    content_check:
+      targets:
+        - path: ".dockerignore"
+          contains: "\nnode_modules/\n"
+        - path: ".dockerignore"
+          contains: "\n**/node_modules\n"
+    title: "Adopt the nested node_modules exclusion in the generated .dockerignore"
+    adoption_steps:
+      - "Compare and manually adopt the current .dockerignore: keep the root `node_modules/` rule and add `**/node_modules`, because Docker anchors `.dockerignore` patterns at the build-context root and the root rule does not reach `frontend/node_modules`. The Dockerfile's frontend stage installs its own dependencies, then `COPY . /app` lays the host tree over them, and pnpm 11 aborts the build with `ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY`. Keep the root line even though `**/node_modules` also matches it: the generator derives its scaffold-owned top-level names from that line. The content check proves both exclusion lines are present, not that a later `!` exception is absent or that Docker applies them to the directory."
+      - "Run `quickscale apply` (or `quickscale update` when the project embeds modules) from a clean tree to record the step once both targets verify. A project generated from the updated template already carries both lines; an existing project that is missing either line needs the edit regardless of its recorded contract version."
+      - "Rebuild and replace any image built before this edit: the exclusion changes the build context, not the layers of an already-built image, and a build-disabled `quickscale up` reuses the existing image."
+
+  - id: gunicorn-threaded-default
+    class: manual
+    minimum: "0.90.0"
+    content_check:
+      targets:
+        - path: "start.sh"
+          contains: "gunicorn_threads=\"${GUNICORN_THREADS:-4}\""
+        - path: "start.sh"
+          contains: "--threads \"${gunicorn_threads}\""
+    title: "Adopt the threaded Gunicorn default in start.sh"
+    adoption_steps:
+      - "Compare and manually adopt the current start.sh: it reads `gunicorn_threads=\"${GUNICORN_THREADS:-4}\"` beside the unchanged worker count and passes `--threads \"${gunicorn_threads}\"` to Gunicorn, so the one-worker baseline serves 4 requests at once through Gunicorn's `gthread` worker for a few megabytes per thread. Each thread keeps its own persistent database connection, so plan for up to workers × threads PostgreSQL connections per replica. With more than one thread, `--timeout 60` restarts a stalled worker but no longer cuts off a single slow request. Set the sizing through `GUNICORN_THREADS`, `GUNICORN_WORKERS` or `WEB_CONCURRENCY`: Gunicorn applies the launcher's `--workers` and `--threads` flags after `GUNICORN_CMD_ARGS`, so remove any `--threads` or `--workers` value from that variable. Optionally copy the current OPERATIONS.md `Concurrency` section, which documents the same variables. The content check proves the two launcher lines are present, not that the served command executes them."
+      - "Run `quickscale apply` (or `quickscale update` when the project embeds modules) from a clean tree to record the step once both targets verify; a plain `quickscale deploy railway` refuses while the step is missing. A project generated from the updated template already carries both lines."
+
   - id: sa484-runtime-privilege-owner
     class: package
     package_minimum: "0.90.0"
@@ -2481,4 +2510,94 @@ steps:
     minimum: "0.91.0"
     title: "Adopt the lease-only orgs restore registration"
     adoption_steps:
-      - "Update the embedded orgs module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded): its purge-history registration supplies only the failed-attempt evidence hook, and the attempt is recorded by the lease-bound marker hook in the same verified transaction. The retired begin and completion hooks are gone. The check reads the shipped registration import, so a stale embedded copy leaves the step outstanding."
+       - "Update the embedded orgs module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded): its purge-history registration supplies only the failed-attempt evidence hook, and the attempt is recorded by the lease-bound marker hook in the same verified transaction. The retired begin and completion hooks are gone. The check reads the shipped registration import, so a stale embedded copy leaves the step outstanding."
+
+  - id: sa599-generated-lint-contract
+    class: manual
+    content_check:
+      targets:
+        - path: "pyproject.toml"
+          contains: "*/settings/modules.py"
+        - path: "pyproject.toml"
+          contains: "*/urls_modules.py"
+        - path: ".pre-commit-config.yaml"
+          contains: "args: [--fix, --force-exclude]"
+        - path: ".pre-commit-config.yaml"
+          contains: "args: [--force-exclude]"
+        - path: "scripts/lint.sh"
+          contains: "--python | --backend"
+    minimum: "0.90.0"
+    title: "Adopt the managed-wiring lint exclusions and the lint helper's argument contract"
+    adoption_steps:
+      - "Compare and manually adopt the current pyproject.toml [tool.ruff] exclude list: add `*/settings/modules.py` and `*/urls_modules.py`, so Ruff leaves the apply-managed module wiring unformatted instead of turning a clean applied state into managed-file drift."
+      - "Compare and manually adopt the current .pre-commit-config.yaml: the ruff and ruff-format hooks pass `--force-exclude`, so a staged managed path that Ruff excludes is not reformatted by the hook either."
+      - "Compare and manually adopt the current scripts/lint.sh: it keeps the `--backend` alias for `--python`, rejects an unknown flag or more than one argument with exit 2, and names the accepted flags in its usage text."
+
+  - id: deploy-serving-preflight-launcher
+    class: manual
+    content_check:
+      path: "predeploy.sh"
+      contains: "from quickscale_core.runtime.preflight import main"
+    minimum: "0.90.0"
+    title: "Adopt the pre-deploy serving preflight"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release first: `quickscale_core.runtime.preflight` loads the settings and runs `django.setup()` with every module's startup-check failure collected instead of raised, prints one report and exits non-zero; only that entry point collects, so every other process still refuses to start on the first failing module. An older `quickscale-core` does not ship the module, and the adopted pre-deploy step would then fail on every deploy."
+      - "Compare and manually adopt the current predeploy.sh: Step 3/5 `Serving preflight` runs after the runtime database role step and before migrations, as the static heredoc `python - <<'PY'` / `from quickscale_core.runtime.preflight import main` / `raise SystemExit(main([]))` / `PY`, with no privileged-command selector so the settings take serving mode. Renumber the remaining steps to 4/5 and 5/5. A refusal (an enabled module's empty vendor credential, container-local media without QS_ALLOW_LOCAL_MEDIA, an unusable runtime role) then fails the pre-deploy step with one report and the previous deployment keeps serving."
+      - "Run `quickscale apply` (or `quickscale update` when the project embeds modules) from a clean tree to record the step once the check verifies; a plain `quickscale deploy railway` refuses while the step is missing. The content check proves the call is present, not its position, so confirm by reading that it sits between the role step and the migrations."
+
+  - id: makefile-prod-local-rehearsal
+    class: manual
+    minimum: "0.90.0"
+    content_check:
+      targets:
+        - path: "Makefile"
+          contains: "\nprod-local: ## "
+        - path: "Makefile"
+          contains: "\nPROD_LOCAL_DB ?= "
+        - path: ".env.example"
+          contains: "# Production-image rehearsal (make prod-local)"
+    title: "Adopt the local production-image rehearsal target"
+    adoption_steps:
+      - "Compare and manually adopt the current Makefile: add the `PROD_LOCAL_*` variables, the `prod-local` target and its `.PHONY` entry from a fresh generated project. The target builds the production image with `INSTALL_DEV=false`, creates a disposable `<package>_prodlocal` database on the Compose `db` service, runs `./predeploy.sh` and `./start.sh` from that image on the Compose network, and fails unless `/ready/` answers HTTP 200 within its elapsed-time timeout. It refuses the development database name and the development runtime role before any drop, uses a rehearsal-only `<runtime role>_prodlocal` role, and marks its database and role with a fixed comment; an existing target without that marker is refused instead of dropped or altered, so drop a leftover unmarked target once. Also copy the `Production-image rehearsal (make prod-local)` block into `.env.example`. Keep it outside the marker-paired module region: it is user-owned and `quickscale update` never writes it."
+      - "Create `.env.prod.local` beside `.env` with `ALLOWED_HOSTS=localhost,127.0.0.1`, a local-only `QS_RUNTIME_DB_PASSWORD`, and either `QS_ALLOW_LOCAL_MEDIA=1` or the S3-compatible storage credentials. The existing `.env.*.local` rule ignores the file; do not commit it. The target layers it over `.env`, so the module credentials in `.env` reach the rehearsal."
+      - "Run `make prod-local` from a clean tree and fix any refusal it reports; an enabled module's missing vendor credential fails at the serving preflight and is named there. Then run `quickscale apply` (or `quickscale update` when the project embeds modules) to record this step once the checks pass. A project generated at this version already carries the target; only an earlier project needs the edit. The content check is textual: it proves the target heading, the `PROD_LOCAL_DB` declaration and the `.env.example` marker, not that the recipe is complete or that Docker runs it, so read the adopted recipe."
+
+  - id: orgs-admin-render-in-scope-v1
+    class: manual
+    minimum: "0.90.0"
+    content_check:
+      requires_modules: [orgs]
+      path: "modules/orgs/src/quickscale_modules_orgs/admin.py"
+      contains: "def _render_in_scope("
+    title: "Adopt tenant-admin rendering inside the organization scope"
+    adoption_steps:
+      - "Update the embedded orgs module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: every `TenantModelAdmin` view (changelist, add, change, delete, history) now renders its template response before leaving the organization scope. Earlier, Django rendered the page after the scope had closed, so a template-time query that followed a tenant foreign key ran with no organization and, under FORCE RLS, found no rows; the Forms change page answered HTTP 500 with `Form.DoesNotExist` from `FormField.__str__`. The check reads the shipped admin module, so a core pin alone does not mark a stale checkout adopted. No project-side file edit is needed."
+
+  - id: console-backend-skips-error-mail
+    class: package
+    package_minimum: "0.90.0"
+    minimum: "0.90.0"
+    title: "Carry the console-backend error-mail skip"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release: `quickscale_core.runtime.settings.RedactingAdminEmailHandler` sends nothing while Django's console mail backend is active, which is what the notifications module wires when live Resend delivery is not configured. The console handler already logs the error and its traceback as one JSON line; the console \"mail\" printed the full error report (traceback, request and settings dump) to stdout, and a burst of request errors exceeded the platform log-rate limit and dropped lines. Any real backend still receives the redacted report. This is a package-only step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. No project-side file edit is needed."
+
+  - id: react-lock-advisories-2026-12
+    class: informational
+    minimum: "0.90.0"
+    title: "Adopt the React theme lockfile advisory refresh"
+    adoption_steps:
+      - "Compare and manually adopt the current frontend/pnpm-lock.yaml, or run `pnpm update --depth Infinity dompurify cross-spawn minimatch` in `frontend/`: the lock resolves DOMPurify 3.5.1 (pulled by posthog-js) and cross-spawn 7.1.2 and minimatch 11.0.11 (pulled by ESLint, minimatch inside the existing workspace override), clearing the open DOMPurify, cross-spawn and minimatch advisories. No frontend/package.json change is needed. Confirm `pnpm install --frozen-lockfile` and `pnpm audit` pass, rebuild the frontend (`pnpm build`)."
+
+  - id: merged-ignore-and-redaction-resolution
+    class: manual
+    minimum: "0.91.0"
+    content_check:
+      targets:
+        - path: ".dockerignore"
+          contains: "\nnode_modules/\n**/node_modules\n"
+        - path: ".dockerignore"
+          contains: "\n.quickscale/remove-recovery/\n"
+    title: "Adopt the merged ignore exclusions and runtime redaction resolution"
+    adoption_steps:
+      - "Compare and manually adopt the current `.dockerignore`: it carries the root `node_modules/` rule, the nested `**/node_modules` exclusion, the `.quickscale/backups/` and transient `.quickscale/*.lock` rules, and the `.quickscale/remove-recovery/` exclusion. The individual rules keep their own steps (`dockerignore-nested-node-modules` and `sa507-removal-recovery-ignores-v2`); this check proves the combined file a v0.91 project needs, and `quickscale remove` still checks the removal store's exclusion at staging time. The content check proves each line is present, not that a later `!` exception is absent, and it does not prove Docker applies the rules to a directory."
+      - "Update the QuickScale dependency to this release and run `quickscale apply` (or `quickscale update` when the project embeds modules) from a clean tree to record this step. The runtime redaction merge is carried by the installed `quickscale-core` pin (`runtime-request-redaction-merge`), so it needs no separate project-side edit."

@@ -10,6 +10,7 @@
 #   make fix                  - Auto-format + auto-fix lint (write mode)
 #   make check                - Fast pre-commit gate (lint + typecheck + unit + gates)
 #   make check QUIET=1        - Same commands as `check`, output captured on success
+#   make check-fast           - Change-aware inner loop: touched sections + matching registry gates
 #   make ci                   - Full local-CI parity (adds integration)
 #   make test                 - Run all tests
 #   make test-unit            - Run unit tests only
@@ -71,7 +72,7 @@
         test test-unit test-integration test-bypassrls test-cov test-cov-policy test-integration-worker-pool test-ci-local-parallel test-e2e test-postgres-provisioning \
         ui-snapshots-update \
         lint lint-fix lint-frontend lint-agent typecheck format \
-        fix check ci ci-e2e release-gate check-module-seals retry retry-show \
+        fix check check-fast ci ci-e2e release-gate check-module-seals retry retry-show \
         docs \
         build build-core clean \
 		website-migrate-fresh \
@@ -188,6 +189,10 @@ CI_STAGE_ARGS := $(strip \
 #   make ci CI_PARALLEL=0
 JOBS_TRANSPORT := $(call transport_value,JOBS)
 CI_PARALLEL_TRANSPORT := $(call transport_value,CI_PARALLEL)
+# `make check` runs the registry gates concurrently with lint, typecheck and
+# the unit lane unless CHECK_PARALLEL=0 (SA604).  Only the literal opt-out
+# words are recognised, so the value never reaches a shell.
+CHECK_GATES_SERIAL := $(filter 0 off serial none,$(CHECK_PARALLEL))
 
 # A narrowed run measures almost no code, so the 90% coverage gate would fail
 # even when every selected test passes.  That failure is meaningless and it is
@@ -215,13 +220,27 @@ CLI_UNIT_COV_ARGS := $(if $(PYTEST_FOCUSED),,--cov=quickscale_cli --cov-report=t
 CLI_TEST_COV_ARGS := $(if $(PYTEST_FOCUSED),,--cov=quickscale_cli --cov-report=term-missing --cov-report=html --cov-fail-under=90)
 UI_UNIT_COV_ARGS := $(if $(PYTEST_FOCUSED),,--cov=quickscale_ui/src/quickscale_ui --cov-report=xml:quickscale_ui/coverage.xml $(UNIT_COVERAGE_THRESHOLD))
 
+# The concurrent unit sections clear the per-package addopts (so the default
+# HTML report cannot race in a shared htmlcov/), so these restate the coverage
+# flags and threshold those addopts carried.  .coveragerc also sets
+# fail_under = 90; the explicit value keeps a report-only CI run at 0.
+UNIT_CONCURRENT_FAIL_UNDER := --cov-fail-under=$(if $(filter 1,$(UNIT_COVERAGE_REPORT_ONLY)),0,90)
+CORE_UNIT_COV_ARGS_CONCURRENT := $(if $(PYTEST_FOCUSED),,--cov=quickscale_core --cov-report=term-missing --cov-report=html:htmlcov_core --cov-report=xml:quickscale_core/coverage.xml $(UNIT_CONCURRENT_FAIL_UNDER))
+CLI_UNIT_COV_ARGS_CONCURRENT := $(if $(PYTEST_FOCUSED),,--cov=quickscale_cli --cov-report=term-missing --cov-report=html:htmlcov_cli --cov-report=xml:quickscale_cli/coverage.xml $(UNIT_CONCURRENT_FAIL_UNDER))
+UI_UNIT_COV_ARGS_CONCURRENT := $(if $(PYTEST_FOCUSED),,--cov=quickscale_ui/src/quickscale_ui --cov-report=html:htmlcov_ui --cov-report=xml:quickscale_ui/coverage.xml $(UNIT_COVERAGE_THRESHOLD))
+
 # pytest rewrites lastfailed only for the tests a run actually collected, so
 # entries for deselected tests survive indefinitely.  Left alone, a snapshot
 # after a narrowed run would list dozens of failures from unrelated sessions.
 # Clearing the caches first makes the post-run file exactly this run's failures.
 # This is a plain rm (no interpreter startup on the fast path), and it is skipped
 # when the caller asked for --lf/--ff, since those need the cache preserved.
-_QS_LASTFAILED_CACHES := quickscale_core/.pytest_cache/v/cache/lastfailed quickscale_cli/.pytest_cache/v/cache/lastfailed quickscale_ui/.pytest_cache/v/cache/lastfailed
+# Clear only the sections this run selects: a scoped run must not erase another
+# section's cache, or a retry of one section would lose another section's test
+# selection before `make retry` re-records the remaining failures.
+_QS_LASTFAILED_CACHES = $(strip \
+	$(foreach section,$(filter core cli ui,$(ACTIVE_SECTIONS)),quickscale_$(section)/.pytest_cache/v/cache/lastfailed) \
+	$(if $(filter modules,$(ACTIVE_SECTIONS)),quickscale_modules/*/.pytest_cache/v/cache/lastfailed))
 _QS_WANTS_CACHE := $(strip $(findstring --lf,$(FOCUS_ARGS))$(findstring --last-failed,$(FOCUS_ARGS))$(findstring --ff,$(FOCUS_ARGS))$(findstring --failed-first,$(FOCUS_ARGS))$(findstring --stepwise,$(FOCUS_ARGS)))
 RESET_FAILURE_CACHES = $(if $(_QS_WANTS_CACHE),:,rm -f $(_QS_LASTFAILED_CACHES) quickscale_modules/*/.pytest_cache/v/cache/lastfailed 2>/dev/null || true)
 
@@ -231,7 +250,7 @@ RESET_FAILURE_CACHES = $(if $(_QS_WANTS_CACHE),:,rm -f $(_QS_LASTFAILED_CACHES) 
 # it, so an unbounded snapshot would resurrect failures from an older session.
 # Recording is a convenience and must never change a target's outcome, hence the
 # trailing ``|| true`` and the discarded output.
-RECORD_FAILURES_ON_FAIL = trap 'qs_status=$$?; if [ "$$qs_status" -ne 0 ]; then $(PYTHON) scripts/record_failures.py record --stage $(1) --since "$$qs_started" >/dev/null 2>&1 || true; fi; exit "$$qs_status"' EXIT; qs_started=$$(date +%s)
+RECORD_FAILURES_ON_FAIL = trap 'qs_status=$$?; if [ "$$qs_status" -ne 0 ] && [ -z "$${_QS_RETRY:-}" ]; then $(PYTHON) scripts/record_failures.py record --stage $(1) $(if $(2),--failed-sections-file "$$$(2)",) --since "$$qs_started" >/dev/null 2>&1 || true; fi; $(if $(2),rm -f "$$$(2)" 2>/dev/null || true; )exit "$$qs_status"' EXIT; qs_started=$$(date +%s)
 
 # The `test` target's module section delegates to a child that records its own
 # failures. The child's EXIT trap runs first, so once delegation starts the
@@ -296,9 +315,11 @@ help:
 	@echo "  make typecheck            - Run mypy type checking"
 	@echo "  make format               - Format code with ruff"
 	@echo "  make test-unit            - Run DB-free unit tests only (core + CLI + UI kit)"
+	@echo "  make check-fast           - Change-aware: touched sections + matching gates (not a make check substitute)"
 	@echo ""
 	@echo "Before you push (gates):"
-	@echo "  make check                - Fast gate: lint + typecheck + unit tests + repo gates"
+	@echo "  make check                - Fast gate: lint + typecheck + unit tests, repo gates in parallel"
+	@echo "                             (every failing gate is reported; CHECK_PARALLEL=0 runs them serially)"
 	@echo "  make check QUIET=1        - Same commands as check, output captured on success"
 	@echo "  make ci                   - Full local-CI parity (adds integration when PostgreSQL available)"
 	@echo "  make ci-e2e               - Full local CI including E2E (slow — Docker + Playwright)"
@@ -343,6 +364,7 @@ help:
 	@echo "  PYTEST_XDIST_WORKERS=0|N  - Serial run (0) or pinned worker count (default: auto)"
 	@echo "  JOBS=N                    - Cap concurrent module workers for test-integration (default: unlimited)"
 	@echo "  CI_PARALLEL=0             - Run make ci static stages serially instead of concurrent fan-out"
+	@echo "  CHECK_PARALLEL=0          - Run make check's repository gates serially after the unit tests"
 	@echo ""
 	@echo "Docs:"
 	@echo "  make docs                 - Mirror docs/contrib guides into .cursor/rules"
@@ -531,31 +553,68 @@ test:
 	fi
 
 # Run DB-free unit tests only (core + CLI + UI kit, no modules — use test-integration for modules)
+#
+# When no focused selection is active, PYTEST_XDIST_WORKERS is an integer of at
+# least eight, and at least two of core/CLI/UI are active, the sections run as
+# concurrent worker pools through scripts/run_unit_sections.sh: each owns its
+# COVERAGE_FILE and HTML report directory, the worker budget is split across
+# them, and logs replay in section order.  Focused K=/ARGS= runs,
+# PYTEST_XDIST_WORKERS=0, and single-section runs keep the sequential recipe.
 test-unit:
 	@set -e; \
 	$(RESET_FAILURE_CACHES); \
-	$(call RECORD_FAILURES_ON_FAIL,unit); \
+	unit_failed_sections_file="$$(mktemp "$${TMPDIR:-/tmp}/quickscale-unit-failed.XXXXXX")"; \
+	unit_signal_cleanup() { rm -f "$$unit_failed_sections_file" 2>/dev/null || true; trap - EXIT; exit 143; }; \
+	trap unit_signal_cleanup TERM INT HUP; \
+	$(call RECORD_FAILURES_ON_FAIL,unit,unit_failed_sections_file); \
 	$(FOCUS_BANNER_CMD); \
 	if [ -n "$(filter quickscale,$(ACTIVE_SECTIONS))" ]; then \
 		echo "ℹ️ quickscale has no test suite to run."; \
 	fi; \
-	if [ -n "$(filter core,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Unit testing quickscale_core..."; \
-		$(PYTHON) -m pytest $(WS_TESTS_core) -q --tb=short -m "not integration and not e2e" \
-			$(PYTEST_XDIST_ARGS) $(PYTEST_TIMEOUT_ARGS) \
-			$(CORE_UNIT_COV_ARGS) $(PYTEST_FOCUS_COV_ARGS) $(PYTEST_FOCUS_ARGS); \
-	fi; \
-	if [ -n "$(filter cli,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Unit testing quickscale_cli..."; \
-		$(PYTHON) -m pytest $(WS_TESTS_cli) -q --tb=short -m "not integration and not e2e" \
-			$(PYTEST_XDIST_ARGS) $(PYTEST_TIMEOUT_ARGS) \
-			$(CLI_UNIT_COV_ARGS) $(PYTEST_FOCUS_COV_ARGS) $(PYTEST_FOCUS_ARGS); \
-	fi; \
-	if [ -n "$(filter ui,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Unit testing quickscale_ui..."; \
-		$(PYTHON) -m pytest $(WS_TESTS_ui) -q --tb=short -m "not integration and not e2e and not browser" \
-			$(PYTEST_XDIST_ARGS) $(PYTEST_TIMEOUT_ARGS) \
-			$(UI_UNIT_COV_ARGS) $(PYTEST_FOCUS_COV_ARGS) $(PYTEST_FOCUS_ARGS); \
+	unit_sections=""; \
+	unit_section_count=0; \
+	if [ -n "$(filter core,$(ACTIVE_SECTIONS))" ]; then unit_sections="$$unit_sections core"; unit_section_count=$$((unit_section_count + 1)); fi; \
+	if [ -n "$(filter cli,$(ACTIVE_SECTIONS))" ]; then unit_sections="$$unit_sections cli"; unit_section_count=$$((unit_section_count + 1)); fi; \
+	if [ -n "$(filter ui,$(ACTIVE_SECTIONS))" ]; then unit_sections="$$unit_sections ui"; unit_section_count=$$((unit_section_count + 1)); fi; \
+	unit_parallel=0; \
+	case "$(PYTEST_XDIST_WORKERS)" in \
+		''|*[!0-9]*) : ;; \
+		*) if [ "$(PYTEST_XDIST_WORKERS)" -ge 8 ] && [ "$$unit_section_count" -ge 2 ]; then unit_parallel=1; fi ;; \
+	esac; \
+	if [ "$$unit_parallel" = 1 ] && [ -z "$(PYTEST_FOCUSED)" ]; then \
+		echo "🚀 Unit sections run concurrently ($$unit_section_count sections, PYTEST_XDIST_WORKERS=$(PYTEST_XDIST_WORKERS); focused and serial runs stay sequential)."; \
+		PYTHON=$(call shell_quote,$(PYTHON)) \
+		UNIT_SECTIONS="$$unit_sections" \
+		PYTEST_XDIST_WORKERS='$(PYTEST_XDIST_WORKERS)' \
+		PYTEST_TIMEOUT_ARGS=$(call shell_quote,$(PYTEST_TIMEOUT_ARGS)) \
+		WS_TESTS_core=$(call shell_quote,$(WS_TESTS_core)) \
+		WS_TESTS_cli=$(call shell_quote,$(WS_TESTS_cli)) \
+		WS_TESTS_ui=$(call shell_quote,$(WS_TESTS_ui)) \
+		CORE_UNIT_COV_ARGS=$(call shell_quote,$(CORE_UNIT_COV_ARGS_CONCURRENT)) \
+		CLI_UNIT_COV_ARGS=$(call shell_quote,$(CLI_UNIT_COV_ARGS_CONCURRENT)) \
+		UI_UNIT_COV_ARGS=$(call shell_quote,$(UI_UNIT_COV_ARGS_CONCURRENT)) \
+		UNIT_FAILED_SECTIONS_FILE="$$unit_failed_sections_file" \
+		QUIET=$(call shell_quote,$(QUIET)) \
+		"$(MAKEFILE_ROOT)scripts/run_unit_sections.sh"; \
+	else \
+		if [ -n "$(filter core,$(ACTIVE_SECTIONS))" ]; then \
+			echo "📦 Unit testing quickscale_core..."; \
+			$(PYTHON) -m pytest $(WS_TESTS_core) -q --tb=short -m "not integration and not e2e" \
+				$(PYTEST_XDIST_ARGS) $(PYTEST_TIMEOUT_ARGS) \
+				$(CORE_UNIT_COV_ARGS) $(PYTEST_FOCUS_COV_ARGS) $(PYTEST_FOCUS_ARGS) || { printf 'core\n' >> "$$unit_failed_sections_file"; false; }; \
+		fi; \
+		if [ -n "$(filter cli,$(ACTIVE_SECTIONS))" ]; then \
+			echo "📦 Unit testing quickscale_cli..."; \
+			$(PYTHON) -m pytest $(WS_TESTS_cli) -q --tb=short -m "not integration and not e2e" \
+				$(PYTEST_XDIST_ARGS) $(PYTEST_TIMEOUT_ARGS) \
+				$(CLI_UNIT_COV_ARGS) $(PYTEST_FOCUS_COV_ARGS) $(PYTEST_FOCUS_ARGS) || { printf 'cli\n' >> "$$unit_failed_sections_file"; false; }; \
+		fi; \
+		if [ -n "$(filter ui,$(ACTIVE_SECTIONS))" ]; then \
+			echo "📦 Unit testing quickscale_ui..."; \
+			$(PYTHON) -m pytest $(WS_TESTS_ui) -q --tb=short -m "not integration and not e2e and not browser" \
+				$(PYTEST_XDIST_ARGS) $(PYTEST_TIMEOUT_ARGS) \
+				$(UI_UNIT_COV_ARGS) $(PYTEST_FOCUS_COV_ARGS) $(PYTEST_FOCUS_ARGS) || { printf 'ui\n' >> "$$unit_failed_sections_file"; false; }; \
+		fi; \
 	fi; \
 	if [ -n "$(filter modules,$(SECTION_VARS) $(SELECTED_SECTIONS))" ]; then \
 		echo ""; \
@@ -638,13 +697,16 @@ ui-snapshots-update:
 
 # Run tests with coverage (90% equal-weight package mean, 80% per-file threshold)
 #
-# Phase 1: Core + CLI + UI kit unit tests (threshold deferred via --cov-fail-under=0)
-# Phase 2: Backups-module tests (when PostgreSQL is available) — aggregates
-#          legitimate DR-engine exercise into the combined coverage measurement.
-#          It runs serially: worker database suffixes do not match the backup URL.
-#          Set REQUIRE_BACKUPS_COVERAGE=1 to fail when PostgreSQL or the DR
-#          toolchain is not available (instead of silently skipping).
-# Phase 3: Combined coverage report (threshold deferred via --fail-under=0).
+# Measurement phases run concurrently through scripts/run_coverage_phases.sh:
+#   Phase 1 core + CLI, Phase 1 UI kit and Phase 2 backups each write their own
+#   COVERAGE_FILE, so they run at once.  Phase 1 gets one worker fewer than
+#   PYTEST_XDIST_WORKERS and the UI kit phase one worker (a budget of 1 leaves
+#   Phase 1 serial; `auto` runs the UI kit serially); the backups phase stays
+#   serial because worker database suffixes do not match the backup URL.
+#   Backups runs when PostgreSQL and the DR tools are available; set
+#   REQUIRE_BACKUPS_COVERAGE=1 to fail instead of skipping.
+# Phase 3: Combined coverage report (threshold deferred via --fail-under=0);
+#          it runs only after every measurement phase joined.
 # Phase 4: Explicit dual-threshold policy check via check_coverage_policy.py
 #          (90% equal-weight package mean + 80% per-file minimum).
 # Phase 5: Final exit code (test failures are captured but coverage is always reported).
@@ -652,7 +714,7 @@ ui-snapshots-update:
 # Usage:
 #   make test-cov                          — standalone (backups optional)
 #   make test-cov REQUIRE_BACKUPS_COVERAGE=1 — CI mode (backups required)
-#   make test-cov QUIET=1                  — same five phases with output captured
+#   make test-cov QUIET=1                  — same phases with output captured
 test-cov:
 	@set -e; \
 	if [ -n "$(QUIET)" ]; then \
@@ -678,32 +740,41 @@ test-cov:
 	trap 'exit 130' INT; \
 	trap 'exit 143' TERM; \
 	trap 'exit 129' HUP; \
-	echo "📦 Phase 1 — Running core + CLI unit tests with coverage..."; \
+	echo "📦 Coverage measurement phases — core + CLI, UI kit and backups run concurrently (backups when PostgreSQL is available)..."; \
 	set +e; \
-	COVERAGE_FILE="$$phase1_file" $(PYTHON) -m pytest $(TEST_DIRS) -q --tb=short -m "not e2e" \
-		$(PYTEST_XDIST_ARGS) \
-		--cov=quickscale_core \
-		--cov=quickscale_cli \
-		--cov-report= \
-		--cov-fail-under=0; \
-	phase1_exit=$$?; \
+	PYTHON=$(call shell_quote,$(PYTHON)) \
+	COVERAGE_DIR="$$coverage_dir" \
+	COV_PHASE1_FILE="$$phase1_file" \
+	COV_PHASE1_UI_FILE="$$phase1_ui_file" \
+	COV_PHASE2_FILE="$$phase2_file" \
+	COV_PHASE1_TESTS=$(call shell_quote,$(TEST_DIRS)) \
+	COV_UI_TESTS=$(call shell_quote,$(WS_TESTS_ui)) \
+	PYTEST_XDIST_WORKERS=$(call shell_quote,$(call transport_value,PYTEST_XDIST_WORKERS)) \
+	REQUIRE_BACKUPS_COVERAGE=$(call shell_quote,$(call transport_value,REQUIRE_BACKUPS_COVERAGE)) \
+	"$(MAKEFILE_ROOT)scripts/run_coverage_phases.sh"; \
+	runner_exit=$$?; \
 	set -e; \
-	if [ $$phase1_exit -ne 0 ]; then \
-		echo "⚠️  Phase 1 — Core/CLI/UI tests had failures (exit $$phase1_exit) — coverage data still captured"; \
+	phase1_exit=""; phase1_ui_exit=""; phase2_attempted=""; phase2_exit=""; \
+	if [ -f "$$coverage_dir/phase-status" ]; then . "$$coverage_dir/phase-status"; fi; \
+	phase_status_complete() { \
+		case "$$1" in ''|*[!0-9]*) return 1;; esac; \
+		case "$$2" in ''|*[!0-9]*) return 1;; esac; \
+		case "$$3" in 0|1) ;; *) return 1;; esac; \
+		case "$$4" in ''|*[!0-9]*) return 1;; esac; \
+		return 0; \
+	}; \
+	if ! phase_status_complete "$$phase1_exit" "$$phase1_ui_exit" "$$phase2_attempted" "$$phase2_exit"; then \
+		if [ "$$runner_exit" -eq 0 ]; then runner_exit=1; fi; \
+		echo "❌ Coverage measurement phases produced an incomplete status; treating the run as failed (exit $$runner_exit)."; \
+		exit "$$runner_exit"; \
+	fi; \
+	if [ "$$phase1_exit" -ne 0 ]; then \
+		echo "⚠️  Phase 1 — Core/CLI tests had failures (exit $$phase1_exit) — coverage data still captured"; \
 		record_failure "$$phase1_exit"; \
 	fi; \
-	echo "📦 Phase 1 — Running UI kit unit tests with coverage..."; \
-	set +e; \
-	COVERAGE_FILE="$$phase1_ui_file" $(PYTHON) -m pytest $(WS_TESTS_ui) -q --tb=short -m "not e2e and not browser" \
-		$(PYTEST_XDIST_ARGS) \
-		--cov=quickscale_ui/src/quickscale_ui \
-		--cov-report= \
-		--cov-fail-under=0; \
-	ui_exit=$$?; \
-	set -e; \
-	if [ $$ui_exit -ne 0 ]; then \
-		echo "⚠️  Phase 1 — UI kit tests had failures (exit $$ui_exit) — coverage data still captured"; \
-		record_failure "$$ui_exit"; \
+	if [ "$$phase1_ui_exit" -ne 0 ]; then \
+		echo "⚠️  Phase 1 — UI kit tests had failures (exit $$phase1_ui_exit) — coverage data still captured"; \
+		record_failure "$$phase1_ui_exit"; \
 	fi; \
 	phase1_missing=false; \
 	if [ ! -f "$$phase1_file" ]; then \
@@ -719,67 +790,29 @@ test-cov:
 	backups_required=false; \
 	if [ -n "$(REQUIRE_BACKUPS_COVERAGE)" ]; then backups_required=true; fi; \
 	required_backups_missing=false; \
-	pg_available=false; \
-	dr_tools_missing=false; \
-	for tool in pg_dump pg_restore; do \
-		if ! command -v "$$tool" >/dev/null 2>&1; then \
-			echo "ℹ️  Required DR tool '$$tool' not found in PATH"; \
-			dr_tools_missing=true; \
-		fi; \
-	done; \
-	if [ "$$dr_tools_missing" = false ] && $(PYTHON) -c "import psycopg2; conn = psycopg2.connect(\
-		host='$${_QS_BACKUPS_DB_HOST:-localhost}',\
-		port='$${_QS_BACKUPS_DB_PORT:-5432}',\
-		dbname='postgres',\
-		user='$${_QS_BACKUPS_DB_USER:-postgres}',\
-		password='$${_QS_BACKUPS_DB_PASSWORD:-}'\
-	); conn.close()" >/dev/null 2>&1; then \
-		pg_available=true; \
-	fi; \
-	if [ "$$pg_available" = true ]; then \
-		echo "📦 Phase 2 — Running backups-module tests with isolated coverage..."; \
-		mod="quickscale_modules/backups"; \
-		module_pythonpath="$$mod:."; \
-		if [ -d "$$mod/src" ]; then \
-			module_pythonpath="$$module_pythonpath:$$mod/src"; \
-		fi; \
-		for sibling in quickscale_modules/*; do \
-			if [ "$$sibling" != "$$mod" ] && [ -d "$$sibling/src" ]; then \
-				module_pythonpath="$$module_pythonpath:$$sibling/src"; \
-			fi; \
-		 done; \
-		set +e; \
-		QS_BACKUPS_DB_NAME="$${_QS_BACKUPS_DB_NAME:-test_quickscale_backups}" \
-		QS_BACKUPS_DB_USER="$${_QS_BACKUPS_DB_USER:-postgres}" \
-		QS_BACKUPS_DB_HOST="$${_QS_BACKUPS_DB_HOST:-localhost}" \
-		QS_BACKUPS_DB_PORT="$${_QS_BACKUPS_DB_PORT:-5432}" \
-		QS_BACKUPS_DB_PASSWORD="$${_QS_BACKUPS_DB_PASSWORD:-}" \
-		PYTHONPATH="$$module_pythonpath" COVERAGE_FILE="$$phase2_file" $(PYTHON) -m pytest "$$mod/tests/" \
-			-q --tb=short -o "addopts=" -m "not e2e" -p pytest_django --ds=tests.settings \
-			$(PYTEST_XDIST_ARGS) $(if $(filter 0 off serial none,$(PYTEST_XDIST_WORKERS)),,-n 0) \
-			--cov=quickscale_core \
-			--cov-report= \
-			--cov-fail-under=0; \
-		phase2_exit=$$?; \
-		set -e; \
-		if [ $$phase2_exit -ne 0 ]; then \
+	if [ "$$phase2_attempted" = "1" ]; then \
+		if [ "$$phase2_exit" -ne 0 ]; then \
 			echo "⚠️  Phase 2 — Backups-module tests had failures (exit $$phase2_exit) — coverage data still captured"; \
 			record_failure "$$phase2_exit"; \
 		fi; \
 		if [ ! -f "$$phase2_file" ]; then \
 			echo "❌ Phase 2 — Expected coverage data file is missing: $$phase2_file"; \
-			if [ $$phase2_exit -eq 0 ]; then record_failure 1; fi; \
+			if [ "$$phase2_exit" -eq 0 ]; then record_failure 1; fi; \
 			if [ "$$backups_required" = true ]; then required_backups_missing=true; fi; \
 		fi; \
 	else \
-		if [ -n "$(REQUIRE_BACKUPS_COVERAGE)" ]; then \
-			echo "❌ REQUIRE_BACKUPS_COVERAGE is set but PostgreSQL or DR toolchain is not available."; \
-			echo "   Ensure PostgreSQL 18 is running on localhost:5432 and the _QS_BACKUPS_DB_*"; \
-			echo "   environment variables point to a valid LOGIN CREATEDB NOINHERIT NOBYPASSRLS role."; \
-			record_failure 1; \
+		if [ "$$phase2_exit" -ne 0 ]; then \
+			echo "⚠️  Phase 2 — Backups phase failed before reporting coverage data (exit $$phase2_exit)"; \
+			record_failure "$$phase2_exit"; \
+		fi; \
+		if [ "$$backups_required" = true ]; then \
+			if [ "$$phase2_exit" -eq 0 ]; then record_failure 1; fi; \
 			required_backups_missing=true; \
 		fi; \
-		echo "ℹ️ Phase 2 — PostgreSQL or DR toolchain not available — skipping module coverage (backups)"; \
+	fi; \
+	if [ "$$overall_exit" -eq 0 ] && [ "$$runner_exit" -ne 0 ]; then \
+		echo "⚠️  Coverage measurement runner exited $$runner_exit without a recorded phase failure"; \
+		record_failure "$$runner_exit"; \
 	fi; \
 	if [ "$$phase1_missing" = false ] && [ "$$required_backups_missing" = false ]; then \
 		echo "📊 Phase 3 — Combining isolated coverage data and generating report (threshold deferred to Phase 4)..."; \
@@ -847,8 +880,9 @@ test-integration-worker-pool:
 	@$(PYTHON) -m pytest scripts/test_integration_worker_pool.py scripts/test_e2e_parallel.py -q --tb=short
 
 # Run TP1 local-CI fan-out, signal-lifecycle, and serial/post-static tests.
-# The test fixture replaces make/poetry, so this target is safe as a prerequisite
-# of ci and cannot recurse through the real ci target.
+# Standalone debugging entrypoint: check-gate-suites already runs this file in
+# `make ci` and `make check`, so ci does not repeat it as a prerequisite. The
+# test fixture replaces make/poetry, so a direct call cannot recurse through ci.
 test-ci-local-parallel:
 	@$(PYTHON) -m pytest scripts/test_ci_local_parallel.py -q --tb=short
 
@@ -1186,8 +1220,22 @@ check-ci-gate-generation:
 fix: format lint-fix
 	@echo "✨ Formatted and lint-fixed!"
 
+# Change-aware inner-loop check: run lint, typecheck and unit tests for the
+# sections a changed path touches, plus the registry gates whose trigger_inputs
+# globs match a changed path.  A change to the registry, this Makefile,
+# scripts/gates.mk or an unplaced path, a detached HEAD and a missing Git
+# repository run the full local set.  This is a selection convenience; it never
+# replaces `make check`.
+check-fast:
+	@MAKE="$(MAKE)" QUIET="$(QUIET)" $(PYTHON) "$(MAKEFILE_ROOT)scripts/check_fast.py" --registry "$(GATE_REGISTRY)"
+
 # Fast pre-commit gate: lint + typecheck + UNIT tests + repository gates.
 # (Integration/E2E live in `make ci` / `make ci-e2e`.)
+#
+# The repository gates start first, in the background, through
+# scripts/run_check_gates.sh (one worker per gate, logs replayed in registry
+# order after lint, typecheck and the unit lane finish).  CHECK_PARALLEL=0
+# keeps the serial `$(MAKE) $(CHECK_GATE_TARGETS)` run after the unit lane.
 #
 #   make check           - full output, respects section flags (-- --core, MODULE=…)
 #   make check QUIET=1    - quiet on success for LLM/agent use (flat SRC/TEST dirs,
@@ -1200,6 +1248,17 @@ fix: format lint-fix
 check:
 	@$(PYTHON) scripts/check_workflow_security.py --preflight
 	@set -e; \
+	check_gates_pid=""; \
+	check_gates_log=""; \
+	if [ -z "$(CHECK_GATES_SERIAL)" ]; then \
+		check_gates_log=$$(mktemp "$${TMPDIR:-/tmp}/quickscale-check-gates-log.XXXXXX"); \
+		MAKE="$(MAKE)" QUIET="$(QUIET)" "$(MAKEFILE_ROOT)scripts/run_check_gates.sh" $(CHECK_GATE_TARGETS) > "$$check_gates_log" 2>&1 & \
+		check_gates_pid=$$!; \
+		trap 'if [ -n "$$check_gates_pid" ]; then kill -TERM "$$check_gates_pid" 2>/dev/null || true; wait "$$check_gates_pid" 2>/dev/null || true; fi; rm -f "$$check_gates_log"' EXIT; \
+		if [ -z "$(QUIET)" ]; then \
+			echo "🚀 Repository gates run concurrently in the background (CHECK_PARALLEL=0 runs them serially)."; \
+		fi; \
+	fi; \
 	if [ -n "$(QUIET)" ]; then \
 		q_src_dirs="$(strip $(foreach section,$(TYPECHECK_SECTIONS),$(WS_SRC_$(section))))"; \
 		q_ruff_dirs="$(strip $(foreach section,$(LINT_SECTIONS),$(WS_SRC_$(section)) $(WS_TESTS_$(section))))"; \
@@ -1254,7 +1313,20 @@ check:
 			$(MAKE) test-unit SECTIONS="$$sections_for_test_unit" MODULE="$(MODULE)"; \
 		fi; \
 	fi; \
-	$(MAKE) $(CHECK_GATE_TARGETS)
+	if [ -n "$$check_gates_pid" ]; then \
+		if [ -z "$(QUIET)" ]; then \
+			echo "⏳ Waiting for the repository gates..."; \
+		fi; \
+		check_gates_status=0; \
+		wait "$$check_gates_pid" || check_gates_status=$$?; \
+		check_gates_pid=""; \
+		cat "$$check_gates_log"; \
+		if [ "$$check_gates_status" -ne 0 ]; then \
+			exit "$$check_gates_status"; \
+		fi; \
+	else \
+		$(MAKE) $(CHECK_GATE_TARGETS); \
+	fi
 	@# The workspace-package roster and its generated Make include must be current.
 	$(PYTHON) "$(MAKEFILE_ROOT)scripts/workspace_packages.py" --check \
 		--registry "$(GATE_REGISTRY)" \
@@ -1317,7 +1389,9 @@ else
 endif
 
 # Run primary local development checks with an owned PostgreSQL lifecycle.
-ci: test-ci-local-parallel
+# The static stage's check-gate-suites runs the scripts harness suites once, so
+# ci carries no separate harness prerequisite (ci-e2e stays prerequisite-free).
+ci:
 	@_QS_CI_PARALLEL=$(call shell_quote,$(CI_PARALLEL_TRANSPORT)) scripts/provision_ci_postgres.sh run --profile restricted -- scripts/check_ci_locally.sh $(CI_STAGE_ARGS)
 
 # Run full CI including E2E tests with the same owned PostgreSQL lifecycle.
@@ -1328,19 +1402,114 @@ ifeq ($(strip $(CI_STAGE_ARGS)),)
 endif
 
 # Re-run only the tests that failed in the last recorded run.
-# `record_failures.py replay --quiet` prints one make command per rootdir that
-# had failures; with nothing recorded it prints nothing and this is a no-op.
+# `record_failures.py replay --quiet` prints one make command per rootdir (and
+# one stage fallback per stage that recorded no node ids); `--stage-map` also
+# names each command's originating entries or stage fallback, so this recipe
+# can reconcile the records per entry.  A focused entry runs with child
+# recording suppressed, so it cannot overwrite a sibling entry or another
+# stage's record; a stage fallback may refresh its own stage's record.  A green
+# replay reconciles to an empty keep set (clearing the records it replayed)
+# instead of rescanning the live pytest caches; a failed replay keeps only the
+# entries and fallbacks that still fail.  The saved record is snapshotted before
+# the replay: if the selector bookkeeping this recipe wrote cannot be read back,
+# or the replay cannot record its failed selectors, the recipe aborts with a
+# diagnostic and restores the snapshot, keeping it and naming its path if the
+# restore itself fails, so a bookkeeping error cannot silently change the saved
+# record.
 retry:
-	@commands="$$($(PYTHON) scripts/record_failures.py replay --quiet)"; \
+	@commands="$$($(PYTHON) scripts/record_failures.py replay --quiet --stage-map)"; \
 	if [ -z "$$commands" ]; then \
 		$(PYTHON) scripts/record_failures.py replay; \
 		exit 0; \
 	fi; \
-	printf '%s\n' "$$commands" | while IFS= read -r command; do \
-		[ -n "$$command" ] || continue; \
-		echo "▶ $$command"; \
-		sh -c "$$command" || exit 1; \
-	done
+	retry_start=$$(date +%s); \
+	retry_record_path="$(MAKEFILE_ROOT).quickscale/last-failures.json"; \
+	retry_record_snapshot="$$(mktemp "$${TMPDIR:-/tmp}/quickscale-retry-record.XXXXXX")" || { \
+		echo "ERROR: cannot snapshot the saved failures; leaving them untouched." >&2; \
+		exit 1; \
+	}; \
+	retry_record_existed=false; \
+	retry_snapshot_keep=false; \
+	if [ -f "$$retry_record_path" ]; then \
+		cp "$$retry_record_path" "$$retry_record_snapshot" || { \
+			echo "ERROR: cannot snapshot the saved failures; leaving them untouched." >&2; \
+			rm -f "$$retry_record_snapshot" 2>/dev/null || true; \
+			exit 1; \
+		}; \
+		retry_record_existed=true; \
+	fi; \
+	retry_restore_record() { \
+		if [ "$$retry_record_existed" = true ]; then \
+			if cp "$$retry_record_snapshot" "$$retry_record_path"; then \
+				return 0; \
+			fi; \
+			retry_snapshot_keep=true; \
+			echo "ERROR: retry could not restore the saved failures; the pre-retry snapshot is kept at $$retry_record_snapshot." >&2; \
+			return 1; \
+		fi; \
+		if rm -f "$$retry_record_path"; then \
+			return 0; \
+		fi; \
+		echo "ERROR: retry could not remove the retry-written failure record; inspect $$retry_record_path." >&2; \
+		return 1; \
+	}; \
+	retry_failed_stages_file="$$(mktemp "$${TMPDIR:-/tmp}/quickscale-retry-stages.XXXXXX")" || { \
+		echo "ERROR: cannot create the retry failure record; leaving the saved failures untouched." >&2; \
+		rm -f "$$retry_record_snapshot" 2>/dev/null || true; \
+		exit 1; \
+	}; \
+	retry_cleanup() { \
+		rm -f "$$retry_failed_stages_file" 2>/dev/null || true; \
+		if [ "$$retry_snapshot_keep" = false ]; then \
+			rm -f "$$retry_record_snapshot" 2>/dev/null || true; \
+		fi; \
+	}; \
+	trap 'retry_cleanup; trap - EXIT; exit 143' TERM INT HUP; \
+	trap retry_cleanup EXIT; \
+	printf '%s\n' "$$commands" | { \
+		retry_status=0; \
+		while IFS="$$(printf '\t')" read -r selectors command; do \
+			[ -n "$$command" ] || continue; \
+			echo "▶ $$command"; \
+			case "$$selectors" in \
+				*fallback*) sh -c "$$command" ;; \
+				*) _QS_RETRY=1 sh -c "$$command" ;; \
+			esac; \
+			command_status=$$?; \
+			if [ "$$command_status" -ne 0 ]; then \
+				retry_status=1; \
+				printf '%s\n' "$$selectors" >> "$$retry_failed_stages_file" || exit 4; \
+			fi; \
+		done; \
+		exit "$$retry_status"; \
+	}; \
+	retry_loop_status=$$?; \
+	if [ "$$retry_loop_status" -eq 4 ]; then \
+		if retry_restore_record; then \
+			echo "ERROR: retry could not record its failed selectors; leaving the saved failures untouched." >&2; \
+		else \
+			echo "ERROR: retry could not record its failed selectors, and the saved failures could not be restored." >&2; \
+		fi; \
+		retry_cleanup; \
+		exit 1; \
+	fi; \
+	if ! failed_stage_lines="$$(sort -u "$$retry_failed_stages_file" 2>/dev/null)"; then \
+		if retry_restore_record; then \
+			echo "ERROR: retry could not read back its failed-selector bookkeeping; leaving the saved failures untouched." >&2; \
+		else \
+			echo "ERROR: retry could not read back its failed-selector bookkeeping, and the saved failures could not be restored." >&2; \
+		fi; \
+		retry_cleanup; \
+		exit 1; \
+	fi; \
+	failed_stages="$$(printf '%s\n' "$$failed_stage_lines" | tr '\n' ',')"; \
+	if [ "$$retry_loop_status" -eq 0 ]; then \
+		$(PYTHON) scripts/record_failures.py retain --keep "" --since "$$retry_start" >/dev/null 2>&1 || true; \
+	else \
+		$(PYTHON) scripts/record_failures.py retain --keep "$$failed_stages" --since "$$retry_start" >/dev/null 2>&1 || true; \
+	fi; \
+	retry_cleanup; \
+	exit "$$retry_loop_status"
 
 # Show what `make retry` would run, without running it.
 retry-show:

@@ -35,8 +35,9 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 
 _TRIGGER_INPUTS_CONTRACT = (
     "trigger_inputs is the ordered, hand-declared E2E allowlist partition; "
-    "the generated workflow also derives the wheel-build inputs, and "
-    "the field never controls whether a gate runs"
+    "the generated workflow also derives the wheel-build inputs, and the field "
+    "never controls whether a gate runs in make check or CI, but make "
+    "check-fast may skip a gate whose inputs did not change"
 )
 
 _KNOWN_CONTEXTS: frozenset[str] = frozenset(

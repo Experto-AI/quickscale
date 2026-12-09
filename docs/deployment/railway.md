@@ -41,6 +41,47 @@ Railway project setup, including the restricted runtime database role. Before th
 
 **Note**: Railway CLI 5.77.1+ is required for multi-service project support and the `railway api` command. QuickScale handles the upgrade, refuses an unverifiable or older CLI before remote setup, and never continues with an unsupported version.
 
+## Test locally before deploying
+
+`make prod-local` runs the production image steps a Railway deploy runs, without a Railway
+project: it builds the `Dockerfile` with `INSTALL_DEV=false`, creates a disposable
+`<package>_prodlocal` database on the Compose `db` service, runs `./predeploy.sh` and
+`./start.sh` from that image on the Compose network, and fails unless `/ready/` answers HTTP 200
+within its bounded wait. The development database is never touched.
+
+Create `.env.prod.local` beside `.env` before the first run; the existing `.env.*.local` rule
+keeps it out of Git. It layers over `.env`, which already carries the module credential blocks,
+and sets:
+
+- `ALLOWED_HOSTS=localhost,127.0.0.1`
+- `QS_RUNTIME_DB_PASSWORD` — a local-only password so `./predeploy.sh` provisions the
+  rehearsal-only `<runtime role>_prodlocal` role; the development runtime role is not touched
+- `QS_ALLOW_LOCAL_MEDIA=1`, or the S3-compatible storage settings when the project configures
+  object storage
+
+The served rehearsal holds only the rehearsal role's URL; the pre-deploy step uses the
+disposable database's superuser URL. The target refuses the development database name and the
+development runtime role before any drop, creates or updates its rehearsal-only role, and generates
+an ephemeral `SECRET_KEY` for the run; it never reads or changes a deployment secret. It marks its
+database and role with a fixed comment and refuses an existing target without that marker instead
+of dropping or altering it; drop a leftover unmarked `<package>_prodlocal` database or
+`<runtime role>_prodlocal` role once before the first run. A missing enabled-module credential, container-local media
+without the allowance, or an unusable runtime role fails the serving preflight with one report
+naming every gap, exactly as a Railway pre-deploy does.
+
+Loop until the rehearsal passes:
+
+```bash
+make prod-local      # fix any refusal, then repeat
+make prod-local
+quickscale deploy railway
+railway logs --service myapp
+```
+
+The target lives in the generated `Makefile`, which is user-owned: an existing project adds it by
+hand through the project contract's `makefile-prod-local-rehearsal` step. The target never pushes,
+deploys or changes a Railway service.
+
 ## Quick Start (CLI Automated)
 
 **Recommended**: Use the QuickScale CLI command for the initial Railway setup:
@@ -246,8 +287,14 @@ deployment left on either fails its backup instead of silently connecting with t
 ### Module Vendor Credentials
 
 The CLI deploy's environment batch covers only the core variables above. A project whose selected
-modules gate startup on a vendor credential fails its module startup checks (and its migrations
-step) until the credential is present on the service:
+modules gate startup on a vendor credential fails its module startup checks until the credential is
+present on the service. `quickscale deploy railway` refuses before the upload while an enabled
+module's credential is empty, naming every missing variable and the command that sets it. A deploy
+started by a git push reaches the generated `predeploy.sh`, whose serving preflight
+(`python -m quickscale_core.runtime.preflight`, run after the runtime role step and before
+migrations) lists every refusal in one report and fails the pre-deploy step, so the previous
+deployment keeps serving. The same two checks refuse container-local media unless
+`QS_ALLOW_LOCAL_MEDIA=1` is set. A module turned off with `enabled: false` reads no credential.
 
 | Module | Variables |
 |--------|-----------|
@@ -326,7 +373,7 @@ The `quickscale deploy railway` command follows this contract-applied workflow:
    - Railway gates the deployment on ``/ready/`` (database reached, no pending migrations, and
      the database cache table present when that backend is selected); ``/healthcheck/`` stays a
      DB-free liveness probe
-   - Gunicorn defaults to 1 worker for the low-cost baseline unless ``GUNICORN_WORKERS`` or ``WEB_CONCURRENCY`` is set
+   - Gunicorn defaults to 1 worker with 4 threads for the low-cost baseline unless ``GUNICORN_WORKERS``/``WEB_CONCURRENCY`` or ``GUNICORN_THREADS`` is set
    - No separate migration or static file steps needed
 
 **Important Notes**:
@@ -340,7 +387,8 @@ The `quickscale deploy railway` command follows this contract-applied workflow:
 - **QS_RUNTIME_DB_URL Required**: Production serving fails closed without it. The CLI deploy sets it together with the role credentials; manual deployments must follow [Runtime Role Setup](#runtime-role-setup).
 - **Live State Required**: Re-deploys abort when Railway variables or services cannot be read. The CLI never treats an unreadable environment as empty, and it requires exactly one PostgreSQL service before writing configuration.
 - **Database URL Validation**: The selected database URL is validated at settings load. Production serving fails closed without `QS_RUNTIME_DB_URL`; the privileged pre-deploy commands require the superuser `DATABASE_URL`.
-- **Default Scaling Baseline**: Generated projects start with one Railway replica and one Gunicorn worker. Increase replicas in Railway if you want more containers; set `GUNICORN_WORKERS` or `WEB_CONCURRENCY` if you want more workers inside each container. These controls are independent.
+- **Default Scaling Baseline**: Generated projects start with one Railway replica and one Gunicorn worker running 4 threads. Increase replicas in Railway if you want more containers; set `GUNICORN_WORKERS` or `WEB_CONCURRENCY` if you want more workers inside each container, and `GUNICORN_THREADS` (default 4) for threads inside each worker. These controls are independent.
+- **Threads Before Workers**: One worker with 4 threads serves 4 requests at once. A thread waiting on the database or a vendor API lets another run, and each extra thread costs a few megabytes where each extra worker loads another full copy of the application. Add workers only when the container's CPU stays saturated. Persistent database connections are per thread, so expect up to workers × threads open PostgreSQL connections per replica. With more than one thread Gunicorn runs its `gthread` worker, whose `--timeout 60` restarts a stalled worker but does not cut off a single slow request. Set the sizing through these variables, not `GUNICORN_CMD_ARGS`: `start.sh` passes `--workers` and `--threads` on the command line, which Gunicorn applies after that variable.
 
 ## Runtime Role Setup
 

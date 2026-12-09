@@ -35,7 +35,7 @@ echo "🚀 Running pre-deploy database bootstrap..."
 echo "========================================"
 echo ""
 
-echo "📋 Step 1/4: Environment check"
+echo "📋 Step 1/5: Environment check"
 echo "Checking critical environment variables..."
 critical_vars_output="$(env -i PATH="$PATH" python -m quickscale_core.runtime.env launcher-env predeploy)"
 if [[ -z "$critical_vars_output" ]]; then
@@ -56,7 +56,7 @@ if [[ "$missing_critical_var" -eq 1 ]]; then
 fi
 echo ""
 
-echo "📋 Step 2/4: Runtime database role"
+echo "📋 Step 2/5: Runtime database role"
 # When QS_RUNTIME_DB_PASSWORD is set (quickscale deploy railway sets it), create or
 # update the restricted NOSUPERUSER/NOBYPASSRLS role that the serving runtime
 # URL logs in as, using the superuser DATABASE_URL. Idempotent: every pre-deploy
@@ -108,7 +108,22 @@ else
 fi
 echo ""
 
-echo "📋 Step 3/4: Database migrations"
+echo "📋 Step 3/5: Serving preflight"
+# Boot the settings and every module's startup checks in serving mode,
+# collecting every refusal into one list: a missing vendor credential for each
+# enabled module, container-local media in production, an unusable runtime
+# role. Serving-mode settings never read DATABASE_URL, so it needs no strip
+# here. A refusal exits non-zero before any schema change, which fails the
+# pre-deploy step and leaves the previous deployment serving instead of
+# crash-looping the new one one module at a time.
+python - <<'PY'
+from quickscale_core.runtime.preflight import main
+
+raise SystemExit(main([]))
+PY
+echo ""
+
+echo "📋 Step 4/5: Database migrations"
 echo "Running migrations..."
 # Select the privileged command and clear the package-owned runtime URL so
 # migrations use the superuser DATABASE_URL (the runtime role has
@@ -117,7 +132,7 @@ QS_PRIVILEGED_COMMAND=migrate env "${runtime_database_url_env_name}=" python man
 echo "✅ Migrations completed successfully"
 echo ""
 
-echo "📋 Step 4/4: Cache table setup"
+echo "📋 Step 5/5: Cache table setup"
 # Django's createcachetable reads the CACHES setting: it creates the table
 # only for the database-backed cache and is a no-op for RedisCache, so the
 # effective backend is the one prerequisite for this step. Select the

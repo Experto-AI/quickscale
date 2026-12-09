@@ -276,6 +276,14 @@ def test_start_sh_is_fresh_first_identity_reconciled() -> None:
     )
 
 
+def test_makefile_is_fresh_first_identity_reconciled() -> None:
+    """The generated Makefile's prod-local names must follow the recipient identity."""
+    assert "Makefile" in FRESH_FIRST_IDENTITY_ROOT_FILES, (
+        "Makefile must be in FRESH_FIRST_IDENTITY_ROOT_FILES so its prod-local image, "
+        "database and container names follow fresh-first identity reconciliation"
+    )
+
+
 def test_production_py_is_donor_owned_by_policy() -> None:
     """Settings/production.py must be in the fresh-first donor tuples.
 

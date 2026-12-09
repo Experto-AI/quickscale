@@ -5,11 +5,14 @@ Fail when a module changed after its immutable split tag was sealed.
 This is the seal-freshness lane of the publish quality check
 (``docs/technical/publish_procedure.md`` Part 1.2).  For every shipped module
 it compares the peeled commit of ``splits/<module>-module/<VERSION>`` on
-``origin`` with the module's current subtree split.  Freshness follows content
-identity: the seal commit's tree must match the current split's tree, so a
-seal that reuses a prior release commit for unchanged content still passes
-(release_gates_policy.md Rule 6).  The seal commit must be present locally; a
-normal tag fetch supplies it, and a missing object fails closed.
+``origin`` with the module's current tree at ``HEAD``.  Freshness follows
+content identity: the seal commit's tree must match the current module tree,
+so a seal that reuses a prior release commit for unchanged content still
+passes (release_gates_policy.md Rule 6).  The comparison reads
+``HEAD:<module path>``, so a clean seal needs no subtree split; a split is
+computed only to name a stale module's current split.  The seal commit must be
+present locally; a normal tag fetch supplies it, and a missing object fails
+closed.
 
 A sealed module's published split branch must also still carry the seal's
 tree.  The branch is the update transport, so a branch tip that moved after
@@ -18,15 +21,15 @@ code; the gate samples the branch tip and compares its tree with the tag's.
 A sealed tag without its split branch is equally stale.
 
 A module with no seal tag is unsealed and passes.  A tag whose tree differs
-from the current split's tree is **sealed but stale**: the immutable tag no
+from the current module tree is **sealed but stale**: the immutable tag no
 longer names the module's current content, so publishing the core release
 would ship a module that cannot be reproduced from its seal.  The check names
 the module and points at the Phase 5 reseal path.
 
 Exit codes:
-    0 - every seal tag matches its split branch and current split, or is unsealed
+    0 - every seal tag matches its split branch and current module tree, or is unsealed
     1 - at least one seal tag is stale or its split branch moved from the seal
-    2 - a module's split, branch, or seal tag could not be inspected
+    2 - a module's tree, split, branch, or seal tag could not be inspected
 """
 
 # ruff: noqa: E402 — the sys.path bootstrap must precede the sibling imports.
@@ -35,6 +38,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 _SCRIPTS_DIR = Path(__file__).resolve().parent
@@ -67,28 +71,43 @@ def _inspect(
     version: str,
     modules: list[str],
     runner: _git.GitRunner,
-) -> tuple[list[_status.ModuleSealInspection], list[tuple[str, str]]]:
-    """Return inspectable seals and the modules whose seal could not be checked."""
+) -> tuple[list[_status.ModuleSealInspection], list[tuple[str, str]], dict[str, str]]:
+    """Return inspectable seals, uninspectable modules, and observed split branches."""
     inspectable: list[_status.ModuleSealInspection] = []
     failures: list[tuple[str, str]] = []
+    try:
+        tag_shas, branch_shas = _git.resolve_remote_seal_refs(
+            version, modules, path=repo_root, runner=runner
+        )
+    except (_git.GitError, ModuleNotFoundError) as exc:
+        return [], [(module, str(exc)) for module in modules], {}
     for module in modules:
         try:
             module_path = _git.resolve_module_path(module)
+            current_tree_sha = _git.get_path_tree_sha(module_path, path=repo_root, runner=runner)
         except _git.GitError as exc:
             failures.append((module, str(exc)))
             continue
-        split_sha = _git._get_local_split_sha(module_path, runner, repo_root=repo_root)
-        if split_sha is None:
-            failures.append((module, "could not compute the current subtree split"))
-            continue
         inspection = _status._inspect_module_seal(
-            module, version, split_sha, runner, repo_root=repo_root
+            module,
+            version,
+            "",
+            runner,
+            repo_root=repo_root,
+            split_tree_sha=current_tree_sha,
+            peeled_sha=tag_shas.get(module, ""),
         )
+        if inspection.state == "stale":
+            split_sha = _git._get_local_split_sha(module_path, runner, repo_root=repo_root)
+            if split_sha is None:
+                failures.append((module, "could not compute the current subtree split"))
+                continue
+            inspection = replace(inspection, split_sha=split_sha)
         if inspection.state == "unobservable":
             failures.append((module, inspection.error or "seal tag unobservable"))
             continue
         inspectable.append(inspection)
-    return inspectable, failures
+    return inspectable, failures, branch_shas
 
 
 def _print_inspection(inspection: _status.ModuleSealInspection) -> None:
@@ -134,24 +153,30 @@ def _inspect_split_branch(
     repo_root: Path,
     inspection: _status.ModuleSealInspection,
     runner: _git.GitRunner,
+    *,
+    branch_sha: str | None = None,
 ) -> tuple[str, str | None]:
     """
     Compare a sealed module's published split branch tip with its seal.
 
     Returns ``("ok", None)``, ``("moved", reason)`` when the branch tip's tree
     differs from the seal, or ``("unobservable", reason)`` when the branch
-    cannot be resolved or read.
+    cannot be resolved or read.  A caller that already observed the branch
+    supplies *branch_sha*, where the empty string means the branch is absent.
     """
     branch = _git.resolve_split_branch(inspection.module)
-    try:
-        branch_sha = _git.resolve_remote_ref("origin", branch, path=repo_root, runner=runner)
-    except _git.RemoteBranchAbsentError:
+    if branch_sha is None:
+        try:
+            branch_sha = _git.resolve_remote_ref("origin", branch, path=repo_root, runner=runner)
+        except _git.RemoteBranchAbsentError:
+            branch_sha = ""
+        except (_git.GitError, ModuleNotFoundError) as exc:
+            return ("unobservable", f"could not resolve split branch {branch}: {exc}")
+    if not branch_sha:
         return (
             "moved",
             f"sealed tag {inspection.tag} has no split branch {branch}",
         )
-    except (_git.GitError, ModuleNotFoundError) as exc:
-        return ("unobservable", f"could not resolve split branch {branch}: {exc}")
 
     try:
         _ensure_commit_local(repo_root, branch_sha, runner)
@@ -180,6 +205,8 @@ def _branch_failures(
     repo_root: Path,
     inspectable: list[_status.ModuleSealInspection],
     runner: _git.GitRunner,
+    *,
+    branch_shas: dict[str, str],
 ) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
     """Return moved-branch and unobservable-branch failures for sealed modules."""
     branch_moved: list[tuple[str, str]] = []
@@ -187,7 +214,12 @@ def _branch_failures(
     for inspection in inspectable:
         if inspection.state == "unsealed":
             continue
-        branch_state, branch_reason = _inspect_split_branch(repo_root, inspection, runner)
+        branch_state, branch_reason = _inspect_split_branch(
+            repo_root,
+            inspection,
+            runner,
+            branch_sha=branch_shas.get(inspection.module, ""),
+        )
         if branch_state == "ok":
             continue
         reason = branch_reason or "split branch could not be inspected"
@@ -234,12 +266,14 @@ def run_check(
     module_names = list(_core._list_modules() if modules is None else modules)
 
     print(f"Inspecting module seal tags for QuickScale {version}...")
-    inspectable, failures = _inspect(repo_root, version, module_names, runner)
+    inspectable, failures, branch_shas = _inspect(repo_root, version, module_names, runner)
     for inspection in inspectable:
         _print_inspection(inspection)
     stale = [item.module for item in inspectable if item.state == "stale"]
 
-    branch_moved, branch_failures = _branch_failures(repo_root, inspectable, runner)
+    branch_moved, branch_failures = _branch_failures(
+        repo_root, inspectable, runner, branch_shas=branch_shas
+    )
     failures.extend(branch_failures)
 
     if failures:
@@ -247,7 +281,7 @@ def run_check(
         return 1 if stale or branch_moved else 2
     if stale or branch_moved:
         return _report_seal_failures(stale, branch_moved)
-    print("\nEvery seal tag matches its split branch and current split (or is unsealed).")
+    print("\nEvery seal tag matches its split branch and current module tree (or is unsealed).")
     return 0
 
 

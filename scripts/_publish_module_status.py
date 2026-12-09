@@ -94,15 +94,22 @@ def _inspect_module_seal(
     runner: GitRunner,
     *,
     repo_root: Path | None = None,
+    split_tree_sha: str | None = None,
+    peeled_sha: str | None = None,
 ) -> ModuleSealInspection:
     """
-    Compare the remote ``VERSION`` seal tag with the module's current split.
+    Compare the remote ``VERSION`` seal tag with the module's current tree.
 
     Freshness follows content identity, not commit identity: sealing reuses the
     previous release commit when the split tree is unchanged
     (release_gates_policy.md Rule 6), so the comparison is between the two
-    trees.  A lightweight tag has no peeled ``ls-remote`` record; the shared
-    tag resolver falls back to the direct target only when peeling is absent.
+    trees.  A caller that already resolved the current tree (for example
+    ``HEAD:<module path>``) supplies *split_tree_sha* and needs no subtree
+    split; otherwise the tree is read from *split_sha*.  A caller that already
+    resolved the remote tag supplies *peeled_sha*, where the empty string
+    means the tag is absent.  A lightweight tag has no peeled ``ls-remote``
+    record; the shared tag resolver falls back to the direct target only when
+    peeling is absent.
     """
     try:
         tag = _git.resolve_split_tag(module_name, version)
@@ -110,15 +117,16 @@ def _inspect_module_seal(
         return ModuleSealInspection(
             module_name, "", split_sha, "", "", "", "unobservable", str(exc)
         )
-    try:
-        if repo_root is None:
-            peeled_sha = _git.resolve_remote_ref("origin", tag, runner=runner)
-        else:
-            peeled_sha = _git.resolve_remote_ref("origin", tag, path=repo_root, runner=runner)
-    except (GitError, ModuleNotFoundError) as exc:
-        return ModuleSealInspection(
-            module_name, tag, split_sha, "", "", "", "unobservable", str(exc)
-        )
+    if peeled_sha is None:
+        try:
+            if repo_root is None:
+                peeled_sha = _git.resolve_remote_ref("origin", tag, runner=runner)
+            else:
+                peeled_sha = _git.resolve_remote_ref("origin", tag, path=repo_root, runner=runner)
+        except (GitError, ModuleNotFoundError) as exc:
+            return ModuleSealInspection(
+                module_name, tag, split_sha, "", "", "", "unobservable", str(exc)
+            )
     if not peeled_sha:
         return ModuleSealInspection(module_name, tag, split_sha, "", "", "", "unsealed")
     try:
@@ -133,13 +141,17 @@ def _inspect_module_seal(
             module_name, tag, split_sha, "", "", "", "unobservable", str(exc)
         )
     try:
-        split_tree_sha = _git.get_tree_sha(split_sha, path=repo_root, runner=runner)
+        current_tree_sha = (
+            split_tree_sha
+            if split_tree_sha is not None
+            else _git.get_tree_sha(split_sha, path=repo_root, runner=runner)
+        )
         tag_tree_sha = _git.get_tree_sha(tag_sha, path=repo_root, runner=runner)
     except (GitError, OSError) as exc:
         return ModuleSealInspection(
             module_name, tag, split_sha, "", tag_sha, "", "unobservable", str(exc)
         )
-    if split_tree_sha == tag_tree_sha:
+    if current_tree_sha == tag_tree_sha:
         state = "sealed"
     else:
         state = "stale"
@@ -147,7 +159,7 @@ def _inspect_module_seal(
         module_name,
         tag,
         split_sha,
-        split_tree_sha,
+        current_tree_sha,
         tag_sha,
         tag_tree_sha,
         state,

@@ -450,6 +450,19 @@ def railway(
             verify=_verify_admission,
         )
 
+        # Step 9b: Refuse a configuration the serving process would refuse:
+        # an enabled module's empty vendor credential or container-local
+        # media. Read the live variables after Step 9's write, so an operator
+        # who set a credential between runs is seen.
+        if state is not None:
+            click.echo("\n🧪 Checking module credentials and media storage...")
+            _deploy_service_config._refuse_unbootable_service_configuration(
+                app_service,
+                {name: module.options for name, module in state.modules.items()},
+                _deploy_service_config._existing_service_variables(app_service),
+            )
+            click.secho("✅ Enabled modules' credentials are set", fg="green")
+
         _verify_admitted_snapshot(project_path, snapshot, lock)
 
         # Step 10: Deploy to app service

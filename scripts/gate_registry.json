@@ -1,6 +1,6 @@
 {
     "schema_version": 1,
-    "description": "QuickScale gate registry — declares every gating checkpoint across all execution contexts (local serial/parallel, hosted CI, publish, e2e-trigger). The legacy trigger_inputs field is the ordered, hand-declared E2E allowlist partition; the generated workflow also derives the wheel-build inputs from the workspace roster and the core build declaration, and the field never controls whether a gate runs. Any future skip based on trigger_inputs promotes the field for rename or redesign. Source of truth for gate-parity diagnostics.",
+    "description": "QuickScale gate registry — declares every gating checkpoint across all execution contexts (local serial/parallel, hosted CI, publish, e2e-trigger). The legacy trigger_inputs field is the ordered, hand-declared E2E allowlist partition; the generated workflow also derives the wheel-build inputs from the workspace roster and the core build declaration, and the field never controls whether a gate runs in make check or CI, but make check-fast may skip a gate whose inputs did not change. Source of truth for gate-parity diagnostics.",
     "contexts": {
         "local-serial": "scripts/check_ci_locally.sh serial mode (make ci CI_PARALLEL=0)",
         "local-parallel": "scripts/check_ci_locally.sh parallel mode (default)",
@@ -296,6 +296,12 @@
             "depends_on": [],
             "trigger_inputs": [
                 "quickscale_core/tests/test_generator/test_templates.py",
+                "quickscale_core/tests/test_generator/test_templates_devops.py",
+                "quickscale_core/tests/test_generator/test_templates_production_settings.py",
+                "quickscale_core/tests/test_generator/test_templates_production_runtime.py",
+                "quickscale_core/tests/test_generator/test_templates_project_files.py",
+                "quickscale_core/tests/test_generator/test_templates_runtime_pins.py",
+                "quickscale_core/tests/test_generator/test_templates_settings_runtime.py",
                 "quickscale_core/tests/test_react_theme_integration.py",
                 "quickscale_core/tests/test_integration.py",
                 "quickscale_core/tests/test_e2e_full_workflow.py",
@@ -304,6 +310,8 @@
                 "quickscale_core/tests/fixtures/emission_manifests.json",
                 "quickscale_core/tests/test_e2e_xdist_fixtures.py",
                 "quickscale_core/tests/conftest.py",
+                "quickscale_core/tests/test_generator/conftest.py",
+                "quickscale_core/tests/test_generator/_template_test_support.py",
                 "quickscale_core/tests/e2e_poetry.py"
             ]
         },

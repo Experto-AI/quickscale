@@ -110,10 +110,9 @@ def _run_trivy_probe(trivy: Path, probe_dir: Path, probe: dict[str, Any]) -> Non
     """Run the Trivy vulnerability probe and prove the advisory identity appears."""
     lock_path = probe_dir / _trivy.LOCK_NAME
     _probe_lock(lock_path)
-    trivy_result = _support.run_command(
+    trivy_result = _trivy.run_vulnerability_scan(
+        trivy,
         [
-            str(trivy),
-            "fs",
             "--scanners",
             "vuln",
             "--format",

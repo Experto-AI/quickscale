@@ -65,6 +65,7 @@ FRESH_FIRST_IDENTITY_ROOT_FILES = (
     "manage.py",
     "Dockerfile",
     "docker-compose.yml",
+    "Makefile",
     "pyproject.toml",
     "gunicorn.conf.py",
     "start.sh",
@@ -232,6 +233,7 @@ DONOR_ARTIFACT_DIR_COMPONENTS: tuple[str, ...] = (
 DONOR_ARTIFACT_ROOT_DIRS: tuple[str, ...] = (
     ".quickscale",
     "dist",
+    "logs",
     "media",
     "staticfiles",
 )
@@ -248,8 +250,11 @@ DONOR_ARTIFACT_NAMES: tuple[str, ...] = (
 
 # Root files never carried between trees.  The retired Railway Config Files
 # are listed here because Railway no longer reads them and the migration's
-# deployment-contract action has the operator delete any root copy.
+# deployment-contract action has the operator delete any root copy.  A legacy
+# prompt-driven port left ``.migration_diff.json`` at the donor root; it is a
+# one-off diff report, not project source, so it is an artifact too.
 DONOR_ARTIFACT_ROOT_FILES: tuple[str, ...] = (
+    ".migration_diff.json",
     "poetry.lock",
     "railway.json",
     "railway.toml",
@@ -604,10 +609,14 @@ _SHELL_ARITHMETIC_OPEN = "(("
 _START_SH_HEREDOC_IMPORTS = frozenset({"os", "psycopg2"})
 
 
-_START_SH_HEREDOC_FROM_IMPORTS = {"psycopg2": frozenset({"sql"})}
+_START_SH_HEREDOC_FROM_IMPORTS = {
+    "psycopg2": frozenset({"sql"}),
+    # The generated pre-deploy serving preflight; it runs no management command.
+    "quickscale_core.runtime.preflight": frozenset({"main"}),
+}
 
 
-_START_SH_HEREDOC_CALL_NAMES = frozenset({"SystemExit", "print"})
+_START_SH_HEREDOC_CALL_NAMES = frozenset({"SystemExit", "main", "print"})
 
 
 _START_SH_HEREDOC_CALL_ATTRIBUTES = frozenset(

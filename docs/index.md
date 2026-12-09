@@ -21,7 +21,7 @@ rules are binding and use MUST / MUST NOT wording. decisions.md wins any conflic
 - [repository_layout.md](technical/repository_layout.md) **A**: maintainer-repo layout, naming and imports
 - [module-extension.md](technical/module-extension.md) **A**: module extension contract and authoring checklist
 - [generated_file_ownership.md](technical/generated_file_ownership.md) **A**: website-migration generated-file ownership rules and inventory
-- [project_migration_procedure.md](technical/project_migration_procedure.md) **A**: project migration procedure — route choice, phases, slicing and review, edge cases, lessons learned
+- [project_migration_procedure.md](technical/project_migration_procedure.md) **A**: project migration procedure — rules, route choice, phase steps, edge cases, checklist
 - [publish_procedure.md](technical/publish_procedure.md) **A**: pre-publish gate, release phases, release-note format, closeout attestation
 - [plan-apply-system.md](technical/plan-apply-system.md): plan/apply schemas and execution order
 - [frontend.md](technical/frontend.md): Django/React seam, URL ownership, static pipeline
@@ -46,8 +46,6 @@ rules are binding and use MUST / MUST NOT wording. decisions.md wins any conflic
 
 ## Operations
 - [deployment/railway.md](deployment/railway.md): deploy to Railway; [operations](deployment/railway-operations.md) (backups, DR, media), [service settings](deployment/railway-config-as-code.md), [troubleshooting](deployment/railway-troubleshooting.md)
-- [planning/migrations/v0.90-candidate.md](planning/migrations/v0.90-candidate.md): v0.90 candidate migration record (the procedure is [project_migration_procedure.md](technical/project_migration_procedure.md))
-- [planning/migrations/v0.90-experto-ai-web.md](planning/migrations/v0.90-experto-ai-web.md): v0.90 experto-ai-web migration record
 - [planning/shared-design-system.md](planning/shared-design-system.md): templates-first design system: one look for templates and islands, real HTML for SEO
 - [planning/ui-kit-spike.md](planning/ui-kit-spike.md): UI kit spike result, exit-bar evidence and per-widget effort estimate
 - [planning/headless-theme.md](planning/headless-theme.md): proposal for an API-only `headless` theme
@@ -58,6 +56,7 @@ rules are binding and use MUST / MUST NOT wording. decisions.md wins any conflic
 - [planning/module-extension-standardization.md](planning/module-extension-standardization.md): one extension model for modules: settings, templates, base classes and a per-module extension class
 - [planning/saas-organization-policy-discovery.md](planning/saas-organization-policy-discovery.md): caller matrix and first-creation contract for SaaS organizations
 - [others/e2e-performance-analysis.md](others/e2e-performance-analysis.md): parallel E2E run-time analysis and the warm Poetry cache follow-up
+- [others/validation-lanes-baseline.md](others/validation-lanes-baseline.md): `make ci`, e2e, quality and release-gate timing baseline (2026-12-07) and the re-measure procedure for the Track 2 tickets (SA605, SA607, SA609–SA615)
 
 ## Audits (open findings only; not authoritative)
 - [arch-audit.md](others/arch-audit.md), [tech-audit.md](others/tech-audit.md), [coherence-audit.md](others/coherence-audit.md)

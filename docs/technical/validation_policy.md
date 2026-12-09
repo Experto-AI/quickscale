@@ -17,15 +17,17 @@ This companion owns repository validation entrypoints, testing standards, covera
 - `make lint` - Shared lint-check entrypoint.
 - `make format` - Shared formatting entrypoint.
 - `make test` - Shared unit and integration test entrypoint.
-- `make test-unit` - Shared unit-only entrypoint with section and module scoping.
+- `make test-unit` - Shared unit-only entrypoint with section and module scoping. The core, CLI and UI sections run as concurrent worker pools under the default fan-out; focused `K=`/`ARGS=`, `PYTEST_XDIST_WORKERS=0` and single-section runs stay sequential.
+- `make check` - Pre-push gate: lint, typecheck and unit tests (the three unit sections run concurrently), with every repository gate running concurrently in the background (one worker per gate, logs replayed in registry order, every failing gate reported). `CHECK_PARALLEL=0` runs the gates serially after the unit tests.
+- `make check-fast` - Change-aware inner-loop check: lint, typecheck and unit tests for the sections a changed path touches, plus the registry gates whose `trigger_inputs` match. A change to the gate registry, the `Makefile`, `scripts/gates.mk` or an unplaced path, a detached HEAD or a missing Git repository runs the full local set; `CHECK_FAST_BASE_REF=<ref>` overrides the range base. It prints every skipped gate and is never a substitute for `make check`; `QUIET=1` captures successful lint, typecheck and unit output while the plan and skipped gates stay visible.
 - `make test-integration` - Shared integration-test entrypoint for module suites through the owned PostgreSQL 18 lifecycle and its NOBYPASSRLS role.
-- `make test-cov` - Combined coverage path (core + CLI + UI kit + optional backups module) with dual-threshold enforcement.
+- `make test-cov` - Combined coverage path (core + CLI + UI kit + optional backups module) with dual-threshold enforcement; the measurement phases run concurrently with isolated coverage files.
 - `make test-e2e` - End-to-end validation with PostgreSQL and browser automation.
-- `make retry` - Re-run only the tests recorded as failing by the last run; `make retry-show` prints those commands without running them.
+- `make retry` - Re-run the tests and stage fallbacks recorded as failing across stages; `make retry-show` prints those commands without running them.
 - `make ci-e2e` - CI-parity release-gate validation including E2E and the dedicated BYPASSRLS lane.
 - `make version-check` - Verify `VERSION` parity across the versioned packages.
 - `make check-commit-testimony` - Require each behavioural control commit to carry a vNN roadmap reference, bare (`v88`) or dotted (`v0.88.0`). Merge commits are exempt. Authorship-time enforcement is the `commit-msg` hook from `poetry run pre-commit install`; this target re-checks a range and is a hosted gate, not part of the local static fan-out.
-- `make check-gate-suites` - Run every `scripts/test_*.py` suite with pytest's cache provider and product coverage disabled.
+- `make check-gate-suites` - Run every `scripts/test_*.py` suite with pytest's cache provider and product coverage disabled. It is the local CI fan-out's single execution of the harness suites: `make ci` runs `scripts/test_ci_local_parallel.py`, `scripts/test_ci_coverage_policy.py`, `scripts/test_integration_worker_pool.py` and `scripts/test_e2e_parallel.py` only here, while the standalone `make test-ci-local-parallel`, `make test-cov-policy` and `make test-integration-worker-pool` targets remain.
 - `make check-dependency-vulnerabilities` - Run the blocking Trivy v0.74.0 scan of the root and `quickscale_core` Poetry lockfiles plus the generated-project Dockerfile misconfiguration scan.
 - `make check-security-static-analysis` - Run the blocking focused Bandit 1.9.4 source scan.
 - `make check-website-migration-smoke` - Exercise fresh-first website migration compatibility on isolated generated fixtures.
@@ -58,7 +60,7 @@ run the tier the current work owns and stop there.
 
 | Tier | Applies to | Command |
 |------|-----------|---------|
-| `change` | one implementation phase, one correction, one edit session | `make lint`, `make typecheck`, then a focused `make test-unit K=<expr>` (or `SECTIONS=<section> K=<expr>`) over the changed behavior; equivalently `poetry run pytest <path-or-node> --tb=short -m "not e2e" -o addopts= --no-cov` |
+| `change` | one implementation phase, one correction, one edit session | `make check-fast QUIET=1`, then a focused `poetry run pytest <path-or-node> --tb=short -m "not e2e" -o addopts= --no-cov` over the changed behavior |
 | `task` | a completed plan, a convergence pass, or a delta crossing a package or module boundary | the owning section suite — `make test-unit -- --core` or `-- --cli`, or `make test-integration MODULE=<name>` — or `make check QUIET=1` when repository gates sit in the delta's surface |
 | `release` | milestone or release closeout, version bump, shared build/CI/test infrastructure | `make ci`, or `make ci-e2e` when an [E2E trigger](#e2e-testing-policy) applies, followed by `make release-gate` (`make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1` after a green unscoped `make ci-e2e` on the same bytes) — the closeout lanes in [Clean-Initial Migration Acceptance](#clean-initial-migration-acceptance) |
 
@@ -204,6 +206,26 @@ validated resources; preserve the runners' exact-scope cleanup contracts.
 `make test -- --modules` run delegates its module section to the owned
 integration runner, so it keeps the same PostgreSQL profile and coverage policy.
 
+`make test-integration` reads per-module pytest-xdist worker counts from
+`scripts/integration_workers.toml` and passes `-n <count> --dist loadfile` for
+a declared module on an unfocused run; the orgs suite declares four workers and
+every unlisted module runs one. A focused run (`K=`/`ARGS=` or a direct
+`-- <args>` invocation) keeps the serial default so flags that xdist does not
+accept, such as `-x` or `--pdb`, are not combined with it; an explicit `-n` in
+those arguments still applies. The runner still captures each module worker's
+output, so interactive debugging is not supported. Each
+module keeps one `COVERAGE_FILE`, which pytest-cov combines across the module's
+workers before the per-file floor and the module XML report read it. A module
+whose test settings pin the test database name stays serial.
+
+`make test-unit` runs the core, CLI and UI sections as concurrent worker pools
+when the default xdist fan-out applies. Each section keeps its own
+`COVERAGE_FILE` in a temporary directory and writes its HTML report to
+`htmlcov_<section>/`, so concurrent coverage runs cannot erase or clobber each
+other; its XML report still lands at `quickscale_<section>/coverage.xml`.
+Focused runs, `PYTEST_XDIST_WORKERS=0` and single-section runs keep the
+sequential path.
+
 Every tenant module's suite defaults its database connection to the restricted
 `quickscale_test_role`; an owned profile supplies that role, and a suite run
 directly against a configured database can override it with
@@ -214,9 +236,10 @@ directly against a configured database can override it with
 - CI fails if the equal-weight package mean drops below 90% or any file falls below 80%.
 - Coverage reports run on every CI build.
 - Hosted CI uses `make test-unit UNIT_COVERAGE_REPORT_ONLY=1` for diagnostic reports, with the combined coverage path below owning their thresholds. Standalone `make test-unit` retains its package-level checks. `make test-integration` (via `scripts/test_integration.sh`) separately enforces module coverage. Non-quarantined integration suites enforce the normal dual overall and per-file thresholds. Quarantined suites are excluded from gate failure and from the overall mean; each quarantine entry is removed independently as its own owning ticket lands/completes — quarantine is per-entry, not held for a single simultaneous closeout across all entries.
-- **Combined coverage path**: `make test-cov` aggregates coverage from core + CLI + UI kit unit tests and (when PostgreSQL is available) the backups module's DR-engine exercise into a single combined measurement. The dual-threshold policy (90% equal-weight package mean, 80% per-file) is enforced via `scripts/check_coverage_policy.py`, which is invoked as Phase 4 of the `test-cov` recipe. Standalone `make test-cov` skips the backups module when PostgreSQL is unavailable.
+- **Combined coverage path**: `make test-cov` aggregates coverage from core + CLI + UI kit unit tests and (when PostgreSQL is available) the backups module's DR-engine exercise into a single combined measurement. Its three measurement phases write isolated `COVERAGE_FILE`s under one temporary directory, so `scripts/run_coverage_phases.sh` runs them concurrently: Phase 1 gets one worker fewer than `PYTEST_XDIST_WORKERS` and the UI kit phase takes that worker (a budget of 1 leaves Phase 1 serial; `auto` leaves Phase 1 at pytest's auto count and forces the UI kit serial), the backups phase stays serial (its settings pin one test database), and the combine starts only after every phase joins. The dual-threshold policy (90% equal-weight package mean, 80% per-file) is enforced via `scripts/check_coverage_policy.py`, which is invoked as Phase 4 of the `test-cov` recipe. Standalone `make test-cov` skips the backups module when PostgreSQL is unavailable.
 - **Required-backups mode**: Set `REQUIRE_BACKUPS_COVERAGE=1` (e.g., `make test-cov REQUIRE_BACKUPS_COVERAGE=1`) to fail if PostgreSQL or the DR toolchain is not available, ensuring CI cannot silently skip backups-module coverage. This mode is used by `make ci` and `make ci-e2e` via `scripts/check_ci_locally.sh`, and by the hosted CI and publish workflows.
 - **Quiet-mode parity**: `make check QUIET=1` runs the same unit command as `make check`, and `make test-cov QUIET=1` runs the same five-phase pipeline as `make test-cov`. `QUIET` captures output; it never disables the coverage policy helper, the per-file floor, or the package mean.
+- **Unit-section isolation**: Concurrent unit sections write `COVERAGE_FILE` under a temporary directory and HTML reports to `htmlcov_<section>/`, so one section cannot erase another's data or clobber its report. The per-package thresholds, CI XML locations and `UNIT_COVERAGE_REPORT_ONLY=1` behavior are unchanged; the section logs replay in core, CLI, UI order.
 - **Coverage policy helper**: `scripts/check_coverage_policy.py` is a standalone Python script that validates `coverage.json` output against the dual-threshold policy. It accepts `--mean-threshold` and `--per-file-threshold` overrides and exits with code 0 (pass), 1 (fail), or 2 (data error). Tests are in `scripts/test_ci_coverage_policy.py`.
 
 **Test Requirements:**
@@ -291,12 +314,26 @@ local host server or database set is implied by this target or policy.
 Trivy is acquired on demand from the v0.74.0 release for Linux x86_64/arm64 or
 macOS x86_64/arm64 and verified against the official release-manifest SHA-256
 before extraction. Windows uses WSL and therefore the Linux asset. Unsupported
-native hosts fail explicitly; there is no skip path. Network/database refresh is
-an explicit online prerequisite for the vulnerability target, while Bandit and
-the committed gate/parity checks remain local. `check-generated-workflow-lint`
+native hosts fail explicitly; there is no skip path. `check-generated-workflow-lint`
 uses a matching actionlint 1.7.12 on `PATH` when present and otherwise acquires
 the same checksum-pinned release archive; `check-secret-scanning` acquires
 gitleaks 8.30.1 the same way.
+
+Every verified release archive is reused from
+`${XDG_CACHE_HOME:-~/.cache}/quickscale/tools/<program>-<version>/`: each run
+re-verifies the pinned SHA-256, and one exclusive `flock` guards a missing or
+mismatched archive while it downloads, so concurrent gate processes share one
+download and a warm run needs no network. The `XDG_CACHE_HOME` override
+applies only when it is an absolute path; otherwise both caches live under
+`~/.cache`. Trivy keeps its vulnerability
+database under `${XDG_CACHE_HOME:-~/.cache}/quickscale/trivy` behind an
+explicit `--cache-dir`, a completion marker that keeps it fresh for 24 hours,
+and one cache lock: vulnerability scans and probes hold that lock shared for
+the whole scan and pass the descriptor to the scanner child, while the
+`trivy fs --download-db-only` refresh holds it exclusively, so one refresh
+serves every waiting scan. A cold vulnerability run needs network for the
+database refresh and the pinned archives; a warm run reuses both caches.
+Bandit and the committed gate/parity checks remain local.
 
 **Secret scanning covers history.** `check-secret-scanning` runs gitleaks over
 the working tree and every commit reachable from `HEAD`, so a credential deleted
@@ -431,8 +468,8 @@ repeating the full lane; none of them changes what an unscoped run means.
 | Variable | Targets | Effect |
 | --- | --- | --- |
 | `K=<expr>` | `test-unit`, `test`, `test-integration`, `test-e2e` | Passes `-k <expr>` to pytest. Composes with `SECTIONS=` and `MODULE=`. |
-| `MODULE=<name>` | `test`, `test-integration`, `lint`, `typecheck` | Scopes the modules section (or, for `test-integration`, the whole run) to `quickscale_modules/<name>`. An unknown module fails fast. On `test`, the module section delegates to the `test-integration` runner, so a scoped module run provisions the owned PostgreSQL profile and keeps that runner's coverage policy. On `test-integration` a scoped run also skips the cross-module coverage-mean gate — one module's coverage is not the repo mean — while the 80% per-file floor still applies; `K=`/`ARGS=` additionally disable coverage measurement entirely. |
-| `ARGS=<flags>` | same | Raw pytest flags, word-split by the recipe (`ARGS='-x --lf -vv'`). |
+| `MODULE=<name>` | `test`, `test-integration`, `lint`, `typecheck` | Scopes the modules section (or, for `test-integration`, the whole run) to `quickscale_modules/<name>`. An unknown module fails fast. On `test`, the module section delegates to the `test-integration` runner, so a scoped module run provisions the owned PostgreSQL profile and keeps that runner's coverage policy. On `test-integration` a scoped run also skips the cross-module coverage-mean gate — one module's coverage is not the repo mean — while the 80% per-file floor still applies; `K=`/`ARGS=` additionally disable coverage measurement entirely and compose with `MODULE=`. |
+| `ARGS=<flags>` | same | Raw pytest flags, word-split by the recipe (`ARGS='-x --lf -vv'`). For `test-e2e`, only `-k <expr>` is forwarded: node ids and other flags are refused, the runner owns xdist and the E2E marker, and `PYTEST_ADDOPTS` is ignored. A lane with no `-k` match is skipped; no match in either lane fails the run. |
 | `ONLY=<stage>` | `ci`, `ci-e2e` | Run only the named stages: `install`, `static`, `coverage`, `integration`, `e2e` (comma-separated). |
 | `FROM=<stage>` | `ci`, `ci-e2e` | Run that stage and every stage after it. |
 | `SKIP_INSTALL=1` | `ci`, `ci-e2e` | Skip the dependency-install stage. |
@@ -452,13 +489,27 @@ under xdist; an explicit `PYTEST_XDIST_WORKERS=` still wins.
 
 **Replaying a failure.** A failing test target or CI stage records the failing
 node ids to `.quickscale/last-failures.json`; `make retry` re-runs exactly those
-and `make retry-show` prints the commands without running them. Stages that run
-pytest with `-p no:cacheprovider` (`check-gate-suites`,
-`test-postgres-provisioning`) write no cache, so those record a stage-level
-command instead of individual tests. A selector, empty-match or pre-dispatch
-validation failure records no failing node ids, so `make retry` replays that
-stage's nearest command (for example `make ci ONLY=integration`) instead of the
-focused selection; `make retry-show` previews the stage command.
+and `make retry-show` prints the commands without running them. The file keeps
+one record per stage, so a coverage failure and an integration failure stay
+replayable together and one retry re-runs both. A concurrent unit run records
+every failing section's cache, so `make retry` replays each failed section. A
+section or stage that fails only its coverage threshold has no failing node id,
+so its record keeps a section- or stage-level rerun (`make test-unit
+SECTIONS=<section>`, `make ci ONLY=<stage>`) for it. A selector, empty-match or
+pre-dispatch validation failure also records no failing node ids, so `make
+retry` replays that stage's nearest command (for example `make ci
+ONLY=integration`) instead of the focused selection; `make retry-show` previews
+the stage command. A failed retry keeps the
+entries and stage fallbacks whose replay still failed and drops the ones that
+passed; a retry keeps any record written while it ran whole, and a green retry
+clears the records it replayed, so the next `make retry` is a no-op when no
+record remains instead of widening to the full stage. Stages that run pytest with `-p no:cacheprovider`
+(`check-gate-suites`, `test-postgres-provisioning`) write no cache, so those
+record a stage-level command instead of individual tests. If `make retry` cannot
+read back the selector bookkeeping it wrote, it prints a diagnostic, exits
+nonzero and leaves every saved record untouched. Record timestamps have
+whole-second resolution, so a record written in the second a retry starts is
+conservatively kept and may replay once more.
 
 ### Runner Tuning Knobs
 
@@ -475,9 +526,9 @@ only when diagnosing a run or working under constrained resources. See
 | --- | --- | --- |
 | `CI_PARALLEL` (make) | `1` | `0` runs `make ci` static stages serially instead of concurrent fan-out. |
 | `_QS_E2E_PARALLEL` | `1` | `0` runs the Core and CLI E2E lanes serially instead of concurrently. |
-| `JOBS` (make) | `0` | Caps concurrent module workers for `make test-integration`. `0` or unset = unlimited; `1` = serial; positive `N` = at most `N` workers. |
-| `PYTEST_XDIST_WORKERS` | `auto` | Pins xdist worker count for unit tests. `0` = true serial run; positive integer caps workers. |
-| `_QS_E2E_XDIST_WORKERS` | `min(max(1,floor(nproc/2)), max(1,floor(MemAvailable_GiB/4)), 4)` | Pins pytest-xdist workers per E2E lane. `0` or `1` runs each lane serially; values `>=2` append `-n N --dist loadscope`. |
+| `JOBS` (make) | `0` | Caps concurrent module workers for `make test-integration`. `0` or unset = unlimited; `1` = one module at a time; positive `N` = at most `N` modules. A module's declared pytest worker count (`scripts/integration_workers.toml`) is separate and unchanged by `JOBS`. |
+| `PYTEST_XDIST_WORKERS` | `auto` | Pins the total xdist worker budget for unit tests. Under `make test-unit` the budget is split across the concurrent core/CLI/UI sections (UI 1, CLI at least 3, core the rest) when at least eight workers are available; `0` = true serial run, and focused runs stay serial. Under `make test-cov`, Phase 1 gets one worker fewer and the UI kit phase takes that worker; a budget of 1 leaves Phase 1 serial, `auto` forces the UI kit serial, and the backups phase stays serial. Positive integers cap workers. |
+| `_QS_E2E_XDIST_WORKERS` | `min(max(1,floor(nproc/2)), max(1,floor(MemAvailable_GiB/4)), 4)` | Pins pytest-xdist workers per E2E lane. `0` or `1` runs each lane serially with `-n 0`; values `>=2` append `-n N --dist loadscope --max-worker-restart=0`, so a crashed worker stops the lane rather than taking an id outside the reserved port table. The runner places these flags last and ignores `PYTEST_ADDOPTS`; `ARGS=` forwards only `-k <expr>`, and a lane with no match is skipped. A direct `pytest -n` run with explicit lane ports is unsupported: use the runner for parallel lanes. |
 
 **E2E memory guard.** A preflight check falls back to serial lanes when resting
 memory headroom is low, guarding against `systemd-oomd` reaping the run.

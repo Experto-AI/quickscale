@@ -4508,7 +4508,8 @@ REGISTRY_FINDING_CASES: tuple[tuple[str, Callable[[], Any], str, str], ...] = (
         "gates[0].trigger_inputs",
         "gate[0] (gate-a).trigger_inputs must be a list; trigger_inputs is the ordered, "
         "hand-declared E2E allowlist partition; the generated workflow also derives the "
-        "wheel-build inputs, and the field never controls whether a gate runs",
+        "wheel-build inputs, and the field never controls whether a gate runs in make check "
+        "or CI, but make check-fast may skip a gate whose inputs did not change",
     ),
     (
         "ti_entry_empty",
@@ -4516,7 +4517,8 @@ REGISTRY_FINDING_CASES: tuple[tuple[str, Callable[[], Any], str, str], ...] = (
         "gates[0].trigger_inputs[0]",
         "gate[0] (gate-a).trigger_inputs[0] must be a non-empty string; trigger_inputs is "
         "the ordered, hand-declared E2E allowlist partition; the generated workflow also "
-        "derives the wheel-build inputs, and the field never controls whether a gate runs",
+        "derives the wheel-build inputs, and the field never controls whether a gate runs "
+        "in make check or CI, but make check-fast may skip a gate whose inputs did not change",
     ),
     (
         "ti_unsafe_path",
@@ -4524,8 +4526,9 @@ REGISTRY_FINDING_CASES: tuple[tuple[str, Callable[[], Any], str, str], ...] = (
         "gates[0].trigger_inputs[0]",
         "gate[0] (gate-a).trigger_inputs[0] '../outside' contains unsafe characters; "
         "trigger_inputs is the ordered, hand-declared E2E allowlist partition; the generated "
-        "workflow also derives the wheel-build inputs, and the field never controls "
-        "whether a gate runs",
+        "workflow also derives the wheel-build inputs, and the field never controls whether "
+        "a gate runs in make check or CI, but make check-fast may skip a gate whose inputs "
+        "did not change",
     ),
     (
         "ti_duplicate",
@@ -4535,7 +4538,8 @@ REGISTRY_FINDING_CASES: tuple[tuple[str, Callable[[], Any], str, str], ...] = (
         "gates[0].trigger_inputs[1]",
         "gate[0] (gate-a).trigger_inputs contains duplicate path: 'a/b.py'; trigger_inputs "
         "is the ordered, hand-declared E2E allowlist partition; the generated workflow also "
-        "derives the wheel-build inputs, and the field never controls whether a gate runs",
+        "derives the wheel-build inputs, and the field never controls whether a gate runs "
+        "in make check or CI, but make check-fast may skip a gate whose inputs did not change",
     ),
     (
         "depends_self",

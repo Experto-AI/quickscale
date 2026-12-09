@@ -52,21 +52,56 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     sibling-facade checks are asserted by each gate's own behavior tests.
 
 - v0.90.0 — prepared, not published — [Post-Cutover Maintenance](docs/releases/release-v0.90.0.md). Refreshes the generated React theme dependencies, moves every QuickScale-defined environment variable to `QS_`, and consolidates the post-0.89 fixes across the design system, contract adoption, media ownership and purge authority, disaster recovery, organizations, publication, and the CLI.
-  - **Site migration intake records ownership.** The v0.90 candidate migration record holds local
-    checkout shapes, managed and project-owned surfaces, recovery preconditions and deferred delivery boundaries.
-  - **Site migration intake records candidate fixtures.** The v0.90 candidate migration record holds
-    each site shape's rendered fixture, its ownership changes and workflow rehearsal, and the
-    site-owned edits the migration still needs.
-  - **Site migration records each deferred protection's avoiding workflow.** The v0.90 candidate
-    migration record names, for every deferred protection, the avoiding workflow the site migration
-    uses, including checking apply or deploy admission rather than `quickscale status` for a pending
-    apply recovery.
-  - **Site migration records the candidate seam inventory.** The v0.90 candidate migration record
-    names the current candidate's routes, templates and settings for each deferred delivery seam,
-    the generated ownership and launcher surfaces, and the restore reconciliation commands and limits.
-  - **The v0.90 migration records are split by scope.** The candidate evidence and each site
-    record live under `docs/planning/migrations/`, and the migration procedure carries the
-    file-classification, runtime-source, continuation and checklist guidance.
+  - **Deploys report every missing module credential up front.** `quickscale deploy railway`
+    refuses before the upload while an enabled module's vendor credential (for example
+    `POSTHOG_API_KEY`) is empty on the service or media would be container-local without
+    `QS_ALLOW_LOCAL_MEDIA`, and prints the `railway variable set ... --stdin` command for each gap.
+    The generated `predeploy.sh` runs `python -m quickscale_core.runtime.preflight` before
+    migrations, so a push-triggered deploy lists every refusal at once and leaves the previous
+    deployment serving.
+  - **Generated projects rehearse the production image locally.** `make prod-local` builds the
+    production image, runs `./predeploy.sh` and `./start.sh` against a disposable
+    `<package>_prodlocal` database on the Compose server, and fails unless `/ready/` answers 200;
+    `.env.prod.local` carries the local overrides and is git-ignored.
+  - **`make check` runs the repository gates concurrently.** Every registry gate starts in the
+    background beside lint, typecheck and the unit tests, its log is replayed in registry order, and
+    every failing gate is reported; `CHECK_PARALLEL=0` keeps the serial run.
+  - **Unit-test sections run concurrently.** `make test-unit` runs its core, CLI and UI sections
+    as concurrent worker pools with per-section coverage files and HTML reports, replaying each
+    section's log in order; focused runs and `PYTEST_XDIST_WORKERS=0` stay sequential.
+  - **`make test-cov` overlaps its measurement phases.** The core + CLI, UI kit and backups
+    coverage phases run concurrently with isolated coverage files, and the combine starts only
+    after every phase that owns coverage data has finished.
+  - **A change-aware inner-loop check.** `make check-fast` runs lint, typecheck and unit tests for
+    the sections a changed path touches plus the registry gates whose trigger inputs match, and
+    prints every skipped gate; a shared gate path, an unplaced path, a detached HEAD or a missing
+    Git repository runs the full local set.
+  - **`make ci` runs its harness suites once.** The local CI static fan-out runs
+    `scripts/test_ci_local_parallel.py`, `scripts/test_ci_coverage_policy.py`,
+    `scripts/test_integration_worker_pool.py` and `scripts/test_e2e_parallel.py` only through
+    `make check-gate-suites`; `make ci` no longer repeats them as a prerequisite or separate
+    workers, and the standalone harness targets remain.
+  - **The orgs integration suite runs on four workers.** `make test-integration`
+    reads a module's declared pytest-xdist worker count from
+    `scripts/integration_workers.toml` and runs an unfocused module's pool with
+    `-n N --dist loadfile`, while every module not listed and every focused run
+    defaults to serial.
+  - **`make retry` keeps every stage's failures.** A coverage failure and an
+    integration failure stay replayable together, a retry keeps only the entries
+    that still fail, a green retry clears what it replayed, and a bookkeeping
+    read failure leaves the saved records untouched and fails the command.
+  - **Unit-test modules are split by theme.** The website-migration iterate and generator-template
+    cases keep their names and parametrizations but now live in focused sibling modules with shared
+    helpers, so a moved test's pytest selector names its new file.
+  - **Website migration renames the prod-local Makefile names.** Fresh-first migration rewrites the
+    generated `Makefile`'s prod-local image, database and container names to the donor identity.
+  - **The migration procedure carries the v0.90 site lessons.** Its checklist covers module
+    enablement, browser parity, deploy credentials and rehearsal, disposable browser fixtures,
+    restore-target prerequisites and interruption recovery, with each item naming the phase that
+    applies it.
+  - **The experto-ai-web migration closes the site swap.** The migrated checkout sits on its
+    migration branch, with the donor history joined and the pre-migration donor preserved as the
+    rollback copy.
   - **Contract guidance avoids internal ticket references.** Restore adoption guidance describes the unfinished-runner boundary without an internal ticket number; adoption checks and identifiers remain unchanged.
   - **UI kit docstrings avoid internal ticket references.** The settings, shell, theme toggle, and island docstrings describe their behavior without ticket numbers.
   - **Core package prose avoids internal ticket references.** Comments and docstrings describe adoption, manifests, runtime interfaces, scaffold generation, project state, apply recovery, managed-output helpers and disaster-recovery persistence and restore without changing behavior or generated output.
@@ -659,6 +694,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **A fresh generated project passes its own lint.** The generated
     `tests/test_public_caching.py` groups its kit import with the Django imports, so a new
     `showcase_react` project's Ruff run reports no import-order error.
+  - **Generated lint leaves the managed wiring alone.** A fresh `showcase_react` project's Ruff
+    configuration and pre-commit hooks exclude the apply-managed `settings/modules.py` and
+    `urls_modules.py`, and `scripts/lint.sh` keeps the `--backend` alias while rejecting an
+    unknown flag.
   - **The contract vintage gate binds each adopted step to its evidence.** A commit that changes an
     existing generated-project step's class, content check, targets, optionality or package minimum
     must issue a new step id, while a prose-only edit keeps its id only with an explicit
@@ -826,6 +865,16 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     to a read-only preview when an explicit flag selects writes, and rule 37 reads module names in
     bare path-segment literals while recording the three legacy `.quickscale/backups/` sites until
     a compatible move.
+  - **Gunicorn serves four concurrent requests per worker by default.** A fresh project's
+    `start.sh` runs its one worker with `GUNICORN_THREADS` threads (default 4), so a request
+    waiting on the database or a vendor API no longer blocks every other visitor, at up to one
+    PostgreSQL connection per thread; an existing project adopts the two launcher lines through
+    one manual contract step.
+  - **Generated image builds exclude nested `node_modules`.** A fresh project's `.dockerignore`
+    keeps the root `node_modules/` rule and adds `**/node_modules`, so a checkout with installed
+    frontend dependencies no longer sends `frontend/node_modules` into a Docker build and
+    `docker compose up --build`/`quickscale up` no longer aborts on pnpm's host store path; an
+    existing project adopts both lines through one manual contract step.
   - **Local settings stay out of image builds.** A fresh project's `.dockerignore` and `.gitignore`
     exclude both local configuration files the generated settings read (`settings.ini` and `.env`)
     from the project, package and settings directories python-decouple searches, while every
@@ -961,6 +1010,18 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     Poetry with the keyring disabled and bounded request retries, and each checkout, lane and xdist
     worker keeps its own warm Poetry cache under `$XDG_CACHE_HOME/quickscale-e2e`, locked per run and
     reclaimed after 14 days unused; lane logs list the slowest tests.
+  - **Security gates reuse verified scanner downloads.** The pinned Trivy, gitleaks and actionlint
+    archives are cached under `$XDG_CACHE_HOME/quickscale` (default `~/.cache/quickscale`) and
+    re-verified on every use, and the Trivy vulnerability database is shared behind one lock and a
+    24-hour freshness marker, so a warm `make check-dependency-vulnerabilities` run needs no
+    network.
+  - **The module seal check reads the current tree directly.** `make release-check-module-seals`
+    compares each module's tree at `HEAD` with its seal tag and computes a subtree split only to
+    name a stale module, so a clean check no longer splits every module.
+  - **E2E development-command tests run in parallel classes.** The CLI development-command E2E
+    cases are split into three workflow classes with runner-reserved per-worker ports, so
+    `--dist loadscope` spreads them across workers; `make test-e2e` forwards only `-k <expr>`,
+    ignores `PYTEST_ADDOPTS`, and skips a lane with no matching test.
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in
     `docs/technical/module_conventions.md` — `QUICKSCALE_<MODULE>_<NAME>` settings, one

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -16,7 +17,7 @@ import pytest
 SCRIPT = Path(__file__).with_name("check_ci_locally.sh")
 
 
-def _signal_ready_script_command() -> list[str]:
+def _signal_ready_script_command(script: Path = SCRIPT) -> list[str]:
     """
     Return the CI script command with lifecycle signals reset to defaults.
 
@@ -29,17 +30,19 @@ def _signal_ready_script_command() -> list[str]:
         "--default-signal=HUP",
         "--default-signal=INT",
         "--default-signal=TERM",
-        str(SCRIPT),
+        str(script),
     ]
 
 
 REGISTRY = SCRIPT.with_name("gate_registry.json")
 
+# The static fan-out's fixed workers. The scripts harness suites
+# (test_ci_local_parallel, test_ci_coverage_policy,
+# test_integration_worker_pool, test_e2e_parallel) are intentionally absent:
+# check-gate-suites owns them once, so the fan-out starts no second run.
 FIXED_STATIC_WORKER_TARGETS: tuple[str, ...] = (
     "lint",
     "typecheck",
-    "test-cov-policy",
-    "test-integration-worker-pool",
     "lint-frontend",
 )
 
@@ -260,7 +263,12 @@ def _run_ci(
     registry: Path | None = None,
     poetry_forwards_python: bool = False,
     args: tuple[str, ...] = (),
+    script: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
+    if script is None:
+        # Run against a scratch checkout: a failing stage records its retry
+        # state under the script's ROOT, which must never be this checkout.
+        script = _copy_stage_recording_repo(tmp_path) / "scripts" / "check_ci_locally.sh"
     _, environment = _fake_environment(
         tmp_path,
         missing_tools=missing_tools,
@@ -280,8 +288,8 @@ def _run_ci(
     if registry is not None:
         environment["GATE_REGISTRY"] = str(registry)
     return subprocess.run(
-        [str(SCRIPT), *args],
-        cwd=SCRIPT.parents[1],
+        [str(script), *args],
+        cwd=script.parents[1],
         env=environment,
         capture_output=True,
         text=True,
@@ -400,6 +408,36 @@ def test_focused_static_sites_require_devtools_and_full_sites_use_the_roster() -
     assert {"devtools", "ui"} <= set(sections)
 
 
+def _rule_carries_no_prerequisite(makefile: str, target: str) -> bool:
+    """
+    Return True when every rule line for target carries no prerequisite.
+
+    Trailing comments are ignored. The scan is textual, so a ``target:`` token
+    inside a backslash-continued comment is rejected conservatively; the
+    repository Makefile does not use that form.
+    """
+    rules = re.findall(rf"^{re.escape(target)}:([^\n]*)$", makefile, re.MULTILINE)
+    assert rules, f"missing {target} target"
+    return all(rule.split("#", 1)[0].strip() == "" for rule in rules)
+
+
+def test_ci_target_has_no_duplicate_harness_prerequisite() -> None:
+    """check-gate-suites runs the scripts harness suites once; ci adds no rerun."""
+    makefile = (SCRIPT.parents[1] / "Makefile").read_text(encoding="utf-8")
+    assert _rule_carries_no_prerequisite(makefile, "ci"), (
+        "the ci target must stay prerequisite-free: check-gate-suites already runs "
+        "scripts/test_ci_local_parallel.py and the other harness suites"
+    )
+    assert re.search(r"^test-ci-local-parallel:", makefile, re.MULTILINE), (
+        "make test-ci-local-parallel must stay a standalone target"
+    )
+    script = SCRIPT.read_text(encoding="utf-8")
+    for target in ("test-cov-policy", "test-integration-worker-pool", "test-ci-local-parallel"):
+        assert f"make {target}" not in script, (
+            f"the static fan-out must not rerun scripts suites through {target}"
+        )
+
+
 def test_frontend_workflows_match_maintained_toolchain_pattern() -> None:
     """Frontend jobs use the maintained Node/pnpm majors and store cache shape."""
     repository_root = SCRIPT.parents[1]
@@ -441,7 +479,7 @@ def test_parallel_replay_and_aggregate_failures(tmp_path: Path) -> None:
     assert "[10/" not in result.stdout
 
     # Every declared static worker started before the replay, and at least two
-    # overlapped.  This also proves the worker-pool stage-9 harness was kept.
+    # overlapped. The scripts harness suites are not separate workers.
     events = _events(tmp_path)
     expected_worker_count = len(_registry_local_gate_targets()) + len(FIXED_STATIC_WORKER_TARGETS)
     assert sum(event.startswith("START ") for event in events) == expected_worker_count
@@ -455,8 +493,6 @@ def test_parallel_replay_and_aggregate_failures(tmp_path: Path) -> None:
             for stage, target in _registry_local_gate_entries()
         ],
         "[8/11] Running type checks",
-        "[9/11] Running coverage policy",
-        "[9/11] Running worker pool",
         "[9/11] Running rendered frontend",
     ]
     positions = [result.stdout.index(marker) for marker in replay_markers]
@@ -466,6 +502,14 @@ def test_parallel_replay_and_aggregate_failures(tmp_path: Path) -> None:
     calls = [event for event in events if event.startswith("CALL ")]
     assert "CALL lint lint" in calls
     assert "CALL typecheck typecheck" in calls
+    # A duplicate harness run would show up as its own CALL; the four suites
+    # run only inside check-gate-suites.
+    for redundant in (
+        "test-cov-policy",
+        "test-integration-worker-pool",
+        "test-ci-local-parallel",
+    ):
+        assert not any(call.startswith(f"CALL {redundant} ") for call in calls), redundant
 
 
 @pytest.mark.parametrize(
@@ -506,11 +550,12 @@ def test_serial_opt_out_has_no_overlap_and_stops_before_db_stages(tmp_path: Path
 
 def test_registry_loader_uses_python_from_path(tmp_path: Path) -> None:
     """Registry loading uses the supported PATH interpreter when no override is set."""
+    script = _copy_stage_recording_repo(tmp_path) / "scripts" / "check_ci_locally.sh"
     _, environment = _fake_environment(tmp_path)
     environment.pop("PYTHON3", None)
     result = subprocess.run(
-        [str(SCRIPT), "--help"],
-        cwd=SCRIPT.parents[1],
+        [str(script), "--help"],
+        cwd=script.parents[1],
         env=environment,
         capture_output=True,
         text=True,
@@ -524,8 +569,8 @@ def test_registry_loader_uses_python_from_path(tmp_path: Path) -> None:
 
     environment.pop("GATE_REGISTRY", None)
     result = subprocess.run(
-        [str(SCRIPT)],
-        cwd=SCRIPT.parents[1],
+        [str(script)],
+        cwd=script.parents[1],
         env=environment,
         capture_output=True,
         text=True,
@@ -534,6 +579,16 @@ def test_registry_loader_uses_python_from_path(tmp_path: Path) -> None:
     assert result.returncode != 0  # PostgreSQL is intentionally unavailable here.
     python_invocations = (tmp_path / "python.log").read_text(encoding="utf-8").splitlines()
     assert any(invocation.startswith("- ") for invocation in python_invocations)
+
+
+def test_failure_injection_does_not_touch_the_caller_retry_record(tmp_path: Path) -> None:
+    """The harness's injected failures must not become this checkout's retry state."""
+    live_record = SCRIPT.parents[1] / ".quickscale" / "last-failures.json"
+    before = live_record.read_bytes() if live_record.exists() else None
+    result = _run_ci(tmp_path, failures="test-cov")
+    assert result.returncode != 0
+    after = live_record.read_bytes() if live_record.exists() else None
+    assert after == before
 
 
 @pytest.mark.parametrize("option", ["-h", "--help"])
@@ -583,7 +638,7 @@ def test_help_stage_numbers_match_runtime_stage_order(tmp_path: Path) -> None:
         "security static-analysis, security negative-probes, website-migration smoke, "
         "generated deploy posture, workflow security, generated workflow lint, "
         "migration hashes, and tree-and-history secret scanning gates",
-        "  9. Coverage policy helper tests, worker-pool harness, and rendered frontend lint",
+        "  9. Rendered frontend lint",
         " 12. E2E tests (optional, with --e2e flag)",
     ):
         assert grouped_heading in help_result.stdout
@@ -874,13 +929,26 @@ def test_signals_after_static_fanout_use_foreground_semantics(
     tmp_path: Path, signum: signal.Signals, expected: int
 ) -> None:
     """Post-static commands cannot target stale, already-reaped worker PIDs."""
+    script = _copy_stage_recording_repo(tmp_path) / "scripts" / "check_ci_locally.sh"
+    caller = tmp_path / "caller"
+    caller_caches = [
+        caller / ".pytest_cache" / "v" / "cache" / "lastfailed",
+        caller / "quickscale_cli" / ".pytest_cache" / "v" / "cache" / "lastfailed",
+    ]
+    seeded = '{"tests/t.py::test_keep": true}'
+    for cache in caller_caches:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(seeded, encoding="utf-8")
+    caller_record = caller / ".quickscale" / "last-failures.json"
+    caller_record.parent.mkdir(parents=True, exist_ok=True)
+    caller_record.write_text('{"stage": "unit"}', encoding="utf-8")
     _, environment = _fake_environment(tmp_path)
     environment.pop("_QS_CI_PARALLEL", None)
     environment["FAKE_CI_DELAY"] = "0.05"
     environment["FAKE_CI_DELAY_TEST_COV"] = "10"
     process = subprocess.Popen(
-        _signal_ready_script_command(),
-        cwd=SCRIPT.parents[1],
+        _signal_ready_script_command(script),
+        cwd=caller,
         env=environment,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -905,6 +973,9 @@ def test_signals_after_static_fanout_use_foreground_semantics(
     events = _events(tmp_path)
     _assert_pids_dead(events)
     _assert_pids_dead(events, target="test-cov")
+    for cache in caller_caches:
+        assert cache.read_text(encoding="utf-8") == seeded
+    assert caller_record.read_text(encoding="utf-8") == '{"stage": "unit"}'
 
 
 # --- Partial-run stage selection (--only / --from / --skip-install) ---------
@@ -1019,3 +1090,109 @@ def test_recording_never_masks_the_stage_failure(tmp_path: Path) -> None:
     result = _run_ci(tmp_path, failures="test-cov")
     assert result.returncode == 1
     assert "All CI Checks Passed" not in result.stdout
+
+
+def _copy_stage_recording_repo(tmp_path: Path) -> Path:
+    """Copy the CI script and its stage-record helper into a scratch checkout."""
+    repo = tmp_path / "stage-recording-repo"
+    scripts = repo / "scripts"
+    scripts.mkdir(parents=True, exist_ok=True)
+    for name in ("check_ci_locally.sh", "record_failures.py", "_qs_jobs.sh"):
+        shutil.copy2(SCRIPT.with_name(name), scripts / name)
+    shutil.copy2(REGISTRY, scripts / "gate_registry.json")
+    return repo
+
+
+def test_failing_stages_accumulate_and_a_green_retry_clears_them(tmp_path: Path) -> None:
+    """A coverage failure and an integration failure replay together, then clear."""
+    repo = _copy_stage_recording_repo(tmp_path)
+    script = repo / "scripts" / "check_ci_locally.sh"
+    tool = repo / "scripts" / "record_failures.py"
+    coverage_dir = tmp_path / "coverage-run"
+    integration_dir = tmp_path / "integration-run"
+    coverage_dir.mkdir()
+    integration_dir.mkdir()
+    root_cache = repo / ".pytest_cache" / "v" / "cache" / "lastfailed"
+    root_cache.parent.mkdir(parents=True)
+    root_cache.write_text(
+        json.dumps({"quickscale_core/tests/test_old.py::test_old": True}),
+        encoding="utf-8",
+    )
+
+    coverage = _run_ci(
+        coverage_dir,
+        failures="test-cov",
+        args=("--only", "coverage"),
+        script=script,
+    )
+    assert coverage.returncode != 0
+    # The stage start clears the repository-root cache as well as the package
+    # caches, so a previous run's carried-forward entry cannot be recorded.
+    assert not root_cache.exists()
+    integration = _run_ci(
+        integration_dir,
+        args=("--only", "integration"),
+        script=script,
+    )
+    assert integration.returncode != 0  # the scratch checkout has no integration runner
+
+    # Each stage records against its own start time, not the later stage's.
+    coverage_log = (coverage_dir / "python.log").read_text(encoding="utf-8")
+    integration_log = (integration_dir / "python.log").read_text(encoding="utf-8")
+    assert re.search(r"record_failures\.py record --stage coverage --since \d+", coverage_log)
+    assert re.search(r"record_failures\.py record --stage integration --since \d+", integration_log)
+
+    record_path = repo / ".quickscale" / "last-failures.json"
+    records = json.loads(record_path.read_text(encoding="utf-8"))["records"]
+    assert [record["stage"] for record in records] == ["coverage", "integration"]
+
+    replay = subprocess.run(
+        [sys.executable, str(tool), "replay", "--quiet"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert replay.returncode == 0
+    assert replay.stdout.splitlines() == [
+        "make ci ONLY=coverage",
+        "make ci ONLY=integration",
+    ]
+
+    stage_map = subprocess.run(
+        [sys.executable, str(tool), "replay", "--quiet", "--stage-map"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert stage_map.returncode == 0
+    assert stage_map.stdout.splitlines() == [
+        "coverage:fallback\tmake ci ONLY=coverage",
+        "integration:fallback\tmake ci ONLY=integration",
+    ]
+
+    clear = subprocess.run(
+        [
+            sys.executable,
+            str(tool),
+            "record",
+            "--stage",
+            "integration",
+            "--since",
+            str(int(time.time()) + 60),
+            "--clear-when-empty",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert clear.returncode == 0
+    assert not record_path.exists()
+
+    replay_after = subprocess.run(
+        [sys.executable, str(tool), "replay", "--quiet"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert replay_after.returncode == 0
+    assert replay_after.stdout.strip() == ""

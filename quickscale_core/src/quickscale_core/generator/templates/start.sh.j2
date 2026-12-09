@@ -108,9 +108,17 @@ python -c "from {{ package_name }}.wsgi import application; print(f'✅ WSGI app
 echo ""
 
 gunicorn_workers="${GUNICORN_WORKERS:-${WEB_CONCURRENCY:-1}}"
+# Threads inside each worker: a request waiting on the database or a vendor API
+# releases the GIL, so one worker serves several requests concurrently for a few
+# megabytes per thread instead of a full process per extra request. More than one
+# thread selects Gunicorn's gthread worker, where --timeout restarts a worker whose
+# main loop stalls but does not cut off one slow request. Size the server with
+# these variables: the flags below come after GUNICORN_CMD_ARGS, so a --workers
+# or --threads value placed there is overridden.
+gunicorn_threads="${GUNICORN_THREADS:-4}"
 
 echo "📋 Step 5/5: Starting Gunicorn"
-echo "Binding to 0.0.0.0:${PORT:-8000} with ${gunicorn_workers} workers"
+echo "Binding to 0.0.0.0:${PORT:-8000} with ${gunicorn_workers} workers x ${gunicorn_threads} threads"
 echo "Gunicorn will log all requests below..."
 echo "========================================"
 echo ""
@@ -121,7 +129,8 @@ echo ""
 exec gunicorn {{ package_name }}.wsgi:application \
     --config ./gunicorn.conf.py \
     --bind "0.0.0.0:${PORT:-8000}" \
-  --workers "${gunicorn_workers}" \
+    --workers "${gunicorn_workers}" \
+    --threads "${gunicorn_threads}" \
     --timeout 60 \
     --log-level info \
     --access-logfile - \

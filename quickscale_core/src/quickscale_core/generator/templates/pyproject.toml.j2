@@ -67,6 +67,10 @@ exclude = [
     ".pytest_cache",
     "__pycache__",
     "migrations",
+    # Managed module wiring is rewritten by `quickscale apply`; formatting it
+    # would turn a clean applied state into managed-file drift.
+    "*/settings/modules.py",
+    "*/urls_modules.py",
 ]
 
 [tool.ruff.lint]
