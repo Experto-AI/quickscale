@@ -305,6 +305,10 @@ retained local volume. Record a command and its result in the ticket for each it
 1. `make check` (or the project's equivalent, with the [host environment](#host-environment)
    exported) and its browser checks, on local fixtures only.
 2. Migrations from empty and from the retained volume; `migrate --check`; `manage.py check`.
+   The tool regenerates each project-owned app's migrations, so the recipient's own volume cannot
+   show a history mismatch: compare every project app's `migrations/` with the donor's, restore
+   each donor file a deployed database has applied byte for byte (name and dependencies), and put
+   the model changes in a new migration (`makemigrations`).
 3. Every module endpoint a project-owned client calls (e.g. the contact form POST).
 4. Effective behavior wherever a project override, seeder or setting can mask a module: form
    definitions after seeding, Analytics eligibility with tracking off and on, effective Auth
@@ -424,9 +428,11 @@ Prepare:
    [module environment variables](#module-environment-variables).
 4. Configure live email delivery. The console backend writes every notification to stdout, which
    hits Railway's log rate limit.
-5. List the production database's `django_migrations` apps and rehearse `migrate` on a copy of it.
-   A history under older labels (pre-0.88 `quickscale_modules_<name>`) needs a planned route (data
-   carry or fresh schema) before cutover; a develop database that started empty cannot reveal it.
+5. For **every** deployed database (develop too), take a `pg_dump`, list its `django_migrations`
+   apps and rehearse `predeploy.sh` on a local copy; the upgraded schema must equal a fresh
+   install's (`pg_dump -s` diff empty). A history under older labels (pre-0.88
+   `quickscale_modules_<name>`) needs a planned route (data carry or fresh schema) before cutover;
+   a develop database that started empty cannot reveal it.
 6. Adopt the serving-preflight launcher step with a wheel that ships
    `quickscale_core.runtime.preflight`; use a CLI that carries the pre-upload credential refusal.
 7. Run `make prod-local` before every deploy attempt.
@@ -598,6 +604,9 @@ project-owned code; **operator** = gated human action.
   redeploy.
 - New module admin section missing after deploy → migrations did not run; check pre-deploy logs.
 - Dockerfile PostgreSQL client step fails → use the explicit `-bookworm` base image.
+- Images or other `frontend/public/` files 404 in production while styles load → the generated
+  Dockerfile copies only `assets/`, `favicon.svg` and `.vite/` from the frontend stage; add a
+  `COPY --from=frontend-builder` line for `static/frontend/images` (or the missing folder).
 - `django-markdownx` import fails at startup → the blog module needs it; confirm the scaffold
   includes it, then `poetry lock && poetry install`.
 - Formatter rewrote `settings/modules.py` or `urls_modules.py` → exclude both from Ruff/format,
@@ -665,6 +674,7 @@ Phase 2–3 — Build the recipient
 
 Phase 4 — Local proof
 [ ] make check (project .env exported + QS_ALLOW_BYPASSRLS=1) + browser checks on local fixtures; migrations from empty and retained volume
+[ ] Project apps keep the donor's applied migration files byte for byte; model changes in a new migration
 [ ] Effective module behavior proven where overrides/seeders can mask it (forms, analytics on/off, auth routes, metadata)
 [ ] predeploy.sh then start.sh serve /ready/ and /healthcheck/ via the runtime URL
 [ ] make prod-local green (/ready/ 200)
@@ -688,7 +698,7 @@ Phase 5 — Deploy (operator)
 [ ] Auto-deploy disabled on every service before any push; PR reviewed and approved
 [ ] Every service (develop included) has runtime role vars, every enabled module's vendor credential (incl. required modules), storage; retired names removed
 [ ] Live email delivery configured
-[ ] Production django_migrations apps listed; migrate rehearsed on a production copy
+[ ] Every deployed database (develop too) dumped, django_migrations apps listed, predeploy.sh rehearsed on a copy; upgraded schema == fresh install's
 [ ] Serving-preflight launcher step adopted; CLI with pre-upload credential refusal
 [ ] make prod-local green before each attempt
 [ ] Railway CLI linked to the target environment; first deploy per service via quickscale deploy railway; readback environment ID checked
