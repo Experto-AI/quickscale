@@ -62,6 +62,8 @@ and pass `--base v91` to `ready` and `sync`.
 | SA574 | Verify a backend’s zero-send result is a delivery failure | 4 | SA569, SA397 | Optional |
 | SA576 | Apply Forms public metadata through the packaged hook | 4 | SA397, SA573 | Optional |
 | SA616 | Derive the PostHog CSP origins from the configured host, with no fallback | 4 | SA397, SA573 | Optional |
+| SA617 | Ship the whole frontend build output in the production image | 1 | SA397 | Optional |
+| SA618 | Keep a project app's applied migrations through the website migration | 1 | SA397 | Optional |
 | QST15 | Speed up module seal and status checks | 2 | SA397 | Optional |
 | QST9 | Enforce ticket-ID placement across the tree | 2 | SA397 | Optional |
 
@@ -81,26 +83,26 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | — | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 |
+| 1 | — | — | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 → SA617 → SA618 |
 | 2 | — | — | QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 → QST15 |
 | 3 | — | — | SA601 → SA489 → SA514 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 |
 | 4 | — | — | SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► — ► SA573 → SA488 … SA571
+Track 1: — ► — ► SA573 → SA488 … SA618
 Track 2: — ► — ► QST9 → SA528 … QST15
 Track 3: — ► — ► SA601 → SA489 … SA525
 Track 4: — ► — ► SA530 → SA531 … SA616
-Next ready work: SA601 (Track 3)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA573 | in progress in `quickscale-wt-track1` (135 commits ahead) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
+| 1 | SA573 | no: SA397 | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
 | 2 | QST9 | in progress in `quickscale-wt-track2` (dirty tree) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
-| 3 | SA601 | yes: no open dependency | yes: `quickscale-wt-track3` on `wt-track3` at `v91` | task tier | into `v91` after review, serialized queue | — |
-| 4 | SA530 | in progress in `quickscale-wt-track4` (98 commits ahead) | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
+| 3 | SA601 | in progress in `quickscale-wt-track3` (dirty tree) | yes: `quickscale-wt-track3` on `wt-track3` at `v91` | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA530 | no: SA397, SA573 | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
 
 Track 2's early-lane work is complete; QST9 and later wait for SA397. Every `v90` merge after QST7's renames maps `scripts/`, `Makefile` and `.github/workflows/` changes onto the purpose-based paths and job names, then reruns gate parity and CI generation.
 Track 3 takes SA601 in the early lane (no dependency; moved to its queue head 2026-12-09), then waits for SA397 and SA573. Track 4 waits for SA397 and SA573; until then its worktree runs v0.90 CI and test-speed tickets from [roadmap.md](roadmap.md) on `v90` (since 2026-12-07; Track 3 did too until SA614), and Track 4's SA530 WIP checkpoint (`ad03915a4`, no delta found) waits on `archive/sa530-wip-checkpoint`. Track 1 starts here after publication closeout.
@@ -204,6 +206,50 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   Define the proof from the declared version bounds, effective resolved lock entries, and
   installed distribution metadata for core and UI. Test a mismatch in each source and a missing
   distribution. An unsupported or incomplete install must leave current adoption proof unsatisfied.
+
+- [ ] **SA617 — Ship the whole frontend build output in the production image. Tier 2-light, Track 1.**
+  After release. **Problem** (measured 2026-12-09 on bap-web develop): the generated
+  `Dockerfile.j2` (showcase_react block) copies only `static/frontend/assets`, `favicon.svg` and
+  `.vite` from the `frontend-builder` stage. Vite copies everything under `frontend/public/` into
+  that output root, so any other public file (images, extra icons, fonts, manifests) is missing from
+  the production image and serves 404, while styles and scripts work. Two migrated sites hit it:
+  experto-ai-web carries a hand-added `images` COPY line, and bap-web added the same line in
+  `4b495da` after its logo and hero images 404ed on Railway. **Scope** Copy the whole build output
+  directory in one step, so `frontend/public/` reaches `collectstatic` without a per-folder list,
+  and give existing projects the change through the generated-project contract (a step that
+  recognises the sites' hand-added lines as satisfying it, so `quickscale update` neither conflicts
+  nor duplicates them). **Files** `quickscale_core/generator/templates/Dockerfile.j2`, the project
+  contract step, generator and contract tests. **Acceptance** A generated showcase_react project
+  with a file under `frontend/public/images/` builds a production image whose `staticfiles/`
+  holds it, and `make prod-local` serves it 200; the experto-ai-web and bap-web Dockerfiles pass the
+  contract check unchanged. **Dependencies** SA397. **Gate** Task tier and the vintage gate.
+
+- [ ] **SA618 — Keep a project app's applied migrations through the website migration. Tier 2-full, Track 1. Plan first.**
+  After release. **Problem** (measured 2026-12-09 on bap-web develop): the website migration
+  regenerates every project-owned app's migrations with `makemigrations` and carries only the
+  operations the autodetector cannot rebuild into renamed appended files
+  (`website_migration/project_apps_migration_carry.py`, `NNNN_carried_<suffix>`). A deployed
+  database that already applied the donor's files cannot follow the new graph: bap-web's
+  regenerated `properties/0001_initial` depended on `quickscale_orgs.0005`, so `migrate` stopped
+  with `InconsistentMigrationHistory`; the model changes folded into that `0001` (`ever_published`,
+  `slug_history`, the `ListingImageField` `featured_image`) would never reach an existing database;
+  and the renamed carries re-ran their data operations, harmless there only because they were
+  idempotent. bap-web restored the applied `0001` and moved the changes into
+  `0004_propertylisting_slug_history` by hand (`ca50f40`). Phase 4's "migrations from the retained
+  volume" did not catch it because the recipient volume was itself built from the regenerated graph.
+  **Scope** For a project app with donor migrations, carry the donor's migration files byte for byte
+  (names, dependencies, operations) and let `makemigrations` add only a delta migration for model
+  changes; keep regeneration for apps without migrations. Fail closed when a donor migration cannot
+  be carried or the delta needs a manual decision (renames, non-null fields without defaults).
+  Remove the procedure's interim manual check once the tool covers it. **Files**
+  `website_migration/project_apps_migration_carry.py`, `project_apps.py`, `project_apps_preflight.py`,
+  the verification stack step that runs `makemigrations`, their tests,
+  `project_migration_procedure.md`. **Acceptance** A fixture donor whose project app has an applied
+  history (an initial migration on an older module migration, a `RunPython` data step and a later
+  field change) migrates; a database built from the donor history migrates on the recipient, the
+  upgraded schema equals a fresh install's (`pg_dump -s` diff empty) and `makemigrations --check`
+  is clean; the bap-web donor reproduces the `ca50f40` shape. **Dependencies** SA397. **Gate** Task
+  tier and the website-migration suite.
 
 ### Track 2 — Module service, model behavior and convention gates
 
