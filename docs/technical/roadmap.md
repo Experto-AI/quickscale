@@ -210,9 +210,15 @@ operation or failed release proof that requires early delivery.
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA397 | Release v0.90 | 1 | — | Required |
+| SA619 | Release-gate: split the core runtime settings module | 1 | — | Required |
+| SA620 | Release-gate: split the orgs admin module | 1 | — | Required |
+| SA621 | Release-gate: split decisions.md below its doc cap | 1 | — | Required |
+| SA397 | Release v0.90 | 1 | SA619, SA620, SA621 | Required |
 
-A dash means the task consumes no other open task. Table order adds no edges. Track N uses
+A dash means the task consumes no other open task. Table order adds no edges. SA619–SA621 are one
+grouped v0.90 release-gate delivery: each ticket keeps its own focused gate and review, and the
+group merges back once after the reviewed joined candidate passes the unmodified `make check`
+([validation policy](validation_policy.md#candidate-review-and-integration)). Track N uses
 `../quickscale-wt-trackN`. Integrate migration and publication work into `v90` and post-release
 work into `v91`. The readiness tool reports the written queue head and its open dependencies.
 If an idle track's head is blocked, move an eligible task to the queue head and sync the board
@@ -228,28 +234,28 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | SA397 | — |
+| 1 | — | SA619 → SA620 → SA621 → SA397 | — |
 | 2 | — | — | — |
 | 3 | — | — | — |
 | 4 | — | — | — |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► SA397 ► —
+Track 1: — ► SA619 → SA620 … SA397 ► —
 Track 2: — ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: SA397 (Track 1)
+Next ready work: SA619 (Track 1)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA397 | yes: no open dependency | yes: SA397 (both site handoffs recorded; publish Phases 6–7 on `v90`) | release tier on the final tagged tree, then the Phase 7 closeout on the released files | release mechanics on `v90`, serialized queue | — |
+| 1 | SA619 | yes: no open dependency | yes: SA619 (scope, files, acceptance and Tier set) | task tier: core facade tests + the file's quality result + vintage gate; joined `make check` before SA397 | as one grouped SA619–SA621 candidate, after clean reviews and the unmodified `make check` | — |
 | 2 | — | no queued work | — | — | — | — |
 | 3 | — | no queued work | — | — | — | — |
 | 4 | — | no queued work | — | — | — | — |
 
-Track 1's next item is SA397, the v0.90 release. SA396 closed on 2026-12-09 with bap-web live on `buenosairesproperties.com` (site `d0b63f0`; develop and production deployed through `quickscale deploy railway`, the revert tested on develop and the 12 demo listings deleted). The CLI byte-digest waiver from SA396 (a2) is recorded and SA397 keeps the release recheck. SA395 closed 2026-12-07 with experto-ai-web live in production.
+Track 1's next items are SA619, SA620 and SA621, then SA397; Track 2 has no queued v90 work. The three release-gate prerequisites clear the pre-existing `make quality` and `decisions.md` doc-cap failures before the release mechanics, so SA397 stays publication only. The local `0.90.0` tag still resolves to `4e54bdc6e` while `v90` is `796c28a97`, so the candidate is restamped after the prerequisites land. SA396 closed on 2026-12-09 with bap-web live on `buenosairesproperties.com` (site `d0b63f0`; develop and production deployed through `quickscale deploy railway`, the revert tested on develop and the 12 demo listings deleted). The CLI byte-digest waiver from SA396 (a2) is recorded and SA397 keeps the release recheck. SA395 closed 2026-12-07 with experto-ai-web live in production.
 
 SA615 closed 2026-12-09: `make ci` runs its coverage and integration stages concurrently after the static stage; the coverage phase owns the one backups run and hands its retained data to the integration stage, which rebuilds its module mean and per-file floor from it; the planner caps the integration fan-out, `CI_PARALLEL=0` keeps the serial order, and `make retry` replays the pair through the wrapper without touching the saved record when either stage's result is interrupted or missing. The user triage recorded the retry controls as met (a missing integration result exits 130) and kept the stage-group descendant-tracking finding as a deferred lead. The release-tier commands ran: `make ci` and `make ci CI_PARALLEL=0` are red only on the pre-existing quality gate (the parallel static aggregate also hit a load-sensitive E2E control that passes alone), the overlapped DB pair is green except the pre-existing `decisions.md` doc-cap test, and the serial DB pair is green with that test deselected. Each Track 2 slice is self-contained: hand it to a fresh session with only its ticket. SA615a closed 2026-12-08: `make retry` keeps one failure record per stage, replays a coverage failure and an integration failure together, keeps only the entries and stage fallbacks that still fail, clears what a green retry replayed, and leaves every saved record untouched with a nonzero exit when its selector bookkeeping cannot be read back. SA613 closed 2026-12-08: `make test-cov` runs its core + CLI, UI kit and backups measurement phases concurrently through `scripts/run_coverage_phases.sh`, each with its own `COVERAGE_FILE`, Phase 1 one worker fewer (the UI kit takes that worker; `auto` forces the UI kit serial), backups serial, and joins before the combine. SA609 closed 2026-12-08: `make ci` no longer repeats its harness suites; `check-gate-suites` runs all four once in the static stage, so the coverage stage starts about 4.5 s after invocation instead of after a 55 s prerequisite. SA607 closed 2026-12-07: `make test-unit` runs its core, CLI and UI sections as concurrent worker pools through `scripts/run_unit_sections.sh`, with a per-section `COVERAGE_FILE`, `htmlcov_<section>/` reports, ordered log replay and the worker budget split across the sections; the measured unit lane fell from 414 s to 241 s, and focused or `PYTEST_XDIST_WORKERS=0` runs stay sequential. The slower lanes were measured on 2026-12-07 (24 cores, load under 7, 11–16 GB available): `make ci` stage by stage is about 13 minutes (harness prerequisite 55 s, static 203 s, coverage 382 s, integration 158 s) and its e2e stage another 24 minutes (1450 s), bound by one CLI E2E class that `--dist loadscope` pins to a single worker, while `make release-gate` spends 608 s of serial subtree splits on the seal check alone. A green end-to-end `make ci-e2e` took 1864 s (31 minutes, load 0.9 at start and 5.0 at the end): static 125 s, coverage 356 s, integration 144 s (orgs 141 s), e2e 1223 s (CLI lane 1221 s, Core 496 s), bypass-RLS 15 s. SA615's timing re-measure is in [validation-lanes-baseline.md](../others/validation-lanes-baseline.md). `make quality` takes 28 s (complexity 11.3 s, duplication 10.7 s, dead code 2.6 s, large files 0.9 s) and already runs inside the static fan-out, so its analyzers get no ticket. SA604 closed 2026-12-07: `make check` starts every registry gate in the background through `scripts/run_check_gates.sh` while lint, typecheck and the unit lane run, replays the gate logs in registry order and reports every failing gate; `CHECK_PARALLEL=0` keeps the serial run. Its wall time fell from 788 s to 468 s, and the unit lane (core 176 s then cli 238 s, under load) is now the critical path, with the gate lane (scripts suite 119 s) finishing well before it. SA603 closed 2026-12-07: `make check` is green on `v90` again (the rule 37 deploy-preflight exception, the fresh-first Makefile identity rewrite, filelock 4.3.3 for the dependency scan) and its serial run fell from 21.3 to 13.1 minutes, because the quality gate's module discovery no longer walks `.git` and `.venv` four times per run (the scripts suite fell from 528 s to about 15 s for that file). Baseline per step after SA603: test-unit 414 s, check-dependency-vulnerabilities 96 s, check-project-contract-vintage, check-core-compat, check-module-conventions and check-security-negative-probes about 35 s each, check-secret-scanning 26 s, every other step under 15 s.
 
@@ -334,6 +340,74 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 ### Track 1 — Generated frontend, guidance and org API
 
 - [x] **SA476 — Verify the migration-bound audit fixes and place the findings. Tier 2-full, Track 1.**
+
+- [ ] **SA619 — Release-gate: split the core runtime settings module below the quality cap. Tier 2-fast, Track 1.**
+  **Scope:** Move a cohesive block out of `quickscale_core.runtime.settings` into a private sibling,
+  re-export every public name through the facade, and add the package-class contract step the public
+  runtime watch requires; behavior is unchanged. Candidate block: the correlation/redaction logging
+  machinery. **Files:** `quickscale_core/src/quickscale_core/runtime/settings.py`,
+  a new `quickscale_core/src/quickscale_core/runtime/_redaction.py`, the runtime tests that import the
+  moved names, and `quickscale_core/src/quickscale_core/data/project_contract.yml`.
+  **Acceptance:** `settings.py` is below 800 lines and the `make quality` report has no fail-column
+  finding naming it (the other pre-existing file finding belongs to SA620); every name in `__all__`
+  still imports from `quickscale_core.runtime.settings`; the facade and redaction tests pass; the
+  vintage gate passes with the new package step; no generated-project file changes.
+  **Dependencies:** independent of every other delivery (the contract append serializes at merge).
+  **Sizing:** Tier 2-fast: known targets, one private sibling and one contract step, focused checks,
+  no environment-sensitive prerequisites. **Gate:** focused task-tier evidence:
+  `poetry run pytest quickscale_core/tests/test_runtime_settings_facade.py -q -o addopts= --no-cov`
+  (the facade/redaction tests), the `make quality` report's file result,
+  `make check-project-contract-vintage`. The joined tree after SA619–SA621 runs the unmodified
+  `make check` before the final merge-back and before SA397; no gate is waived.
+  why → v0.90 release gate; the pre-existing quality lead (found in SA615a)
+
+- [ ] **SA620 — Release-gate: split the orgs admin module below the quality cap. Tier 2-full, Track 1.**
+  **Scope:** Move the org-scope resolution helpers (explicit/retained selection, operator default and
+  `_org_db_context`) out of `quickscale_modules_orgs.admin` into a private `_admin_scope.py` and
+  import them through `admin.py`; keep `_render_in_scope` and `_record_admin_org_scope` defined in
+  `admin.py` because the existing `orgs-admin-render-in-scope-v1` and `sa481-orgs-admin-scope-v1`
+  content checks read them there. The public admin classes and forms keep their import paths, and
+  behavior is unchanged. Add the manual contract step with its content
+  target under `modules/orgs/`; the contract append is a serialized merge, not a dependency edge. The
+  orgs split branch and its `0.90.0` seal become stale by design; SA397 republishes and reseals them
+  after the restamp, under the maintainer's approval.
+  **Files:** `quickscale_modules/orgs/src/quickscale_modules_orgs/admin.py`,
+  a new `quickscale_modules/orgs/src/quickscale_modules_orgs/_admin_scope.py`,
+  `quickscale_modules/orgs/tests/test_admin.py`,
+  `quickscale_modules/orgs/tests/test_org_aware_admin.py`, and
+  `quickscale_core/src/quickscale_core/data/project_contract.yml`.
+  **Acceptance:** `admin.py` is below 800 lines and the `make quality` report has no fail-column
+  finding naming it; every public admin class/form still imports from `quickscale_modules_orgs.admin`;
+  the focused admin and RLS tests pass; the existing `orgs-admin-render-in-scope-v1` and
+  `sa481-orgs-admin-scope-v1` checks and the new manual step all pass on a migrated project; the
+  stale orgs split/seal state is recorded for SA397.
+  **Threat model:** interruption then a re-run of the focused suites; actors are the admin requests,
+  the RLS-scoped database and the maintainer's reseal; out of scope: concurrent schema changes.
+  **Dependencies:** independent of every other delivery; SA397 depends on it, and the v91 post-release
+  orgs work merges after this change. **Sizing:** Tier 2-full: bounded discovery of the admin module's
+  public surface and RLS tests, one manual adoption step, and the operator-gated split reseal.
+  **Gate:** focused task-tier evidence: `make test-integration MODULE=orgs`, the focused admin tests,
+  the migrated-project content checks, the `make quality` report's file result,
+  `make check-project-contract-vintage`. The joined tree after SA619–SA621 runs the unmodified
+  `make check` before the final merge-back and before SA397; no gate is waived.
+  why → v0.90 release gate; the pre-existing quality lead (found in SA615a)
+
+- [ ] **SA621 — Release-gate: split the authoritative decisions document below its cap. Tier 2-full, Track 1.**
+  **Scope:** Move one cohesive topic out of `docs/technical/decisions.md` into a new authoritative
+  companion and leave a short pointer; candidate: the Test-Commons Ownership Rule (anchor
+  `#test-commons-ownership`, no inbound references). Add the new document to the ownership map as
+  **A** and to `docs/index.md`, and preserve every rule and its binding wording.
+  **Files:** `docs/technical/decisions.md`, a new `docs/technical/decisions-test-commons.md`,
+  `docs/index.md`, and `docs/technical/ai_hydration_topology.md` only if the include graph needs it.
+  **Acceptance:** `decisions.md` is below 1000 lines; the moved rule keeps its MUST/MUST NOT wording;
+  the ownership map lists the new **A** doc; `docs/index.md` indexes it; `test_doc_phrasing.py` passes;
+  no anchor needs a redirect. **Dependencies:** independent of every other delivery. **Sizing:**
+  Tier 2-full: bounded discovery of the section's inbound references and the docs index/hydration
+  graph; the move is mechanical. **Gate:** focused task-tier evidence:
+  `poetry run pytest quickscale_core/tests/test_doc_phrasing.py -q -o addopts= --no-cov` and the
+  roadmap/docs checks. The joined tree after SA619–SA621 runs the unmodified `make check` before
+  its merge-back and before SA397; no gate is waived.
+  why → v0.90 release gate; the `decisions.md` doc-cap failure (found in SA615a)
 
 #### Milestone M5 — real-world check (step 15)
 
@@ -538,11 +612,25 @@ deletion is operator-gated.
   restamped wheel set and CLI and re-proves the affected checks. Bind both site handoffs to the
   final stamp before publication, and restamp again (moving the local tag, republishing and
   resealing any changed module) if `v90` changes a package or module first.
+  **Progress 2026-12-09 — release gate blocked by pre-existing findings.** The local `0.90.0`
+  tag still resolves to `4e54bdc6e` while `v90` is `796c28a97` (68 commits, including the
+  `quickscale_core` package-data change `b8f6fcbd3`), so the candidate is restamped after SA619,
+  SA620 and SA621 land. `make quality` fails on `settings.py` (821 lines) and `orgs/admin.py`
+  (810 lines), and `test_doc_phrasing` fails on `decisions.md` (1000 lines); the three prerequisite
+  tasks own those fixes. The twelve `0.90.0` seals are fresh today; SA620 changes the orgs module,
+  so follow the publish procedure's re-entry order: restamp the core tag; under the maintainer's
+  approval, delete the stale local and remote `splits/orgs-module/0.90.0` seal tags (the seal tool
+  refuses a moved tag); republish the orgs split branch and re-point the core tag after the rejoin;
+  pass Phase 4a/4b against the branches before resealing; reseal the republished orgs split; verify
+  the seals and the override-free candidate; run the release tier and the installed-candidate
+  verification on the final tagged tree; then publish. The orgs deletion, republish and reseal are
+  the maintainer's operator gate. The joined tree after SA619–SA621 must also pass the unmodified
+  `make check` before the restamp; the per-task gates are focused evidence, not waivers.
   **Files:** CHANGELOG, `docs/releases/`, version pins. **Acceptance:** the actual tag candidate
   passes installed and generated behavior, the normal promotion verifies TestPyPI, and the Phase 7
   live closeout matches every expected release file on both indexes (PyPI alone only on the
   documented production-only route).
-  **Dependencies:** SA395, SA396. **Sizing:** release mechanics only. **Gate:** release tier.
+  **Dependencies:** SA619, SA620, SA621 (SA395 and SA396 landed). **Sizing:** release mechanics only. **Gate:** release tier.
   **Audit** `independently-rebuilt-release-candidates`. why → finish-line goal 2
 
 ### Track 2 — Faster local gates
@@ -608,7 +696,8 @@ Post-release watches are in the [v0.91 backlog](roadmap-v91.md#deferred-and-moni
 - `quickscale_backups_restore --snapshot-id` cannot restore into a different database whose catalog lacks the snapshot row, and `--file` is always refused; a cross-database restore today runs only through the DR adapter (`quickscale dr execute --database`). A fresh target also needs `QS_RUNTIME_DB_PASSWORD` for `predeploy.sh` to grant the runtime role. Document both in the restore runbook. (found in SA448)
 - `quickscale manage <command>` reported "Container not running" against a healthy local stack, while `docker compose exec backend python manage.py …` worked. (found in SA448)
 - Orgs' four-worker integration run can leave a worker database behind when a threaded test still holds a session at teardown; pytest-django reports the failed `DROP DATABASE` as a warning and the run passes. (found in SA614)
-- `make quality` fails on `quickscale_core/src/quickscale_core/runtime/settings.py` (821 lines) and `quickscale_modules/orgs/src/quickscale_modules_orgs/admin.py` (810 lines), both unchanged by SA615a; restore them under their owning ticket. (found in SA615a)
+- `make quality` fails on `quickscale_core/src/quickscale_core/runtime/settings.py` (821 lines) and `quickscale_modules/orgs/src/quickscale_modules_orgs/admin.py` (810 lines); SA619 and SA620 own the restores before SA397. (found in SA615a)
+- `docs/technical/decisions.md` is at the 1000-line authoritative-doc cap; SA621 splits it before SA397. (found in SA615a)
 - `quickscale_cli/tests/utils/test_compose_namespace_recovery.py::test_startup_binding_survives_parent_exit_under_a_changed_namespace` assumes port 8000 is free and fails while another project publishes it; make the fixture pick a free port or document the requirement. (found in SA615a)
 - `scripts/test_ci_local_parallel.py::test_signals_in_serial_foreground_mode_do_not_use_worker_trap[TERM]` is flaky under load: it reported the lint worker alive after SIGTERM in the aggregate run and passed alone on retry; harden the death wait or mark it load-sensitive. (found in SA615a)
 
