@@ -20,8 +20,10 @@ This companion owns repository validation entrypoints, testing standards, covera
 - `make test-unit` - Shared unit-only entrypoint with section and module scoping. The core, CLI and UI sections run as concurrent worker pools under the default fan-out; focused `K=`/`ARGS=`, `PYTEST_XDIST_WORKERS=0` and single-section runs stay sequential.
 - `make check` - Pre-push gate: lint, typecheck and unit tests (the three unit sections run concurrently), with every repository gate running concurrently in the background (one worker per gate, logs replayed in registry order, every failing gate reported). `CHECK_PARALLEL=0` runs the gates serially after the unit tests.
 - `make check-fast` - Change-aware inner-loop check: lint, typecheck and unit tests for the sections a changed path touches, plus the registry gates whose `trigger_inputs` match. A change to the gate registry, the `Makefile`, `scripts/gates.mk` or an unplaced path, a detached HEAD or a missing Git repository runs the full local set; `CHECK_FAST_BASE_REF=<ref>` overrides the range base. It prints every skipped gate and is never a substitute for `make check`; `QUIET=1` captures successful lint, typecheck and unit output while the plan and skipped gates stay visible.
-- `make test-integration` - Shared integration-test entrypoint for module suites through the owned PostgreSQL 18 lifecycle and its NOBYPASSRLS role.
-- `make test-cov` - Combined coverage path (core + CLI + UI kit + optional backups module) with dual-threshold enforcement; the measurement phases run concurrently with isolated coverage files.
+- `make test-integration` - Shared integration-test entrypoint for module suites through the owned PostgreSQL 18 lifecycle and its NOBYPASSRLS role. When `make ci` selects both database stages, it skips its backups worker and rebuilds that module's mean and per-file floor from the coverage stage's phase-2 data, so the backups suite runs once; a single-stage `make ci ONLY=integration` or a standalone run keeps its own backups worker.
+- `make test-cov` - Combined coverage path (core + CLI + UI kit + optional backups module) with dual-threshold enforcement; the measurement phases run concurrently with isolated coverage files. The backups phase also measures the backups module itself, and the combined report omits module paths; when `make ci` selects both database stages, the integration stage reuses that phase-2 measurement.
+- `make ci` - Local-CI parity: install, static gates, then coverage and integration. When both database stages are selected they overlap after the static stage and share the machine's worker budget; `CI_PARALLEL=0` keeps the old serial order, and a host too small for even the smallest concurrent lanes keeps that order with the same single backups handoff. The backups suite runs once, in the coverage stage.
+- `make ci-handoff-retry` - Re-run the overlapped coverage/integration pair and report only the integration stage's own status. The recorded integration-stage fallback invokes `scripts/ci_handoff_retry.sh` directly, so an interrupted pair's status reaches `make retry` without passing through a nested Make; the target remains the human entry point.
 - `make test-e2e` - End-to-end validation with PostgreSQL and browser automation.
 - `make retry` - Re-run the tests and stage fallbacks recorded as failing across stages; `make retry-show` prints those commands without running them.
 - `make ci-e2e` - CI-parity release-gate validation including E2E and the dedicated BYPASSRLS lane.
@@ -215,6 +217,14 @@ module keeps one `COVERAGE_FILE`, which pytest-cov combines across the module's
 workers before the per-file floor and the module XML report read it. A module
 whose test settings pin the test database name stays serial.
 
+When `make ci` selects both database stages, the coverage stage's Phase 2 runs
+the backups suite once and the integration runner skips its own backups worker;
+it waits for that stage and rebuilds the module's mean and per-file floor from
+the phase-2 data file, so the database is not dropped a second time and the
+mean keeps the same module measurement. A single-stage `make ci
+ONLY=integration` or a standalone `make test-integration` keeps its own
+backups worker.
+
 `make test-unit` runs the core, CLI and UI sections as concurrent worker pools
 when the default xdist fan-out applies. Each section keeps its own
 `COVERAGE_FILE` in a temporary directory and writes its HTML report to
@@ -231,7 +241,7 @@ Every tenant module's suite defaults its database connection to the restricted
 - CI fails if the equal-weight package mean drops below 90% or any file falls below 80%.
 - Coverage reports run on every CI build.
 - Hosted CI uses `make test-unit UNIT_COVERAGE_REPORT_ONLY=1` for diagnostic reports, with the combined coverage path below owning their thresholds. Standalone `make test-unit` retains its package-level checks. `make test-integration` (via `scripts/test_integration.sh`) separately enforces module coverage. Non-quarantined integration suites enforce the normal dual overall and per-file thresholds. Quarantined suites are excluded from gate failure and from the overall mean; each quarantine entry is removed independently as its own owning ticket lands/completes — quarantine is per-entry, not held for a single simultaneous closeout across all entries.
-- **Combined coverage path**: `make test-cov` aggregates coverage from core + CLI + UI kit unit tests and (when PostgreSQL is available) the backups module's DR-engine exercise into a single combined measurement. Its three measurement phases write isolated `COVERAGE_FILE`s under one temporary directory, so `scripts/run_coverage_phases.sh` runs them concurrently: Phase 1 gets one worker fewer than `PYTEST_XDIST_WORKERS` and the UI kit phase takes that worker (a budget of 1 leaves Phase 1 serial; `auto` leaves Phase 1 at pytest's auto count and forces the UI kit serial), the backups phase stays serial (its settings pin one test database), and the combine starts only after every phase joins. The dual-threshold policy (90% equal-weight package mean, 80% per-file) is enforced via `scripts/check_coverage_policy.py`, which is invoked as Phase 4 of the `test-cov` recipe. Standalone `make test-cov` skips the backups module when PostgreSQL is unavailable.
+- **Combined coverage path**: `make test-cov` aggregates coverage from core + CLI + UI kit unit tests and (when PostgreSQL is available) core and backups-module coverage from the backups suite into a single combined measurement. Its three measurement phases write isolated `COVERAGE_FILE`s under one temporary directory, so `scripts/run_coverage_phases.sh` runs them concurrently: Phase 1 gets one worker fewer than `PYTEST_XDIST_WORKERS` and the UI kit phase takes that worker (a budget of 1 leaves Phase 1 serial; `auto` leaves Phase 1 at pytest's auto count and forces the UI kit serial), the backups phase stays serial (its settings pin one test database), and the combine starts only after every phase joins. The combined report omits `quickscale_modules/*`, so its package set stays core, CLI and UI while the backups module measurement is available to the integration stage. The dual-threshold policy (90% equal-weight package mean, 80% per-file) is enforced via `scripts/check_coverage_policy.py`, which is invoked as Phase 4 of the `test-cov` recipe. Standalone `make test-cov` skips the backups module when PostgreSQL is unavailable. When `make ci` selects both database stages, coverage and integration overlap: the coverage stage owns the single backups run and the integration stage reuses its phase-2 data; a single-stage run keeps the standalone behavior.
 - **Required-backups mode**: Set `REQUIRE_BACKUPS_COVERAGE=1` (e.g., `make test-cov REQUIRE_BACKUPS_COVERAGE=1`) to fail if PostgreSQL or the DR toolchain is not available, ensuring CI cannot silently skip backups-module coverage. This mode is used by `make ci` and `make ci-e2e` via `scripts/check_ci_locally.sh`, and by the hosted CI and publish workflows.
 - **Quiet-mode parity**: `make check QUIET=1` runs the same unit command as `make check`, and `make test-cov QUIET=1` runs the same five-phase pipeline as `make test-cov`. `QUIET` captures output; it never disables the coverage policy helper, the per-file floor, or the package mean.
 - **Unit-section isolation**: Concurrent unit sections write `COVERAGE_FILE` under a temporary directory and HTML reports to `htmlcov_<section>/`, so one section cannot erase another's data or clobber its report. The per-package thresholds, CI XML locations and `UNIT_COVERAGE_REPORT_ONLY=1` behavior are unchanged; the section logs replay in core, CLI, UI order.
@@ -485,15 +495,35 @@ under xdist; an explicit `PYTEST_XDIST_WORKERS=` still wins.
 node ids to `.quickscale/last-failures.json`; `make retry` re-runs exactly those
 and `make retry-show` prints the commands without running them. The file keeps
 one record per stage, so a coverage failure and an integration failure stay
-replayable together and one retry re-runs both. A concurrent unit run records
+replayable together and one retry re-runs both. In an overlapped `make ci`, a
+backups failure is recorded under the coverage stage, which owns the single
+suite run, while the integration stage records its own module failures; an
+integration failure also keeps the paired retry script
+(`scripts/ci_handoff_retry.sh`, also exposed as `make ci-handoff-retry`) as its
+stage fallback. That script re-runs the paired path and reports only the
+integration stage's own 0/1 result; a signal-derived or missing stage result is
+reported as an interruption, so the retry target restores the saved record
+instead of reconciling it. A
+concurrent unit run records
 every failing section's cache, so `make retry` replays each failed section. A
 section or stage that fails only its coverage threshold has no failing node id,
 so its record keeps a section- or stage-level rerun (`make test-unit
-SECTIONS=<section>`, `make ci ONLY=<stage>`) for it. A failed retry keeps the
-entries and stage fallbacks whose replay still failed and drops the ones that
-passed; a retry keeps any record written while it ran whole, and a green retry
-clears the records it replayed, so the next `make retry` is a no-op when no
-record remains instead of widening to the full stage. Stages that run pytest with `-p no:cacheprovider`
+SECTIONS=<section>`, `make ci ONLY=<stage>`) for it. A retry's replay commands
+run with recording suppressed, so the outer reconciliation owns the record; it
+keeps the entries and stage fallbacks whose replay still failed, drops the ones
+that passed, keeps the newer records present when its reconciliation reads the
+saved record, and a green retry clears the records it replayed, so the next
+`make retry` is a no-op when no record remains instead of widening to the full
+stage.
+
+The paired retry owns the integration stage's record. Its replay commands run
+with recording suppressed, so a coverage failure discovered during a paired
+retry is reported by that run and recorded by the next full stage run, not by
+the retry itself. An interrupted retry restores the pre-retry record; a record
+written by a concurrent run during the retry is outside the retry's supported
+actors and is not preserved. A completed retry keeps the newer records present
+at its reconciliation read; a concurrent writer that publishes after that read
+is not protected. Stages that run pytest with `-p no:cacheprovider`
 (`check-gate-suites`, `test-postgres-provisioning`) write no cache, so those
 record a stage-level command instead of individual tests. If `make retry` cannot
 read back the selector bookkeeping it wrote, it prints a diagnostic, exits
@@ -514,7 +544,7 @@ only when diagnosing a run or working under constrained resources. See
 
 | Variable | Default | Effect |
 | --- | --- | --- |
-| `CI_PARALLEL` (make) | `1` | `0` runs `make ci` static stages serially instead of concurrent fan-out. |
+| `CI_PARALLEL` (make) | `1` | `0` runs `make ci` static stages serially and keeps the coverage and integration stages in the old serial order. The default overlaps those two database stages after the static stage; when they overlap, the integration stage's module slots are capped so that its largest declared per-module xdist fan-out plus coverage's workers, UI kit and backups processes fit the host (worker slots; xdist controller processes are not counted), and the host keeps the serial order when even the smallest concurrent lanes cannot fit. |
 | `_QS_E2E_PARALLEL` | `1` | `0` runs the Core and CLI E2E lanes serially instead of concurrently. |
 | `JOBS` (make) | `0` | Caps concurrent module workers for `make test-integration`. `0` or unset = unlimited; `1` = one module at a time; positive `N` = at most `N` modules. A module's declared pytest worker count (`scripts/integration_workers.toml`) is separate and unchanged by `JOBS`. |
 | `PYTEST_XDIST_WORKERS` | `auto` | Pins the total xdist worker budget for unit tests. Under `make test-unit` the budget is split across the concurrent core/CLI/UI sections (UI 1, CLI at least 3, core the rest) when at least eight workers are available; `0` = true serial run, and focused runs stay serial. Under `make test-cov`, Phase 1 gets one worker fewer and the UI kit phase takes that worker; a budget of 1 leaves Phase 1 serial, `auto` forces the UI kit serial, and the backups phase stays serial. Positive integers cap workers. |

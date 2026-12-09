@@ -20,7 +20,10 @@ set -euo pipefail
 # backups phase always stays serial (its settings pin one test database, so
 # xdist worker suffixes would not match the backup URL).  Backups runs only when PostgreSQL
 # and the DR tools are available; REQUIRE_BACKUPS_COVERAGE turns that skip into
-# a phase failure.  Logs replay in phase order after the join, and every phase's
+# a phase failure.  The backups phase measures both quickscale_core and the
+# backups module: the local-CI overlap hands this one run's data file to the
+# integration stage, which reuses the module measurement instead of running the
+# suite a second time.  Logs replay in phase order after the join, and every phase's
 # exit code is written to $COVERAGE_DIR/phase-status for the caller's
 # first-failure accounting.  Missing coverage data is not judged here: the
 # caller owns the missing-data checks and the combined-report decision.
@@ -186,6 +189,7 @@ run_phase2() {
             -q --tb=short -o "addopts=" -m "not e2e" -p pytest_django --ds=tests.settings \
             -n 0 \
             --cov=quickscale_core \
+            --cov=quickscale_modules_backups \
             --cov-report= \
             --cov-fail-under=0
         return $?

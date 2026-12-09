@@ -20,6 +20,13 @@ still fails (dropping a fixed entry inside a still-red stage) and drop the
 rest; a green retry clears every record it replayed.  A legacy single-record
 file is still read.
 
+The local-CI coverage and integration stages run concurrently, so each records
+with ``--include-paths``/``--exclude-paths`` over the test paths it owns: a
+failure another stage produced is not attributed to both records.  A stage
+whose default rerun would not re-create the paired setup (the local-CI
+integration stage's backups handoff) records ``--fallback``/``--always-fallback``
+so the paired command replays even when individual node ids exist.
+
 Known limitations: stages that run pytest with ``-p no:cacheprovider``
 (``check-gate-suites``, ``test-postgres-provisioning``) write no cache, so those
 produce a stage-level repro command rather than individual node ids.  Record
@@ -131,6 +138,43 @@ def _read_lastfailed(root: Path, since: float | None = None) -> list[str]:
     return sorted(str(key) for key, value in data.items() if value)
 
 
+def _repo_test_path(kind: str, root: Path, node_id: str) -> str:
+    """
+    Return a cache node id as a repository-relative test file path.
+
+    Package and module caches record ids relative to their own root, while the
+    repository-root cache already records repository-relative paths.  Local-CI
+    stage recording uses this to attribute a failure to the stage that ran it
+    when two stages share the checkout.
+    """
+    path = node_id.split("::", 1)[0]
+    if kind in {"core", "cli", "ui", "module"}:
+        return f"{root.relative_to(REPO_ROOT).as_posix()}/{path}"
+    return path
+
+
+def _path_prefixes(value: str) -> tuple[str, ...]:
+    """Normalise a comma-separated path-prefix option to trailing-slash prefixes."""
+    prefixes: list[str] = []
+    for part in value.split(","):
+        prefix = part.strip()
+        if not prefix:
+            continue
+        prefixes.append(prefix.rstrip("/") + "/")
+    return tuple(prefixes)
+
+
+def _path_selected(
+    path: str, include_paths: tuple[str, ...], exclude_paths: tuple[str, ...]
+) -> bool:
+    """Apply a stage's include/exclude path scope to one repository-relative path."""
+    if exclude_paths and any(path.startswith(prefix) for prefix in exclude_paths):
+        return False
+    if include_paths and not any(path.startswith(prefix) for prefix in include_paths):
+        return False
+    return True
+
+
 def _test_names(node_ids: list[str]) -> list[str]:
     """
     Reduce node ids to bare test-function names for a ``-k`` expression.
@@ -214,17 +258,25 @@ def _root_groups(node_ids: list[str]) -> list[tuple[str, str | None, Path, list[
     return [(kind, module, root, ids) for (kind, module, root), ids in groups.items()]
 
 
-def _entry_repro(stage: str, kind: str, root: Path, node_ids: list[str]) -> str:
+def _entry_repro(
+    stage: str,
+    kind: str,
+    root: Path,
+    node_ids: list[str],
+    fallback_repro: str | None = None,
+) -> str:
     """
     Build a group's rerun command.
 
     pytest records a collection error under its file path rather than a
     ``::``-separated node id, which a ``-k`` expression cannot match.  A
-    collection error therefore replays the originating stage, whose settings
-    match the lane that saw it, instead of a stricter focused target.
+    collection error therefore replays the originating stage's effective
+    fallback (the recorded ``--fallback`` when one is configured, so paired CI
+    keeps its single backups handoff), whose settings match the lane that saw
+    it, instead of a stricter focused target.
     """
     if any("::" not in node_id for node_id in node_ids):
-        return STAGE_FALLBACK.get(stage, "make ci")
+        return fallback_repro or STAGE_FALLBACK.get(stage, "make ci")
     return _repro(stage, kind, root, _test_names(node_ids))
 
 
@@ -255,13 +307,24 @@ def _failed_sections(failed_sections_file: Path | None) -> list[str]:
 
 
 def _collect(
-    stage: str, since: float | None = None, failed_sections_file: Path | None = None
+    stage: str,
+    since: float | None = None,
+    failed_sections_file: Path | None = None,
+    include_paths: tuple[str, ...] = (),
+    exclude_paths: tuple[str, ...] = (),
+    fallback_repro: str | None = None,
+    always_fallback: bool = False,
 ) -> dict:
     entries: list[dict] = []
     seen_repros: set[str] = set()
     seen_kinds: set[str] = set()
+    effective_fallback = fallback_repro or STAGE_FALLBACK.get(stage, "make ci")
     for kind, root in _roots():
-        node_ids = _read_lastfailed(root, since)
+        node_ids = [
+            node_id
+            for node_id in _read_lastfailed(root, since)
+            if _path_selected(_repo_test_path(kind, root, node_id), include_paths, exclude_paths)
+        ]
         if not node_ids:
             continue
         _add_entry(
@@ -272,11 +335,16 @@ def _collect(
                 "root": str(root.relative_to(REPO_ROOT)),
                 "module": root.name if kind == "module" else None,
                 "ids": node_ids,
-                "repro": _entry_repro(stage, kind, root, node_ids),
+                "repro": _entry_repro(stage, kind, root, node_ids, effective_fallback),
             },
         )
         seen_kinds.add(kind)
-    for kind, module, root, node_ids in _root_groups(_read_lastfailed(REPO_ROOT, since)):
+    root_node_ids = [
+        node_id
+        for node_id in _read_lastfailed(REPO_ROOT, since)
+        if _path_selected(node_id.split("::", 1)[0], include_paths, exclude_paths)
+    ]
+    for kind, module, root, node_ids in _root_groups(root_node_ids):
         _add_entry(
             entries,
             seen_repros,
@@ -285,7 +353,7 @@ def _collect(
                 "root": "." if root == REPO_ROOT else str(root.relative_to(REPO_ROOT)),
                 "module": module,
                 "ids": node_ids,
-                "repro": _entry_repro(stage, kind, root, node_ids),
+                "repro": _entry_repro(stage, kind, root, node_ids, effective_fallback),
             },
         )
         seen_kinds.add(kind.removeprefix("coverage-"))
@@ -305,12 +373,15 @@ def _collect(
                 "repro": _repro(stage, kind, root, []),
             },
         )
-    return {
+    record = {
         "stage": stage,
         "recorded_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "entries": entries,
-        "fallback_repro": STAGE_FALLBACK.get(stage, "make ci"),
+        "fallback_repro": effective_fallback,
     }
+    if always_fallback:
+        record["always_fallback"] = True
+    return record
 
 
 def _cmd_record(args: argparse.Namespace) -> int:
@@ -319,7 +390,15 @@ def _cmd_record(args: argparse.Namespace) -> int:
     except OSError, ValueError:
         # Recording is a convenience; a corrupt record must not fail the stage.
         records = []
-    record = _collect(args.stage, args.since, args.failed_sections_file)
+    record = _collect(
+        args.stage,
+        args.since,
+        args.failed_sections_file,
+        _path_prefixes(args.include_paths),
+        _path_prefixes(args.exclude_paths),
+        args.fallback or None,
+        args.always_fallback,
+    )
     if args.clear_when_empty and not record["entries"]:
         if args.since is None:
             records = []
@@ -388,14 +467,23 @@ def _cmd_retain(args: argparse.Namespace) -> int:
         if selectors is None:
             continue
         entries = record.get("entries", [])
-        if "fallback" in selectors or not entries:
+        if not entries:
             retained.append(record)
             continue
         kept_entries = [
             entry for index, entry in enumerate(entries) if f"entry:{index}" in selectors
         ]
-        if kept_entries:
+        if "fallback" in selectors:
+            # The stage fallback still fails.  Keep it, and keep only the
+            # focused entries that also still failed: an entry that passed
+            # must not ride along with the fallback.
             retained.append({**record, "entries": kept_entries})
+            continue
+        if kept_entries:
+            kept = {**record, "entries": kept_entries}
+            # The stage fallback passed; do not replay it again.
+            kept.pop("always_fallback", None)
+            retained.append(kept)
     if retained:
         _write_records(retained)
         stages = ", ".join(str(item.get("stage", "unknown")) for item in retained)
@@ -410,10 +498,12 @@ def _cmd_retain(args: argparse.Namespace) -> int:
 
 
 def _record_commands(record: dict) -> list[str]:
-    """Return one record's rerun commands, or its stage fallback."""
+    """Return one record's rerun commands, including a mandatory stage fallback."""
     commands = [str(entry["repro"]) for entry in record.get("entries", []) if entry.get("repro")]
-    if not record.get("entries"):
-        commands.append(str(record.get("fallback_repro") or "make ci"))
+    if not record.get("entries") or record.get("always_fallback"):
+        fallback = str(record.get("fallback_repro") or "make ci")
+        if fallback not in commands:
+            commands.append(fallback)
     return commands
 
 
@@ -425,19 +515,23 @@ def _stage_map_lines(records: list[dict]) -> list[str]:
     ``stage:fallback`` for a stage-level rerun.  An identical command from
     several records shares one line and one execution; all of its originating
     selectors travel with it, so a failure is recorded against each.  A retry
-    suppresses a child's own recording only for entry selectors: a fallback's
-    child refresh keeps that same stage's record current, while an entry must
-    not overwrite a sibling entry or another stage.
+    suppresses every replay command's own recording, so the retry recipe's
+    outer reconciliation owns the saved record and no child can overwrite a
+    sibling entry or another stage.
     """
     grouped: dict[str, list[str]] = {}
     order: list[str] = []
     for record in records:
         stage = str(record.get("stage", "unknown"))
-        if record.get("entries"):
-            selectors = [f"{stage}:entry:{index}" for index in range(len(record["entries"]))]
-        else:
-            selectors = [f"{stage}:fallback"]
-        for selector, command in zip(selectors, _record_commands(record), strict=True):
+        entries = record.get("entries", [])
+        commands = [str(entry["repro"]) for entry in entries if entry.get("repro")]
+        selectors = [
+            f"{stage}:entry:{index}" for index, entry in enumerate(entries) if entry.get("repro")
+        ]
+        if not entries or record.get("always_fallback"):
+            commands.append(str(record.get("fallback_repro") or "make ci"))
+            selectors.append(f"{stage}:fallback")
+        for selector, command in zip(selectors, commands, strict=True):
             if command not in grouped:
                 grouped[command] = []
                 order.append(command)
@@ -553,6 +647,28 @@ def main(argv: list[str] | None = None) -> int:
         "--clear-when-empty",
         action="store_true",
         help="remove the record instead of writing a stage fallback when no failure remains",
+    )
+    record.add_argument(
+        "--include-paths",
+        default="",
+        help=(
+            "comma-separated repository-relative path prefixes to record; empty records every path"
+        ),
+    )
+    record.add_argument(
+        "--exclude-paths",
+        default="",
+        help="comma-separated repository-relative path prefixes to ignore",
+    )
+    record.add_argument(
+        "--fallback",
+        default="",
+        help="stage-level rerun command to record instead of the built-in stage fallback",
+    )
+    record.add_argument(
+        "--always-fallback",
+        action="store_true",
+        help="replay the stage fallback even when individual node ids were recorded",
     )
     record.set_defaults(func=_cmd_record)
 

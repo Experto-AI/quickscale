@@ -196,11 +196,14 @@ _qs_module_worker_count() {
 # Usage: _qs_module_xdist_args <module_name> <focused>
 #   focused  "1" when the caller forwards explicit pytest arguments (K=/ARGS=
 #            or a direct `-- <args>` invocation)
-# Sets the global XDIST_ARGS array.  It stays empty for a module that declares
-# one worker and for a focused run: scoped runs keep their serial default so
-# xdist does not reject flags such as `-x` or `--pdb`.  The runner still
-# captures each worker's output, so interactive debugging is not supported.
-# An explicit `-n` in the forwarded arguments still reaches pytest unchanged.
+# Sets the global XDIST_ARGS array.  An unfocused run always pins the worker
+# count, including serial (`-n 0`) for an undeclared module, so an inherited
+# PYTEST_ADDOPTS `-n` cannot exceed the overlap planner's share; the explicit
+# argument follows the ambient one and wins.  A focused run keeps its serial
+# default so xdist does not reject flags such as `-x` or `--pdb`.  The runner
+# still captures each worker's output, so interactive debugging is not
+# supported.  An explicit `-n` in the forwarded arguments still reaches pytest
+# unchanged.
 _qs_module_xdist_args() {
     local mod_name="$1"
     local focused="$2"
@@ -212,6 +215,10 @@ _qs_module_xdist_args() {
     worker_count="$(_qs_module_worker_count "$mod_name")"
     if [ "$worker_count" -gt 1 ] 2>/dev/null; then
         XDIST_ARGS=(-n "$worker_count" --dist loadfile)
+    else
+        # Serial in the main pytest process; `-n 0` also defeats an inherited
+        # PYTEST_ADDOPTS worker request.
+        XDIST_ARGS=(-n 0)
     fi
 }
 
