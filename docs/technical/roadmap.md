@@ -247,7 +247,7 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA620 | in progress in `quickscale-wt-track1` (dirty tree) | yes: SA620 (scope, files, acceptance and Tier set) | task tier: `make test-integration MODULE=orgs`, focused admin/RLS tests, migrated-project content checks, `make quality` file result, vintage gate; joined `make check` before SA397 | as one grouped SA619–SA621 candidate, after clean reviews and the unmodified `make check` | — |
+| 1 | SA620 | in progress in `quickscale-wt-track1` (3 commits ahead) | yes: SA620 (scope, files, acceptance and Tier set) | task tier: `make test-integration MODULE=orgs`, focused admin/RLS tests, migrated-project content checks, `make quality` file result, vintage gate; joined `make check` before SA397 | as one grouped SA619–SA621 candidate, after clean reviews and the unmodified `make check` | — |
 | 2 | SA621 | in progress in `quickscale-wt-track2` (2 commits ahead) | yes: SA621 (scope, files, acceptance and Tier set) | task tier: `test_doc_phrasing.py` + roadmap/docs checks; joined `make check` before SA397 | into Track 1's grouped SA619–SA621 candidate after a clean review | — |
 | 3 | — | no queued work | — | — | — | — |
 | 4 | — | no queued work | — | — | — | — |
