@@ -313,6 +313,10 @@ retained local volume. Record a command and its result in the ticket for each it
 4. Effective behavior wherever a project override, seeder or setting can mask a module: form
    definitions after seeding, Analytics eligibility with tracking off and on, effective Auth
    routes, rendered metadata.
+   For Analytics, prove the **browser** path, not only the server snapshot: a rendered page
+   carries the PostHog key and host the running server resolved (a key inlined at build time,
+   e.g. `VITE_POSTHOG_KEY`, never reaches a production image built without it), and the enforcing
+   CSP's `script-src` and `connect-src` allow that host and its `-assets` host.
 5. The launcher shape: `predeploy.sh`, then `start.sh` serving `/ready/` and `/healthcheck/`
    through the restricted runtime database URL.
 6. `make prod-local` where present: builds the production image, rehearses pre-deploy and serving
@@ -451,7 +455,9 @@ Deploy:
 12. On a fresh database, set the `django_site` domain (it starts as `example.com`), then restart
     to clear the per-process Site cache.
 13. Confirm the running revision, migrations in the pre-deploy logs, served pages, login and the
-    agreed journeys.
+    agreed journeys. Where Analytics is enabled, a served page's `Content-Security-Policy` names
+    the PostHog host, the browser sends a capture request to it (`…i.posthog.com/e/`), and the
+    event appears in the PostHog project's live events.
 14. Record the tested revert and the data recovery point.
 
 **Exit:** the record is in the project's `CUTOVER.md` and the ticket.
@@ -623,7 +629,10 @@ Set before the first migrated deploy, for the selected modules:
 - **notifications** — `RESEND_API_KEY` and `QS_NOTIFICATIONS_WEBHOOK_SECRET` (one per
   environment); delete old `EMAIL_*` and `DEFAULT_FROM_EMAIL`; remove a rehearsal environment's
   Resend endpoint once production is live.
-- **analytics** — a non-empty PostHog key wherever another enabled module requires Analytics.
+- **analytics** — a non-empty `POSTHOG_API_KEY` wherever another enabled module requires
+  Analytics, and `POSTHOG_HOST` matching the PostHog project's region (`https://eu.i.posthog.com`
+  for an EU project; unset means the US cloud). Both are runtime variables: changing them needs a
+  restart, not a rebuild.
 - **backups** — none for local backups; remote targets through the BackupPolicy admin.
 - **social** — none; configure links and embeds in the admin.
 
