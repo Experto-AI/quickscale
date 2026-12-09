@@ -1000,6 +1000,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     cases are split into three workflow classes with runner-reserved per-worker ports, so
     `--dist loadscope` spreads them across workers; `make test-e2e` forwards only `-k <expr>`,
     ignores `PYTEST_ADDOPTS`, and skips a lane with no matching test.
+  - **Test-commons ownership is a standalone policy document.** The rule that places org-context
+    runtime helpers with the orgs module and cross-module test plumbing under `tests_shared/` now
+    lives in `docs/technical/decisions-test-commons.md`, indexed with the other authoritative docs.
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in
     `docs/technical/module_conventions.md` — `QUICKSCALE_<MODULE>_<NAME>` settings, one

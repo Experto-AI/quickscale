@@ -11,6 +11,7 @@ rules are binding and use MUST / MUST NOT wording. decisions.md wins any conflic
 
 ## Technical
 - [decisions.md](technical/decisions.md) **A**: repo-wide rules, prohibitions, document ownership
+- [decisions-test-commons.md](technical/decisions-test-commons.md) **A**: test-commons ownership: org-context runtime helpers and cross-module test plumbing
 - [implementation_contract.md](technical/implementation_contract.md) **A**: shipped contract and CLI surface
 - [module_architecture.md](technical/module_architecture.md) **A**: plan/apply state, module manifest, derivation, wiring, inventory
 - [module_conventions.md](technical/module_conventions.md) **A**: numbered module conventions (rules 1–52)
