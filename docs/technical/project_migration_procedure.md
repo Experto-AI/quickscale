@@ -302,7 +302,8 @@ Minimum handoff payload: `mode`, `completed_steps`, `skipped_steps`, `changed_fi
 **Entry:** Phase 3 closed. Prove on a fresh local database and, where the project keeps one, its
 retained local volume. Record a command and its result in the ticket for each item.
 
-1. `make check` (or the project's equivalent) and its browser checks, on local fixtures only.
+1. `make check` (or the project's equivalent, with the [host environment](#host-environment)
+   exported) and its browser checks, on local fixtures only.
 2. Migrations from empty and from the retained volume; `migrate --check`; `manage.py check`.
 3. Every module endpoint a project-owned client calls (e.g. the contact form POST).
 4. Effective behavior wherever a project override, seeder or setting can mask a module: form
@@ -391,8 +392,9 @@ approved. A passing harness alone is not approval.
    is the whole migration. Never push the recipient without this merge.
 5. Rebuild environments (the rename breaks absolute paths in the virtualenv and pnpm store):
    `poetry env remove --all && poetry install`, then a clean `CI=true pnpm install`.
-6. Rerun `make check`. Compose now reuses the donor's project name and database volume: rerun
-   migrations on it, or remove only that volume after confirming the backup needs nothing in it.
+6. Rerun `make check` with the host environment exported ([below](#host-environment)). Compose now
+   reuses the donor's project name and database volume: rerun migrations on it, or remove only that
+   volume after confirming the backup needs nothing in it.
 7. Prove upstream updates work: `quickscale status` shows the candidate versions with no drift;
    `quickscale update` (confirm its one prompt) passes the local-change, provenance and seal checks
    and leaves the tree clean. Review any commit it makes. A refusal is a stop: fix the history or
@@ -575,9 +577,11 @@ project-owned code; **operator** = gated human action.
 - Docker Compose older than 2.24.4 → the verification run's `!override` port publication fails;
   check `docker compose version`.
 - Docker Hub pulls fail with `network is unreachable` on hosts without IPv6 → pull over IPv4.
-- Host-run `poetry run pytest` → needs PostgreSQL 18 on `localhost:5432` and reads the recipient
-  `.env`. Export `QS_RUNTIME_DB_URL=` so the test DB is created through the superuser
-  `DATABASE_URL`, and `QS_ALLOW_BYPASSRLS=1` as `make test-backend` sets it.
+- Host-run `poetry run pytest` or `make check` → needs PostgreSQL 18 on `localhost:5432` and the
+  recipient `.env` exported into the process environment: the generated settings read vendor
+  secrets from `os.environ`, and `make check`'s mypy step boots the apps. Export
+  `QS_RUNTIME_DB_URL=` so the test DB is created through the superuser `DATABASE_URL`, and
+  `QS_ALLOW_BYPASSRLS=1` as `make test-backend` sets it.
 
 ### Troubleshooting
 
@@ -660,7 +664,7 @@ Phase 2–3 — Build the recipient
 [ ] Interrupted runs recovered per "Recover an interrupted run"; no blind rerun of iterate
 
 Phase 4 — Local proof
-[ ] make check + browser checks on local fixtures; migrations from empty and retained volume
+[ ] make check (project .env exported + QS_ALLOW_BYPASSRLS=1) + browser checks on local fixtures; migrations from empty and retained volume
 [ ] Effective module behavior proven where overrides/seeders can mask it (forms, analytics on/off, auth routes, metadata)
 [ ] predeploy.sh then start.sh serve /ready/ and /healthcheck/ via the runtime URL
 [ ] make prod-local green (/ready/ 200)
@@ -676,7 +680,7 @@ Swap
 [ ] Donor renamed to ~/code/<site>-pre-v<release>; recipient renamed to ~/code/<site>
 [ ] Donor history fetched from the backup, ancestry of the GitHub default branch checked, merged -s ours --allow-unrelated-histories on migrate/v<version>
 [ ] origin set to the site's repository; donor remote removed
-[ ] Poetry env and pnpm install rebuilt; make check green
+[ ] Poetry env and pnpm install rebuilt; make check green (project .env exported + QS_ALLOW_BYPASSRLS=1)
 [ ] quickscale status no drift; quickscale update passes with a clean tree
 
 Phase 5 — Deploy (operator)
