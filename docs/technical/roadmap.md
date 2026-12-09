@@ -207,10 +207,9 @@ publication. Upstream-only improvements that do not affect those operations go a
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA619 | Release-gate: split the core runtime settings module | 1 | — | Required |
 | SA620 | Release-gate: split the orgs admin module | 1 | — | Required |
 | SA621 | Release-gate: split decisions.md below its doc cap | 2 | — | Required |
-| SA397 | Release v0.90 | 1 | SA619, SA620, SA621 | Required |
+| SA397 | Release v0.90 | 1 | SA620, SA621 | Required |
 
 A dash means the task consumes no other open task. Table order adds no edges. SA619–SA621 are one
 grouped v0.90 release-gate delivery: each ticket keeps its own focused gate and review, and the
@@ -232,24 +231,24 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | SA619 → SA620 → SA397 | — |
+| 1 | — | SA620 → SA397 | — |
 | 2 | — | SA621 | — |
 | 3 | — | — | — |
 | 4 | — | — | — |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► SA619 → SA620 … SA397 ► —
+Track 1: — ► SA620 → SA397 ► —
 Track 2: — ► SA621 ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: SA619 (Track 1), SA621 (Track 2)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA619 | yes: no open dependency | yes: SA619 (scope, files, acceptance and Tier set) | task tier: core facade tests + the file's quality result + vintage gate; joined `make check` before SA397 | as one grouped SA619–SA621 candidate, after clean reviews and the unmodified `make check` | — |
-| 2 | SA621 | yes: no open dependency | yes: SA621 (scope, files, acceptance and Tier set) | task tier: `test_doc_phrasing.py` + roadmap/docs checks; joined `make check` before SA397 | into Track 1's grouped SA619–SA621 candidate after a clean review | — |
+| 1 | SA620 | in progress in `quickscale-wt-track1` (dirty tree) | yes: SA620 (scope, files, acceptance and Tier set) | task tier: `make test-integration MODULE=orgs`, focused admin/RLS tests, migrated-project content checks, `make quality` file result, vintage gate; joined `make check` before SA397 | as one grouped SA619–SA621 candidate, after clean reviews and the unmodified `make check` | — |
+| 2 | SA621 | in progress in `quickscale-wt-track2` (dirty tree) | yes: SA621 (scope, files, acceptance and Tier set) | task tier: `test_doc_phrasing.py` + roadmap/docs checks; joined `make check` before SA397 | into Track 1's grouped SA619–SA621 candidate after a clean review | — |
 | 3 | — | no queued work | — | — | — | — |
 | 4 | — | no queued work | — | — | — | — |
 
@@ -331,25 +330,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 - [x] **SA476 — Verify the migration-bound audit fixes and place the findings. Tier 2-full, Track 1.**
 
-- [ ] **SA619 — Release-gate: split the core runtime settings module below the quality cap. Tier 2-fast, Track 1.**
-  **Scope:** Move a cohesive block out of `quickscale_core.runtime.settings` into a private sibling,
-  re-export every public name through the facade, and add the package-class contract step the public
-  runtime watch requires; behavior is unchanged. Candidate block: the correlation/redaction logging
-  machinery. **Files** `quickscale_core/src/quickscale_core/runtime/settings.py`,
-  a new `quickscale_core/src/quickscale_core/runtime/_redaction.py`, the runtime tests that import the
-  moved names, and `quickscale_core/src/quickscale_core/data/project_contract.yml`.
-  **Acceptance:** `settings.py` is below 800 lines and the `make quality` report has no fail-column
-  finding naming it (the other pre-existing file finding belongs to SA620); every name in `__all__`
-  still imports from `quickscale_core.runtime.settings`; the facade and redaction tests pass; the
-  vintage gate passes with the new package step; no generated-project file changes.
-  **Dependencies:** independent of every other delivery (the contract append serializes at merge).
-  **Sizing:** Tier 2-fast: known targets, one private sibling and one contract step, focused checks,
-  no environment-sensitive prerequisites. **Gate:** focused task-tier evidence:
-  `poetry run pytest quickscale_core/tests/test_runtime_settings_facade.py -q -o addopts= --no-cov`
-  (the facade/redaction tests), the `make quality` report's file result,
-  `make check-project-contract-vintage`. The joined tree after SA619–SA621 runs the unmodified
-  `make check` before the final merge-back and before SA397; no gate is waived.
-  why → v0.90 release gate; the pre-existing quality lead (found in SA615a)
+- [x] **SA619 — Release-gate: split the core runtime settings module below the quality cap. Tier 2-fast, Track 1.**
 
 - [ ] **SA620 — Release-gate: split the orgs admin module below the quality cap. Tier 2-full, Track 1.**
   **Scope:** Move the org-scope resolution helpers (explicit/retained selection, operator default and
@@ -430,10 +411,9 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   resealing any changed module) if `v90` changes a package or module first.
   **Progress 2026-12-09 — release gate blocked by pre-existing findings.** The local `0.90.0`
   tag still resolves to `4e54bdc6e` while `v90` is `796c28a97` (68 commits, including the
-  `quickscale_core` package-data change `b8f6fcbd3`), so the candidate is restamped after SA619,
-  SA620 and SA621 land. `make quality` fails on `settings.py` (821 lines) and `orgs/admin.py`
-  (810 lines), and `test_doc_phrasing` fails on `decisions.md` (1000 lines); the three prerequisite
-  tasks own those fixes. The twelve `0.90.0` seals are fresh today; SA620 changes the orgs module,
+  `quickscale_core` package-data change `b8f6fcbd3`), so the candidate is restamped after SA620
+  and SA621 land. `make quality` fails on `orgs/admin.py` (810 lines), and `test_doc_phrasing`
+  fails on `decisions.md` (1000 lines); the two remaining prerequisite tasks own those fixes. The twelve `0.90.0` seals are fresh today; SA620 changes the orgs module,
   so follow the publish procedure's re-entry order: restamp the core tag; under the maintainer's
   approval, delete the stale local and remote `splits/orgs-module/0.90.0` seal tags (the seal tool
   refuses a moved tag); republish the orgs split branch and re-point the core tag after the rejoin;
@@ -446,7 +426,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   passes installed and generated behavior, the normal promotion verifies TestPyPI, and the Phase 7
   live closeout matches every expected release file on both indexes (PyPI alone only on the
   documented production-only route).
-  **Dependencies:** SA619, SA620, SA621. **Sizing:** release mechanics only. **Gate:** release tier.
+  **Dependencies:** SA620, SA621. **Sizing:** release mechanics only. **Gate:** release tier.
   **Audit** `independently-rebuilt-release-candidates`. why → finish-line goal 2
 
 ### Track 2 — Release-gate docs split
@@ -503,7 +483,7 @@ Post-release watches are in the [v0.91 backlog](roadmap-v91.md#deferred-and-moni
 - `quickscale_backups_restore --snapshot-id` cannot restore into a different database whose catalog lacks the snapshot row, and `--file` is always refused; a cross-database restore today runs only through the DR adapter (`quickscale dr execute --database`). A fresh target also needs `QS_RUNTIME_DB_PASSWORD` for `predeploy.sh` to grant the runtime role. Document both in the restore runbook. (found in SA448)
 - `quickscale manage <command>` reported "Container not running" against a healthy local stack, while `docker compose exec backend python manage.py …` worked. (found in SA448)
 - Orgs' four-worker integration run can leave a worker database behind when a threaded test still holds a session at teardown; pytest-django reports the failed `DROP DATABASE` as a warning and the run passes. (found in SA614)
-- `make quality` fails on `quickscale_core/src/quickscale_core/runtime/settings.py` (821 lines) and `quickscale_modules/orgs/src/quickscale_modules_orgs/admin.py` (810 lines); SA619 and SA620 own the restores before SA397. (found in SA615a)
+- `make quality` fails on `quickscale_modules/orgs/src/quickscale_modules_orgs/admin.py` (810 lines); SA620 owns the restore before SA397. (found in SA615a)
 - `docs/technical/decisions.md` is at the 1000-line authoritative-doc cap; SA621 splits it before SA397. (found in SA615a)
 - `quickscale_cli/tests/utils/test_compose_namespace_recovery.py::test_startup_binding_survives_parent_exit_under_a_changed_namespace` assumes port 8000 is free and fails while another project publishes it; make the fixture pick a free port or document the requirement. (found in SA615a)
 - `scripts/test_ci_local_parallel.py::test_signals_in_serial_foreground_mode_do_not_use_worker_trap[TERM]` is flaky under load: it reported the lint worker alive after SIGTERM in the aggregate run and passed alone on retry; harden the death wait or mark it load-sensitive. (found in SA615a)

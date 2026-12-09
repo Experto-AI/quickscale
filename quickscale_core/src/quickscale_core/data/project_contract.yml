@@ -2502,3 +2502,11 @@ steps:
     title: "Adopt the React theme lockfile advisory refresh"
     adoption_steps:
       - "Compare and manually adopt the current frontend/pnpm-lock.yaml, or run `pnpm update --depth Infinity dompurify cross-spawn minimatch` in `frontend/`: the lock resolves DOMPurify 3.5.1 (pulled by posthog-js) and cross-spawn 7.1.2 and minimatch 11.0.11 (pulled by ESLint, minimatch inside the existing workspace override), clearing the open DOMPurify, cross-spawn and minimatch advisories. No frontend/package.json change is needed. Confirm `pnpm install --frozen-lockfile` and `pnpm audit` pass, rebuild the frontend (`pnpm build`)."
+
+  - id: runtime-logging-redaction-split
+    class: package
+    package_minimum: "0.90.0"
+    minimum: "0.90.0"
+    title: "Carry the split runtime logging and redaction module"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release: the correlation-id context, middleware and logging filter, the JSON formatter, the shared log-redaction policy and the error-mail handler move from the public `quickscale_core.runtime.settings` module into a private sibling, while the facade re-exports every one of those names, so generated settings, `gunicorn.conf.py` and the project's logging configuration keep their existing imports and behavior. This is a package-only step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. No project-side file edit is needed."
