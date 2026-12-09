@@ -239,12 +239,12 @@ Track 1: — ► SA397 ► —
 Track 2: — ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: none ready
+Next ready work: SA397 (Track 1)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA397 | in progress in `quickscale-wt-track1` (dirty tree) | yes: SA397 (scope, files, acceptance and Tier set; restamp and reseal await maintainer approval) | release tier on the final tagged tree: installed and generated behavior, TestPyPI promotion, Phase 7 live closeout; unmodified `make check` before the restamp | into `v90`, then the tagged history into `main`; tag push, reseal and upload are operator-gated | — |
+| 1 | SA397 | yes: no open dependency | yes: SA397 (scope, files, acceptance and Tier set; restamp and reseal await maintainer approval) | release tier on the final tagged tree: installed and generated behavior, TestPyPI promotion, Phase 7 live closeout; unmodified `make check` before the restamp | into `v90`, then the tagged history into `main`; tag push, reseal and upload are operator-gated | — |
 | 2 | — | no queued work | — | — | — | — |
 | 3 | — | no queued work | — | — | — | — |
 | 4 | — | no queued work | — | — | — | — |
