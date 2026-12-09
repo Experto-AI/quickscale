@@ -2510,3 +2510,14 @@ steps:
     title: "Carry the split runtime logging and redaction module"
     adoption_steps:
       - "Update the QuickScale dependency to this release: the correlation-id context, middleware and logging filter, the JSON formatter, the shared log-redaction policy and the error-mail handler move from the public `quickscale_core.runtime.settings` module into a private sibling, while the facade re-exports every one of those names, so generated settings, `gunicorn.conf.py` and the project's logging configuration keep their existing imports and behavior. This is a package-only step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. No project-side file edit is needed."
+
+  - id: orgs-admin-scope-split
+    class: manual
+    minimum: "0.90.0"
+    content_check:
+      requires_modules: [orgs]
+      path: "modules/orgs/src/quickscale_modules_orgs/_admin_scope.py"
+      contains: "def _org_db_context("
+    title: "Carry the split orgs admin organization-scope resolver"
+    adoption_steps:
+      - "Update the embedded orgs module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the organization-scope resolution helpers move from the admin module into a private `_admin_scope` sibling, while `admin.py` keeps every public admin class and form and re-exports every moved helper, so existing imports and behavior are unchanged. The check reads the shipped private module, so a core pin alone does not mark a stale checkout adopted. No project-side file edit is needed."
