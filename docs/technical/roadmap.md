@@ -242,13 +242,13 @@ Track 1: — ► SA619 → SA620 … SA397 ► —
 Track 2: — ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: SA619 (Track 1)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA619 | yes: no open dependency | yes: SA619 (scope, files, acceptance and Tier set) | task tier: core facade tests + the file's quality result + vintage gate; joined `make check` before SA397 | as one grouped SA619–SA620 candidate, after clean reviews and the unmodified `make check` | — |
-| 2 | — | no queued work | — | — | — | — |
+| 1 | SA619 | in progress in `quickscale-wt-track1` (1 commits ahead) | yes: SA619 (scope, files, acceptance and Tier set) | task tier: core facade tests + the file's quality result + vintage gate; joined `make check` before SA397 | as one grouped SA619–SA621 candidate, after clean reviews and the unmodified `make check` | — |
+| 2 | — | no queued work | yes: SA621 (scope, files, acceptance and Tier set) | task tier: `test_doc_phrasing.py` + roadmap/docs checks; joined `make check` before SA397 | into Track 1's grouped SA619–SA621 candidate after a clean review | — |
 | 3 | — | no queued work | — | — | — | — |
 | 4 | — | no queued work | — | — | — | — |
 
