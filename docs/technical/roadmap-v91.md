@@ -650,6 +650,15 @@ integration branch and inspecting its working tree.
   from the server's `POSTHOG_*` values, and so ignores the server's `exclude_debug` and
   `exclude_staff` policy. experto-ai-web replaced it with the server-rendered
   `quickscale-analytics` JSON block that `analytics_public_config_json` fills.
+  (4) **Measured 2026-12-09 on bap-web production** (after the SA396 cutover): no browser events
+  at all. The production image is built without `VITE_POSTHOG_KEY`, so the served `analytics.js`
+  carried no key and never called `posthog.init`. Setting `POSTHOG_API_KEY` in Railway and
+  redeploying could not reach the browser, and the generated CSP would have blocked it anyway.
+  Every migrated showcase_react site ships with browser analytics dead until it is hand-fixed.
+  bap-web `4dc1e59` carries experto-ai-web's server JSON block and `analytics.ts`, and derives
+  the CSP origins from `POSTHOG_HOST` (`<host>` plus `<region>-assets`, US when unset).
+  The migration procedure (Phase 4 item 4, Phase 5 item 13, module environment variables) checks
+  the browser path as the interim step.
   **PostHog docs** (read 2026-12-08: `posthog.com/docs/advanced/content-security-policy`,
   `/advanced/proxy`, `/libraries/js`, `/libraries/js/config`, `/libraries/python`,
   `/libraries/django`): the CSP page recommends `https://*.posthog.com` in `script-src` and
@@ -679,8 +688,9 @@ integration branch and inspecting its working tree.
   map, or a second required setting; (iv) the browser side: remove `POSTHOG_DEFAULT_HOST` and
   decide how a missing host surfaces (no silent skip, consistent with the frontend rule in
   `decisions.md`); (v) the adoption path for existing projects: a `project_contract.yml` step that
-  removes hand-written PostHog origins (experto-ai-web `settings/base.py:331-340`) and the
-  retired option, plus the CLI finalize text; (vi) shared files with SA569 and SA557 (both touch
+  removes hand-written PostHog origins (experto-ai-web `settings/base.py:331-340`, bap-web's
+  `POSTHOG_CSP_ORIGINS` in `settings/base.py`), recognises both sites' server JSON block and
+  `analytics.ts`, and drops the retired option, plus the CLI finalize text; (vi) shared files with SA569 and SA557 (both touch
   module settings) and the dependency edges they need; (vii) the documented wildcard against
   exact derived origins (the wildcard covers both clouds but not self-hosting or a proxy); (viii)
   one browser config source, server JSON or build-time `VITE_*`; (ix) whether the SDK conformance
