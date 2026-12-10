@@ -17,9 +17,9 @@ QuickScale implements a Terraform-style plan/apply workflow for project configur
 | `quickscale plan --reconfigure` | Reconfigure existing modules |
 | `quickscale apply [config]` | Execute configuration (default: `quickscale.yml`) |
 | `quickscale status` | Show current vs desired state |
-| `quickscale remove <module>` | Remove embedded module |
+| `quickscale remove <module>` | Remove an embedded module and its managed dependency |
 
-Full CLI surface: [implementation_contract.md § CLI Commands](implementation_contract.md#cli-command-matrix). Interactive mode is the default; there is no `--no-interactive` flag.
+Full CLI surface: [implementation_contract.md § CLI Commands](implementation_contract.md#cli-command-matrix). Interactive mode is the default; `--yes`/`--non-interactive` accepts each prompt's declared default for unattended runs.
 
 ---
 
@@ -38,7 +38,7 @@ myapp/
 ├── quickscale.yml              # Desired state (user edits)
 ├── .quickscale/
 │   ├── state.yml               # Sole authoritative applied-state store (auto-managed)
-│   └── <name>.lock             # Advisory lock for concurrent-apply serialization
+│   └── <name>.lock             # Advisory lock for project-operation serialization
 ├── modules/
 │   ├── auth/                   # Embedded modules
 │   └── blog/
@@ -76,6 +76,13 @@ docker:
 
 `version` is the desired-state schema version, not the QuickScale release
 number. The current desired-state contract requires the string `"1"`.
+
+`project.package` must be a lowercase Python identifier that does not shadow a
+reserved import, a shipped QuickScale module import root, or a generated
+scaffold path; plan, YAML validation and direct generation apply the same rule
+before writing files. The inferred package (the slug with hyphens replaced by
+underscores) is checked too, so a refused slug can keep its name with an
+explicit distinct `--package`.
 
 Auth desired config fails hard at the `quickscale.yml` boundary before
 sanitize/normalize compatibility helpers run. Only the canonical desired-config
@@ -116,7 +123,17 @@ managed_files:
   - path: myapp/settings/base.py
     hash: sha256hex...
     applied_at: "2025-11-28T10:30:00"
+
+managed_regions:
+  - path: Makefile
+    region: module make targets
+    hash: sha256hex...
+    applied_at: "2025-11-28T10:30:00"
 ```
+
+``managed_regions`` records the hash of each marker-paired managed region's
+body; the surrounding lines in ``Makefile``, ``.github/workflows/ci.yml``, and
+``docker-compose.yml`` stay user-owned.
 
 Legacy `.quickscale/config.yml` and `.quickscale/file_hashes.yml` are compatibility inputs only: read-through imported when the consolidated sections above are absent, ignored when present.
 
@@ -151,20 +168,29 @@ config:
         choices: [email, username, both]
 ```
 
-Optional sections: `managed_files`, `ci_env`, `operations`, `throttle_scopes`,
-`frontend_resources`, `project_blocks`, `derivation`, and `contract_vintage`.
+Optional sections: `extension_surfaces`, `managed_files`, `ci_env`, `operations`,
+`throttle_scopes`, `frontend_resources`, `islands`, `project_blocks`, `derivation`, and
+`contract_vintage`. `extension_surfaces` declares the module's documented extension mechanisms
+from the Module Conventions rule 52 vocabulary; it is declaration metadata with no runtime
+wiring, and `make check-module-conventions` keeps it in agreement with the README and the files
+the module ships.
 `frontend_resources`
-declares the module's theme resource contract — `paths` maps a resource name to
-a module-relative API subpath (a `{parameter}` segment renders a typed builder),
-and `payload_types` maps a response type name either to its TypeScript
-field/type pairs (optional `?` fields, arrays, declared-type references and
-`| null` are accepted) or to a union expression — which the managed
-`frontend/src/quickscaleSeam.hooks.ts` renders for user-owned pages (Module
-Conventions rule 31). `project_blocks` declares the module's generated-project
+is the retired SPA's theme resource contract: `paths` mapped a resource name to
+a module-relative API subpath and `payload_types` declared a response type; the
+SPA retirement no longer renders the managed hooks file, and template pages call
+the module's services directly. The field remains in the schema for
+compatibility until the naming release removes it. `islands` declares each custom-element island as a
+`{tag, entry}` pair: the tag is a `qs-<module>-` custom-element name and
+`entry` is the module-relative file that registers it; the declaration is the
+manifest's source for one Vite entry, and `quickscale check` validates the tag
+and the entry file. `project_blocks` declares the module's generated-project
 Make targets and test environment, CI environment/steps/jobs, and Compose credential
 pass-through; `apply` renders each into the marker-paired managed region of the
 user-owned `Makefile`, `.github/workflows/ci.yml`, and `docker-compose.yml`
 ([generated_file_ownership.md](generated_file_ownership.md#managed-module-regions-in-user-owned-root-files)).
+`serving_strip_env` is the one generation-only declaration: it names the privileged
+maintenance credentials the generated `start.sh` removes before any Django import, and
+`apply` does not rewrite an existing launcher.
 
 ---
 
@@ -179,11 +205,11 @@ user-owned `Makefile`, `.github/workflows/ci.yml`, and `docker-compose.yml`
 - **Recoverable**: state enables drift detection and recovery workflows
 
 **Consolidated State (Phase 2 / M2)**:
-1. **State file** (`.quickscale/state.yml`): Sole authoritative applied-state store, with consolidated sub-sections for module-tracking metadata (`prefix`, `branch`, `installed_at`) and managed-file drift/hash records (`managed_files`).
-2. **Advisory lock** (`.quickscale/<name>.lock`): Exclusive-create file-based lock that serializes concurrent `apply` operations. Fail-fast contention; stale-lock inspection and manual-clear guidance only.
+1. **State file** (`.quickscale/state.yml`): Sole authoritative applied-state store, with consolidated sub-sections for module-tracking metadata (`prefix`, `branch`, `installed_at`), managed-file drift/hash records (`managed_files`), and marker-paired region body hashes (`managed_regions`).
+2. **Advisory lock** (`.quickscale/<name>.lock`): Exclusive-create file-based lock that serializes concurrent project operations (apply, update, remove and deploy's admission through its remote phase). Fail-fast contention; stale-lock inspection and manual-clear guidance only.
 3. **Legacy compatibility**: `.quickscale/config.yml` and `.quickscale/file_hashes.yml` are compatibility inputs only — read-through imported when `state.yml` lacks consolidated sections, ignored when consolidated sections are present. Leftover legacy files may remain on disk as ignored compatibility debris after a successful authoritative save.
-4. **Drift diagnostics**: `quickscale status` text and `--json` output report state consolidation status, legacy files on disk, legacy-compat active mode, per-module tracking completeness, managed-files consolidation, filesystem drift, managed-file drift, and version drift.
-5. **Update journal** (`.quickscale/update-journal.yml`): recovery intent for one `quickscale update`; it records the pre-pull commit and module targets, never applied state. The update writes `state.yml` once for the set and clears the journal after its single commit; `apply` refuses while it is pending, and the next update resumes the recorded set.
+4. **Drift diagnostics**: `quickscale status` text and `--json` output report state consolidation status, legacy files on disk, legacy-compat active mode, per-module tracking completeness, managed-files consolidation, filesystem drift, managed-file drift, managed-region drift (including a missing or malformed marker pair), and version drift.
+5. **Update journal** (`.quickscale/update-journal.yml`): recovery intent for one `quickscale update`; it records the pre-pull commit, module targets and the digests of the tracking files and module trees the transaction writes, never applied state. The update writes `state.yml` once for the set and clears the journal after its single commit; `apply`, `deploy railway` and `remove` refuse while it is pending; apply and deploy recheck it under the operation lock before any state write or remote dispatch, deploy also refuses a pending apply recovery ledger there, and `update` likewise refuses under that lock while a pending apply recovery ledger exists. The next update resumes the recorded set, refusing a commit or unrecorded change it would restore over.
 
 **Apply logic**:
 1. Acquire advisory lock on `state.yml` (fail-fast if held)
@@ -226,16 +252,24 @@ quickscale apply
 
 ## Execution Order
 
-When `quickscale apply` runs on a new project:
+When `quickscale apply` runs:
 
-1. Generate project
-2. Initialize git + initial commit
+1. Generate the project (first time); a first provision interrupted before its
+   state snapshot resumes without regenerating when the recovery ledger names an
+   intent and every present module prefix is a verified completed embed
+2. Initialize git + initial commit (first time)
 3. For each module:
-   - Embed module with config
-   - `git add -A && git commit`
-4. `poetry install`
-5. `python manage.py migrate`
-6. `quickscale up --build` (if docker.start: true)
+   - Reuse a scheduled module whose local `Add module` checkpoint, subtree
+     trailer and clean worktree prove the earlier embed (carry its verified ref);
+     refuse any other existing module path as ambiguous
+   - Otherwise embed module with config
+   - Stage the authoritative QuickScale files and `modules/<module>`, then commit
+     (the transient `.quickscale/apply-recovery*` ledger and unrelated staged
+     edits stay out; an already-tracked legacy ledger is untracked first)
+4. Refresh the lockfile and install dependencies
+5. If an existing project will not be served by Docker (`docker.start: false` or `--no-docker`), run migrations and the cache-table bootstrap under the one-shot privileged command mode (`DATABASE_URL`; ordinary serving keeps `QS_RUNTIME_DB_URL`)
+6. If `docker.start: true` and `--no-docker` is not set, start Docker services and run migrations in the backend container
+7. Otherwise — a fresh project without Docker auto-start, or a fresh `--no-docker` apply — leave startup and migrations as operator-managed steps; use the one-shot privileged prefix shown in the user manual
 
 **This order is fixed** — there's only one correct sequence.
 
@@ -245,8 +279,11 @@ When `quickscale apply` runs on a new project:
 
 | Scenario | Behavior |
 |----------|----------|
-| Directory exists | Error without `--force`; `--force` stages the new generation and swaps it in with rollback |
-| Module already embedded | Skip (no change) |
+| Directory exists, no `state.yml` | A verified first-provision retry (an intent-bearing ledger and every present prefix proven complete) resumes without `--force` and without regenerating; any other nonempty target refuses without `--force`, while an eligible stateless target without embedded module evidence is staged and swapped with `--force` (an unrecorded module directory refuses even with `--force`) |
+| Directory exists, with `state.yml` | Apply resumes incrementally; `--force` does not replace an applied project or override recovery and unrecorded-module refusals |
+| Module recorded in `state.yml` | The delta leaves it alone; its recorded tracking is reused and it is not re-embedded |
+| Scheduled module prefix | Reuse a verified completed embed and carry its exact ref; refuse an existing path that cannot be proven (dirty, partially cleaned, or tracked but missing from the worktree) |
+| Changed intent with `--discard-recovery` and a generated scaffold or an unresolved module prefix | Refuse before the recovery pointer changes; re-run with the original intent, or reconcile and remove the scaffold or prefix. Omitting a module from the desired YAML does not reconcile its interrupted prefix. |
 | Immutable config changed | Error + suggest remove/re-embed |
 | Legacy or non-canonical auth keys in `quickscale.yml` | Error + show the canonical auth desired-config contract before sanitization |
 | `notifications` targets live Resend delivery with the placeholder sender or a missing API-key env-var reference | Error + refuse apply rather than silently keep production on the console backend |

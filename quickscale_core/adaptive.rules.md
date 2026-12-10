@@ -29,7 +29,7 @@ merge_strategy: append
 # Quality Gate
 [include](#shared)
 - Tier commands for this domain (see `docs/technical/validation_policy.md#validation-tiers`):
-  `change` — `make lint`, `make typecheck`, and `poetry run pytest quickscale_core/tests/<file-or-node> --tb=short -m "not e2e" -o addopts= --no-cov`;
+  `change` — `make check-fast QUIET=1` and `poetry run pytest quickscale_core/tests/<file-or-node> --tb=short -m "not e2e" -o addopts= --no-cov`;
   `task` — `make test-unit -- --core`; `release` — `make ci` (`make ci-e2e` after a template change).
 - A template change under `src/quickscale_core/generator/` is user-facing generated-project output, so it escalates to `release`: verify generated project structure against `docs/technical/generated_project_structure.md`.
 

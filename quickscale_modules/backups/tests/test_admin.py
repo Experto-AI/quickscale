@@ -70,7 +70,7 @@ def _attach_messages(request: HttpRequest) -> None:
 
 def _place_artifact_in_authoritative_root(artifact: BackupArtifact) -> Path:
     """Move one artifact file into the configured authoritative backup root."""
-    root = Path(str(getattr(settings, "QUICKSCALE_BACKUPS_LOCAL_DIRECTORY", "")))
+    root = Path(str(getattr(settings, "QS_BACKUPS_LOCAL_DIRECTORY", "")))
     if not root.is_absolute():
         root = Path(getattr(settings, "BASE_DIR", Path.cwd())) / root
     root.mkdir(parents=True, exist_ok=True)
@@ -118,7 +118,7 @@ class TestAdminRegistration:
         assert admin.site.is_registered(BackupArtifact)
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 class TestBackupPolicyAdmin:
     """Tests for policy admin actions and singleton behavior."""
 
@@ -3081,12 +3081,12 @@ class TestBackupPolicyAdminStaleRestore:
 
         with (
             patch(
-                ("quickscale_core.dr_engine._restore._stage_admin_restore_upload"),
+                "quickscale_core.dr_engine._restore_admin._stage_admin_restore_upload",
                 return_value=staged,
             ),
             patch(
                 (
-                    "quickscale_core.dr_engine._restore._resolve_admin_uploaded_restore_artifact"
+                    "quickscale_core.dr_engine._restore_admin._resolve_admin_uploaded_restore_artifact"
                 ),
                 return_value=postgresql_backup_artifact,
             ),
@@ -3142,12 +3142,12 @@ class TestBackupPolicyAdminStaleRestore:
 
         with (
             patch(
-                ("quickscale_core.dr_engine._restore._stage_admin_restore_upload"),
+                "quickscale_core.dr_engine._restore_admin._stage_admin_restore_upload",
                 return_value=staged,
             ),
             patch(
                 (
-                    "quickscale_core.dr_engine._restore._resolve_admin_uploaded_restore_artifact"
+                    "quickscale_core.dr_engine._restore_admin._resolve_admin_uploaded_restore_artifact"
                 ),
                 return_value=postgresql_backup_artifact,
             ),

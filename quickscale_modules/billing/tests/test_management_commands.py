@@ -92,6 +92,26 @@ def _run_command(
     return stdout.getvalue(), stderr.getvalue()
 
 
+def _run_failing_command(
+    fake_client: _FakeReconciliationClient,
+    **options: Any,
+) -> tuple[str, str, str]:
+    stdout = StringIO()
+    stderr = StringIO()
+    with patch(
+        "quickscale_modules_billing._stripe_client.get_stripe_client",
+        return_value=fake_client,
+    ):
+        with pytest.raises(CommandError) as excinfo:
+            call_command(
+                "quickscale_billing_reconcile_checkouts",
+                stdout=stdout,
+                stderr=stderr,
+                **options,
+            )
+    return stdout.getvalue(), stderr.getvalue(), str(excinfo.value)
+
+
 @pytest.mark.django_db
 def test_reconcile_checkouts_closes_an_unknown_purchase_outcome(
     user,
@@ -372,7 +392,7 @@ def test_reconcile_checkouts_continues_past_a_provider_lookup_error(
 
     fake_client.retrieve_checkout_session = reject_retrieval  # type: ignore[method-assign]
 
-    stdout, stderr = _run_command(fake_client)
+    stdout, stderr, message = _run_failing_command(fake_client)
 
     broken_reservation.refresh_from_db()
     resolvable_reservation.refresh_from_db()
@@ -380,6 +400,148 @@ def test_reconcile_checkouts_continues_past_a_provider_lookup_error(
     assert resolvable_reservation.status == PurchaseCheckout.Status.EXPIRED
     assert "Stripe purchase checkout reconciliation failed" in stderr
     assert "Closed 1 reservation(s); 1 organization(s) still blocked." in stdout
+    assert "Provider reconciliation failed for 1 organization(s)" in message
+
+
+@pytest.mark.django_db
+def test_reconcile_checkouts_reports_failure_after_later_organization_progress(
+    user,
+    organization,
+    org_context,
+) -> None:
+    """A provider failure in one organization does not stop a later one."""
+    import stripe
+
+    broken_reservation = PurchaseCheckout.all_objects.create(
+        user=user,
+        organization=organization,
+        plan=_plan(slug="reconcile-command-broken-org"),
+        stripe_checkout_session_id="cs_command_broken_org",
+        status=PurchaseCheckout.Status.OPEN,
+    )
+    other_organization = Organization.objects.create(
+        name="Later Reconcile",
+        slug="later-reconcile",
+    )
+    with org_scope(other_organization):
+        resolvable_reservation = PurchaseCheckout.all_objects.create(
+            organization=other_organization,
+            plan=_plan(slug="reconcile-command-later-org"),
+            status=PurchaseCheckout.Status.PREPARING,
+        )
+        PurchaseCheckout.all_objects.filter(pk=resolvable_reservation.pk).update(
+            created_at=timezone.now() - timedelta(hours=2)
+        )
+    from quickscale_modules_billing.management.commands import (
+        quickscale_billing_reconcile_checkouts as command_module,
+    )
+
+    fake_client = _FakeReconciliationClient()
+    events: list[str] = []
+
+    def reject_retrieval(**kwargs: Any) -> dict[str, Any]:
+        del kwargs
+        events.append("provider failure")
+        raise stripe.InvalidRequestError("No such checkout session", None)
+
+    original_search = fake_client.search_customers
+
+    def record_search(**kwargs: Any) -> list[dict[str, Any]]:
+        events.append("later organization")
+        return original_search(**kwargs)
+
+    fake_client.retrieve_checkout_session = reject_retrieval  # type: ignore[method-assign]
+    fake_client.search_customers = record_search  # type: ignore[method-assign]
+
+    with patch.object(
+        command_module.Command,
+        "_target_organizations",
+        return_value=[organization, other_organization],
+    ):
+        stdout, stderr, message = _run_failing_command(fake_client)
+
+    broken_reservation.refresh_from_db()
+    with org_scope(other_organization):
+        resolvable_reservation.refresh_from_db()
+    assert events == ["provider failure", "later organization"]
+    assert broken_reservation.status == PurchaseCheckout.Status.OPEN
+    assert resolvable_reservation.status == PurchaseCheckout.Status.EXPIRED
+    assert "Stripe purchase checkout reconciliation failed" in stderr
+    assert "Closed 1 reservation(s); 1 organization(s) still blocked." in stdout
+    assert "Provider reconciliation failed for 1 organization(s)" in message
+
+
+@pytest.mark.django_db
+def test_reconcile_checkouts_dry_run_lookup_failure_is_still_failure(
+    user,
+    organization,
+    org_context,
+) -> None:
+    """A provider lookup error is a failure even when nothing is written."""
+    import stripe
+
+    reservation = PurchaseCheckout.all_objects.create(
+        user=user,
+        organization=organization,
+        plan=_plan(slug="reconcile-command-dry-run-error"),
+        stripe_checkout_session_id="cs_command_dry_run_error",
+        status=PurchaseCheckout.Status.OPEN,
+    )
+    fake_client = _FakeReconciliationClient()
+
+    def reject_retrieval(**kwargs: Any) -> dict[str, Any]:
+        del kwargs
+        raise stripe.InvalidRequestError("No such checkout session", None)
+
+    fake_client.retrieve_checkout_session = reject_retrieval  # type: ignore[method-assign]
+
+    stdout, stderr, message = _run_failing_command(fake_client, dry_run=True)
+
+    reservation.refresh_from_db()
+    assert reservation.status == PurchaseCheckout.Status.OPEN
+    assert "Dry run" in stdout
+    assert "Stripe purchase checkout reconciliation failed" in stderr
+    assert "Provider reconciliation failed for 1 organization(s)" in message
+
+
+@pytest.mark.django_db
+def test_reconcile_checkouts_reports_an_unsupported_provider_status(
+    user,
+    organization,
+    org_context,
+) -> None:
+    """A malformed provider response is an operational failure."""
+    reservation = PurchaseCheckout.all_objects.create(
+        user=user,
+        organization=organization,
+        plan=_plan(slug="reconcile-command-unknown-status"),
+        stripe_checkout_session_id="cs_command_unknown_status",
+        status=PurchaseCheckout.Status.OPEN,
+    )
+    fake_client = _FakeReconciliationClient(
+        checkout_sessions={
+            "cs_command_unknown_status": {
+                "id": "cs_command_unknown_status",
+                "status": "mystery",
+            },
+        }
+    )
+
+    stdout, stderr, message = _run_failing_command(fake_client)
+
+    reservation.refresh_from_db()
+    assert reservation.status == PurchaseCheckout.Status.OPEN
+    assert "unsupported or blank status" in stderr
+    assert "Provider reconciliation failed for 1 organization(s)" in message
+
+
+@pytest.mark.django_db
+def test_reconcile_checkouts_without_reservations_succeeds() -> None:
+    """No outstanding work is a successful run."""
+    stdout, stderr = _run_command(_FakeReconciliationClient())
+
+    assert stderr == ""
+    assert "Closed 0 reservation(s); 0 organization(s) still blocked." in stdout
 
 
 @pytest.mark.django_db
@@ -412,7 +574,7 @@ def test_reconcile_checkouts_holds_the_provider_mutation_lock(
     def record_purchase_pass(organization_id: Any, *, persist: bool):
         del organization_id, persist
         observed.append(lock_state["held"])
-        return (), ()
+        return (), (), ()
 
     with (
         patch(

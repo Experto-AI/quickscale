@@ -1,4 +1,4 @@
-"""Tests for the manifest's ``frontend_resources`` section (SA320).
+"""Tests for the manifest's ``frontend_resources`` section.
 
 The section declares the API resource subpaths and payload types a module's
 theme page may consume.  The generated ``frontend/src/quickscaleSeam.hooks.ts``

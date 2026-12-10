@@ -1,0 +1,13 @@
+<div data-qs-dialog="{{ dialog_id }}" x-data="qsDialog"{{ attributes }}>
+  <button class="{{ trigger_classes }}" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="{{ dialog_id }}" data-state="closed" x-ref="trigger" @click="show">{{ trigger }}</button>
+  <dialog class="qs-dialog" id="{{ dialog_id }}" x-ref="dialog" aria-labelledby="{{ dialog_id }}-title"{% if description %} aria-describedby="{{ dialog_id }}-description"{% endif %} @close="onNativeClose">
+    <header class="qs-dialog-header">
+      <h2 class="qs-dialog-title" id="{{ dialog_id }}-title">{{ title }}</h2>
+      {% if description %}<p class="qs-dialog-description" id="{{ dialog_id }}-description">{{ description }}</p>{% endif %}
+      <button class="qs-dialog-close" type="button" aria-label="{{ close_label }}" @click="close">
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+    </header>
+    {{ content }}
+  </dialog>
+</div>

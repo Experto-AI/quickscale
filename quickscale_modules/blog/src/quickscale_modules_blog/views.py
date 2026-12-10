@@ -8,8 +8,10 @@ from urllib.parse import urlparse
 
 from django.conf import settings
 from django.db import IntegrityError
-from django.http import HttpRequest
-from django.shortcuts import get_object_or_404
+from django.db.models import Q
+from django.http import Http404, HttpRequest, HttpResponse, HttpResponseGone
+from django.shortcuts import get_object_or_404, redirect
+from django.utils.cache import patch_vary_headers
 from django.utils.html import escape
 from django.views.generic import DetailView, ListView
 from markdownx.utils import markdownify
@@ -20,11 +22,17 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from quickscale_core.runtime import QuickscaleSessionAuthentication
+from quickscale_core.runtime import QuickscaleSessionAuthentication, Seo, build_seo
 from quickscale_modules_orgs.models import OrgRole
 from quickscale_modules_orgs.permissions import HasOrgRole
 from quickscale_modules_orgs.public_context import PublicSystemOrgReadMixin
 from quickscale_modules_orgs.sanitization import sanitize_rendered_html
+from quickscale_ui.cache import PublicCacheMixin  # type: ignore[import-untyped]
+from quickscale_ui.htmx import (  # type: ignore[import-untyped]
+    HX_REQUEST,
+    fragment_response,
+    is_htmx_request,
+)
 
 from . import _storage
 from .exceptions import (
@@ -264,7 +272,88 @@ class BlogPublicReadMixin(PublicSystemOrgReadMixin):
         return super().get_public_org()
 
 
-class PostListView(BlogPublicReadMixin, ListView):
+def _post_json_ld(post: Post, seo: Seo) -> dict[str, Any]:
+    """Build the detail page's ``BlogPosting`` JSON-LD payload."""
+    payload: dict[str, Any] = {
+        "@context": "https://schema.org",
+        "@type": "BlogPosting",
+        "headline": post.title,
+        "url": seo["canonical"],
+        "mainEntityOfPage": {"@type": "WebPage", "@id": seo["canonical"]},
+        "dateModified": post.updated_at.isoformat(),
+    }
+    if seo["description"]:
+        payload["description"] = seo["description"]
+    if post.published_at is not None:
+        payload["datePublished"] = post.published_at.isoformat()
+    if post.author is not None:
+        payload["author"] = {
+            "@type": "Person",
+            "name": post.author.get_full_name() or post.author.get_username(),
+        }
+    if seo["image"]:
+        payload["image"] = seo["image"]
+    return payload
+
+
+def _page_number(context: Mapping[str, Any]) -> int:
+    """Return the current page number for a paginated list context."""
+    page_obj = context.get("page_obj")
+    return page_obj.number if page_obj is not None else 1
+
+
+def _list_seo(
+    request: HttpRequest,
+    title: str,
+    *,
+    description: str = "",
+    noindex: bool = False,
+) -> Seo:
+    """Build a list page's SEO context with a canonical URL free of query state."""
+    return build_seo(
+        title,
+        description=description,
+        canonical=request.build_absolute_uri(request.path),
+        noindex=noindex,
+    )
+
+
+#: The template partial an htmx list request receives instead of the page.
+RESULTS_PARTIAL = "results"
+
+
+class BlogResultsFragmentMixin:
+    """Answer the blog's list, category and tag pages with an htmx fragment.
+
+    The design-system htmx rulebook serves a same-page fragment from the page
+    URL: an htmx GET gets the ``results`` partial (the page's content region),
+    while a plain GET or a history restore gets the full page so every list
+    URL stays directly loadable.  Both branches vary on ``HX-Request``, so a
+    fragment response is never served from the page cache.
+    """
+
+    request: HttpRequest
+    template_name: str
+
+    def render_to_response(self, context: Any, **response_kwargs: Any) -> HttpResponse:
+        """Answer htmx with the results partial, every request with the page."""
+        if is_htmx_request(self.request):
+            return fragment_response(
+                self.request,
+                self.template_name,
+                partial=RESULTS_PARTIAL,
+                context=context,
+            )
+        response: HttpResponse = super().render_to_response(  # type: ignore[misc]
+            context, **response_kwargs
+        )
+        patch_vary_headers(response, (HX_REQUEST,))
+        return response
+
+
+class PostListView(
+    PublicCacheMixin, BlogResultsFragmentMixin, BlogPublicReadMixin, ListView
+):
     """Display paginated list of published blog posts"""
 
     model = Post
@@ -274,7 +363,7 @@ class PostListView(BlogPublicReadMixin, ListView):
     def get_paginate_by(self, queryset):  # type: ignore[no-untyped-def]
         """Return the project's declared posts-per-page value (rule 3)."""
         del queryset
-        return settings.QUICKSCALE_BLOG_POSTS_PER_PAGE
+        return settings.QS_BLOG_POSTS_PER_PAGE
 
     def get_queryset(self):  # type: ignore[no-untyped-def]
         """Return only published posts, ordered by publish date"""
@@ -284,8 +373,18 @@ class PostListView(BlogPublicReadMixin, ListView):
             .prefetch_related("tags")
         )
 
+    def get_context_data(self, **kwargs):  # type: ignore[no-untyped-def]
+        """Add the SEO context, noindexing pages after the first."""
+        context = super().get_context_data(**kwargs)
+        context["seo"] = _list_seo(
+            self.request,
+            "Blog",
+            noindex=_page_number(context) > 1,
+        )
+        return context
 
-class PostDetailView(BlogPublicReadMixin, DetailView):
+
+class PostDetailView(PublicCacheMixin, BlogPublicReadMixin, DetailView):
     """Display single blog post"""
 
     model = Post
@@ -300,15 +399,66 @@ class PostDetailView(BlogPublicReadMixin, DetailView):
             .prefetch_related("tags")
         )
 
+    def get(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
+        """Serve the post, or the 410/301 answer a hidden or renamed slug earns."""
+        slug = str(self.kwargs[self.slug_url_kwarg])
+        post = self.get_queryset().filter(slug=slug).first()
+        if post is not None:
+            self.object = post
+            context = self.get_context_data(object=post)
+            return self.render_to_response(context)
+
+        response = self._hidden_or_renamed_response(slug)
+        if response is not None:
+            return response
+        raise Http404("No post matches the given query.")
+
+    def _hidden_or_renamed_response(self, slug: str) -> HttpResponse | None:
+        """Return 410 for hidden content and 301 for a renamed slug, else ``None``."""
+        hidden = (
+            Post.objects.filter(slug=slug)
+            .only("pk", "ever_published", "published_at")
+            .first()
+        )
+        if hidden is not None:
+            was_published = hidden.ever_published or hidden.published_at is not None
+            return HttpResponseGone() if was_published else None
+
+        renamed = Post.objects.filter(slug_history__contains=[slug])
+        published = (
+            renamed.filter(status=Post.Status.PUBLISHED)
+            .only("pk", "slug")
+            .order_by("-updated_at", "-pk")
+            .first()
+        )
+        if published is not None:
+            return redirect(published.get_absolute_url(), permanent=True)
+        withdrawn = (
+            renamed.filter(Q(ever_published=True) | Q(published_at__isnull=False))
+            .only("pk")
+            .first()
+        )
+        if withdrawn is not None:
+            return HttpResponseGone()
+        return None
+
     def get_context_data(self, **kwargs):  # type: ignore[no-untyped-def]
-        """Add rendered markdown content to context"""
+        """Add rendered markdown content and the post SEO context."""
         context = super().get_context_data(**kwargs)
         rendered = markdownify(escape(self.object.content))
         context["rendered_content"] = sanitize_rendered_html(rendered)
+        seo = self.object.get_seo()
+        seo["canonical"] = self.request.build_absolute_uri(seo["canonical"])
+        if seo["image"]:
+            seo["image"] = self.request.build_absolute_uri(seo["image"])
+        seo["json_ld"] = _post_json_ld(self.object, seo)
+        context["seo"] = seo
         return context
 
 
-class CategoryListView(BlogPublicReadMixin, ListView):
+class CategoryListView(
+    PublicCacheMixin, BlogResultsFragmentMixin, BlogPublicReadMixin, ListView
+):
     """Display posts filtered by category"""
 
     model = Post
@@ -318,7 +468,7 @@ class CategoryListView(BlogPublicReadMixin, ListView):
     def get_paginate_by(self, queryset):  # type: ignore[no-untyped-def]
         """Return the project's declared posts-per-page value (rule 3)."""
         del queryset
-        return settings.QUICKSCALE_BLOG_POSTS_PER_PAGE
+        return settings.QS_BLOG_POSTS_PER_PAGE
 
     def get_queryset(self):  # type: ignore[no-untyped-def]
         """Return published posts in the specified category"""
@@ -333,13 +483,19 @@ class CategoryListView(BlogPublicReadMixin, ListView):
         )
 
     def get_context_data(self, **kwargs):  # type: ignore[no-untyped-def]
-        """Add category to context"""
+        """Add the category and its SEO context."""
         context = super().get_context_data(**kwargs)
         context["category"] = self.category
+        seo = self.category.get_seo()
+        seo["canonical"] = self.request.build_absolute_uri(seo["canonical"])
+        seo["noindex"] = _page_number(context) > 1
+        context["seo"] = seo
         return context
 
 
-class TagListView(BlogPublicReadMixin, ListView):
+class TagListView(
+    PublicCacheMixin, BlogResultsFragmentMixin, BlogPublicReadMixin, ListView
+):
     """Display posts filtered by tag"""
 
     model = Post
@@ -349,7 +505,7 @@ class TagListView(BlogPublicReadMixin, ListView):
     def get_paginate_by(self, queryset):  # type: ignore[no-untyped-def]
         """Return the project's declared posts-per-page value (rule 3)."""
         del queryset
-        return settings.QUICKSCALE_BLOG_POSTS_PER_PAGE
+        return settings.QS_BLOG_POSTS_PER_PAGE
 
     def get_queryset(self):  # type: ignore[no-untyped-def]
         """Return published posts with the specified tag"""
@@ -364,7 +520,11 @@ class TagListView(BlogPublicReadMixin, ListView):
         )
 
     def get_context_data(self, **kwargs):  # type: ignore[no-untyped-def]
-        """Add tag to context"""
+        """Add the tag and its SEO context."""
         context = super().get_context_data(**kwargs)
         context["tag"] = self.tag
+        seo = self.tag.get_seo()
+        seo["canonical"] = self.request.build_absolute_uri(seo["canonical"])
+        seo["noindex"] = _page_number(context) > 1
+        context["seo"] = seo
         return context

@@ -10,13 +10,14 @@ with a custom user model and organization-aware account flows.
 - Authentication views: login, logout, signup, and password management.
 - Account management: profile view/edit, django-allauth email address management, and account
   deletion.
-- Responsive account templates and client-side plus server-side form validation.
+- Responsive account templates on the shared `qs_ui` kit partials and the project form renderer,
+  with client-side plus server-side form validation.
 - Security: CSRF protection and password strength indicators.
 - A post-registration signal receiver for project-specific logic.
 - A declarative `module.yml` manifest with mutable and immutable options.
 
 `orgs` is required alongside `auth`: it supplies the tenant middleware, the
-`QUICKSCALE_ORGS_MODE` runtime mode, and the organization-aware post-auth redirects, which it
+`QS_ORGS_MODE` runtime mode, and the organization-aware post-auth redirects, which it
 declares as an `AppConfig` capability this module's account adapter collects. Dependencies:
 Django 6.0+ and django-allauth `>=65.18.0,<66.0.0`.
 
@@ -31,7 +32,7 @@ Mutable options can be changed at any time with `quickscale apply`.
 
 | Option | Type | Default | Django setting | Description |
 |--------|------|---------|----------------|-------------|
-| `enabled` | boolean | `true` | `QUICKSCALE_AUTH_ENABLED` | Mount the module's public account pages (signup, login, profile). Off keeps the app, its data, the allauth backend, and the settings installed but serves none of its account URLs; an installed module that lists `auth` in `required_modules` makes `apply` refuse the switch. |
+| `enabled` | boolean | `true` | `QS_AUTH_ENABLED` | Mount the module's public account pages (signup, login, profile). Off keeps the app, its data, the allauth backend, and the settings installed but serves none of its account URLs; an installed module that lists `auth` in `required_modules` makes `apply` refuse the switch. |
 | `registration_enabled` | boolean | `true` | `ACCOUNT_ALLOW_REGISTRATION` | Allow new user signups. |
 | `email_verification` | string | `none` | `ACCOUNT_EMAIL_VERIFICATION` | Email verification requirement: `none`, `optional`, or `mandatory`. |
 | `session_cookie_age` | integer | `1209600` | `SESSION_COOKIE_AGE` | Session cookie lifetime in seconds (default: 2 weeks). |
@@ -83,7 +84,7 @@ ACCOUNT_ADAPTER = "quickscale_modules_auth.allauth_adapter.QuickscaleAccountAdap
 ACCOUNT_SIGNUP_FORM_CLASS = "quickscale_modules_auth.forms.SignupForm"
 LOGIN_REDIRECT_URL = "/accounts/profile/"
 LOGOUT_REDIRECT_URL = "/"
-QUICKSCALE_ORGS_MODE = "solo"  # or "saas"
+QS_ORGS_MODE = "solo"  # or "saas"
 ```
 
 `ACCOUNT_LOGIN_METHODS` and `ACCOUNT_SIGNUP_FIELDS` follow `authentication_method`:
@@ -111,8 +112,10 @@ SESSION_SAVE_EVERY_REQUEST = True  # Extend session on activity
   it.
 - `SignupForm` in `forms.py`, wired through `ACCOUNT_SIGNUP_FORM_CLASS`.
 - Account templates under `templates/quickscale_auth/` (with allauth overrides under
-  `templates/account/`) extending `quickscale_auth/base.html`.
-- Static assets under `static/quickscale_auth/{css,js}/`.
+  `templates/account/`) extending `quickscale_auth/base.html` and rendering through the `qs_ui`
+  kit partials and the project form renderer.
+- A client-side account script under `static/quickscale_auth/js/`; the module ships no
+  stylesheet.
 - Account flows: login, logout, signup, password change and reset, profile view/edit, allauth
   email address management, and account deletion.
 - Account removal disables and anonymizes the account in place; the row is retained so authored
@@ -167,8 +170,17 @@ quickscale apply
 `quickscale apply` embeds the module into `modules/auth/`, configures settings, middleware, and
 URLs, and runs the initial migrations.
 
+The account pages render through the lockstep `quickscale-ui` package. `quickscale apply` does
+not wire the kit app or the form renderer yet: adding `quickscale_ui` to `INSTALLED_APPS`,
+setting `FORM_RENDERER = "quickscale_ui.forms.QuickScaleFormRenderer"`, and importing the managed
+`frontend/src/quickscaleUi.css` from `frontend/src/index.css` are current adoption steps for a
+generated project that installs or upgrades auth.
+
 A manual installation adds `allauth`, `allauth.account`, `django.contrib.sites`,
-`quickscale_modules_auth`, and `quickscale_modules_orgs` to `INSTALLED_APPS`; adds
+`quickscale_ui` (the lockstep `quickscale-ui` package's app, which supplies the `qs_ui` tag
+library and partials the account pages render through), `quickscale_modules_auth`, and
+`quickscale_modules_orgs` to `INSTALLED_APPS`; sets
+`FORM_RENDERER = "quickscale_ui.forms.QuickScaleFormRenderer"`; adds
 `allauth.account.middleware.AccountMiddleware` and
 `quickscale_modules_orgs.middleware.TenantMiddleware` to `MIDDLEWARE`; applies the settings
 block above; and includes the URLs:
@@ -188,10 +200,10 @@ Run migrations through the privileged one-shot command; orgs refuses a superuser
 database connection otherwise:
 
 ```bash
-QUICKSCALE_PRIVILEGED_COMMAND=migrate RUNTIME_DATABASE_URL="" python manage.py migrate
+QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" python manage.py migrate
 ```
 
-Serve under a restricted role (NOSUPERUSER, NOBYPASSRLS). The `QUICKSCALE_ALLOW_BYPASSRLS=1`
+Serve under a restricted role (NOSUPERUSER, NOBYPASSRLS). The `QS_ALLOW_BYPASSRLS=1`
 opt-in is for non-serving single-tenant development and tests, never serving; see the
 [Launcher One-Shot Command-Env Contract](../../docs/technical/decisions.md#launcher-one-shot-command-env-contract).
 
@@ -200,9 +212,10 @@ Optionally create a superuser with `python manage.py createsuperuser`.
 ### Template customization
 
 All account templates extend `quickscale_auth/base.html`. Override the base template at
-`templates/quickscale_auth/base.html`, individual pages at
-`templates/quickscale_auth/account/<page>.html`, and add custom assets under
-`static/quickscale_auth/css/` or `js/`.
+`templates/quickscale_auth/base.html` or individual pages at
+`templates/quickscale_auth/account/<page>.html`. The module renders through the shared `qs_ui`
+kit partials and Tailwind layout utilities and ships no stylesheet, so add project-specific
+styling through the project design layer.
 
 ### Troubleshooting
 
@@ -219,7 +232,7 @@ All account templates extend `quickscale_auth/base.html`. Override the base temp
 ### What QuickScale owns
 
 The module package under `modules/auth/` — the `User` model and migrations, the allauth adapter,
-account views, templates, and static assets — its manifest options, and the managed wiring
+account views, templates, and the account script — its manifest options, and the managed wiring
 `quickscale apply` writes (`<package>/settings/modules.py`, `<package>/urls_modules.py`).
 
 ### What the project owns
@@ -240,7 +253,9 @@ None of these edits module source, and `quickscale update` never rewrites projec
 model related to `settings.AUTH_USER_MODEL`, not in `modules/auth/models.py`. Installed modules
 publish post-auth redirect hooks and `account_deletion_handlers` capabilities that the module's
 adapter and deletion view collect, so a project module can contribute either without auth
-naming it. Social provider integrations are not part of the shipped contract.
+naming it. Social provider integrations are not part of the shipped contract. The module's
+`settings` options and project `templates/quickscale_auth/` overrides are the configuration and
+presentation surfaces.
 
 ### Upgrade expectations
 

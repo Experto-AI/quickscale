@@ -1,12 +1,80 @@
 {
     "schema_version": 1,
-    "description": "QuickScale gate registry — declares every gating checkpoint across all execution contexts (local serial/parallel, hosted CI, publish, e2e-trigger). The legacy trigger_inputs field is the ordered, bidirectional partition of e2e.yml's pull-request path allowlist; it never controls whether a gate runs. Any future skip based on trigger_inputs promotes the field for rename or redesign. Source of truth for gate-parity diagnostics.",
+    "description": "QuickScale gate registry — declares every gating checkpoint across all execution contexts (local serial/parallel, hosted CI, publish, e2e-trigger). The legacy trigger_inputs field is the ordered, bidirectional partition of e2e.yml's pull-request path allowlist; it never controls whether a gate runs in make check or CI, but make check-fast may skip a gate whose inputs did not change. Source of truth for gate-parity diagnostics.",
     "contexts": {
-        "local-serial": "scripts/check_ci_locally.sh serial mode (QS_CI_PARALLEL=0)",
+        "local-serial": "scripts/check_ci_locally.sh serial mode (make ci CI_PARALLEL=0)",
         "local-parallel": "scripts/check_ci_locally.sh parallel mode (default)",
         "hosted": ".github/workflows/ci.yml hosted CI",
         "publish": ".github/workflows/publish.yml release workflow",
         "e2e-trigger": ".github/workflows/e2e.yml ordered path allowlist"
+    },
+    "packages": {
+        "description": "One workspace-package roster. Each entry names the Make section that owns the package, its source and test roots, the file carrying its runtime __version__ (when it has one), every gate it is excluded from with the reason, and its coordinated-release order (null means the package is not published). The make lanes, Bandit, the CSRF-exempt AST gate, coverage, version_tool.sh and every publish station derive their package list from this roster; publish stations take only entries with a release_order, lowest first.",
+        "roots": [
+            {
+                "name": "quickscale",
+                "distribution": "quickscale",
+                "release_order": 40,
+                "section": "quickscale",
+                "source": "quickscale/src",
+                "tests": null,
+                "version_file": null,
+                "version_style": null,
+                "excluded_from": {
+                    "unit": "the meta package is intentionally empty and has no test suite",
+                    "coverage": "the meta package is intentionally empty and has no test suite",
+                    "version": "the meta package carries no runtime __version__; its pyproject version is checked by the version tool"
+                }
+            },
+            {
+                "name": "quickscale_core",
+                "distribution": "quickscale-core",
+                "release_order": 10,
+                "section": "core",
+                "source": "quickscale_core/src",
+                "tests": "quickscale_core/tests",
+                "version_file": "quickscale_core/src/quickscale_core/_version.py",
+                "version_style": "embedded",
+                "excluded_from": {}
+            },
+            {
+                "name": "quickscale_cli",
+                "distribution": "quickscale-cli",
+                "release_order": 30,
+                "section": "cli",
+                "source": "quickscale_cli/src",
+                "tests": "quickscale_cli/tests",
+                "version_file": "quickscale_cli/src/quickscale_cli/_version.py",
+                "version_style": "embedded",
+                "excluded_from": {}
+            },
+            {
+                "name": "quickscale_devtools",
+                "distribution": "quickscale-devtools",
+                "release_order": null,
+                "section": "devtools",
+                "source": "quickscale_devtools/src",
+                "tests": null,
+                "version_file": null,
+                "version_style": null,
+                "excluded_from": {
+                    "unit": "the maintainer-only devtools distribution has no test suite",
+                    "coverage": "the maintainer-only devtools distribution has no test suite",
+                    "version": "the maintainer-only devtools distribution carries no runtime __version__; its pyproject version is checked by the version tool"
+                }
+            },
+            {
+                "name": "quickscale_ui",
+                "distribution": "quickscale-ui",
+                "release_order": 20,
+                "section": "ui",
+                "source": "quickscale_ui/src",
+                "tests": "quickscale_ui/tests",
+                "version_file": "quickscale_ui/src/quickscale_ui/__init__.py",
+                "version_style": "dunder",
+                "excluded_from": {}
+            }
+        ]
     },
     "gates": [
         {
@@ -108,7 +176,8 @@
             "required_contexts": [
                 "local-serial",
                 "local-parallel",
-                "hosted"
+                "hosted",
+                "publish"
             ],
             "bindings": {
                 "make_target": "check-module-app-declaration",
@@ -119,6 +188,10 @@
                 "order": 4,
                 "display_name": "Module App Declaration Gate (SA167c)",
                 "check_step_name": "Verify evidence-bearing modules declare Django apps wiring"
+            },
+            "publish": {
+                "order": 22,
+                "step_name": "Run module app declaration gate"
             },
             "help": "Verify that evidence-bearing modules declare exactly one valid Django apps\nwiring projection in their authoritative source manifest.",
             "local": {
@@ -222,6 +295,12 @@
             "depends_on": [],
             "trigger_inputs": [
                 "quickscale_core/tests/test_generator/test_templates.py",
+                "quickscale_core/tests/test_generator/test_templates_devops.py",
+                "quickscale_core/tests/test_generator/test_templates_production_settings.py",
+                "quickscale_core/tests/test_generator/test_templates_production_runtime.py",
+                "quickscale_core/tests/test_generator/test_templates_project_files.py",
+                "quickscale_core/tests/test_generator/test_templates_runtime_pins.py",
+                "quickscale_core/tests/test_generator/test_templates_settings_runtime.py",
                 "quickscale_core/tests/test_react_theme_integration.py",
                 "quickscale_core/tests/test_integration.py",
                 "quickscale_core/tests/test_e2e_full_workflow.py",
@@ -229,7 +308,10 @@
                 "quickscale_core/tests/generator/test_themes.py",
                 "quickscale_core/tests/fixtures/sa90_emission_manifests.json",
                 "quickscale_core/tests/test_e2e_xdist_fixtures.py",
-                "quickscale_core/tests/conftest.py"
+                "quickscale_core/tests/conftest.py",
+                "quickscale_core/tests/test_generator/conftest.py",
+                "quickscale_core/tests/test_generator/_template_test_support.py",
+                "quickscale_core/tests/e2e_poetry.py"
             ]
         },
         {
@@ -268,7 +350,7 @@
         },
         {
             "id": "check-project-contract-vintage",
-            "description": "Generated-template, runtime-public-module, and module-manifest contract changes declare a new step id",
+            "description": "Generated-template, runtime-public-module, shipped-module-runtime, and module-manifest contract changes declare a new step id",
             "required_contexts": [
                 "local-serial",
                 "local-parallel",
@@ -283,7 +365,7 @@
             "hosted": {
                 "order": 8,
                 "display_name": "Project Contract Vintage Gate (SA207)",
-                "check_step_name": "Verify generated-template, runtime-public-module, and module-manifest contract changes declare a new step id",
+                "check_step_name": "Verify generated-template, runtime-public-module, shipped-module-runtime, and module-manifest contract changes declare a new step id",
                 "full_history": true
             },
             "publish": {
@@ -291,7 +373,7 @@
                 "step_name": "Run project contract vintage gate",
                 "command_prefix": "PROJECT_VINTAGE_BASE_REF=\"$(git describe --tags --abbrev=0 'HEAD^' 2>/dev/null || git rev-list --max-parents=0 HEAD | tail -n 1)\""
             },
-            "help": "Inspect every non-merge commit in the selected base-to-head range.  A change\nto any template the generator emits (the watched set derives from the\ngenerator's emission mapping), a generator change that alters the emitted\nfile set, a change to a public module of quickscale_core.runtime (the runtime\nsurface every generated project imports), or a module manifest step whose\ntext changes without a new id requires a fresh adoption step id in the same\ncommit (the project declaration or the module manifest), so a generated-project\ncontract change cannot ship without its adoption steps.  A private\n(underscore-prefixed) runtime module is an internal refactor and stays\noutside the rule.",
+            "help": "Inspect every non-merge commit in the selected base-to-head range.  A change\nto any template the generator emits (the watched set derives from the\ngenerator's emission mapping), a generator change that alters the emitted\nfile set, a change to a public module of quickscale_core.runtime (the runtime\nsurface every generated project imports), a change under a shipped module's\nruntime tree (quickscale_modules/<name>/src/, which reaches a project through\nthe embedded copy), or a module manifest step whose text changes without a\nnew id requires a fresh adoption step id in the same commit (the project\ndeclaration or the module manifest), so a generated-project contract change\ncannot ship without its adoption steps.  A runtime change may not declare\n`informational`: a core runtime change is `package` or `manual`, while a\nshipped module runtime change is `manual` and binds the module update through\na modules/<name>/ content target.  A private (underscore-prefixed) runtime\nmodule is an internal refactor and stays outside the rule.",
             "local": {
                 "order": 8,
                 "description": "Running project contract vintage gate...",
@@ -310,7 +392,7 @@
         },
         {
             "id": "frontend-proof",
-            "description": "Render showcase_react and run pnpm install/type-check/build",
+            "description": "Render showcase_react, run the rendered lint proof, then run pnpm install/type-check/build",
             "required_contexts": [
                 "publish",
                 "e2e-trigger"
@@ -324,8 +406,9 @@
                 "order": 15,
                 "step_name": "Run rendered frontend proof"
             },
-            "help": "Render showcase_react and prove the generated frontend toolchain without Docker",
+            "help": "Render showcase_react, run the rendered lint proof used by branch CI, then prove the generated frontend toolchain without Docker",
             "make_recipe": [
+                "@scripts/lint_frontend.sh",
                 "@scripts/frontend_proof.sh"
             ],
             "depends_on": [],
@@ -346,7 +429,7 @@
         },
         {
             "id": "smoke-install",
-            "description": "Build wheels, install into throwaway venv, run non-mutating CLI smoke tests",
+            "description": "Build wheels or consume a verified release candidate, install into throwaway venv, and run non-mutating CLI smoke tests (candidate mode also verifies sdist buildability)",
             "required_contexts": [
                 "publish",
                 "e2e-trigger"
@@ -358,16 +441,24 @@
             },
             "publish": {
                 "order": 16,
-                "step_name": "Run installed-artifact smoke gate (SA110)"
+                "step_name": "Run installed-artifact smoke gate (SA110)",
+                "job": "candidate-smoke"
             },
-            "help": "Build wheels, install into throwaway venv outside source tree, and run\nnon-mutating CLI smoke tests (SA110 installed-artifact smoke gate).\nMust run from the repository root with Poetry and a compatible Python.",
+            "help": "Build wheels and install them into a throwaway venv, or install a verified release candidate from _QS_CANDIDATE_DIST_DIR/_QS_CANDIDATE_MANIFEST, then run non-mutating CLI smoke tests (SA110 installed-artifact smoke gate).\nSource mode runs from the repository root with Poetry; candidate mode needs absolute paths plus packaging and poetry-core.",
             "make_recipe": [
                 "@scripts/smoke_install.sh"
             ],
             "depends_on": [],
             "trigger_inputs": [
                 ".github/workflows/ci.yml",
-                ".github/workflows/e2e.yml"
+                ".github/workflows/e2e.yml",
+                "VERSION",
+                "README.md",
+                "scripts/workspace_packages.py",
+                "scripts/gate_registry.json",
+                "scripts/release_candidate.py",
+                "quickscale_cli/pyproject.toml",
+                "quickscale/pyproject.toml"
             ]
         },
         {
@@ -376,7 +467,8 @@
             "required_contexts": [
                 "local-serial",
                 "local-parallel",
-                "hosted"
+                "hosted",
+                "publish"
             ],
             "bindings": {
                 "make_target": "check-gate-suites",
@@ -387,6 +479,10 @@
                 "order": 9,
                 "display_name": "Registered Script Gate Suites",
                 "check_step_name": "Run registered scripts test suites"
+            },
+            "publish": {
+                "order": 23,
+                "step_name": "Run registered scripts test suites"
             },
             "local": {
                 "order": 11,
@@ -571,12 +667,24 @@
             "description": "Execute a freshly generated project's rendered CI test and migrate commands and image healthcheck inside the provisioned PostgreSQL profile",
             "required_contexts": [
                 "local-serial",
-                "local-parallel"
+                "local-parallel",
+                "hosted",
+                "publish"
             ],
             "bindings": {
                 "make_target": "check-generated-project-automation",
-                "ci_job": null,
+                "ci_job": "generated-project-automation-gate",
                 "local_ci_stage": 7
+            },
+            "hosted": {
+                "order": 22,
+                "display_name": "Generated-Project Automation Gate (SA337)",
+                "check_step_name": "Execute the generated project's CI test, migrate, and healthcheck",
+                "postgres_profile": "restricted"
+            },
+            "publish": {
+                "order": 3,
+                "step_name": "Run generated-project automation gate"
             },
             "local": {
                 "order": 12,
@@ -585,7 +693,7 @@
                 "failure_label": "Generated-Project Automation Gate"
             },
             "make_recipe": [
-                "@if [ -n \"$${QUICKSCALE_POSTGRES_LEASE:-}\" ]; then scripts/provision_ci_postgres.sh run --profile restricted -- $(PYTHON) scripts/check_generated_project_automation.py; else QS_PROVISION_SCOPE= scripts/provision_ci_postgres.sh run --profile restricted -- $(PYTHON) scripts/check_generated_project_automation.py; fi"
+                "@if [ \"$${GITHUB_ACTIONS:-}\" = \"true\" ]; then $(PYTHON) scripts/check_generated_project_automation.py; elif [ -n \"$${_QS_POSTGRES_LEASE:-}\" ]; then scripts/provision_ci_postgres.sh run --profile restricted -- $(PYTHON) scripts/check_generated_project_automation.py; else _QS_PROVISION_SCOPE= scripts/provision_ci_postgres.sh run --profile restricted -- $(PYTHON) scripts/check_generated_project_automation.py; fi"
             ],
             "depends_on": [],
             "trigger_inputs": []
@@ -961,6 +1069,40 @@
             ],
             "depends_on": [],
             "trigger_inputs": []
+        },
+        {
+            "id": "ui-snapshots",
+            "description": "Compare the UI kit and generated-page light/dark PNG references in the pinned Playwright image",
+            "required_contexts": [
+                "publish",
+                "e2e-trigger"
+            ],
+            "bindings": {
+                "make_target": "ui-snapshots",
+                "ci_job": null,
+                "local_ci_stage": null
+            },
+            "publish": {
+                "order": 24,
+                "step_name": "Run UI and generated-page PNG snapshot check"
+            },
+            "help": "Compare every light/dark kit and generated-page PNG reference in the Playwright image pinned by quickscale_ui/tests/visual/pinned_image.txt. A seeded pixel drift fails; regenerate only with make ui-snapshots-update.",
+            "makefile_help": {
+                "order": 22,
+                "text": "make ui-snapshots - Compare kit and generated-page PNG references in the pinned Playwright image"
+            },
+            "make_recipe": [
+                "@scripts/ui_snapshots.sh check"
+            ],
+            "depends_on": [],
+            "trigger_inputs": [
+                "scripts/ui_snapshots.sh",
+                "quickscale_ui/pyproject.toml",
+                "quickscale_ui/src/**",
+                "quickscale_ui/spike/**",
+                "quickscale_ui/tests/**",
+                "quickscale_core/src/quickscale_core/generator/templates/themes/**"
+            ]
         }
     ]
 }

@@ -1,17 +1,30 @@
 {% extends "quickscale_billing/base.html" %}
+{% load qs_ui %}
 
 {% block title %}Subscription not started{% endblock %}
 
 {% block billing_content %}
-<div class="status-page">
-    <div id="billing-subscription-root" data-subscription-status="cancel" class="status-card">
-        <div class="status-icon">!</div>
-        <h1>Subscription not started</h1>
-        <p>You left checkout before Stripe started the subscription, so no charge was made.</p>
-        <div class="actions">
-            <a class="button button-primary" href="{{ pricing_url }}">View plans</a>
-            <a class="button button-secondary" href="/">Back to app</a>
-        </div>
+<div class="mx-auto w-full max-w-xl">
+    <div id="billing-subscription-root" data-subscription-status="cancel">
+        {% qs_card %}
+            {% qs_card_header %}
+                <div class="flex flex-col items-center gap-2 text-center">
+                    <span class="flex h-16 w-16 items-center justify-center rounded-full bg-secondary text-destructive">
+                        {% qs_icon "alert-circle" size=32 %}
+                    </span>
+                    {% qs_card_title %}<h1 class="text-3xl font-bold tracking-tight">Subscription not started</h1>{% endqs_card_title %}
+                    {% qs_card_description %}
+                        You left checkout before Stripe started the subscription, so no charge was made.
+                    {% endqs_card_description %}
+                </div>
+            {% endqs_card_header %}
+            {% qs_card_footer %}
+                <div class="flex w-full flex-wrap justify-center gap-3">
+                    {% qs_button href=pricing_url %}View plans{% endqs_button %}
+                    {% qs_button variant="secondary" href="/" %}Back to app{% endqs_button %}
+                </div>
+            {% endqs_card_footer %}
+        {% endqs_card %}
     </div>
 </div>
 {% endblock %}

@@ -28,7 +28,7 @@ _EXPECTED_DEFAULTS: dict[str, object] = {
     "enabled": True,
     "publishable_key_env_var": "STRIPE_PUBLISHABLE_KEY",
     "secret_key_env_var": "STRIPE_SECRET_KEY",
-    "webhook_secret_env_var": "QUICKSCALE_BILLING_WEBHOOK_SECRET",
+    "webhook_secret_env_var": "QS_BILLING_WEBHOOK_SECRET",
     "currency": "usd",
     "api_rate_limit": "30/hour",
     "transactions_per_page": 25,

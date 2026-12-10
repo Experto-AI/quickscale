@@ -8,6 +8,7 @@ from django.urls import reverse
 from PIL import Image
 from quickscale_modules_blog.models import Category, Post, Tag
 from quickscale_modules_orgs._constants import ACTIVE_ORG_SESSION_KEY
+from quickscale_ui.testing import htmx_request
 
 
 def _create_published_posts(
@@ -71,6 +72,15 @@ class TestPostListView:
         assert response.status_code == 200
         assert "Published Post" in str(response.content)
         assert "Draft Post" not in str(response.content)
+        assert 'class="qs-card"' in response.content.decode()
+
+    def test_post_list_empty_renders_the_kit_empty_state(self, client):
+        """An empty blog index renders the kit's empty-state region."""
+        response = client.get(reverse("quickscale_blog:post_list"))
+
+        assert response.status_code == 200
+        assert 'class="qs-empty"' in response.content.decode()
+        assert "No blog posts available." in response.content.decode()
 
     def test_post_list_uses_runtime_posts_per_page_setting(
         self,
@@ -80,8 +90,8 @@ class TestPostListView:
         settings,
         blog_org_scope,
     ):
-        """Test post list pagination reads QUICKSCALE_BLOG_POSTS_PER_PAGE at runtime."""
-        settings.QUICKSCALE_BLOG_POSTS_PER_PAGE = 2
+        """Test post list pagination reads QS_BLOG_POSTS_PER_PAGE at runtime."""
+        settings.QS_BLOG_POSTS_PER_PAGE = 2
         _create_published_posts(
             author_user, system_org, count=3, blog_org_scope=blog_org_scope
         )
@@ -93,8 +103,11 @@ class TestPostListView:
         assert response.context["paginator"].per_page == 2
         assert len(response.context["page_obj"].object_list) == 2
         assert response.context["is_paginated"] is True
+        html = response.content.decode()
+        assert 'class="qs-pagination"' in html
+        assert "?page=2" in html
 
-    # An invalid QUICKSCALE_BLOG_POSTS_PER_PAGE is refused by the generic startup check
+    # An invalid QS_BLOG_POSTS_PER_PAGE is refused by the generic startup check
     # (rule 3) before a request runs; the view reads the value directly and
     # never falls back to a code default.
 
@@ -139,10 +152,242 @@ class TestPostDetailView:
             )
         assert response.status_code == 404
 
-    def test_post_detail_styling_hooks_present_when_rendered(
+    def test_post_detail_previously_published_draft_returns_410(
         self, client, author_user, system_org, blog_org_scope
     ):
-        """Test post detail includes markdown wrapper and module stylesheet"""
+        """A post published once and withdrawn returns 410 Gone."""
+        with blog_org_scope(system_org):
+            post = Post.objects.create(
+                title="Withdrawn Post",
+                author=author_user,
+                content="Withdrawn content",
+                status="published",
+                organization=system_org,
+            )
+            post.status = "draft"
+            post.save()
+
+        with blog_org_scope(None):
+            response = client.get(
+                reverse("quickscale_blog:post_detail", args=[post.slug])
+            )
+
+        assert response.status_code == 410
+
+    def test_post_detail_renamed_slug_redirects_permanently(
+        self, client, author_user, system_org, blog_org_scope
+    ):
+        """Every previous slug of a published post permanently redirects."""
+        with blog_org_scope(system_org):
+            post = Post.objects.create(
+                title="Renamed Post",
+                author=author_user,
+                content="Renamed content",
+                slug="first-slug",
+                status="published",
+                organization=system_org,
+            )
+            post.slug = "second-slug"
+            post.save()
+            post.slug = "third-slug"
+            post.save()
+
+        with blog_org_scope(None):
+            for old_slug in ("first-slug", "second-slug"):
+                response = client.get(
+                    reverse("quickscale_blog:post_detail", args=[old_slug])
+                )
+                assert response.status_code == 301
+                assert response["Location"] == post.get_absolute_url()
+
+    def test_post_detail_renamed_slug_of_hidden_post_returns_410(
+        self, client, author_user, system_org, blog_org_scope
+    ):
+        """An old slug of a withdrawn post returns 410, never a redirect."""
+        with blog_org_scope(system_org):
+            post = Post.objects.create(
+                title="Hidden Renamed Post",
+                author=author_user,
+                content="Hidden content",
+                slug="hidden-old-slug",
+                status="published",
+                organization=system_org,
+            )
+            post.slug = "hidden-new-slug"
+            post.save()
+            post.status = "draft"
+            post.save()
+
+        with blog_org_scope(None):
+            response = client.get(
+                reverse("quickscale_blog:post_detail", args=["hidden-old-slug"])
+            )
+
+        assert response.status_code == 410
+
+    def test_post_detail_current_slug_wins_over_an_older_alias(
+        self, client, author_user, system_org, blog_org_scope
+    ):
+        """A new post at an old slug serves its own page instead of a redirect."""
+        with blog_org_scope(system_org):
+            first = Post.objects.create(
+                title="First Renamed Post",
+                author=author_user,
+                content="First content",
+                slug="shared-slug",
+                status="published",
+                organization=system_org,
+            )
+            first.slug = "first-renamed-slug"
+            first.save()
+            Post.objects.create(
+                title="Second Post",
+                author=author_user,
+                content="Second content",
+                slug="shared-slug",
+                status="published",
+                organization=system_org,
+            )
+
+        with blog_org_scope(None):
+            response = client.get(
+                reverse("quickscale_blog:post_detail", args=["shared-slug"])
+            )
+
+        assert response.status_code == 200
+        assert "Second Post" in response.content.decode()
+
+    def test_post_detail_partial_publish_keeps_the_410_after_timestamp_clear(
+        self, client, author_user, system_org, blog_org_scope
+    ):
+        """A partial publish and a cleared timestamp still identify a withdrawn post."""
+        with blog_org_scope(system_org):
+            post = Post.objects.create(
+                title="Partially Published Post",
+                author=author_user,
+                content="Content",
+                status="draft",
+                organization=system_org,
+            )
+            post.status = "published"
+            post.save(update_fields=["status"])
+            post.refresh_from_db()
+            assert post.published_at is not None
+            assert post.ever_published is True
+
+            post.status = "draft"
+            post.save(update_fields=["status"])
+            post.published_at = None
+            post.save(update_fields=["published_at"])
+            post.refresh_from_db()
+            assert post.published_at is None
+            assert post.ever_published is True
+
+        with blog_org_scope(None):
+            response = client.get(
+                reverse("quickscale_blog:post_detail", args=[post.slug])
+            )
+
+        assert response.status_code == 410
+
+    def test_post_detail_pre_marker_published_row_returns_410(
+        self, client, author_user, system_org, blog_org_scope
+    ):
+        """A row written before ever_published existed stays 410-eligible."""
+        with blog_org_scope(system_org):
+            post = Post.objects.create(
+                title="Pre-Marker Post",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=system_org,
+            )
+            # Simulate an upgraded row: the column exists, the row predates it,
+            # and only the retained publication timestamp identifies it.
+            Post.objects.filter(pk=post.pk).update(
+                ever_published=False,
+                status="draft",
+            )
+            post.refresh_from_db()
+            assert post.ever_published is False
+            assert post.published_at is not None
+
+            # The first post-upgrade save clears the timestamp; the persisted
+            # value must still set the marker.
+            post.published_at = None
+            post.save(update_fields=["published_at"])
+            post.refresh_from_db()
+            assert post.published_at is None
+            assert post.ever_published is True
+
+        with blog_org_scope(None):
+            response = client.get(
+                reverse("quickscale_blog:post_detail", args=[post.slug])
+            )
+
+        assert response.status_code == 410
+
+    def test_post_detail_published_alias_wins_over_a_draft_reuse(
+        self, client, author_user, system_org, blog_org_scope
+    ):
+        """A never-published draft history must not mask a published alias."""
+        with blog_org_scope(system_org):
+            published = Post.objects.create(
+                title="Published Alias Post",
+                author=author_user,
+                content="Content",
+                slug="reused-alias",
+                status="published",
+                organization=system_org,
+            )
+            published.slug = "published-current-slug"
+            published.save()
+            draft = Post.objects.create(
+                title="Draft Alias Post",
+                author=author_user,
+                content="Content",
+                slug="reused-alias",
+                status="draft",
+                organization=system_org,
+            )
+            draft.slug = "draft-current-slug"
+            draft.save()
+
+        with blog_org_scope(None):
+            response = client.get(
+                reverse("quickscale_blog:post_detail", args=["reused-alias"])
+            )
+
+        assert response.status_code == 301
+        assert response["Location"] == published.get_absolute_url()
+
+    def test_post_detail_renamed_slug_is_org_scoped(
+        self, client, org_a, org_a_admin, blog_org_scope
+    ):
+        """An anonymous reader cannot follow another organization's alias."""
+        with blog_org_scope(org_a):
+            post = Post.objects.create(
+                title="Org A Renamed Post",
+                author=org_a_admin,
+                content="Org A content",
+                slug="org-a-old-slug",
+                status="published",
+                organization=org_a,
+            )
+            post.slug = "org-a-new-slug"
+            post.save()
+
+        with blog_org_scope(None):
+            response = client.get(
+                reverse("quickscale_blog:post_detail", args=["org-a-old-slug"])
+            )
+
+        assert response.status_code == 404
+
+    def test_post_detail_renders_through_the_kit(
+        self, client, author_user, system_org, blog_org_scope
+    ):
+        """The detail page renders kit cards and only the prose stylesheet."""
         with blog_org_scope(system_org):
             post = Post.objects.create(
                 title="Styled Post",
@@ -159,8 +404,12 @@ class TestPostDetailView:
 
         assert response.status_code == 200
         html = response.content.decode()
-        assert 'class="blog-markdown-content"' in html
-        assert "quickscale_blog/css/blog.css" in html
+        assert 'class="qs-card"' in html
+        assert 'class="qs-card-content"' in html
+        assert 'class="blog-prose"' in html
+        assert "quickscale_blog/css/prose.css" in html
+        assert "Styled content" in html
+        assert "quickscale_blog/css/blog.css" not in html
 
     def test_post_detail_escapes_inline_html_in_markdown(
         self, client, author_user, system_org, blog_org_scope
@@ -264,7 +513,7 @@ class TestPostDetailView:
     ):
         """Post detail should render helper-backed public URLs instead of direct `.url`."""
         settings.MEDIA_ROOT = str(tmp_path)
-        settings.QUICKSCALE_STORAGE_PUBLIC_BASE_URL = "https://cdn.example.com/media"
+        settings.QS_STORAGE_PUBLIC_BASE_URL = "https://cdn.example.com/media"
 
         image = Image.new("RGB", (800, 450), color="purple")
         image_path = tmp_path / "featured-cdn.png"
@@ -533,6 +782,7 @@ class TestCategoryListView:
         assert response.status_code == 200
         assert "Tech Post" in str(response.content)
         assert "Draft Tech Post" not in str(response.content)
+        assert 'class="qs-card"' in response.content.decode()
         assert response.context["category"] == category
 
     def test_category_list_uses_runtime_posts_per_page_setting(
@@ -543,8 +793,8 @@ class TestCategoryListView:
         settings,
         blog_org_scope,
     ):
-        """Test category list pagination reads QUICKSCALE_BLOG_POSTS_PER_PAGE at runtime."""
-        settings.QUICKSCALE_BLOG_POSTS_PER_PAGE = 2
+        """Test category list pagination reads QS_BLOG_POSTS_PER_PAGE at runtime."""
+        settings.QS_BLOG_POSTS_PER_PAGE = 2
         with blog_org_scope(system_org):
             category = Category.objects.create(
                 name="Paginated Tech", organization=system_org
@@ -607,6 +857,7 @@ class TestTagListView:
         assert response.status_code == 200
         assert "Python Post" in str(response.content)
         assert "Draft Python" not in str(response.content)
+        assert 'class="qs-card"' in response.content.decode()
         assert response.context["tag"] == tag
 
     def test_tag_list_uses_runtime_posts_per_page_setting(
@@ -617,8 +868,8 @@ class TestTagListView:
         settings,
         blog_org_scope,
     ):
-        """Test tag list pagination reads QUICKSCALE_BLOG_POSTS_PER_PAGE at runtime."""
-        settings.QUICKSCALE_BLOG_POSTS_PER_PAGE = 2
+        """Test tag list pagination reads QS_BLOG_POSTS_PER_PAGE at runtime."""
+        settings.QS_BLOG_POSTS_PER_PAGE = 2
         with blog_org_scope(system_org):
             tag = Tag.objects.create(name="Paginated Python", organization=system_org)
         _create_published_posts(
@@ -642,6 +893,227 @@ class TestTagListView:
         response = client.get(reverse("quickscale_blog:tag_list", args=["nonexistent"]))
 
         assert response.status_code == 404
+
+
+@pytest.mark.django_db
+class TestBlogHtmxFragments:
+    """List, category and tag pages answer htmx with the results fragment."""
+
+    def test_post_list_htmx_request_returns_the_results_fragment(
+        self, client, author_user, system_org, blog_org_scope
+    ):
+        """An htmx GET answers with the page's results fragment, not the shell."""
+        with blog_org_scope(system_org):
+            Post.objects.create(
+                title="Fragment Post",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=system_org,
+            )
+
+        url = reverse("quickscale_blog:post_list")
+        with blog_org_scope(None):
+            response = htmx_request(
+                client,
+                "get",
+                url,
+                current_url=url,
+                target="blog-root",
+            )
+
+        assert response.status_code == 200
+        assert "HX-Request" in response["Vary"]
+        html = response.content.decode()
+        assert "Fragment Post" in html
+        assert 'id="blog-results"' in html
+        assert 'id="blog-root"' not in html
+        assert "<html" not in html
+
+    def test_post_list_plain_get_returns_the_full_page(
+        self, client, author_user, system_org, blog_org_scope
+    ):
+        """A request without htmx headers gets the page that owns the fragment."""
+        with blog_org_scope(system_org):
+            Post.objects.create(
+                title="Full Page Post",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=system_org,
+            )
+
+        with blog_org_scope(None):
+            response = client.get(reverse("quickscale_blog:post_list"))
+
+        assert response.status_code == 200
+        assert "HX-Request" in response["Vary"]
+        html = response.content.decode()
+        assert "<html" in html
+        assert "Full Page Post" in html
+        assert 'id="blog-results"' in html
+
+    def test_history_restore_returns_the_full_page(
+        self, client, author_user, system_org, blog_org_scope
+    ):
+        """A history restore misses the fragment and must get the full page."""
+        with blog_org_scope(system_org):
+            Post.objects.create(
+                title="Restored Post",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=system_org,
+            )
+
+        with blog_org_scope(None):
+            response = htmx_request(
+                client,
+                "get",
+                reverse("quickscale_blog:post_list"),
+                history_restore=True,
+            )
+
+        assert response.status_code == 200
+        html = response.content.decode()
+        assert "<html" in html
+        assert "Restored Post" in html
+
+    def test_htmx_request_without_posts_returns_the_empty_state_fragment(
+        self, client, db
+    ):
+        """The empty state belongs to the results fragment too."""
+        response = htmx_request(
+            client,
+            "get",
+            reverse("quickscale_blog:post_list"),
+        )
+
+        assert response.status_code == 200
+        html = response.content.decode()
+        assert 'class="qs-empty"' in html
+        assert "No blog posts available." in html
+        assert "<html" not in html
+
+    def test_pagination_links_swap_the_results_and_push_the_page_url(
+        self,
+        client,
+        author_user,
+        system_org,
+        settings,
+        blog_org_scope,
+    ):
+        """Pagination links are plain anchors enhanced with htmx."""
+        settings.QS_BLOG_POSTS_PER_PAGE = 2
+        _create_published_posts(
+            author_user,
+            system_org,
+            count=3,
+            title_prefix="Paged Post",
+            blog_org_scope=blog_org_scope,
+        )
+
+        url = reverse("quickscale_blog:post_list")
+        with blog_org_scope(None):
+            full_page = client.get(url)
+            fragment = htmx_request(client, "get", f"{url}?page=2", current_url=url)
+
+        html = full_page.content.decode()
+        assert 'href="?page=2"' in html
+        assert 'hx-get="?page=2"' in html
+        assert 'hx-push-url="true"' in html
+
+        assert fragment.status_code == 200
+        fragment_html = fragment.content.decode()
+        assert "Paged Post 0" in fragment_html
+        assert "Paged Post 2" not in fragment_html
+        assert "<html" not in fragment_html
+
+    def test_tag_links_swap_the_results_and_push_the_tag_url(
+        self, client, author_user, system_org, blog_org_scope
+    ):
+        """Tag links point at the tag page and carry the htmx swap attributes."""
+        with blog_org_scope(system_org):
+            tag = Tag.objects.create(name="Fragment Tag", organization=system_org)
+            post = Post.objects.create(
+                title="Tagged Post",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=system_org,
+            )
+            post.tags.add(tag)
+
+        tag_url = reverse("quickscale_blog:tag_list", args=[tag.slug])
+        with blog_org_scope(None):
+            full_page = client.get(reverse("quickscale_blog:post_list"))
+
+        html = full_page.content.decode()
+        assert f'href="{tag_url}"' in html
+        assert f'hx-get="{tag_url}"' in html
+        assert 'hx-push-url="true"' in html
+
+    def test_tag_list_htmx_request_returns_the_results_fragment(
+        self, client, author_user, system_org, blog_org_scope
+    ):
+        """The tag page serves its own fragment, heading included."""
+        with blog_org_scope(system_org):
+            tag = Tag.objects.create(name="Fragment Tag", organization=system_org)
+            post = Post.objects.create(
+                title="Tagged Post",
+                author=author_user,
+                content="Content",
+                status="published",
+                organization=system_org,
+            )
+            post.tags.add(tag)
+
+        url = reverse("quickscale_blog:tag_list", args=[tag.slug])
+        with blog_org_scope(None):
+            response = htmx_request(client, "get", url, current_url=url)
+
+        assert response.status_code == 200
+        assert "HX-Request" in response["Vary"]
+        html = response.content.decode()
+        assert "Tagged Post" in html
+        assert 'Posts tagged with "Fragment Tag"' in html
+        assert (
+            f'<a class="qs-btn qs-btn-link" href="{reverse("quickscale_blog:post_list")}">'
+            in html
+        )
+        assert "<html" not in html
+
+    def test_category_list_htmx_request_returns_the_results_fragment(
+        self, client, author_user, system_org, blog_org_scope
+    ):
+        """The category page serves its own fragment, heading included."""
+        with blog_org_scope(system_org):
+            category = Category.objects.create(
+                name="Fragment Category", organization=system_org
+            )
+            Post.objects.create(
+                title="Categorized Post",
+                author=author_user,
+                content="Content",
+                status="published",
+                category=category,
+                organization=system_org,
+            )
+
+        url = reverse("quickscale_blog:category_list", args=[category.slug])
+        with blog_org_scope(None):
+            response = htmx_request(client, "get", url, current_url=url)
+
+        assert response.status_code == 200
+        assert "HX-Request" in response["Vary"]
+        html = response.content.decode()
+        assert "Categorized Post" in html
+        assert "Fragment Category" in html
+        assert (
+            f'<a class="qs-btn qs-btn-link" href="{reverse("quickscale_blog:post_list")}">'
+            in html
+        )
+        assert "<html" not in html
 
 
 @pytest.mark.django_db

@@ -1,39 +1,33 @@
-"""Behavioral tests for the iterate website-migration mode.
-
-The iterate mode regenerates the throwaway recipient from the donor's
-``quickscale.yml`` and then runs the fresh-first workflow. These tests pin the
-non-interactive contract, the fail-closed guards around the destructive
-recipient replacement, and the staged ``quickscale apply`` handoff.
-"""
+"""Behavioral tests for the iterate website-migration mode's planning, admission and
+regeneration flow. The recovery, report-path, path and concurrency suites live in
+sibling modules."""
 
 from __future__ import annotations
 
-import hashlib
 import io
 import json
-import shutil
+import os
 import subprocess
+import tempfile
 from pathlib import Path
 from types import SimpleNamespace
-
 import click
 import pytest
 from click.testing import CliRunner
-from quickscale_cli.commands import _types
+from quickscale_cli.commands import _generation as cli_generation, _types
 from quickscale_cli.commands._finalize import _confirm_destructive_remote_phase
 from quickscale_cli.commands.apply_support import _confirm_apply
-from quickscale_core.generator import ProjectGenerator
-from quickscale_core.schema.state_schema import (
-    ManagedFileRecord,
-    ProjectState,
-    QuickScaleState,
-    StateManager,
-)
+import quickscale_devtools.website_migration.preflight as preflight
+import quickscale_devtools.website_migration.promotion_filesystem as promotion_filesystem
+import quickscale_devtools.website_migration.promotion_paths as promotion_paths
+import quickscale_devtools.website_migration.recipient_promotion as recipient_promotion
+import quickscale_devtools.website_migration.regeneration as regeneration
 from quickscale_devtools.website_migration import (
     MODE_REQUIRED_SPECS,
     REGENERATION_APPLY_ARGV,
     REGENERATION_APPLY_STDIN,
     WebsiteMigrationInput,
+    _iterate_retained_dir,
     _iterate_stage_dir,
     parse_cli_args,
     plan_website_migration,
@@ -41,160 +35,13 @@ from quickscale_devtools.website_migration import (
     run_website_migration_cli,
 )
 
-
-def _write_donor(
-    root: Path,
-    *,
-    slug: str = "iterate-donor",
-    package: str = "iterate_donor",
-    modules: tuple[str, ...] = (),
-) -> Path:
-    """Write a donor project holding only its desired-state file."""
-    donor = root / "donor"
-    donor.mkdir()
-    lines = [
-        'version: "1"',
-        "project:",
-        f"  slug: {slug}",
-        f"  package: {package}",
-        "  theme: showcase_react",
-    ]
-    if modules:
-        lines.append("modules:")
-        lines.extend(f"  {name}: null" for name in modules)
-    else:
-        lines.append("modules: {}")
-    lines.append("docker: {}")
-    (donor / "quickscale.yml").write_text("\n".join(lines) + "\n")
-    return donor
-
-
-def _write_project_config(project: Path, slug: str) -> None:
-    package = slug.replace("-", "_")
-    (project / "quickscale.yml").write_text(
-        'version: "1"\n'
-        "project:\n"
-        f"  slug: {slug}\n"
-        f"  package: {package}\n"
-        "  theme: showcase_react\n"
-        "modules: {}\n"
-        "docker: {}\n"
-    )
-
-
-def _generate_project(root: Path, slug: str) -> Path:
-    """Generate a real QuickScale project with applied-state records."""
-    project = root / slug
-    ProjectGenerator(theme="showcase_react").generate(slug, project)
-    _write_project_config(project, slug)
-    package = slug.replace("-", "_")
-    managed_paths = (
-        f"{package}/settings/modules.py",
-        f"{package}/urls_modules.py",
-    )
-    state_manager = StateManager(project)
-    state_manager.save(
-        QuickScaleState(
-            version="1",
-            project=ProjectState(
-                slug=slug,
-                package=package,
-                theme="showcase_react",
-            ),
-            managed_files={
-                relative_path: ManagedFileRecord(
-                    path=relative_path,
-                    hash=hashlib.sha256(
-                        (project / relative_path).read_bytes()
-                    ).hexdigest(),
-                )
-                for relative_path in managed_paths
-            },
-        )
-    )
-    state_manager.flush_empty_consolidated_sections()
-    return project
-
-
-def _install_subprocess_stub(
-    monkeypatch: pytest.MonkeyPatch,
-    *,
-    template: Path | None = None,
-    apply_returncode: int = 0,
-    recorded_configs: list[str] | None = None,
-    git_repo: bool = True,
-    git_clean: bool = True,
-    git_available: bool = True,
-) -> list[dict[str, object]]:
-    """Stub subprocess.run, simulating apply, git probes, and verification."""
-    calls: list[dict[str, object]] = []
-    configs = recorded_configs if recorded_configs is not None else []
-
-    def fake_run(argv: object, **kwargs: object) -> subprocess.CompletedProcess:
-        command = tuple(argv)  # type: ignore[arg-type]
-        calls.append(
-            {
-                "argv": command,
-                "cwd": kwargs.get("cwd"),
-                "input": kwargs.get("input"),
-            }
-        )
-        if command[:2] == ("git", "rev-parse"):
-            if not git_available:
-                raise FileNotFoundError("git")
-            if not git_repo:
-                raise subprocess.CalledProcessError(
-                    128, command, stderr="fatal: not a git repository"
-                )
-            return subprocess.CompletedProcess(command, 0, stdout="true\n", stderr="")
-        if command[:2] == ("git", "status"):
-            stdout = b"" if git_clean else b" M tracked.txt\x00"
-            return subprocess.CompletedProcess(command, 0, stdout=stdout, stderr=b"")
-        if command[:2] == ("quickscale", "apply"):
-            working_dir = Path(str(kwargs["cwd"]))
-            configs.append((working_dir / "quickscale.yml").read_text())
-            if apply_returncode == 0 and template is not None:
-                shutil.copytree(template, working_dir, dirs_exist_ok=True)
-            return subprocess.CompletedProcess(
-                command,
-                apply_returncode,
-                stdout="",
-                stderr="apply failed" if apply_returncode else "",
-            )
-        if command[:2] == ("docker", "inspect"):
-            if command[3] == "{{.State.Health.Status}}":
-                return subprocess.CompletedProcess(
-                    command, 0, stdout="healthy", stderr=""
-                )
-            if "Config.Env" in command[3]:
-                return subprocess.CompletedProcess(
-                    command,
-                    0,
-                    stdout=json.dumps(
-                        [
-                            "POSTGRES_DB=iterate_donor",
-                            "POSTGRES_USER=postgres",
-                            "POSTGRES_PASSWORD=postgres",
-                        ]
-                    ),
-                    stderr="",
-                )
-            if "NetworkSettings.Ports" in command[3]:
-                return subprocess.CompletedProcess(
-                    command,
-                    0,
-                    stdout=json.dumps(
-                        {"5432/tcp": [{"HostIp": "127.0.0.1", "HostPort": "55000"}]}
-                    ),
-                    stderr="",
-                )
-            return subprocess.CompletedProcess(command, 0, stdout="true", stderr="")
-        return subprocess.CompletedProcess(
-            command, 0, stdout=f"stdout:{' '.join(command)}", stderr=""
-        )
-
-    monkeypatch.setattr(subprocess, "run", fake_run)
-    return calls
+from _website_migration_iterate_helpers import (
+    _generate_project,
+    _install_subprocess_stub,
+    _interrupt_project_rename_hard,
+    _write_donor,
+    _write_previous_recipient,
+)
 
 
 def test_parse_cli_args_supports_iterate_mode() -> None:
@@ -334,6 +181,10 @@ def test_iterate_dry_run_plans_regeneration_without_mutation(
         "regenerate-recipient",
         "run-fresh-first-migration",
     ]
+    assert (
+        str(_iterate_stage_dir(recipient) / "run" / "iterate-donor")
+        in report.planned_actions[1].targets
+    )
     assert report.changed_files == []
     assert report.verification_results == []
     assert not recipient.exists()
@@ -422,6 +273,9 @@ def test_iterate_executes_regeneration_and_migration(
     assert (recipient / "quickscale.yml").is_file()
     assert not (recipient / "stale.txt").exists()
     assert not _iterate_stage_dir(recipient).exists()
+    assert not _iterate_retained_dir(recipient).exists()
+    assert not recipient_promotion._iterate_promotion_journal(recipient).exists()
+    assert not (recipient / recipient_promotion._PUBLISHED_MARKER).exists()
 
     verification_calls = [
         call
@@ -453,6 +307,48 @@ def test_iterate_blocks_when_apply_fails_and_keeps_the_old_recipient(
     )
     assert (recipient / "quickscale.yml").read_text() == "previous recipient\n"
     assert [call for call in calls if call["argv"][:2] == ("quickscale", "apply")]
+    assert not _iterate_retained_dir(recipient).exists()
+    assert recipient_promotion._iterate_promotion_journal(recipient).is_file()
+    actions = {action.action for action in report.pending_manual_actions}
+    assert "rerun-to-recover-promotion" in actions
+    assert "resume-from-report" not in actions
+
+
+def test_iterate_dry_run_accepts_a_journal_backed_retained_recipient(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    donor = _generate_project(tmp_path / "donor-root", "iterate-donor")
+    template = _generate_project(tmp_path / "template-root", "iterate-donor")
+    recipient = tmp_path / "recipient"
+    _write_previous_recipient(recipient)
+    retained = _iterate_retained_dir(recipient)
+    journal = recipient_promotion._iterate_promotion_journal(recipient)
+    project_dir = _iterate_stage_dir(recipient) / "run" / "iterate-donor"
+    _install_subprocess_stub(monkeypatch, template=template)
+    original_rename = _interrupt_project_rename_hard(monkeypatch, project_dir)
+    with pytest.raises(SystemExit):
+        run_website_migration(
+            WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+        )
+
+    monkeypatch.setattr(recipient_promotion, "_rename_path", original_rename)
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="iterate", donor=donor, recipient=recipient, dry_run=True
+        )
+    )
+
+    assert report.status == "ready"
+    assert retained.is_dir()
+    assert journal.is_file()
+    assert any(
+        check.name == "RECIPIENT-promotion-journal" and check.status == "passed"
+        for check in report.preflight_checks
+    )
+    assert any(
+        check.name == "RECIPIENT-retained-path" and check.status == "passed"
+        for check in report.preflight_checks
+    )
 
 
 def test_plan_website_migration_iterate_returns_a_plan_only(tmp_path: Path) -> None:
@@ -745,3 +641,501 @@ def test_iterate_existing_recipient_accepts_plan_resolved_required_modules(
         check.name == "existing-recipient-baseline" and check.status == "passed"
         for check in report.preflight_checks
     )
+
+
+def test_iterate_dry_run_does_not_create_the_promotion_lock(
+    tmp_path: Path,
+) -> None:
+    donor = _write_donor(tmp_path)
+    recipient = tmp_path / "recipient"
+
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="iterate", donor=donor, recipient=recipient, dry_run=True
+        )
+    )
+
+    assert report.status == "ready"
+    assert not recipient_promotion._iterate_promotion_lock(recipient).exists()
+
+
+def test_promotion_lock_path_resolves_recipient_aliases(tmp_path: Path) -> None:
+    real = tmp_path / "real-recipient"
+    real.mkdir()
+    alias = tmp_path / "alias-recipient"
+    alias.symlink_to(real)
+
+    assert recipient_promotion._iterate_promotion_lock(
+        alias
+    ) == recipient_promotion._iterate_promotion_lock(real)
+
+
+def test_iterate_refuses_a_symlink_recipient_without_creating_a_lock(
+    tmp_path: Path,
+) -> None:
+    """An invalid recipient spelling is refused before the admission lock exists."""
+    donor = _write_donor(tmp_path)
+    target = tmp_path / "target"
+    _write_previous_recipient(target)
+    recipient = tmp_path / "recipient"
+    recipient.symlink_to(target)
+
+    report = run_website_migration(
+        WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+    )
+
+    assert report.status == "blocked"
+    assert any("RECIPIENT must not be a symbolic link" in b for b in report.blockers), (
+        report.blockers
+    )
+    assert not (tmp_path / ".target.promotion.lock").exists()
+    assert not recipient_promotion._iterate_promotion_journal(recipient).exists()
+
+
+def test_iterate_reports_an_unusable_lock_path_structured(tmp_path: Path) -> None:
+    """A lock that cannot be opened becomes a structured blocker, not a usage exit."""
+    donor = _write_donor(tmp_path)
+    recipient = tmp_path / "recipient"
+    _write_previous_recipient(recipient)
+    recipient_promotion._iterate_promotion_lock(recipient).mkdir()
+
+    report = run_website_migration(
+        WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+    )
+
+    assert report.status == "blocked"
+    assert report.phase == "admission"
+    assert any("Could not open the promotion lock" in b for b in report.blockers), (
+        report.blockers
+    )
+
+
+def test_iterate_reports_a_lock_acquisition_failure_structured(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A flock failure becomes a structured admission blocker."""
+    donor = _write_donor(tmp_path)
+    recipient = tmp_path / "recipient"
+    _write_previous_recipient(recipient)
+
+    def fail_flock(descriptor: int, operation: int) -> None:
+        raise OSError(37, "No locks available")
+
+    monkeypatch.setattr(recipient_promotion, "_flock", fail_flock)
+    report = run_website_migration(
+        WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+    )
+
+    assert report.status == "blocked"
+    assert report.phase == "admission"
+    assert any("Could not acquire the promotion lock" in b for b in report.blockers), (
+        report.blockers
+    )
+
+
+def test_iterate_prelock_paths_ignore_live_journal_state(tmp_path: Path) -> None:
+    """A concurrent transition waits on the lock; mutable state is not pre-blocked."""
+    donor = _write_donor(tmp_path)
+    recipient = tmp_path / "recipient"
+    _write_previous_recipient(recipient)
+    stage = _iterate_stage_dir(recipient)
+    stage.mkdir()
+    (stage / "run").mkdir()
+    (stage / "run" / "partial.txt").write_text("transition\n")
+    inputs = WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+
+    assert regeneration._preflight_iterate_paths(inputs) is None
+    report = run_website_migration(inputs)
+
+    assert report.status == "blocked"
+    assert any("unowned staging directory" in b for b in report.blockers), (
+        report.blockers
+    )
+
+
+def test_iterate_refuses_a_non_directory_stage_without_a_lock(
+    tmp_path: Path,
+) -> None:
+    """A never-legitimate stage type is refused before the admission lock."""
+    donor = _write_donor(tmp_path)
+    recipient = tmp_path / "recipient"
+    _write_previous_recipient(recipient)
+    _iterate_stage_dir(recipient).write_text("not a directory\n")
+
+    report = run_website_migration(
+        WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+    )
+
+    assert report.status == "blocked"
+    assert any("unusable staging path" in b for b in report.blockers), report.blockers
+    assert not recipient_promotion._iterate_promotion_lock(recipient).exists()
+
+
+def test_fresh_first_refuses_a_relative_recipient_without_a_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A relative recipient spelling is refused before the admission lock."""
+    donor = _generate_project(tmp_path / "donor-root", "iterate-donor")
+    monkeypatch.chdir(tmp_path)
+    relative = Path("relative-recipient")
+
+    report = run_website_migration(
+        WebsiteMigrationInput(mode="fresh-first", donor=donor, recipient=relative)
+    )
+
+    assert report.status == "blocked"
+    assert any("must be an absolute path" in b for b in report.blockers), (
+        report.blockers
+    )
+    assert not (tmp_path / ".relative-recipient.promotion.lock").exists()
+
+
+def test_iterate_reports_an_unexpected_journal_symlink_structured(
+    tmp_path: Path,
+) -> None:
+    """A journal symlink is a structured blocker, not a usage exit."""
+    donor = _write_donor(tmp_path)
+    recipient = tmp_path / "recipient"
+    _write_previous_recipient(recipient)
+    external = tmp_path / "external-journal.json"
+    external.write_text("{}\n")
+    recipient_promotion._iterate_promotion_journal(recipient).symlink_to(external)
+
+    report = run_website_migration(
+        WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+    )
+
+    assert report.status == "blocked"
+    assert any(
+        "unusable promotion journal path" in b
+        or "unexpected promotion journal path" in b
+        for b in report.blockers
+    ), report.blockers
+    assert not recipient_promotion._iterate_promotion_lock(recipient).exists()
+    assert external.read_text() == "{}\n"
+
+
+def test_iterate_reports_an_invalid_utf8_journal_structured(tmp_path: Path) -> None:
+    """An unverifiable journal is a structured blocked report, not a usage exit."""
+    donor = _write_donor(tmp_path)
+    recipient = tmp_path / "recipient"
+    _write_previous_recipient(recipient)
+    journal = recipient_promotion._iterate_promotion_journal(recipient)
+    original_bytes = b"\xff\xfe\x00not-utf8"
+    journal.write_bytes(original_bytes)
+    report_path = tmp_path / "report.json"
+    stdout = io.StringIO()
+
+    exit_code = run_website_migration_cli(
+        [
+            "iterate",
+            "--donor",
+            str(donor),
+            "--recipient",
+            str(recipient),
+            "--report-path",
+            str(report_path),
+        ],
+        stdout=stdout,
+    )
+
+    assert exit_code == 1
+    assert not report_path.exists()
+    assert journal.read_bytes() == original_bytes
+    _summary, json_payload = stdout.getvalue().strip().split("\n\n", maxsplit=1)
+    parsed = json.loads(json_payload)
+    assert parsed["status"] == "blocked"
+    assert any("malformed promotion journal" in b for b in parsed["blockers"]), parsed[
+        "blockers"
+    ]
+
+
+def test_iterate_prelock_paths_do_not_read_the_journal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The pre-lock distinct-path admission never reads journal content."""
+    donor = _write_donor(tmp_path)
+    recipient = tmp_path / "recipient"
+    _write_previous_recipient(recipient)
+    journal = recipient_promotion._iterate_promotion_journal(recipient)
+    journal.write_text('{"token": "not-read"}\n')
+
+    def fail_token(path: Path) -> str | None:
+        raise AssertionError("pre-lock admission read the promotion journal content")
+
+    monkeypatch.setattr(promotion_paths, "_journal_token", fail_token)
+    inputs = WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+
+    assert regeneration._preflight_iterate_paths(inputs) is None
+
+
+def test_iterate_prelock_recipient_check_uses_one_type_probe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The recipient pre-lock admission does not re-probe its type."""
+    donor = _write_donor(tmp_path)
+    recipient = tmp_path / "recipient"
+    _write_previous_recipient(recipient)
+    original_is_symlink = Path.is_symlink
+
+    def single_probe(path: Path) -> bool:
+        if path == recipient:
+            raise AssertionError("the recipient type must be probed once with lstat")
+        return original_is_symlink(path)
+
+    monkeypatch.setattr(Path, "is_symlink", single_probe)
+    inputs = WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+
+    assert regeneration._preflight_iterate_paths(inputs) is None
+
+
+def test_iterate_without_a_report_path_skips_report_reservations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No report file means no pre-lock promotion-path reservation work."""
+    donor = _write_donor(tmp_path)
+    recipient = tmp_path / "recipient"
+    _write_previous_recipient(recipient)
+
+    def fail_reservations(
+        recipient: Path, *, include_journal: bool = True
+    ) -> tuple[tuple[Path, ...], tuple[Path, ...]]:
+        raise AssertionError("report reservations ran without a report path")
+
+    monkeypatch.setattr(promotion_paths, "_reserved_promotion_paths", fail_reservations)
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="iterate", donor=donor, recipient=recipient, dry_run=True
+        )
+    )
+
+    assert report.status == "ready"
+
+
+def test_iterate_prelock_report_admission_is_content_independent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first admission reserves fixed paths; journal paths come under the lock."""
+    donor = _write_donor(tmp_path)
+    recipient = tmp_path / "recipient"
+    _write_previous_recipient(recipient)
+    calls: list[bool] = []
+    original = promotion_paths._reserved_promotion_paths
+
+    def recording(
+        recipient: Path, *, include_journal: bool = True
+    ) -> tuple[tuple[Path, ...], tuple[Path, ...]]:
+        calls.append(include_journal)
+        return original(recipient, include_journal=include_journal)
+
+    monkeypatch.setattr(promotion_paths, "_reserved_promotion_paths", recording)
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="iterate",
+            donor=donor,
+            recipient=recipient,
+            dry_run=True,
+            report_path=tmp_path / "report.json",
+        )
+    )
+
+    assert report.status == "ready"
+    assert calls
+    assert calls[0] is False
+    assert True in calls
+
+
+def test_iterate_existing_recipient_refuses_an_invalid_journal_before_mutation(
+    tmp_path: Path,
+) -> None:
+    """An unverifiable journal blocks in-place iterate in either report mode."""
+    donor = _generate_project(tmp_path / "donor-root", "iterate-donor")
+    recipient = _generate_project(tmp_path / "recipient-root", "iterate-donor")
+    journal = recipient_promotion._iterate_promotion_journal(recipient)
+    original_bytes = b"\xff\xfeexisting"
+    journal.write_bytes(original_bytes)
+
+    for report_path in (None, tmp_path / "report.json"):
+        argv = [
+            "iterate",
+            "--donor",
+            str(donor),
+            "--recipient",
+            str(recipient),
+            "--existing-recipient",
+        ]
+        if report_path is not None:
+            argv.extend(["--report-path", str(report_path)])
+        exit_code = run_website_migration_cli(argv, stdout=io.StringIO())
+
+        assert exit_code == 1
+        if report_path is not None:
+            assert not report_path.exists()
+        assert not (recipient / "MIGRATION_PROMPT.md").exists()
+        assert journal.read_bytes() == original_bytes
+
+
+def test_iterate_existing_recipient_refuses_an_under_lock_journal_eio(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An under-lock journal inspection failure never reaches in-place mutation."""
+    donor = _generate_project(tmp_path / "donor-root", "iterate-donor")
+    template = _generate_project(tmp_path / "template-root", "iterate-donor")
+    recipient = _generate_project(tmp_path / "recipient-root", "iterate-donor")
+    journal = recipient_promotion._iterate_promotion_journal(recipient)
+    journal.write_text("{}\n")
+    original_lstat = Path.lstat
+    journal_probes: list[int] = []
+
+    def flaky_lstat(path: Path) -> os.stat_result:
+        if path == journal:
+            journal_probes.append(1)
+            if len(journal_probes) >= 2:
+                raise OSError(5, "Input/output error")
+        return original_lstat(path)
+
+    monkeypatch.setattr(Path, "lstat", flaky_lstat)
+    _install_subprocess_stub(monkeypatch, template=template)
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="iterate", donor=donor, recipient=recipient, existing_recipient=True
+        )
+    )
+
+    assert report.status == "blocked"
+    assert any(
+        "Could not inspect the promotion journal" in b for b in report.blockers
+    ), report.blockers
+    assert not (recipient / "MIGRATION_PROMPT.md").exists()
+    assert journal.read_text() == "{}\n"
+
+
+def test_ordinary_apply_keeps_sibling_staging_under_a_nested_tmpdir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A TMPDIR inside the destination cannot select the iterate scratch root."""
+    donor = _write_donor(tmp_path)
+    config = regeneration._read_donor_config(donor)
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "quickscale.yml").write_text((donor / "quickscale.yml").read_text())
+    nested = project / "tmp"
+    nested.mkdir()
+    cache = tmp_path / ".scratch-cache"
+    cache.mkdir()
+    stale = tmp_path / ".scratch-stale"
+    stale.mkdir()
+    (stale / promotion_filesystem._STAGE_MARKER).write_text("stale\n")
+    empty = tmp_path / ".scratch-empty"
+    empty.mkdir()
+    (empty / promotion_filesystem._STAGE_MARKER).write_text("")
+    wrong = tmp_path / ".scratch-wrong"
+    wrong.mkdir()
+    (wrong / promotion_filesystem._STAGE_MARKER).write_text(
+        "0123456789abcdef0123456789abcdef\n"
+    )
+    malformed = tmp_path / ".scratch-malformed"
+    malformed.mkdir()
+    (malformed / promotion_filesystem._STAGE_MARKER).write_bytes(b"\xff\xfe")
+    original_tempdir = tempfile.tempdir
+    original_mkdtemp = tempfile.mkdtemp
+    original_gettempdir = tempfile.gettempdir
+    staged_parents: list[object] = []
+
+    def stop_mkdtemp(*args: object, **kwargs: object) -> str:
+        staged_parents.append(kwargs.get("dir"))
+        raise SystemExit("stop before generation")
+
+    def no_gettempdir() -> str:
+        raise AssertionError("ordinary apply must not probe the ambient temp dir")
+
+    monkeypatch.setattr(tempfile, "mkdtemp", stop_mkdtemp)
+    monkeypatch.setattr(tempfile, "gettempdir", no_gettempdir)
+    try:
+        for tmpdir in (project, nested, cache, stale, empty, wrong, malformed):
+            monkeypatch.setenv("TMPDIR", str(tmpdir))
+            monkeypatch.setattr(tempfile, "tempdir", None)
+            with pytest.raises(SystemExit):
+                cli_generation._generate_with_existing_config(
+                    config,
+                    project,
+                    project / "quickscale.yml",
+                    False,
+                )
+    finally:
+        monkeypatch.setattr(tempfile, "mkdtemp", original_mkdtemp)
+        monkeypatch.setattr(tempfile, "gettempdir", original_gettempdir)
+        monkeypatch.setattr(tempfile, "tempdir", original_tempdir)
+
+    assert staged_parents == [str(tmp_path)] * 7
+
+
+def test_iterate_refuses_a_non_replaceable_recipient_before_the_lock(
+    tmp_path: Path,
+) -> None:
+    """A refused non-QuickScale recipient leaves no promotion lock behind."""
+    donor = _write_donor(tmp_path)
+    recipient = tmp_path / "recipient"
+    recipient.mkdir()
+    (recipient / "keep.txt").write_text("keep\n")
+    lock = recipient_promotion._iterate_promotion_lock(recipient)
+
+    report = run_website_migration(
+        WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+    )
+
+    assert report.status == "blocked"
+    assert any("non-QuickScale RECIPIENT" in b for b in report.blockers), (
+        report.blockers
+    )
+    assert not lock.exists()
+    assert (recipient / "keep.txt").read_text() == "keep\n"
+
+
+def test_iterate_scratch_marker_matches_the_cli_contract() -> None:
+    """The CLI's scratch marker name cannot drift from the promotion writer."""
+    assert cli_generation._ITERATE_SCRATCH_MARKER == promotion_filesystem._STAGE_MARKER
+
+
+def test_iterate_refuses_an_unlistable_recipient_before_the_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A pre-lock enumeration failure is a structured refusal without a lock."""
+    donor = _write_donor(tmp_path)
+    recipient = tmp_path / "recipient"
+    recipient.mkdir()
+    lock = recipient_promotion._iterate_promotion_lock(recipient)
+    original_iterdir = Path.iterdir
+
+    def denied(path: Path) -> object:
+        if path == recipient:
+            raise PermissionError(13, "Permission denied")
+        return original_iterdir(path)
+
+    monkeypatch.setattr(preflight, "_list_directory", denied)
+    report = run_website_migration(
+        WebsiteMigrationInput(mode="iterate", donor=donor, recipient=recipient)
+    )
+
+    assert report.status == "blocked"
+    assert any("Could not inspect RECIPIENT path" in b for b in report.blockers), (
+        report.blockers
+    )
+    assert not lock.exists()
+
+
+def test_iterate_existing_recipient_accepts_a_dotdot_spelling(tmp_path: Path) -> None:
+    """An in-place run does not move the recipient, so its spelling is not constrained."""
+    donor = _write_donor(tmp_path)
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    recipient = tmp_path / "recipient"
+    _write_previous_recipient(recipient)
+    inputs = WebsiteMigrationInput(
+        mode="iterate",
+        donor=donor,
+        recipient=tools / ".." / "recipient",
+        existing_recipient=True,
+    )
+
+    assert regeneration._preflight_iterate_paths(inputs) is None

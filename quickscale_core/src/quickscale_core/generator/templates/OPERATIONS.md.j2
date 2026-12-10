@@ -28,12 +28,12 @@ NOCREATEDB       — cannot create databases
 NOCREATEROLE     — cannot create other roles
 ```
 
-## RUNTIME_DATABASE_URL
+## QS_RUNTIME_DB_URL
 
 The generated settings support two database connection URLs:
 
-- **`DATABASE_URL`** — superuser connection (used for migrations). The pre-deploy bootstrap (`predeploy.sh`) sets ``QUICKSCALE_PRIVILEGED_COMMAND=migrate RUNTIME_DATABASE_URL=""`` as a one-shot inline prefix so schema changes use the superuser role.
-- **`RUNTIME_DATABASE_URL`** — restricted runtime role connection (required for runtime serving). When set, the app uses this URL for all runtime queries. If unset during runtime serving, the app raises a clear error instead of falling back to the privileged superuser `DATABASE_URL` (fail-closed). During one-shot privileged commands, `RUNTIME_DATABASE_URL` is cleared so the superuser `DATABASE_URL` is used (schema changes require elevated privileges).
+- **`DATABASE_URL`** — superuser connection (used by the pre-deploy bootstrap for runtime-role provisioning and migrations). The pre-deploy bootstrap (`predeploy.sh`) runs `migrate` in the one-shot privileged command mode and clears the restricted runtime URL so schema changes use the superuser role; `start.sh` strips `DATABASE_URL`, `DATABASE_PUBLIC_URL`{% if serving_strip_env_display %}, {{ serving_strip_env_display }}{% endif %} before serving.
+- **`QS_RUNTIME_DB_URL`** — restricted runtime role connection (required for runtime serving). When set, the app uses this URL for all runtime queries. If unset during runtime serving, the app raises a clear error instead of falling back to the privileged superuser `DATABASE_URL` (fail-closed). During one-shot privileged commands, `QS_RUNTIME_DB_URL` is cleared so the superuser `DATABASE_URL` is used (schema changes require elevated privileges).
 
 ### Development (Docker Compose)
 
@@ -41,7 +41,7 @@ When you start the project with Docker Compose:
 
 1. The `db/init.sql` script runs automatically inside the PostgreSQL container on first start.
 2. It creates the `{{ runtime_db_role }}` role with `NOSUPERUSER` and `NOBYPASSRLS`.
-3. Both `DATABASE_URL` (superuser) and `RUNTIME_DATABASE_URL` (runtime role) are set in the backend service environment.
+3. Both `DATABASE_URL` (superuser) and `QS_RUNTIME_DB_URL` (runtime role) are set in the backend service environment.
 
 Migrations do not run when the Compose stack boots. Apply them explicitly
 before the first boot (the same command the pre-deploy bootstrap uses):
@@ -51,25 +51,29 @@ docker compose run --rm backend ./predeploy.sh
 ```
 
 `docker compose run` starts the backend's database dependency for the one-off
-container, so this works with the stack stopped. The script sets the one-shot
-``QUICKSCALE_PRIVILEGED_COMMAND=migrate RUNTIME_DATABASE_URL=""`` inline prefix,
-so the superuser ``DATABASE_URL`` is used for schema changes.
+container, so this works with the stack stopped. The script selects the one-shot
+privileged migrate command and clears the runtime URL, so the superuser
+``DATABASE_URL`` is used for schema changes.
 
 ### Production (Railway / Manual Deploy)
 
 On Railway, the platform auto-injects `DATABASE_URL` with a superuser connection.
 
-**With `quickscale deploy railway` (automatic):** the deploy sets `RUNTIME_DB_ROLE`
-(`{{ runtime_db_role }}`), a generated `RUNTIME_DB_PASSWORD`, and `RUNTIME_DATABASE_URL`. Railway runs
-`./predeploy.sh` (from `railway.json`'s `deploy.preDeployCommand`) before the new deployment
-starts: it applies migrations and creates the database cache table under the superuser
-`DATABASE_URL`. When the deployment boots, `start.sh` connects with `DATABASE_URL` and creates or
-updates that `NOSUPERUSER`/`NOBYPASSRLS` runtime role before serving. A failed pre-deploy step
-aborts promotion and leaves the previous deployment live, but the shared schema may already be
-ahead, so migrations must remain backward-compatible until the new deployment is accepted.
+**With `quickscale deploy railway` (automatic):** the deploy sets `QS_RUNTIME_DB_ROLE`
+(`{{ runtime_db_role }}`), a generated `QS_RUNTIME_DB_PASSWORD`, and `QS_RUNTIME_DB_URL`. It applies
+`./predeploy.sh` as the service's pre-deploy command through the Railway API before the new deployment
+starts: it creates or updates that `NOSUPERUSER`/`NOBYPASSRLS` runtime role from
+`QS_RUNTIME_DB_PASSWORD`, applies migrations and creates the database cache table under the
+superuser `DATABASE_URL`. When the deployment boots, `start.sh` strips `DATABASE_URL`,
+`DATABASE_PUBLIC_URL`{% if serving_strip_env_display %}, {{ serving_strip_env_display }}{% endif %} from the environment and
+serves through the restricted `QS_RUNTIME_DB_URL`, so none of the inherited privileged keys reaches
+the web process. Configure the dedicated backup URLs on the separate maintenance job, and keep the
+superuser URL out of any project `.env` or `settings.ini` available to the serving image. A failed pre-deploy step aborts promotion
+and leaves the previous deployment live, but the shared schema may already be ahead, so migrations
+must remain backward-compatible until the new deployment is accepted.
 
-**Manual deploy:** leave `RUNTIME_DB_PASSWORD` unset (`start.sh` then skips role creation) and
-enable RLS enforcement yourself. Run `./predeploy.sh` once against the target database before
+**Manual deploy:** leave `QS_RUNTIME_DB_PASSWORD` unset (`predeploy.sh` then skips role creation)
+and enable RLS enforcement yourself. Run `./predeploy.sh` once against the target database before
 the serving container starts, because the serving container never applies migrations.
 
 1. Connect to your Railway PostgreSQL database:
@@ -93,12 +97,12 @@ the serving container starts, because the serving container never applies migrat
 {% endfor %}
    ```
 
-3. Set `RUNTIME_DATABASE_URL` in your Railway environment:
+3. Set `QS_RUNTIME_DB_URL` in your Railway environment:
    ```
-   RUNTIME_DATABASE_URL=postgresql://{{ runtime_db_role }}:<password>@<host>:<port>/<database>
+   QS_RUNTIME_DB_URL=postgresql://{{ runtime_db_role }}:<password>@<host>:<port>/<database>
    ```
 
-4. The app's `predeploy.sh` automatically uses `DATABASE_URL` (superuser) for migrations (with the one-shot `QUICKSCALE_PRIVILEGED_COMMAND=migrate RUNTIME_DATABASE_URL=""` inline prefix), and the app uses `RUNTIME_DATABASE_URL` for runtime requests.
+4. The app's `predeploy.sh` automatically uses `DATABASE_URL` (superuser) for migrations (by selecting the one-shot privileged command mode and clearing the runtime URL), and the app uses `QS_RUNTIME_DB_URL` for runtime requests.
 
 ## Probes
 
@@ -106,11 +110,48 @@ The generated project serves two separate probes:
 
 - `/healthcheck/` — **liveness**. Returns `200 OK` without touching the database, so a process
   that is alive but waiting for its database is not restarted.
-- `/ready/` — **readiness**. Returns `200 OK` only while the database is reachable and every
-  migration is applied, and `503 NOT READY` otherwise. Railway uses it as the deployment
-  healthcheck, so a deployment that skipped `./predeploy.sh` is never promoted to serve traffic.
+- `/ready/` — **readiness**. Returns `200 OK` only while the database is reachable, every
+  migration is applied, and — when the database-backed cache is selected — its cache table
+  exists. It returns `503 NOT READY` for an unreachable database, a pending migration or a
+  missing selected cache table; an unimportable cache backend or a database-cache entry without a
+  usable `LOCATION` fails the request instead. Railway uses it as the deployment healthcheck, so
+  a deployment that reaches it without the database, schema or selected cache table in place is
+  not promoted to serve traffic.
 
-> **Note:** If you change `RUNTIME_DATABASE_URL` after deploying, restart the app services so the new connection takes effect.
+> **Note:** If you change `QS_RUNTIME_DB_URL` after deploying, restart the app services so the new connection takes effect.
+
+## Concurrency
+
+`start.sh` runs one Gunicorn worker with 4 threads, so a container serves 4 requests at once. A
+thread waiting on the database or a vendor API lets another run, and each extra thread costs a few
+megabytes where each extra worker loads another copy of the application, so raise threads before
+workers:
+
+- `GUNICORN_THREADS` — threads per worker (default `4`).
+- `GUNICORN_WORKERS`, then `WEB_CONCURRENCY` — worker processes (default `1`). Add workers only
+  when the container's CPU stays saturated.
+
+Each thread keeps its own persistent database connection, so plan for up to workers × threads
+PostgreSQL connections per replica. Set these variables rather than `--workers` or `--threads` in
+`GUNICORN_CMD_ARGS`: `start.sh` passes both flags on the command line, which Gunicorn applies after
+that variable. With more than one thread Gunicorn runs its `gthread` worker, whose `--timeout 60`
+restarts a stalled worker but does not cut off a single slow request.
+
+## Logging
+
+Django application records and Gunicorn access events are JSON lines. `gunicorn.conf.py` binds the
+access handlers to the same shared formatter and redaction policy the application `LOGGING`
+configuration uses, so an access line carries method, path without its query string, status,
+bytes sent, request time and client address. URL query strings, full UUIDs and other token-shaped
+path segments, email addresses and referrers never reach the output. Keep `gunicorn.conf.py` at the
+project root and let `start.sh` pass `--config ./gunicorn.conf.py`; an inline `--access-logformat`
+or a different config bypasses the policy. Gunicorn applies `GUNICORN_CMD_ARGS` after the config
+file, so `start.sh` refuses a service-level `--access-logformat`, `--logger-class` or
+`--log-config` override (including unambiguous abbreviations) instead of silently logging raw
+request targets. The refusal matches a whole option token at the start of the variable or after
+whitespace, so an unrelated value containing the same text is left alone. The generated content
+check verifies the text; after deployment, confirm the active `--config` line and one JSON access
+line.
 
 ### Verifying the runtime role
 
@@ -153,21 +194,32 @@ The runtime role needs `USAGE` on `public`. If you revoke and recreate the role,
 
 Uploaded media would live inside the container and disappear on the next redeploy. Configure the
 storage module with an S3-compatible backend in `quickscale.yml` and run `quickscale apply`, or
-set `QUICKSCALE_ALLOW_LOCAL_MEDIA=1` only for a development or test deployment that accepts the
+set `QS_ALLOW_LOCAL_MEDIA=1` only for a development or test deployment that accepts the
 loss.
 
 ### "/ready/ returns 503"
 
-The database is unreachable or at least one migration is unapplied. Run `./predeploy.sh` against
-the target database, then restart the deployment. A liveness failure is separate: `/healthcheck/`
-touches no database.
+The database is unreachable, at least one migration is unapplied, or the database-backed cache's
+table is missing. Run `./predeploy.sh` against the target database, then restart the deployment.
+A liveness failure is separate: `/healthcheck/` touches no database.
 
 ### Migrations fail with "permission denied"
 
-Ensure you are running migrations with `DATABASE_URL` (superuser), not `RUNTIME_DATABASE_URL`. The generated `predeploy.sh` handles this automatically with the one-shot `QUICKSCALE_PRIVILEGED_COMMAND=migrate` inline prefix. If you run migrations manually:
+Ensure you are running migrations with `DATABASE_URL` (superuser), not `QS_RUNTIME_DB_URL`. The generated `predeploy.sh` handles this automatically with the one-shot `QS_PRIVILEGED_COMMAND=migrate` inline prefix. If you run migrations manually:
 
 ```bash
 # Override the runtime URL to use the superuser connection
 # (one-shot inline prefix — never persistent configuration)
-QUICKSCALE_PRIVILEGED_COMMAND=migrate RUNTIME_DATABASE_URL="" python manage.py migrate --noinput
+QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" python manage.py migrate --noinput
+```
+
+### The database cache table is missing
+
+With the database-backed cache selected, create its table under the production
+settings and the one-shot privileged mode. Django's command creates a table
+only for a database-backed cache and is a no-op for Redis or another
+non-database backend:
+
+```bash
+DJANGO_SETTINGS_MODULE={{ package_name }}.settings.production QS_PRIVILEGED_COMMAND=createcachetable QS_RUNTIME_DB_URL="" python manage.py createcachetable
 ```

@@ -4,11 +4,13 @@ import hashlib
 import io
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
 import pytest
 import quickscale_core.schema as schema_module
+import quickscale_devtools.report_rendering as report_rendering
 from quickscale_core.advisory_lock import AdvisoryLock
 from quickscale_core.schema.state_schema import (
     ManagedFileRecord,
@@ -29,15 +31,31 @@ from quickscale_devtools.website_migration import (
 )
 from quickscale_devtools.website_migration.constants import VERIFICATION_COMMAND_SPECS
 from quickscale_devtools.website_migration.services import (
+    RecipientServicesRun,
+    _anonymous_database_volumes,
     _database_override_path,
-    _recipient_services_prefix,
+    _recipient_database_url,
+    _write_database_override,
 )
 from quickscale_devtools.website_migration.symbol_merge import (
     append_missing_generated_symbols,
 )
-from quickscale_devtools.website_migration.verification_environment import (
+from quickscale_devtools.website_migration.project_environment import (
     project_ci_test_environment,
     project_declared_runtime_database_url,
+)
+from _website_migration_docker_doubles import (
+    RESERVED_DATABASE_PORTS as _RESERVED_DATABASE_PORTS,
+)
+
+from quickscale_devtools.website_migration.verification_environment import (
+    VerificationComposeIdentity,
+    VerificationComposeService,
+    VerificationComposeVolume,
+    owned_verification_volumes,
+    remove_owned_verification_volumes,
+    resolve_verification_compose_identity,
+    verification_compose_project_name,
 )
 
 EXPECTED_VERIFICATION_SEQUENCE = [
@@ -60,14 +78,36 @@ EXPECTED_VERIFICATION_SEQUENCE = [
 
 
 def _compose_argv(
-    recipient: Path, *tail: str, override: bool = False
+    recipient: Path, project_name: str, *tail: str, override: bool = False
 ) -> tuple[str, ...]:
-    """Build the expected Compose argv for the recipient lifecycle."""
-    argv = ["docker", "compose", "-f", str(recipient / "docker-compose.yml")]
+    """Build an expected file-backed Compose argv (the identity resolution)."""
+    argv = [
+        "docker",
+        "compose",
+        "--project-name",
+        project_name,
+        "-f",
+        str(recipient / "docker-compose.yml"),
+    ]
     if override:
-        argv.extend(["-f", str(_database_override_path(recipient))])
+        argv.extend(["-f", str(_database_override_path(recipient, project_name))])
     argv.extend(tail)
     return tuple(argv)
+
+
+def _compose_model_argv(project_name: str, *tail: str) -> tuple[str, ...]:
+    """Build an expected frozen-model Compose argv (start or teardown)."""
+    return ("docker", "compose", "--project-name", project_name, "-f", "-", *tail)
+
+
+def _compose_project_name_from_calls(
+    calls: list[tuple[tuple[str, ...], Path]],
+) -> str:
+    """Return the run-owned project name the lifecycle actually used."""
+    for command, _cwd in calls:
+        if command[:3] == ("docker", "compose", "--project-name"):
+            return command[3]
+    raise AssertionError(f"No run-owned Compose call was recorded: {calls}")
 
 
 def _docker_inspect_result(
@@ -78,6 +118,20 @@ def _docker_inspect_result(
     if inspect_format == "{{.State.Health.Status}}":
         return subprocess.CompletedProcess(
             command_tuple, 0, stdout="healthy", stderr=""
+        )
+    if "Config.Labels" in inspect_format:
+        container = command_tuple[4]
+        project = container.removesuffix("_db")
+        return subprocess.CompletedProcess(
+            command_tuple,
+            0,
+            stdout=json.dumps(
+                {
+                    "com.docker.compose.project": project,
+                    "com.docker.compose.service": "db",
+                }
+            ),
+            stderr="",
         )
     if "Config.Env" in inspect_format:
         return subprocess.CompletedProcess(
@@ -92,16 +146,152 @@ def _docker_inspect_result(
             ),
             stderr="",
         )
+    if "Mounts" in inspect_format:
+        return subprocess.CompletedProcess(
+            command_tuple, 0, stdout=json.dumps([]), stderr=""
+        )
     if "NetworkSettings.Ports" in inspect_format:
+        container = command_tuple[4]
+        project = container.removesuffix("_db")
+        database_port = _RESERVED_DATABASE_PORTS.get(project)
+        if database_port is None:
+            raise AssertionError(
+                f"No reserved database publication was recorded for {project}."
+            )
         return subprocess.CompletedProcess(
             command_tuple,
             0,
             stdout=json.dumps(
-                {"5432/tcp": [{"HostIp": "127.0.0.1", "HostPort": "55000"}]}
+                {"5432/tcp": [{"HostIp": "127.0.0.1", "HostPort": database_port}]}
             ),
             stderr="",
         )
     return subprocess.CompletedProcess(command_tuple, 0, stdout="true", stderr="")
+
+
+_VERIFICATION_VOLUME_KEYS = ("postgres_data", "static_volume", "media_volume")
+
+
+_VERIFICATION_DATABASE_PUBLICATION = re.compile(r"127\.0\.0\.1:(\d+):5432")
+
+
+def _reserved_database_port(command_tuple: tuple[str, ...]) -> str | None:
+    """Return the reserved loopback port the override file names, if any."""
+    compose_files = [
+        Path(command_tuple[index + 1])
+        for index, token in enumerate(command_tuple[:-1])
+        if token == "-f" and command_tuple[index + 1] != "-"
+    ]
+    if not compose_files:
+        return None
+    try:
+        text = compose_files[-1].read_text()
+    except OSError:
+        return None
+    match = _VERIFICATION_DATABASE_PUBLICATION.search(text)
+    return match.group(1) if match else None
+
+
+def _verification_compose_config(
+    command_tuple: tuple[str, ...],
+    *,
+    volume_keys: tuple[str, ...] = _VERIFICATION_VOLUME_KEYS,
+) -> subprocess.CompletedProcess[str]:
+    """Return a Compose ``config`` payload for the run-owned project.
+
+    The db service publishes the reserved loopback port the run's override file
+    names, so the resolver and the database URL see the same binding a real
+    Compose run reports after the override replaces the project's publications.
+    """
+    project_name = command_tuple[3]
+    database_port = _reserved_database_port(command_tuple)
+    if database_port is not None:
+        _RESERVED_DATABASE_PORTS[project_name] = database_port
+    db_service: dict[str, object] = {"container_name": f"{project_name}_db"}
+    if database_port is not None:
+        db_service["ports"] = [
+            {
+                "mode": "ingress",
+                "host_ip": "127.0.0.1",
+                "target": 5432,
+                "published": database_port,
+                "protocol": "tcp",
+            }
+        ]
+    return subprocess.CompletedProcess(
+        command_tuple,
+        0,
+        stdout=json.dumps(
+            {
+                "name": project_name,
+                "services": {"db": db_service},
+                "volumes": {
+                    key: {"name": f"{project_name}_{key}"} for key in volume_keys
+                },
+            }
+        ),
+        stderr="",
+    )
+
+
+def _docker_verification_result(
+    command_tuple: tuple[str, ...],
+    *,
+    volume_keys: tuple[str, ...] = _VERIFICATION_VOLUME_KEYS,
+    foreign_volume: str | None = None,
+    volume_list_returncode: int = 0,
+) -> subprocess.CompletedProcess[str]:
+    """Return the stub result for one verification Docker call."""
+    if command_tuple[:2] == ("docker", "inspect"):
+        return _docker_inspect_result(command_tuple)
+    if command_tuple[:3] == ("docker", "compose", "--project-name"):
+        if "config" in command_tuple:
+            return _verification_compose_config(command_tuple, volume_keys=volume_keys)
+        return subprocess.CompletedProcess(command_tuple, 0, stdout="", stderr="")
+    if command_tuple[:3] == ("docker", "volume", "ls"):
+        if volume_list_returncode != 0:
+            return subprocess.CompletedProcess(
+                command_tuple, volume_list_returncode, stdout="", stderr="list failed"
+            )
+        project_name = next(
+            token.removeprefix("label=com.docker.compose.project=")
+            for token in command_tuple
+            if token.startswith("label=com.docker.compose.project=")
+        )
+        names = [f"{project_name}_{key}" for key in volume_keys]
+        if foreign_volume is not None:
+            names.append(foreign_volume)
+        return subprocess.CompletedProcess(
+            command_tuple, 0, stdout="\n".join(names), stderr=""
+        )
+    if command_tuple[:3] == ("docker", "volume", "inspect"):
+        volume_name = command_tuple[-1]
+        labels: dict[str, str] | None = None
+        for key in volume_keys:
+            suffix = f"_{key}"
+            if volume_name.endswith(suffix):
+                labels = {
+                    "com.docker.compose.project": volume_name[: -len(suffix)],
+                    "com.docker.compose.volume": key,
+                }
+                break
+        if foreign_volume is not None and volume_name == foreign_volume:
+            labels = {
+                "com.docker.compose.project": "another-checkout",
+                "com.docker.compose.volume": "postgres_data",
+            }
+        return subprocess.CompletedProcess(
+            command_tuple,
+            0,
+            stdout=json.dumps({"Name": volume_name, "Labels": labels}),
+            stderr="",
+        )
+    if command_tuple[:3] == ("docker", "volume", "rm"):
+        return subprocess.CompletedProcess(command_tuple, 0, stdout="", stderr="")
+    joined = " ".join(command_tuple)
+    return subprocess.CompletedProcess(
+        command_tuple, 0, stdout=f"stdout:{joined}", stderr=f"stderr:{joined}"
+    )
 
 
 def _write_project(
@@ -198,7 +388,7 @@ def _write_project(
         f'WSGI_APPLICATION = "{package}.wsgi.application"\n'
         f'DATABASE_NAME = "{package}"\n'
         f'LOGGER = "{package}"\n'
-        f'RUNTIME_DB_ROLE = "{package}_app"\n'
+        f'QS_RUNTIME_DB_ROLE = "{package}_app"\n'
     )
     (settings_dir / "local.py").write_text(
         f'"""Local development settings for {slug}. {marker}-local-marker"""\n'
@@ -207,19 +397,32 @@ def _write_project(
     (settings_dir / "production.py").write_text(
         f'"""{marker}-production-marker {slug}"""\n'
         "import dj_database_url\n"
-        "import os\n"
         "from decouple import config\n"
-        "from quickscale_core.runtime.settings import resolve_runtime_database_url\n"
-        '\n_runtime_db_url = config("RUNTIME_DATABASE_URL", default=None)\n'
-        'database_url = config("DATABASE_URL", default=None)\n'
-        '_privileged_command = os.environ.get("QUICKSCALE_PRIVILEGED_COMMAND", "")\n'
-        '_non_db_command = os.environ.get("QUICKSCALE_NON_DB_COMMAND", "")\n'
+        "from quickscale_core.runtime.env import (\n"
+        "    allow_local_media,\n"
+        "    non_db_command,\n"
+        "    privileged_command,\n"
+        "    runtime_database_url,\n"
+        ")\n"
+        "from quickscale_core.runtime.privilege import bypass_rls_enabled\n"
+        "from quickscale_core.runtime.settings import (\n"
+        "    process_serves_requests,\n"
+        "    resolve_runtime_database_url,\n"
+        ")\n"
+        "\n"
+        '_project_settings_probe = config("SECRET_KEY", default="")\n'
+        "database_url = None if process_serves_requests() else config("
+        '"DATABASE_URL", default=None)\n'
+        "_runtime_db_url = runtime_database_url(config)\n"
+        "_privileged_command = privileged_command()\n"
+        "_non_db_command = non_db_command()\n"
+        "_allow_local_media = allow_local_media(config)\n"
         "_db_url = resolve_runtime_database_url(\n"
         "    runtime_database_url=_runtime_db_url,\n"
         "    database_url=database_url,\n"
         "    privileged_command=_privileged_command,\n"
         "    non_db_command=_non_db_command,\n"
-        '    allow_bypass_rls=os.environ.get("QUICKSCALE_ALLOW_BYPASSRLS") == "1",\n'
+        "    allow_bypass_rls=bypass_rls_enabled(),\n"
         ")\n"
         'DATABASES = {"default": dj_database_url.parse(_db_url)}\n'
         f'DEFAULT_FROM_EMAIL = "noreply@{slug}.com"\n'
@@ -240,9 +443,9 @@ def _write_project(
     (root / "predeploy.sh").write_text(
         "#!/usr/bin/env bash\n"
         "set -e\n"
-        'QUICKSCALE_PRIVILEGED_COMMAND=migrate RUNTIME_DATABASE_URL="" python manage.py migrate --noinput\n'
+        'QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" python manage.py migrate --noinput\n'
         'if [[ -z "${REDIS_URL:-}" ]]; then\n'
-        '  QUICKSCALE_PRIVILEGED_COMMAND=createcachetable RUNTIME_DATABASE_URL="" python manage.py createcachetable\n'
+        '  QS_PRIVILEGED_COMMAND=createcachetable QS_RUNTIME_DB_URL="" python manage.py createcachetable\n'
         "fi\n"
     )
 
@@ -253,6 +456,8 @@ def _write_project(
     (frontend_src / "App.tsx").write_text(
         f"export default function App() {{ return '{marker}-app'; }}\n"
     )
+    (root / "templates").mkdir(parents=True, exist_ok=True)
+    (root / "templates" / "dashboard.html").write_text(f"<h1>Welcome to {slug}</h1>\n")
     (frontend_src / "pages" / "Dashboard.tsx").write_text(
         f"export default '{marker}-dashboard';\n"
     )
@@ -267,14 +472,19 @@ def _write_project(
     )
 
     # The project-owned design layer every current-release showcase_react
-    # project carries (SA214 slice d). Markers keep donor and recipient
-    # versions distinguishable so copy assertions see the port.
+    # project carries. Markers keep donor and recipient versions
+    # distinguishable so copy assertions see the port.
     design_root = root / "frontend" / "design"
     (design_root / "fonts").mkdir(parents=True, exist_ok=True)
     (design_root / "brand").mkdir(parents=True, exist_ok=True)
     (design_root / "tokens.css").write_text(
-        f"/* {marker}-design-tokens {slug} */\n:root {{ --primary: 240 5.9% 10%; }}\n"
+        f"/* {marker}-design-tokens {slug} */\n"
+        '@import "tailwindcss";\n'
+        "@theme inline { --color-primary: var(--primary); }\n"
+        ":root { --primary: oklch(0.21 0.006 285.884); }\n"
     )
+    # A donor may carry extra design-layer files; the Tailwind 4 entry is what
+    # the migration validates, and the port still copies the rest.
     (design_root / "tailwind.preset.js").write_text(
         f"// {marker}-design-preset {slug}\nexport default {{}};\n"
     )
@@ -330,7 +540,7 @@ def _write_project(
         (root / "Dockerfile").write_text(
             "FROM python:3.14-slim-bookworm\n"
             f"ENV DJANGO_SETTINGS_MODULE={package}.settings.production\n"
-            "RUN QUICKSCALE_NON_DB_COMMAND=collectstatic python manage.py collectstatic --noinput\n"
+            "RUN QS_NON_DB_COMMAND=collectstatic python manage.py collectstatic --noinput\n"
             "HEALTHCHECK --interval=30s \\\n"
             '    CMD python -c "print(1)"\n'
             'CMD ["./start.sh"]\n'
@@ -344,7 +554,7 @@ def _write_project(
             "    environment:\n"
             f"      - DJANGO_SETTINGS_MODULE={package}.settings.local\n"
             f"      - DATABASE_URL=postgresql://postgres:postgres@db:5432/{package}\n"
-            f"      - RUNTIME_DATABASE_URL=postgresql://{package}_app:{package}_app_password@db:5432/{package}\n"
+            f"      - QS_RUNTIME_DB_URL=postgresql://{package}_app:{package}_app_password@db:5432/{package}\n"
             "    command: python manage.py runserver 0.0.0.0:8000\n"
             f"# {marker}-compose-marker\n"
         )
@@ -380,17 +590,24 @@ def _write_project(
 def _install_verification_success_stub(
     monkeypatch: pytest.MonkeyPatch,
     env_calls: list[tuple[tuple[str, ...], dict[str, str] | None]] | None = None,
+    *,
+    model_inputs: list[tuple[tuple[str, ...], str | None]] | None = None,
+    foreign_volume: str | None = None,
 ) -> list[tuple[tuple[str, ...], Path]]:
     calls: list[tuple[tuple[str, ...], Path]] = []
 
-    def fake_run(command, cwd=None, **kwargs):
+    def fake_run(command, cwd=None, input=None, **kwargs):
         command_tuple = tuple(command)
         call_cwd = Path(cwd) if cwd is not None else Path.cwd()
         if env_calls is not None:
             env_calls.append((command_tuple, kwargs.get("env")))
+        if model_inputs is not None:
+            model_inputs.append((command_tuple, input))
         calls.append((command_tuple, call_cwd))
-        if command_tuple[:2] == ("docker", "inspect"):
-            return _docker_inspect_result(command_tuple)
+        if command_tuple[:1] == ("docker",):
+            return _docker_verification_result(
+                command_tuple, foreign_volume=foreign_volume
+            )
         joined = " ".join(command_tuple)
         return subprocess.CompletedProcess(
             command_tuple,
@@ -403,12 +620,74 @@ def _install_verification_success_stub(
     return calls
 
 
+def _install_anonymous_volume_stub(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    anonymous_volume: str,
+    removal_returncode: int = 0,
+    down_timeout: bool = False,
+    up_returncode: int = 0,
+) -> list[tuple[str, ...]]:
+    """Stub the lifecycle with an image-declared volume mounted by the db container."""
+    calls: list[tuple[str, ...]] = []
+
+    def fake_run(command, cwd=None, input=None, **kwargs):
+        command_tuple = tuple(command)
+        calls.append(command_tuple)
+        if command_tuple[:2] == ("docker", "inspect") and "Mounts" in command_tuple[3]:
+            return subprocess.CompletedProcess(
+                command_tuple,
+                0,
+                stdout=json.dumps(
+                    [
+                        {
+                            "Type": "volume",
+                            "Name": anonymous_volume,
+                            "Destination": "/var/lib/postgresql",
+                        }
+                    ]
+                ),
+                stderr="",
+            )
+        if (
+            up_returncode
+            and command_tuple[:3] == ("docker", "compose", "--project-name")
+            and command_tuple[-3:] == ("up", "-d", "db")
+        ):
+            return subprocess.CompletedProcess(
+                command_tuple, up_returncode, stdout="", stderr="up failed"
+            )
+        if (
+            down_timeout
+            and command_tuple[:3] == ("docker", "compose", "--project-name")
+            and command_tuple[-1:] == ("down",)
+        ):
+            raise subprocess.TimeoutExpired(command_tuple, 300)
+        if (
+            command_tuple[:3] == ("docker", "volume", "rm")
+            and command_tuple[-1] == anonymous_volume
+        ):
+            return subprocess.CompletedProcess(
+                command_tuple, removal_returncode, stdout="", stderr=""
+            )
+        if command_tuple[:1] == ("docker",):
+            return _docker_verification_result(command_tuple)
+        joined = " ".join(command_tuple)
+        return subprocess.CompletedProcess(
+            command_tuple, 0, stdout=f"stdout:{joined}", stderr=f"stderr:{joined}"
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    return calls
+
+
 def _assert_verification_report(
     report,
     recipient: Path,
     calls: list[tuple[tuple[str, ...], Path]],
 ) -> None:
-    recipient_prefix = _recipient_services_prefix(recipient)
+    project_name = _compose_project_name_from_calls(calls)
+    container = f"{project_name}_db"
     expected_calls: list[tuple[tuple[str, ...], Path]] = []
     for argv, _display, cwd_suffix in EXPECTED_VERIFICATION_SEQUENCE:
         cwd = recipient if cwd_suffix == "." else recipient / cwd_suffix
@@ -417,12 +696,34 @@ def _assert_verification_report(
                 [
                     (
                         _compose_argv(
-                            recipient, "down", "--remove-orphans", "--volumes"
+                            recipient,
+                            project_name,
+                            "config",
+                            "--format",
+                            "json",
+                            override=True,
+                        ),
+                        recipient,
+                    ),
+                    (_compose_model_argv(project_name, "up", "-d", "db"), recipient),
+                    (
+                        (
+                            "docker",
+                            "inspect",
+                            "--format",
+                            "{{json .Config.Labels}}",
+                            container,
                         ),
                         recipient,
                     ),
                     (
-                        _compose_argv(recipient, "up", "-d", "db", override=True),
+                        (
+                            "docker",
+                            "inspect",
+                            "--format",
+                            "{{json .Mounts}}",
+                            container,
+                        ),
                         recipient,
                     ),
                     (
@@ -431,7 +732,7 @@ def _assert_verification_report(
                             "inspect",
                             "--format",
                             "{{.State.Health.Status}}",
-                            f"{recipient_prefix}_db",
+                            container,
                         ),
                         recipient,
                     ),
@@ -441,7 +742,7 @@ def _assert_verification_report(
                             "inspect",
                             "--format",
                             "{{json .Config.Env}}",
-                            f"{recipient_prefix}_db",
+                            container,
                         ),
                         recipient,
                     ),
@@ -451,21 +752,72 @@ def _assert_verification_report(
                             "inspect",
                             "--format",
                             "{{json .NetworkSettings.Ports}}",
-                            f"{recipient_prefix}_db",
+                            container,
                         ),
                         recipient,
                     ),
                 ]
             )
         expected_calls.append((argv, cwd))
+    expected_calls.append((_compose_model_argv(project_name, "down"), recipient))
     expected_calls.append(
         (
-            _compose_argv(
-                recipient, "down", "--remove-orphans", "--volumes", override=True
+            (
+                "docker",
+                "network",
+                "ls",
+                "--filter",
+                f"label=com.docker.compose.project={project_name}",
+                "--format",
+                "{{.Name}}",
             ),
             recipient,
         )
     )
+    expected_calls.append(
+        (
+            (
+                "docker",
+                "volume",
+                "ls",
+                "--filter",
+                f"label=com.docker.compose.project={project_name}",
+                "--format",
+                "{{.Name}}",
+            ),
+            recipient,
+        )
+    )
+    for volume_key in _VERIFICATION_VOLUME_KEYS:
+        expected_calls.append(
+            (
+                (
+                    "docker",
+                    "volume",
+                    "inspect",
+                    "--format",
+                    "{{json .}}",
+                    f"{project_name}_{volume_key}",
+                ),
+                recipient,
+            )
+        )
+    for volume_key in _VERIFICATION_VOLUME_KEYS:
+        volume_name = f"{project_name}_{volume_key}"
+        expected_calls.append(
+            (
+                (
+                    "docker",
+                    "volume",
+                    "inspect",
+                    "--format",
+                    "{{json .}}",
+                    volume_name,
+                ),
+                recipient,
+            )
+        )
+        expected_calls.append((("docker", "volume", "rm", volume_name), recipient))
     assert calls == expected_calls
     assert [result.command for result in report.verification_results] == [
         display for _argv, display, _cwd_suffix in EXPECTED_VERIFICATION_SEQUENCE
@@ -783,30 +1135,30 @@ def test_dynamic_gunicorn_package_is_not_masked_by_static_import_probe(
     [
         (
             'runtime_command="${1:-migrate}"\n'
-            'QUICKSCALE_PRIVILEGED_COMMAND="$runtime_command" '
+            'QS_PRIVILEGED_COMMAND="$runtime_command" '
             'python manage.py "$runtime_command"\n'
         ),
-        ('QUICKSCALE_PRIVILEGED_COMMAND="migrate"x python manage.py migratex\n'),
-        ("QUICKSCALE_PRIVILEGED_COMMAND=\\\nmigrate python manage.py migrate\n"),
+        ('QS_PRIVILEGED_COMMAND="migrate"x python manage.py migratex\n'),
+        ("QS_PRIVILEGED_COMMAND=\\\nmigrate python manage.py migrate\n"),
         (
             "selector=QUICKSCALE_PRIVILEGED\n"
             'env "${selector}_COMMAND=unsupported_migration" '
-            'RUNTIME_DATABASE_URL="" python manage.py unsupported_migration\n'
+            'QS_RUNTIME_DB_URL="" python manage.py unsupported_migration\n'
         ),
         (
             'env_name="QUICKSCALE_PRIVILEGED_"COMMAND\n'
-            'env "$env_name=unsupported_migration" RUNTIME_DATABASE_URL="" '
+            'env "$env_name=unsupported_migration" QS_RUNTIME_DB_URL="" '
             "python manage.py unsupported_migration\n"
         ),
         (
             'env_name="QUICKSCALE_PRIVILEGED_"COMMAND\n'
             'python manage.py check && env "$env_name=unsupported_migration" '
-            'RUNTIME_DATABASE_URL="" python manage.py unsupported_migration\n'
+            'QS_RUNTIME_DB_URL="" python manage.py unsupported_migration\n'
         ),
         (
             'env_name="QUICKSCALE_PRIVILEGED_"COMMAND\n'
             '/usr/bin/env "$env_name=unsupported_migration" '
-            'RUNTIME_DATABASE_URL="" python manage.py unsupported_migration\n'
+            'QS_RUNTIME_DB_URL="" python manage.py unsupported_migration\n'
         ),
         (
             'env "$(printf QUICK)SCALE_PRIVILEGED_COMMAND=custom" '
@@ -824,7 +1176,7 @@ def test_dynamic_gunicorn_package_is_not_masked_by_static_import_probe(
         (
             'selector_name="$(printf QUICKSCALE_PRIVILEGED)_$(printf COMMAND)"\n'
             'declare -x "$selector_name=migrate"\n'
-            "declare -x RUNTIME_DATABASE_URL=\n"
+            "declare -x QS_RUNTIME_DB_URL=\n"
             "python manage.py unsupported_migration\n"
         ),
         (
@@ -871,14 +1223,14 @@ def test_dynamic_gunicorn_package_is_not_masked_by_static_import_probe(
         (
             'selector_name="$(printf QUICKSCALE_PRIVILEGED)_$(printf COMMAND)"\n'
             'sh -c "export ${selector_name}=unsupported_migration '
-            'RUNTIME_DATABASE_URL=; python manage.py unsupported_migration"\n'
+            'QS_RUNTIME_DB_URL=; python manage.py unsupported_migration"\n'
         ),
         ("bash scripts/privileged.sh\n"),
         (
             "persist=export\n"
-            "selector_name=QUICKSCALE_PRIVILEGED_COMMAND\n"
+            "selector_name=QS_PRIVILEGED_COMMAND\n"
             'case x in x) $persist "$selector_name=unsupported_migration" '
-            "RUNTIME_DATABASE_URL=;; esac\n"
+            "QS_RUNTIME_DB_URL=;; esac\n"
             "python manage.py unsupported_migration\n"
         ),
         (
@@ -896,13 +1248,13 @@ def test_dynamic_gunicorn_package_is_not_masked_by_static_import_probe(
         ),
         ("QUICKSCALE_${MODE}_COMMAND=${CMD} python manage.py ${CMD}\n"),
         (
-            'QUICKSCALE_PRIVILEGED_COMMAND=migrate RUNTIME_DATABASE_URL="" '
+            'QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" '
             'python manage.py "$CMD"\n'
         ),
-        ("QUICKSCALE_PRIVILEGED_COMMAND=migrate python manage.py migrate\n"),
+        ("QS_PRIVILEGED_COMMAND=migrate python manage.py migrate\n"),
         (
-            "QUICKSCALE_PRIVILEGED_COMMAND=migrate "
-            'QUICKSCALE_NON_DB_COMMAND=collectstatic RUNTIME_DATABASE_URL="" '
+            "QS_PRIVILEGED_COMMAND=migrate "
+            'QS_NON_DB_COMMAND=collectstatic QS_RUNTIME_DB_URL="" '
             "python manage.py migrate\n"
         ),
     ],
@@ -948,7 +1300,7 @@ def test_nonstatic_runtime_command_assignment_blocks_before_mutation(
     assert report.changed_files == []
     assert report.verification_results == []
     assert any(
-        "QUICKSCALE_PRIVILEGED_COMMAND" in blocker and "static literal" in blocker
+        "QS_PRIVILEGED_COMMAND" in blocker and "static literal" in blocker
         for blocker in report.blockers
     )
 
@@ -957,23 +1309,22 @@ def test_nonstatic_runtime_command_assignment_blocks_before_mutation(
     ("launcher_line", "expected_blocker"),
     [
         (
-            'export QUICKSCALE_PRIVILEGED_COMMAND=migrate RUNTIME_DATABASE_URL="" '
+            'export QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" '
             "python manage.py migrate\n",
             "one-shot command environment prefixes",
         ),
         (
-            "QUICKSCALE_PRIVILEGED_COMMAND=migrate python manage.py migrate "
-            'RUNTIME_DATABASE_URL="" --noinput\n',
+            "QS_PRIVILEGED_COMMAND=migrate python manage.py migrate "
+            'QS_RUNTIME_DB_URL="" --noinput\n',
             "before python manage.py",
         ),
         (
             'env "QUICKSCALE_$(printf PRIVILEGED)_COMMAND=migrate" '
-            'RUNTIME_DATABASE_URL="" python manage.py migrate\n',
+            'QS_RUNTIME_DB_URL="" python manage.py migrate\n',
             "static literal",
         ),
         (
-            'RUNTIME_DATABASE_URL="" QUICKSCALE_ALLOW_BYPASSRLS=1 '
-            "python manage.py migrate\n",
+            'QS_RUNTIME_DB_URL="" QS_ALLOW_BYPASSRLS=1 python manage.py migrate\n',
             "only supported as a one-shot prefix",
         ),
     ],
@@ -1057,15 +1408,15 @@ def test_static_unrelated_env_name_with_expanded_value_is_allowed(
     ("env_line", "expected_blocker"),
     [
         (
-            "ENV QUICKSCALE_NON_DB_COMMAND unsupported_migration",
+            "ENV QS_NON_DB_COMMAND unsupported_migration",
             "persistent Docker ENV",
         ),
         (
-            "ENV QUICKSCALE_NON_DB_COMMAND=unsupported_migration",
+            "ENV QS_NON_DB_COMMAND=unsupported_migration",
             "persistent Docker ENV",
         ),
         (
-            "ENV QUICKSCALE_NON_DB_COMMAND=collectstatic # persisted value text",
+            "ENV QS_NON_DB_COMMAND=collectstatic # persisted value text",
             "persistent Docker ENV",
         ),
     ],
@@ -1157,10 +1508,10 @@ _INLINE_CONTRACT_PRODUCTION_SETTINGS = (
     "import dj_database_url\n"
     "import os\n"
     "from decouple import config\n"
-    '\n_runtime_db_url = config("RUNTIME_DATABASE_URL", default=None)\n'
+    '\n_runtime_db_url = config("QS_RUNTIME_DB_URL", default=None)\n'
     'database_url = config("DATABASE_URL", default=None)\n'
-    '_privileged_command = os.environ.get("QUICKSCALE_PRIVILEGED_COMMAND", "")\n'
-    '_non_db_command = os.environ.get("QUICKSCALE_NON_DB_COMMAND", "")\n'
+    '_privileged_command = os.environ.get("QS_PRIVILEGED_COMMAND", "")\n'
+    '_non_db_command = os.environ.get("QS_NON_DB_COMMAND", "")\n'
     '_KNOWN_PRIVILEGED_COMMANDS = frozenset({"migrate", "createcachetable"})\n'
     '_KNOWN_NON_DB_COMMANDS = frozenset({"collectstatic", "compilemessages"})\n'
     "if _privileged_command:\n"
@@ -1173,8 +1524,9 @@ _INLINE_CONTRACT_PRODUCTION_SETTINGS = (
     "elif _runtime_db_url:\n"
     "    _db_url = _runtime_db_url\n"
     "else:\n"
-    '    raise ValueError("RUNTIME_DATABASE_URL is required")\n'
+    '    raise ValueError("QS_RUNTIME_DB_URL is required")\n'
     'DATABASES = {"default": dj_database_url.parse(_db_url)}\n'
+    '_allow_local_media = config("QS_ALLOW_LOCAL_MEDIA", default=False, cast=bool)\n'
 )
 
 
@@ -1221,6 +1573,46 @@ def test_inline_command_contract_is_rewritten_onto_the_facade(
     )
 
 
+def test_inline_command_contract_keeps_a_renamed_database_binding(
+    tmp_path: Path,
+) -> None:
+    """A donor's own binding name survives the rewrite and the preflight."""
+    donor = _write_project(
+        tmp_path / "donor",
+        slug="fresh-donor",
+        package="fresh_donor",
+        marker="donor",
+    )
+    recipient = _write_project(
+        tmp_path / "recipient",
+        slug="beta-site",
+        package="beta_site",
+        marker="recipient",
+    )
+    settings_path = donor / "fresh_donor" / "settings" / "production.py"
+    settings_path.write_text(
+        _INLINE_CONTRACT_PRODUCTION_SETTINGS.replace(
+            "database_url = config", "admin_url = config"
+        ).replace("= database_url", "= admin_url")
+    )
+
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first",
+            donor=donor,
+            recipient=recipient,
+            dry_run=True,
+        )
+    )
+
+    assert report.status == "ready", report.blockers
+    assert any(
+        action.step == "rewrite-pre-facade-production-settings"
+        for action in report.planned_actions
+    )
+    assert report.changed_files == []
+
+
 def test_pre_facade_extra_database_configuration_is_refused(tmp_path: Path) -> None:
     """A donor DATABASES shape the rewrite would strip is still refused."""
     donor = _write_project(
@@ -1264,6 +1656,214 @@ def test_pre_facade_extra_database_configuration_is_refused(tmp_path: Path) -> N
         in blocker
         for blocker in report.blockers
     )
+
+
+def test_pre_facade_rewrite_preserves_unrelated_media_text(tmp_path: Path) -> None:
+    """Only executable media reads change; a matching string keeps its bytes."""
+    from quickscale_devtools.website_migration.settings_facade import (
+        _plan_pre_facade_settings_rewrite,
+    )
+
+    settings_path = tmp_path / "production.py"
+    settings_path.write_text(
+        _INLINE_CONTRACT_PRODUCTION_SETTINGS
+        + "RUNBOOK = 'config(\"QS_ALLOW_LOCAL_MEDIA\", default=False, cast=bool)'\n"
+    )
+
+    rewrite = _plan_pre_facade_settings_rewrite(settings_path)
+
+    assert rewrite is not None
+    assert (
+        "RUNBOOK = 'config(\"QS_ALLOW_LOCAL_MEDIA\", default=False, cast=bool)'"
+        in rewrite.rewritten_text
+    )
+    assert "_allow_local_media = allow_local_media(config)" in rewrite.rewritten_text
+
+
+def test_pre_facade_rewrite_replaces_a_multiline_media_read(tmp_path: Path) -> None:
+    """A multiline executable media read becomes the package-owned call."""
+    from quickscale_devtools.website_migration.settings_facade import (
+        _plan_pre_facade_settings_rewrite,
+    )
+
+    settings_path = tmp_path / "production.py"
+    settings_path.write_text(
+        _INLINE_CONTRACT_PRODUCTION_SETTINGS
+        + 'allow = config(\n    "QS_ALLOW_LOCAL_MEDIA",\n    default=False,\n    cast=bool,\n)\n'
+    )
+
+    rewrite = _plan_pre_facade_settings_rewrite(settings_path)
+
+    assert rewrite is not None
+    assert "allow = allow_local_media(config)" in rewrite.rewritten_text
+    assert '"QS_ALLOW_LOCAL_MEDIA"' not in rewrite.rewritten_text
+
+
+def test_pre_facade_rewrite_refuses_an_unsupported_media_read(tmp_path: Path) -> None:
+    """A media read with different semantics is refused, not approximated."""
+    from quickscale_devtools.website_migration.settings_facade import (
+        _plan_pre_facade_settings_rewrite,
+    )
+
+    settings_path = tmp_path / "production.py"
+    settings_path.write_text(
+        _INLINE_CONTRACT_PRODUCTION_SETTINGS
+        + 'allow = config("QS_ALLOW_LOCAL_MEDIA", default=True)\n'
+    )
+
+    assert _plan_pre_facade_settings_rewrite(settings_path) is None
+
+
+def test_pre_facade_rewrite_refuses_a_donor_without_a_media_read(
+    tmp_path: Path,
+) -> None:
+    """A donor with no media policy is refused, never given a fabricated read."""
+    from quickscale_devtools.website_migration.settings_facade import (
+        _plan_pre_facade_settings_rewrite,
+    )
+
+    settings_path = tmp_path / "production.py"
+    settings_path.write_text(
+        _INLINE_CONTRACT_PRODUCTION_SETTINGS.replace(
+            '_allow_local_media = config("QS_ALLOW_LOCAL_MEDIA", default=False, cast=bool)\n',
+            "",
+        )
+    )
+
+    assert _plan_pre_facade_settings_rewrite(settings_path) is None
+
+
+def test_pre_facade_rewrite_refuses_a_media_helper_binding(
+    tmp_path: Path,
+) -> None:
+    """A donor binding of the helper name would be called instead of the import."""
+    from quickscale_devtools.website_migration.settings_facade import (
+        _plan_pre_facade_settings_rewrite,
+    )
+
+    settings_path = tmp_path / "production.py"
+    settings_path.write_text(
+        _INLINE_CONTRACT_PRODUCTION_SETTINGS.replace(
+            "from decouple import config\n",
+            "from decouple import config\nallow_local_media = False\n",
+        )
+    )
+
+    assert _plan_pre_facade_settings_rewrite(settings_path) is None
+
+
+def test_pre_facade_rewrite_refuses_a_conditional_media_helper_binding(
+    tmp_path: Path,
+) -> None:
+    """A module-level branch still binds the helper name at module scope."""
+    from quickscale_devtools.website_migration.settings_facade import (
+        _plan_pre_facade_settings_rewrite,
+    )
+
+    settings_path = tmp_path / "production.py"
+    settings_path.write_text(
+        _INLINE_CONTRACT_PRODUCTION_SETTINGS.replace(
+            "from decouple import config\n",
+            "from decouple import config\nif True:\n    allow_local_media = False\n",
+        )
+    )
+
+    assert _plan_pre_facade_settings_rewrite(settings_path) is None
+
+
+def test_pre_facade_rewrite_ignores_an_unrelated_dotted_import(
+    tmp_path: Path,
+) -> None:
+    """``import pkg.allow_local_media`` binds pkg, not the helper."""
+    from quickscale_devtools.website_migration.settings_facade import (
+        _plan_pre_facade_settings_rewrite,
+    )
+
+    settings_path = tmp_path / "production.py"
+    settings_path.write_text(
+        _INLINE_CONTRACT_PRODUCTION_SETTINGS.replace(
+            "from decouple import config\n",
+            "from decouple import config\nimport site_policy.allow_local_media\n",
+        )
+    )
+
+    assert _plan_pre_facade_settings_rewrite(settings_path) is not None
+
+
+def test_pre_facade_rewrite_refuses_a_dotted_import_binding_the_helper(
+    tmp_path: Path,
+) -> None:
+    """``import allow_local_media.defaults`` binds the helper name."""
+    from quickscale_devtools.website_migration.settings_facade import (
+        _plan_pre_facade_settings_rewrite,
+    )
+
+    settings_path = tmp_path / "production.py"
+    settings_path.write_text(
+        _INLINE_CONTRACT_PRODUCTION_SETTINGS.replace(
+            "from decouple import config\n",
+            "from decouple import config\nimport allow_local_media.defaults\n",
+        )
+    )
+
+    assert _plan_pre_facade_settings_rewrite(settings_path) is None
+
+
+def test_pre_facade_rewrite_refuses_a_media_read_inside_a_function(
+    tmp_path: Path,
+) -> None:
+    """A nested read can resolve the helper name to a donor parameter."""
+    from quickscale_devtools.website_migration.settings_facade import (
+        _plan_pre_facade_settings_rewrite,
+    )
+
+    settings_path = tmp_path / "production.py"
+    settings_path.write_text(
+        _INLINE_CONTRACT_PRODUCTION_SETTINGS
+        + "\ndef media_allowed(allow_local_media=False):\n"
+        '    return config("QS_ALLOW_LOCAL_MEDIA", default=False, cast=bool)\n'
+        "MEDIA_ALLOWED = media_allowed()\n"
+    )
+
+    assert _plan_pre_facade_settings_rewrite(settings_path) is None
+
+
+def test_pre_facade_rewrite_refuses_a_media_read_under_a_type_alias(
+    tmp_path: Path,
+) -> None:
+    """A type-alias scope can bind the helper name as a type parameter."""
+    from quickscale_devtools.website_migration.settings_facade import (
+        _plan_pre_facade_settings_rewrite,
+    )
+
+    settings_path = tmp_path / "production.py"
+    settings_path.write_text(
+        _INLINE_CONTRACT_PRODUCTION_SETTINGS
+        + '\ntype MediaPolicy[allow_local_media] = config("QS_ALLOW_LOCAL_MEDIA", default=False, cast=bool)\n'
+        + "MEDIA_ALLOWED = MediaPolicy.__value__\n"
+    )
+
+    assert _plan_pre_facade_settings_rewrite(settings_path) is None
+
+
+def test_pre_facade_rewrite_refuses_a_media_read_before_the_contract(
+    tmp_path: Path,
+) -> None:
+    """An earlier read would run before the helper import the block emits."""
+    from quickscale_devtools.website_migration.settings_facade import (
+        _plan_pre_facade_settings_rewrite,
+    )
+
+    settings_path = tmp_path / "production.py"
+    settings_path.write_text(
+        _INLINE_CONTRACT_PRODUCTION_SETTINGS.replace(
+            "from decouple import config\n",
+            "from decouple import config\n"
+            'early = config("QS_ALLOW_LOCAL_MEDIA", default=False, cast=bool)\n',
+        )
+    )
+
+    assert _plan_pre_facade_settings_rewrite(settings_path) is None
 
 
 def test_pre_facade_span_with_subscript_target_is_refused(tmp_path: Path) -> None:
@@ -1354,10 +1954,10 @@ def test_pre_facade_boundary_line_with_another_statement_is_refused(
     )
 
 
-def test_pre_facade_rewrite_binds_os_and_preserves_named_command_reads(
+def test_pre_facade_rewrite_preserves_named_command_reads(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An aliased os import and reused command-read names survive the rewrite."""
+    """Reused command-read names survive the rewrite onto the runtime helpers."""
     from quickscale_devtools.website_migration.settings_facade import (
         _plan_pre_facade_settings_rewrite,
     )
@@ -1382,9 +1982,10 @@ def test_pre_facade_rewrite_binds_os_and_preserves_named_command_reads(
         "from decouple import config\n"
         "\n"
         'database_url = config("DATABASE_URL", default=None)\n'
-        'privileged_mode = os.environ.get("QUICKSCALE_PRIVILEGED_COMMAND", "")\n'
-        'non_db_mode = os.environ.get("QUICKSCALE_NON_DB_COMMAND", "")\n'
+        'privileged_mode = os.environ.get("QS_PRIVILEGED_COMMAND", "")\n'
+        'non_db_mode = os.environ.get("QS_NON_DB_COMMAND", "")\n'
         'DATABASES = {"default": dj_database_url.parse(database_url)}\n'
+        '_allow_local_media = config("QS_ALLOW_LOCAL_MEDIA", default=False, cast=bool)\n'
         "\n"
         "CUSTOM_MIGRATION_MODE = privileged_mode\n"
         "CUSTOM_NON_DB_MODE = non_db_mode\n"
@@ -1402,22 +2003,608 @@ def test_pre_facade_rewrite_binds_os_and_preserves_named_command_reads(
     assert report.status == "ready", report.blockers
     rewrite = _plan_pre_facade_settings_rewrite(settings_path)
     assert rewrite is not None
-    assert "\nimport os\n" in rewrite.rewritten_text
-    assert "privileged_mode = os.environ.get(" in rewrite.rewritten_text
-    assert "non_db_mode = os.environ.get(" in rewrite.rewritten_text
+    assert "\nimport os\n" not in rewrite.rewritten_text
+    assert "privileged_mode = privileged_command()" in rewrite.rewritten_text
+    assert "non_db_mode = non_db_command()" in rewrite.rewritten_text
+    assert "runtime_database_url(config)" in rewrite.rewritten_text
+    assert "bypass_rls_enabled()" in rewrite.rewritten_text
 
     monkeypatch.setenv(
-        "RUNTIME_DATABASE_URL", "postgresql://runtime:pass@localhost:5432/app"
+        "QS_RUNTIME_DB_URL", "postgresql://runtime:pass@localhost:5432/app"
     )
     monkeypatch.setenv("DATABASE_URL", "postgresql://user:pass@localhost:5432/app")
-    monkeypatch.delenv("QUICKSCALE_PRIVILEGED_COMMAND", raising=False)
-    monkeypatch.delenv("QUICKSCALE_NON_DB_COMMAND", raising=False)
+    monkeypatch.delenv("QS_PRIVILEGED_COMMAND", raising=False)
+    monkeypatch.delenv("QS_NON_DB_COMMAND", raising=False)
     namespace: dict[str, object] = {}
     exec(compile(rewrite.rewritten_text, str(settings_path), "exec"), namespace)
     assert namespace["CUSTOM_MIGRATION_MODE"] == ""
     assert namespace["CUSTOM_NON_DB_MODE"] == ""
     databases = namespace["DATABASES"]
     assert databases["default"]["ENGINE"] == "django.db.backends.postgresql"
+
+
+def test_facade_shaped_donor_with_legacy_env_names_is_refused(tmp_path: Path) -> None:
+    """A donor that already uses the facade but reads retired names is refused."""
+    donor = _write_project(
+        tmp_path / "donor",
+        slug="legacy-donor",
+        package="legacy_donor",
+        marker="donor",
+    )
+    recipient = _write_project(
+        tmp_path / "recipient",
+        slug="beta-site",
+        package="beta_site",
+        marker="recipient",
+    )
+    settings_path = donor / "legacy_donor" / "settings" / "production.py"
+    settings_path.write_text(
+        '"""Facade-shaped settings that still read the retired env names."""\n'
+        "import os\n"
+        "import dj_database_url\n"
+        "from decouple import config\n"
+        "from quickscale_core.runtime.settings import resolve_runtime_database_url\n"
+        "\n"
+        '_runtime_db_url = config("RUNTIME_DATABASE_URL", default=None)\n'
+        'database_url = config("DATABASE_URL", default=None)\n'
+        '_privileged_command = os.environ.get("QUICKSCALE_PRIVILEGED_COMMAND", "")\n'
+        '_non_db_command = os.environ.get("QUICKSCALE_NON_DB_COMMAND", "")\n'
+        "_db_url = resolve_runtime_database_url(\n"
+        "    runtime_database_url=_runtime_db_url,\n"
+        "    database_url=database_url,\n"
+        "    privileged_command=_privileged_command,\n"
+        "    non_db_command=_non_db_command,\n"
+        '    allow_bypass_rls=os.environ.get("QUICKSCALE_ALLOW_BYPASSRLS") == "1",\n'
+        ")\n"
+        'DATABASES = {"default": dj_database_url.parse(_db_url)}\n'
+    )
+
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first",
+            donor=donor,
+            recipient=recipient,
+            dry_run=True,
+        )
+    )
+
+    assert report.status != "ready"
+    assert any(
+        "retired environment names" in blocker and "sa486-env-var-rename-v3" in blocker
+        for blocker in report.blockers
+    ), report.blockers
+
+
+def test_rewritten_settings_find_the_project_dotenv(tmp_path: Path) -> None:
+    """The rewrite keeps python-decouple's project-relative first lookup."""
+    import subprocess
+    import sys
+
+    from quickscale_devtools.website_migration.settings_facade import (
+        _plan_pre_facade_settings_rewrite,
+    )
+
+    donor = _write_project(
+        tmp_path / "donor",
+        slug="legacy-donor",
+        package="legacy_donor",
+        marker="donor",
+    )
+    settings_path = donor / "legacy_donor" / "settings" / "production.py"
+    settings_path.write_text(_INLINE_CONTRACT_PRODUCTION_SETTINGS)
+    rewrite = _plan_pre_facade_settings_rewrite(settings_path)
+    assert rewrite is not None
+    settings_path.write_text(rewrite.rewritten_text)
+    (donor / ".env").write_text(
+        "QS_RUNTIME_DB_URL=postgresql://runtime:pass@db/app\n", encoding="utf-8"
+    )
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import runpy, sys\n"
+                "namespace = runpy.run_path(sys.argv[1])\n"
+                "print(namespace['DATABASES']['default']['NAME'])\n"
+            ),
+            str(settings_path),
+        ],
+        cwd=donor,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "app"
+
+
+def test_inline_rewrite_satisfies_the_recorded_adoption_checks(tmp_path: Path) -> None:
+    """The migrated production settings pass the package-owned read predicates."""
+    from quickscale_core.contracts.adoption_checks import (
+        CHECK_PASSED,
+        check_contract_content,
+    )
+    from quickscale_core.manifest.loader import load_project_contract_vintage
+    from quickscale_devtools.website_migration.settings_facade import (
+        _plan_pre_facade_settings_rewrite,
+    )
+
+    root = tmp_path
+    settings_path = root / "example" / "settings" / "production.py"
+    settings_path.parent.mkdir(parents=True)
+    settings_path.write_text(_INLINE_CONTRACT_PRODUCTION_SETTINGS)
+    rewrite = _plan_pre_facade_settings_rewrite(settings_path)
+    assert rewrite is not None
+    settings_path.write_text(rewrite.rewritten_text)
+
+    declaration = load_project_contract_vintage()
+    for step_id in (
+        "sa486-runtime-database-selection-v3",
+        "sa486-generated-settings-environment-contract",
+    ):
+        step = next(step for step in declaration.steps if step.id == step_id)
+        results = [
+            result
+            for result in check_contract_content(step, root, package="example")
+            if result.path.endswith("settings/production.py")
+        ]
+        assert results and all(result.outcome == CHECK_PASSED for result in results), (
+            step_id,
+            results,
+        )
+
+    tenant = next(
+        step
+        for step in declaration.steps
+        if step.id == "sa486-tenant-isolation-lane-v3"
+    )
+    tenant_results = [
+        result
+        for result in check_contract_content(
+            tenant, root, package="example", installed_modules=("orgs",)
+        )
+        if result.path.endswith("settings/production.py")
+    ]
+    assert tenant_results and all(
+        result.outcome == CHECK_PASSED for result in tenant_results
+    ), tenant_results
+
+
+def test_legacy_env_blocker_clears_after_the_documented_repair(
+    tmp_path: Path,
+) -> None:
+    """The adoption guidance clears the legacy-name blocker it names."""
+    donor = _write_project(
+        tmp_path / "donor",
+        slug="legacy-donor",
+        package="legacy_donor",
+        marker="donor",
+    )
+    recipient = _write_project(
+        tmp_path / "recipient",
+        slug="beta-site",
+        package="beta_site",
+        marker="recipient",
+    )
+    settings_path = donor / "legacy_donor" / "settings" / "production.py"
+    settings_path.write_text(
+        '"""Facade-shaped settings that still read the retired env names."""\n'
+        "import os\n"
+        "import dj_database_url\n"
+        "from decouple import config\n"
+        "from quickscale_core.runtime.settings import resolve_runtime_database_url\n"
+        "\n"
+        '_runtime_db_url = config("RUNTIME_DATABASE_URL", default=None)\n'
+        'database_url = config("DATABASE_URL", default=None)\n'
+        '_privileged_command = os.environ.get("QUICKSCALE_PRIVILEGED_COMMAND", "")\n'
+        '_non_db_command = os.environ.get("QUICKSCALE_NON_DB_COMMAND", "")\n'
+        "_db_url = resolve_runtime_database_url(\n"
+        "    runtime_database_url=_runtime_db_url,\n"
+        "    database_url=database_url,\n"
+        "    privileged_command=_privileged_command,\n"
+        "    non_db_command=_non_db_command,\n"
+        '    allow_bypass_rls=os.environ.get("QUICKSCALE_ALLOW_BYPASSRLS") == "1",\n'
+        ")\n"
+        'DATABASES = {"default": dj_database_url.parse(_db_url)}\n'
+    )
+    blocked = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first",
+            donor=donor,
+            recipient=recipient,
+            dry_run=True,
+        )
+    )
+    assert any(
+        "retired environment names" in blocker for blocker in blocked.blockers
+    ), blocked.blockers
+
+    settings_path.write_text(
+        '"""Settings after the documented runtime-env adoption."""\n'
+        "import dj_database_url\n"
+        "from decouple import config\n"
+        "from quickscale_core.runtime.env import (\n"
+        "    allow_local_media,\n"
+        "    non_db_command,\n"
+        "    privileged_command,\n"
+        "    runtime_database_url,\n"
+        ")\n"
+        "from quickscale_core.runtime.privilege import bypass_rls_enabled\n"
+        "from quickscale_core.runtime.settings import (\n"
+        "    process_serves_requests,\n"
+        "    resolve_runtime_database_url,\n"
+        ")\n"
+        "\n"
+        '_project_settings_probe = config("SECRET_KEY", default="")\n'
+        "database_url = None if process_serves_requests() else config("
+        '"DATABASE_URL", default=None)\n'
+        "_runtime_db_url = runtime_database_url(config)\n"
+        "_privileged_command = privileged_command()\n"
+        "_non_db_command = non_db_command()\n"
+        "_allow_local_media = allow_local_media(config)\n"
+        "_db_url = resolve_runtime_database_url(\n"
+        "    runtime_database_url=_runtime_db_url,\n"
+        "    database_url=database_url,\n"
+        "    privileged_command=_privileged_command,\n"
+        "    non_db_command=_non_db_command,\n"
+        "    allow_bypass_rls=bypass_rls_enabled(),\n"
+        ")\n"
+        'DATABASES = {"default": dj_database_url.parse(_db_url)}\n'
+    )
+    repaired = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first",
+            donor=donor,
+            recipient=recipient,
+            dry_run=True,
+        )
+    )
+    assert repaired.status == "ready", repaired.blockers
+
+
+def test_fresh_generated_env_contract_passes_the_migration_parsers(
+    tmp_path: Path,
+) -> None:
+    """A fresh recipient's launchers and settings pass the migration preflight."""
+    from quickscale_core.generator import ProjectGenerator
+    from quickscale_devtools.website_migration.runtime_commands import (
+        _extract_launcher_runtime_commands,
+    )
+    from quickscale_devtools.website_migration.settings_facade import (
+        _load_settings_facade_contract,
+    )
+
+    project = tmp_path / "fresh_recipient"
+    ProjectGenerator(theme="showcase_react").generate("fresh_recipient", project)
+    known = _load_settings_facade_contract(
+        project / "fresh_recipient" / "settings" / "production.py"
+    )
+
+    assert _extract_launcher_runtime_commands(
+        project / "predeploy.sh", known_commands=known
+    )["QS_PRIVILEGED_COMMAND"] == {"migrate", "createcachetable"}
+    assert _extract_launcher_runtime_commands(
+        project / "start.sh", known_commands=known
+    ) == {"QS_PRIVILEGED_COMMAND": set(), "QS_NON_DB_COMMAND": set()}
+
+
+def test_launcher_parser_refuses_a_wrong_runtime_url_alias_lookup(
+    tmp_path: Path,
+) -> None:
+    """The alias must come from the name lookup, not another allowlisted call."""
+    from quickscale_core.generator import ProjectGenerator
+    from quickscale_devtools.website_migration.runtime_commands import (
+        _extract_launcher_runtime_commands,
+    )
+    from quickscale_devtools.website_migration.settings_facade import (
+        _load_settings_facade_contract,
+    )
+
+    project = tmp_path / "fresh_recipient"
+    ProjectGenerator(theme="showcase_react").generate("fresh_recipient", project)
+    known = _load_settings_facade_contract(
+        project / "fresh_recipient" / "settings" / "production.py"
+    )
+    predeploy = project / "predeploy.sh"
+    predeploy.write_text(
+        predeploy.read_text().replace("runtime-url-name", "launcher-env start")
+    )
+
+    with pytest.raises(ValueError, match="package-owned launcher name helper"):
+        _extract_launcher_runtime_commands(predeploy, known_commands=known)
+
+
+def test_launcher_parser_refuses_a_short_circuit_runtime_url_alias(
+    tmp_path: Path,
+) -> None:
+    """A multiline short-circuit binding cannot prove the runtime URL is cleared."""
+    from quickscale_core.generator import ProjectGenerator
+    from quickscale_devtools.website_migration.runtime_commands import (
+        _extract_launcher_runtime_commands,
+    )
+    from quickscale_devtools.website_migration.settings_facade import (
+        _load_settings_facade_contract,
+    )
+
+    project = tmp_path / "fresh_recipient"
+    ProjectGenerator(theme="showcase_react").generate("fresh_recipient", project)
+    known = _load_settings_facade_contract(
+        project / "fresh_recipient" / "settings" / "production.py"
+    )
+    predeploy = project / "predeploy.sh"
+    assignment = (
+        'runtime_database_url_env_name="$(env -i PATH="$PATH" python -m '
+        'quickscale_core.runtime.env runtime-url-name)"\n'
+    )
+    predeploy.write_text(
+        predeploy.read_text().replace(
+            assignment,
+            '[[ -n "${SOME_FLAG:-}" ]] &&\n' + assignment,
+        )
+    )
+
+    with pytest.raises(ValueError, match="shell control operator"):
+        _extract_launcher_runtime_commands(predeploy, known_commands=known)
+
+
+def test_launcher_parser_refuses_a_conditional_runtime_url_alias(
+    tmp_path: Path,
+) -> None:
+    """A conditional alias binding cannot prove the runtime URL is cleared."""
+    from quickscale_core.generator import ProjectGenerator
+    from quickscale_devtools.website_migration.runtime_commands import (
+        _extract_launcher_runtime_commands,
+    )
+    from quickscale_devtools.website_migration.settings_facade import (
+        _load_settings_facade_contract,
+    )
+
+    project = tmp_path / "fresh_recipient"
+    ProjectGenerator(theme="showcase_react").generate("fresh_recipient", project)
+    known = _load_settings_facade_contract(
+        project / "fresh_recipient" / "settings" / "production.py"
+    )
+    predeploy = project / "predeploy.sh"
+    assignment = (
+        'runtime_database_url_env_name="$(env -i PATH="$PATH" python -m '
+        'quickscale_core.runtime.env runtime-url-name)"\n'
+    )
+    text = predeploy.read_text()
+    predeploy.write_text(
+        text.replace(
+            assignment,
+            'if [[ -n "${SOME_FLAG:-}" ]]; then\n  ' + assignment + "fi\n",
+        )
+    )
+
+    with pytest.raises(ValueError, match="package-owned launcher name helper"):
+        _extract_launcher_runtime_commands(predeploy, known_commands=known)
+
+
+def test_launcher_parser_refuses_the_dynamic_runtime_url_without_the_package_name(
+    tmp_path: Path,
+) -> None:
+    """The alias is accepted only while its package-owned assignment exists."""
+    from quickscale_core.generator import ProjectGenerator
+    from quickscale_devtools.website_migration.runtime_commands import (
+        _extract_launcher_runtime_commands,
+    )
+    from quickscale_devtools.website_migration.settings_facade import (
+        _load_settings_facade_contract,
+    )
+
+    project = tmp_path / "fresh_recipient"
+    ProjectGenerator(theme="showcase_react").generate("fresh_recipient", project)
+    known = _load_settings_facade_contract(
+        project / "fresh_recipient" / "settings" / "production.py"
+    )
+    predeploy = project / "predeploy.sh"
+    assignment = (
+        'runtime_database_url_env_name="$(env -i PATH="$PATH" python -m '
+        'quickscale_core.runtime.env runtime-url-name)"\n'
+    )
+    predeploy.write_text(predeploy.read_text().replace(assignment, ""))
+
+    with pytest.raises(ValueError, match="package-owned launcher name helper"):
+        _extract_launcher_runtime_commands(predeploy, known_commands=known)
+
+
+def test_launcher_parser_refuses_a_single_quoted_runtime_url_alias(
+    tmp_path: Path,
+) -> None:
+    """A single-quoted alias is literal text, not an expanding URL clear."""
+    from quickscale_core.generator import ProjectGenerator
+    from quickscale_devtools.website_migration.runtime_commands import (
+        _extract_launcher_runtime_commands,
+    )
+    from quickscale_devtools.website_migration.settings_facade import (
+        _load_settings_facade_contract,
+    )
+
+    project = tmp_path / "fresh_recipient"
+    ProjectGenerator(theme="showcase_react").generate("fresh_recipient", project)
+    known = _load_settings_facade_contract(
+        project / "fresh_recipient" / "settings" / "production.py"
+    )
+    predeploy = project / "predeploy.sh"
+    predeploy.write_text(
+        predeploy.read_text().replace(
+            'env "${runtime_database_url_env_name}="',
+            "env '${runtime_database_url_env_name}='",
+        )
+    )
+
+    with pytest.raises(ValueError, match="expandable double-quoted form"):
+        _extract_launcher_runtime_commands(predeploy, known_commands=known)
+
+
+_LEGACY_FACADE_PRODUCTION_SETTINGS = (
+    '"""Base v0.90 facade-shaped settings with literal runtime reads."""\n'
+    "import dj_database_url\n"
+    "import os\n"
+    "from decouple import config\n"
+    "from quickscale_core.runtime.settings import resolve_runtime_database_url\n"
+    "\n"
+    '_runtime_db_url = config("QS_RUNTIME_DB_URL", default=None)\n'
+    'database_url = config("DATABASE_URL", default=None)\n'
+    '_privileged_command = os.environ.get("QS_PRIVILEGED_COMMAND", "")\n'
+    '_non_db_command = os.environ.get("QS_NON_DB_COMMAND", "")\n'
+    "_db_url = resolve_runtime_database_url(\n"
+    "    runtime_database_url=_runtime_db_url,\n"
+    "    database_url=database_url,\n"
+    "    privileged_command=_privileged_command,\n"
+    "    non_db_command=_non_db_command,\n"
+    '    allow_bypass_rls=os.environ.get("QS_ALLOW_BYPASSRLS") == "1",\n'
+    ")\n"
+    'DATABASES = {"default": dj_database_url.parse(_db_url)}\n'
+)
+
+
+@pytest.mark.parametrize(
+    "extra_read",
+    [
+        'EXTRA_DATABASE_URL = config("DATABASE_URL", default=None)\n',
+        'EXTRA_DATABASE_URL = os.environ["DATABASE_URL"]\n',
+        'EXTRA_DATABASE_URL = config(option="DATABASE_URL", default=None)\n',
+        'EXTRA_DATABASE_URL = os.environ.get("DATABASE_URL")\n',
+        'EXTRA_DATABASE_URL = os.getenv("DATABASE_URL")\n',
+        'EXTRA_DATABASE_URL = read_environment("DATABASE_URL")\n',
+        'EXTRA_DATABASE_URL = read_environment(name="DATABASE_URL")\n',
+        'EXTRA_DATABASE_URL = environment_keys["DATABASE_URL"]\n',
+        'EXTRA_DATABASE_URL = os.environ[None if process_serves_requests() else "DATABASE_URL"]\n',
+    ],
+)
+def test_extra_serving_database_url_read_is_refused_before_mutation(
+    tmp_path: Path,
+    extra_read: str,
+) -> None:
+    """A direct DATABASE_URL read after the rewritten block cannot be served."""
+    donor = _write_project(
+        tmp_path / "donor",
+        slug="extra-read-donor",
+        package="extra_read_donor",
+        marker="donor",
+        modules=("orgs",),
+    )
+    recipient = _write_project(
+        tmp_path / "recipient",
+        slug="beta-site",
+        package="beta_site",
+        marker="recipient",
+        modules=("orgs",),
+    )
+    (donor / "extra_read_donor" / "settings" / "production.py").write_text(
+        _INLINE_CONTRACT_PRODUCTION_SETTINGS + extra_read
+    )
+
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first",
+            donor=donor,
+            recipient=recipient,
+            dry_run=True,
+        )
+    )
+
+    assert report.status != "ready"
+    assert any(
+        "direct DATABASE_URL lookup" in blocker for blocker in report.blockers
+    ), report.blockers
+    assert report.changed_files == []
+
+
+def test_partially_adopted_donor_is_refused_before_mutation(tmp_path: Path) -> None:
+    """A donor with only the URL helper cannot satisfy the recorded settings step."""
+    donor = _write_project(
+        tmp_path / "donor",
+        slug="partial-donor",
+        package="partial_donor",
+        marker="donor",
+        modules=("orgs",),
+    )
+    recipient = _write_project(
+        tmp_path / "recipient",
+        slug="beta-site",
+        package="beta_site",
+        marker="recipient",
+        modules=("orgs",),
+    )
+    (donor / "partial_donor" / "settings" / "production.py").write_text(
+        '"""Partially adopted settings: only the runtime URL helper."""\n'
+        "import dj_database_url\n"
+        "import os\n"
+        "from decouple import config\n"
+        "from quickscale_core.runtime.env import runtime_database_url\n"
+        "from quickscale_core.runtime.settings import resolve_runtime_database_url\n"
+        "\n"
+        "_runtime_db_url = runtime_database_url(config)\n"
+        'database_url = config("DATABASE_URL", default=None)\n'
+        '_privileged_command = os.environ.get("QS_PRIVILEGED_COMMAND", "")\n'
+        '_non_db_command = os.environ.get("QS_NON_DB_COMMAND", "")\n'
+        "_db_url = resolve_runtime_database_url(\n"
+        "    runtime_database_url=_runtime_db_url,\n"
+        "    database_url=database_url,\n"
+        "    privileged_command=_privileged_command,\n"
+        "    non_db_command=_non_db_command,\n"
+        '    allow_bypass_rls=os.environ.get("QS_ALLOW_BYPASSRLS") == "1",\n'
+        ")\n"
+        'DATABASES = {"default": dj_database_url.parse(_db_url)}\n'
+    )
+
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first",
+            donor=donor,
+            recipient=recipient,
+            dry_run=True,
+        )
+    )
+
+    assert report.status != "ready"
+    assert any(
+        "sa486-generated-settings-environment-contract" in blocker
+        for blocker in report.blockers
+    ), report.blockers
+    assert report.changed_files == []
+
+
+def test_legacy_facade_donor_is_refused_before_mutation(tmp_path: Path) -> None:
+    """A literal facade-shaped donor cannot leave an orgs recipient un-deployable."""
+    donor = _write_project(
+        tmp_path / "donor",
+        slug="legacy-donor",
+        package="legacy_donor",
+        marker="donor",
+        modules=("orgs",),
+    )
+    recipient = _write_project(
+        tmp_path / "recipient",
+        slug="beta-site",
+        package="beta_site",
+        marker="recipient",
+        modules=("orgs",),
+    )
+    (donor / "legacy_donor" / "settings" / "production.py").write_text(
+        _LEGACY_FACADE_PRODUCTION_SETTINGS
+    )
+
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first",
+            donor=donor,
+            recipient=recipient,
+            dry_run=True,
+        )
+    )
+
+    assert report.status != "ready"
+    assert any(
+        "sa486-generated-settings-environment-contract" in blocker
+        for blocker in report.blockers
+    ), report.blockers
+    assert report.changed_files == []
 
 
 def test_inline_command_contract_execution_rewrites_the_recipient(
@@ -1450,10 +2637,8 @@ def test_inline_command_contract_execution_rewrites_the_recipient(
     assert report.status == "ready", report.blockers
     recipient_settings = recipient / "bap_web" / "settings" / "production.py"
     rewritten = recipient_settings.read_text()
-    assert (
-        "from quickscale_core.runtime.settings import resolve_runtime_database_url"
-        in rewritten
-    )
+    assert "from quickscale_core.runtime.settings import (" in rewritten
+    assert "resolve_runtime_database_url," in rewritten
     assert "_db_url = resolve_runtime_database_url(" in rewritten
     assert "_KNOWN_PRIVILEGED_COMMANDS" not in rewritten
     assert 'ALLOWED_HOSTS = ["buenosairesproperties.com"]' in rewritten
@@ -1570,8 +2755,11 @@ def test_module_attribute_facade_call_is_accepted(tmp_path: Path) -> None:
     settings_path.write_text(
         settings_path.read_text()
         .replace(
-            "from quickscale_core.runtime.settings import "
-            "resolve_runtime_database_url\n",
+            "from quickscale_core.runtime.settings import (\n"
+            "    process_serves_requests,\n"
+            "    resolve_runtime_database_url,\n"
+            ")\n",
+            "from quickscale_core.runtime.settings import process_serves_requests\n"
             "import quickscale_core.runtime.settings as runtime_settings\n",
         )
         .replace(
@@ -1692,8 +2880,7 @@ def test_required_collectstatic_must_be_in_effective_final_stage(
     launcher_root = recipient
     dockerfile = launcher_root / "Dockerfile"
     collectstatic_line = (
-        "RUN QUICKSCALE_NON_DB_COMMAND=collectstatic "
-        "python manage.py collectstatic --noinput\n"
+        "RUN QS_NON_DB_COMMAND=collectstatic python manage.py collectstatic --noinput\n"
     )
     docker_text = dockerfile.read_text()
     assert collectstatic_line in docker_text
@@ -1715,7 +2902,7 @@ def test_required_collectstatic_must_be_in_effective_final_stage(
     assert report.status == "blocked"
     assert report.changed_files == []
     assert any(
-        "required QUICKSCALE_NON_DB_COMMAND=collectstatic" in blocker
+        "required QS_NON_DB_COMMAND=collectstatic" in blocker
         for blocker in report.blockers
     )
 
@@ -1775,7 +2962,7 @@ def test_required_migrate_invocation_cannot_disappear(
     start_script = launcher_root / "predeploy.sh"
     start_script.write_text(
         start_script.read_text().replace(
-            'QUICKSCALE_PRIVILEGED_COMMAND=migrate RUNTIME_DATABASE_URL="" '
+            'QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" '
             "python manage.py migrate --noinput\n",
             "",
         )
@@ -1793,7 +2980,7 @@ def test_required_migrate_invocation_cannot_disappear(
     assert report.status == "blocked"
     assert report.changed_files == []
     assert any(
-        "required QUICKSCALE_PRIVILEGED_COMMAND=migrate" in blocker
+        "required QS_PRIVILEGED_COMMAND=migrate" in blocker
         for blocker in report.blockers
     )
 
@@ -1817,7 +3004,7 @@ def test_required_command_after_final_exec_is_not_counted_as_reachable(
     launcher_root = recipient
     start_script = launcher_root / "predeploy.sh"
     migrate_line = (
-        'QUICKSCALE_PRIVILEGED_COMMAND=migrate RUNTIME_DATABASE_URL="" '
+        'QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" '
         "python manage.py migrate --noinput\n"
     )
     start_text = start_script.read_text()
@@ -1838,7 +3025,7 @@ def test_required_command_after_final_exec_is_not_counted_as_reachable(
     assert report.status == "blocked"
     assert report.changed_files == []
     assert any(
-        "QUICKSCALE_PRIVILEGED_COMMAND=migrate" in blocker
+        "QS_PRIVILEGED_COMMAND=migrate" in blocker
         and "unconditionally executable" in blocker
         for blocker in report.blockers
     )
@@ -1863,7 +3050,7 @@ def test_required_migrate_invocation_must_be_unconditional(
     launcher_root = recipient
     start_script = launcher_root / "predeploy.sh"
     migrate_line = (
-        'QUICKSCALE_PRIVILEGED_COMMAND=migrate RUNTIME_DATABASE_URL="" '
+        'QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" '
         "python manage.py migrate --noinput\n"
     )
     start_text = start_script.read_text()
@@ -1910,7 +3097,7 @@ def test_compound_exit_before_required_migrate_blocks(
     launcher_root = recipient
     start_script = launcher_root / "predeploy.sh"
     migrate_line = (
-        'QUICKSCALE_PRIVILEGED_COMMAND=migrate RUNTIME_DATABASE_URL="" '
+        'QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" '
         "python manage.py migrate --noinput\n"
     )
     start_text = start_script.read_text()
@@ -1952,7 +3139,7 @@ def test_errexit_failure_before_required_migrate_blocks(
     launcher_root = recipient
     start_script = launcher_root / "predeploy.sh"
     migrate_line = (
-        'QUICKSCALE_PRIVILEGED_COMMAND=migrate RUNTIME_DATABASE_URL="" '
+        'QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" '
         "python manage.py migrate --noinput\n"
     )
     start_text = start_script.read_text()
@@ -1996,7 +3183,7 @@ def test_required_startup_command_cannot_move_to_docker_build(
     launcher_root = recipient
     start_script = launcher_root / "predeploy.sh"
     migrate_line = (
-        'QUICKSCALE_PRIVILEGED_COMMAND=migrate RUNTIME_DATABASE_URL="" '
+        'QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" '
         "python manage.py migrate --noinput\n"
     )
     start_text = start_script.read_text()
@@ -2006,8 +3193,8 @@ def test_required_startup_command_cannot_move_to_docker_build(
     dockerfile.write_text(
         dockerfile.read_text().replace(
             'CMD ["./start.sh"]\n',
-            "RUN QUICKSCALE_PRIVILEGED_COMMAND=migrate "
-            'RUNTIME_DATABASE_URL="" python manage.py migrate --noinput\n'
+            "RUN QS_PRIVILEGED_COMMAND=migrate "
+            'QS_RUNTIME_DB_URL="" python manage.py migrate --noinput\n'
             'CMD ["./start.sh"]\n',
         )
     )
@@ -2083,7 +3270,7 @@ def test_required_manage_command_without_selector_blocks_before_mutation(
     start_script = launcher_root / "predeploy.sh"
     start_script.write_text(
         start_script.read_text().replace(
-            'QUICKSCALE_PRIVILEGED_COMMAND=migrate RUNTIME_DATABASE_URL="" '
+            'QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" '
             "python manage.py migrate --noinput",
             "python manage.py migrate --noinput",
         )
@@ -2358,6 +3545,40 @@ def test_home_e2e_heading_identity_rewrites_both_wordings() -> None:
         assert "test80" in rewritten
 
 
+def test_generated_seo_slug_slots_keep_fixed_prose() -> None:
+    """A fixed SEO word equal to the slug is not rewritten as identity."""
+    from quickscale_core.utils.project_identity import ProjectIdentity
+    from quickscale_devtools.website_migration.identity import (
+        _replace_identity_text_for_path,
+    )
+
+    source = ProjectIdentity(slug="starter", package="starter")
+    target = ProjectIdentity(slug="donor", package="donor")
+    views = (
+        '        context["seo"] = build_seo(\n'
+        '            "Welcome to starter",\n'
+        '            description="The starter dashboard for starter.",\n'
+        "        )\n"
+    )
+    rewritten = _replace_identity_text_for_path(
+        views, relative_path="views.py", source=source, target=target
+    )
+    assert '"Welcome to donor"' in rewritten
+    assert "The starter dashboard for donor." in rewritten
+    assert "The donor dashboard" not in rewritten
+
+    test_example = (
+        '        assert b"<title>Welcome to starter</title>" in response.content\n'
+    )
+    rewritten = _replace_identity_text_for_path(
+        test_example,
+        relative_path="tests/test_example.py",
+        source=source,
+        target=target,
+    )
+    assert "<title>Welcome to donor</title>" in rewritten
+
+
 def test_equal_source_slug_and_package_use_path_specific_identity_semantics(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2392,7 +3613,7 @@ def test_equal_source_slug_and_package_use_path_specific_identity_semantics(
     start_script = (recipient / "start.sh").read_text()
     dockerfile = (recipient / "Dockerfile").read_text()
     compose = (recipient / "docker-compose.yml").read_text()
-    hook = (recipient / "frontend" / "src" / "hooks" / "useModules.ts").read_text()
+    dashboard = (recipient / "templates" / "dashboard.html").read_text()
     assert "beta_site_v2.wsgi" in start_script
     assert "beta_site_v2.settings.production" in dockerfile
     assert "beta-site_backend" in compose
@@ -2400,7 +3621,7 @@ def test_equal_source_slug_and_package_use_path_specific_identity_semantics(
     assert "com.quickscale.scope: beta-site" in compose
     assert "5432/beta_site_v2" in compose
     assert "beta_site_v2_app:beta_site_v2_app_password" in compose
-    assert "projectName: 'beta-site'" in hook
+    assert "Welcome to beta-site" in dashboard
     pyproject = (recipient / "pyproject.toml").read_text()
     assert 'name = "beta-site"' in pyproject
     assert 'packages = [{include = "beta_site_v2"}]' in pyproject
@@ -2410,7 +3631,7 @@ def test_equal_source_slug_and_package_use_path_specific_identity_semantics(
     assert "beta_site_v2.settings.production" in (package_root / "asgi.py").read_text()
     base_text = (package_root / "settings" / "base.py").read_text()
     assert "Django base settings for beta-site project" in base_text
-    assert 'RUNTIME_DB_ROLE = "beta_site_v2_app"' in base_text
+    assert 'QS_RUNTIME_DB_ROLE = "beta_site_v2_app"' in base_text
     local_text = (package_root / "settings" / "local.py").read_text()
     assert "Local development settings for beta-site" in local_text
     assert 'LOGGER = "beta_site_v2"' in local_text
@@ -2790,12 +4011,15 @@ def test_run_fresh_first_different_slug_executes_verification_and_preserves_boun
     (donor_package_dir / "middleware.py").write_text("# donor-middleware-marker\n")
     (donor_package_dir / "sitemaps.py").write_text("# donor-sitemaps-marker\n")
     env_calls: list[tuple[tuple[str, ...], dict[str, str] | None]] = []
+    model_inputs: list[tuple[tuple[str, ...], str | None]] = []
     ambient_venv = tmp_path / "ambient-venv"
     ambient_venv_bin = str(ambient_venv / "bin")
     monkeypatch.setenv("VIRTUAL_ENV", str(ambient_venv))
     monkeypatch.setenv("POETRY_ACTIVE", "1")
     monkeypatch.setenv("PATH", os.pathsep.join((ambient_venv_bin, "/usr/bin")))
-    calls = _install_verification_success_stub(monkeypatch, env_calls)
+    calls = _install_verification_success_stub(
+        monkeypatch, env_calls, model_inputs=model_inputs
+    )
     report = run_website_migration(
         WebsiteMigrationInput(
             mode="fresh-first",
@@ -2833,7 +4057,7 @@ def test_run_fresh_first_different_slug_executes_verification_and_preserves_boun
         assert isolated_env["POETRY_VIRTUALENVS_IN_PROJECT"] == "true"
 
     pytest_env = poetry_envs[("poetry", "run", "pytest")]
-    assert pytest_env["QUICKSCALE_ALLOW_BYPASSRLS"] == "1"
+    assert pytest_env["QS_ALLOW_BYPASSRLS"] == "1"
 
     ambient_commands = {
         command
@@ -2844,6 +4068,7 @@ def test_run_fresh_first_different_slug_executes_verification_and_preserves_boun
             ("poetry", "install"),
             ("poetry", "run", "pytest"),
         }
+        and command[:1] != ("docker",)
         and env is None
     }
     assert ambient_commands == {
@@ -2859,11 +4084,19 @@ def test_run_fresh_first_different_slug_executes_verification_and_preserves_boun
     assert set(service_envs) == {migrate_command}
     manage_env = service_envs[migrate_command]
     assert manage_env is not None
-    assert manage_env["DATABASE_URL"] == (
-        "postgresql://postgres:postgres@127.0.0.1:55000/beta_site"
+    project_name = _compose_project_name_from_calls(calls)
+    up_input = next(
+        model_input
+        for command, model_input in model_inputs
+        if command == _compose_model_argv(project_name, "up", "-d", "db")
     )
-    assert manage_env["RUNTIME_DATABASE_URL"] == ""
-    assert manage_env["QUICKSCALE_PRIVILEGED_COMMAND"] == "migrate"
+    assert up_input is not None
+    published_port = json.loads(up_input)["services"]["db"]["ports"][0]["published"]
+    assert manage_env["DATABASE_URL"] == (
+        f"postgresql://postgres:postgres@127.0.0.1:{published_port}/beta_site"
+    )
+    assert manage_env["QS_RUNTIME_DB_URL"] == ""
+    assert manage_env["QS_PRIVILEGED_COMMAND"] == "migrate"
 
     new_package_dir = recipient / "experto_ai_web"
     assert new_package_dir.is_dir()
@@ -2913,9 +4146,8 @@ def test_run_fresh_first_different_slug_executes_verification_and_preserves_boun
     )
     assert "donor-compose-marker" not in compose_text
 
-    hook_text = (recipient / "frontend" / "src" / "hooks" / "useModules.ts").read_text()
-    assert "projectName: 'experto-ai-web'" in hook_text
-    assert "recipient-hook-marker" in hook_text
+    dashboard_text = (recipient / "templates" / "dashboard.html").read_text()
+    assert "Welcome to experto-ai-web" in dashboard_text
 
     start_sh_text = (recipient / "start.sh").read_text()
     assert "experto_ai_web.wsgi" in start_sh_text
@@ -2941,6 +4173,8 @@ def test_run_fresh_first_different_slug_executes_verification_and_preserves_boun
         "recipient-urls-modules-marker"
         in (new_package_dir / "urls_modules.py").read_text()
     )
+    # A legacy recipient railway.json is left untouched for the operator's
+    # deployment-contract action to delete.
     assert "recipient-railway-marker" in (recipient / "railway.json").read_text()
 
     assert "donor-app" in (recipient / "frontend" / "src" / "App.tsx").read_text()
@@ -3093,6 +4327,8 @@ def test_run_fresh_first_same_slug_skips_identity_reconciliation_and_copies_only
     assert (
         "recipient-urls-modules-marker" in (package_dir / "urls_modules.py").read_text()
     )
+    # A legacy recipient railway.json is left untouched for the operator's
+    # deployment-contract action to delete.
     assert "recipient-railway-marker" in (recipient / "railway.json").read_text()
 
     assert "donor-app" in (recipient / "frontend" / "src" / "App.tsx").read_text()
@@ -3691,8 +4927,8 @@ def test_pre_port_verification_failure_is_recorded_and_the_prompt_is_written(
             return subprocess.CompletedProcess(
                 command_tuple, 1, stdout="coverage stdout", stderr="coverage gate"
             )
-        if command_tuple[:2] == ("docker", "inspect"):
-            return _docker_inspect_result(command_tuple)
+        if command_tuple[:1] == ("docker",):
+            return _docker_verification_result(command_tuple)
         return subprocess.CompletedProcess(command_tuple, 0, stdout="stdout", stderr="")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
@@ -3709,9 +4945,18 @@ def test_pre_port_verification_failure_is_recorded_and_the_prompt_is_written(
     assert report.status == "ready", report.blockers
     assert report.phase == "fresh-first-executed"
     assert report.blockers == []
-    assert calls[-1] == _compose_argv(
-        recipient, "down", "--remove-orphans", "--volumes", override=True
+    project_name = _compose_project_name_from_calls(
+        [(command, recipient) for command in calls]
     )
+    assert (
+        "docker",
+        "compose",
+        "--project-name",
+        project_name,
+        "-f",
+        "-",
+        "down",
+    ) in calls
 
     results = {result.command: result for result in report.verification_results}
     assert list(results) == [
@@ -3831,6 +5076,8 @@ def test_recipient_services_database_unhealthy_blocks_and_cleans_up(
             return subprocess.CompletedProcess(
                 command_tuple, 0, stdout="starting", stderr=""
             )
+        if command_tuple[:1] == ("docker",):
+            return _docker_verification_result(command_tuple)
         return subprocess.CompletedProcess(command_tuple, 0, stdout="", stderr="")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
@@ -3853,10 +5100,19 @@ def test_recipient_services_database_unhealthy_blocks_and_cleans_up(
     assert any("did not become healthy" in blocker for blocker in report.blockers), (
         report.blockers
     )
-    assert any(command[-3:] == ("up", "-d", "db") for command in calls), calls
-    assert calls[-1] == _compose_argv(
-        recipient, "down", "--remove-orphans", "--volumes", override=True
+    project_name = _compose_project_name_from_calls(
+        [(command, recipient) for command in calls]
     )
+    assert _compose_model_argv(project_name, "up", "-d", "db") in calls
+    assert (
+        "docker",
+        "compose",
+        "--project-name",
+        project_name,
+        "-f",
+        "-",
+        "down",
+    ) in calls
     assert not any(
         result.command == "poetry run python manage.py migrate"
         for result in report.verification_results
@@ -3907,11 +5163,11 @@ def test_project_ci_test_environment_reads_the_managed_file(tmp_path: Path) -> N
         "# the managed file carries NAME=value lines\n"
         "\n"
         "POSTHOG_API_KEY=ph_test_ci\n"
-        "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET=whsec_YWFhYWFhYWFhYWFhYWFhYQ==\n"
+        "QS_NOTIFICATIONS_WEBHOOK_SECRET=whsec_YWFhYWFhYWFhYWFhYWFhYQ==\n"
     )
     assert project_ci_test_environment(recipient) == {
         "POSTHOG_API_KEY": "ph_test_ci",
-        "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET": "whsec_YWFhYWFhYWFhYWFhYWFhYQ==",
+        "QS_NOTIFICATIONS_WEBHOOK_SECRET": "whsec_YWFhYWFhYWFhYWFhYWFhYQ==",
     }
 
     # A job-level declaration still wins on a name both sources carry.
@@ -3922,7 +5178,7 @@ def test_project_ci_test_environment_reads_the_managed_file(tmp_path: Path) -> N
     )
     assert project_ci_test_environment(recipient) == {
         "POSTHOG_API_KEY": "job_value",
-        "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET": "whsec_YWFhYWFhYWFhYWFhYWFhYQ==",
+        "QS_NOTIFICATIONS_WEBHOOK_SECRET": "whsec_YWFhYWFhYWFhYWFhYWFhYQ==",
     }
 
     # A missing or unreadable managed file declares nothing and is not an error.
@@ -3939,19 +5195,19 @@ def test_project_declared_runtime_database_url_reads_env_example(
     assert project_declared_runtime_database_url(recipient) is None
 
     env_example = recipient / ".env.example"
-    env_example.write_text("# RUNTIME_DATABASE_URL=postgresql://ignored@localhost/db\n")
+    env_example.write_text("# QS_RUNTIME_DB_URL=postgresql://ignored@localhost/db\n")
     assert project_declared_runtime_database_url(recipient) is None
 
     env_example.write_text(
-        "RUNTIME_DATABASE_URL=postgresql://first@localhost/db\n"
-        "RUNTIME_DATABASE_URL='postgresql://quickscale_runtime:pw@localhost:5432/bap_web'\n"
+        "QS_RUNTIME_DB_URL=postgresql://first@localhost/db\n"
+        "QS_RUNTIME_DB_URL='postgresql://quickscale_runtime:pw@localhost:5432/bap_web'\n"
     )
     assert (
         project_declared_runtime_database_url(recipient)
         == "postgresql://quickscale_runtime:pw@localhost:5432/bap_web"
     )
 
-    env_example.write_text("RUNTIME_DATABASE_URL=\n")
+    env_example.write_text("QS_RUNTIME_DB_URL=\n")
     assert project_declared_runtime_database_url(recipient) is None
 
 
@@ -3982,12 +5238,12 @@ def test_verification_environment_inherits_the_projects_declarations(
         "jobs:\n"
         "  test:\n"
         "    env:\n"
-        "      QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET: whsec_test_ci\n"
+        "      QS_NOTIFICATIONS_WEBHOOK_SECRET: whsec_test_ci\n"
         "      POSTHOG_API_KEY: ph_test_ci\n"
     )
     runtime_url = "postgresql://quickscale_runtime:pw@localhost:5432/beta_site"
     (recipient / ".env.example").write_text(
-        f"# local development\nRUNTIME_DATABASE_URL={runtime_url}\n"
+        f"# local development\nQS_RUNTIME_DB_URL={runtime_url}\n"
     )
     env_calls: list[tuple[tuple[str, ...], dict[str, str] | None]] = []
     _install_verification_success_stub(monkeypatch, env_calls)
@@ -4006,14 +5262,19 @@ def test_verification_environment_inherits_the_projects_declarations(
     by_command = {command: env for command, env in env_calls}
     pytest_env = by_command[("poetry", "run", "pytest")]
     assert pytest_env is not None
-    assert pytest_env["QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET"] == "whsec_test_ci"
-    assert pytest_env["RUNTIME_DATABASE_URL"] == runtime_url
+    assert pytest_env["QS_NOTIFICATIONS_WEBHOOK_SECRET"] == "whsec_test_ci"
+    assert pytest_env["QS_RUNTIME_DB_URL"] == runtime_url
     # An operator-provided value always wins over the CI placeholder.
     assert pytest_env["POSTHOG_API_KEY"] == "operator-real-key"
-    compose_env = by_command[_compose_argv(recipient, "up", "-d", "db", override=True)]
+    project_name = next(
+        command[3]
+        for command, _env in env_calls
+        if command[:3] == ("docker", "compose", "--project-name")
+    )
+    compose_env = by_command[_compose_model_argv(project_name, "up", "-d", "db")]
     assert compose_env is not None
-    assert compose_env["QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET"] == "whsec_test_ci"
-    assert compose_env["RUNTIME_DATABASE_URL"] == runtime_url
+    assert compose_env["QS_NOTIFICATIONS_WEBHOOK_SECRET"] == "whsec_test_ci"
+    assert compose_env["QS_RUNTIME_DB_URL"] == runtime_url
     assert compose_env["POSTHOG_API_KEY"] == "operator-real-key"
 
 
@@ -4176,6 +5437,8 @@ def test_recipient_services_database_unhealthy_fails_fast(
             return subprocess.CompletedProcess(
                 command_tuple, 0, stdout="unhealthy", stderr=""
             )
+        if command_tuple[:1] == ("docker",):
+            return _docker_verification_result(command_tuple)
         return subprocess.CompletedProcess(command_tuple, 0, stdout="", stderr="")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
@@ -4194,9 +5457,18 @@ def test_recipient_services_database_unhealthy_fails_fast(
     assert any(
         "reported an unhealthy state" in blocker for blocker in report.blockers
     ), report.blockers
-    assert calls[-1] == _compose_argv(
-        recipient, "down", "--remove-orphans", "--volumes", override=True
+    project_name = _compose_project_name_from_calls(
+        [(command, recipient) for command in calls]
     )
+    assert (
+        "docker",
+        "compose",
+        "--project-name",
+        project_name,
+        "-f",
+        "-",
+        "down",
+    ) in calls
 
 
 def test_recipient_services_start_failure_blocks_and_cleans_up(
@@ -4225,6 +5497,8 @@ def test_recipient_services_start_failure_blocks_and_cleans_up(
             return subprocess.CompletedProcess(
                 command_tuple, 1, stdout="", stderr="compose start failed"
             )
+        if command_tuple[:1] == ("docker",):
+            return _docker_verification_result(command_tuple)
         return subprocess.CompletedProcess(command_tuple, 0, stdout="true", stderr="")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
@@ -4244,14 +5518,28 @@ def test_recipient_services_start_failure_blocks_and_cleans_up(
         "docker compose up -d db" in blocker and "compose start failed" in blocker
         for blocker in report.blockers
     ), report.blockers
-    docker_commands = [command for command in calls if command[:1] == ("docker",)]
-    assert docker_commands[-1] == _compose_argv(
-        recipient, "down", "--remove-orphans", "--volumes", override=True
+    project_name = _compose_project_name_from_calls(
+        [(command, recipient) for command in calls]
     )
+    assert (
+        "docker",
+        "compose",
+        "--project-name",
+        project_name,
+        "-f",
+        "-",
+        "down",
+    ) in calls
     assert not any(
         result.command == "poetry run python manage.py migrate"
         for result in report.verification_results
     )
+    stop_steps = {step.step: step.detail for step in report.completed_steps}
+    assert (
+        "Stopped the run-owned recipient Compose project"
+        in stop_steps["stop-recipient-services"]
+    )
+    assert not _database_override_path(recipient, project_name).exists()
 
 
 def test_recipient_services_stop_runs_when_a_verification_command_fails(
@@ -4280,8 +5568,8 @@ def test_recipient_services_stop_runs_when_a_verification_command_fails(
             return subprocess.CompletedProcess(
                 command_tuple, 1, stdout="", stderr="migration failed"
             )
-        if command_tuple[:2] == ("docker", "inspect"):
-            return _docker_inspect_result(command_tuple)
+        if command_tuple[:1] == ("docker",):
+            return _docker_verification_result(command_tuple)
         return subprocess.CompletedProcess(command_tuple, 0, stdout="true", stderr="")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
@@ -4299,9 +5587,18 @@ def test_recipient_services_stop_runs_when_a_verification_command_fails(
     assert any(
         "poetry run python manage.py migrate" in blocker for blocker in report.blockers
     )
-    assert calls[-1] == _compose_argv(
-        recipient, "down", "--remove-orphans", "--volumes", override=True
+    project_name = _compose_project_name_from_calls(
+        [(command, recipient) for command in calls]
     )
+    assert (
+        "docker",
+        "compose",
+        "--project-name",
+        project_name,
+        "-f",
+        "-",
+        "down",
+    ) in calls
     completed_steps = {step.step for step in report.completed_steps}
     assert {
         "start-recipient-services",
@@ -4334,19 +5631,14 @@ def test_recipient_services_cleanup_failure_is_recorded_not_raised(
     def fake_run(command, **kwargs):
         nonlocal stack_started
         command_tuple = tuple(command)
-        if command_tuple[:2] == ("docker", "inspect"):
-            return _docker_inspect_result(command_tuple)
-        if stack_started and command_tuple[-3:] == (
-            "down",
-            "--remove-orphans",
-            "--volumes",
-        ):
+        if stack_started and command_tuple[-1:] == ("down",):
             return subprocess.CompletedProcess(
                 command_tuple, 1, stdout="", stderr="down failed"
             )
-        if "up" in command_tuple and "db" in command_tuple:
-            stack_started = True
-            return subprocess.CompletedProcess(command_tuple, 0, stdout="", stderr="")
+        if command_tuple[:1] == ("docker",):
+            if "up" in command_tuple and "db" in command_tuple:
+                stack_started = True
+            return _docker_verification_result(command_tuple)
         if command_tuple == ("poetry", "run", "python", "manage.py", "migrate"):
             return subprocess.CompletedProcess(
                 command_tuple, 1, stdout="", stderr="migration failed"
@@ -4375,15 +5667,2122 @@ def test_recipient_services_cleanup_failure_is_recorded_not_raised(
     }
     assert "stop-recipient-services" in stop_steps
     assert "down failed" in stop_steps["stop-recipient-services"]
+    actions = {action.action for action in report.pending_manual_actions}
+    assert {
+        "clear-blockers-and-rerun",
+        "complete-recipient-services-cleanup",
+    } <= actions
 
 
-def test_recipient_services_prefix_is_a_safe_compose_resource_name() -> None:
-    """The Compose resource prefix is a valid, trimmed resource name."""
-    assert (
-        _recipient_services_prefix(Path("/tmp/qs Beta.Recipient"))
-        == "qs_beta_recipient"
+def test_recipient_database_url_uses_the_run_reserved_loopback_publication(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The migration environment connects through the run's reserved publication."""
+    donor = _write_project(
+        tmp_path / "donor",
+        slug="beta-site",
+        package="beta_site",
+        marker="donor",
     )
-    assert _recipient_services_prefix(Path("/")) == "quickscale_beta_recipient"
+    recipient = _write_project(
+        tmp_path / "recipient",
+        slug="beta-site",
+        package="beta_site",
+        marker="recipient",
+    )
+    env_calls: list[tuple[tuple[str, ...], dict[str, str] | None]] = []
+    model_inputs: list[tuple[tuple[str, ...], str | None]] = []
+    calls = _install_verification_success_stub(
+        monkeypatch, env_calls, model_inputs=model_inputs
+    )
+
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first",
+            donor=donor,
+            recipient=recipient,
+            dry_run=False,
+        )
+    )
+
+    assert report.status == "ready", report.blockers
+    project_name = _compose_project_name_from_calls(calls)
+    up_input = next(
+        model_input
+        for command, model_input in model_inputs
+        if command == _compose_model_argv(project_name, "up", "-d", "db")
+    )
+    assert up_input is not None
+    frozen = json.loads(up_input)
+    assert len(frozen["services"]["db"]["ports"]) == 1
+    published_port = frozen["services"]["db"]["ports"][0]["published"]
+    assert frozen["services"]["db"]["ports"][0]["host_ip"] == "127.0.0.1"
+    migrate_env = next(
+        env
+        for command, env in env_calls
+        if command == ("poetry", "run", "python", "manage.py", "migrate")
+    )
+    assert migrate_env is not None
+    assert migrate_env["DATABASE_URL"] == (
+        f"postgresql://postgres:postgres@127.0.0.1:{published_port}/beta_site"
+    )
+
+
+def test_verification_removes_an_image_declared_anonymous_database_volume(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A volume the image declares and the model does not name is removed by the run."""
+    donor = _write_project(
+        tmp_path / "donor",
+        slug="beta-site",
+        package="beta_site",
+        marker="donor",
+    )
+    recipient = _write_project(
+        tmp_path / "recipient",
+        slug="beta-site",
+        package="beta_site",
+        marker="recipient",
+    )
+    anonymous_volume = "qs-anonymous-database-volume"
+    calls = _install_anonymous_volume_stub(
+        monkeypatch, anonymous_volume=anonymous_volume
+    )
+
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first",
+            donor=donor,
+            recipient=recipient,
+            dry_run=False,
+        )
+    )
+
+    assert report.status == "ready", report.blockers
+    assert ("docker", "volume", "rm", anonymous_volume) in calls
+    teardown = report.recipient_services_teardown
+    assert teardown is not None
+    assert "removed 1 image-declared database volume(s)" in teardown.detail
+    project_name = _compose_project_name_from_calls(
+        [(command, recipient) for command in calls]
+    )
+    assert not _database_override_path(recipient, project_name).exists()
+
+
+def test_verification_reports_an_unremovable_image_declared_anonymous_volume(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed anonymous-volume removal keeps the marker and reports the volume."""
+    donor = _write_project(
+        tmp_path / "donor",
+        slug="beta-site",
+        package="beta_site",
+        marker="donor",
+    )
+    recipient = _write_project(
+        tmp_path / "recipient",
+        slug="beta-site",
+        package="beta_site",
+        marker="recipient",
+    )
+    anonymous_volume = "qs-anonymous-database-volume"
+    calls = _install_anonymous_volume_stub(
+        monkeypatch, anonymous_volume=anonymous_volume, removal_returncode=1
+    )
+
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first",
+            donor=donor,
+            recipient=recipient,
+            dry_run=False,
+        )
+    )
+
+    assert report.status == "ready", report.blockers
+    stop_detail = next(
+        step.detail
+        for step in (*report.completed_steps, *report.skipped_steps)
+        if step.step == "stop-recipient-services"
+    )
+    assert anonymous_volume in stop_detail
+    assert "could not be removed" in stop_detail
+    cleanup = next(
+        action
+        for action in report.pending_manual_actions
+        if action.action == "complete-recipient-services-cleanup"
+    )
+    assert stop_detail in cleanup.detail
+    assert "image-declared" in cleanup.rule
+    assert "report names as image-declared" in cleanup.rule
+    assert "stop instead of guessing" in cleanup.rule
+    project_name = _compose_project_name_from_calls(
+        [(command, recipient) for command in calls]
+    )
+    marker_path = _database_override_path(recipient, project_name)
+    assert marker_path.is_file()
+    marker_path.unlink()
+
+
+def test_verification_reports_anonymous_volume_when_down_times_out(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A teardown timeout still reports the volumes captured before it began."""
+    donor = _write_project(
+        tmp_path / "donor",
+        slug="beta-site",
+        package="beta_site",
+        marker="donor",
+    )
+    recipient = _write_project(
+        tmp_path / "recipient",
+        slug="beta-site",
+        package="beta_site",
+        marker="recipient",
+    )
+    anonymous_volume = "qs-anonymous-database-volume"
+    calls = _install_anonymous_volume_stub(
+        monkeypatch, anonymous_volume=anonymous_volume, down_timeout=True
+    )
+
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first",
+            donor=donor,
+            recipient=recipient,
+            dry_run=False,
+        )
+    )
+
+    assert report.status == "ready", report.blockers
+    teardown = report.recipient_services_teardown
+    assert teardown is not None
+    assert anonymous_volume in teardown.volumes_retained
+    assert anonymous_volume in teardown.detail
+    assert not any(
+        command[:3] == ("docker", "volume", "rm") and command[-1] == anonymous_volume
+        for command in calls
+    )
+    project_name = _compose_project_name_from_calls(
+        [(command, recipient) for command in calls]
+    )
+    marker_path = _database_override_path(recipient, project_name)
+    assert marker_path.is_file()
+    marker_path.unlink()
+
+
+def test_verification_removes_anonymous_volume_after_a_failed_start(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A partially started container's image volume is captured and removed."""
+    donor = _write_project(
+        tmp_path / "donor",
+        slug="beta-site",
+        package="beta_site",
+        marker="donor",
+    )
+    recipient = _write_project(
+        tmp_path / "recipient",
+        slug="beta-site",
+        package="beta_site",
+        marker="recipient",
+    )
+    anonymous_volume = "qs-anonymous-database-volume"
+    calls = _install_anonymous_volume_stub(
+        monkeypatch, anonymous_volume=anonymous_volume, up_returncode=1
+    )
+
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first",
+            donor=donor,
+            recipient=recipient,
+            dry_run=False,
+        )
+    )
+
+    assert report.status == "blocked"
+    assert any("up -d db" in blocker for blocker in report.blockers)
+    assert ("docker", "volume", "rm", anonymous_volume) in calls
+    project_name = _compose_project_name_from_calls(
+        [(command, recipient) for command in calls]
+    )
+    assert not _database_override_path(recipient, project_name).exists()
+
+
+def test_verification_preserves_container_when_mount_type_is_malformed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An unhashable mount Type is unproven evidence, not a lost census."""
+    donor = _write_project(
+        tmp_path / "donor",
+        slug="beta-site",
+        package="beta_site",
+        marker="donor",
+    )
+    recipient = _write_project(
+        tmp_path / "recipient",
+        slug="beta-site",
+        package="beta_site",
+        marker="recipient",
+    )
+    calls: list[tuple[str, ...]] = []
+
+    def fake_run(command, cwd=None, input=None, **kwargs):
+        command_tuple = tuple(command)
+        calls.append(command_tuple)
+        if command_tuple[:2] == ("docker", "inspect") and "Mounts" in command_tuple[3]:
+            return subprocess.CompletedProcess(
+                command_tuple,
+                0,
+                stdout=json.dumps([{"Type": {}, "Name": "anonymous"}]),
+                stderr="",
+            )
+        if command_tuple[:1] == ("docker",):
+            return _docker_verification_result(command_tuple)
+        joined = " ".join(command_tuple)
+        return subprocess.CompletedProcess(
+            command_tuple, 0, stdout=f"stdout:{joined}", stderr=f"stderr:{joined}"
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first",
+            donor=donor,
+            recipient=recipient,
+            dry_run=False,
+        )
+    )
+
+    assert report.status == "ready", report.blockers
+    project_name = _compose_project_name_from_calls(
+        [(command, recipient) for command in calls]
+    )
+    assert _compose_model_argv(project_name, "down") not in calls
+    teardown = report.recipient_services_teardown
+    assert teardown is not None
+    assert teardown.preserved_container is True
+    assert teardown.marker_path is not None
+    cleanup = next(
+        action
+        for action in report.pending_manual_actions
+        if action.action == "complete-recipient-services-cleanup"
+    )
+    assert "record every volume" in cleanup.rule
+    marker_path = _database_override_path(recipient, project_name)
+    assert marker_path.is_file()
+    marker_path.unlink()
+
+
+def test_anonymous_database_volumes_exclude_model_named_volumes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The model's named volume is not mistaken for an image-declared volume."""
+    project_name = "qs-website-verify-" + "f" * 32
+    identity = VerificationComposeIdentity(
+        project_name=project_name,
+        project_dir=tmp_path,
+        environment={},
+        services={
+            "db": VerificationComposeService(
+                name="db", container_name=f"{project_name}_db"
+            )
+        },
+        volumes={
+            "postgres_data": VerificationComposeVolume(
+                "postgres_data", f"{project_name}_postgres_data"
+            )
+        },
+        config_json="{}",
+    )
+    run = RecipientServicesRun(
+        project_name=project_name,
+        environment={},
+        identity=identity,
+    )
+
+    def fake_inspect(_run, _container, _inspect_format):
+        return [
+            {"Type": "volume", "Name": f"{project_name}_postgres_data"},
+            {"Type": "volume", "Name": "anonymous-database-volume"},
+            {
+                "Type": "bind",
+                "Source": str(tmp_path / "db" / "init.sql"),
+                "Destination": "/docker-entrypoint-initdb.d/init.sql",
+            },
+        ]
+
+    monkeypatch.setattr(
+        "quickscale_devtools.website_migration.services._inspect_container",
+        fake_inspect,
+    )
+    assert _anonymous_database_volumes(run) == (["anonymous-database-volume"], None)
+
+
+@pytest.mark.parametrize(
+    "mounts",
+    [
+        [{"Type": "volume"}],
+        [{"Type": "volume", "Name": ""}],
+        [{"Type": "volume", "Name": "anonymous"}, "not-a-mount"],
+        [{"Name": "anonymous"}],
+        [{"Type": 3, "Name": "anonymous"}],
+        [{"Type": "npipe", "Name": "anonymous"}],
+        [{"Type": {}, "Name": "anonymous"}],
+        [{"Type": [], "Name": "anonymous"}],
+    ],
+)
+def test_anonymous_database_volumes_refuse_malformed_mount_entries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mounts: list[object]
+) -> None:
+    """A malformed mount entry is unproven evidence, not a skipped volume."""
+    project_name = "qs-website-verify-" + "a" * 32
+    identity = VerificationComposeIdentity(
+        project_name=project_name,
+        project_dir=tmp_path,
+        environment={},
+        services={
+            "db": VerificationComposeService(
+                name="db", container_name=f"{project_name}_db"
+            )
+        },
+        volumes={},
+        config_json="{}",
+    )
+    run = RecipientServicesRun(
+        project_name=project_name,
+        environment={},
+        identity=identity,
+    )
+
+    def fake_inspect(_run, _container, _inspect_format):
+        return mounts
+
+    monkeypatch.setattr(
+        "quickscale_devtools.website_migration.services._inspect_container",
+        fake_inspect,
+    )
+    names, error = _anonymous_database_volumes(run)
+    assert names == []
+    assert error is not None
+
+
+def test_verification_cleanup_preserves_blocker_when_mount_inspection_times_out(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A mount-inspection timeout is unproven cleanup, not a replacement blocker."""
+    donor = _write_project(
+        tmp_path / "donor",
+        slug="beta-site",
+        package="beta_site",
+        marker="donor",
+    )
+    recipient = _write_project(
+        tmp_path / "recipient",
+        slug="beta-site",
+        package="beta_site",
+        marker="recipient",
+    )
+    calls: list[tuple[str, ...]] = []
+
+    def fake_run(command, cwd=None, input=None, **kwargs):
+        command_tuple = tuple(command)
+        calls.append(command_tuple)
+        if command_tuple[:2] == ("docker", "inspect") and "Mounts" in command_tuple[3]:
+            raise subprocess.TimeoutExpired(command_tuple, 30)
+        if command_tuple == ("poetry", "run", "python", "manage.py", "migrate"):
+            return subprocess.CompletedProcess(
+                command_tuple, 1, stdout="", stderr="migration failed"
+            )
+        if command_tuple[:1] == ("docker",):
+            return _docker_verification_result(command_tuple)
+        joined = " ".join(command_tuple)
+        return subprocess.CompletedProcess(
+            command_tuple, 0, stdout=f"stdout:{joined}", stderr=f"stderr:{joined}"
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first",
+            donor=donor,
+            recipient=recipient,
+            dry_run=False,
+        )
+    )
+
+    assert report.status == "blocked"
+    assert any(
+        "poetry run python manage.py migrate" in blocker for blocker in report.blockers
+    ), report.blockers
+    assert not any("timed out" in blocker for blocker in report.blockers)
+    project_name = _compose_project_name_from_calls(
+        [(command, recipient) for command in calls]
+    )
+    assert _compose_model_argv(project_name, "down") not in calls
+    stop_detail = next(
+        step.detail
+        for step in (*report.completed_steps, *report.skipped_steps)
+        if step.step == "stop-recipient-services"
+    )
+    assert "could not inspect" in stop_detail
+    assert "left the run-owned project and its database container" in stop_detail
+    cleanup = next(
+        action
+        for action in report.pending_manual_actions
+        if action.action == "complete-recipient-services-cleanup"
+    )
+    assert "record every volume" in cleanup.rule
+    assert "model volume names" in cleanup.detail
+    marker_path = _database_override_path(recipient, project_name)
+    assert marker_path.is_file()
+    marker_path.unlink()
+
+
+def test_verification_retains_marker_when_label_inspection_times_out(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A container that may exist after a label-inspection failure keeps the marker."""
+    donor = _write_project(
+        tmp_path / "donor",
+        slug="beta-site",
+        package="beta_site",
+        marker="donor",
+    )
+    recipient = _write_project(
+        tmp_path / "recipient",
+        slug="beta-site",
+        package="beta_site",
+        marker="recipient",
+    )
+    calls: list[tuple[str, ...]] = []
+
+    def fake_run(command, cwd=None, input=None, **kwargs):
+        command_tuple = tuple(command)
+        calls.append(command_tuple)
+        if (
+            command_tuple[:2] == ("docker", "inspect")
+            and "Config.Labels" in command_tuple[3]
+        ):
+            raise subprocess.TimeoutExpired(command_tuple, 30)
+        if command_tuple[:1] == ("docker",):
+            return _docker_verification_result(command_tuple)
+        joined = " ".join(command_tuple)
+        return subprocess.CompletedProcess(
+            command_tuple, 0, stdout=f"stdout:{joined}", stderr=f"stderr:{joined}"
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first",
+            donor=donor,
+            recipient=recipient,
+            dry_run=False,
+        )
+    )
+
+    assert report.status == "blocked"
+    assert any(
+        "Unable to inspect" in blocker or "timed out" in blocker.lower()
+        for blocker in report.blockers
+    ), report.blockers
+    project_name = _compose_project_name_from_calls(
+        [(command, recipient) for command in calls]
+    )
+    assert _compose_model_argv(project_name, "down") not in calls
+    stop_detail = next(
+        step.detail
+        for step in (*report.completed_steps, *report.skipped_steps)
+        if step.step == "stop-recipient-services"
+    )
+    assert "left the run-owned project and its database container" in stop_detail
+    cleanup = next(
+        action
+        for action in report.pending_manual_actions
+        if action.action == "complete-recipient-services-cleanup"
+    )
+    assert "left the database container in place" in cleanup.rule
+    assert "model volume names listed in the report" in cleanup.rule
+    assert "only after it is gone" in cleanup.rule
+    assert f"{project_name}_db" in cleanup.detail
+    assert f"{project_name}_postgres_data" in cleanup.detail
+    marker_path = _database_override_path(recipient, project_name)
+    assert marker_path.is_file()
+    marker_path.unlink()
+
+
+def test_verification_compose_project_name_is_tool_owned_and_unique() -> None:
+    """Every verification run gets its own Compose-safe, tool-owned project name."""
+    first = verification_compose_project_name()
+    second = verification_compose_project_name()
+    assert first != second
+    assert re.fullmatch(r"qs-website-verify-[0-9a-f]{32}", first)
+    assert re.fullmatch(r"qs-website-verify-[0-9a-f]{32}", second)
+
+
+def test_verification_compose_identity_uses_compose_config_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The resolver keeps Compose's own container and volume identities."""
+    project_name = "qs-website-verify-" + "a" * 32
+    calls: list[tuple[tuple[str, ...], dict[str, str] | None]] = []
+
+    def fake_run(command, cwd=None, env=None, **kwargs):
+        command_tuple = tuple(command)
+        calls.append((command_tuple, env))
+        return subprocess.CompletedProcess(
+            command_tuple,
+            0,
+            stdout=json.dumps(
+                {
+                    "name": project_name,
+                    "services": {
+                        "db": {"container_name": "custom-db", "volumes": []},
+                        "backend": {},
+                    },
+                    "volumes": {
+                        "postgres_data": {"name": f"{project_name}_custom_pg"},
+                        "media_volume": {},
+                    },
+                }
+            ),
+            stderr="",
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    identity = resolve_verification_compose_identity(
+        tmp_path,
+        project_name=project_name,
+        compose_arguments=("-f", str(tmp_path / "docker-compose.yml")),
+        environment={"COMPOSE_PROJECT_NAME": "inherited"},
+    )
+
+    assert identity.project_name == project_name
+    assert identity.container_name("db") == "custom-db"
+    assert identity.container_name("backend") is None
+    assert identity.environment == {"COMPOSE_PROJECT_NAME": "inherited"}
+    assert identity.volumes["postgres_data"].physical_name == (
+        f"{project_name}_custom_pg"
+    )
+    assert identity.volumes["media_volume"].external is False
+    assert (
+        identity.volumes["media_volume"].physical_name == f"{project_name}_media_volume"
+    )
+    command, environment = calls[0]
+    assert command[:4] == ("docker", "compose", "--project-name", project_name)
+    assert command[-3:] == ("config", "--format", "json")
+    assert environment == {"COMPOSE_PROJECT_NAME": "inherited"}
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected_fragment"),
+    [
+        ("not-json", "did not return JSON"),
+        (
+            json.dumps(
+                {
+                    "name": "qs-website-verify-" + "b" * 32,
+                    "services": {"db": {}},
+                }
+            ),
+            "not the run-owned name",
+        ),
+        (
+            json.dumps(
+                {
+                    "name": "qs-website-verify-" + "d" * 32,
+                    "services": [],
+                }
+            ),
+            "no services mapping",
+        ),
+    ],
+)
+def test_verification_compose_identity_refuses_unusable_models(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    payload: str,
+    expected_fragment: str,
+) -> None:
+    """A mismatched or malformed Compose model is refused, never guessed."""
+
+    def fake_run(command, cwd=None, env=None, **kwargs):
+        return subprocess.CompletedProcess(tuple(command), 0, stdout=payload, stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    with pytest.raises(ValueError, match=expected_fragment):
+        resolve_verification_compose_identity(
+            tmp_path,
+            project_name="qs-website-verify-" + "d" * 32,
+            compose_arguments=("-f", str(tmp_path / "docker-compose.yml")),
+            environment={},
+        )
+
+
+def test_verification_compose_model_freezes_optional_profile_dependencies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An omitted optional dependency and profile markers are removed for replay."""
+    project_name = "qs-website-verify-" + "e" * 32
+    payload = {
+        "name": project_name,
+        "services": {
+            "db": {
+                "container_name": f"{project_name}_db",
+                "profiles": ["verification"],
+                "depends_on": {
+                    "setup": {"condition": "service_started", "required": False}
+                },
+                "volumes": [],
+            }
+        },
+        "volumes": {},
+    }
+
+    def fake_run(command, cwd=None, env=None, **kwargs):
+        return subprocess.CompletedProcess(
+            tuple(command), 0, stdout=json.dumps(payload), stderr=""
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    identity = resolve_verification_compose_identity(
+        tmp_path,
+        project_name=project_name,
+        compose_arguments=("-f", str(tmp_path / "docker-compose.yml")),
+        environment={},
+    )
+    frozen = json.loads(identity.config_json)
+    assert "profiles" not in frozen["services"]["db"]
+    assert frozen["services"]["db"]["depends_on"] == {}
+    assert "setup" not in identity.config_json
+
+
+def test_verification_compose_model_refuses_a_required_omitted_dependency(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A required dependency on an omitted service would not replay; refuse it."""
+    project_name = "qs-website-verify-" + "f" * 32
+    payload = {
+        "name": project_name,
+        "services": {
+            "db": {
+                "container_name": f"{project_name}_db",
+                "depends_on": {
+                    "setup": {"condition": "service_started", "required": True}
+                },
+                "volumes": [],
+            }
+        },
+        "volumes": {},
+    }
+
+    def fake_run(command, cwd=None, env=None, **kwargs):
+        return subprocess.CompletedProcess(
+            tuple(command), 0, stdout=json.dumps(payload), stderr=""
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    with pytest.raises(ValueError, match="non-replayable model"):
+        resolve_verification_compose_identity(
+            tmp_path,
+            project_name=project_name,
+            compose_arguments=("-f", str(tmp_path / "docker-compose.yml")),
+            environment={},
+        )
+
+
+@pytest.mark.parametrize(
+    ("volumes", "mounts", "expected_fragment"),
+    [
+        (
+            {"postgres_data": {"external": True}},
+            [],
+            "refusing shared storage",
+        ),
+        (
+            {"postgres_data": {"name": "site_postgres_data"}},
+            [],
+            "fixed name",
+        ),
+        (
+            {
+                "postgres_data": {
+                    "driver_opts": {
+                        "type": "none",
+                        "o": "bind",
+                        "device": "/var/lib/postgresql",
+                    }
+                }
+            },
+            [],
+            "driver options",
+        ),
+        (
+            {"postgres_data": {}},
+            [{"type": "bind", "source": "/var/lib/postgresql", "target": "/var/lib"}],
+            "outside the recipient",
+        ),
+        (
+            {"postgres_data": {}},
+            [{"type": "volume", "source": "foreign_volume", "target": "/var/lib"}],
+            "not a project-scoped volume",
+        ),
+    ],
+)
+def test_verification_compose_identity_refuses_shared_storage(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    volumes: dict[str, dict[str, object]],
+    mounts: list[dict[str, object]],
+    expected_fragment: str,
+) -> None:
+    """Storage this run cannot own is refused before the database starts."""
+    project_name = "qs-website-verify-" + "a" * 32
+    payload = {
+        "name": project_name,
+        "services": {
+            "db": {
+                "container_name": f"{project_name}_db",
+                "volumes": mounts,
+            }
+        },
+        "volumes": volumes,
+    }
+
+    def fake_run(command, cwd=None, env=None, **kwargs):
+        return subprocess.CompletedProcess(
+            tuple(command), 0, stdout=json.dumps(payload), stderr=""
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    with pytest.raises(ValueError, match=expected_fragment):
+        resolve_verification_compose_identity(
+            tmp_path,
+            project_name=project_name,
+            compose_arguments=("-f", str(tmp_path / "docker-compose.yml")),
+            environment={},
+        )
+
+
+@pytest.mark.parametrize("target", ["/var/lib/postgresql", "/var/lib/postgresql/data"])
+def test_verification_compose_identity_refuses_persistent_database_bind_mounts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str
+) -> None:
+    """A bind outside the init-script directory could persist database files."""
+    project_name = "qs-website-verify-" + "a" * 32
+    payload = {
+        "name": project_name,
+        "services": {
+            "db": {
+                "container_name": f"{project_name}_db",
+                "volumes": [
+                    {
+                        "type": "bind",
+                        "source": str(tmp_path / "db-data"),
+                        "target": target,
+                    }
+                ],
+            }
+        },
+        "volumes": {},
+    }
+
+    def fake_run(command, cwd=None, env=None, **kwargs):
+        return subprocess.CompletedProcess(
+            tuple(command), 0, stdout=json.dumps(payload), stderr=""
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    with pytest.raises(ValueError, match="persistent database storage"):
+        resolve_verification_compose_identity(
+            tmp_path,
+            project_name=project_name,
+            compose_arguments=("-f", str(tmp_path / "docker-compose.yml")),
+            environment={},
+        )
+
+
+def test_verification_compose_identity_accepts_the_generated_init_script_mount(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The generated init-script bind and reserved loopback port resolve together."""
+    project_name = "qs-website-verify-" + "b" * 32
+    (tmp_path / "db").mkdir()
+    init_script = tmp_path / "db" / "init.sql"
+    init_script.write_text("-- init\n")
+    payload = {
+        "name": project_name,
+        "services": {
+            "db": {
+                "container_name": f"{project_name}_db",
+                "volumes": [
+                    {
+                        "type": "volume",
+                        "source": "postgres_data",
+                        "target": "/var/lib/postgresql",
+                    },
+                    {
+                        "type": "bind",
+                        "source": str(init_script),
+                        "target": "/docker-entrypoint-initdb.d/init.sql",
+                    },
+                ],
+                "ports": [
+                    {
+                        "mode": "ingress",
+                        "host_ip": "127.0.0.1",
+                        "target": 5432,
+                        "published": "55000",
+                        "protocol": "tcp",
+                    }
+                ],
+            }
+        },
+        "volumes": {"postgres_data": {}},
+    }
+
+    def fake_run(command, cwd=None, env=None, **kwargs):
+        return subprocess.CompletedProcess(
+            tuple(command), 0, stdout=json.dumps(payload), stderr=""
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    identity = resolve_verification_compose_identity(
+        tmp_path,
+        project_name=project_name,
+        compose_arguments=("-f", str(tmp_path / "docker-compose.yml")),
+        environment={},
+        database_port="55000",
+    )
+    assert identity.container_name("db") == f"{project_name}_db"
+    assert identity.services["db"].ports[0].published == "55000"
+
+
+def test_verification_compose_identity_refuses_an_init_script_directory_bind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A directory bind at the init-script path could hold database data."""
+    project_name = "qs-website-verify-" + "c" * 32
+    init_directory = tmp_path / "db"
+    init_directory.mkdir()
+    payload = {
+        "name": project_name,
+        "services": {
+            "db": {
+                "container_name": f"{project_name}_db",
+                "volumes": [
+                    {
+                        "type": "bind",
+                        "source": str(init_directory),
+                        "target": "/docker-entrypoint-initdb.d",
+                    }
+                ],
+            }
+        },
+        "volumes": {},
+    }
+
+    def fake_run(command, cwd=None, env=None, **kwargs):
+        return subprocess.CompletedProcess(
+            tuple(command), 0, stdout=json.dumps(payload), stderr=""
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    with pytest.raises(ValueError, match="init-script directory"):
+        resolve_verification_compose_identity(
+            tmp_path,
+            project_name=project_name,
+            compose_arguments=("-f", str(tmp_path / "docker-compose.yml")),
+            environment={},
+        )
+
+
+def test_verification_compose_identity_accepts_a_dynamic_non_database_port(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unrelated service may publish a dynamically assigned host port."""
+    project_name = "qs-website-verify-" + "d" * 32
+    payload = {
+        "name": project_name,
+        "services": {
+            "db": {
+                "container_name": f"{project_name}_db",
+                "ports": [
+                    {
+                        "mode": "ingress",
+                        "host_ip": "127.0.0.1",
+                        "target": 5432,
+                        "published": "55000",
+                        "protocol": "tcp",
+                    }
+                ],
+            },
+            "backend": {
+                "container_name": f"{project_name}_backend",
+                "ports": [{"mode": "ingress", "target": 8000, "protocol": "tcp"}],
+            },
+        },
+        "volumes": {},
+    }
+
+    def fake_run(command, cwd=None, env=None, **kwargs):
+        return subprocess.CompletedProcess(
+            tuple(command), 0, stdout=json.dumps(payload), stderr=""
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    identity = resolve_verification_compose_identity(
+        tmp_path,
+        project_name=project_name,
+        compose_arguments=("-f", str(tmp_path / "docker-compose.yml")),
+        environment={},
+        database_port="55000",
+    )
+    assert identity.services["backend"].ports[0].published is None
+
+
+@pytest.mark.parametrize(
+    "ports",
+    [
+        [],
+        [
+            {
+                "mode": "ingress",
+                "host_ip": "0.0.0.0",
+                "target": 5432,
+                "published": "55000",
+                "protocol": "tcp",
+            }
+        ],
+        [{"mode": "ingress", "target": 5432, "published": "55000", "protocol": "tcp"}],
+        [
+            {
+                "mode": "ingress",
+                "host_ip": "127.0.0.1",
+                "target": 5432,
+                "published": "55001",
+                "protocol": "tcp",
+            }
+        ],
+        [
+            {
+                "mode": "ingress",
+                "host_ip": "127.0.0.1",
+                "target": 5432,
+                "published": "55000",
+                "protocol": "udp",
+            }
+        ],
+        [
+            {
+                "mode": "ingress",
+                "host_ip": "127.0.0.1",
+                "target": 5432,
+                "published": "55000",
+                "protocol": "tcp",
+            },
+            {
+                "mode": "ingress",
+                "host_ip": "0.0.0.0",
+                "target": 5432,
+                "published": "55001",
+                "protocol": "tcp",
+            },
+        ],
+    ],
+)
+def test_verification_compose_identity_refuses_an_unreserved_database_publication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ports: list[dict[str, object]]
+) -> None:
+    """Only the single reserved loopback publication may reach the host."""
+    project_name = "qs-website-verify-" + "c" * 32
+    payload = {
+        "name": project_name,
+        "services": {
+            "db": {
+                "container_name": f"{project_name}_db",
+                "ports": ports,
+            }
+        },
+        "volumes": {},
+    }
+
+    def fake_run(command, cwd=None, env=None, **kwargs):
+        return subprocess.CompletedProcess(
+            tuple(command), 0, stdout=json.dumps(payload), stderr=""
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    with pytest.raises(ValueError, match="reserved loopback binding"):
+        resolve_verification_compose_identity(
+            tmp_path,
+            project_name=project_name,
+            compose_arguments=("-f", str(tmp_path / "docker-compose.yml")),
+            environment={},
+            database_port="55000",
+        )
+
+
+def test_verification_compose_identity_refuses_an_anonymous_database_volume(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unnamed volume has no owner this run can name or clean up."""
+    project_name = "qs-website-verify-" + "d" * 32
+    payload = {
+        "name": project_name,
+        "services": {
+            "db": {
+                "container_name": f"{project_name}_db",
+                "volumes": [{"type": "volume", "target": "/var/lib/postgresql/data"}],
+            }
+        },
+        "volumes": {},
+    }
+
+    def fake_run(command, cwd=None, env=None, **kwargs):
+        return subprocess.CompletedProcess(
+            tuple(command), 0, stdout=json.dumps(payload), stderr=""
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    with pytest.raises(ValueError, match="anonymous volume"):
+        resolve_verification_compose_identity(
+            tmp_path,
+            project_name=project_name,
+            compose_arguments=("-f", str(tmp_path / "docker-compose.yml")),
+            environment={},
+        )
+
+
+@pytest.mark.parametrize(
+    ("host", "published", "accepted"),
+    [
+        ("127.0.0.1", "55555", True),
+        ("0.0.0.0", "55555", False),
+        (None, "55555", False),
+        ("127.0.0.1", "55556", False),
+    ],
+)
+def test_recipient_database_url_checks_the_reserved_loopback_binding(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    host: str | None,
+    published: str,
+    accepted: bool,
+) -> None:
+    """The database URL uses the reserved binding and refuses any other publication."""
+    project_name = "qs-website-verify-" + "e" * 32
+    identity = VerificationComposeIdentity(
+        project_name=project_name,
+        project_dir=tmp_path,
+        environment={},
+        services={
+            "db": VerificationComposeService(
+                name="db", container_name=f"{project_name}_db"
+            )
+        },
+        volumes={},
+        config_json="{}",
+    )
+    run = RecipientServicesRun(
+        project_name=project_name,
+        environment={},
+        identity=identity,
+        database_port="55555",
+    )
+
+    def fake_inspect(_run, _container, inspect_format):
+        if "Config.Env" in inspect_format:
+            return ["POSTGRES_DB=app", "POSTGRES_USER=postgres"]
+        assert "NetworkSettings.Ports" in inspect_format
+        publication: dict[str, object] = {"HostPort": published}
+        if host is not None:
+            publication["HostIp"] = host
+        return {"5432/tcp": [publication]}
+
+    monkeypatch.setattr(
+        "quickscale_devtools.website_migration.services._inspect_container",
+        fake_inspect,
+    )
+    if accepted:
+        assert _recipient_database_url(run) == (
+            "postgresql://postgres@127.0.0.1:55555/app"
+        )
+    else:
+        with pytest.raises(ValueError, match="reserved loopback binding"):
+            _recipient_database_url(run)
+
+
+def test_verification_volumes_use_the_run_docker_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Volume ownership calls address the same Docker endpoint as Compose."""
+    project_name = "qs-website-verify-" + "b" * 32
+    environment = {"DOCKER_HOST": "unix:///tmp/isolated-engine.sock"}
+    identity = VerificationComposeIdentity(
+        project_name=project_name,
+        project_dir=tmp_path,
+        environment=environment,
+        services={},
+        volumes={
+            "postgres_data": VerificationComposeVolume(
+                "postgres_data", f"{project_name}_postgres_data"
+            )
+        },
+        config_json="{}",
+    )
+    environments: list[dict[str, str] | None] = []
+
+    def fake_run(command, cwd=None, env=None, **kwargs):
+        command_tuple = tuple(command)
+        environments.append(env)
+        if command_tuple[:3] == ("docker", "volume", "ls"):
+            return subprocess.CompletedProcess(
+                command_tuple,
+                0,
+                stdout=f"{project_name}_postgres_data\n",
+                stderr="",
+            )
+        if command_tuple[:3] == ("docker", "volume", "inspect"):
+            return subprocess.CompletedProcess(
+                command_tuple,
+                0,
+                stdout=json.dumps(
+                    {
+                        "Name": f"{project_name}_postgres_data",
+                        "Labels": {
+                            "com.docker.compose.project": project_name,
+                            "com.docker.compose.volume": "postgres_data",
+                        },
+                    }
+                ),
+                stderr="",
+            )
+        if command_tuple[:3] == ("docker", "volume", "rm"):
+            return subprocess.CompletedProcess(command_tuple, 0, stdout="", stderr="")
+        raise AssertionError(command_tuple)
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    pairs = owned_verification_volumes(identity)
+    assert pairs == [("postgres_data", f"{project_name}_postgres_data")]
+    removed, failed = remove_owned_verification_volumes(identity, pairs)
+    assert removed == [f"{project_name}_postgres_data"]
+    assert failed == []
+    assert environments and all(env == environment for env in environments)
+
+
+def test_owned_verification_volumes_requires_exact_labels(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only project-and-key-labelled volumes are selected and removed."""
+    project_name = "qs-website-verify-" + "e" * 32
+    identity = VerificationComposeIdentity(
+        project_name=project_name,
+        project_dir=tmp_path,
+        environment={},
+        services={},
+        volumes={
+            "postgres_data": VerificationComposeVolume(
+                "postgres_data", f"{project_name}_postgres_data"
+            ),
+            "media_volume": VerificationComposeVolume(
+                "media_volume", f"{project_name}_media_volume"
+            ),
+        },
+        config_json="{}",
+    )
+    foreign_volume = "foreign_postgres_data"
+    removals: list[str] = []
+
+    def fake_run(command, cwd=None, **kwargs):
+        command_tuple = tuple(command)
+        if command_tuple[:3] == ("docker", "volume", "ls"):
+            return subprocess.CompletedProcess(
+                command_tuple,
+                0,
+                stdout="\n".join(
+                    [
+                        f"{project_name}_postgres_data",
+                        f"{project_name}_media_volume",
+                        foreign_volume,
+                    ]
+                ),
+                stderr="",
+            )
+        if command_tuple[:3] == ("docker", "volume", "inspect"):
+            volume_name = command_tuple[-1]
+            if volume_name == foreign_volume:
+                labels = {
+                    "com.docker.compose.project": "another-checkout",
+                    "com.docker.compose.volume": "postgres_data",
+                }
+            else:
+                labels = {
+                    "com.docker.compose.project": project_name,
+                    "com.docker.compose.volume": volume_name.removeprefix(
+                        f"{project_name}_"
+                    ),
+                }
+            return subprocess.CompletedProcess(
+                command_tuple,
+                0,
+                stdout=json.dumps({"Name": volume_name, "Labels": labels}),
+                stderr="",
+            )
+        if command_tuple[:3] == ("docker", "volume", "rm"):
+            removals.append(command_tuple[-1])
+            return subprocess.CompletedProcess(command_tuple, 0, stdout="", stderr="")
+        raise AssertionError(command_tuple)
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    pairs = owned_verification_volumes(identity)
+    assert pairs == [
+        ("postgres_data", f"{project_name}_postgres_data"),
+        ("media_volume", f"{project_name}_media_volume"),
+    ]
+    removed, failed = remove_owned_verification_volumes(identity, pairs)
+    assert removed == [
+        f"{project_name}_postgres_data",
+        f"{project_name}_media_volume",
+    ]
+    assert failed == []
+    assert foreign_volume not in removals
+
+
+def test_owned_verification_volumes_refuses_conflicting_labels(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A same-project volume with the wrong logical key is an ownership conflict."""
+    project_name = "qs-website-verify-" + "c" * 32
+    identity = VerificationComposeIdentity(
+        project_name=project_name,
+        project_dir=tmp_path,
+        environment={},
+        services={},
+        volumes={
+            "postgres_data": VerificationComposeVolume(
+                "postgres_data", f"{project_name}_postgres_data"
+            )
+        },
+        config_json="{}",
+    )
+
+    def fake_run(command, cwd=None, env=None, **kwargs):
+        command_tuple = tuple(command)
+        if command_tuple[:3] == ("docker", "volume", "ls"):
+            return subprocess.CompletedProcess(
+                command_tuple, 0, stdout=f"{project_name}_postgres_data\n", stderr=""
+            )
+        if command_tuple[:3] == ("docker", "volume", "inspect"):
+            return subprocess.CompletedProcess(
+                command_tuple,
+                0,
+                stdout=json.dumps(
+                    {
+                        "Name": f"{project_name}_postgres_data",
+                        "Labels": {
+                            "com.docker.compose.project": project_name,
+                            "com.docker.compose.volume": "unexpected_volume",
+                        },
+                    }
+                ),
+                stderr="",
+            )
+        raise AssertionError(command_tuple)
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    assert owned_verification_volumes(identity) is None
+
+
+def test_owned_verification_volumes_refuses_unreadable_ownership(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unreadable volume label refuses the whole removal set."""
+    project_name = "qs-website-verify-" + "f" * 32
+    identity = VerificationComposeIdentity(
+        project_name=project_name,
+        project_dir=tmp_path,
+        environment={},
+        services={},
+        volumes={
+            "postgres_data": VerificationComposeVolume(
+                "postgres_data", f"{project_name}_postgres_data"
+            )
+        },
+        config_json="{}",
+    )
+
+    def fake_run(command, cwd=None, **kwargs):
+        command_tuple = tuple(command)
+        if command_tuple[:3] == ("docker", "volume", "ls"):
+            return subprocess.CompletedProcess(
+                command_tuple,
+                0,
+                stdout=f"{project_name}_postgres_data\n",
+                stderr="",
+            )
+        if command_tuple[:3] == ("docker", "volume", "inspect"):
+            return subprocess.CompletedProcess(
+                command_tuple, 1, stdout="", stderr="no such volume"
+            )
+        raise AssertionError(command_tuple)
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    assert owned_verification_volumes(identity) is None
+
+
+def test_two_same_basename_checkouts_get_distinct_verification_projects(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An inherited Compose project cannot make two same-basename runs share a stack."""
+    donor = _write_project(
+        tmp_path / "donor",
+        slug="bap-web",
+        package="bap_web",
+        marker="donor",
+    )
+    left = _write_project(
+        tmp_path / "left" / "site",
+        slug="bap-web",
+        package="bap_web",
+        marker="left",
+    )
+    right = _write_project(
+        tmp_path / "right" / "site",
+        slug="bap-web",
+        package="bap_web",
+        marker="right",
+    )
+    monkeypatch.setenv("COMPOSE_PROJECT_NAME", "shared-checkout")
+    project_names: list[str] = []
+
+    for recipient in (left, right):
+        env_calls: list[tuple[tuple[str, ...], dict[str, str] | None]] = []
+        model_inputs: list[tuple[tuple[str, ...], str | None]] = []
+        calls = _install_verification_success_stub(
+            monkeypatch,
+            env_calls,
+            model_inputs=model_inputs,
+            foreign_volume="site_postgres_data",
+        )
+        report = run_website_migration(
+            WebsiteMigrationInput(
+                mode="fresh-first",
+                donor=donor,
+                recipient=recipient,
+                dry_run=False,
+            )
+        )
+        assert report.status == "ready", report.blockers
+        project_name = _compose_project_name_from_calls(calls)
+        assert re.fullmatch(r"qs-website-verify-[0-9a-f]{32}", project_name)
+        project_names.append(project_name)
+
+        config_environment = next(
+            env
+            for command, env in env_calls
+            if command[:3] == ("docker", "compose", "--project-name")
+            and "config" in command
+        )
+        assert config_environment is not None
+        assert config_environment["COMPOSE_PROJECT_NAME"] == project_name
+        assert config_environment["QS_RESOURCE_PREFIX"] == project_name
+
+        up_command = _compose_model_argv(project_name, "up", "-d", "db")
+        up_environment = next(
+            env for command, env in env_calls if command == up_command
+        )
+        assert up_environment is not None
+        assert up_environment["QS_RESOURCE_PREFIX"] == project_name
+        assert "COMPOSE_PROJECT_NAME" not in up_environment
+        down_command = _compose_model_argv(project_name, "down")
+        down_input = next(
+            model_input
+            for command, model_input in model_inputs
+            if command == down_command
+        )
+        assert down_input is not None
+        assert f'"name": "{project_name}"' in down_input
+        assert f"{project_name}_postgres_data" in down_input
+        up_input = next(
+            model_input
+            for command, model_input in model_inputs
+            if command == up_command
+        )
+        assert up_input is not None
+        assert not any("--volumes" in command for command, _environment in env_calls)
+        assert (
+            "docker",
+            "volume",
+            "rm",
+            "site_postgres_data",
+        ) not in [command for command, _cwd in calls]
+
+    assert project_names[0] != project_names[1]
+
+
+def test_verification_compose_identity_validates_dependency_service_mounts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Services Compose can start with db are subject to the same storage checks."""
+    project_name = "qs-website-verify-" + "a" * 32
+    payload = {
+        "name": project_name,
+        "services": {
+            "db": {
+                "container_name": f"{project_name}_db",
+                "volumes": [],
+                "depends_on": {
+                    "setup": {"condition": "service_started", "required": True}
+                },
+            },
+            "setup": {
+                "volumes": [
+                    {
+                        "type": "bind",
+                        "source": "/var/lib/postgresql",
+                        "target": "/var/lib",
+                    }
+                ]
+            },
+        },
+        "volumes": {},
+    }
+
+    def fake_run(command, cwd=None, env=None, **kwargs):
+        return subprocess.CompletedProcess(
+            tuple(command), 0, stdout=json.dumps(payload), stderr=""
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    with pytest.raises(ValueError, match="outside the recipient"):
+        resolve_verification_compose_identity(
+            tmp_path,
+            project_name=project_name,
+            compose_arguments=("-f", str(tmp_path / "docker-compose.yml")),
+            environment={},
+        )
+
+
+def test_verification_compose_identity_accepts_a_project_local_dependency_mount(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A dependency service may bind a path inside the recipient."""
+    project_name = "qs-website-verify-" + "b" * 32
+    local_script = tmp_path / "db" / "init.sql"
+    payload = {
+        "name": project_name,
+        "services": {
+            "db": {
+                "container_name": f"{project_name}_db",
+                "volumes": [],
+                "depends_on": {
+                    "setup": {"condition": "service_started", "required": True}
+                },
+            },
+            "setup": {
+                "volumes": [
+                    {
+                        "type": "bind",
+                        "source": str(local_script),
+                        "target": "/docker-entrypoint-initdb.d/init.sql",
+                    }
+                ]
+            },
+        },
+        "volumes": {},
+    }
+
+    def fake_run(command, cwd=None, env=None, **kwargs):
+        return subprocess.CompletedProcess(
+            tuple(command), 0, stdout=json.dumps(payload), stderr=""
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    identity = resolve_verification_compose_identity(
+        tmp_path,
+        project_name=project_name,
+        compose_arguments=("-f", str(tmp_path / "docker-compose.yml")),
+        environment={},
+    )
+    assert identity.container_name("db") == f"{project_name}_db"
+
+
+@pytest.mark.parametrize("inherited_service", ["db", "setup"])
+def test_verification_compose_identity_refuses_inherited_mounts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inherited_service: str
+) -> None:
+    """A volumes_from reference can inherit another checkout's storage."""
+    project_name = "qs-website-verify-" + "a" * 32
+    services: dict[str, dict[str, object]] = {
+        "db": {"container_name": f"{project_name}_db", "volumes": []},
+    }
+    if inherited_service == "db":
+        services["db"]["volumes_from"] = ["other-checkout-db"]
+    else:
+        services["db"]["depends_on"] = {
+            "setup": {"condition": "service_started", "required": True}
+        }
+        services["setup"] = {"volumes": [], "volumes_from": ["other-checkout-db"]}
+    payload = {"name": project_name, "services": services, "volumes": {}}
+
+    def fake_run(command, cwd=None, env=None, **kwargs):
+        return subprocess.CompletedProcess(
+            tuple(command), 0, stdout=json.dumps(payload), stderr=""
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    with pytest.raises(ValueError, match="volumes_from"):
+        resolve_verification_compose_identity(
+            tmp_path,
+            project_name=project_name,
+            compose_arguments=("-f", str(tmp_path / "docker-compose.yml")),
+            environment={},
+        )
+
+
+def test_verification_start_launch_failure_reports_nothing_started(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Compose launch failure before the child starts needs no teardown."""
+    donor = _write_project(
+        tmp_path / "donor",
+        slug="beta-site",
+        package="beta_site",
+        marker="donor",
+    )
+    recipient = _write_project(
+        tmp_path / "recipient",
+        slug="beta-site",
+        package="beta_site",
+        marker="recipient",
+    )
+    calls: list[tuple[str, ...]] = []
+
+    def fake_run(command, **kwargs):
+        command_tuple = tuple(command)
+        calls.append(command_tuple)
+        if command_tuple[:3] == ("docker", "compose", "--project-name"):
+            if "up" in command_tuple and "db" in command_tuple:
+                raise FileNotFoundError("docker executable missing")
+            if command_tuple[-1:] == ("down",):
+                raise AssertionError("down must not run when nothing started")
+            return _docker_verification_result(command_tuple)
+        if command_tuple[:1] == ("docker",):
+            return _docker_verification_result(command_tuple)
+        joined = " ".join(command_tuple)
+        return subprocess.CompletedProcess(
+            command_tuple, 0, stdout=f"stdout:{joined}", stderr=f"stderr:{joined}"
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first",
+            donor=donor,
+            recipient=recipient,
+            dry_run=False,
+        )
+    )
+
+    assert report.status == "blocked"
+    assert any(
+        "Docker Compose is required" in blocker for blocker in report.blockers
+    ), report.blockers
+    stop_steps = {step.step: step.detail for step in report.completed_steps}
+    assert (
+        "No run-owned Compose resources were started"
+        in stop_steps["stop-recipient-services"]
+    )
+    actions = {action.action for action in report.pending_manual_actions}
+    assert "complete-recipient-services-cleanup" not in actions
+    project_name = _compose_project_name_from_calls(
+        [(command, recipient) for command in calls]
+    )
+    assert not _database_override_path(recipient, project_name).exists()
+    assert not any(command[-1:] == ("down",) for command in calls)
+
+
+@pytest.mark.parametrize("failure", ["list", "inspect", "remove"])
+def test_verification_cleanup_volume_launch_error_preserves_the_blocker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    """A volume subprocess launch error is incomplete cleanup, not a new blocker."""
+    donor = _write_project(
+        tmp_path / "donor",
+        slug="beta-site",
+        package="beta_site",
+        marker="donor",
+    )
+    recipient = _write_project(
+        tmp_path / "recipient",
+        slug="beta-site",
+        package="beta_site",
+        marker="recipient",
+    )
+    calls: list[tuple[str, ...]] = []
+
+    def fake_run(command, **kwargs):
+        command_tuple = tuple(command)
+        calls.append(command_tuple)
+        if command_tuple == ("poetry", "run", "python", "manage.py", "migrate"):
+            return subprocess.CompletedProcess(
+                command_tuple, 7, stdout="", stderr="migration failed"
+            )
+        if command_tuple[:3] == ("docker", "volume", "ls"):
+            if failure == "list":
+                raise PermissionError("docker socket denied")
+            return _docker_verification_result(command_tuple)
+        if command_tuple[:3] == ("docker", "volume", "inspect"):
+            if failure == "inspect":
+                raise PermissionError("docker socket denied")
+            return _docker_verification_result(command_tuple)
+        if command_tuple[:3] == ("docker", "volume", "rm"):
+            if failure == "remove":
+                raise PermissionError("docker socket denied")
+            return _docker_verification_result(command_tuple)
+        if command_tuple[:1] == ("docker",):
+            return _docker_verification_result(command_tuple)
+        joined = " ".join(command_tuple)
+        return subprocess.CompletedProcess(
+            command_tuple, 0, stdout=f"stdout:{joined}", stderr=f"stderr:{joined}"
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first",
+            donor=donor,
+            recipient=recipient,
+            dry_run=False,
+        )
+    )
+
+    assert report.status == "blocked"
+    assert any(
+        "poetry run python manage.py migrate" in blocker for blocker in report.blockers
+    ), report.blockers
+    assert not any("permission" in blocker.lower() for blocker in report.blockers)
+    stop_steps = {
+        step.step: step.detail
+        for step in (*report.completed_steps, *report.skipped_steps)
+        if step.step == "stop-recipient-services"
+    }
+    assert "left" in stop_steps["stop-recipient-services"]
+    actions = {action.action for action in report.pending_manual_actions}
+    assert "complete-recipient-services-cleanup" in actions
+    project_name = _compose_project_name_from_calls(
+        [(command, recipient) for command in calls]
+    )
+    override_path = _database_override_path(recipient, project_name)
+    assert override_path.is_file()
+    override_path.unlink()
+
+
+def test_verification_start_post_launch_error_keeps_conservative_teardown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An ambiguous post-launch error still tears down and reports it."""
+    donor = _write_project(
+        tmp_path / "donor",
+        slug="beta-site",
+        package="beta_site",
+        marker="donor",
+    )
+    recipient = _write_project(
+        tmp_path / "recipient",
+        slug="beta-site",
+        package="beta_site",
+        marker="recipient",
+    )
+    calls: list[tuple[str, ...]] = []
+
+    def fake_run(command, **kwargs):
+        command_tuple = tuple(command)
+        calls.append(command_tuple)
+        if command_tuple[:3] == ("docker", "compose", "--project-name"):
+            if "up" in command_tuple and "db" in command_tuple:
+                raise OSError("communication failed after launch")
+            return _docker_verification_result(command_tuple)
+        if command_tuple[:1] == ("docker",):
+            return _docker_verification_result(command_tuple)
+        joined = " ".join(command_tuple)
+        return subprocess.CompletedProcess(
+            command_tuple, 0, stdout=f"stdout:{joined}", stderr=f"stderr:{joined}"
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first",
+            donor=donor,
+            recipient=recipient,
+            dry_run=False,
+        )
+    )
+
+    assert report.status == "blocked"
+    assert any(
+        "Docker Compose failed while starting" in blocker for blocker in report.blockers
+    ), report.blockers
+    project_name = _compose_project_name_from_calls(
+        [(command, recipient) for command in calls]
+    )
+    assert (
+        "docker",
+        "compose",
+        "--project-name",
+        project_name,
+        "-f",
+        "-",
+        "down",
+    ) in calls
+    stop_steps = {
+        step.step: step.detail
+        for step in (*report.completed_steps, *report.skipped_steps)
+        if step.step == "stop-recipient-services"
+    }
+    assert (
+        "Stopped the run-owned recipient Compose project"
+        in stop_steps["stop-recipient-services"]
+    )
+    assert not _database_override_path(recipient, project_name).exists()
+
+
+def test_verification_marker_unlink_failure_reports_marker_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A launch refusal with a failed marker unlink asks only for marker removal."""
+    donor = _write_project(
+        tmp_path / "donor",
+        slug="beta-site",
+        package="beta_site",
+        marker="donor",
+    )
+    recipient = _write_project(
+        tmp_path / "recipient",
+        slug="beta-site",
+        package="beta_site",
+        marker="recipient",
+    )
+    calls: list[tuple[str, ...]] = []
+
+    def fake_run(command, **kwargs):
+        command_tuple = tuple(command)
+        calls.append(command_tuple)
+        if command_tuple[:3] == ("docker", "compose", "--project-name"):
+            if "up" in command_tuple and "db" in command_tuple:
+                raise FileNotFoundError("docker executable missing")
+            if command_tuple[-1:] == ("down",):
+                raise AssertionError("down must not run when nothing started")
+            return _docker_verification_result(command_tuple)
+        if command_tuple[:1] == ("docker",):
+            return _docker_verification_result(command_tuple)
+        joined = " ".join(command_tuple)
+        return subprocess.CompletedProcess(
+            command_tuple, 0, stdout=f"stdout:{joined}", stderr=f"stderr:{joined}"
+        )
+
+    original_unlink = Path.unlink
+
+    def fail_marker_unlink(path: Path, *args: object, **kwargs: object) -> None:
+        if path.name.endswith(".verification.yml"):
+            raise PermissionError("marker denied")
+        original_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", fail_marker_unlink)
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first",
+            donor=donor,
+            recipient=recipient,
+            dry_run=False,
+        )
+    )
+
+    assert report.status == "blocked"
+    assert any(
+        "Docker Compose is required" in blocker for blocker in report.blockers
+    ), report.blockers
+    actions = {action.action: action for action in report.pending_manual_actions}
+    assert "remove-recipient-services-marker" in actions
+    assert "complete-recipient-services-cleanup" not in actions
+    project_name = _compose_project_name_from_calls(
+        [(command, recipient) for command in calls]
+    )
+    marker_path = _database_override_path(recipient, project_name)
+    assert marker_path.is_file()
+    marker_action = actions["remove-recipient-services-marker"]
+    assert str(marker_path) in marker_action.detail
+    assert "no Docker resource was started" in marker_action.detail
+    assert not any(command[-1:] == ("down",) for command in calls)
+
+
+def test_verification_marker_unlink_failure_after_successful_cleanup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A marker-only failure after a successful teardown reports that outcome."""
+    donor = _write_project(
+        tmp_path / "donor",
+        slug="beta-site",
+        package="beta_site",
+        marker="donor",
+    )
+    recipient = _write_project(
+        tmp_path / "recipient",
+        slug="beta-site",
+        package="beta_site",
+        marker="recipient",
+    )
+    calls = _install_verification_success_stub(monkeypatch)
+    original_unlink = Path.unlink
+
+    def fail_marker_unlink(path: Path, *args: object, **kwargs: object) -> None:
+        if path.name.endswith(".verification.yml"):
+            raise PermissionError("marker denied")
+        original_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", fail_marker_unlink)
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first",
+            donor=donor,
+            recipient=recipient,
+            dry_run=False,
+        )
+    )
+
+    assert report.status == "ready", report.blockers
+    actions = {action.action: action for action in report.pending_manual_actions}
+    marker_action = actions["remove-recipient-services-marker"]
+    assert "Docker cleanup completed" in marker_action.detail
+    project_name = _compose_project_name_from_calls(calls)
+    assert _database_override_path(recipient, project_name).is_file()
+
+
+def test_verification_resolution_failure_reports_nothing_started(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A pre-start Compose refusal removes the marker and claims no cleanup work."""
+    donor = _write_project(
+        tmp_path / "donor",
+        slug="beta-site",
+        package="beta_site",
+        marker="donor",
+    )
+    recipient = _write_project(
+        tmp_path / "recipient",
+        slug="beta-site",
+        package="beta_site",
+        marker="recipient",
+    )
+    calls: list[tuple[str, ...]] = []
+
+    def fake_run(command, **kwargs):
+        command_tuple = tuple(command)
+        calls.append(command_tuple)
+        if command_tuple[:1] == ("docker",) and "config" in command_tuple:
+            return subprocess.CompletedProcess(
+                command_tuple, 1, stdout="", stderr="config failed"
+            )
+        if command_tuple[:1] == ("docker",):
+            return _docker_verification_result(command_tuple)
+        joined = " ".join(command_tuple)
+        return subprocess.CompletedProcess(
+            command_tuple, 0, stdout=f"stdout:{joined}", stderr=f"stderr:{joined}"
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first",
+            donor=donor,
+            recipient=recipient,
+            dry_run=False,
+        )
+    )
+
+    assert report.status == "blocked"
+    assert any(
+        "Could not resolve the verification Compose project" in blocker
+        for blocker in report.blockers
+    ), report.blockers
+    stop_steps = {step.step: step.detail for step in report.completed_steps}
+    assert (
+        "No run-owned Compose resources were started"
+        in stop_steps["stop-recipient-services"]
+    )
+    actions = {action.action for action in report.pending_manual_actions}
+    assert "complete-recipient-services-cleanup" not in actions
+    project_name = _compose_project_name_from_calls(
+        [(command, recipient) for command in calls]
+    )
+    assert not _database_override_path(recipient, project_name).exists()
+
+
+def test_verification_override_marker_name_is_bounded(tmp_path: Path) -> None:
+    """A long recipient basename cannot push the recovery marker past NAME_MAX."""
+    recipient = tmp_path / ("r" * 200)
+    recipient.mkdir()
+    project_name = "qs-website-verify-" + "a" * 32
+    override_path = _database_override_path(recipient, project_name)
+    assert len(override_path.name.encode()) <= 255
+    written_path, _port = _write_database_override(recipient, project_name)
+    assert written_path == override_path
+    assert written_path.is_file()
+    assert project_name in written_path.name
+    written_path.unlink()
+
+
+def test_database_override_replaces_project_ports_with_the_reserved_loopback_binding(
+    tmp_path: Path,
+) -> None:
+    """The override replaces project publications with one reserved loopback port."""
+    recipient = tmp_path / "recipient"
+    recipient.mkdir()
+    project_name = "qs-website-verify-" + "b" * 32
+    override_path, port = _write_database_override(recipient, project_name)
+    text = override_path.read_text()
+    assert "ports: !override" in text
+    assert f'"127.0.0.1:{port}:5432"' in text
+    override_path.unlink()
+
+
+def test_verification_cleanup_refuses_ambiguous_volume_ownership(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unreadable volume list leaves the stack's volumes in place."""
+    donor = _write_project(
+        tmp_path / "donor",
+        slug="beta-site",
+        package="beta_site",
+        marker="donor",
+    )
+    recipient = _write_project(
+        tmp_path / "recipient",
+        slug="beta-site",
+        package="beta_site",
+        marker="recipient",
+    )
+    calls: list[tuple[str, ...]] = []
+
+    def fake_run(command, **kwargs):
+        command_tuple = tuple(command)
+        calls.append(command_tuple)
+        if command_tuple[:1] == ("docker",):
+            return _docker_verification_result(
+                command_tuple,
+                volume_list_returncode=1
+                if command_tuple[:3] == ("docker", "volume", "ls")
+                else 0,
+            )
+        joined = " ".join(command_tuple)
+        return subprocess.CompletedProcess(
+            command_tuple, 0, stdout=f"stdout:{joined}", stderr=f"stderr:{joined}"
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first",
+            donor=donor,
+            recipient=recipient,
+            dry_run=False,
+        )
+    )
+
+    assert report.status == "ready", report.blockers
+    stop_steps = {
+        step.step: step.detail
+        for step in (*report.completed_steps, *report.skipped_steps)
+        if step.step == "stop-recipient-services"
+    }
+    assert "could not prove" in stop_steps["stop-recipient-services"]
+    actions = {action.action: action for action in report.pending_manual_actions}
+    cleanup = actions["complete-recipient-services-cleanup"]
+    assert stop_steps["stop-recipient-services"] in cleanup.detail
+    assert cleanup.rule
+    assert not any(command[:3] == ("docker", "volume", "rm") for command in calls)
+    project_name = _compose_project_name_from_calls(
+        [(command, recipient) for command in calls]
+    )
+    override_path = _database_override_path(recipient, project_name)
+    assert override_path.is_file()
+    assert project_name in override_path.name
+    assert str(override_path) in stop_steps["stop-recipient-services"]
+    override_path.unlink()
+
+
+def test_verification_refuses_a_database_container_owned_by_another_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A container not labelled with the run-owned project blocks before migrate."""
+    donor = _write_project(
+        tmp_path / "donor",
+        slug="beta-site",
+        package="beta_site",
+        marker="donor",
+    )
+    recipient = _write_project(
+        tmp_path / "recipient",
+        slug="beta-site",
+        package="beta_site",
+        marker="recipient",
+    )
+
+    def fake_run(command, **kwargs):
+        command_tuple = tuple(command)
+        if (
+            command_tuple[:2] == ("docker", "inspect")
+            and command_tuple[3] == "{{json .Config.Labels}}"
+        ):
+            return subprocess.CompletedProcess(
+                command_tuple,
+                0,
+                stdout=json.dumps(
+                    {
+                        "com.docker.compose.project": "another-checkout",
+                        "com.docker.compose.service": "db",
+                    }
+                ),
+                stderr="",
+            )
+        if command_tuple[:1] == ("docker",):
+            return _docker_verification_result(command_tuple)
+        joined = " ".join(command_tuple)
+        return subprocess.CompletedProcess(
+            command_tuple, 0, stdout=f"stdout:{joined}", stderr=f"stderr:{joined}"
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    report = run_website_migration(
+        WebsiteMigrationInput(
+            mode="fresh-first",
+            donor=donor,
+            recipient=recipient,
+            dry_run=False,
+        )
+    )
+
+    assert report.status == "blocked"
+    assert any(
+        "is not owned by verification project" in blocker for blocker in report.blockers
+    ), report.blockers
+    assert not any(
+        result.command == "poetry run python manage.py migrate"
+        for result in report.verification_results
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -4699,7 +8098,7 @@ def test_patch_module_path_dependencies_replaces_path_with_version(
     path dependencies with the canonical lockstep pin when the splice produces
     valid TOML, exercising the validated-writer route."""
     from quickscale_cli.utils._dependency_write import _patch_module_path_dependencies
-    from quickscale_core.generator.runtime_pins import QUICKSCALE_CORE_PIN
+    from quickscale_core.generator.runtime_pins import QS_CORE_PIN
 
     project = tmp_path / "project"
     project.mkdir()
@@ -4731,7 +8130,7 @@ def test_patch_module_path_dependencies_replaces_path_with_version(
 
     updated = (module_dir / "pyproject.toml").read_text()
     # The path-style entry must be replaced with the lockstep pin.
-    assert f'quickscale-core = "{QUICKSCALE_CORE_PIN}"' in updated
+    assert f'quickscale-core = "{QS_CORE_PIN}"' in updated
     # The original path syntax must be gone.
     assert '{path = "../../nonexistent", develop = true}' not in updated
     # The rewritten TOML must still parse as valid TOML.
@@ -4873,6 +8272,12 @@ def test_run_fresh_first_writes_handoff_prompt_matching_snapshot(
     assert actions["run-local-smoke-checks"].paths == ["."]
     assert actions["set-module-env-vars"].paths == ["modules/auth"]
     assert all(action.rule for action in report.pending_manual_actions)
+    assert "auto-deploy" in actions["create-pr-and-merge"].rule
+    assert "quickscale deploy railway" in actions["deploy-and-verify"].detail
+    assert "retain that evidence" in actions["deploy-and-verify"].detail
+    adoption = actions["adopt-production-deployment-contract"]
+    assert "Do not deploy from the throwaway recipient" in adoption.detail
+    assert "deploy's confirmation" not in adoption.detail
 
     rendered = prompt_path.read_text()
     assert str(recipient) not in rendered
@@ -5088,6 +8493,15 @@ def test_handoff_prompt_never_claims_readiness_when_report_write_fails(
     )
     _install_verification_success_stub(monkeypatch)
     stdout = io.StringIO()
+    report_directory = tmp_path / "report-directory"
+    report_directory.mkdir()
+
+    def fail_publication(*args: object, **kwargs: object) -> None:
+        raise OSError("simulated publication failure")
+
+    monkeypatch.setattr(
+        report_rendering, "_publish_report_atomically", fail_publication
+    )
 
     exit_code = run_website_migration_cli(
         [
@@ -5096,10 +8510,11 @@ def test_handoff_prompt_never_claims_readiness_when_report_write_fails(
             str(donor),
             "--recipient",
             str(recipient),
-            # A directory cannot receive the JSON report, so the CLI fails closed
-            # after the execution phase already wrote the recipient prompt.
+            # The admitted report path fails at publication, so the CLI fails
+            # closed after the execution phase already wrote the recipient
+            # prompt.
             "--report-path",
-            str(recipient),
+            str(report_directory / "report.json"),
         ],
         stdout=stdout,
     )
@@ -5133,8 +8548,8 @@ def test_migrated_old_deployment_surfaces_report_the_contract_adoption(
         marker="recipient",
     )
     # The donor predates the readiness view and the media guard; fresh-first
-    # copies both donor files over the fresh scaffold's versions. The fresh
-    # scaffold's recipient-managed railway.json carries the current contract.
+    # copies both donor files over the fresh scaffold's versions. The recipient
+    # still carries a legacy railway.json that the deployment action must delete.
     (donor / "fresh_donor" / "urls.py").write_text(
         "from django.urls import path\n\nurlpatterns = []\n"
     )

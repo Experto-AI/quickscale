@@ -1,0 +1,65 @@
+{%raw%}{% extends "base.html" %}
+{% load qs_ui %}
+
+{% block title %}Dashboard{% endblock %}
+
+{% block content %}
+<div class="mx-auto w-full max-w-5xl space-y-6">
+    <section class="space-y-3">
+        {% qs_badge variant="secondary" %}QuickScale{% endqs_badge %}
+        <h1 class="text-4xl font-bold tracking-tight">Welcome to {%endraw%}{{ project_name }}{%raw%}</h1>
+        <p class="text-muted-foreground">
+            This is your project dashboard. Every page is a Django template on the
+            QuickScale UI kit, so it renders completely without client-side JavaScript.
+        </p>
+    </section>
+
+    <div class="grid gap-4 md:grid-cols-2">
+        {% qs_card %}
+            {% qs_card_header %}
+                {% qs_card_title %}<h2>Your account</h2>{% endqs_card_title %}
+                {% qs_card_description %}Manage your profile, password and account security.{% endqs_card_description %}
+            {% endqs_card_header %}
+            {% qs_card_content %}
+                {% qs_button variant="outline" href="/profile/" %}Open profile{% endqs_button %}
+            {% endqs_card_content %}
+        {% endqs_card %}
+
+        {% qs_card %}
+            {% qs_card_header %}
+                {% qs_card_title %}<h2>Project settings</h2>{% endqs_card_title %}
+                {% qs_card_description %}Review system status, installed modules and admin entry points.{% endqs_card_description %}
+            {% endqs_card_header %}
+            {% qs_card_content %}
+                {% qs_button variant="outline" href="/settings/" %}Open settings{% endqs_button %}
+            {% endqs_card_content %}
+        {% endqs_card %}
+
+        {% if enabled_modules %}
+        {% qs_card %}
+            {% qs_card_header %}
+                {% qs_card_title %}<h2>Installed modules</h2>{% endqs_card_title %}
+                {% qs_card_description %}QuickScale modules active in this project.{% endqs_card_description %}
+            {% endqs_card_header %}
+            {% qs_card_content %}
+                <div class="flex flex-wrap gap-2">
+                    {% for module in enabled_modules %}
+                        {% qs_badge variant="secondary" %}{{ module }}{% endqs_badge %}
+                    {% endfor %}
+                </div>
+            {% endqs_card_content %}
+        {% endqs_card %}
+        {% endif %}
+
+        {% qs_card %}
+            {% qs_card_header %}
+                {% qs_card_title %}<h2>Django admin</h2>{% endqs_card_title %}
+                {% qs_card_description %}The full administrative interface for your project.{% endqs_card_description %}
+            {% endqs_card_header %}
+            {% qs_card_content %}
+                {% qs_button variant="outline" href="/admin/" %}Open admin{% endqs_button %}
+            {% endqs_card_content %}
+        {% endqs_card %}
+    </div>
+</div>
+{% endblock %}{%endraw%}

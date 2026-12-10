@@ -1,0 +1,5 @@
+{{ errors }}
+{% if errors and not fields %}<div>{% for hidden in hidden_fields %}{{ hidden }}{% endfor %}</div>{% endif %}
+{% for field, errors in fields %}{{ field.as_field_group }}{% if forloop.last %}{% for hidden in hidden_fields %}{{ hidden }}{% endfor %}{% endif %}
+{% endfor %}
+{% if not fields and not errors %}{% for hidden in hidden_fields %}{{ hidden }}{% endfor %}{% endif %}

@@ -2,23 +2,32 @@
 
 from __future__ import annotations
 
+import os
+
 from datetime import datetime, timezone
 from io import BytesIO
+from pathlib import Path
+from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 from django.core.exceptions import ImproperlyConfigured
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import override_settings
 from PIL import Image
 
 from quickscale_modules_storage._helpers import (
     build_public_media_url,
     build_upload_path,
+    build_user_upload_path,
+    delete_organization_media,
     list_s3_compatible_media_inventory,
     make_cache_friendly_name,
     sanitize_relative_media_path,
     select_storage_backend,
     validate_file_upload,
 )
+from quickscale_modules_storage.exceptions import StorageError
 
 
 def _storage_settings(**overrides: object) -> dict[str, object]:
@@ -28,7 +37,7 @@ def _storage_settings(**overrides: object) -> dict[str, object]:
     ``select_storage_backend`` reads (the same set ``apply`` writes).
     """
     values: dict[str, object] = {
-        "QUICKSCALE_STORAGE_BACKEND": "local",
+        "QS_STORAGE_BACKEND": "local",
         "AWS_STORAGE_BUCKET_NAME": "",
         "AWS_S3_ENDPOINT_URL": "",
         "AWS_S3_REGION_NAME": "",
@@ -59,24 +68,24 @@ def _uploaded_image(
 
 class TestSelectStorageBackend:
     def test_missing_backend_raises_improperly_configured(self) -> None:
-        """Missing QUICKSCALE_STORAGE_BACKEND raises ImproperlyConfigured."""
+        """Missing QS_STORAGE_BACKEND raises ImproperlyConfigured."""
         with pytest.raises(
             ImproperlyConfigured,
-            match="QUICKSCALE_STORAGE_BACKEND setting is required",
+            match="QS_STORAGE_BACKEND setting is required",
         ):
             select_storage_backend({})
 
     def test_missing_backend_on_settings_object_raises_improperly_configured(
         self,
     ) -> None:
-        """Missing QUICKSCALE_STORAGE_BACKEND on settings object raises."""
+        """Missing QS_STORAGE_BACKEND on settings object raises."""
 
         class Settings:
             pass
 
         with pytest.raises(
             ImproperlyConfigured,
-            match="QUICKSCALE_STORAGE_BACKEND setting is required",
+            match="QS_STORAGE_BACKEND setting is required",
         ):
             select_storage_backend(Settings())
 
@@ -86,25 +95,25 @@ class TestSelectStorageBackend:
         """Invalid backend raises ImproperlyConfigured instead of normalizing."""
 
         class Settings:
-            QUICKSCALE_STORAGE_BACKEND = "invalid"
+            QS_STORAGE_BACKEND = "invalid"
 
         with pytest.raises(
             ImproperlyConfigured,
-            match="QUICKSCALE_STORAGE_BACKEND must be one of",
+            match="QS_STORAGE_BACKEND must be one of",
         ):
             select_storage_backend(Settings())
 
     def test_empty_backend_string_raises_improperly_configured(self) -> None:
-        """Empty QUICKSCALE_STORAGE_BACKEND raises ImproperlyConfigured."""
+        """Empty QS_STORAGE_BACKEND raises ImproperlyConfigured."""
         with pytest.raises(
             ImproperlyConfigured,
-            match="QUICKSCALE_STORAGE_BACKEND setting is required",
+            match="QS_STORAGE_BACKEND setting is required",
         ):
-            select_storage_backend({"QUICKSCALE_STORAGE_BACKEND": ""})
+            select_storage_backend({"QS_STORAGE_BACKEND": ""})
 
     def test_local_backend_explicit(self) -> None:
         """Explicit 'local' backend returns local selection."""
-        resolved = select_storage_backend({"QUICKSCALE_STORAGE_BACKEND": "local"})
+        resolved = select_storage_backend({"QS_STORAGE_BACKEND": "local"})
         assert resolved.backend == "local"
         assert resolved.use_s3_compatible is False
         assert resolved.django_backend == "django.core.files.storage.FileSystemStorage"
@@ -112,7 +121,7 @@ class TestSelectStorageBackend:
     def test_s3_backend_uses_s3_storage(self) -> None:
         resolved = select_storage_backend(
             _storage_settings(
-                QUICKSCALE_STORAGE_BACKEND="s3",
+                QS_STORAGE_BACKEND="s3",
                 AWS_STORAGE_BUCKET_NAME="my-bucket",
             )
         )
@@ -127,7 +136,7 @@ class TestSelectStorageBackend:
     def test_r2_backend_accepts_endpoint_mode(self) -> None:
         resolved = select_storage_backend(
             _storage_settings(
-                QUICKSCALE_STORAGE_BACKEND="r2",
+                QS_STORAGE_BACKEND="r2",
                 AWS_S3_ENDPOINT_URL="https://example.r2.cloudflarestorage.com",
             )
         )
@@ -190,7 +199,7 @@ class TestSelectStorageBackend:
 
         inventory = list_s3_compatible_media_inventory(
             {
-                "QUICKSCALE_STORAGE_BACKEND": "s3",
+                "QS_STORAGE_BACKEND": "s3",
                 "AWS_STORAGE_BUCKET_NAME": "media-bucket",
                 "AWS_S3_ENDPOINT_URL": "https://objects.example.invalid",
                 "AWS_S3_REGION_NAME": "auto",
@@ -217,7 +226,7 @@ class TestSelectStorageBackend:
             ValueError,
             match="requires an s3-compatible backend",
         ):
-            list_s3_compatible_media_inventory({"QUICKSCALE_STORAGE_BACKEND": "local"})
+            list_s3_compatible_media_inventory({"QS_STORAGE_BACKEND": "local"})
 
 
 class TestUploadPathAndNaming:
@@ -230,23 +239,99 @@ class TestUploadPathAndNaming:
         name = make_cache_friendly_name("hero image.png", version="Release 1")
         assert name.startswith("hero-image-release-1-")
 
-    def test_build_upload_path_scopes_by_module_kind_and_date(self) -> None:
+    def test_build_upload_path_scopes_by_owner_module_kind_and_date(self) -> None:
+        organization = uuid4()
         path = build_upload_path(
             "blog",
             asset_kind="uploads",
             filename="hero.png",
+            organization=organization,
             image_format="PNG",
             now=datetime(2026, 3, 18, tzinfo=timezone.utc),
             content=b"abc",
         )
-        assert path.startswith("blog/uploads/2026/03/")
+        assert path.startswith(f"org/{organization.hex}/blog/uploads/2026/03/")
         assert path.endswith(".png")
+
+    def test_build_upload_path_scopes_a_user_owner(self) -> None:
+        """A user-owned key carries the user's ``user/<id>`` segment."""
+        path = build_user_upload_path(
+            "markdownx",
+            asset_kind="uploads",
+            filename="editor.png",
+            user=SimpleNamespace(pk=4242),
+            image_format="PNG",
+            now=datetime(2026, 3, 18, tzinfo=timezone.utc),
+        )
+
+        assert path.startswith("user/4242/markdownx/uploads/2026/03/")
+        assert path.endswith(".png")
+
+    def test_build_upload_path_accepts_a_primary_key_directly(self) -> None:
+        """A caller may pass the owner's UUID or an owner instance."""
+        organization_id = uuid4()
+
+        path = build_upload_path(
+            "blog",
+            asset_kind="uploads",
+            filename="hero.png",
+            organization=organization_id,
+            image_format="PNG",
+        )
+
+        assert path.startswith(f"org/{organization_id.hex}/")
+
+    def test_build_upload_path_requires_an_organization(self) -> None:
+        """Rule 23: the organization service never defaults its owner."""
+        with pytest.raises(TypeError):
+            build_upload_path(  # type: ignore[call-arg]
+                "blog",
+                asset_kind="uploads",
+                filename="hero.png",
+                image_format="PNG",
+            )
+
+    def test_build_user_upload_path_requires_a_user(self) -> None:
+        """The user-owned service never defaults its owner."""
+        with pytest.raises(TypeError):
+            build_user_upload_path(  # type: ignore[call-arg]
+                "markdownx",
+                asset_kind="uploads",
+                filename="editor.png",
+                image_format="PNG",
+            )
+
+    def test_build_upload_path_refuses_an_unsaved_owner(self) -> None:
+        """An unsaved owner has no key identity, so the path is refused."""
+        with pytest.raises(StorageError, match="saved primary key"):
+            build_upload_path(
+                "blog",
+                asset_kind="uploads",
+                filename="hero.png",
+                organization=SimpleNamespace(pk=None),
+            )
+
+    def test_build_upload_path_refuses_an_unsaved_owner_instance(self) -> None:
+        """A preallocated UUID does not make an in-memory owner saved."""
+        unsaved_owner = SimpleNamespace(
+            pk=uuid4(),
+            _state=SimpleNamespace(adding=True),
+        )
+
+        with pytest.raises(StorageError, match="must be saved"):
+            build_upload_path(
+                "blog",
+                asset_kind="uploads",
+                filename="hero.png",
+                organization=unsaved_owner,
+            )
 
     def test_build_upload_path_defaults_to_django_timezone_now(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Without ``now``, the date segment comes from django.utils.timezone.now()."""
         frozen = datetime(2031, 5, 6, 12, 0, tzinfo=timezone.utc)
+        organization = uuid4()
         monkeypatch.setattr(
             "quickscale_modules_storage._helpers.timezone.now", lambda: frozen
         )
@@ -255,11 +340,12 @@ class TestUploadPathAndNaming:
             "blog",
             asset_kind="uploads",
             filename="hero.png",
+            organization=organization,
             image_format="PNG",
             content=b"abc",
         )
 
-        assert path.startswith("blog/uploads/2031/05/")
+        assert path.startswith(f"org/{organization.hex}/blog/uploads/2031/05/")
         assert path.endswith(".png")
 
     def test_build_upload_path_uses_the_validated_format_over_the_client_name(
@@ -277,6 +363,7 @@ class TestUploadPathAndNaming:
             "blog",
             asset_kind="uploads",
             filename=uploaded.name,
+            organization=uuid4(),
             image_format=validated.format,
         )
 
@@ -290,6 +377,8 @@ class TestUploadPathAndNaming:
             ("PNG", ".png"),
             ("WEBP", ".webp"),
             ("GIF", ".gif"),
+            ("BMP", ".bmp"),
+            ("TIFF", ".tif"),
         ],
     )
     def test_build_upload_path_maps_each_validated_format(
@@ -301,6 +390,7 @@ class TestUploadPathAndNaming:
             "blog",
             asset_kind="uploads",
             filename="x.html",
+            organization=uuid4(),
             image_format=image_format,
         )
 
@@ -309,10 +399,310 @@ class TestUploadPathAndNaming:
     def test_build_upload_path_without_a_validated_format_never_trusts_the_name(
         self,
     ) -> None:
-        path = build_upload_path("blog", asset_kind="uploads", filename="x.html")
+        path = build_upload_path(
+            "blog",
+            asset_kind="uploads",
+            filename="x.html",
+            organization=uuid4(),
+        )
 
         assert path.endswith(".bin")
         assert not path.endswith(".html")
+
+
+class TestDeleteOrganizationMedia:
+    def test_local_backend_deletes_only_the_organization_module_prefix(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        organization_id = uuid4()
+        other_id = uuid4()
+        with override_settings(
+            STORAGES={
+                "default": {
+                    "BACKEND": "django.core.files.storage.FileSystemStorage",
+                    "OPTIONS": {"location": str(tmp_path)},
+                }
+            }
+        ):
+            owned = (
+                tmp_path
+                / "org"
+                / organization_id.hex
+                / "blog"
+                / "uploads"
+                / "2026"
+                / "03"
+            )
+            owned.mkdir(parents=True)
+            (owned / "hero.png").write_bytes(b"hero")
+            (owned / "other.png").write_bytes(b"other")
+            sibling = tmp_path / "org" / other_id.hex / "blog" / "uploads"
+            sibling.mkdir(parents=True)
+            (sibling / "keep.png").write_bytes(b"keep")
+            legacy = tmp_path / "blog" / "uploads"
+            legacy.mkdir(parents=True)
+            (legacy / "old.png").write_bytes(b"legacy")
+
+            deleted = delete_organization_media(
+                organization_id,
+                module_name="blog",
+                settings_obj={"QS_STORAGE_BACKEND": "local"},
+            )
+
+            assert deleted == 2
+            assert not (tmp_path / "org" / organization_id.hex).exists()
+            assert (sibling / "keep.png").exists()
+            assert (legacy / "old.png").exists()
+
+    def test_local_backend_without_a_module_deletes_the_whole_owner_prefix(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        organization_id = uuid4()
+        with override_settings(
+            STORAGES={
+                "default": {
+                    "BACKEND": "django.core.files.storage.FileSystemStorage",
+                    "OPTIONS": {"location": str(tmp_path)},
+                }
+            }
+        ):
+            for module in ("blog", "listings"):
+                target = tmp_path / "org" / organization_id.hex / module
+                target.mkdir(parents=True)
+                (target / "asset.png").write_bytes(b"asset")
+
+            deleted = delete_organization_media(
+                organization_id,
+                settings_obj={"QS_STORAGE_BACKEND": "local"},
+            )
+
+            assert deleted == 2
+            assert not (tmp_path / "org" / organization_id.hex).exists()
+
+    def test_local_backend_returns_zero_for_an_absent_prefix(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        with override_settings(
+            STORAGES={
+                "default": {
+                    "BACKEND": "django.core.files.storage.FileSystemStorage",
+                    "OPTIONS": {"location": str(tmp_path)},
+                }
+            }
+        ):
+            assert (
+                delete_organization_media(
+                    uuid4(),
+                    module_name="blog",
+                    settings_obj={"QS_STORAGE_BACKEND": "local"},
+                )
+                == 0
+            )
+
+    @pytest.mark.skipif(
+        os.name != "posix" or os.geteuid() == 0,
+        reason="permission checks need a non-root POSIX user",
+    )
+    def test_local_backend_fails_when_the_owner_prefix_is_inaccessible(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """An unreadable prefix fails the purge instead of reading as absent."""
+        organization_id = uuid4()
+        owner = tmp_path / "org" / organization_id.hex
+        owned = owner / "blog"
+        owned.mkdir(parents=True)
+        (owned / "a.png").write_bytes(b"a")
+
+        with override_settings(
+            STORAGES={
+                "default": {
+                    "BACKEND": "django.core.files.storage.FileSystemStorage",
+                    "OPTIONS": {"location": str(tmp_path)},
+                }
+            }
+        ):
+            os.chmod(owner, 0)
+            try:
+                with pytest.raises(StorageError, match="Failed to inspect"):
+                    delete_organization_media(
+                        organization_id,
+                        module_name="blog",
+                        settings_obj={"QS_STORAGE_BACKEND": "local"},
+                    )
+            finally:
+                os.chmod(owner, 0o700)
+
+        assert (owned / "a.png").exists()
+
+    def test_local_backend_refuses_a_symlinked_organization_directory(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """A symlinked ancestor cannot redirect the prune outside MEDIA_ROOT."""
+        organization_id = uuid4()
+        outside = tmp_path / "outside"
+        (outside / "blog").mkdir(parents=True)
+        (outside / "blog" / "keep.png").write_bytes(b"keep")
+        (tmp_path / "org").mkdir()
+        (tmp_path / "org" / organization_id.hex).symlink_to(
+            outside,
+            target_is_directory=True,
+        )
+
+        with override_settings(
+            STORAGES={
+                "default": {
+                    "BACKEND": "django.core.files.storage.FileSystemStorage",
+                    "OPTIONS": {"location": str(tmp_path)},
+                }
+            }
+        ):
+            with pytest.raises(StorageError, match="symbolic link"):
+                delete_organization_media(
+                    organization_id,
+                    module_name="blog",
+                    settings_obj={"QS_STORAGE_BACKEND": "local"},
+                )
+
+        assert (outside / "blog" / "keep.png").exists()
+
+    def test_local_backend_refuses_a_symlinked_owner_prefix(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """A symlinked prefix cannot redirect the prune outside MEDIA_ROOT."""
+        organization_id = uuid4()
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        (outside / "keep.png").write_bytes(b"keep")
+        owner = tmp_path / "org" / organization_id.hex
+        owner.mkdir(parents=True)
+        (owner / "blog").symlink_to(outside, target_is_directory=True)
+
+        with override_settings(
+            STORAGES={
+                "default": {
+                    "BACKEND": "django.core.files.storage.FileSystemStorage",
+                    "OPTIONS": {"location": str(tmp_path)},
+                }
+            }
+        ):
+            with pytest.raises(StorageError, match="symbolic link"):
+                delete_organization_media(
+                    organization_id,
+                    module_name="blog",
+                    settings_obj={"QS_STORAGE_BACKEND": "local"},
+                )
+
+        assert (outside / "keep.png").exists()
+
+    def test_missing_backend_setting_fails_loudly(self) -> None:
+        with pytest.raises(
+            ImproperlyConfigured,
+            match="QS_STORAGE_BACKEND",
+        ):
+            delete_organization_media(uuid4(), settings_obj={})
+
+    def test_s3_backend_lists_and_batch_deletes_the_owner_prefix(self) -> None:
+        organization_id = uuid4()
+        deleted_batches: list[dict[str, object]] = []
+        paginate_calls: list[dict[str, object]] = []
+        keys = [
+            f"media/org/{organization_id.hex}/blog/uploads/2026/03/a.png",
+            f"media/org/{organization_id.hex}/blog/uploads/2026/03/b.png",
+        ]
+
+        class FakePaginator:
+            def paginate(self, **kwargs: object) -> list[dict[str, object]]:
+                paginate_calls.append(kwargs)
+                return [{"Contents": [{"Key": key} for key in keys]}]
+
+        class FakeClient:
+            def get_paginator(self, name: str) -> FakePaginator:
+                assert name == "list_objects_v2"
+                return FakePaginator()
+
+            def delete_objects(self, **kwargs: object) -> dict[str, object]:
+                deleted_batches.append(kwargs)
+                return {}
+
+        class FakeStorage:
+            def __init__(self, **kwargs: object) -> None:
+                assert kwargs["bucket_name"] == "media-bucket"
+                self.location = "media"
+                self.connection = SimpleNamespace(
+                    meta=SimpleNamespace(client=FakeClient())
+                )
+
+        deleted = delete_organization_media(
+            organization_id,
+            module_name="blog",
+            settings_obj=_storage_settings(
+                QS_STORAGE_BACKEND="s3",
+                AWS_STORAGE_BUCKET_NAME="media-bucket",
+            ),
+            storage_factory=FakeStorage,
+        )
+
+        assert deleted == 2
+        assert paginate_calls == [
+            {
+                "Bucket": "media-bucket",
+                "Prefix": f"media/org/{organization_id.hex}/blog/",
+            }
+        ]
+        assert deleted_batches == [
+            {
+                "Bucket": "media-bucket",
+                "Delete": {
+                    "Objects": [{"Key": key} for key in keys],
+                    "Quiet": True,
+                },
+            }
+        ]
+
+    def test_s3_backend_reports_a_partial_delete_failure(self) -> None:
+        "A per-object provider error fails the service instead of reporting success."
+
+        class FakePaginator:
+            def paginate(self, **_kwargs: object) -> list[dict[str, object]]:
+                return [{"Contents": [{"Key": "media/org/abc/blog/a.png"}]}]
+
+        class FakeClient:
+            def get_paginator(self, _name: str) -> FakePaginator:
+                return FakePaginator()
+
+            def delete_objects(self, **_kwargs: object) -> dict[str, object]:
+                return {"Errors": [{"Key": "media/org/abc/blog/a.png"}]}
+
+        class FakeStorage:
+            def __init__(self, **_kwargs: object) -> None:
+                self.location = "media"
+                self.connection = SimpleNamespace(
+                    meta=SimpleNamespace(client=FakeClient())
+                )
+
+        with pytest.raises(StorageError, match="Failed to delete"):
+            delete_organization_media(
+                uuid4(),
+                module_name="blog",
+                settings_obj=_storage_settings(
+                    QS_STORAGE_BACKEND="s3",
+                    AWS_STORAGE_BUCKET_NAME="media-bucket",
+                ),
+                storage_factory=FakeStorage,
+            )
+
+    def test_s3_backend_without_a_bucket_fails_loudly(self) -> None:
+        with pytest.raises(ValueError, match="AWS_STORAGE_BUCKET_NAME"):
+            delete_organization_media(
+                uuid4(),
+                settings_obj=_storage_settings(QS_STORAGE_BACKEND="s3"),
+            )
 
 
 class TestPublicUrlHelpers:
@@ -336,12 +726,63 @@ class TestPublicUrlHelpers:
         )
         assert resolved == "https://cdn.example.com/media/blog/uploads/image.png"
 
+    def test_build_public_media_url_joins_before_query_and_fragment(self) -> None:
+        resolved = build_public_media_url(
+            "blog/uploads/image.png",
+            public_base_url="https://cdn.example.com/media?x=1#f",
+            media_url="/media/",
+        )
+        assert resolved == (
+            "https://cdn.example.com/media/blog/uploads/image.png?x=1#f"
+        )
+
+    def test_build_public_media_url_keeps_a_suffix_trailing_slash(self) -> None:
+        resolved = build_public_media_url(
+            "blog/uploads/image.png",
+            public_base_url="https://cdn.example.com/media?token=abc/",
+            media_url="/media/",
+        )
+        assert resolved == (
+            "https://cdn.example.com/media/blog/uploads/image.png?token=abc/"
+        )
+
+    def test_build_public_media_url_joins_absolute_media_prefix(self) -> None:
+        resolved = build_public_media_url(
+            "blog/uploads/image.png",
+            media_url="https://media.example.com/uploads/",
+        )
+        assert resolved == ("https://media.example.com/uploads/blog/uploads/image.png")
+
+    def test_build_public_media_url_keeps_absolute_prefix_query_and_fragment(
+        self,
+    ) -> None:
+        resolved = build_public_media_url(
+            "blog/uploads/image.png",
+            media_url="https://media.example.com/uploads?x=1#f",
+        )
+        assert resolved == (
+            "https://media.example.com/uploads/blog/uploads/image.png?x=1#f"
+        )
+
+    def test_build_public_media_url_keeps_relative_prefix_query_and_fragment(
+        self,
+    ) -> None:
+        resolved = build_public_media_url(
+            "blog/uploads/image.png",
+            media_url="/media?x=1#f",
+        )
+        assert resolved == "/media/blog/uploads/image.png?x=1#f"
+
     def test_build_public_media_url_with_media_prefix(self) -> None:
         resolved = build_public_media_url(
             "blog/uploads/image.png",
             media_url="/media/",
         )
         assert resolved == "/media/blog/uploads/image.png"
+
+    def test_build_public_media_url_keeps_frozen_double_slash_prefix(self) -> None:
+        resolved = build_public_media_url("hero.png", media_url="uploads//")
+        assert resolved == "/uploads//hero.png"
 
     def test_build_public_media_url_refuses_a_blank_media_prefix(self) -> None:
         with pytest.raises(ImproperlyConfigured, match="MEDIA_URL"):

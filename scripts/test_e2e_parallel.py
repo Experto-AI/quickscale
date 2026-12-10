@@ -2,18 +2,22 @@
 
 from __future__ import annotations
 
+import json
 import os
 import signal
 import subprocess
+import sys
 import time
 from pathlib import Path
 
 import pytest
 
 SCRIPT = Path(__file__).with_name("test_e2e.sh")
+REPO_ROOT = SCRIPT.parents[1]
 
 
 FAKE_POETRY = r"""#!/usr/bin/env python3
+import json
 import os
 import signal
 import sys
@@ -25,7 +29,7 @@ if args[:3] == ["run", "playwright", "install"]:
     raise SystemExit(0)
 
 assert args[:2] == ["run", "pytest"], args
-lane = os.environ["QS_E2E_LANE"]
+lane = os.environ["_QS_E2E_LANE"]
 event_log = Path(os.environ["FAKE_E2E_EVENT_LOG"])
 
 
@@ -43,17 +47,55 @@ delay = float(
     os.environ.get(f"FAKE_E2E_DELAY_{lane.upper()}", os.environ.get("FAKE_E2E_DELAY", "0.2"))
 )
 failure = os.environ.get("FAKE_E2E_FAILURE", "") == lane
+no_tests = os.environ.get("FAKE_E2E_NO_TESTS", "").split()
+crash = os.environ.get("FAKE_E2E_CRASH", "").split()
+
+if "--collect-only" in args:
+    with event_log.open("a", encoding="utf-8") as stream:
+        stream.write(f"COLLECT|{lane}|{' '.join(args[2:])}\n")
+    if os.environ.get("FAKE_E2E_REAL_COLLECTION") == "1":
+        os.execv(sys.executable, [sys.executable, "-m", "pytest", *args[2:]])
+    if lane in no_tests:
+        print("no tests collected (0 deselected) in 0.01s")
+        raise SystemExit(5)
+    print("tests/test_placeholder.py::test_focused")
+    print("1/1 tests collected (0 deselected) in 0.01s")
+    raise SystemExit(0)
 
 with event_log.open("a", encoding="utf-8") as stream:
     stream.write(f"CALL|{lane}|{' '.join(args[2:])}\n")
+    stream.write(f"ARGV|{lane}|{json.dumps(args[2:])}\n")
     stream.write(
         "ENV|"
-        f"{lane}|{os.environ['QS_E2E_RESOURCE_SCOPE']}|"
-        f"{os.environ['QS_E2E_COMPOSE_PROJECT_NAME']}|"
-        f"{os.environ['COMPOSE_PROJECT_NAME']}\n"
+        f"{lane}|{os.environ['_QS_E2E_RESOURCE_SCOPE']}|"
+        f"{os.environ['_QS_E2E_COMPOSE_PROJECT_NAME']}|"
+        f"{os.environ['COMPOSE_PROJECT_NAME']}|"
+        f"{os.environ.get('_QS_E2E_POETRY_CACHE_BASE', '')}|"
+        f"{os.environ.get('POETRY_KEYRING_ENABLED', '')}|"
+        f"{os.environ.get('POETRY_REQUESTS_TIMEOUT', '')}|"
+        f"{os.environ.get('POETRY_REQUESTS_MAX_RETRIES', '')}|"
+        f"{os.environ.get('POETRY_CACHE_DIR', '')}\n"
     )
+    port_environment = {
+        key: value
+        for key, value in os.environ.items()
+        if key.startswith("_QS_E2E_APP_PORT") or key.startswith("_QS_E2E_FRONTEND_PORT")
+    }
+    stream.write(f"PORTS|{lane}|{json.dumps(port_environment, sort_keys=True)}\n")
+    stream.write(f"LOCK|{lane}|{os.environ.get('_QS_E2E_PORT_LOCK_PATH', '')}\n")
     stream.write(f"START|{lane}|{os.getpid()}\n")
     stream.flush()
+lock_path = os.environ.get("_QS_E2E_PORT_LOCK_PATH")
+if lock_path and os.environ.get("FAKE_E2E_OPEN_LOCK") == "1":
+    retained = os.environ.get("_QS_E2E_NO_CLEANUP") == "1"
+    with event_log.open("a", encoding="utf-8") as stream:
+        stream.write(f"LOCKOPEN|{lane}|{int(retained)}\n")
+    if retained:
+        os.chdir(os.path.dirname(lock_path))
+        with open(lock_path, "a+", encoding="utf-8") as lock:
+            lock.seek(0)
+            lock.read()
+            lock.write(f"{lane}\n")
 if os.environ.get("FAKE_E2E_WAIT_FOR_PEER") == "1":
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
@@ -70,7 +112,7 @@ time.sleep(delay)
 with event_log.open("a", encoding="utf-8") as stream:
     stream.write(f"END|{lane}|{os.getpid()}\n")
     stream.flush()
-raise SystemExit(1 if failure else 0)
+raise SystemExit(5 if lane in crash else (5 if lane in no_tests else (1 if failure else 0)))
 """
 
 
@@ -82,7 +124,7 @@ import sys
 args = sys.argv[1:]
 if os.environ.get("FAKE_E2E_DOCKER_LOG"):
     with open(os.environ["FAKE_E2E_DOCKER_LOG"], "a", encoding="utf-8") as stream:
-        stream.write(f"DOCKER|{' '.join(args)}|{os.environ.get('QS_E2E_LANE', '')}\n")
+        stream.write(f"DOCKER|{' '.join(args)}|{os.environ.get('_QS_E2E_LANE', '')}\n")
 
 
 def image_records():
@@ -106,7 +148,9 @@ def save_image_records(records):
 
 
 if args[:1] == ["info"]:
-    raise SystemExit(0)
+    raise SystemExit(
+        1 if os.environ.get("FAKE_E2E_DOCKER_INFO_FAIL") == "1" else 0
+    )
 
 if args[:3] == ["image", "ls", "-aq"]:
     requested_scope = next(
@@ -162,13 +206,47 @@ def _fake_environment(tmp_path: Path, *, failure: str = "") -> dict[str, str]:
         executable.write_text(content, encoding="utf-8")
         executable.chmod(0o755)
 
+    # A caller that sets FAKE_FREE_PORT_STATE receives a deterministic
+    # sequence from find_free_port; every other Python invocation is the real
+    # interpreter, so the fake poetry/docker scripts still run.
+    real_python = sys.executable
+    find_free_port_code = (
+        'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); '
+        "print(s.getsockname()[1]); s.close()"
+    )
+    fake_python = f"""#!/bin/sh
+if [ "$1" = "-c" ] \\
+    && [ "$2" = '{find_free_port_code}' ] \\
+    && [ -n "${{FAKE_FREE_PORT_STATE:-}}" ]; then
+    port="$(head -n 1 "$FAKE_FREE_PORT_STATE")"
+    if [ -z "$port" ]; then
+        echo "free-port sequence exhausted" >&2
+        exit 1
+    fi
+    tail -n +2 "$FAKE_FREE_PORT_STATE" > "$FAKE_FREE_PORT_STATE.next"
+    mv "$FAKE_FREE_PORT_STATE.next" "$FAKE_FREE_PORT_STATE"
+    printf '%s\\n' "$port"
+    exit 0
+fi
+exec "{real_python}" "$@"
+"""
+    executable = bin_dir / "python3"
+    executable.write_text(fake_python, encoding="utf-8")
+    executable.chmod(0o755)
+
     environment = os.environ.copy()
     # This helper defines the baseline for runner self-tests.  Do not let an
     # outer acceptance campaign silently force its serial lane/worker settings
     # into tests that are meant to exercise the runner defaults.  Individual
     # tests can still opt into either setting through _run() overrides.
-    environment.pop("QS_E2E_PARALLEL", None)
-    environment.pop("QS_E2E_XDIST_WORKERS", None)
+    environment.pop("_QS_E2E_PARALLEL", None)
+    environment.pop("_QS_E2E_XDIST_WORKERS", None)
+    environment.pop("PYTEST_ADDOPTS", None)
+    environment.pop("FAKE_E2E_NO_TESTS", None)
+    environment.pop("FAKE_E2E_DOCKER_INFO_FAIL", None)
+    environment.pop("FAKE_E2E_OPEN_LOCK", None)
+    environment.pop("FAKE_E2E_CRASH", None)
+    environment.pop("FAKE_E2E_REAL_COLLECTION", None)
     environment["PATH"] = f"{bin_dir}:{environment['PATH']}"
     environment["FAKE_E2E_EVENT_LOG"] = str(tmp_path / "events.log")
     environment["FAKE_E2E_DOCKER_LOG"] = str(tmp_path / "docker.log")
@@ -177,7 +255,7 @@ def _fake_environment(tmp_path: Path, *, failure: str = "") -> dict[str, str]:
     # The low-memory preflight would flip concurrent lanes to serial on a
     # memory-tight host, breaking the concurrency assertions below.  Disable it
     # so lane scheduling is deterministic regardless of the runner's free RAM.
-    environment["QS_E2E_NO_MEMORY_GUARD"] = "1"
+    environment["_QS_E2E_NO_MEMORY_GUARD"] = "1"
     return environment
 
 
@@ -185,13 +263,15 @@ def test_fake_environment_ignores_outer_lane_and_worker_controls(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An outer serial campaign cannot contaminate runner-default tests."""
-    monkeypatch.setenv("QS_E2E_PARALLEL", "0")
-    monkeypatch.setenv("QS_E2E_XDIST_WORKERS", "1")
+    monkeypatch.setenv("_QS_E2E_PARALLEL", "0")
+    monkeypatch.setenv("_QS_E2E_XDIST_WORKERS", "1")
+    monkeypatch.setenv("PYTEST_ADDOPTS", "--maxprocesses=1")
 
     environment = _fake_environment(tmp_path)
 
-    assert "QS_E2E_PARALLEL" not in environment
-    assert "QS_E2E_XDIST_WORKERS" not in environment
+    assert "_QS_E2E_PARALLEL" not in environment
+    assert "_QS_E2E_XDIST_WORKERS" not in environment
+    assert "PYTEST_ADDOPTS" not in environment
 
 
 def _run(
@@ -200,8 +280,8 @@ def _run(
     child_environment = _fake_environment(tmp_path, failure=failure)
     child_environment.update(environment)
     return subprocess.run(
-        [str(SCRIPT), *args],
-        cwd=SCRIPT.parents[1],
+        [str(SCRIPT.relative_to(REPO_ROOT)), *args],
+        cwd=REPO_ROOT,
         env=child_environment,
         capture_output=True,
         text=True,
@@ -270,6 +350,195 @@ def test_parallel_lanes_overlap_and_replay_in_lane_order(tmp_path: Path) -> None
     assert "All E2E Tests Passed" in result.stdout
 
 
+def test_parallel_lane_workers_get_distinct_host_port_pairs(tmp_path: Path) -> None:
+    """Every lane worker gets its own parent-reserved app/frontend pair."""
+    result = _run(tmp_path, _QS_E2E_XDIST_WORKERS="3")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    ports_by_lane = [
+        json.loads(event.split("|", 2)[2])
+        for event in _events(tmp_path)
+        if event.startswith("PORTS|")
+    ]
+    assert len(ports_by_lane) == 2
+    all_ports: list[str] = []
+    for ports in ports_by_lane:
+        for worker_index in range(3):
+            app = ports[f"_QS_E2E_APP_PORT_GW{worker_index}"]
+            frontend = ports[f"_QS_E2E_FRONTEND_PORT_GW{worker_index}"]
+            assert app and frontend
+            assert app != frontend
+            all_ports.extend((app, frontend))
+    assert len(set(all_ports)) == len(all_ports)
+
+
+def test_parallel_lane_workers_reject_duplicate_allocations(tmp_path: Path) -> None:
+    """A repeated draw across a worker boundary is skipped before export."""
+    sequence = tmp_path / "free-ports"
+    sequence.write_text(
+        "\n".join(
+            [
+                "43123",
+                "43124",
+                "43123",
+                "43125",
+                "43126",
+                "43127",
+                "43128",
+                "43129",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    result = _run(
+        tmp_path,
+        _QS_E2E_APP_PORT="43001",
+        _QS_E2E_FRONTEND_PORT="43002",
+        _QS_E2E_XDIST_WORKERS="2",
+        FAKE_FREE_PORT_STATE=str(sequence),
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    ports_by_lane = [
+        json.loads(event.split("|", 2)[2])
+        for event in _events(tmp_path)
+        if event.startswith("PORTS|")
+    ]
+    assert len(ports_by_lane) == 2
+    all_ports: list[str] = []
+    for ports in ports_by_lane:
+        for worker_index in range(2):
+            all_ports.extend(
+                (
+                    ports[f"_QS_E2E_APP_PORT_GW{worker_index}"],
+                    ports[f"_QS_E2E_FRONTEND_PORT_GW{worker_index}"],
+                )
+            )
+    assert all(all_ports)
+    assert len(set(all_ports)) == len(all_ports)
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("-n", "2"),
+        ("-n=2",),
+        ("-nauto",),
+        ("-nlogical",),
+        ("-d", "load"),
+        ("-d=load",),
+        ("--numprocesses=2",),
+        ("--maxprocesses=1",),
+        ("--dist", "loadfile"),
+        ("--lf",),
+        ("-x",),
+        ("tests/test_e2e_development_workflow.py::TestDevelopmentWorkflowCommandsE2E",),
+    ],
+    ids=[
+        "short-workers",
+        "attached-workers",
+        "auto-workers",
+        "logical-workers",
+        "short-distribution",
+        "attached-distribution",
+        "long-workers",
+        "maxprocesses",
+        "distribution",
+        "last-failed",
+        "exit-first",
+        "node-id",
+    ],
+)
+def test_runner_rejects_unsupported_forwarded_tokens(tmp_path: Path, args: tuple[str, ...]) -> None:
+    """Only -k forwards; worker, selection and node-id controls stay with the runner."""
+    result = _run(tmp_path, *args)
+
+    assert result.returncode != 0
+    assert "test-e2e forwards only -k <expr>" in result.stderr
+    events = tmp_path / "events.log"
+    assert not events.exists() or not any(
+        line.startswith(("PORTS|", "CALL|"))
+        for line in events.read_text(encoding="utf-8").splitlines()
+    )
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (("-k",), "requires an expression after -k"),
+        (("-k", ""), "non-empty keyword expression"),
+        (("-k", "   "), "non-empty keyword expression"),
+        (("-k", "\u00a0"), "non-empty keyword expression"),
+        (("-k", "-x"), "requires a keyword expression after -k"),
+        (("-k", "--help"), "requires a keyword expression after -k"),
+    ],
+    ids=[
+        "missing-expression",
+        "blank-expression",
+        "whitespace-expression",
+        "unicode-blank-expression",
+        "option-shaped-expression",
+        "runner-option-expression",
+    ],
+)
+def test_runner_rejects_invalid_focus_operands(
+    tmp_path: Path, args: tuple[str, ...], message: str
+) -> None:
+    """A missing, blank, whitespace-only or option-shaped -k operand never runs."""
+    result = _run(tmp_path, *args)
+
+    assert result.returncode == 2
+    assert message in result.stderr
+    assert "QuickScale E2E Test Runner" not in result.stdout
+    events = tmp_path / "events.log"
+    assert not events.exists() or not any(
+        line.startswith(("PORTS|", "CALL|"))
+        for line in events.read_text(encoding="utf-8").splitlines()
+    )
+
+
+def test_runner_preserves_a_quoted_multiword_focus(tmp_path: Path) -> None:
+    """A quoted multiword expression still forwards as one -k operand."""
+    result = _run(tmp_path, "-k", "smoke or focus")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    argv_by_lane = {
+        event.split("|", 2)[1]: json.loads(event.split("|", 2)[2])
+        for event in _events(tmp_path)
+        if event.startswith("ARGV|")
+    }
+    assert set(argv_by_lane) == {"core", "cli"}
+    for argv in argv_by_lane.values():
+        index = argv.index("-k")
+        assert argv[index + 1] == "smoke or focus"
+
+
+@pytest.mark.parametrize(
+    "addopts",
+    [
+        "-n2 --dist loadfile",
+        "--maxprocesses=1",
+        '--durations=0 -m "not e2e" --maxfail=0',
+    ],
+    ids=["workers", "maxprocesses", "diagnostics"],
+)
+def test_runner_ignores_ambient_pytest_addopts(tmp_path: Path, addopts: str) -> None:
+    """Ambient addopts cannot change the lane's selection or settings."""
+    result = _run(tmp_path, PYTEST_ADDOPTS=addopts)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = [e for e in _events(tmp_path) if e.startswith("CALL|")]
+    for call in calls:
+        assert call.endswith("-m e2e")
+        assert "-n2" not in call
+        assert "--maxprocesses=1" not in call
+        assert "--dist loadfile" not in call
+        assert "--durations=0" not in call
+        assert "not e2e" not in call
+        assert "--maxfail=0" not in call
+
+
 def test_pytest_compose_project_is_disjoint_from_resource_scope(tmp_path: Path) -> None:
     """CLI Compose teardown cannot remove pytest-docker's lane database."""
     result = _run(tmp_path)
@@ -277,9 +546,58 @@ def test_pytest_compose_project_is_disjoint_from_resource_scope(tmp_path: Path) 
     assert result.returncode == 0, result.stdout + result.stderr
     environments = [event.split("|") for event in _events(tmp_path) if event.startswith("ENV|")]
     assert len(environments) == 2
-    for _event, _lane, resource_scope, pytest_compose_project, compose_project in environments:
+    for _event, _lane, resource_scope, pytest_compose_project, compose_project, *_ in environments:
         assert pytest_compose_project != resource_scope
         assert compose_project == pytest_compose_project
+
+
+def test_lane_environment_bounds_poetry_and_roots_its_persistent_cache(
+    tmp_path: Path,
+) -> None:
+    """Both lanes get the Poetry env and the persistent XDG cache root."""
+    ambient_cache = "/tmp/ambient-poetry-cache"
+    cache_home = tmp_path / "xdg-cache"
+    result = _run(tmp_path, POETRY_CACHE_DIR=ambient_cache, XDG_CACHE_HOME=str(cache_home))
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    environments = [event.split("|") for event in _events(tmp_path) if event.startswith("ENV|")]
+    assert {fields[1] for fields in environments} == {"core", "cli"}
+    assert {fields[5] for fields in environments} == {str(cache_home / "quickscale-e2e")}
+    # The root outlives the run: the runner neither creates nor removes it;
+    # the core conftest owns the caches, their locks and their age cleanup.
+    assert not cache_home.exists()
+    for fields in environments:
+        assert fields[6] == "false"
+        assert fields[7] == "60"
+        assert fields[8] == "3"
+        # The lane keeps the cache its `poetry run pytest` environment was
+        # prepared with; the core conftest derives generated-project caches
+        # from the persistent root instead.
+        assert fields[9] == ambient_cache
+
+
+@pytest.mark.parametrize("xdg_cache_home", ["", "relative/cache"], ids=["unset", "relative"])
+def test_cache_root_falls_back_to_home_without_an_absolute_xdg_cache_home(
+    tmp_path: Path, xdg_cache_home: str
+) -> None:
+    """An empty or relative XDG_CACHE_HOME roots the caches under ~/.cache."""
+    home = tmp_path / "home"
+    result = _run(tmp_path, HOME=str(home), XDG_CACHE_HOME=xdg_cache_home)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    environments = [event.split("|") for event in _events(tmp_path) if event.startswith("ENV|")]
+    assert len(environments) == 2
+    assert {fields[5] for fields in environments} == {str(home / ".cache" / "quickscale-e2e")}
+
+
+def test_lane_command_reports_slow_test_durations(tmp_path: Path) -> None:
+    """Every lane's pytest command reports the slowest tests at 5 s and up."""
+    result = _run(tmp_path)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = [event for event in _events(tmp_path) if event.startswith("CALL|")]
+    assert {call.split("|", 2)[1] for call in calls} == {"core", "cli"}
+    assert all("--durations=30 --durations-min=5" in call for call in calls)
 
 
 def test_serial_opt_out_forwards_flags_and_preserves_cleanup_mode(tmp_path: Path) -> None:
@@ -291,7 +609,7 @@ def test_serial_opt_out_forwards_flags_and_preserves_cleanup_mode(tmp_path: Path
         "--full",
         "-k",
         "smoke",
-        QS_E2E_PARALLEL="0",
+        _QS_E2E_PARALLEL="0",
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
@@ -311,7 +629,7 @@ def test_diagnostic_output_names_every_exact_xdist_scope(tmp_path: Path) -> None
     result = _run(
         tmp_path,
         "--no-cleanup",
-        QS_E2E_XDIST_WORKERS="3",
+        _QS_E2E_XDIST_WORKERS="3",
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
@@ -340,7 +658,7 @@ def test_diagnostic_output_names_every_exact_xdist_scope(tmp_path: Path) -> None
 
 def test_normal_cleanup_enumerates_every_exact_xdist_scope(tmp_path: Path) -> None:
     """Lane cleanup must reclaim parent and worker-labelled resources."""
-    result = _run(tmp_path, QS_E2E_XDIST_WORKERS="3")
+    result = _run(tmp_path, _QS_E2E_XDIST_WORKERS="3")
 
     assert result.returncode == 0, result.stdout + result.stderr
     docker_events = (tmp_path / "docker.log").read_text(encoding="utf-8").splitlines()
@@ -354,7 +672,7 @@ def test_normal_cleanup_enumerates_every_exact_xdist_scope(tmp_path: Path) -> No
 
 def test_parallel_explicit_port_is_reserved_for_core_lane(tmp_path: Path) -> None:
     """A caller port belongs to Core while CLI receives a distinct parent allocation."""
-    result = _run(tmp_path, QS_E2E_APP_PORT="43123")
+    result = _run(tmp_path, _QS_E2E_APP_PORT="43123")
 
     assert result.returncode == 0, result.stdout + result.stderr
     ports = _lane_ports(result)
@@ -368,9 +686,9 @@ def test_parallel_explicit_frontend_port_is_reserved_without_collision(
     """Core keeps caller ports while all concurrent lane endpoints stay unique."""
     result = _run(
         tmp_path,
-        QS_E2E_APP_PORT="43123",
-        QS_E2E_FRONTEND_PORT="45173",
-        QS_E2E_XDIST_WORKERS="3",
+        _QS_E2E_APP_PORT="43123",
+        _QS_E2E_FRONTEND_PORT="45173",
+        _QS_E2E_XDIST_WORKERS="3",
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
@@ -381,7 +699,7 @@ def test_parallel_explicit_frontend_port_is_reserved_without_collision(
     assert len({*app_ports.values(), *frontend_ports.values()}) == 4
 
 
-@pytest.mark.parametrize("variable", ["QS_E2E_APP_PORT", "QS_E2E_FRONTEND_PORT"])
+@pytest.mark.parametrize("variable", ["_QS_E2E_APP_PORT", "_QS_E2E_FRONTEND_PORT"])
 def test_oversized_explicit_host_port_fails_without_shell_overflow(
     tmp_path: Path, variable: str
 ) -> None:
@@ -402,18 +720,18 @@ def test_zero_padded_equivalent_host_ports_fail_before_collision_checks(
     """Equivalent decimal spellings cannot bypass raw-string collision checks."""
     result = _run(
         tmp_path,
-        QS_E2E_APP_PORT="043123",
-        QS_E2E_FRONTEND_PORT="43123",
+        _QS_E2E_APP_PORT="043123",
+        _QS_E2E_FRONTEND_PORT="43123",
     )
 
     assert result.returncode != 0
-    assert "QS_E2E_APP_PORT must be between 1 and 65535" in result.stderr
+    assert "_QS_E2E_APP_PORT must be between 1 and 65535" in result.stderr
     assert "App host port:" not in result.stdout
 
 
 def test_serial_explicit_port_is_reused_by_sequential_lanes(tmp_path: Path) -> None:
     """Serial lanes may intentionally share the caller-selected host port."""
-    result = _run(tmp_path, QS_E2E_PARALLEL="0", QS_E2E_APP_PORT="43123")
+    result = _run(tmp_path, _QS_E2E_PARALLEL="0", _QS_E2E_APP_PORT="43123")
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert _lane_ports(result) == {"core": "43123", "cli": "43123"}
@@ -425,9 +743,9 @@ def test_memory_guard_falls_back_to_serial_when_headroom_is_low(tmp_path: Path) 
     # available-RAM floor so the preflight always trips on any host.
     result = _run(
         tmp_path,
-        QS_E2E_NO_MEMORY_GUARD="0",
-        QS_E2E_MIN_AVAIL_MB="999999999",
-        QS_E2E_XDIST_WORKERS="4",
+        _QS_E2E_NO_MEMORY_GUARD="0",
+        _QS_E2E_MIN_AVAIL_MB="999999999",
+        _QS_E2E_XDIST_WORKERS="4",
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
@@ -435,7 +753,7 @@ def test_memory_guard_falls_back_to_serial_when_headroom_is_low(tmp_path: Path) 
     assert "Lane mode: serial" in result.stdout
     assert "Xdist: serial" in result.stdout
     calls = [event for event in _events(tmp_path) if event.startswith("CALL|")]
-    assert all(" -n " not in event for event in calls)
+    assert all(" -n 0" in event for event in calls)
     assert all("--dist" not in event for event in calls)
     assert "Low memory headroom" in result.stderr
     assert "pytest will run serially in each lane" in result.stderr
@@ -445,9 +763,9 @@ def test_memory_guard_can_be_disabled(tmp_path: Path) -> None:
     """The opt-out keeps lanes concurrent and preserves explicit xdist workers."""
     result = _run(
         tmp_path,
-        QS_E2E_NO_MEMORY_GUARD="1",
-        QS_E2E_MIN_AVAIL_MB="999999999",
-        QS_E2E_XDIST_WORKERS="4",
+        _QS_E2E_NO_MEMORY_GUARD="1",
+        _QS_E2E_MIN_AVAIL_MB="999999999",
+        _QS_E2E_XDIST_WORKERS="4",
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
@@ -569,7 +887,7 @@ def test_two_scope_cleanup_isolates_tagged_images(tmp_path: Path) -> None:
         "--cleanup-scope",
         "scope-b",
         FAKE_E2E_IMAGE_STATE=str(state),
-        QUICKSCALE_BACKEND_IMAGE_DIGEST="foreign-digest",
+        QS_BACKEND_IMAGE_DIGEST="foreign-digest",
     )
 
     assert result_b.returncode == 0, result_b.stdout + result_b.stderr
@@ -638,11 +956,11 @@ def test_cleanup_refuses_image_label_mismatch(tmp_path: Path) -> None:
     assert state.read_text(encoding="utf-8").splitlines() == [original]
 
 
-# ── QS_E2E_XDIST_WORKERS (Phase 2) ──────────────────────────────────────
+# ── _QS_E2E_XDIST_WORKERS (Phase 2) ──────────────────────────────────────
 
 
 def test_xdist_default_resolves(tmp_path: Path) -> None:
-    """The default QS_E2E_XDIST_WORKERS heuristic resolves and banners correctly."""
+    """The default _QS_E2E_XDIST_WORKERS heuristic resolves and banners correctly."""
     result = _run(tmp_path)
 
     assert result.returncode == 0, result.stdout + result.stderr
@@ -655,7 +973,7 @@ def test_xdist_default_resolves(tmp_path: Path) -> None:
     assert len(calls) == 2
 
     if "serial" in xdist_line:
-        assert all(" -n " not in c for c in calls)
+        assert all(" -n 0" in c for c in calls)
         assert all("--dist" not in c for c in calls)
     else:
         assert "per lane" in xdist_line
@@ -664,32 +982,32 @@ def test_xdist_default_resolves(tmp_path: Path) -> None:
 
 
 def test_xdist_serial_when_zero(tmp_path: Path) -> None:
-    """QS_E2E_XDIST_WORKERS=0 runs without -n/--dist on every lane."""
-    result = _run(tmp_path, QS_E2E_XDIST_WORKERS="0")
+    """_QS_E2E_XDIST_WORKERS=0 runs with -n 0 and no --dist on every lane."""
+    result = _run(tmp_path, _QS_E2E_XDIST_WORKERS="0")
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Xdist: serial" in result.stdout
     events = _events(tmp_path)
     calls = [e for e in events if e.startswith("CALL|")]
-    assert all(" -n " not in c for c in calls)
+    assert all(" -n 0" in c for c in calls)
     assert all("--dist" not in c for c in calls)
 
 
 def test_xdist_serial_when_one(tmp_path: Path) -> None:
-    """QS_E2E_XDIST_WORKERS=1 also runs without -n/--dist on every lane."""
-    result = _run(tmp_path, QS_E2E_XDIST_WORKERS="1")
+    """_QS_E2E_XDIST_WORKERS=1 also runs with -n 0 and no --dist on every lane."""
+    result = _run(tmp_path, _QS_E2E_XDIST_WORKERS="1")
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Xdist: serial" in result.stdout
     events = _events(tmp_path)
     calls = [e for e in events if e.startswith("CALL|")]
-    assert all(" -n " not in c for c in calls)
+    assert all(" -n 0" in c for c in calls)
     assert all("--dist" not in c for c in calls)
 
 
 def test_xdist_explicit_workers(tmp_path: Path) -> None:
-    """QS_E2E_XDIST_WORKERS=4 adds -n 4 --dist loadscope to each lane."""
-    result = _run(tmp_path, QS_E2E_XDIST_WORKERS="4")
+    """_QS_E2E_XDIST_WORKERS=4 adds -n 4 --dist loadscope to each lane."""
+    result = _run(tmp_path, _QS_E2E_XDIST_WORKERS="4")
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Xdist: 4 per lane" in result.stdout
@@ -702,16 +1020,257 @@ def test_xdist_explicit_workers(tmp_path: Path) -> None:
 
 
 def test_xdist_malformed_non_numeric(tmp_path: Path) -> None:
-    """A non-numeric QS_E2E_XDIST_WORKERS fails early."""
-    result = _run(tmp_path, QS_E2E_XDIST_WORKERS="abc")
+    """A non-numeric _QS_E2E_XDIST_WORKERS fails early."""
+    result = _run(tmp_path, _QS_E2E_XDIST_WORKERS="abc")
 
     assert result.returncode != 0
     assert "must be a non-negative integer" in result.stderr
 
 
 def test_xdist_malformed_negative(tmp_path: Path) -> None:
-    """A negative QS_E2E_XDIST_WORKERS fails early."""
-    result = _run(tmp_path, QS_E2E_XDIST_WORKERS="-1")
+    """A negative _QS_E2E_XDIST_WORKERS fails early."""
+    result = _run(tmp_path, _QS_E2E_XDIST_WORKERS="-1")
 
     assert result.returncode != 0
     assert "must be a non-negative integer" in result.stderr
+
+
+@pytest.mark.parametrize(("value", "expected"), [("010", "10"), ("08", "8")], ids=["ten", "eight"])
+def test_xdist_zero_padded_worker_count_normalizes(
+    tmp_path: Path, value: str, expected: str
+) -> None:
+    """A leading zero is decimal, matching pytest, not Bash octal."""
+    result = _run(tmp_path, _QS_E2E_XDIST_WORKERS=value)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = [e for e in _events(tmp_path) if e.startswith("CALL|")]
+    assert all(f" -n {expected} " in c for c in calls)
+    ports = [json.loads(e.split("|", 2)[2]) for e in _events(tmp_path) if e.startswith("PORTS|")]
+    assert all(f"_QS_E2E_APP_PORT_GW{int(expected) - 1}" in p for p in ports)
+
+
+def test_forwarded_focus_and_ambient_addopts_are_bounded(tmp_path: Path) -> None:
+    """Only -k forwards; ambient addopts cannot change the lane."""
+    result = _run(
+        tmp_path,
+        "-k",
+        "smoke",
+        PYTEST_ADDOPTS='--durations=0 -m "not e2e" --maxfail=0',
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = [e for e in _events(tmp_path) if e.startswith("CALL|")]
+    for call in calls:
+        assert " -k smoke" in call
+        assert "--durations=0" not in call
+        assert "not e2e" not in call
+        assert "--maxfail=0" not in call
+        assert call.endswith("-m e2e")
+
+
+def test_focused_run_skips_a_lane_with_no_matching_tests(tmp_path: Path) -> None:
+    """A -k focus that matches one lane leaves the other lane green and skipped."""
+    result = _run(tmp_path, "-k", "smoke", FAKE_E2E_NO_TESTS="core")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "[Core] No tests matched the -k focus in this lane" in result.stdout
+    assert "[CLI] ✓ CLI E2E tests passed" in result.stdout
+    assert "All E2E Tests Passed" in result.stdout
+
+
+def test_focused_run_fails_when_no_lane_matches(tmp_path: Path) -> None:
+    """A focus that matches neither lane fails instead of passing an empty run."""
+    result = _run(tmp_path, "-k", "smoke", FAKE_E2E_NO_TESTS="core cli")
+
+    assert result.returncode != 0
+    assert "no E2E test matched the -k focus in either lane" in result.stderr
+    assert "All E2E Tests Passed" not in result.stdout
+
+
+def test_unfocused_lane_with_no_tests_still_fails(tmp_path: Path) -> None:
+    """Without a -k focus, pytest's no-tests exit stays a lane failure."""
+    result = _run(tmp_path, FAKE_E2E_NO_TESTS="core")
+
+    assert result.returncode != 0
+    assert "[Core] ✗ Core E2E tests failed" in result.stdout
+    assert "All E2E Tests Passed" not in result.stdout
+
+
+def test_focused_run_fails_when_a_lane_exits_no_tests_after_a_nonempty_collection(
+    tmp_path: Path,
+) -> None:
+    """A run-time no-tests exit after a non-empty collection is a failure."""
+    result = _run(tmp_path, "-k", "smoke", FAKE_E2E_CRASH="cli")
+
+    assert result.returncode != 0
+    assert "[CLI] ✗ CLI E2E tests failed" in result.stdout
+    assert "All E2E Tests Passed" not in result.stdout
+    collect_events = [e for e in _events(tmp_path) if e.startswith("COLLECT|")]
+    assert {e.split("|")[1] for e in collect_events} == {"core", "cli"}
+
+
+@pytest.mark.parametrize(
+    ("tests_path", "pythonpath_parts", "expression", "expected"),
+    [
+        pytest.param(
+            "quickscale_cli/tests",
+            ("quickscale_cli", "quickscale_cli/src"),
+            "TestDevelopmentWorkflowCommandsE2E",
+            [
+                "tests/test_e2e_development_workflow.py::"
+                "TestDevelopmentWorkflowCommandsE2E::test_up_reconciles_own_running_backend",
+                "tests/test_e2e_development_workflow.py::"
+                "TestDevelopmentWorkflowCommandsE2E::test_full_development_workflow",
+                "tests/test_e2e_development_workflow.py::"
+                "TestDevelopmentWorkflowCommandsE2E::test_logs_with_options",
+                "tests/test_e2e_development_workflow.py::"
+                "TestDevelopmentWorkflowCommandsE2E::test_down_with_volumes",
+                "tests/test_e2e_development_workflow.py::"
+                "TestDevelopmentWorkflowCommandsE2E::"
+                "test_manage_command_no_args_reports_stopped_stack",
+            ],
+            id="cli-workflow-class",
+        ),
+        pytest.param(
+            "quickscale_core/tests",
+            ("", "quickscale_core", "quickscale_core/src"),
+            "test_generated_playwright_checks_pass_fresh_and_fail_on_seeded_faults",
+            [
+                "tests/test_generated_e2e_harness.py::"
+                "test_generated_playwright_checks_pass_fresh_and_fail_on_seeded_faults",
+            ],
+            id="core-harness-test",
+        ),
+    ],
+)
+def test_focus_keyword_selects_real_lane_collection(
+    tests_path: str,
+    pythonpath_parts: tuple[str, ...],
+    expression: str,
+    expected: list[str],
+) -> None:
+    """The supported -k focus is proven against each lane's real collection."""
+    lane_root = REPO_ROOT / tests_path.split("/", 1)[0]
+    environment = os.environ.copy()
+    environment["PYTHONPATH"] = os.pathsep.join(
+        str(REPO_ROOT / part) if part else str(REPO_ROOT) for part in pythonpath_parts
+    )
+    environment.pop("PYTEST_ADDOPTS", None)
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            str(REPO_ROOT / tests_path),
+            f"--rootdir={lane_root}",
+            "-o",
+            "addopts=",
+            "--collect-only",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+            "-k",
+            expression,
+            "-m",
+            "e2e",
+        ],
+        cwd=REPO_ROOT,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    selected = [
+        line.strip()
+        for line in result.stdout.splitlines()
+        if "::" in line and not line.startswith(" ")
+    ]
+    assert selected == expected
+
+
+def test_runner_collection_argv_selects_real_lane_tests(tmp_path: Path) -> None:
+    """The runner's own collection command delegates to real pytest per lane."""
+    result = _run(
+        tmp_path,
+        "-k",
+        "TestDevelopmentWorkflowCommandsE2E",
+        FAKE_E2E_REAL_COLLECTION="1",
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "[Core] No tests matched the -k focus in this lane" in result.stdout
+    assert "[CLI] ✓ CLI E2E tests passed" in result.stdout
+
+
+def _relative_temp_base(tmp_path: Path) -> tuple[Path, Path]:
+    base = tmp_path / "relative-tmp"
+    base.mkdir()
+    sentinel = base / "keep.txt"
+    sentinel.write_text("keep\n", encoding="utf-8")
+    return base, sentinel
+
+
+def test_retained_port_lock_path_is_absolute_under_a_relative_tmpdir(
+    tmp_path: Path,
+) -> None:
+    """A relative TMPDIR still yields an absolute runner-owned lock path."""
+    base, sentinel = _relative_temp_base(tmp_path)
+    result = _run(tmp_path, TMPDIR=os.path.relpath(base, REPO_ROOT))
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    lock_paths = [
+        event.split("|", 2)[2] for event in _events(tmp_path) if event.startswith("LOCK|")
+    ]
+    assert len(lock_paths) == 2
+    for path in lock_paths:
+        assert os.path.isabs(path)
+        assert os.path.realpath(path).startswith(os.path.realpath(base) + os.sep)
+    # The EXIT trap removes only the runner's mktemp directory.
+    assert sentinel.read_text(encoding="utf-8") == "keep\n"
+    assert not [entry for entry in base.iterdir() if entry.name.startswith("tmp.")]
+
+
+def test_early_failure_cleanup_removes_only_the_run_temp_directory(
+    tmp_path: Path,
+) -> None:
+    """A failure after the temp allocation still leaves the base intact."""
+    base, sentinel = _relative_temp_base(tmp_path)
+    result = _run(
+        tmp_path,
+        TMPDIR=os.path.relpath(base, REPO_ROOT),
+        FAKE_E2E_DOCKER_INFO_FAIL="1",
+    )
+
+    assert result.returncode != 0
+    assert "Docker is not running" in result.stdout
+    assert sentinel.read_text(encoding="utf-8") == "keep\n"
+    assert not [entry for entry in base.iterdir() if entry.name.startswith("tmp.")]
+
+
+def test_relative_invocation_keeps_the_retained_lock_usable(tmp_path: Path) -> None:
+    """The Make-style relative invocation yields a lock the lane can open."""
+    base, sentinel = _relative_temp_base(tmp_path)
+    result = _run(
+        tmp_path,
+        "--no-cleanup",
+        TMPDIR=os.path.relpath(base, REPO_ROOT),
+        FAKE_E2E_OPEN_LOCK="1",
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    lock_open = [event.split("|") for event in _events(tmp_path) if event.startswith("LOCKOPEN|")]
+    assert {fields[1] for fields in lock_open} == {"core", "cli"}
+    assert all(fields[2] == "1" for fields in lock_open)
+    assert sentinel.read_text(encoding="utf-8") == "keep\n"
+    assert not [entry for entry in base.iterdir() if entry.name.startswith("tmp.")]
+
+
+def test_parallel_lanes_disable_worker_restarts(tmp_path: Path) -> None:
+    """A crashed worker stops the lane instead of taking an unallocated id."""
+    result = _run(tmp_path, _QS_E2E_XDIST_WORKERS="2")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = [e for e in _events(tmp_path) if e.startswith("CALL|")]
+    assert all("--max-worker-restart=0" in call for call in calls)

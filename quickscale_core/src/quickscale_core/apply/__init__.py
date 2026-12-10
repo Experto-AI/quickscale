@@ -9,25 +9,28 @@ The :func:`~quickscale_core.apply.step.step_by_id` helper provides
 O(n) lookup by stable step id when needed; import it directly from
 this package for convenience.
 
-F12.1b adds the recovery-ledger schema and loader:
+The package re-exports the recovery-ledger schema and loader:
 :class:`~quickscale_core.apply.ledger.RecoveryLedger`,
 :class:`~quickscale_core.apply.ledger.StepProgress`,
 :class:`~quickscale_core.apply.ledger.LedgerManager`, and
 :class:`~quickscale_core.apply.ledger.LedgerError`.
 
-AF6 Phase 1 adds the step-extraction boundary at
-:mod:`~quickscale_core.apply.steps.types`.  The types re-exported from
-this package are forward-looking shims so that Phase 2 callers can
-import them via ``quickscale_core.apply`` without changing import paths.
+Step protocol types live in :mod:`~quickscale_core.apply.steps.types`
+and are importable via ``quickscale_core.apply``.
 
-AF6 Phase 2 extracts the 16 apply step bodies into
-:mod:`~quickscale_core.apply.steps`.  The step body functions are
-re-exported here for Phase 3 callers that need them from the package root.
+The package exposes the canonical apply-intent value and its ledger record:
+:class:`~quickscale_core.apply.intent.ApplyIntent`,
+:class:`~quickscale_core.apply.intent.ApplyIntentRecord`, and the
+:func:`~quickscale_core.apply.intent.build_apply_intent` /
+:func:`~quickscale_core.apply.intent.classify_intent` helpers.
 
-SA193 adds the shared ``.env.example`` managed-block sync and its
-declaration specs (:func:`~quickscale_core.apply.steps.env_sync.sync_env_example_blocks`,
+The apply step bodies in :mod:`~quickscale_core.apply.steps` are also
+importable from the package root.
+
+The shared ``.env.example`` managed-block helpers
+(:func:`~quickscale_core.apply.steps.env_sync.sync_env_example_blocks`,
 :func:`~quickscale_core.apply.steps.env_sync.render_env_example_block`), re-exported
-here alongside the step bodies so both re-export stations stay in step.
+here alongside the step bodies.
 """
 
 from quickscale_core.apply.executor import (
@@ -35,12 +38,23 @@ from quickscale_core.apply.executor import (
     advance_resume_checkpoint,
     resolve_resume_step,
 )
+from quickscale_core.apply.intent import (
+    INTENT_FORMAT_VERSION,
+    ApplyIntent,
+    ApplyIntentError,
+    ApplyIntentRecord,
+    IntentMatch,
+    build_apply_intent,
+    classify_intent,
+)
 from quickscale_core.apply.ledger import (
+    DOCKER_EVIDENCE_VERSION,
     LedgerError,
     LedgerManager,
     RecoveryLedger,
     ResumeCheckpoint,
     StepProgress,
+    validate_docker_evidence,
 )
 from quickscale_core.apply.step import APPLY_STEPS, ApplyStep, step_by_id
 from quickscale_core.apply.steps import (
@@ -76,7 +90,12 @@ from quickscale_core.apply.steps import (
 
 __all__ = [
     "APPLY_STEPS",
+    "DOCKER_EVIDENCE_VERSION",
+    "INTENT_FORMAT_VERSION",
     "ApplyExecutor",
+    "ApplyIntent",
+    "ApplyIntentError",
+    "ApplyIntentRecord",
     "ENV_EXAMPLE_MODULE_SPECS",
     "ApplyStep",
     "ApplyStepProtocol",
@@ -84,6 +103,7 @@ __all__ = [
     "EnvExampleModuleSpec",
     "EnvExampleSyncResult",
     "GitIndexSnapshot",
+    "IntentMatch",
     "LedgerError",
     "LedgerManager",
     "RecoveryLedger",
@@ -94,6 +114,8 @@ __all__ = [
     "StepProgress",
     "StepReporter",
     "advance_resume_checkpoint",
+    "build_apply_intent",
+    "classify_intent",
     "render_env_example_block",
     "resolve_resume_step",
     "step_analytics_env_sync",
@@ -114,4 +136,5 @@ __all__ = [
     "step_start_docker",
     "step_sync_dependencies",
     "sync_env_example_blocks",
+    "validate_docker_evidence",
 ]

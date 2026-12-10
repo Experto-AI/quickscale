@@ -1,0 +1,197 @@
+{% load qs_ui %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% qs_head %}
+</head>
+<body>
+<div data-snapshot="header">
+  {% qs_header %}
+    {% qs_header_brand href="/" %}QuickScale{% endqs_header_brand %}
+    {% qs_header_nav label="Main" %}
+      {% qs_header_link href="/blog" current=True %}Blog{% endqs_header_link %}
+      {% qs_header_link href="/about" %}About{% endqs_header_link %}
+    {% endqs_header_nav %}
+    {% qs_header_actions %}{% qs_button size="sm" %}Sign in{% endqs_button %}{% endqs_header_actions %}
+  {% endqs_header %}
+</div>
+
+<div data-snapshot="card">
+  {% qs_card %}
+    {% qs_card_header %}
+      {% qs_card_title %}Card title{% endqs_card_title %}
+      {% qs_card_description %}Card description.{% endqs_card_description %}
+    {% endqs_card_header %}
+    {% qs_card_content %}<p>Card content.</p>{% endqs_card_content %}
+    {% qs_card_footer %}{% qs_button variant="outline" size="sm" %}Action{% endqs_button %}{% endqs_card_footer %}
+  {% endqs_card %}
+</div>
+
+<div data-snapshot="buttons">
+  {% for variant in button_variants %}
+    {% for size in button_sizes %}
+      {% qs_button variant=variant size=size %}{{ variant }} {{ size }}{% endqs_button %}
+    {% endfor %}
+  {% endfor %}
+  {% qs_button disabled=True %}Disabled button{% endqs_button %}
+  {% qs_button variant="outline" href="/next" %}Link button{% endqs_button %}
+  {% qs_button type="submit" %}Submit button{% endqs_button %}
+</div>
+
+<div data-snapshot="badges">
+  {% for variant in badge_variants %}
+    {% qs_badge variant=variant %}{{ variant }} badge{% endqs_badge %}
+  {% endfor %}
+</div>
+
+<div data-snapshot="alerts">
+  {% for variant in alert_variants %}
+    {% qs_alert variant=variant %}
+      {% qs_alert_title %}{{ variant }} title{% endqs_alert_title %}
+      {% qs_alert_description %}Description for {{ variant }}.{% endqs_alert_description %}
+    {% endqs_alert %}
+  {% endfor %}
+  {% qs_alert role="none" %}Alert inside an announcing region.{% endqs_alert %}
+</div>
+
+<div data-snapshot="form-fields">
+  <form>
+    {% qs_label for_id="snapshot-name" %}Name{% endqs_label %}
+    {% qs_input id="snapshot-name" name="name" autocomplete="name" placeholder="Ada Lovelace" %}
+    {% qs_label for_id="snapshot-email" %}Email{% endqs_label %}
+    {% qs_input id="snapshot-email" name="email" type="email" value="ada@example.com" %}
+    {% qs_label for_id="snapshot-invalid" %}Invalid{% endqs_label %}
+    {% qs_input id="snapshot-invalid" name="invalid" invalid=True required=True %}
+    {% qs_label for_id="snapshot-disabled" %}Disabled{% endqs_label %}
+    {% qs_input id="snapshot-disabled" name="disabled" disabled=True %}
+    {% qs_label for_id="snapshot-bio" %}Bio{% endqs_label %}
+    {% qs_textarea id="snapshot-bio" name="bio" rows=3 %}Hello{% endqs_textarea %}
+    {% qs_label for_id="snapshot-plan" %}Plan{% endqs_label %}
+    {% qs_select id="snapshot-plan" name="plan" %}
+      <option value="free">Free</option>
+      <option value="pro">Pro</option>
+    {% endqs_select %}
+    {% qs_checkbox name="terms" id="snapshot-terms" %}I agree{% endqs_checkbox %}
+    {% qs_checkbox name="news" id="snapshot-news" checked=True %}Newsletter{% endqs_checkbox %}
+    {% qs_radio_group legend="Frequency" %}
+      {% qs_radio name="frequency" id="snapshot-daily" value="daily" checked=True %}Daily{% endqs_radio %}
+      {% qs_radio name="frequency" id="snapshot-weekly" value="weekly" %}Weekly{% endqs_radio %}
+    {% endqs_radio_group %}
+  </form>
+  <form>{{ form }}</form>
+</div>
+
+<div data-snapshot="pagination">
+  {% qs_pagination label="Snapshot pages" %}
+    {% qs_pagination_link href="?page=1" %}1{% endqs_pagination_link %}
+    {% qs_pagination_link current=True %}2{% endqs_pagination_link %}
+    {% qs_pagination_ellipsis %}
+    {% qs_pagination_link href="?page=9" %}9{% endqs_pagination_link %}
+    {% qs_pagination_link disabled=True %}Next{% endqs_pagination_link %}
+  {% endqs_pagination %}
+</div>
+
+<div data-snapshot="messages">{% qs_messages %}</div>
+
+<div data-snapshot="table">
+  {% qs_table caption="Invoices" %}
+    {% qs_table_header %}
+      {% qs_table_row %}
+        {% qs_table_head %}Invoice{% endqs_table_head %}
+        {% qs_table_head %}Status{% endqs_table_head %}
+      {% endqs_table_row %}
+    {% endqs_table_header %}
+    {% qs_table_body %}
+      {% qs_table_row selected=True %}
+        {% qs_table_cell %}INV-1{% endqs_table_cell %}
+        {% qs_table_cell %}Paid{% endqs_table_cell %}
+      {% endqs_table_row %}
+      {% qs_table_row %}
+        {% qs_table_cell %}INV-2{% endqs_table_cell %}
+        {% qs_table_cell %}Open{% endqs_table_cell %}
+      {% endqs_table_row %}
+    {% endqs_table_body %}
+    {% qs_table_footer %}
+      {% qs_table_row %}
+        {% qs_table_cell colspan=2 %}Total: 2{% endqs_table_cell %}
+      {% endqs_table_row %}
+    {% endqs_table_footer %}
+  {% endqs_table %}
+</div>
+
+<div data-snapshot="empty">
+  {% qs_empty %}
+    {% qs_empty_icon %}<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>{% endqs_empty_icon %}
+    {% qs_empty_title %}No projects yet{% endqs_empty_title %}
+    {% qs_empty_description %}Create a project to get started.{% endqs_empty_description %}
+    {% qs_empty_actions %}{% qs_button size="sm" %}New project{% endqs_button %}{% endqs_empty_actions %}
+  {% endqs_empty %}
+</div>
+
+<div data-snapshot="loading">
+  {% qs_loading %}
+  {% qs_loading htmx=True label="Fetching" %}
+</div>
+
+<div data-snapshot="breadcrumb">
+  {% qs_breadcrumb %}
+    {% qs_breadcrumb_link href="/" %}Home{% endqs_breadcrumb_link %}
+    {% qs_breadcrumb_separator %}
+    {% qs_breadcrumb_link href="/settings" %}Settings{% endqs_breadcrumb_link %}
+    {% qs_breadcrumb_separator %}
+    {% qs_breadcrumb_page %}Profile{% endqs_breadcrumb_page %}
+  {% endqs_breadcrumb %}
+</div>
+
+<div data-snapshot="footer">{% qs_footer %}QuickScale{% endqs_footer %}</div>
+
+<div data-snapshot="main">{% qs_main id="snapshot-main" %}Main content.{% endqs_main %}</div>
+
+<div data-snapshot="avatars">
+  {% qs_avatar src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='36'%3E%3Crect width='36' height='36' fill='%233b82f6'/%3E%3C/svg%3E" alt="Ada Lovelace" initials="AL" %}
+  {% qs_avatar src="missing-snapshot-avatar.png" alt="Grace Hopper" initials="GH" %}
+</div>
+
+<div data-snapshot="dialog">
+  {% qs_dialog id="snapshot-dialog" trigger="Invite teammate" title="Invite a teammate" description="They receive an email with a sign-in link." %}
+    {% qs_dialog_body %}<p>Choose the role this teammate starts with.</p>{% endqs_dialog_body %}
+    {% qs_dialog_footer %}
+      {% qs_button variant="outline" %}Cancel{% endqs_button %}
+      {% qs_button %}Send invite{% endqs_button %}
+    {% endqs_dialog_footer %}
+  {% endqs_dialog %}
+</div>
+
+<div data-snapshot="dropdown" style="margin-left: 200px">
+  {% qs_dropdown id="snapshot-dropdown" label="Actions" %}
+    {% qs_dropdown_item %}Profile{% endqs_dropdown_item %}
+    {% qs_dropdown_item href="/billing" %}Billing{% endqs_dropdown_item %}
+    {% qs_dropdown_item disabled=True %}Delete{% endqs_dropdown_item %}
+  {% endqs_dropdown %}
+</div>
+
+<div data-snapshot="tabs">
+  {% qs_tabs id="snapshot-tabs" %}
+    {% qs_tabs_list label="Account" %}
+      {% qs_tabs_trigger for_id="snapshot-tabs" target="profile" selected=True %}Profile{% endqs_tabs_trigger %}
+      {% qs_tabs_trigger for_id="snapshot-tabs" target="billing" %}Billing{% endqs_tabs_trigger %}
+      {% qs_tabs_trigger for_id="snapshot-tabs" target="security" %}Security{% endqs_tabs_trigger %}
+    {% endqs_tabs_list %}
+    {% qs_tabs_content for_id="snapshot-tabs" target="profile" selected=True %}<p>Profile panel.</p>{% endqs_tabs_content %}
+    {% qs_tabs_content for_id="snapshot-tabs" target="billing" %}<p>Billing panel.</p>{% endqs_tabs_content %}
+    {% qs_tabs_content for_id="snapshot-tabs" target="security" %}<p>Security panel.</p>{% endqs_tabs_content %}
+  {% endqs_tabs %}
+</div>
+
+<div data-snapshot="toast" style="min-height: 64px">
+  {% qs_toast_region %}
+    {% qs_toast id="snapshot-toast" title="Saved" description="Your changes are live." duration=0 %}{% endqs_toast %}
+  {% endqs_toast_region %}
+</div>
+
+<div data-snapshot="theme-toggle">
+  {% qs_theme_toggle %}
+</div>
+</body>
+</html>

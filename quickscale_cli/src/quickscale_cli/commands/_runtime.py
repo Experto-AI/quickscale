@@ -9,26 +9,37 @@ from __future__ import annotations
 
 import subprocess
 import sys
+from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
+from typing import Any
 
 import click
 
 
+from quickscale_core.runtime.privilege import (
+    NON_DB_COMMAND_ENV_VAR,
+    privileged_command_environment,
+)
 from quickscale_core.schema.config_schema import (
     QuickScaleConfig,
 )
 
 # AF6 Phase 2 — core step bodies
 from quickscale_cli.commands._types import (
-    ApplyContext,
     _UNSAFE_GITIGNORE_GLOB_CHARACTERS,
     _UNSAFE_GITIGNORE_LEADING_CHARACTERS,
 )
 
-import quickscale_cli.commands._types as _types
 import quickscale_core.apply.steps.types as _types_2
 import quickscale_core.apply.steps as _steps
-import quickscale_cli.utils.docker_utils as _docker_utils
+import quickscale_cli.utils._docker_evidence as _docker_evidence
+import quickscale_cli.utils._compose_identity as _compose_identity
+from quickscale_cli.utils._compose_identity import (
+    DOCKER_RECOVERY_GUIDANCE,
+    ComposeIdentity,
+)
+from quickscale_cli.utils.docker_utils import BackendImageIdentityError
 import quickscale_cli.utils._dependency_io as _dependency_io
 import quickscale_cli.commands._git_ops as _git_ops
 import quickscale_core.contracts.resolvers as _resolvers
@@ -59,36 +70,110 @@ def _run_poetry_lock(project_path: Path) -> bool:
 
 
 def _run_migrations(project_path: Path) -> bool:
-    """Run Django migrations"""
-    return _git_ops._run_command(
-        ["poetry", "run", "python", "manage.py", "migrate"],
-        project_path,
-        "Running migrations",
-        env=_poetry_env.build_isolated_poetry_env(),
-    )[0]
+    """Run the native schema bootstrap under the sanctioned privileged role.
+
+    Migrations and the cache-table bootstrap each select the shared one-shot
+    privileged mode, so schema work uses the superuser role while the caller
+    keeps its restricted serving credential.  Django's ``createcachetable``
+    creates a table only for a database-backed cache.
+    """
+    base_environment = _poetry_env.build_isolated_poetry_env()
+    base_environment.pop(NON_DB_COMMAND_ENV_VAR, None)
+    for command, label in (
+        ("migrate", "Running migrations"),
+        ("createcachetable", "Creating the database cache table"),
+    ):
+        child_environment = dict(base_environment)
+        child_environment.update(privileged_command_environment(command))
+        if not _git_ops._run_command(
+            ["poetry", "run", "python", "manage.py", command],
+            project_path,
+            label,
+            env=child_environment,
+        )[0]:
+            return False
+    return True
 
 
-def _run_migrations_in_docker_impl(project_path: Path) -> bool:
-    """Original implementation used as callback for core step body."""
+def _run_migrations_in_docker_impl(
+    project_path: Path,
+    *,
+    compose_fingerprint: str | None = None,
+    compose_environment: Mapping[str, str] | None = None,
+    docker_evidence: Mapping[str, Any] | None = None,
+) -> bool:
+    """Original implementation used as callback for core step body.
+
+    When the volume census resolved a model, migrations may run only while
+    that exact model still resolves.  The child CLI receives the census
+    digest, the checked interpolation values and the verified Docker evidence,
+    resolves the model again, and validates both before it addresses a
+    container.
+    """
+    if compose_fingerprint is not None:
+        current_identity = _compose_identity.resolve_compose_identity(
+            project_path,
+            environment=compose_environment,
+        )
+        if (
+            current_identity is None
+            or current_identity.config_digest != compose_fingerprint
+        ):
+            click.secho(
+                "❌ Error: Compose inputs changed after the volume check.",
+                fg="red",
+                err=True,
+            )
+            click.echo(
+                DOCKER_RECOVERY_GUIDANCE,
+                err=True,
+            )
+            return False
+    child_environment = _apply_support._build_quickscale_env()
+    if compose_environment is not None:
+        _docker_evidence.carry_census_environment(
+            child_environment, compose_environment
+        )
+    _docker_evidence.mark_generated_prefix(child_environment)
+    _docker_evidence.pin_census_digest(child_environment, compose_fingerprint)
+    if docker_evidence is not None:
+        child_environment[_docker_evidence.DOCKER_EVIDENCE_ENV_VAR] = (
+            _docker_evidence.serialize_evidence(docker_evidence)
+        )
     return _git_ops._run_command(
         [sys.executable, "-m", "quickscale_cli.main", "manage", "migrate"],
         project_path,
         "Running migrations (Docker)",
-        env=_apply_support._build_quickscale_env(),
+        env=child_environment,
     )[0]
 
 
-def _run_migrations_in_docker(project_path: Path) -> bool:
+def _run_migrations_in_docker(
+    project_path: Path,
+    *,
+    compose_fingerprint: str | None = None,
+    compose_environment: Mapping[str, str] | None = None,
+    docker_evidence: Mapping[str, Any] | None = None,
+) -> bool:
     """Thin wrapper delegating to core step body (AF6 Phase 2).
 
     Used for Docker migration path exclusively.
     """
+
+    def _run_in_docker(path: Path) -> bool:
+        return _run_migrations_in_docker_impl(
+            path,
+            compose_fingerprint=compose_fingerprint,
+            compose_environment=compose_environment,
+            docker_evidence=docker_evidence,
+        )
+
     step_ctx = _types_2.StepContext(output_path=project_path)
     outcome = _steps.step_run_migrations(
         step_ctx,
         should_auto_start_docker=True,
         docker_started=True,
-        run_migrations_in_docker_fn=_run_migrations_in_docker_impl,
+        run_migrations_in_docker_fn=_run_in_docker,
         should_run_local_migrations=False,
     )
     return outcome.success
@@ -114,98 +199,88 @@ def _run_local_migrations(project_path: Path) -> bool:
     return outcome.success
 
 
-def _should_check_stale_volumes(ctx: ApplyContext) -> bool:
-    """Return whether this apply is provisioning a project's database anew.
+@dataclass(frozen=True, slots=True)
+class StaleVolumePreflight:
+    """Result of the pre-start volume census.
 
-    ``had_existing_state`` is True only when an authoritative
-    ``.quickscale/state.yml`` was loaded, so it stays False for a resumed
-    apply — which carries a recovery ledger in ``existing_state`` but is
-    still a first-time provision, and is exactly the case that must not
-    silently adopt an unrelated project's volumes.
+    The census and the child share one checked model: the fingerprint crosses
+    the child boundary, the child re-resolves and validates it, and the frozen
+    launch pins the resolved project name with its flag.
     """
-    return not ctx.had_existing_state
 
-
-def _preflight_stale_docker_volumes(project_path: Path) -> bool:
-    """Handle leftover Compose volumes before a new project starts Docker.
-
-    Compose names volumes after the project directory, so a freshly generated
-    project reuses any volume left behind by an earlier project of the same
-    name.  The stale database still carries that project's migration history,
-    and Django then aborts with ``InconsistentMigrationHistory`` — an error
-    that says nothing about the real cause.  Detect it first and let the
-    operator remove the leftovers (destructive, so never automatic).
-
-    Returns:
-        True when it is safe to continue, False when the operator declined
-        and the apply should stop.
-    """
-    stale_volumes = _docker_utils.find_stale_project_volumes(project_path)
-    if not stale_volumes:
-        return True
-
-    click.echo("")
-    click.secho(
-        "⚠️  Leftover Docker volumes found for this project name",
-        fg="yellow",
-        bold=True,
-    )
-    for volume in stale_volumes:
-        click.echo(f"  • {volume}")
-    click.echo(
-        "\nThis project was just generated, so these volumes belong to an "
-        "earlier\nproject that used the same directory name.  Starting on top "
-        "of that old\ndatabase makes migrations fail with "
-        "'InconsistentMigrationHistory'."
-    )
-
-    if _types._AF5_DESTRUCTIVE_CONFIRM_BYPASS:
-        return True
-
-    click.echo("")
-    if not click.confirm(
-        "Remove these volumes and start from a clean database?", default=True
-    ):
-        click.secho(
-            "\n❌ Keeping the existing volumes. Docker startup would fail on "
-            "the stale database.",
-            fg="yellow",
-        )
-        click.echo(
-            "💡 Remove them yourself and re-run 'quickscale apply':\n"
-            f"   docker volume rm {' '.join(stale_volumes)}"
-        )
-        return False
-
-    # Containers left over from the earlier project keep its volumes
-    # attached; release them first so removal can succeed.
-    _docker_utils.compose_down(project_path)
-
-    removed, failed = _docker_utils.remove_volumes(stale_volumes)
-    for volume in removed:
-        click.secho(f"✅ Removed volume: {volume}", fg="green")
-    if failed:
-        click.secho(
-            "❌ Could not remove: " + ", ".join(failed),
-            fg="red",
-            err=True,
-        )
-        click.echo(
-            "💡 A volume still in use must be released first:\n"
-            "   quickscale down  # or: docker compose down",
-            err=True,
-        )
-        return False
-    return True
+    safe: bool
+    identity: ComposeIdentity | None = None
+    fingerprint: str | None = None
+    environment: Mapping[str, str] | None = None
+    evidence: dict[str, Any] | None = None
 
 
 def _start_docker_impl(
-    project_path: Path, build: bool = True, verbose: bool = False
+    project_path: Path,
+    build: bool = True,
+    verbose: bool = False,
+    *,
+    compose_fingerprint: str | None = None,
+    compose_environment: Mapping[str, str] | None = None,
+    docker_evidence: Mapping[str, Any] | None = None,
+    skip_migrations: bool = False,
+    first_start: bool = False,
 ) -> bool:
     """Original implementation used as callback for core step body."""
     cmd = [sys.executable, "-m", "quickscale_cli.main", "up"]
     if build:
         cmd.append("--build")
+    try:
+        child_environment = _apply_support._build_quickscale_env()
+        if compose_environment is not None:
+            _docker_evidence.carry_census_environment(
+                child_environment, compose_environment
+            )
+        else:
+            from quickscale_cli.utils.docker_utils import (
+                build_backend_compose_environment,
+            )
+
+            child_environment = build_backend_compose_environment(
+                project_path,
+                base_environment=child_environment,
+            )
+        _docker_evidence.mark_generated_prefix(child_environment)
+    except (BackendImageIdentityError, ValueError) as error:
+        click.secho(
+            f"❌ Error: Could not build this project's Docker identity: {error}",
+            fg="red",
+            err=True,
+        )
+        return False
+    if compose_fingerprint is not None:
+        current_identity = _compose_identity.resolve_compose_identity(
+            project_path,
+            environment=child_environment,
+        )
+        if (
+            current_identity is None
+            or current_identity.config_digest != compose_fingerprint
+        ):
+            click.secho(
+                "❌ Error: Compose inputs changed after the volume check.",
+                fg="red",
+                err=True,
+            )
+            click.echo(
+                DOCKER_RECOVERY_GUIDANCE,
+                err=True,
+            )
+            return False
+    _docker_evidence.pin_census_digest(child_environment, compose_fingerprint)
+    if docker_evidence is not None:
+        child_environment[_docker_evidence.DOCKER_EVIDENCE_ENV_VAR] = (
+            _docker_evidence.serialize_evidence(docker_evidence)
+        )
+    if skip_migrations:
+        child_environment[_docker_evidence.SKIP_STARTUP_MIGRATIONS_ENV_VAR] = "1"
+    if first_start:
+        child_environment[_docker_evidence.FIRST_START_ENV_VAR] = "1"
     if verbose:
         click.echo("⏳ Starting Docker services (showing build output)...")
         click.echo("=" * 50)
@@ -215,7 +290,7 @@ def _start_docker_impl(
                 cwd=project_path,
                 text=True,
                 check=False,
-                env=_apply_support._build_quickscale_env(),
+                env=child_environment,
             )
             click.echo("=" * 50)
             if result.returncode == 0:
@@ -236,13 +311,21 @@ def _start_docker_impl(
             project_path,
             "Starting Docker services",
             capture=False,
-            env=_apply_support._build_quickscale_env(),
+            env=child_environment,
         )
         return success
 
 
 def _start_docker(
-    project_path: Path, build: bool = True, verbose: bool = False
+    project_path: Path,
+    build: bool = True,
+    verbose: bool = False,
+    *,
+    compose_fingerprint: str | None = None,
+    compose_environment: Mapping[str, str] | None = None,
+    docker_evidence: Mapping[str, Any] | None = None,
+    skip_migrations: bool = False,
+    first_start: bool = False,
 ) -> bool:
     """Thin wrapper delegating to core step body (AF6 Phase 2)."""
     step_ctx = _types_2.StepContext(output_path=project_path, verbose_docker=verbose)
@@ -253,6 +336,11 @@ def _start_docker(
             p,
             build=build,
             verbose=verbose,
+            compose_fingerprint=compose_fingerprint,
+            compose_environment=compose_environment,
+            docker_evidence=docker_evidence,
+            skip_migrations=skip_migrations,
+            first_start=first_start,
         ),
     )
     return outcome.success
@@ -475,8 +563,10 @@ def _sync_project_module_dependencies_for_apply_impl(
     try:
         if _dependency_sync_ops.sync_project_core_dependency(output_path):
             click.echo("  • Pinned quickscale-core to the local wheelhouse")
+        if _dependency_sync_ops.sync_project_ui_dependency(output_path):
+            click.echo("  • Pinned quickscale-ui to the local wheelhouse")
     except _dependency_io.DependencySyncError as error:
-        click.secho(f"❌ Core dependency sync failed: {error}", fg="red", err=True)
+        click.secho(f"❌ Lockstep dependency sync failed: {error}", fg="red", err=True)
         return False
     if not qs_config.modules:
         return True

@@ -834,7 +834,7 @@ def test_response_lost_purchase_checkout_reaches_terminal_state_from_webhook(
     fake_client.event["type"] = event_type
     monkeypatch.setattr(
         settings,
-        "QUICKSCALE_BILLING_WEBHOOK_SECRET",
+        "QS_BILLING_WEBHOOK_SECRET",
         f"whsec_response_lost_{suffix}",
     )
 
@@ -1648,7 +1648,7 @@ def test_handle_stripe_event_credits_purchase_from_checkout_session_metadata(
             },
         )
     )
-    monkeypatch.setattr(settings, "QUICKSCALE_BILLING_WEBHOOK_SECRET", "whsec_purchase")
+    monkeypatch.setattr(settings, "QS_BILLING_WEBHOOK_SECRET", "whsec_purchase")
     reservation = PurchaseCheckout.all_objects.create(
         user=user,
         organization=organization,
@@ -1732,7 +1732,7 @@ def test_purchase_checkout_completion_rejects_conflicting_organizations(
     )
     monkeypatch.setattr(
         settings,
-        "QUICKSCALE_BILLING_WEBHOOK_SECRET",
+        "QS_BILLING_WEBHOOK_SECRET",
         "whsec_cross_org_purchase",
     )
 
@@ -1780,7 +1780,7 @@ def test_handle_stripe_event_suppresses_second_checkout_session_business_object(
         )
     )
     monkeypatch.setattr(
-        settings, "QUICKSCALE_BILLING_WEBHOOK_SECRET", "whsec_purchase_duplicate"
+        settings, "QS_BILLING_WEBHOOK_SECRET", "whsec_purchase_duplicate"
     )
 
     first_result = handle_stripe_event(
@@ -1852,7 +1852,7 @@ def test_handle_stripe_event_uses_payment_intent_metadata_fallback_for_purchase(
         },
     )
     monkeypatch.setattr(
-        settings, "QUICKSCALE_BILLING_WEBHOOK_SECRET", "whsec_purchase_fallback"
+        settings, "QS_BILLING_WEBHOOK_SECRET", "whsec_purchase_fallback"
     )
 
     result = handle_stripe_event(
@@ -1898,9 +1898,7 @@ def test_handle_stripe_event_credits_purchase_from_purchase_time_metadata_when_p
             },
         )
     )
-    monkeypatch.setattr(
-        settings, "QUICKSCALE_BILLING_WEBHOOK_SECRET", "whsec_purchase_time"
-    )
+    monkeypatch.setattr(settings, "QS_BILLING_WEBHOOK_SECRET", "whsec_purchase_time")
 
     plan.slug = "purchase-time-plan-renamed"
     plan.credits_per_period = 500
@@ -1971,9 +1969,7 @@ def test_handle_stripe_event_binds_unpaid_checkout_session_reservation(
             payment_status="unpaid",
         )
     )
-    monkeypatch.setattr(
-        settings, "QUICKSCALE_BILLING_WEBHOOK_SECRET", "whsec_purchase_unpaid"
-    )
+    monkeypatch.setattr(settings, "QS_BILLING_WEBHOOK_SECRET", "whsec_purchase_unpaid")
 
     result = handle_stripe_event(
         body=b'{"id":"evt_checkout_unpaid"}',
@@ -2027,9 +2023,7 @@ def test_handle_stripe_event_credits_purchase_on_async_payment_succeeded(
             },
         )
     )
-    monkeypatch.setattr(
-        settings, "QUICKSCALE_BILLING_WEBHOOK_SECRET", "whsec_purchase_async"
-    )
+    monkeypatch.setattr(settings, "QS_BILLING_WEBHOOK_SECRET", "whsec_purchase_async")
 
     result = handle_stripe_event(
         body=b'{"id":"evt_checkout_async_succeeded"}',
@@ -2091,9 +2085,7 @@ def test_handle_stripe_event_credits_async_settlement_exactly_once(
             metadata=metadata,
         )
     )
-    monkeypatch.setattr(
-        settings, "QUICKSCALE_BILLING_WEBHOOK_SECRET", "whsec_purchase_once"
-    )
+    monkeypatch.setattr(settings, "QS_BILLING_WEBHOOK_SECRET", "whsec_purchase_once")
 
     first_result = handle_stripe_event(
         body=b'{"id":"evt_checkout_sync_completed"}',
@@ -2156,9 +2148,7 @@ def test_handle_stripe_event_releases_reservation_on_async_payment_failed(
             },
         )
     )
-    monkeypatch.setattr(
-        settings, "QUICKSCALE_BILLING_WEBHOOK_SECRET", "whsec_purchase_failed"
-    )
+    monkeypatch.setattr(settings, "QS_BILLING_WEBHOOK_SECRET", "whsec_purchase_failed")
 
     result = handle_stripe_event(
         body=b'{"id":"evt_checkout_async_failed"}',
@@ -2213,9 +2203,7 @@ def test_handle_stripe_event_accepts_unpaid_completion_after_async_failure(
             metadata=metadata,
         )
     )
-    monkeypatch.setattr(
-        settings, "QUICKSCALE_BILLING_WEBHOOK_SECRET", "whsec_late_unpaid"
-    )
+    monkeypatch.setattr(settings, "QS_BILLING_WEBHOOK_SECRET", "whsec_late_unpaid")
 
     failed_result = handle_stripe_event(
         body=b'{"id":"evt_late_unpaid_failed"}',
@@ -2286,7 +2274,7 @@ def test_handle_stripe_event_async_payment_failed_conflicts_with_credit(
     )
     monkeypatch.setattr(
         settings,
-        "QUICKSCALE_BILLING_WEBHOOK_SECRET",
+        "QS_BILLING_WEBHOOK_SECRET",
         "whsec_purchase_failed_conflict",
     )
 
@@ -2329,7 +2317,7 @@ def test_handle_stripe_event_async_payment_succeeded_ignores_subscription_mode(
     )
     monkeypatch.setattr(
         settings,
-        "QUICKSCALE_BILLING_WEBHOOK_SECRET",
+        "QS_BILLING_WEBHOOK_SECRET",
         "whsec_async_subscription",
     )
 

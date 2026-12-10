@@ -14,12 +14,20 @@ Covers:
 
 from __future__ import annotations
 
+import json
+import os
+import subprocess
+import sys
+from types import SimpleNamespace
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
 
+from quickscale_core.dr_engine._connection import ResolvedBackupConnection
 from quickscale_core.dr_engine.adapter import (
     ADAPTER_FUNCTIONS,
+    _recorded_source_metadata_from_report,
     _register,
     build_database_plan,
     capture_snapshot,
@@ -30,8 +38,12 @@ from quickscale_core.dr_engine.adapter import (
     sync_media,
     validate_artifact,
 )
-from quickscale_core.dr_engine.primitives import BackupError
-from quickscale_core.dr_engine.recovery import RestoreResult, RestoreWarning
+from quickscale_core.dr_engine.primitives import BackupConfigurationError, BackupError
+from quickscale_core.dr_engine.recovery import (
+    RestoreResult,
+    RestoreSourceResolutionMode,
+    RestoreWarning,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -46,7 +58,7 @@ def _mock_orch_and_backups() -> MagicMock:
     Adapter functions lazily import from
     ``quickscale_core.dr_engine.orchestration`` (which at module level
     used to import ``quickscale_modules_backups.models``, requiring Django).
-    SA89b Phase 1: orchestration no longer imports models at module level;
+    Orchestration no longer imports models at module level;
     adapter functions import ``get_backup_artifact`` from the Django-free
     ``quickscale_core.dr_engine.persistence``, so we mock persistence too.
     """
@@ -73,6 +85,36 @@ def _mock_orch_and_backups() -> MagicMock:
 # ===================================================================
 # Registry
 # ===================================================================
+
+
+def test_report_capture_start_is_forwarded_apart_from_the_row_time() -> None:
+    """The saved report's dump capture start reaches the restore metadata."""
+    metadata = _recorded_source_metadata_from_report(
+        {
+            "authoritative_dump": {
+                "source_database_identity": {
+                    "engine": "django.db.backends.postgresql",
+                    "host": "production.example",
+                    "port": "5432",
+                    "name": "production_db",
+                },
+                "source_purge_history": [],
+                "capture_started_at": "2026-11-18T10:00:00+00:00",
+                "created_at": "2026-11-18T10:00:05+00:00",
+            }
+        }
+    )
+
+    assert metadata == {
+        "source_database_identity": {
+            "engine": "django.db.backends.postgresql",
+            "host": "production.example",
+            "port": "5432",
+            "name": "production_db",
+        },
+        "source_purge_history": [],
+        "created_at": "2026-11-18T10:00:00+00:00",
+    }
 
 
 class TestAdapterRegistry:
@@ -250,8 +292,44 @@ class TestBuildDatabasePlan:
             recorded_project_migration_hashes={
                 "properties": {"0001_initial.py": "project-hash"},
             },
+            recorded_source_metadata=None,
+            recovery_point=None,
             allow_forward=True,
         )
+
+    def test_report_forwards_the_source_capture_metadata(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        """A copy's report carries the dump's capture identity and history."""
+        mock_orch, _, _ = _mock_orch_and_backups
+        mock_orch.restore_backup_source.return_value = RestoreResult(
+            executed=False, dry_run=True, message="Plan ready"
+        )
+        report = self._valid_report()
+        report["authoritative_dump"] = {
+            **report["authoritative_dump"],
+            "source_database_identity": {
+                "engine": "django.db.backends.postgresql",
+                "host": "production.example",
+                "port": "5432",
+                "name": "production_db",
+            },
+            "source_purge_history": [],
+        }
+
+        build_database_plan(report)
+
+        assert mock_orch.restore_backup_source.call_args.kwargs[
+            "recorded_source_metadata"
+        ] == {
+            "source_database_identity": {
+                "engine": "django.db.backends.postgresql",
+                "host": "production.example",
+                "port": "5432",
+                "name": "production_db",
+            },
+            "source_purge_history": [],
+        }
 
     def test_report_without_recorded_hashes_passes_empty_mapping(
         self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
@@ -333,12 +411,166 @@ class TestBuildDatabasePlan:
 # ===================================================================
 
 
-class TestExecuteDatabaseRestore:
-    """execute_database_restore — metadata validation error paths.
+@pytest.mark.parametrize(
+    ("tool_version", "fragment"),
+    [
+        (None, "could not be determined"),
+        ("17.0", "found major version 17"),
+    ],
+)
+def test_runtime_version_guard_uses_a_safe_configuration_error(
+    monkeypatch: pytest.MonkeyPatch,
+    tool_version: str | None,
+    fragment: str,
+) -> None:
+    """The normal restore version guard keeps its authored tooling guidance."""
+    from quickscale_core.dr_engine import _metadata, _primitives
 
-    The success path requires Django (call_command, migrate, check) which
-    is beyond the scope of these unit tests.
-    """
+    monkeypatch.setattr(_metadata, "_get_database_server_version", lambda _: "18.3")
+    monkeypatch.setattr(
+        _primitives,
+        "_get_postgresql_tool_version",
+        lambda *_: tool_version,
+    )
+
+    with pytest.raises(BackupConfigurationError) as caught:
+        _metadata._require_postgresql_18_contract(
+            "django.db.backends.postgresql",
+            "pg_restore",
+            "restore",
+        )
+
+    message = str(caught.value)
+    assert "PostgreSQL restore requires PostgreSQL 18 pg_restore tooling" in message
+    assert fragment in message
+    assert "postgresql-client-18" in message
+
+
+def test_version_probe_withholds_child_stderr(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A failed version probe keeps the installation guidance, not child text."""
+    from quickscale_core.dr_engine import _primitives as _primitives
+
+    completed = subprocess.CompletedProcess(
+        args=["pg_restore", "--version"],
+        returncode=1,
+        stdout="",
+        stderr="sensitive provider diagnostic",
+    )
+    monkeypatch.setattr(
+        _primitives.subprocess, "run", lambda *args, **kwargs: completed
+    )
+
+    with pytest.raises(BackupConfigurationError) as caught:
+        _primitives._get_postgresql_tool_version("pg_restore")
+
+    message = str(caught.value)
+    assert "sensitive provider diagnostic" not in message
+    assert "version probe exited nonzero" in message
+    assert "postgresql-client-18" in message
+
+
+class TestExecuteDatabaseRestore:
+    """execute_database_restore — role-separated forward migration and checks."""
+
+    _SNAPSHOT_REPORT = {
+        "snapshot_id": "snap-001",
+        "authoritative_dump": {
+            "local_path": "/tmp/dumps/snap-001.dump",
+        },
+        "confirmation_value": "snap-001",
+    }
+    _PRIVILEGED_URL = "postgresql://backup:secret@db.example:5432/appdb"
+    _TARGET = ResolvedBackupConnection(
+        settings={
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": "appdb",
+            "USER": "backup",
+            "PASSWORD": "secret",
+            "HOST": "db.example",
+            "PORT": "5432",
+        },
+        url=_PRIVILEGED_URL,
+        source="DATABASE_URL",
+    )
+
+    @staticmethod
+    def _completed(
+        returncode: int,
+        stdout: str = "",
+        stderr: str = "",
+    ) -> object:
+        return subprocess.CompletedProcess(
+            args=["django"],
+            returncode=returncode,
+            stdout=stdout,
+            stderr=stderr,
+        )
+
+    def _patch_target(self) -> Any:
+        return patch(
+            "quickscale_core.dr_engine.adapter._resolve_post_restore_target",
+            return_value=self._TARGET,
+        )
+
+    def _execute(self) -> dict[str, object]:
+        mock_orch = MagicMock()
+
+        def fake_restore(*_args: Any, **kwargs: Any) -> RestoreResult:
+            kwargs["guarded_connection_observer"](self._TARGET)
+            kwargs["post_restore"]()
+            return RestoreResult(executed=True, dry_run=False, message="done")
+
+        mock_orch.restore_backup_source.side_effect = fake_restore
+        with patch.dict(
+            "sys.modules",
+            {
+                "quickscale_core.dr_engine.orchestration": mock_orch,
+                "quickscale_core.dr_engine.persistence": MagicMock(),
+                "quickscale_modules_backups": MagicMock(),
+                "quickscale_modules_backups.models": MagicMock(),
+            },
+        ):
+            return execute_database_restore(dict(self._SNAPSHOT_REPORT))
+
+    def test_forward_migration_runs_inside_the_restore_call(self) -> None:
+        """Migration precedes the restore's return; the check follows it."""
+        order: list[str] = []
+        mock_orch = MagicMock()
+
+        def fake_restore(*_args: Any, **kwargs: Any) -> RestoreResult:
+            order.append("restore")
+            kwargs["guarded_connection_observer"](self._TARGET)
+            kwargs["post_restore"]()
+            order.append("restore-return")
+            return RestoreResult(executed=True, dry_run=False, message="done")
+
+        def fake_run(*_args: Any, **_kwargs: Any) -> object:
+            order.append("migrate")
+            return self._completed(0, stdout="migrated")
+
+        def fake_check(*_args: Any, **_kwargs: Any) -> None:
+            order.append("check")
+
+        mock_orch.restore_backup_source.side_effect = fake_restore
+        with (
+            patch.dict(
+                "sys.modules",
+                {
+                    "quickscale_core.dr_engine.orchestration": mock_orch,
+                    "quickscale_core.dr_engine.persistence": MagicMock(),
+                    "quickscale_modules_backups": MagicMock(),
+                    "quickscale_modules_backups.models": MagicMock(),
+                },
+            ),
+            patch(
+                "quickscale_core.dr_engine.adapter.subprocess.run",
+                side_effect=fake_run,
+            ),
+            patch("django.core.management.call_command", side_effect=fake_check),
+        ):
+            execute_database_restore(dict(self._SNAPSHOT_REPORT))
+
+        assert order == ["restore", "migrate", "restore-return", "check"]
 
     @pytest.mark.parametrize(
         ("report", "desc"),
@@ -383,16 +615,15 @@ class TestExecuteDatabaseRestore:
             ),
         )
 
-        with patch("django.core.management.call_command"):
-            result = execute_database_restore(
-                {
-                    "snapshot_id": "snap-001",
-                    "authoritative_dump": {
-                        "local_path": "/tmp/dumps/snap-001.dump",
-                    },
-                    "confirmation_value": "snap-001",
-                }
-            )
+        with (
+            self._patch_target(),
+            patch(
+                "quickscale_core.dr_engine.adapter.subprocess.run",
+                return_value=self._completed(0, stdout="migrated"),
+            ),
+            patch("django.core.management.call_command"),
+        ):
+            result = execute_database_restore(dict(self._SNAPSHOT_REPORT))
 
         assert result["warnings"] == [
             {
@@ -401,6 +632,262 @@ class TestExecuteDatabaseRestore:
                 "details": None,
             }
         ]
+
+    def test_execute_forwards_the_source_capture_metadata(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        """The destructive report restore carries the same capture metadata."""
+        mock_orch, _, _ = _mock_orch_and_backups
+        mock_orch.restore_backup_source.return_value = RestoreResult(
+            executed=True, dry_run=False, message="done"
+        )
+        report = dict(self._SNAPSHOT_REPORT)
+        report["authoritative_dump"] = {
+            **report["authoritative_dump"],
+            "source_database_identity": {
+                "engine": "django.db.backends.postgresql",
+                "host": "production.example",
+                "port": "5432",
+                "name": "production_db",
+            },
+            "source_purge_history": [],
+        }
+
+        with (
+            self._patch_target(),
+            patch(
+                "quickscale_core.dr_engine.adapter.subprocess.run",
+                return_value=self._completed(0, stdout="migrated"),
+            ),
+            patch("django.core.management.call_command"),
+        ):
+            execute_database_restore(report)
+
+        assert mock_orch.restore_backup_source.call_args.kwargs[
+            "recorded_source_metadata"
+        ] == {
+            "source_database_identity": {
+                "engine": "django.db.backends.postgresql",
+                "host": "production.example",
+                "port": "5432",
+                "name": "production_db",
+            },
+            "source_purge_history": [],
+        }
+
+    def test_execute_forwards_the_source_lost_acknowledgement(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        mock_orch, _, _ = _mock_orch_and_backups
+        mock_orch.restore_backup_source.return_value = RestoreResult(
+            executed=True, dry_run=False, message="done"
+        )
+
+        with (
+            self._patch_target(),
+            patch(
+                "quickscale_core.dr_engine.adapter.subprocess.run",
+                return_value=self._completed(0, stdout="migrated"),
+            ),
+            patch("django.core.management.call_command"),
+        ):
+            execute_database_restore(
+                dict(self._SNAPSHOT_REPORT),
+                source_lost_confirmation="source_db",
+            )
+
+        assert (
+            mock_orch.restore_backup_source.call_args.kwargs["source_lost_confirmation"]
+            == "source_db"
+        )
+
+    def test_execute_migrates_in_a_privileged_child_bound_to_the_restore_target(
+        self,
+    ) -> None:
+        with (
+            self._patch_target(),
+            patch(
+                "quickscale_core.dr_engine.adapter.subprocess.run",
+                return_value=self._completed(
+                    0,
+                    stdout="Migrations applied",
+                ),
+            ) as run,
+            patch("django.core.management.call_command") as call_command,
+        ):
+            result = self._execute()
+
+        command = run.call_args.args[0]
+        assert command[0] == sys.executable
+        assert command[-3:] == ["migrate", "--noinput", "--skip-checks"]
+        environment = run.call_args.kwargs["env"]
+        assert environment["QS_PRIVILEGED_COMMAND"] == "migrate"
+        assert environment["QS_RUNTIME_DB_URL"] == ""
+        assert environment["DATABASE_URL"] == self._PRIVILEGED_URL
+        call_command.assert_called_once()
+        assert call_command.call_args.args[0] == "check"
+        assert result["migrate_message"] == "Post-restore forward migration completed."
+
+    def test_successful_migration_does_not_return_child_streams(self) -> None:
+        """A successful migration reports an authored summary, not its streams."""
+        with (
+            self._patch_target(),
+            patch(
+                "quickscale_core.dr_engine.adapter.subprocess.run",
+                return_value=self._completed(
+                    0,
+                    stdout="restored username rowan",
+                    stderr="restored username rowan",
+                ),
+            ),
+            patch("django.core.management.call_command"),
+        ):
+            result = self._execute()
+
+        assert result["migrate_message"] == "Post-restore forward migration completed."
+        assert "rowan" not in json.dumps(result, default=str)
+
+    def test_child_migration_failure_preserves_target_identity_and_output(self) -> None:
+        with (
+            self._patch_target(),
+            patch(
+                "quickscale_core.dr_engine.adapter.subprocess.run",
+                return_value=self._completed(
+                    1,
+                    stdout="migration stdout detail",
+                    stderr="permission denied for schema public",
+                ),
+            ),
+            patch("django.core.management.call_command") as call_command,
+            pytest.raises(BackupError) as exc_info,
+        ):
+            self._execute()
+
+        message = str(exc_info.value)
+        assert "Post-restore forward migration failed" in message
+        assert "db.example:5432/appdb" in message
+        assert "raw diagnostics are withheld" in message
+        assert "permission denied for schema public" not in message
+        assert "migration stdout detail" not in message
+        assert "secret" not in message
+        call_command.assert_not_called()
+
+    def test_check_failure_withholds_an_unexpected_exception_and_output(self) -> None:
+        def _failing_check(*args: object, **kwargs: object) -> None:
+            stdout = kwargs.get("stdout")
+            if stdout is not None:
+                stdout.write("system check output detail")  # type: ignore[attr-defined]
+            raise RuntimeError("system check exploded")
+
+        with (
+            self._patch_target(),
+            patch(
+                "quickscale_core.dr_engine.adapter.subprocess.run",
+                return_value=self._completed(0, stdout="migrated"),
+            ),
+            patch("django.core.management.call_command", side_effect=_failing_check),
+            pytest.raises(BackupError) as exc_info,
+        ):
+            self._execute()
+
+        message = str(exc_info.value)
+        assert "Post-restore system check failed" in message
+        assert "db.example:5432/appdb" in message
+        assert "run the documented read-only checks" in message
+        assert "system check output detail" not in message
+        assert "system check exploded" not in message
+        assert "secret" not in message
+
+    def test_post_restore_target_reuses_the_restore_guarded_connection(self) -> None:
+        mock_orch = MagicMock()
+
+        def fake_restore(*_args: Any, **kwargs: Any) -> RestoreResult:
+            kwargs["guarded_connection_observer"](self._TARGET)
+            kwargs["post_restore"]()
+            return RestoreResult(executed=True, dry_run=False, message="done")
+
+        mock_orch.restore_backup_source.side_effect = fake_restore
+        with patch.dict(
+            "sys.modules",
+            {
+                "quickscale_core.dr_engine.orchestration": mock_orch,
+                "quickscale_core.dr_engine.persistence": MagicMock(),
+                "quickscale_modules_backups": MagicMock(),
+                "quickscale_modules_backups.models": MagicMock(),
+            },
+        ):
+            with (
+                patch(
+                    "quickscale_core.dr_engine.adapter.subprocess.run",
+                    return_value=self._completed(0, stdout="migrated"),
+                ) as run,
+                patch("django.core.management.call_command"),
+            ):
+                execute_database_restore(dict(self._SNAPSHOT_REPORT))
+
+        environment = run.call_args.kwargs["env"]
+        assert environment["DATABASE_URL"] == self._PRIVILEGED_URL
+
+    def test_post_restore_target_refuses_without_the_restore_connection(self) -> None:
+        mock_orch = MagicMock()
+        mock_orch.restore_backup_source.return_value = RestoreResult(
+            executed=True,
+            dry_run=False,
+            message="done",
+        )
+        with (
+            patch.dict(
+                "sys.modules",
+                {
+                    "quickscale_core.dr_engine.orchestration": mock_orch,
+                    "quickscale_core.dr_engine.persistence": MagicMock(),
+                    "quickscale_modules_backups": MagicMock(),
+                    "quickscale_modules_backups.models": MagicMock(),
+                },
+            ),
+            pytest.raises(BackupError, match="guarded connection"),
+        ):
+            execute_database_restore(dict(self._SNAPSHOT_REPORT))
+
+    def test_no_privileged_url_launches_a_fresh_child_with_inherited_settings(
+        self,
+    ) -> None:
+        default_target = ResolvedBackupConnection(
+            settings={
+                "ENGINE": "django.db.backends.postgresql",
+                "NAME": "appdb",
+                "USER": "postgres",
+                "PASSWORD": "",
+                "HOST": "db.example",
+                "PORT": "5432",
+            },
+            url=None,
+            source="default",
+        )
+        with (
+            patch(
+                "quickscale_core.dr_engine.adapter._resolve_post_restore_target",
+                return_value=default_target,
+            ),
+            patch(
+                "quickscale_core.dr_engine.adapter.subprocess.run",
+                return_value=self._completed(0, stdout="migrated in child"),
+            ) as run,
+            patch("django.core.management.call_command") as call_command,
+            patch.dict("os.environ", {"PATH": os.environ.get("PATH", "")}, clear=True),
+        ):
+            result = self._execute()
+
+        run.assert_called_once()
+        command = run.call_args.args[0]
+        assert command[0] == sys.executable
+        assert command[-3:] == ["migrate", "--noinput", "--skip-checks"]
+        environment = run.call_args.kwargs["env"]
+        assert "DATABASE_URL" not in environment
+        assert "QS_PRIVILEGED_COMMAND" not in environment
+        call_command.assert_called_once()
+        assert call_command.call_args.args[0] == "check"
+        assert result["migrate_message"] == "Post-restore forward migration completed."
 
 
 # ===================================================================
@@ -468,6 +955,35 @@ class TestRestoreBackup:
 
         with pytest.raises(BackupError, match="Backup artifact not found"):
             restore_backup(artifact_id=999, confirmation="snap-001")
+
+    def test_forwards_the_source_lost_acknowledgement(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        mock_orch, mock_persistence, _ = _mock_orch_and_backups
+        artifact = MagicMock()
+        mock_persistence.get_backup_artifact.return_value = artifact
+        mock_orch.restore_backup_source.return_value = RestoreResult(
+            executed=False, dry_run=True, message="validated"
+        )
+
+        result = restore_backup(
+            artifact_id=7,
+            confirmation="dump.dump",
+            source_lost_confirmation="source_db",
+        )
+
+        assert result == {"message": "validated", "warnings": []}
+        mock_orch.restore_backup_source.assert_called_once_with(
+            artifact=artifact,
+            file_path=None,
+            snapshot_id=None,
+            confirmation="dump.dump",
+            dry_run=False,
+            allow_production=False,
+            allow_restore=False,
+            resolution_mode=RestoreSourceResolutionMode.REMOTE_FALLBACK,
+            source_lost_confirmation="source_db",
+        )
 
 
 # ===================================================================
@@ -673,3 +1189,15 @@ class TestClearRollbackPin:
         result = clear_rollback_pin(snapshot_id="snap-001")
         assert result == {"cleared": True}
         mock_orch.clear_backup_snapshot_rollback_pin.assert_called_once_with("snap-001")
+
+
+def test_unbound_field_check_keeps_the_check_id_without_a_label() -> None:
+    """An unbound check field omits the object label but keeps the check id."""
+    from django.db import models
+
+    from quickscale_core.dr_engine.adapter import _format_post_restore_check_message
+
+    check = SimpleNamespace(obj=models.CharField(max_length=0), id="fields.E121")
+    assert _format_post_restore_check_message(check) == (
+        "(fields.E121) see the documented read-only check output for the reason."
+    )

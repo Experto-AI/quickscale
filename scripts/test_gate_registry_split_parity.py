@@ -45,6 +45,7 @@ SPLIT_SIBLINGS = {
     "_sync_ci_gate_e2e": "sync_ci_gate_jobs",
     "_sync_ci_gate_help": "sync_ci_gate_jobs",
     "_sync_ci_gate_make": "sync_ci_gate_jobs",
+    "_sync_ci_gate_postgres": "sync_ci_gate_jobs",
     "_sync_ci_gate_publish": "sync_ci_gate_jobs",
     "_sync_ci_gate_regions": "sync_ci_gate_jobs",
 }
@@ -398,14 +399,16 @@ REGISTRY_FINDING_CASES: tuple[tuple[str, Callable[[], Any], str, str], ...] = (
         lambda: _mutated(lambda d: d["gates"][0].__setitem__("trigger_inputs", "x")),
         "gates[0].trigger_inputs",
         "gate[0] (gate-a).trigger_inputs must be a list; trigger_inputs is the ordered, "
-        "bidirectional E2E allowlist partition; it never controls whether a gate runs",
+        "bidirectional E2E allowlist partition; it never controls whether a gate runs in "
+        "make check or CI, but make check-fast may skip a gate whose inputs did not change",
     ),
     (
         "ti_entry_empty",
         lambda: _mutated(lambda d: d["gates"][0].__setitem__("trigger_inputs", [""])),
         "gates[0].trigger_inputs[0]",
         "gate[0] (gate-a).trigger_inputs[0] must be a non-empty string; trigger_inputs is "
-        "the ordered, bidirectional E2E allowlist partition; it never controls whether a gate runs",
+        "the ordered, bidirectional E2E allowlist partition; it never controls whether a gate "
+        "runs in make check or CI, but make check-fast may skip a gate whose inputs did not change",
     ),
     (
         "ti_unsafe_path",
@@ -413,7 +416,8 @@ REGISTRY_FINDING_CASES: tuple[tuple[str, Callable[[], Any], str, str], ...] = (
         "gates[0].trigger_inputs[0]",
         "gate[0] (gate-a).trigger_inputs[0] '../outside' contains unsafe characters; "
         "trigger_inputs is the ordered, bidirectional E2E allowlist partition; it never "
-        "controls whether a gate runs",
+        "controls whether a gate runs in make check or CI, but make check-fast may skip a gate "
+        "whose inputs did not change",
     ),
     (
         "ti_duplicate",
@@ -423,7 +427,8 @@ REGISTRY_FINDING_CASES: tuple[tuple[str, Callable[[], Any], str, str], ...] = (
         "gates[0].trigger_inputs[1]",
         "gate[0] (gate-a).trigger_inputs contains duplicate path: 'a/b.py'; trigger_inputs "
         "is the ordered, bidirectional E2E allowlist partition; it never controls whether "
-        "a gate runs",
+        "a gate runs in make check or CI, but make check-fast may skip a gate whose inputs "
+        "did not change",
     ),
     (
         "depends_self",
@@ -479,6 +484,18 @@ REGISTRY_FINDING_CASES: tuple[tuple[str, Callable[[], Any], str, str], ...] = (
         "gates.gate-a.depends_on",
         "circular dependency among gates: 'gate-a', 'gate-b', 'gate-c' "
         "(gate-a -> gate-b -> gate-c -> gate-a)",
+    ),
+    (
+        "publish_membership_omitted",
+        lambda: _mutated(
+            lambda d: (
+                d["gates"][0].__setitem__("required_contexts", ["local-serial", "hosted"]),
+                d["gates"][0]["bindings"].__setitem__("local_ci_stage", 3),
+            )
+        ),
+        "gates[0].required_contexts",
+        "gate[0] (gate-a) declares local and hosted contexts but not publish; "
+        "release_gates_policy.md requires the publish context for every local+hosted gate",
     ),
     ("valid", lambda: _registry(), "", ""),
 )

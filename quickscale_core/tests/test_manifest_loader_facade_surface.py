@@ -1,6 +1,6 @@
 """Conformance gate: the split manifest loader keeps its import surface.
 
-SA231 moved the loader implementation into sibling ``loader_*`` modules.
+moved the loader implementation into sibling ``loader_*`` modules.
 Every name the former ``manifest/loader.py`` module exposed at import time
 must remain importable from the same module path; ``EXPECTED_MODULE_SURFACE``
 records that inventory.

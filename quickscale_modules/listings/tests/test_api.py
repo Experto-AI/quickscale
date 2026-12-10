@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
-from django.db import IntegrityError
+from django.db import DataError, IntegrityError
 from django.test import Client
 from django.urls import reverse
 
@@ -387,6 +387,119 @@ class TestPublishListingApi:
             "price": ["Must be a number or numeric string"]
         }
 
+    @pytest.mark.parametrize("price", ["-5", "99999999999.99"])
+    def test_publish_listing_api_out_of_range_price_returns_400(
+        self,
+        client,
+        staff_user,
+        price,
+    ):
+        """A price outside the decimal column's range is a field error, not a 500."""
+        _login_with_org(client, staff_user)
+
+        response = client.post(
+            reverse("quickscale_listings:api_publish_listing"),
+            data=json.dumps(
+                {
+                    "title": "API Listing",
+                    "description": "Listing description",
+                    "price": price,
+                }
+            ),
+            content_type="application/json",
+        )
+
+        assert response.status_code == 400
+        assert _error(response)["fields"] == {
+            "price": ["Must be between 0 and 9999999999.99"]
+        }
+        assert not Listing.all_objects.exists()
+
+    def test_publish_listing_api_title_at_model_bound_creates_published_listing(
+        self,
+        client,
+        staff_user,
+    ):
+        """A title exactly at the model bound is published."""
+        _login_with_org(client, staff_user)
+
+        response = client.post(
+            reverse("quickscale_listings:api_publish_listing"),
+            data=json.dumps({"title": "a" * 200, "description": "Body"}),
+            content_type="application/json",
+        )
+
+        assert response.status_code == 201
+        assert response.json()["slug"] == "a" * 200
+
+    def test_publish_listing_api_title_over_model_bound_returns_400(
+        self,
+        client,
+        staff_user,
+    ):
+        """A title above the model bound is a shaped field error, not a 500."""
+        _login_with_org(client, staff_user)
+
+        response = client.post(
+            reverse("quickscale_listings:api_publish_listing"),
+            data=json.dumps({"title": "a" * 201, "description": "Body"}),
+            content_type="application/json",
+        )
+
+        assert response.status_code == 400
+        assert _error(response)["fields"] == {
+            "title": ["Must be 200 characters or fewer"]
+        }
+        assert not Listing.all_objects.exists()
+
+    def test_publish_listing_api_location_at_model_bound_creates_published_listing(
+        self,
+        client,
+        staff_user,
+    ):
+        """A location exactly at the model bound is published."""
+        _login_with_org(client, staff_user)
+
+        response = client.post(
+            reverse("quickscale_listings:api_publish_listing"),
+            data=json.dumps(
+                {
+                    "title": "Bounded Location",
+                    "description": "Body",
+                    "location": "a" * 200,
+                }
+            ),
+            content_type="application/json",
+        )
+
+        assert response.status_code == 201
+        assert Listing.all_objects.get(slug="bounded-location").location == "a" * 200
+
+    def test_publish_listing_api_location_over_model_bound_returns_400(
+        self,
+        client,
+        staff_user,
+    ):
+        """A location above the model bound is a shaped field error."""
+        _login_with_org(client, staff_user)
+
+        response = client.post(
+            reverse("quickscale_listings:api_publish_listing"),
+            data=json.dumps(
+                {
+                    "title": "Bounded Location",
+                    "description": "Body",
+                    "location": "a" * 201,
+                }
+            ),
+            content_type="application/json",
+        )
+
+        assert response.status_code == 400
+        assert _error(response)["fields"] == {
+            "location": ["Must be 200 characters or fewer"]
+        }
+
     def test_publish_listing_api_valid_payload_creates_published_listing(
         self,
         client,
@@ -464,6 +577,30 @@ class TestPublishListingApi:
         with patch(
             "quickscale_modules_listings.views.create_published_listing_from_payload",
             side_effect=IntegrityError("other integrity error"),
+        ):
+            response = client.post(
+                reverse("quickscale_listings:api_publish_listing"),
+                data=json.dumps({"title": "API Listing", "description": "Body"}),
+                content_type="application/json",
+            )
+
+        assert response.status_code == 500
+        error = _error(response)
+        assert error["code"] == "publish_failed"
+        assert error["message"] == "Unable to publish listing"
+
+    def test_publish_listing_api_data_error_without_price_returns_500(
+        self,
+        client,
+        staff_user,
+    ):
+        """A write error the payload price cannot explain is not a price 400."""
+        _login_with_org(client, staff_user)
+
+        with patch.object(
+            Listing.objects,
+            "create",
+            side_effect=DataError("value too long for type character varying(200)"),
         ):
             response = client.post(
                 reverse("quickscale_listings:api_publish_listing"),

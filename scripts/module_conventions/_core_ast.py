@@ -10,10 +10,16 @@ working.
 from __future__ import annotations
 
 import ast
+import re
 from collections.abc import Mapping
 from typing import Any
 
-from scripts.module_conventions._core_corpus import Module
+from scripts.module_conventions._core_corpus import (
+    Module,
+    module_packages,
+    module_setting_prefixes,
+    module_stems,
+)
 
 # Rule 40's "one test-owned mapping" keeps its module-name tables in the
 # rule-37-exempt :mod:`scripts.module_conventions.core` facade.  The two
@@ -152,9 +158,41 @@ def _module_target(parts: tuple[str, ...]) -> tuple[str, tuple[str, ...]] | None
     for index, part in enumerate(parts):
         if part.startswith(MODULE_IMPORT_PREFIX) and len(part) > len(MODULE_IMPORT_PREFIX):
             return part[len(MODULE_IMPORT_PREFIX) :], parts[index + 1 :]
+        if index == 0 and part.startswith("qs_") and len(part) > len("qs_"):
+            return part[len("qs_") :], parts[index + 1 :]
         if part == "quickscale_modules" and index + 1 < len(parts) and parts[index + 1]:
             return parts[index + 1], parts[index + 2 :]
     return None
+
+
+def _string_module_identities(value: str, vocabulary: set[str]) -> list[tuple[str, str]]:
+    """
+    Return the module identities a string value carries (rule 37's open world).
+
+    A module's package name (``quickscale_modules_<m>``/``qs_<m>``), its app
+    label (the stem as the whole string), a stem path (``quickscale_<m>/``/
+    ``qs_<m>/``) and a setting or environment prefix (``QS_<MODULE>_``) are
+    module knowledge in string form.  The vocabulary comes from discovery, so a
+    new module joins the scan without an edit here; the caller applies rule
+    37's recorded exceptions.
+    """
+    found: set[tuple[str, str]] = set()
+    for name in vocabulary:
+        for package in module_packages(name):
+            match = re.search(rf"(?<![a-z0-9_]){re.escape(package)}(?![a-z0-9_])", value)
+            if match is not None:
+                found.add((name, match.group(0)))
+        for stem in module_stems(name):
+            path = re.search(rf"(?<![a-z0-9_]){re.escape(stem)}/", value)
+            if path is not None:
+                found.add((name, path.group(0)))
+            if value == stem:
+                found.add((name, stem))
+        for prefix in module_setting_prefixes(name):
+            match = re.search(rf"(?<![A-Z0-9_]){re.escape(prefix)}[A-Z0-9_]*", value)
+            if match is not None:
+                found.add((name, match.group(0)))
+    return sorted(found)
 
 
 def _cross_module_imports(
@@ -216,11 +254,11 @@ def _is_settings_receiver(node: ast.expr, names: set[str], modules: set[tuple[st
 
 
 def _settings_attribute_reads(tree: ast.Module) -> list[tuple[str, int]]:
-    """Collect ``settings.QUICKSCALE_*`` attribute reads from executable code."""
+    """Collect ``settings.QUICKSCALE_*`` and ``settings.QS_*`` attribute reads."""
     found: list[tuple[str, int]] = []
     names, modules = _settings_bindings(tree)
     for node in ast.walk(tree):
-        if not isinstance(node, ast.Attribute) or not node.attr.startswith("QUICKSCALE_"):
+        if not isinstance(node, ast.Attribute) or not node.attr.startswith(("QUICKSCALE_", "QS_")):
             continue
         if _is_settings_receiver(node.value, names, modules):
             found.append((node.attr, node.lineno))
@@ -397,19 +435,19 @@ def _import_package_parts(node: ast.ImportFrom, module_name: str) -> tuple[str, 
     Map an own-package ``ImportFrom`` target to its package path (SA239).
 
     Both the level-1 relative form (``from ._uploads import …``) and the
-    absolute form (``from quickscale_modules_<module>._uploads import …``)
-    resolve to the same package path; a deeper relative level leaves the
-    package and is ignored.
+    absolute form (``from quickscale_modules_<module>._uploads import …`` or
+    ``from qs_<module>._uploads import …``) resolve to the same package path;
+    a deeper relative level leaves the package and is ignored.
     """
-    package = f"quickscale_modules_{module_name}"
-    base = (package,)
+    classic, target = module_packages(module_name)
+    base = (classic,)
     if node.module:
         if node.level:
             if node.level != 1:
                 return None
             return base + tuple(node.module.split("."))
         parts = tuple(node.module.split("."))
-        if parts[:1] != base:
+        if parts[:1] not in {(classic,), (target,)}:
             return None
         return parts
     if node.level != 1:
@@ -436,7 +474,7 @@ def _ancestors(node: ast.ClassDef, classes: Mapping[str, ast.ClassDef]) -> list[
 
 
 def _declared_mounts(module: Module) -> list[str]:
-    """Rule 31: the URL mounts the module's manifest declares (rule 7)."""
+    """Rule 7: the URL mounts the module's manifest declares."""
     mounts: list[str] = []
     for entry in _wiring_projection(module.manifest, "url_includes"):
         if (

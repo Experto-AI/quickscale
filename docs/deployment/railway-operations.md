@@ -1,14 +1,130 @@
 # Railway Operations
 
-> Railway guides: [deploy](railway.md) · [operations](railway-operations.md) · [config as code](railway-config-as-code.md) · [troubleshooting](railway-troubleshooting.md)
+> Railway guides: [deploy](railway.md) · [operations](railway-operations.md) · [service settings](railway-config-as-code.md) · [troubleshooting](railway-troubleshooting.md)
 
 ## PostgreSQL 18 Backups Contract On Railway
 
 - QuickScale-generated Railway deployments provision PostgreSQL 18, and the backups follow-up defines PostgreSQL 18 custom dumps as the real backup/restore path for generated Railway projects.
 - JSON artifacts are export-only; do not treat them as a restore surface for Railway PostgreSQL deployments.
 - Admin download and validate stay local-file-only.
-- The BackupPolicy admin page exposes a guarded restore action only for row-backed local artifacts already present on disk; exact filename confirmation and the existing environment gate remain required, admin restore never materializes remote-only artifacts, and CLI restore keeps its existing syntax.
+- The BackupPolicy admin page exposes a guarded restore action only for row-backed local artifacts already present on disk and only outside the serving web process; the generated Railway service declares `QS_SERVING_PROCESS=1`, so its admin create and restore dispatch refuse. Exact filename confirmation and the existing environment gate remain required, admin restore never materializes remote-only artifacts, and production recovery uses the CLI from a separate one-off job; CLI restore keeps its existing syntax.
+- Capture refuses while the database has an unapplied migration; run `./predeploy.sh` on a deployment (or `quickscale manage migrate` locally), then capture again. The refusal happens before the dump, so no artifact is created.
 - `quickscale apply` does not rewrite user-owned Docker, CI, or E2E files in already-generated projects. Older projects adopt the PostgreSQL 18 tooling from the current Docker, CI and E2E templates manually.
+
+## Database Purge History
+
+The database purge history is the sole authority for completed organization
+purges. A purge writes its history row in the same transaction as the deletion,
+every QuickScale PostgreSQL dump excludes that table, and each capture records
+the source database's identity and current history in the artifact metadata. A
+restore reads the target's table, the restored artifact's history, the captured
+history of every retained report of the same source and, for a copy, the source
+database's current history, and re-applies the union inside the
+target-database advisory lock, so a recovery point captured before a purge
+restores without resurrecting the organization.
+
+- Run the purge, capture and restore under a role that can write and read the
+  registered history table.
+- A media sync refuses a recovery point at or before a completed purge or its
+  recorded file-effects completion because it does not re-apply recorded purges;
+  a row with no effects completion is unproven.
+- A live organization tombstone with no history row refuses both recovery paths
+  until the missing history is supplied.
+- The file purge journal and `QS_PURGE_AUTHORITY_DIRECTORY` are retired.
+  Before starting the updated release, remove both retired names from the
+  process environment and `.env` while keeping the journal path and volume.
+  Update, run `quickscale_orgs_import_journal_history --directory <journal path>`
+  once (add `--dry-run` first to see the counts), adopt the current production
+  settings, and unmount the volume. A leftover name fails the generated
+  settings at startup.
+
+### Interrupted or failed restore
+
+A restore writes the replay-pending marker immediately before the destructive `pg_restore` and
+clears it only after every recorded purge is re-applied. A validation-only `pg_restore --list`
+that fails writes no marker for that attempt and leaves any existing marker untouched. The marker
+is the durable signal for every outcome:
+
+- **Rolled back.** The server aborts the transaction (a dump error or a failed statement) and
+  `pg_restore` exits non-zero. `--single-transaction` undoes the archive application, but the
+  marker and any source-history rows written before it remain committed, and the command stops
+  before it can clear them.
+- **Ambiguous commit.** The connection drops as the transaction commits and the acknowledgement is
+  lost, so `pg_restore` also exits non-zero, but the database may have been replaced.
+- **Committed, then stopped.** The process dies after `pg_restore` committed and before the
+  re-application finishes. The database is replaced and a purged organization can be live again.
+- **Committed, replay failed.** The database is replaced and the re-application or an earlier
+  post-restore step fails; the marker stays set.
+
+`--single-transaction` gives atomicity, not proof of the outcome, and the non-zero exit is not
+recorded durably. The completed-restore metadata is written only after the re-application and
+marker clearance succeed, so it does not separate these outcomes either. The absence of
+`quickscale_orgs.E006` is not proof of a rollback: a committed restore can contain no live purged
+organization, and a cross-database restore writes the source's history rows before `pg_restore`,
+so `E006` can fire even when the target was not replaced.
+
+The restore records additive per-attempt evidence and a target-database commit probe before
+`pg_restore`. The probe is a migration-recorder row that the archive's single transaction replaces
+only when it commits, so a surviving probe from a recorded attempt proves that attempt did not
+commit. The archive must carry the exact schema-qualified migration-recorder definition; otherwise
+the report marks the probe unsupported and the marker stays. An unsupported probe blocks
+`--clear`, not necessarily a full retry, so follow the report's next-step guidance. Each retry is
+a separate evidence row. Run `quickscale_orgs_reconcile_restore` with no arguments for a read-only
+report of the marker, the attempt chain, the probe, the recorded history and E006; it names every
+blocker and prints the exact `--clear --attempt-id <uuid>` action only when the latest attempt is a
+terminal `rolled_back`, its probe survives, every earlier attempt in the chain is resolved
+(`rolled_back`, `completed`, `not_started` or `superseded`), the recorded history is unchanged and
+E006 is clear. The clear takes the target lifecycle
+lease, rechecks the chain and history, and removes the marker and probes atomically. An ambiguous
+or committed attempt, an unconfirmed or unreadable probe, a stale attempt, a concurrent lifecycle
+operation, a live purged organization or an unreconciled cross-database history refuses and
+preserves every purge record. When the command refuses, read its blockers before repeating the
+restore: retry against the same target only when the report names the retry as the next step. A
+fully successful retry under the lifecycle lease supersedes every earlier attempt that finished as
+`committed` or `unknown` and started before it, recording it `superseded` by the completing attempt
+before clearing the marker. An unfinished attempt (its runner is not fenced by the lease), a
+late-skewed attempt, a lost lease or a competing restore keeps the earlier evidence and the marker;
+an unresolved copy keeps the marker and deployment blocked until source identity is bound. Restore records the marker and
+finalizes the replay on the original
+PostgreSQL lock session. If that backend dies before the finalization commits, the marker and
+attempt evidence remain unchanged and E005 still blocks deployment. This does not fence
+`pg_restore` or replay effects on other connections; that remains the open
+`dr-advisory-lock-loss-unfenced` watch. A committed restore
+can replace the catalog row an artifact-ID retry looks up. When that
+row is gone, restore the dump through the saved report as described under
+[Restoring without a catalog row](#restoring-without-a-catalog-row). Keep the dump and its JSON
+snapshot report outside the database. Do not delete the marker or the history row by hand.
+
+The lifecycle lease that holds the marker, the re-application and the clearance is the target
+database's; a purge or restore on another database is not serialized by it. A restore that
+completed has already cleared its marker, so its post-restore system check runs after clearance:
+a failure there is reported as an error and does not re-arm `E005`.
+
+### Backup cadence and post-purge captures
+
+The purge command records its history but does not start a capture. Choose the
+scheduled capture interval from the data loss the project accepts, and take an
+event-driven capture after every completed organization purge on a deployed
+project: that capture is the first recovery point whose own history carries the
+purge.
+
+Take and verify the post-purge capture with the existing capture workflow:
+
+1. Open a shell inside the exact service and environment that completed the
+   purge: `railway ssh --service <service> --environment <environment>`. In
+   that shell, run `python manage.py quickscale_backups_create --json`. Capture
+   refuses while a migration is unapplied, so run `./predeploy.sh` against that
+   deployment first. Point the backup policy at the private remote store or a
+   mounted volume: container disk is not durable.
+2. Read the returned snapshot report: `status` must be `ready`, and the
+   authoritative dump's `source_purge_history` must list the completed purge.
+3. In the same shell, run `python manage.py quickscale_backups_validate
+   <artifact_id>` while the captured file is still local, and keep the report
+   with the recovery point. Locally, run the same two `manage.py` commands with
+   `quickscale manage`.
+
+Keep that recovery point until a later capture records the same purge: it is
+the retained evidence a later restore uses when the source database is gone.
 
 ## Disaster Recovery and Environment Promotion Workflows
 
@@ -35,6 +151,133 @@ railway-production-to-railway-develop
 - `railway-production-to-railway-develop` is the disaster-recovery / rehearsal route.
 - QuickScale uses the same stored-snapshot contract for both, but operators should keep rollback approval, smoke validation, and live cutover decisions specific to the route they are running.
 
+### Copying a production database to staging or local
+
+A copy is a restore into a different database. It uses the same stored snapshot
+and restore command as an in-place restore, with one extra declaration:
+
+1. Capture the source database with `quickscale_backups_create` or
+   `quickscale dr capture`.
+2. Make the recovery point available to the target restore the same way the
+   route does: `quickscale dr execute --route
+   railway-production-to-railway-develop` with `--database`, or an artifact
+   row or snapshot report restored in the target environment. The snapshot
+   report carries the dump's captured source identity and purge history.
+3. In the process that runs the restore, set `QS_BACKUPS_SOURCE_DB_URL` to a
+   read-only PostgreSQL login for the source database. The URL must name the
+   database, and the host and port, that the artifact recorded;
+   `QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1` allows a documented proxy alias for that
+   declared source connection. A same-name database at a different host is
+   still a different database and needs the declaration. The role needs SELECT
+   on the registered purge-history tables and no write privilege.
+4. Run the restore. The engine opens the declared connection in a read-only
+   session, reads the source's current purge history, and applies the union of
+   the target's, the restored artifact's, every retained report's and the
+   source's records after `pg_restore`.
+5. Unset `QS_BACKUPS_SOURCE_DB_URL` after the copy.
+
+The restore refuses before replacing the target database when the artifact
+records no source identity or captured history, when a retained report of the
+same source is unreadable, when the declared source names another database,
+when the source connection is unreachable or unreadable (unless the restore
+carries the source-lost acknowledgement below), or when the source has no
+reachable registered purge-history table. The source
+connection is only read, and it must install the same history-producing
+modules as the target. A same-database restore ignores the declaration, and
+media sync does not use it.
+
+### Restoring after the source database is lost
+
+A lost source database cannot be read, so a copy restore refuses while the
+artifact records a different source database and no read-only connection is
+declared. When the loss is known and accepted, restore with an explicit
+acknowledgement that names the source database the artifact records:
+
+```bash
+python manage.py quickscale_backups_restore <artifact_id> \
+  --confirm <BACKUP_FILENAME.dump> --source-lost <source_database>
+```
+
+On the DR surface, pass the same value with the database surface:
+
+```bash
+quickscale dr execute \
+  --route railway-production-to-railway-develop \
+  --snapshot-id <snapshot_id> \
+  --source-service <source_service> \
+  --target-service <target_service> \
+  --database \
+  --source-lost <source_database> \
+  --rollback-pin-hours 24 \
+  --rollback-pin-reason "database-loss recovery"
+```
+
+The value must exactly match the `name` in the artifact's recorded
+`source_database_identity`; any other value refuses. A report whose recorded source database is
+the restoring target itself is an in-place restore: pass no `--source-lost` value, because the
+acknowledgement names a different, lost source. The acknowledgement is never implied by
+`--allow-production`, `--yes` or another flag. It skips the
+source read even if `QS_BACKUPS_SOURCE_DB_URL` is still declared, applies the
+target's and every retained report's purge history, and the restore report
+names the window it cannot cover. When the target retains a readable same-source
+capture that is strictly newer than the restored one, the window starts at that
+newest retained capture (the report names its time and snapshot); when no
+readable same-source retained capture is newer, including a target with no
+same-source catalog such as a replacement database, the window starts at the
+restored capture. Purges completed on the source after that point cannot be
+re-applied; verify them before serving the restored database. A
+pre-feature artifact with no recorded source identity still refuses, because it
+cannot prove which recorded purges its recovery point predates. The backups
+command records the acknowledgement, the window start, and whether the window
+came from the retained catalog or the restored capture in the restored
+artifact's `source_lost_acknowledgement` metadata, and the DR execute report
+stores the same warning and details in the snapshot's promotion-verification
+record.
+
+Both examples above restore from the database the restoring process connects
+to, and that same database holds the backup catalog: the artifact row or
+snapshot report must already exist there. The management command uses its
+configured database. The routed `dr execute` command fetches the report and
+runs the database restore through the local backend container, so its catalog
+and restore target are that backend's configured database; the route's service
+flags do not override the database connection. Point the restoring backend at
+the target database, or run the restore inside the target deployment (for a
+Railway target, `railway ssh --service <service> ...`), so the catalog and the
+restore target are the same replacement database. A replacement target created
+after a total database loss has no catalog rows. Keep the dump and its JSON
+snapshot report (`quickscale_backups_report <snapshot_id> --json`) outside the
+lost database. The replacement-target path exercises the DR engine's
+saved-report restore, which passes that report to the
+`execute_database_restore` adapter with `source_lost_confirmation` set to the
+recorded source name; the row-backed commands above are not that path. That
+restore applies the saved report's captured history and the target's catalog,
+so a newer report kept beside an older dump does not enter the replay union
+unless it reaches the restore as a retained catalog report. When the backup
+catalog itself must survive a database loss, restore the platform volume
+backup, which carries the catalog and the history table together.
+
+### Restoring without a catalog row
+
+A database restore can replace the catalog row an artifact-ID retry looks up. The saved report —
+the dump's JSON report kept outside the database — carries the dump's captured source identity and
+purge history, so restore it through the DR engine's `execute_database_restore` adapter and its
+`snapshot_report` input instead of an artifact ID. The report records the dump's original path, so
+the restoring process must see the dump at that path. The report carries the source identity and
+history, not restore authorization; run it through the direct guarded bridge
+(`quickscale_backups_dr_adapter_call execute_database_restore`), which supplies the
+destructive-restore permission from the module's operator gate. The routed `quickscale dr
+execute` needs the snapshot report to resolve from the target catalog, so it is not the
+no-catalog path.
+
+- **Same database.** The report's recorded source is the restoring target: pass no
+  `source_lost_confirmation`; the engine treats it as an in-place restore, applies the report's
+  captured history, and refuses any acknowledgement.
+- **Reachable different source.** Declare the read-only source connection in
+  `QS_BACKUPS_SOURCE_DB_URL` as described above; the engine reads the source's current history.
+- **Lost different source.** Pass the exact source database name the report records. The engine
+  compares it with the recorded source identity, so a replacement target that happens to share
+  that name still passes the recorded name.
+
 ### Service targeting rules
 
 - Railway-backed source routes require `--source-service`
@@ -50,6 +293,8 @@ quickscale dr capture \
   --source-service myapp-develop \
   --resume <snapshot_id>
 ```
+
+A resume continues a snapshot whose authoritative dump artifact was already recorded; a dump left by an interrupted pre-artifact capture is refused, so capture a new snapshot.
 
 Example plan from Railway develop into Railway production:
 
@@ -90,11 +335,13 @@ quickscale dr execute \
 ### Operational model
 
 - DR commands drive Django work through `manage.py` inside the local backend container
-- Railway variables are fetched per service and injected as route-specific runtime overrides
+- Railway variables are fetched per service for the env-var and media surfaces; the database surface runs against the local backend container's configured database
 - Database restore, media sync, and env-var sync are separate surfaces; choose them explicitly during `execute`
-- Media sync is source-side and follows the stored media manifest rather than turning media into a second restore path
+- A DR snapshot restore runs its forward migration as a fresh privileged command bound to the restored target; the post-restore system check stays on the restricted serving connection
+- Media sync is source-side and follows the stored media manifest rather than turning media into a second restore path; a routed media sync takes its lifecycle lock on the target service's database URL when the target variables provide one, so a private-only target database refuses the sync instead of locking the source database
 - Environment-variable sync is conservative: only portable variables are copied automatically, while provider-owned, target-owned, and sensitive keys are reported as manual actions
 - `quickscale dr execute --resume` uses the latest stored execute record for the same route and `snapshot_id` to skip completed work and retry only incomplete, failed, partial, or manual-required surfaces
+- `quickscale dr execute` stores and prints the same aggregated report in both output modes and reports failure when a selected surface ends `failed` or `partial`; completed surfaces and intentional skips keep their success status, and a `manual_required` surface remains a reported follow-up; a receipt error reports failure without printing the aggregated report, and the [CLI command contract](../technical/implementation_contract.md#cli-command-matrix) owns this exit behavior
 - Verification reports for `plan` and `execute` are stored per snapshot and can be reviewed with `quickscale dr report`
 
 ### Media and env-var expectations
@@ -103,6 +350,432 @@ quickscale dr execute \
 - Railway-target `--media` requires the `storage` module with external object storage on the source and target sides; do not treat Railway container disk as a durable source or target
 - For production media migrations, use the `storage` module with external object storage and let `quickscale dr execute --media` copy through the runtime seam
 - Raw secret values are never written into snapshot sidecars; env-var manifests store names only
+
+## M5 Exclusive-Maintenance Restore Runbook
+
+M5 restores run under confirmed exclusive maintenance: one operator replaces a database while
+no application or scheduled job can write it. Automated writer fencing is not part of this
+procedure; the lifecycle lease serializes the operations that take it, and every other runner
+must be stopped by the operator. Use this procedure for an in-place restore and for a copy that
+replaces a recovery target; use [Disaster Recovery and Environment Promotion
+Workflows](#disaster-recovery-and-environment-promotion-workflows) for an ordinary promotion.
+
+### Roles and the maintenance record
+
+Before the window, name two people in the change record:
+
+- The **restore operator** runs the restore and verifies the target. The target verification
+  checks that the service, environment and database are the intended ones, that the artifact's
+  recorded source identity is the intended source, and that the restore target is not a
+  same-named database at another host.
+- The **rollback owner** — the platform owner or a named delegate who is not the restore
+  operator — verifies the rollback point and approves resuming traffic. The rollback owner
+  confirms the artifact, its checksum, its capture time and, when the rollback point is
+  catalog-backed and pinnable, its pin, and accepts the recovery point.
+
+Record the target service and environment, the source database name, the artifact ID, filename
+and SHA-256, the snapshot ID, the capture time, the validation result, the rollback point, and
+the maintenance start and end. A restore without a named rollback owner is not an M5 restore.
+
+A restore also brings back account data as held in the selected restore artifact. This is the
+account state of the artifact selected for the restore, separately from the fallback rollback
+point recorded above. Account deletion or anonymization completed after that artifact's recovery
+point is not replayed, so the restored database carries those accounts as the backup captured
+them; record that consequence when the rollback owner accepts the selected artifact's recovery
+point. Every recorded organization purge is still replayed. Keep account identifiers out of the
+maintenance record, command transcripts and change tickets: record the recovery point, artifact
+and organization-level effects, never an account's email address, username or display name.
+QuickScale withholds raw `pg_dump`/`pg_restore` child diagnostics from operator output and
+persisted records; it renders only a QuickScale-authored stage, preflight, lookup, tooling or
+lease message, and any other exception becomes a fixed withheld message. The post-restore system
+check keeps each check's verified object label and id; its reason and hint stay in the
+read-only check output. A stored attempt detail carries a safe-format marker only when the current code
+wrote it, and the read-only reconciliation report withholds an unmarked or older detail whole.
+The routed CLI accepts only the bridge's marked safe failure and withholds unmarked child output
+whole. Run the report for the safe stage and never paste raw child output into the record. See the
+[DR policy](../technical/decisions.md#backup-artifact-format-f5--m10).
+
+### Before the window: prove the rollback point
+
+1. Capture immediately before the window, or identify the latest verified artifact:
+   `python manage.py quickscale_backups_create --json`. Read `status: ready` and record the
+   `snapshot_id` and the authoritative dump's artifact ID, filename and SHA-256.
+2. Validate the artifact while its local file is still present:
+   `python manage.py quickscale_backups_validate <artifact_id>`. Keep the report with the change
+   record.
+3. Pin the snapshot for the window:
+   `python manage.py quickscale_backups_pin <snapshot_id> --hours <hours> --reason "<change record>" --json`.
+   Record the active pin and its expiry.
+4. Preserve the rollback point outside the target catalog. Copy the authoritative dump and its
+   saved JSON report (`python manage.py quickscale_backups_report <snapshot_id> --json`) to
+   durable private storage, and record both paths and checksums. A restore replaces the target
+   catalog with the restored snapshot's catalog, so a rollback point captured after the restored
+   snapshot can lose its catalog row; restore that point through [Restoring without a catalog
+   row](#restoring-without-a-catalog-row) instead.
+5. Restore the rollback point once to a disposable target before relying on it. In the QuickScale
+   repository the M5 drill proves the code path:
+   `make test-integration MODULE=backups K=maintenance_drill`. Then restore the exact rollback
+   artifact, or its saved report, to an isolated compatible target with the copy or saved-report
+   procedure, verify the expected data and checksum, and record the result. A pin is not a
+   backup: it protects the artifact from retention, but only a restorable and validated artifact
+   is the rollback point.
+
+**No surviving catalog (replacement target).** If the target catalog is gone, there are no rows
+to capture, validate, pin or export. Keep the known dump and saved report from before the loss,
+verify their SHA-256 and size values as in the saved-report path, and rehearse that path on an
+isolated compatible target. The rollback owner approves the checksum-verified durable files as
+the rollback source; do not create or import a snapshot catalog row. The row-backed steps above
+apply only while a catalog row and its authoritative dump survive.
+
+The retention window is not a maintenance lock. Prune and pin creation do not atomically
+contend, so keep prune suspended for the whole window and re-check the pin after it where a
+pinnable rollback row exists; do not promise that a scheduled prune preserves a pin created
+during the window.
+
+### Confirm exclusive maintenance
+
+1. Announce the window in the change record and name the restore operator and rollback owner.
+2. Scale the Railway web service to zero replicas, or stop the serving process. Keep it down
+   through the whole window; a deployment readiness probe does not detect a replay marker, and a
+   running process is not re-checked when the restore finishes.
+3. Suspend the external scheduler entries for `quickscale_backups_create --trigger scheduled`
+   and `quickscale_backups_prune --trigger scheduled` before checking sessions, so no scheduled
+   job can start behind the check.
+4. Stop every one-off job, worker, cron entry and local `manage.py` process that can write the
+   target. The serving process declares `QS_SERVING_PROCESS=1` and refuses to resolve a
+   maintenance credential, but that guard does not stop an already-running writer or another
+   runner. Require each owner to confirm the process has exited.
+5. After every launch source is off, confirm no application or maintenance session remains. As
+   the privileged role, run on the target database:
+   `SELECT pid, usename, state, application_name FROM pg_stat_activity WHERE datname = current_database();`
+   Every remaining session must be one this maintenance window owns. An `idle` session is not
+   proof that its process has stopped, and a session under the privileged backup, migration or
+   worker role is still a writer. Check every role that can write the target, not only the
+   runtime role. Terminate a session only after its owner confirms the process is stopped.
+   Repeat this check immediately before the restore if any launch source could have started a
+   job during the window.
+6. Freeze `quickscale_backups_pin` changes except the rollback point recorded above, record
+   every active pin before the window, and preserve each pinned recovery point's dump and saved
+   report outside the catalog.
+7. List every participant that can start a restore, media sync or purge against the target or a
+   database in the recovery chain. The lifecycle lease excludes a competing operation only on
+   the same target database, so every participant on another database must be stopped and
+   confirmed by its owner before the restore starts.
+
+### Run the restore
+
+Run the commands from a separate one-off job, never from the web process. Set the environment
+once:
+
+```bash
+export QS_MAINTENANCE_JOB="m5-restore-<change record>"
+export QS_BACKUPS_ALLOW_RESTORE=true
+# The job's Django connection is the restricted runtime role. Generated Railway settings
+# require QS_RUNTIME_DB_URL; DATABASE_URL does not replace it outside a privileged command.
+#   QS_RUNTIME_DB_URL=<restricted runtime URL>
+# The dump/restore child uses the privileged connection:
+#   QS_BACKUPS_DB_URL when configured, otherwise DATABASE_URL
+# For a copy, declare the recorded source read-only:
+#   QS_BACKUPS_SOURCE_DB_URL
+# Do not set QS_SERVING_PROCESS=1 in this job.
+```
+
+**ACL inventory (every restore path).** A dump carries its source-side table grants and default
+ACLs, and `pg_restore --no-owner` preserves them. ACL-bearing statements can land in any archive
+section — including the data section for large objects — and delegated grantors appear as
+`SET SESSION AUTHORIZATION`. Inspect the full archive SQL with the engine's ownership setting
+(`pg_restore --no-owner -f - <dump>`, filtered for `GRANT`, `REVOKE`,
+`ALTER DEFAULT PRIVILEGES FOR ROLE` and `SET SESSION AUTHORIZATION`), list every referenced role,
+and create every missing role on the target cluster before the go decision. Confirm the restore
+login can apply each actual statement: for `SET SESSION AUTHORIZATION` to another grantor, the
+authenticated restore login must be a superuser — ownership or role membership does not
+authorize that switch; treat it as a no-go for a non-superuser login, or restore with the
+eligible superuser. Other ACL statements may be authorized by ownership or membership under the
+effective grantor. Record the list. Target-side grants alone do not cover the archive's ACLs; a
+missing grantee, grantor or `FOR ROLE` target fails and rolls back `pg_restore`.
+
+**Row-backed restore (artifact ID or snapshot ID).**
+
+1. Inspect (read-only). Run `python manage.py quickscale_orgs_reconcile_restore`. Stop and read
+   the report. It exits 0 even when it reports a pending marker or an unresolved attempt. It
+   must name a safe next step: no marker for a first attempt, or a retry it explicitly authorizes
+   and the writer-stop proof below supports. A report that says `Keep the deploy blocked and
+   escalate` stops the run.
+2. Validate without replacing. Run
+   `python manage.py quickscale_backups_restore <artifact_id> --confirm <BACKUP_FILENAME.dump> --dry-run`.
+   For a copy whose recorded source database is permanently lost, add
+   `--source-lost <recorded source database>` to the dry run; the dry run otherwise refuses the
+   missing source. The value must exactly match the recorded source name. The dry run must pass;
+   it validates the artifact, the recorded migration identity and the purge history without
+   replacing the target.
+3. Decide and execute. The restore operator and rollback owner review the inspection report and
+   the dry-run result, complete the ACL inventory above, confirm the exclusive-maintenance drain
+   (and, for a retry, the writer-stop proof below), and record the go decision. Only then run
+   `python manage.py quickscale_backups_restore <artifact_id> --confirm <BACKUP_FILENAME.dump>`.
+   Add the same `--source-lost <recorded source database>` for a permanently lost different
+   source, and omit it for an in-place restore.
+
+**Saved-report restore (no catalog row).** This is the path for a preserved dump and report
+after a restore replaced the catalog, or for a replacement target. The routed `dr plan` and
+`dr execute --snapshot-id` commands need a catalog-backed report; use the direct bridge below
+when only the preserved JSON report and dump exist.
+
+1. Prepare and authenticate the staged inputs and a replacement target before any command. A
+   replacement target must carry the matching project schema and the restricted runtime login:
+   deploy the matching version, run the generated `./predeploy.sh` (the privileged pre-deploy
+   bootstrap; not bare `migrate` under the runtime role), and provision the
+   `QS_RUNTIME_DB_ROLE` login with the generated role contract's six grants — connect, schema
+   usage, table DML, sequence usage, and the default table and sequence privileges for objects
+   created by the restore or its forward migration — while the web process stays stopped. The
+   default-privilege statements must target the login that actually runs `pg_restore` and the
+   forward migration: the `QS_BACKUPS_DB_URL` user when configured, otherwise the privileged
+   `DATABASE_URL` user. Run those statements as that role, or add `FOR ROLE <restore login>`;
+   the role running the recipe can differ. The same restore login must be a superuser, or have
+   `BYPASSRLS` and own every ordinary and partitioned table the engine checks on the target —
+   including QuickScale's dump-excluded history and restore-attempt tables, not only the tables
+   the archive replaces. `./predeploy.sh` creates the schema as the `DATABASE_URL` user. If
+   `QS_BACKUPS_DB_URL` names a different login, either make that login a `BYPASSRLS` owner of
+   every checked table or run the restore under the eligible privileged `DATABASE_URL` login; the
+   engine refuses a non-owning restore role before `pg_restore`. The [manual runtime role setup](railway.md#manual)
+   recipe has the base SQL; adapt its default-privilege lines to that role. Do not run
+   `start.sh` merely to create the role. The generated project's [production deployment
+   contract](../technical/generated_project_structure.md#generated-production-deployment-contract)
+   names the privileged bootstrap and the role contract. Complete the shared ACL inventory above
+   before the go decision. Do not create or import a snapshot catalog row. Compare the dump's
+   SHA-256 and byte size with the report's
+   `authoritative_dump.checksum_sha256` and `authoritative_dump.size_bytes`, and compare the
+   report itself with the SHA-256 recorded when it was exported and preserved. Record all three.
+   A mismatch stops the run; the plan below does not substitute for these checks.
+2. Inspect (read-only) with the same `quickscale_orgs_reconcile_restore` report and the same
+   stop-or-escalate rule.
+3. Validate without replacing. For a permanently lost source, remove any effective
+   `QS_BACKUPS_SOURCE_DB_URL` from the job before this step. Write the request object
+   `{"snapshot_report": <saved-report JSON>}` to a private file and pipe it via stdin:
+
+   ```bash
+   python manage.py quickscale_backups_dr_adapter_call build_database_plan \
+     < build-database-plan-request.json
+   ```
+
+   Do not place the full report in `--args-json`; that option is deprecated and subject to the
+   per-argument size limit. When the recorded source is reachable, the plan must return
+   `status: ready`; a refusal names the input to fix. The plan does not accept a lost-source
+   acknowledgement. For a permanently lost
+   source it refuses at the source read before the target purge barrier, guarded target
+   resolution, PostgreSQL/archive validation, target inventory, confirmation identity and
+   pre-replacement migration compatibility; that refusal is expected and must name the missing
+   `QS_BACKUPS_SOURCE_DB_URL` declaration and the recorded source database. A stale declared
+   source URL instead reports an unreachable connection; remove it and rerun. Any other refusal
+   is a real preflight failure. Record which checks the plan did not reach; the execute performs
+   them before replacement and refuses before the marker and `pg_restore` if one fails. After
+   `pg_restore`, a forward restore also runs the migration that advances the restored schema;
+   that is separate from the pre-replacement compatibility check. The routed `dr plan` is not a
+   substitute here: it requires the catalog-backed report.
+4. Decide and execute. After the same recorded go decision, write the request object
+   `{"snapshot_report": <saved-report JSON>, "allow_production": true}` to a private file and
+   run:
+
+   ```bash
+   python manage.py quickscale_backups_dr_adapter_call execute_database_restore \
+     < execute-database-restore-request.json
+   ```
+
+   Use stdin for the same reason; do not place the report in `--args-json`. Pass
+   `source_lost_confirmation` (as a top-level key in the same JSON) only when the recorded
+   source is a permanently lost **different** database. For an in-place restore — the report's
+   recorded source is the restoring target — omit it and do not set `QS_BACKUPS_SOURCE_DB_URL`;
+   the engine refuses an acknowledgement for an in-place restore. For a reachable different
+   source, declare `QS_BACKUPS_SOURCE_DB_URL` and omit the acknowledgement. The direct bridge is
+   the path for a preserved report; the routed `quickscale dr execute --database` requires the
+   report to resolve from the target catalog. The saved report must name the dump path the
+   restoring process can see.
+
+Both paths run the same preflight, replay marker, `pg_restore --single-transaction`, purge
+replay, verified-lease finalization and attempt evidence. The row-backed path also reads the
+archive's backup-catalog rows and refuses before `pg_restore` when the archive carries a
+different capture at the trusted artifact's key, or the artifact's filename under another key;
+the saved-report bridge is file-backed and writes no catalog row, so it skips that identity
+check. If the row-backed check refuses, select the matching capture or the intended catalog
+owner; do not edit catalog rows or the archive to bypass the refusal. Do not interrupt the
+execution. A copy also needs the read-only source declaration; a source that is gone uses the
+acknowledgement — `--source-lost` for the row-backed command, or the
+`source_lost_confirmation` JSON key for the saved-report bridge — described under
+[Restoring after the source database is lost](#restoring-after-the-source-database-is-lost).
+
+**Success evidence.** Record the source-specific evidence:
+
+- **Row-backed:** the command reports success, the reconciliation report says `Replay marker:
+  none`, the attempt evidence is retired, and the restored artifact row exists.
+- **Saved-report:** the adapter returns `status: completed` with `restore_message`,
+  `migrate_message` and `check_message`; the reconciliation report says no marker and the
+  attempt evidence is retired. A saved-report restore creates no restored artifact row, so do not
+  require one.
+- A routed command's bare exit status is not proof of database completion; use the routed report
+  or error that names the target.
+
+### Refuse a retry until the earlier writer is stopped
+
+A non-zero exit is not permission to retry. Run the read-only report first:
+
+```bash
+python manage.py quickscale_orgs_reconcile_restore
+```
+
+Read the report's state before doing anything else:
+
+- **A diagnosed preflight refusal.** The command names a wrong `--confirm` value, an invalid or
+  incompatible artifact, an unapplied migration, an unreadable purge history or a failed dry
+  run, and did not execute. Fix the named input and run the dry run again; no reconciliation is
+  needed. A report with no marker is not by itself proof of this state: a completed restore also
+  clears its marker.
+- **An attempt that has not reached a retry-eligible finished state** — no `finished_at`, a
+  `started` or `preparing` outcome, or a late-skewed start — or a competing lifecycle operation
+  keeps the marker and the deploy blocked. Do not retry, do not delete the marker or a purge row
+  by hand, and escalate.
+- **A finished attempt whose report names a retry** (`Next step: retry the restore against the
+  same target`) may be retried after the writer-stop proof below. A finished `committed` or
+  `unknown` attempt is not resolved before the retry; a successful retry supersedes it. A
+  `rolled_back` attempt is resolved; use the completed-rollback path below, or retry only when
+  the report explicitly names a retry.
+
+Use the report's named next action as the authority: a clear blocker such as an unresolved
+cross-database history can prevent `--clear` while the report still authorizes a retry. Follow
+`Next step: retry ...`, `Safe to clear: yes` or `Keep the deploy blocked and escalate`, and never
+treat a clear-only blocker as a retry authorization without that named next step.
+
+The report and the command show the safe stage, exit status and target; they do not carry a raw
+attempt detail. For the diagnosis, read the failed step's own evidence on the same target:
+the PostgreSQL server log for a `pg_restore` or migration child, `python manage.py showmigrations`
+and `python manage.py makemigrations --check --dry-run` for a forward-migration failure, and
+`python manage.py check` for a system-check failure. Those reads diagnose the failure; they do
+not authorize a retry, and the report's named next action remains the only authorization.
+
+If the command reports that the database was replaced but the restore did not finalize — for
+example the database restore completed but purge replay or the forward migration failed — the
+marker remains set. Keep traffic off and read the reconciliation report; a retry is admitted only
+when the report names it and the writer-stop proof below is complete. Do not clear the marker by
+hand. If the command reports that the restore finalized and only the post-restore system check
+failed, the marker is clear: do not rerun the destructive restore. Fix the check and follow the
+post-finalization route under [Resume traffic and jobs](#resume-traffic-and-jobs).
+
+Every execution requires the drain in [Confirm exclusive maintenance](#confirm-exclusive-maintenance);
+the proof below applies only when retrying an attempt that reached the marker. A diagnosed
+preflight refusal has no earlier attempt, so correcting it is not a retry.
+
+The writer-stop proof is required for every retry:
+
+- the previous one-off job, container or process has exited;
+- no `pg_stat_activity` session belongs to the previous runner, its role or its application
+  name;
+- the latest attempt has a `finished_at`.
+
+Do not treat `--allow-production`, `--yes` or a successful dry run as proof that the earlier
+writer stopped. See [Interrupted or failed restore](#interrupted-or-failed-restore) for the
+outcome vocabulary and the commit probe.
+
+### Resume traffic and jobs
+
+Resume only after one of these two outcomes.
+
+**Lost-source verification (both outcomes).** If the restore acknowledged a permanently lost
+source, keep capture, prune, jobs and traffic off until the uncovered purge window is verified or
+escalated — even when the invocation failed before printing its warning. A saved-report restore
+runs its post-restore check before returning warnings, so a failed check does not prove the
+window was checked. Read the window from the restored artifact's `source_lost_acknowledgement`
+metadata when one exists; otherwise use the saved report's `authoritative_dump.capture_started_at`.
+Narrow the window to a newer same-source retained capture only when that capture start is
+verified and the retained report was actually read for this invocation; an older report without
+a verified capture start is not a basis for narrowing. If the capture start cannot be proved,
+verify the wider recovery-point window (the restored snapshot's creation time or the earliest
+known recovery point) or keep jobs and traffic off and escalate. Confirm that no purge completed
+on the lost source after the verified point, record the verification and the rollback owner's
+approval, and do not resume on the absence of a warning. See [Restoring after the source database
+is lost](#restoring-after-the-source-database-is-lost).
+
+**Verified finalization.** The source-specific success evidence above is recorded; the
+reconciliation report says `Replay marker: none`; `python manage.py check` passes with no
+`quickscale_orgs.E005` or `quickscale_orgs.E006`. Then, in order:
+
+1. the rollback owner verifies the rollback point's dump and saved report against the recorded
+   checksums. If the restore preserved a snapshot row that still has its authoritative dump,
+   verify the pin is active or renew it; if the row is missing or has no authoritative dump to
+   pin, approve the verified durable files as the rollback source. Reconcile every active pin
+   recorded before the window, not only this rollback point: renew a pin whose snapshot row
+   survives and is pinnable, and for a pin that cannot be reinstated use the preserved dump and
+   saved report. Do not restart prune until every recorded pin is reinstated or its recovery
+   point is preserved. Record the decision.
+2. restart the scheduled capture and prune entries;
+3. scale the web service back and confirm the deployment's readiness and liveness probes;
+4. run the application smoke checks for the restored database.
+
+**Post-restore check failure after finalization.** The marker is already clear and the restore
+already ran, so do not rerun it. For a row-backed restore, finalization is proved by the
+no-marker report, the retired attempt evidence and the recorded artifact. For a saved-report
+restore, use the no-marker report, the retired attempt evidence and the same invocation's exact
+`Post-restore system check failed for target <identity>.` diagnostic, followed by its
+`<object>: (<check id>) see the documented read-only check output for the reason.` lines; an
+unbound field has no verified object label, so its line starts with `(<check id>)` instead. The
+diagnostic is carried directly or in the routed report's database error. That diagnostic is emitted after the restore returned and
+the finalizer cleared, so it proves the database was replaced even though the invocation exited
+nonzero; do not require a `status: completed` result from the failed invocation. A preflight
+refusal or any other error, even one that names the target, is not this evidence; reconcile and
+verify the data before resuming. Fix the named check, rerun only the non-destructive checks
+(`python manage.py check` and any routed verification report), record the before-and-after
+result and the rollback owner's approval, then follow the finalization steps above. If the check
+cannot be fixed without another restore, escalate; do not clear or rerun.
+
+**Completed rollback.** The read-only report says `Safe to clear: yes` and prints the exact
+`--clear --attempt-id <uuid>` action. Run that action; it rechecks the marker generation, the
+attempt chain, the commit probe and E006 under the target lifecycle lease, and refuses anything
+it cannot prove. Then `python manage.py check` must pass. Then, in order:
+
+1. the rollback owner verifies the rollback point's dump and saved report against the recorded
+   checksums, and verifies or renews the pin now that the marker is clear; if no row is
+   pinnable, approve the verified durable files as the rollback source. Reconcile every active
+   pin recorded before the window, not only this rollback point: renew a pin whose snapshot row
+   survives and is pinnable, and for a pin that cannot be reinstated use the preserved dump and
+   saved report. Do not restart prune until every recorded pin is reinstated or its recovery
+   point is preserved. Record the decision.
+2. restart the scheduled capture and prune entries;
+3. scale the web service back and confirm the deployment's readiness and liveness probes;
+4. run the application smoke checks for the restored database.
+
+If the report says `Keep the deploy blocked and escalate`, do not resume: the outcome is
+ambiguous or the attempt chain is unresolved.
+
+An ambiguous commit, a committed-then-stopped attempt or a failed replay keeps deployment
+blocked. Keep traffic and jobs off, keep the marker, and follow [Interrupted or failed
+restore](#interrupted-or-failed-restore). Do not resume the application before the marker is
+clear; the deployment gate is not re-evaluated for a process that is still running.
+
+### Rehearse both paths on a disposable target
+
+Two rehearsals are required, and they prove different things.
+
+**Code-path drill (repository).** Run:
+
+```bash
+make test-integration MODULE=backups K=maintenance_drill
+```
+
+The drill creates fresh disposable PostgreSQL databases, runs the real restore command and
+reconciliation command, and asserts both paths:
+
+- **Finalization drill:** the restored data is present, the replay marker is cleared, no attempt
+  evidence remains, and the post-restore checks pass.
+- **Rollback drill:** a controlled `pg_restore` failure leaves the target unchanged and the
+  marker pending, records a `rolled_back` attempt with a surviving commit probe, and the
+  read-only report names the exact clear action; clearing removes the marker and the evidence,
+  and the checks pass.
+
+**Selected rollback-point rehearsal (operator).** The repository drill uses fresh captures; it
+does not prove the artifact selected for this window. Restore the exact rollback dump, or its
+saved report, into an isolated target that carries the intended deployment's migration set,
+using [Copying a production database to staging or local](#copying-a-production-database-to-staging-or-local)
+or [Restoring without a catalog row](#restoring-without-a-catalog-row). Verify the expected data
+and checksum, record the result with the change record, and repeat the finalization or rollback
+path the operator intends to use. Never rehearse on the target that will serve traffic, and never
+treat a dry run as the drill.
 
 ## Media Storage on Railway
 

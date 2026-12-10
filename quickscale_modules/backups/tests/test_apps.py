@@ -204,14 +204,14 @@ class TestPrivateRemoteCredentialCheck:
 
         from quickscale_modules_backups.checks import check_private_remote_credentials
 
-        settings.QUICKSCALE_BACKUPS_TARGET_MODE = "private_remote"
+        settings.QS_BACKUPS_TARGET_MODE = "private_remote"
         with patch.dict(os.environ, {}, clear=True):
             messages = check_private_remote_credentials()
 
         assert len(messages) == 2
         text = " ".join(message.msg for message in messages)
-        assert "QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID" in text
-        assert "QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY" in text
+        assert "QS_BACKUPS_REMOTE_ACCESS_KEY_ID" in text
+        assert "QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY" in text
 
     def test_check_passes_with_configured_credentials(self, settings) -> None:
         """Configured credentials satisfy the check in private_remote mode."""
@@ -220,12 +220,12 @@ class TestPrivateRemoteCredentialCheck:
 
         from quickscale_modules_backups.checks import check_private_remote_credentials
 
-        settings.QUICKSCALE_BACKUPS_TARGET_MODE = "private_remote"
+        settings.QS_BACKUPS_TARGET_MODE = "private_remote"
         with patch.dict(
             os.environ,
             {
-                "QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID": "key-id",
-                "QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY": "secret-key",
+                "QS_BACKUPS_REMOTE_ACCESS_KEY_ID": "key-id",
+                "QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY": "secret-key",
             },
             clear=True,
         ):
@@ -239,8 +239,8 @@ class TestPrivateRemoteCredentialCheck:
 
         from quickscale_modules_backups.checks import check_private_remote_credentials
 
-        settings.QUICKSCALE_BACKUPS_ENABLED = False
-        settings.QUICKSCALE_BACKUPS_TARGET_MODE = "private_remote"
+        settings.QS_BACKUPS_ENABLED = False
+        settings.QS_BACKUPS_TARGET_MODE = "private_remote"
         with patch.dict(os.environ, {}, clear=True):
             assert check_private_remote_credentials() == []
 
@@ -255,7 +255,7 @@ class TestPrivateRemoteCredentialCheck:
         from django.core.management.base import SystemCheckError
         from django.core.management.commands import migrate, runserver
 
-        settings.QUICKSCALE_BACKUPS_TARGET_MODE = "private_remote"
+        settings.QS_BACKUPS_TARGET_MODE = "private_remote"
         with patch.dict(os.environ, {}, clear=True):
             with pytest.raises(SystemCheckError, match="private_remote"):
                 call_command("check")
@@ -270,10 +270,47 @@ def test_startup_check_refuses_a_wrong_typed_setting(settings) -> None:
     from django.apps import apps
     from django.core.exceptions import ImproperlyConfigured
 
-    settings.QUICKSCALE_BACKUPS_RETENTION_DAYS = "fourteen"
+    settings.QS_BACKUPS_RETENTION_DAYS = "fourteen"
 
     with pytest.raises(
         ImproperlyConfigured,
-        match="QUICKSCALE_BACKUPS_RETENTION_DAYS",
+        match="QS_BACKUPS_RETENTION_DAYS",
     ):
         apps.get_app_config("quickscale_backups").ready()
+
+
+def test_ready_refuses_every_formerly_generated_setting(settings) -> None:
+    """Rule 6: every setting the previous release generated is refused as retired."""
+    from django.apps import apps
+    from django.core.exceptions import ImproperlyConfigured
+
+    from quickscale_core.contracts.resolvers import load_module_manifest_with_fallback
+
+    formerly_generated = {
+        "QUICKSCALE_BACKUPS_ENABLED",
+        "QUICKSCALE_BACKUPS_RETENTION_DAYS",
+        "QUICKSCALE_BACKUPS_NAMING_PREFIX",
+        "QUICKSCALE_BACKUPS_TARGET_MODE",
+        "QUICKSCALE_BACKUPS_LOCAL_DIRECTORY",
+        "QUICKSCALE_BACKUPS_REMOTE_BUCKET_NAME",
+        "QUICKSCALE_BACKUPS_REMOTE_PREFIX",
+        "QUICKSCALE_BACKUPS_REMOTE_ENDPOINT_URL",
+        "QUICKSCALE_BACKUPS_REMOTE_REGION_NAME",
+        "QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID_ENV_VAR",
+        "QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY_ENV_VAR",
+        "QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID",
+        "QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY",
+        "QUICKSCALE_BACKUPS_AUTOMATION_ENABLED",
+        "QUICKSCALE_BACKUPS_SCHEDULE",
+    }
+    retired_settings = load_module_manifest_with_fallback("backups").retired_settings
+    assert formerly_generated <= set(retired_settings)
+    config = apps.get_app_config("quickscale_backups")
+
+    for retired_name in sorted(formerly_generated):
+        setattr(settings, retired_name, "legacy")
+        try:
+            with pytest.raises(ImproperlyConfigured, match=retired_name):
+                config.ready()
+        finally:
+            delattr(settings, retired_name)

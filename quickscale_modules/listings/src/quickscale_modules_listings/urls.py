@@ -6,7 +6,7 @@ Single flat URL tree (D1/D5). Org-scoped routes under
 
 from django.urls import path
 
-from . import views
+from . import _sitemap, views
 
 app_name = "quickscale_listings"
 
@@ -32,6 +32,7 @@ app_name = "quickscale_listings"
 urlpatterns = [
     # These patterns use the base views - override with concrete model views in your project
     path("", views.ListingListView.as_view(), name="listing_list"),
+    path("sitemap.xml", _sitemap.ListingSitemapView.as_view(), name="sitemap"),
     path(
         "api/publish/",
         views.ListingPublishAPIView.as_view(),

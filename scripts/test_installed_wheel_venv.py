@@ -32,15 +32,18 @@ VERSION = "0.87.0"
 
 EXPECTED_MARKERS = (
     "[installed-wheel] BUILD quickscale_core==0.87.0",
+    "[installed-wheel] BUILD quickscale_ui==0.87.0",
     "[installed-wheel] BUILD quickscale_cli==0.87.0",
     "[installed-wheel] BUILD quickscale==0.87.0",
     "[installed-wheel] INSTALL quickscale_core==0.87.0",
+    "[installed-wheel] INSTALL quickscale_ui==0.87.0",
     "[installed-wheel] INSTALL quickscale_cli==0.87.0",
     "[installed-wheel] INSTALL quickscale==0.87.0",
 )
 
 EXPECTED_WHEELS = {
     "quickscale_core-0.87.0-py3-none-any.whl",
+    "quickscale_ui-0.87.0-py3-none-any.whl",
     "quickscale_cli-0.87.0-py3-none-any.whl",
     "quickscale-0.87.0-py3-none-any.whl",
 }
@@ -251,7 +254,11 @@ def _write_repo(root: Path) -> None:
         encoding="utf-8",
     )
     (root / "README.md").write_text("# fake repo\n", encoding="utf-8")
-    for package in ("quickscale_core", "quickscale_cli", "quickscale"):
+    scripts_dir = root / "scripts"
+    scripts_dir.mkdir(exist_ok=True)
+    shutil.copyfile(SCRIPTS / "workspace_packages.py", scripts_dir / "workspace_packages.py")
+    shutil.copyfile(SCRIPTS / "gate_registry.json", scripts_dir / "gate_registry.json")
+    for package in ("quickscale_core", "quickscale_ui", "quickscale_cli", "quickscale"):
         pkg = root / package
         pkg.mkdir(parents=True, exist_ok=True)
         path_dep = (
@@ -304,7 +311,7 @@ def _fake_environment(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     env["PATH"] = os.pathsep.join((str(bin_dir), env.get("PATH", "")))
     env["TMPDIR"] = str(tmp_root)
     env["FAKE_POETRY_LOG"] = str(tmp_path / "poetry.log")
-    env.pop("QS_SMOKE_REGRESSION_CORE", None)
+    env.pop("_QS_SMOKE_REGRESSION_CORE", None)
     return repo, env
 
 
@@ -1001,7 +1008,7 @@ quickscale_provision_installed_venv '{repo}' '{link}/.'
 
 
 def test_success_streams_markers_and_output_survival(tmp_path: Path) -> None:
-    """Success: exit 0, one-line stdout, six markers once/in order, output survives."""
+    """Success: exit 0, one-line stdout, eight markers once/in order, output survives."""
     repo, env = _fake_environment(tmp_path)
     output = tmp_path / "output"
     result = _run_wrapper(env, repo, output)
@@ -1432,12 +1439,12 @@ quickscale_provision_installed_venv '{repo}' '{output}'
 
 
 def test_regression_core_forwarding(tmp_path: Path) -> None:
-    """QS_SMOKE_REGRESSION_CORE makes the provisioner stage core from that copy."""
+    """_QS_SMOKE_REGRESSION_CORE makes the provisioner stage core from that copy."""
     repo, env = _fake_environment(tmp_path)
     regression = tmp_path / "regression-core"
     shutil.copytree(repo / "quickscale_core", regression)
     (regression / "REGRESSION_SENTINEL").write_text("marker\n", encoding="utf-8")
-    env["QS_SMOKE_REGRESSION_CORE"] = str(regression)
+    env["_QS_SMOKE_REGRESSION_CORE"] = str(regression)
 
     result = _run_wrapper(env, repo, tmp_path / "output")
     assert result.returncode == 0, result.stderr

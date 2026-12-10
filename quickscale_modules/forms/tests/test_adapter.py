@@ -44,12 +44,12 @@ def test_wrong_shaped_values_are_refused(option_name: str, value: object) -> Non
 def test_manifest_projects_settings_and_throttle_scope() -> None:
     result = _forms_manifest_adapter({"rate_limit": " 10/minute "})
 
-    assert result.settings["QUICKSCALE_FORMS_SUBMISSIONS_PER_PAGE"] == 25
-    assert result.settings["QUICKSCALE_FORMS_PER_PAGE"] == 25
-    assert result.settings["QUICKSCALE_FORMS_SPAM_PROTECTION_ENABLED"] is True
-    assert result.settings["QUICKSCALE_FORMS_RATE_LIMIT"] == "10/minute"
-    assert result.settings["QUICKSCALE_FORMS_RETENTION_DAYS"] == 365
-    assert result.settings["QUICKSCALE_FORMS_API_ENABLED"] is True
+    assert result.settings["QS_FORMS_SUBMISSIONS_PER_PAGE"] == 25
+    assert result.settings["QS_FORMS_PER_PAGE"] == 25
+    assert result.settings["QS_FORMS_SPAM_PROTECTION_ENABLED"] is True
+    assert result.settings["QS_FORMS_RATE_LIMIT"] == "10/minute"
+    assert result.settings["QS_FORMS_RETENTION_DAYS"] == 365
+    assert result.settings["QS_FORMS_API_ENABLED"] is False
     assert dict(result.throttle_scopes) == {
         "quickscale_forms_submit": "10/minute",
     }
@@ -60,7 +60,7 @@ def test_disabled_module_drops_url_mounts_and_keeps_apps() -> None:
     result = _forms_post_hook(
         ModuleWiringSpec(
             apps=("rest_framework", "django_filters", "quickscale_modules_forms"),
-            settings={"QUICKSCALE_FORMS_RATE_LIMIT": "5/hour"},
+            settings={"QS_FORMS_RATE_LIMIT": "5/hour"},
             pre_home_url_includes=(),
             url_includes=(("forms/", "quickscale_modules_forms.urls"),),
             throttle_scopes={"quickscale_forms_submit": "5/hour"},

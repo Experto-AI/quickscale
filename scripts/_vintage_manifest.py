@@ -6,7 +6,8 @@ declaration share one adopted-id namespace; this sibling parses both, keeps the
 historical id sets, and decides when an edit lacks a fresh identity.  The facade
 imports these names from this defining sibling, never through the facade
 (decisions.md, Split-Facade Seams).  Behavior is unchanged from the pre-split
-module.
+module apart from the SA412 per-step identity rule, which parses each step's
+body and semantic digest so a changed evidence body cannot keep its id.
 """
 
 from __future__ import annotations
@@ -35,12 +36,16 @@ MODULE_MANIFEST_FILENAME = "module.yml"
 DECLARATION_PATH = "quickscale_core/src/quickscale_core/data/project_contract.yml"
 #: Declaration key that activates the runtime watch (SA316).
 RUNTIME_WATCH_FIELD = "runtime_watch_since"
+#: Declaration key that activates the step-class rule (SA336a).
+STEP_CLASSES_FIELD = "step_classes_since"
 _RUNTIME_WATCH_BASELINES: dict[str, str | None] = {}
+_STEP_CLASS_BASELINES: dict[str, str | None] = {}
 
 _MANIFEST_VINTAGES_AT: dict[tuple[str, str], ModuleVintage | None] = {}
 _MANIFEST_PATHS_AT: dict[str, tuple[str, ...]] = {}
 _EVER_PRESENT_MANIFEST_PATHS: dict[str, tuple[str, ...]] = {}
 _DECLARATION_IDS_AT: dict[str, frozenset[str]] = {}
+_DECLARATION_STEPS_AT: dict[str, dict[str, DeclaredStep]] = {}
 _MODULE_DECLARED_IDS_AT: dict[tuple[str, str], frozenset[str]] = {}
 
 
@@ -59,6 +64,27 @@ class ModuleVintage:
     id: str | None
     minimum: str | None
     text: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class DeclaredStep:
+    """
+    One project-contract step body as the gate needs it (SA336a, SA412).
+
+    The values stay raw: the class rule reports an invalid or missing class
+    as a violation instead of raising, and the content check is validated by
+    the defining sibling so the runtime loader and the gate agree.  ``body``
+    is the whole parsed declaration step without ``prose_only``, so the
+    identity rule can tell a prose edit from an unchanged step; ``prose_only``
+    is the explicit reviewed marker that lets a prose edit keep its id.
+    """
+
+    id: str
+    step_class: object
+    content_check: object
+    package_minimum: object = None
+    prose_only: object = None
+    body: object = None
 
 
 def _is_module_manifest_path(path: str) -> bool:
@@ -355,6 +381,88 @@ def _declared_step_ids(content: str, label: str) -> set[str]:
     return step_ids
 
 
+def _declared_step_bodies(content: str, label: str) -> dict[str, DeclaredStep]:
+    """
+    Parse every declared step body for the class rule (SA336a).
+
+    A malformed declaration fails closed, as the id-only parser does; a step
+    body's class and check stay raw so the rule can report the exact defect
+    against the step that declares it.
+    """
+    if not content:
+        return {}
+    try:
+        data = yaml.safe_load(content)
+    except yaml.YAMLError as error:
+        raise VintageError(f"cannot parse {DECLARATION_PATH} {label}: {error}") from None
+    if not isinstance(data, dict):
+        raise VintageError(f"{DECLARATION_PATH} {label} must be a mapping")
+    steps = data.get("steps")
+    if not isinstance(steps, list):
+        raise VintageError(f"{DECLARATION_PATH} {label} must declare a 'steps' list")
+
+    declared: dict[str, DeclaredStep] = {}
+    for step in steps:
+        if not isinstance(step, dict):
+            continue
+        step_id = step.get("id")
+        if not isinstance(step_id, str) or not step_id:
+            continue
+        prose_only = step.get("prose_only")
+        if "prose_only" in step and not isinstance(prose_only, bool):
+            raise VintageError(
+                f"{DECLARATION_PATH} {label} step {step_id!r} prose_only must be a boolean"
+            )
+        declared[step_id] = DeclaredStep(
+            id=step_id,
+            step_class=step.get("class"),
+            content_check=step.get("content_check"),
+            package_minimum=step.get("package_minimum"),
+            prose_only=prose_only,
+            body={key: value for key, value in step.items() if key != "prose_only"},
+        )
+    return declared
+
+
+def _declared_step_bodies_at(commit: str) -> dict[str, DeclaredStep]:
+    cached = _DECLARATION_STEPS_AT.get(commit)
+    if cached is None:
+        cached = _declared_step_bodies(
+            _file_at_commit(commit, DECLARATION_PATH),
+            f"at {commit[:12]}",
+        )
+        _DECLARATION_STEPS_AT[commit] = cached
+    return cached
+
+
+def _index_declared_step_bodies() -> dict[str, DeclaredStep]:
+    return _declared_step_bodies(_file_in_index(DECLARATION_PATH), "in the index")
+
+
+def _new_declaration_step_ids(commit: str) -> set[str]:
+    """Return the ids a commit declares that its parent's history never did."""
+    parent = _first_parent(commit)
+    if parent is None:
+        return set()
+    return set(_declared_step_bodies_at(commit)) - _historical_step_ids(parent)
+
+
+def _merge_new_declaration_step_ids(commit: str, parents: tuple[str, ...]) -> set[str]:
+    """Return the ids a merge resolution declares that no parent history did."""
+    historical: set[str] = set()
+    for parent in parents:
+        historical |= _historical_step_ids(parent)
+    return set(_declared_step_bodies_at(commit)) - historical
+
+
+def _index_new_declaration_step_ids(revisions: tuple[str, ...]) -> set[str]:
+    """Return the ids the index declares that no compared revision history did."""
+    historical: set[str] = set()
+    for revision in revisions:
+        historical |= _historical_step_ids(revision)
+    return set(_index_declared_step_bodies()) - historical
+
+
 def _declared_step_ids_at(commit: str) -> set[str]:
     return _declared_step_ids(
         _file_at_commit(commit, DECLARATION_PATH),
@@ -486,6 +594,49 @@ def _runtime_watch_introduction(head: str) -> str | None:
     return baseline
 
 
+def _declares_step_classes(commit: str) -> bool:
+    """Return whether the declaration at ``commit`` activates the class rule."""
+    content = _file_at_commit(commit, DECLARATION_PATH)
+    if not content:
+        return False
+    try:
+        data = yaml.safe_load(content)
+    except yaml.YAMLError as error:
+        raise VintageError(f"cannot parse {DECLARATION_PATH} at {commit[:12]}: {error}") from None
+    if not isinstance(data, dict):
+        raise VintageError(f"{DECLARATION_PATH} at {commit[:12]} must be a mapping")
+    return STEP_CLASSES_FIELD in data
+
+
+def _step_class_introduction(head: str) -> str | None:
+    """
+    Earliest commit reachable from ``head`` whose declaration carries the class rule.
+
+    The rule is not retroactive: commits before the boundary were reviewed
+    against the id-only declaration and stay exempt.  The field is read from
+    the declaration bytes, so deleting it later cannot silence enforcement.
+    """
+    cached = _STEP_CLASS_BASELINES.get(head)
+    if cached is not None or head in _STEP_CLASS_BASELINES:
+        return cached
+    output = _git(
+        "log",
+        "--reverse",
+        "--full-history",
+        "--format=%H",
+        head,
+        "--",
+        DECLARATION_PATH,
+    )
+    baseline: str | None = None
+    for sha in output.splitlines():
+        if sha and _declares_step_classes(sha):
+            baseline = sha
+            break
+    _STEP_CLASS_BASELINES[head] = baseline
+    return baseline
+
+
 def _declaration_id_collision(commit: str) -> set[str]:
     """Return new declaration ids that another source has already declared."""
     parent = _first_parent(commit)
@@ -571,7 +722,8 @@ def _report(violations: tuple[Violation, ...]) -> None:
             print(f"    {path}", file=sys.stderr)
     print(
         f"\nDeclare the change in {DECLARATION_PATH} under a new adoption step id "
-        "in the same commit, or give the changed module manifest step a new id "
+        "in the same commit, give the changed module manifest step a new id, or "
+        "bind a shipped-module runtime change to its embedded module evidence "
         "(see the SA207/SA211 declaration blocks).",
         file=sys.stderr,
     )

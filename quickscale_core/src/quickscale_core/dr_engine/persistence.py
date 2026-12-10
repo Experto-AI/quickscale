@@ -5,9 +5,8 @@ from Django-backed implementations.  Callers register concrete persistence
 implementations during bootstrap and then call the module-level getters to
 resolve artifacts, snapshots, or policy snapshots.
 
-SA89b Phase 1 expands the two-provider registry to cover all executable
-backups-model ORM lifecycle edges: artifact CRUD, snapshot CRUD, and
-policy introspection.
+The two-provider registry covers artifact CRUD, snapshot CRUD, and policy
+introspection without direct backups-model ORM access.
 """
 
 from __future__ import annotations
@@ -42,6 +41,7 @@ __all__ = [
     "has_any_policy",
     "iter_expired_snapshots",
     "iter_expired_unlinked_artifacts",
+    "iter_retained_snapshots",
     "load_default_policy",
     "refresh_snapshot",
     "register_backup_persistence",
@@ -122,8 +122,8 @@ class PersistedBackupSnapshot(Protocol):
 class PersistedBackupPolicy(Protocol):
     """Protocol for a persisted backup policy database record.
 
-    SA89b Phase 1 structural protocol that replaces ``Any`` on the
-    ``ensure_default_policy`` return contract.  The backups module's
+    Structural protocol for the ``ensure_default_policy`` return contract.
+    The backups module's
     ``BackupPolicy`` model satisfies this protocol structurally.
     """
 
@@ -153,8 +153,7 @@ class PersistedBackupPolicy(Protocol):
 class BackupArtifactPersistence(Protocol):
     """Persistence contract for backup artifact and snapshot CRUD.
 
-    SA89b Phase 1 expands the original upload-resolution seam to cover
-    all executable ORM lifecycle edges.
+    Covers artifact and snapshot ORM lifecycle operations.
     """
 
     # --- Artifact operations ---
@@ -181,6 +180,7 @@ class BackupArtifactPersistence(Protocol):
         restored_at: datetime,
         *,
         snapshot: PersistedBackupSnapshot | None = None,
+        metadata_updates: dict[str, Any] | None = None,
     ) -> tuple[RestoreWarning, ...]: ...
 
     def iter_expired_unlinked_artifacts(
@@ -219,6 +219,16 @@ class BackupArtifactPersistence(Protocol):
         cutoff: datetime,
     ) -> Iterator[PersistedBackupSnapshot]: ...
 
+    def iter_retained_snapshots(self) -> Iterator[PersistedBackupSnapshot]:
+        """Yield every snapshot whose report is retained in the catalog.
+
+        A retained snapshot is not deleted and still carries a non-deleted
+        authoritative dump.  A pending or failed capture without a dump is not
+        a report and is skipped; a ready snapshot without its dump is yielded
+        so the report reader can refuse the unreadable report.
+        """
+        ...
+
     def get_newest_live_snapshot(self) -> PersistedBackupSnapshot | None:
         """Return the newest complete snapshot that counts as a recovery point."""
         ...
@@ -227,8 +237,7 @@ class BackupArtifactPersistence(Protocol):
 class BackupPolicyPersistence(Protocol):
     """Persistence contract for backup-policy configuration snapshots.
 
-    SA89b Phase 1 adds has_any_policy and ensure_default_policy for policy
-    introspection without direct ORM access.
+    Supports policy introspection without direct ORM access.
     """
 
     def load_default_policy(self) -> BackupPolicySnapshot: ...
@@ -349,12 +358,19 @@ def update_artifact_after_restore(
     restored_at: datetime,
     *,
     snapshot: PersistedBackupSnapshot | None = None,
+    metadata_updates: dict[str, Any] | None = None,
 ) -> tuple[RestoreWarning, ...]:
-    """Persist restore metadata after a successful restore execution."""
+    """Persist restore metadata after a successful restore execution.
+
+    *metadata_updates* are merged into the restored artifact's capture
+    metadata, so a request-specific restore decision (such as a source-lost
+    acknowledgement) is recorded on the artifact rather than only printed.
+    """
     return _get_artifact_persistence().update_artifact_after_restore(
         artifact,
         restored_at=restored_at,
         snapshot=snapshot,
+        metadata_updates=metadata_updates,
     )
 
 
@@ -419,6 +435,18 @@ def iter_expired_snapshots(
 ) -> Iterator[PersistedBackupSnapshot]:
     """Yield expired snapshots that have not yet been deleted."""
     return _get_artifact_persistence().iter_expired_snapshots(cutoff)
+
+
+def iter_retained_snapshots() -> Iterator[PersistedBackupSnapshot]:
+    """Yield every snapshot whose report is retained in the catalog.
+
+    The restore decision reads the capture metadata of every retained report
+    of the same source, so this listing is the catalog input to that union.
+    Deleted snapshots and deleted authoritative dumps are excluded; a pending
+    or failed capture without a dump is not a report and is skipped; a ready
+    snapshot whose dump is missing is yielded so the reader can refuse it.
+    """
+    return _get_artifact_persistence().iter_retained_snapshots()
 
 
 def get_newest_live_snapshot() -> PersistedBackupSnapshot | None:

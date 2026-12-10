@@ -24,6 +24,7 @@ from .views import (
     OrgDashboardView,
     OrgInvitationAcceptView,
     OrgListView,
+    OrgSelectView,
     OrgSettingsView,
     RevokeInvitationView,
 )
@@ -87,6 +88,11 @@ urlpatterns = [
         "<slug:org_slug>/debug/exit/",
         ExitDebugModeView.as_view(),
         name="debug_exit",
+    ),
+    path(
+        "<slug:org_slug>/select/",
+        OrgSelectView.as_view(),
+        name="select",
     ),
     path("<slug:org_slug>/", OrgDashboardView.as_view(), name="detail"),
     path(

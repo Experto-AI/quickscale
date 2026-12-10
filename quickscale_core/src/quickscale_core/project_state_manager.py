@@ -10,8 +10,9 @@ stays importable from ``quickscale_core.project_state``.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import yaml
 
@@ -19,6 +20,7 @@ from quickscale_core.config.module_config import (
     ConfigError,
     ModuleConfig,
     load_config,
+    load_config_bytes,
     save_config,
 )
 from quickscale_core.project_state_drift import check_version_drift
@@ -28,6 +30,7 @@ from quickscale_core.project_state_hashes import (
     _write_managed_file_hashes,
     compute_file_hashes,
     hash_managed_file,
+    parse_managed_file_hashes,
 )
 from quickscale_core.project_state_legacy import (
     load_raw_state_data,
@@ -47,6 +50,7 @@ from quickscale_core.schema.state_schema import (
     QuickScaleState,
     StateError,
     StateManager,
+    parse_state_document,
 )
 
 if TYPE_CHECKING:
@@ -93,29 +97,37 @@ class ProjectStateManager:
     def _state_file_has_consolidated_sections(self) -> bool:
         """Check whether ``state.yml`` has consolidated sections on disk.
 
-        Returns True when the state file exists and contains either the
-        ``managed_files`` section, an explicit ``modules`` key (even when
-        empty — signalling that M2 has authoritatively recorded "no
-        modules"), or modules with consolidated tracking fields
-        (``prefix``/``branch``).  This determines whether legacy
-        ``config.yml`` and ``file_hashes.yml`` should be read-through
-        imported or ignored.
+        Legacy import is skipped when state contains a ``managed_files`` key,
+        an explicitly empty ``modules: {}`` mapping, or a module entry with
+        any consolidated tracking key (``prefix``, ``branch``, or
+        ``installed_at``).
         """
         data = load_raw_state_data(self.state_file)
         if data is None:
             return False
         return state_data_has_consolidated_sections(data)
 
-    def load_state(self) -> QuickScaleState | None:
+    def load_state(
+        self,
+        *,
+        admitted: bool = False,
+        state_bytes: bytes | None = None,
+        legacy_config_bytes: bytes | None = None,
+        legacy_hashes_bytes: bytes | None = None,
+    ) -> QuickScaleState | None:
         """Load ``.quickscale/state.yml`` with read-through import.
 
-        Phase 2 (M2) makes ``state.yml`` the sole authority.  When the
-        consolidated sections (``managed_files`` or module tracking
-        fields) are absent from ``state.yml``, this method read-through
-        imports from legacy ``config.yml`` and ``file_hashes.yml``.
+        ``state.yml`` is the sole authority. This method reads through to
+        legacy ``config.yml`` and ``file_hashes.yml`` only when the state
+        lacks consolidated sections.
 
-        When consolidated sections are present, legacy files are ignored
-        even if they still exist on disk.
+        With *admitted*, *state_bytes*, *legacy_config_bytes* and
+        *legacy_hashes_bytes* are the caller's admitted inputs and ``None``
+        means admitted absent: the call parses only those bytes instead of
+        reopening any path, so a live file cannot be parsed and a special file
+        cannot block it.  Without *admitted*, *state_bytes* and the legacy
+        bytes replace the corresponding reads while ``None`` keeps the live
+        read.
 
         Returns:
             :class:`QuickScaleState` if state can be loaded, ``None`` if
@@ -124,45 +136,104 @@ class ProjectStateManager:
         Raises:
             StateError: If the state file is malformed.
         """
-        state = self._state_manager.load()
-        if state is None:
-            return None
+        state: QuickScaleState | None
+        if admitted:
+            if state_bytes is None:
+                return None
+            consolidated = False
+            try:
+                data = yaml.safe_load(state_bytes.decode("utf-8"))
+                state = parse_state_document(data)
+            except yaml.YAMLError as error:
+                raise StateError(f"Failed to parse state file: {error}") from error
+            except StateError:
+                raise
+            except Exception as error:
+                raise StateError(f"Failed to load state: {error}") from error
+            consolidated = state_data_has_consolidated_sections(data)
+        elif state_bytes is None:
+            state = self._state_manager.load()
+            if state is None:
+                return None
+            consolidated = self._state_file_has_consolidated_sections()
+        else:
+            try:
+                data = yaml.safe_load(state_bytes.decode("utf-8"))
+                state = parse_state_document(data)
+            except yaml.YAMLError as error:
+                raise StateError(f"Failed to parse state file: {error}") from error
+            except StateError:
+                raise
+            except Exception as error:
+                raise StateError(f"Failed to load state: {error}") from error
+            consolidated = state_data_has_consolidated_sections(data)
 
         # If consolidated sections are present, return as-is.
-        if self._state_file_has_consolidated_sections():
+        if consolidated:
             return state
 
         # Read-through import from legacy files.
-        return self._read_through_import_legacy(state)
+        return self._read_through_import_legacy(
+            state,
+            config_bytes=legacy_config_bytes,
+            hashes_bytes=legacy_hashes_bytes,
+            admitted=admitted,
+        )
 
-    def _read_through_import_legacy(self, state: QuickScaleState) -> QuickScaleState:
+    def _read_through_import_legacy(
+        self,
+        state: QuickScaleState,
+        *,
+        config_bytes: bytes | None = None,
+        hashes_bytes: bytes | None = None,
+        admitted: bool = False,
+    ) -> QuickScaleState:
         """Import legacy ``config.yml`` and ``file_hashes.yml`` into state.
 
         This is called only when ``state.yml`` lacks consolidated sections.
         Legacy module-tracking metadata from ``config.yml`` is merged into
         the module states, and legacy file hashes from ``file_hashes.yml``
-        are merged into ``managed_files``.
+        are merged into ``managed_files``.  Caller-admitted bytes replace the
+        corresponding live read.
 
         The returned state is not persisted; callers should save it if they
         want to materialize the consolidation.
 
         """
         # F-EXCEPTION: F12.2
-        # Pre-M2 projects may still need legacy config.yml/file_hashes.yml
+        # Older projects may still need legacy config.yml/file_hashes.yml
         # read-through import until consolidated state is materialized. Log
-        # and skip stale legacy data so the one-time M2 migration is not blocked.
-        legacy_config = self._load_legacy_config(context="for read-through import")
+        # and skip stale legacy data so state consolidation is not blocked.
+        legacy_config = self._load_legacy_config(
+            context="for read-through import",
+            payload=config_bytes,
+            admitted=admitted,
+        )
         merge_legacy_module_tracking(state.modules, legacy_config)
 
-        legacy_hashes = self._load_legacy_hashes(context="for read-through import")
+        legacy_hashes = self._load_legacy_hashes(
+            context="for read-through import",
+            payload=hashes_bytes,
+            admitted=admitted,
+        )
         merge_legacy_file_hashes(state.managed_files, legacy_hashes)
 
         return state
 
-    def _load_legacy_config(self, *, context: str) -> ModuleConfig | None:
+    def _load_legacy_config(
+        self,
+        *,
+        context: str,
+        payload: bytes | None = None,
+        admitted: bool = False,
+    ) -> ModuleConfig | None:
         """Load legacy ``config.yml``, logging and skipping a stale file."""
         # Import legacy module tracking from config.yml.
         try:
+            if admitted:
+                return load_config_bytes(payload) if payload is not None else None
+            if payload is not None:
+                return load_config_bytes(payload)
             return self.load_config()
         except (ConfigError, OSError, yaml.YAMLError) as error:
             logger.warning(
@@ -172,9 +243,19 @@ class ProjectStateManager:
             )
             return None
 
-    def _load_legacy_hashes(self, *, context: str) -> dict[str, ManagedFileHash]:
+    def _load_legacy_hashes(
+        self,
+        *,
+        context: str,
+        payload: bytes | None = None,
+        admitted: bool = False,
+    ) -> dict[str, ManagedFileHash]:
         """Load legacy ``file_hashes.yml``, logging and skipping a stale file."""
         try:
+            if admitted:
+                return parse_managed_file_hashes(payload) if payload is not None else {}
+            if payload is not None:
+                return parse_managed_file_hashes(payload)
             return self.load_managed_file_hashes()
         except StateError as error:
             logger.warning(
@@ -184,9 +265,15 @@ class ProjectStateManager:
             )
             return {}
 
-    def save_state(self, state: QuickScaleState) -> None:
+    def save_state(
+        self,
+        state: QuickScaleState,
+        *,
+        payload: dict[str, Any] | None = None,
+        verify: Callable[[], None] | None = None,
+    ) -> bytes:
         """Persist ``.quickscale/state.yml`` via the existing ``StateManager``."""
-        self._state_manager.save(state)
+        return self._state_manager.save(state, payload=payload, verify=verify)
 
     # ------------------------------------------------------------------
     # Config (.quickscale/config.yml)
@@ -271,7 +358,7 @@ class ProjectStateManager:
         caller can report both the path and the expected hash. The current
         hash, if any, is recomputed here and not stored on the record.
 
-        Phase 2 (M2): reads authoritative ``state.yml.managed_files`` first.
+        Reads authoritative ``state.yml.managed_files`` first.
         Falls back to the legacy ``file_hashes.yml`` ledger only when the
         consolidated section is absent from state.
         """
@@ -302,18 +389,16 @@ class ProjectStateManager:
     def _load_managed_file_records_for_drift(self) -> dict[str, ManagedFileHash]:
         """Load managed-file hash records from the authoritative source.
 
-        Phase 2 (M2) priority:
+        Read priority:
 
         1. ``state.yml.managed_files`` — consolidated authoritative records.
         2. ``file_hashes.yml`` — legacy fallback, only when the consolidated
            section is absent from state.
 
         Note:
-            This method is explicitly OUTSIDE F12.2 scope. Its legacy
-            fallback to ``file_hashes.yml`` is a drift-detection design
-            choice, not an M2 migration compatibility path.  F12.2 covers
-            only the read-through import in ``_read_through_import_legacy``
-            and ``materialize_authoritative_state``.
+            This legacy fallback supports drift detection, not state
+            consolidation. Read-through import and materialization handle
+            state consolidation separately.
         """
         # Try consolidated state.yml first.
         if self._state_file_has_consolidated_sections():
@@ -371,7 +456,7 @@ class ProjectStateManager:
                 )
 
         # 2. Fall back to validated quickscale.yml.
-        # SA18.6: validation errors propagate — a malformed or invalid
+        # Validation errors propagate — a malformed or invalid
         # quickscale.yml must fail loudly, not be indistinguishable from
         # "no project here."
         quickscale_yml = self.project_path / "quickscale.yml"
@@ -390,7 +475,7 @@ class ProjectStateManager:
     def _read_raw_project_timestamps(self) -> tuple[str, str] | None:
         """Read project timestamps from raw ``state.yml`` without fabrication.
 
-        CR-M5-P3-006: ``StateManager.load()`` fills in ``datetime.now()``
+        ``StateManager.load()`` fills in ``datetime.now()``
         when ``created_at`` or ``last_applied`` are absent from the YAML.
         This helper bypasses that default and returns the raw values only
         when both are explicitly present in the on-disk file.
@@ -432,7 +517,7 @@ class ProjectStateManager:
         """
         # F-EXCEPTION: F12.2
         # Materialization still consumes legacy config.yml/file_hashes.yml
-        # during the bounded M2 compatibility window; log-and-skip behavior
+        # during the state consolidation compatibility window; log-and-skip behavior
         # keeps stale legacy inputs from blocking consolidation.
         # Already consolidated — nothing to materialize.
         if self._state_file_has_consolidated_sections():
@@ -454,7 +539,7 @@ class ProjectStateManager:
         legacy_config = self._load_legacy_config(context="during materialization")
         legacy_hashes = self._load_legacy_hashes(context="during materialization")
 
-        # CR-M5-P3-006: preserve authoritative project timestamps from
+        # Preserve authoritative project timestamps from
         # raw state.yml when available.  When no authoritative timestamp
         # source exists, abort rather than fabricate timestamps.
         timestamps = self._read_raw_project_timestamps()
@@ -472,7 +557,7 @@ class ProjectStateManager:
         # Only persist when new data was added from legacy sources or
         # when creating a brand-new state from scratch.  Skipping the
         # save for unchanged states avoids unnecessary YAML
-        # re-serialization that could alter quoting (F12.2).
+        # re-serialization that could alter quoting.
         if _should_persist_materialized_state(
             existing_state, legacy_config, legacy_hashes
         ):
@@ -549,7 +634,7 @@ def _build_materialized_state(
 
     # The project contract and its adopted step ids are authoritative
     # project state; materialization must carry them forward rather than
-    # erase them (SA207).
+    # erase them.
     project_contract = (
         existing_state.project.project_contract if existing_state is not None else None
     )
@@ -573,4 +658,7 @@ def _build_materialized_state(
         ),
         modules=modules,
         managed_files=managed_files,
+        managed_regions=(
+            dict(existing_state.managed_regions) if existing_state is not None else {}
+        ),
     )

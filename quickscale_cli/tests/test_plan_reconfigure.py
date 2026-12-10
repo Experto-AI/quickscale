@@ -204,7 +204,7 @@ class TestPlanReconfigureWithState:
             result = runner.invoke(plan, ["--reconfigure"], input="n\nn\n")
 
             assert result.exit_code != 0
-            assert "QUICKSCALE_LISTINGS_PER_PAGE" in result.output
+            assert "QS_LISTINGS_PER_PAGE" in result.output
             assert (
                 "Listings module configuration is incomplete for this planner update"
                 in result.output

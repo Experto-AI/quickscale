@@ -7,17 +7,17 @@ MODULE_INSTALLED_APPS: list[str] = ['rest_framework', 'django_filters', 'markdow
 
 MODULE_MIDDLEWARE: list[str] = []
 
-MODULE_SETTINGS: dict[str, object] = {'QUICKSCALE_LISTINGS_API_RATE_LIMIT': '90/hour',
- 'QUICKSCALE_LISTINGS_ENABLED': True,
- 'QUICKSCALE_LISTINGS_PER_PAGE': 12}
+MODULE_SETTINGS: dict[str, object] = {'QS_LISTINGS_API_RATE_LIMIT': '90/hour',
+ 'QS_LISTINGS_ENABLED': True,
+ 'QS_LISTINGS_PER_PAGE': 12}
 
-MODULE_SETTINGS_SCHEMA: dict[str, dict[str, dict[str, object]]] = {'listings': {'api_rate_limit': {'setting': 'QUICKSCALE_LISTINGS_API_RATE_LIMIT',
+MODULE_SETTINGS_SCHEMA: dict[str, dict[str, dict[str, object]]] = {'listings': {'api_rate_limit': {'setting': 'QS_LISTINGS_API_RATE_LIMIT',
                                  'type': 'string',
                                  'validation': {'pattern': '^\\d+/(second|minute|hour|day)$'}},
-              'enabled': {'setting': 'QUICKSCALE_LISTINGS_ENABLED',
+              'enabled': {'setting': 'QS_LISTINGS_ENABLED',
                           'type': 'boolean',
                           'validation': {}},
-              'per_page': {'setting': 'QUICKSCALE_LISTINGS_PER_PAGE',
+              'per_page': {'setting': 'QS_LISTINGS_PER_PAGE',
                            'type': 'integer',
                            'validation': {'min': 1}}}}
 

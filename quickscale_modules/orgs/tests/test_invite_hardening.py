@@ -85,8 +85,8 @@ def test_orgs_wiring_contributes_the_invite_throttle_scopes() -> None:
     """The orgs wiring ships both invitation scopes with their option rate."""
     spec = _orgs_manifest_adapter({})
 
-    assert spec.settings["QUICKSCALE_ORGS_INVITE_RATE_LIMIT"] == "20/day"
-    assert spec.settings["QUICKSCALE_ORGS_PENDING_INVITATION_LIMIT"] == 50
+    assert spec.settings["QS_ORGS_INVITE_RATE_LIMIT"] == "20/day"
+    assert spec.settings["QS_ORGS_PENDING_INVITATION_LIMIT"] == 50
     assert dict(spec.throttle_scopes) == {
         "quickscale_orgs_invite": "20/day",
         "quickscale_orgs_invite_organization": "20/day",
@@ -97,7 +97,7 @@ def test_orgs_wiring_carries_the_configured_invite_rate() -> None:
     """Both scope rates are the invite_rate_limit option, whitespace stripped."""
     spec = _orgs_manifest_adapter({"invite_rate_limit": " 7/hour "})
 
-    assert spec.settings["QUICKSCALE_ORGS_INVITE_RATE_LIMIT"] == "7/hour"
+    assert spec.settings["QS_ORGS_INVITE_RATE_LIMIT"] == "7/hour"
     assert dict(spec.throttle_scopes) == {
         "quickscale_orgs_invite": "7/hour",
         "quickscale_orgs_invite_organization": "7/hour",
@@ -162,7 +162,7 @@ def test_html_invite_view_returns_429_past_the_scope_rate(
     client, settings, captured_invites, django_capture_on_commit_callbacks
 ) -> None:
     """The HTML members invite path is throttled per sender."""
-    settings.QUICKSCALE_ORGS_MODE = "saas"
+    settings.QS_ORGS_MODE = "saas"
     organization = Organization.objects.create(name="Throttled", slug="throttled")
     admin = _admin(organization)
     client.force_login(admin)
@@ -197,7 +197,7 @@ def test_html_invite_view_throttles_the_organization_across_senders(
     client, settings, captured_invites, django_capture_on_commit_callbacks
 ) -> None:
     """Two senders of one organization share the organization's send budget."""
-    settings.QUICKSCALE_ORGS_MODE = "saas"
+    settings.QS_ORGS_MODE = "saas"
     organization = Organization.objects.create(name="Aggregate", slug="aggregate")
     other_organization = Organization.objects.create(
         name="Other Aggregate", slug="other-aggregate"
@@ -261,7 +261,7 @@ def test_api_invite_view_returns_429_past_the_scope_rate(
     client, settings, captured_invites
 ) -> None:
     """The JSON invite path is throttled through the same scopes."""
-    settings.QUICKSCALE_ORGS_MODE = "saas"
+    settings.QS_ORGS_MODE = "saas"
     organization = Organization.objects.create(
         name="Api Throttled", slug="api-throttled"
     )
@@ -293,7 +293,7 @@ def test_api_invite_view_throttles_the_organization_across_senders(
     client, settings, captured_invites
 ) -> None:
     """The JSON path shares one organization budget across its senders."""
-    settings.QUICKSCALE_ORGS_MODE = "saas"
+    settings.QS_ORGS_MODE = "saas"
     organization = Organization.objects.create(
         name="Api Aggregate", slug="api-aggregate"
     )
@@ -334,7 +334,7 @@ def test_unauthorized_callers_cannot_exhaust_the_organization_budget(
     client, settings, captured_invites
 ) -> None:
     """Only an authorized invite attempt consumes the organization budget."""
-    settings.QUICKSCALE_ORGS_MODE = "saas"
+    settings.QS_ORGS_MODE = "saas"
     organization = Organization.objects.create(name="Guarded", slug="guarded")
     admin = _admin(organization)
     outsider = get_user_model().objects.create_user(
@@ -411,7 +411,7 @@ def test_html_organization_refusal_keeps_the_sender_budget(
     client, settings, captured_invites, django_capture_on_commit_callbacks
 ) -> None:
     """A refused organization bucket leaves the sender's budget untouched."""
-    settings.QUICKSCALE_ORGS_MODE = "saas"
+    settings.QS_ORGS_MODE = "saas"
     organization = Organization.objects.create(name="Refused Org", slug="refused-org")
     fresh_organization = Organization.objects.create(name="Fresh Org", slug="fresh-org")
     sender = _admin(organization)
@@ -469,7 +469,7 @@ def test_api_organization_refusal_keeps_the_sender_budget(
     client, settings, captured_invites
 ) -> None:
     """The JSON path leaves the sender's budget untouched on a refusal too."""
-    settings.QUICKSCALE_ORGS_MODE = "saas"
+    settings.QS_ORGS_MODE = "saas"
     organization = Organization.objects.create(name="Api Refused", slug="api-refused")
     fresh_organization = Organization.objects.create(name="Api Fresh", slug="api-fresh")
     sender = _admin(organization)
@@ -524,8 +524,8 @@ def test_pending_cap_refuses_the_next_invitation(
     client, settings, captured_invites, django_capture_on_commit_callbacks
 ) -> None:
     """The organization's pending cap is enforced under its row lock."""
-    settings.QUICKSCALE_ORGS_MODE = "saas"
-    settings.QUICKSCALE_ORGS_PENDING_INVITATION_LIMIT = 1
+    settings.QS_ORGS_MODE = "saas"
+    settings.QS_ORGS_PENDING_INVITATION_LIMIT = 1
     organization = Organization.objects.create(name="Capped", slug="capped")
     admin = _admin(organization)
     OrganizationInvitation.objects.create(
@@ -553,8 +553,8 @@ def test_pending_cap_ignores_expired_and_accepted_rows(
     client, settings, captured_invites, django_capture_on_commit_callbacks
 ) -> None:
     """Only active pending invitations count against the cap."""
-    settings.QUICKSCALE_ORGS_MODE = "saas"
-    settings.QUICKSCALE_ORGS_PENDING_INVITATION_LIMIT = 1
+    settings.QS_ORGS_MODE = "saas"
+    settings.QS_ORGS_PENDING_INVITATION_LIMIT = 1
     organization = Organization.objects.create(name="Relaxed", slug="relaxed")
     admin = _admin(organization)
     OrganizationInvitation.objects.create(
@@ -588,8 +588,8 @@ def test_cap_refused_attempts_do_not_spend_either_budget(
     client, settings, captured_invites
 ) -> None:
     """Cap-refused attempts leave both shared budgets untouched."""
-    settings.QUICKSCALE_ORGS_MODE = "saas"
-    settings.QUICKSCALE_ORGS_PENDING_INVITATION_LIMIT = 1
+    settings.QS_ORGS_MODE = "saas"
+    settings.QS_ORGS_PENDING_INVITATION_LIMIT = 1
     organization = Organization.objects.create(name="Cap Budget", slug="cap-budget")
     first = _admin(organization)
     second = _admin(organization, username="cap-second")
@@ -651,7 +651,7 @@ def test_html_invitation_send_failure_is_logged_and_surfaced(
     client, settings, monkeypatch, caplog
 ) -> None:
     """A failed invitation email keeps the invitation and warns the inviter."""
-    settings.QUICKSCALE_ORGS_MODE = "saas"
+    settings.QS_ORGS_MODE = "saas"
     organization = Organization.objects.create(name="Best Effort", slug="best-effort")
     admin = _admin(organization)
     client.force_login(admin)
@@ -686,7 +686,7 @@ def test_api_invitation_send_failure_reports_a_delivery_status(
     client, settings, monkeypatch, caplog
 ) -> None:
     """The JSON path answers 201 with a failed delivery status, never a 500."""
-    settings.QUICKSCALE_ORGS_MODE = "saas"
+    settings.QS_ORGS_MODE = "saas"
     organization = Organization.objects.create(
         name="Api Best Effort", slug="api-best-effort"
     )
@@ -730,7 +730,7 @@ def test_api_invitation_provider_failure_reports_failed_status(
     )
 
     ensure_default_settings()
-    settings.QUICKSCALE_ORGS_MODE = "saas"
+    settings.QS_ORGS_MODE = "saas"
     organization = Organization.objects.create(
         name="Provider Failure", slug="provider-failure"
     )
@@ -776,7 +776,7 @@ def test_invitation_send_programming_error_stays_visible(
     client, settings, monkeypatch
 ) -> None:
     """Only notifications' own error is best-effort (rule 43)."""
-    settings.QUICKSCALE_ORGS_MODE = "saas"
+    settings.QS_ORGS_MODE = "saas"
     organization = Organization.objects.create(
         name="Broken Sender", slug="broken-sender"
     )
@@ -819,7 +819,7 @@ def test_invitation_context_carries_the_model_bounded_text(
     Nothing is truncated on the way in: the producer stores the same spelling
     the account scrub matches later, and the fields themselves bound it.
     """
-    settings.QUICKSCALE_ORGS_MODE = "saas"
+    settings.QS_ORGS_MODE = "saas"
     organization = Organization.objects.create(name="N" * 255, slug="bounded-org")
     long_name = "F" * 150 + " " + "L" * 150
     admin = _admin(
@@ -860,7 +860,7 @@ def test_long_inviter_name_is_bounded_and_still_anonymized(
     )
 
     ensure_default_settings()
-    settings.QUICKSCALE_ORGS_MODE = "saas"
+    settings.QS_ORGS_MODE = "saas"
     organization = Organization.objects.create(name="Long Inviter", slug="long-inviter")
     long_name = "F" * 150 + " " + "L" * 150
     admin = _admin(

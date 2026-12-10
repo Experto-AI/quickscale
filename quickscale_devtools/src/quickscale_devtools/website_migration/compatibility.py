@@ -1,5 +1,7 @@
 """Effective runtime launcher/settings compatibility checks."""
 
+import ast
+
 from .constants import (
     _GUNICORN_SHELL_WORD,
     _REQUIRED_RUNTIME_COMMANDS,
@@ -27,6 +29,20 @@ from .start_sh import _start_sh_reachable_logical_lines
 import json
 import re
 from pathlib import Path
+
+
+#: Environment names retired by the QS_ core/CLI/deploy rename.
+#: A donor settings module that still reads one of these must adopt the
+#: current contract before it is migrated; the migration never reads an old
+#: name on the project's behalf.
+_LEGACY_ENV_NAMES: tuple[str, ...] = (
+    "RUNTIME_DATABASE_URL",
+    "RUNTIME_DB_ROLE",
+    "RUNTIME_DB_PASSWORD",
+    "QUICKSCALE_PRIVILEGED_COMMAND",
+    "QUICKSCALE_NON_DB_COMMAND",
+    "QUICKSCALE_ALLOW_BYPASSRLS",
+)
 
 
 def _render_effective_launcher_text(
@@ -368,8 +384,8 @@ def _collect_launcher_command_mismatches(
 ]:
     """Collect launcher command references and every mismatch they carry."""
     referenced_commands: dict[str, set[str]] = {
-        "QUICKSCALE_PRIVILEGED_COMMAND": set(),
-        "QUICKSCALE_NON_DB_COMMAND": set(),
+        "QS_PRIVILEGED_COMMAND": set(),
+        "QS_NON_DB_COMMAND": set(),
     }
     command_sources: dict[tuple[str, str], list[Path]] = {}
     package_mismatches: list[str] = []
@@ -413,6 +429,189 @@ def _collect_launcher_command_mismatches(
         command_sources,
         launcher_command_mismatches,
         package_mismatches,
+    )
+
+
+def _validate_legacy_env_names(report: WebsiteMigrationReport) -> None:
+    """Refuse a donor settings module that still reads a retired env name.
+
+    Runs after the design-layer check, so a pre-Tailwind donor keeps its
+    earlier adoption blocker and is not masked by the later rename.
+    """
+    donor = report.donor
+    if report.blockers or donor is None:
+        return
+    settings_path = donor.package_dir / "settings" / "production.py"
+    try:
+        settings_text = settings_path.read_text()
+    except OSError as exc:
+        _record_runtime_compatibility_failure(
+            report,
+            f"Unable to read effective production settings {settings_path}: {exc}",
+        )
+        return
+    legacy_names = [name for name in _LEGACY_ENV_NAMES if name in settings_text]
+    if not legacy_names:
+        return
+    _record_runtime_compatibility_failure(
+        report,
+        f"{settings_path} still reads the retired environment names "
+        f"{', '.join(legacy_names)}. Adopt the QS_ core, CLI and deploy names "
+        "(the sa486-env-var-rename-v3 contract step) and replace the retired "
+        "launcher and settings reads (the sa486-launcher-environment-contract "
+        "and sa486-generated-settings-environment-contract steps) before "
+        "migrating.",
+    )
+
+
+def _is_serving_gate(node: ast.expr) -> bool:
+    """Return whether *node* calls the generated serving probe."""
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "process_serves_requests"
+        and not node.args
+        and not node.keywords
+    )
+
+
+def _parent_nodes(tree: ast.AST) -> dict[int, ast.AST]:
+    """Return each node's parent in *tree*."""
+    parents: dict[int, ast.AST] = {}
+    for parent in ast.walk(tree):
+        for child in ast.iter_child_nodes(parent):
+            parents[id(child)] = parent
+    return parents
+
+
+def _gated_node_ids(tree: ast.AST) -> set[int]:
+    """Return the ids of every node inside a canonical serving gate's else branch.
+
+    The canonical gate is ``None if process_serves_requests() else ...``: its
+    else branch is evaluated only in a non-serving process.
+    """
+    gated: set[int] = set()
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.IfExp)
+            and isinstance(node.body, ast.Constant)
+            and node.body.value is None
+            and _is_serving_gate(node.test)
+        ):
+            gated.update(id(child) for child in ast.walk(node.orelse))
+    return gated
+
+
+def _key_consumer_ids(node: ast.AST, parents: dict[int, ast.AST]) -> set[int]:
+    """Return the calls and subscripts that consume *node* as a lookup key."""
+    consumers: set[int] = set()
+    child = node
+    parent = parents.get(id(child))
+    while parent is not None:
+        if isinstance(parent, ast.Call) and (
+            any(child is argument for argument in parent.args)
+            or any(child is keyword for keyword in parent.keywords)
+            or any(child is keyword.value for keyword in parent.keywords)
+        ):
+            consumers.add(id(parent))
+        elif isinstance(parent, ast.Subscript) and child is parent.slice:
+            consumers.add(id(parent))
+        child, parent = parent, parents.get(id(parent))
+    return consumers
+
+
+def _direct_database_url_read_lines(text: str) -> list[int] | None:
+    """Return DATABASE_URL lookup keys outside the canonical serving gate.
+
+    One rule: a ``DATABASE_URL`` string constant is a lookup key when it is a
+    call argument (positional or keyword value) or a subscript index.  The
+    constant is allowed only when every lookup that consumes it sits in a
+    non-serving branch, so a conditional key expression does not exempt the
+    unconditional lookup that receives it.  The rule is conservative: a gated
+    lookup passed on to another call (for example
+    ``str(None if process_serves_requests() else config("DATABASE_URL"))``) is
+    refused because the literal still sits inside that call's argument.
+    ``None`` means the settings could not be parsed; the caller refuses.
+    """
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return None
+    parents = _parent_nodes(tree)
+    gated = _gated_node_ids(tree)
+    lines: set[int] = set()
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Constant) and node.value == "DATABASE_URL"):
+            continue
+        consumers = _key_consumer_ids(node, parents)
+        if consumers and any(consumer not in gated for consumer in consumers):
+            lines.add(node.lineno)
+    return sorted(lines)
+
+
+def _validate_package_owned_env_reads(report: WebsiteMigrationReport) -> None:
+    """Refuse a donor whose effective production settings lack the package-owned reads.
+
+    A fresh-first recipient records the current adoption ids, so the
+    production settings it receives must carry every package-owned runtime-env
+    predicate the adoption steps check.  A pre-facade file's planned rewrite is
+    checked instead of its current bytes; a facade-shaped file that still reads
+    literals is refused.  The refusal happens before any mutation.
+    """
+    from .settings_facade import _plan_pre_facade_settings_rewrite
+
+    donor = report.donor
+    if report.blockers or donor is None:
+        return
+    settings_path = donor.package_dir / "settings" / "production.py"
+    try:
+        settings_text = settings_path.read_text()
+    except OSError as exc:
+        _record_runtime_compatibility_failure(
+            report,
+            f"Unable to read effective production settings {settings_path}: {exc}",
+        )
+        return
+    rewrite = _plan_pre_facade_settings_rewrite(settings_path)
+    effective_text = rewrite.rewritten_text if rewrite is not None else settings_text
+    missing = [
+        marker
+        for marker in (
+            "runtime_database_url(config)",
+            "privileged_command()",
+            "non_db_command()",
+            "bypass_rls_enabled()",
+            "allow_local_media(config)",
+            'None if process_serves_requests() else config("DATABASE_URL", default=None)',
+        )
+        if marker not in effective_text
+    ]
+    if not missing:
+        direct_reads = _direct_database_url_read_lines(effective_text)
+        if direct_reads is None:
+            _record_runtime_compatibility_failure(
+                report,
+                f"Unable to parse the effective production settings {settings_path} "
+                "for the serving-read check.",
+            )
+            return
+        if direct_reads:
+            _record_runtime_compatibility_failure(
+                report,
+                f"{settings_path} performs a direct DATABASE_URL lookup at line(s) "
+                f"{', '.join(str(line) for line in direct_reads)} outside the "
+                "serving-gated selection. Adopt the "
+                "sa486-runtime-database-selection-v3 step before migrating.",
+            )
+        return
+    _record_runtime_compatibility_failure(
+        report,
+        f"{settings_path} does not carry the package-owned runtime-env reads "
+        f"({', '.join(missing)}). Adopt the "
+        "sa486-generated-settings-environment-contract step (and the "
+        "sa486-launcher-environment-contract step for the launchers) before "
+        "migrating; this preflight does not merge the current settings shape "
+        "into an adopted file.",
     )
 
 
@@ -465,8 +664,8 @@ def _validate_runtime_compatibility(report: WebsiteMigrationReport) -> None:
 
     detail_parts = []
     for environment_name in (
-        "QUICKSCALE_PRIVILEGED_COMMAND",
-        "QUICKSCALE_NON_DB_COMMAND",
+        "QS_PRIVILEGED_COMMAND",
+        "QS_NON_DB_COMMAND",
     ):
         rendered = ", ".join(sorted(referenced_commands[environment_name])) or "(none)"
         detail_parts.append(f"{environment_name}: {rendered}")
@@ -476,8 +675,9 @@ def _validate_runtime_compatibility(report: WebsiteMigrationReport) -> None:
         rewrite_note = (
             f" The migration rewrites the donor's pre-facade database selection "
             f"(lines {pre_facade_rewrite.contract_lines[0]}-{pre_facade_rewrite.contract_lines[1]}) "
-            f"through the QuickScale runtime settings facade and carries these donor "
-            f"settings unchanged: {carried}."
+            f"and its local-media read through the QuickScale runtime settings "
+            f"facade and helper; it retains these donor setting names outside "
+            f"the rewritten selection: {carried}."
         )
     _append_check(
         report,

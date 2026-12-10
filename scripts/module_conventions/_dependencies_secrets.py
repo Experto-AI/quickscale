@@ -13,14 +13,14 @@ import ast
 from scripts.module_conventions.core import (
     _attribute_chain,
     _literal,
+    _string_assignments,
 )
 
-# Rule 35's one listed exception: orgs' RLS boot guard reads core's runtime-role
-# variables before settings load.
-CORE_RUNTIME_ROLE_ENV_VARS = (
-    "QUICKSCALE_ALLOW_BYPASSRLS",
-    "QUICKSCALE_PRIVILEGED_COMMAND",
-)
+# Rule 35's listed exception.  The env-var rename (SA372) is complete, so only
+# the ``QS_`` spelling stays listed: backups' restore gate reads the one-shot
+# destructive-restore flag the DR engine must not read itself and ``apply`` does
+# not project as a setting.
+BACKUPS_RESTORE_GATE_ENV_VAR = "QS_BACKUPS_ALLOW_RESTORE"
 
 
 def _environ_name_sets(tree: ast.Module) -> tuple[set[str], set[str], set[str]]:
@@ -54,6 +54,7 @@ def _environ_call_reference(
     os_names: set[str],
     environ_names: set[str],
     getenv_names: set[str],
+    assignments: dict[str, str],
 ) -> tuple[int, str | None] | None:
     """Return the reference a ``getenv`` / ``environ.get`` call records, if any."""
     chain = _attribute_chain(node.func)
@@ -68,6 +69,8 @@ def _environ_call_reference(
     if not (getenv_call or environ_get_call):
         return None
     literal = _literal(node.args[0]) if node.args else None
+    if not isinstance(literal, str) and node.args and isinstance(node.args[0], ast.Name):
+        literal = assignments.get(node.args[0].id)
     return node.lineno, literal if isinstance(literal, str) else None
 
 
@@ -76,6 +79,7 @@ def _environ_call_references(
     os_names: set[str],
     environ_names: set[str],
     getenv_names: set[str],
+    assignments: dict[str, str],
 ) -> tuple[list[tuple[int, str | None]], set[int]]:
     """Return the call references and the node ids a later pass must skip."""
     references: list[tuple[int, str | None]] = []
@@ -83,7 +87,9 @@ def _environ_call_references(
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
-        reference = _environ_call_reference(node, os_names, environ_names, getenv_names)
+        reference = _environ_call_reference(
+            node, os_names, environ_names, getenv_names, assignments
+        )
         if reference is None:
             continue
         references.append(reference)
@@ -98,6 +104,7 @@ def _environ_path_references(
     os_names: set[str],
     environ_names: set[str],
     handled: set[int],
+    assignments: dict[str, str],
 ) -> list[tuple[int, str | None]]:
     """Return subscript, attribute, and bare-name environment references."""
     references: list[tuple[int, str | None]] = []
@@ -108,6 +115,8 @@ def _environ_path_references(
             chain = _attribute_chain(node.value)
             if chain is not None and _environ_path(chain, os_names, environ_names):
                 literal = _literal(node.slice)
+                if not isinstance(literal, str) and isinstance(node.slice, ast.Name):
+                    literal = assignments.get(node.slice.id)
                 references.append((node.lineno, literal if isinstance(literal, str) else None))
                 handled.add(id(node.value))
         elif isinstance(node, ast.Attribute) and node.attr == "environ":
@@ -123,12 +132,15 @@ def _environ_references(tree: ast.Module) -> list[tuple[int, str | None]]:
     """
     Rule 35: every ``os.getenv`` / ``os.environ`` use and its literal name.
 
-    Import aliases of ``os``, ``os.environ``, and ``os.getenv`` are followed.
-    A use whose variable name is not a string literal records ``None``.  A
-    call or subscript marks the receiver it belongs to, so one use is reported
-    once.
+    Import aliases of ``os``, ``os.environ``, and ``os.getenv`` are followed,
+    and a name bound to a string constant resolves to its value.  A use whose
+    variable name is not a string literal records ``None``.  A call or
+    subscript marks the receiver it belongs to, so one use is reported once.
     """
     os_names, environ_names, getenv_names = _environ_name_sets(tree)
-    references, handled = _environ_call_references(tree, os_names, environ_names, getenv_names)
-    references.extend(_environ_path_references(tree, os_names, environ_names, handled))
+    assignments = _string_assignments(tree)
+    references, handled = _environ_call_references(
+        tree, os_names, environ_names, getenv_names, assignments
+    )
+    references.extend(_environ_path_references(tree, os_names, environ_names, handled, assignments))
     return references

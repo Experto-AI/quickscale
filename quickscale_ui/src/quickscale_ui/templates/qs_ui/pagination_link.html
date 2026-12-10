@@ -1,0 +1,1 @@
+{% if href %}<a class="qs-pagination-link" href="{{ href }}"{% if current %} aria-current="page"{% endif %}{{ attributes }}>{{ content }}</a>{% else %}<span class="qs-pagination-link"{% if current %} aria-current="page"{% endif %}{% if disabled %} aria-disabled="true"{% endif %}{{ attributes }}>{{ content }}</span>{% endif %}

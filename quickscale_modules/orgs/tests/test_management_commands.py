@@ -172,7 +172,7 @@ def test_promote_to_saas_fills_blank_personal_slug_from_owner_and_prints_setting
 
     assert organization.slug == "solo-owner"
     assert "personal_slug=<blank> -> solo-owner" in stdout.getvalue()
-    assert "QUICKSCALE_ORGS_MODE = 'saas'" in stdout.getvalue()
+    assert "QS_ORGS_MODE = 'saas'" in stdout.getvalue()
 
 
 @pytest.mark.django_db
@@ -375,7 +375,7 @@ def test_purge_organization_slug_preflight_fails_on_missing_slug() -> None:
         )
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_purge_organization_missing_uuid_no_tombstone_errors() -> None:
     """--organization-id with a live UUID miss and no tombstone must error."""
     missing_uuid = "00000000-0000-0000-0000-000000000001"
@@ -392,7 +392,7 @@ def test_purge_organization_missing_uuid_no_tombstone_errors() -> None:
         )
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_purge_organization_missing_uuid_with_tombstone_is_noop() -> None:
     """--organization-id with a tombstoned UUID must return no-op success."""
     purged_org_id = uuid_lib.uuid4()
@@ -459,7 +459,7 @@ def test_purge_organization_dry_run_is_noop() -> None:
     assert OrganizationInvitation.objects.filter(organization=organization).count() == 1
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_purge_organization_reserved_org_refused() -> None:
     """quickscale_orgs_purge_organization must refuse to purge a reserved (System) organization."""
     system_org = Organization.objects.get_system_org()
@@ -519,7 +519,7 @@ def test_purge_organization_invitations_appear_in_dry_run_counts() -> None:
     assert "Organization invitations: 3" in output
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_purge_organization_creates_tombstone() -> None:
     """A successful purge must create a tombstone record."""
     owner = get_user_model().objects.create_user(
@@ -554,7 +554,7 @@ def test_purge_organization_creates_tombstone() -> None:
     assert OrganizationTombstone.objects.filter(organization_id=org_id).exists()
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_purge_organization_rerun_after_purge_is_noop() -> None:
     """Rerunning quickscale_orgs_purge_organization after a successful purge must return no-op."""
     owner = get_user_model().objects.create_user(
@@ -618,7 +618,7 @@ def test_purge_organization_rejects_invalid_uuid_format() -> None:
         )
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_purge_organization_deletes_memberships_and_invitations() -> None:
     """A successful purge must delete memberships and invitations."""
     owner = get_user_model().objects.create_user(
@@ -671,7 +671,7 @@ def test_purge_organization_deletes_memberships_and_invitations() -> None:
     assert OrganizationInvitation.objects.filter(organization_id=org_id).count() == 0
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_purge_organization_one_owner_multi_member_succeeds() -> None:
     """quickscale_orgs_purge_organization must succeed for a one-owner/multi-member org.
 
@@ -738,7 +738,7 @@ def test_purge_organization_one_owner_multi_member_succeeds() -> None:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("dry_run", [False, True], ids=["purge", "dry-run"])
 def test_purge_organization_refuses_live_stripe_subscription(
     dry_run: bool,
@@ -823,7 +823,7 @@ def test_purge_organization_refuses_live_stripe_subscription(
     ).exists()
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_purge_organization_with_terminal_billing_rows() -> None:
     """Terminal billing rows purge successfully, including the customer identity."""
     from quickscale_modules_billing.models import (
@@ -941,7 +941,7 @@ def test_purge_organization_with_terminal_billing_rows() -> None:
     assert OrganizationTombstone.objects.filter(organization_id=org_id).exists()
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("dry_run", [False, True], ids=["purge", "dry-run"])
 def test_purge_organization_refuses_current_subscription_without_provider_id(
     dry_run: bool,
@@ -996,7 +996,7 @@ def test_purge_organization_refuses_current_subscription_without_provider_id(
         reset_current_org_id()
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("dry_run", [False, True], ids=["purge", "dry-run"])
 @pytest.mark.parametrize(
     "future_expiry", [False, True], ids=["unknown-expiry", "future-expiry"]
@@ -1089,7 +1089,7 @@ def test_purge_organization_resolves_a_sessionless_pending_checkout(
     ).exists()
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("dry_run", [False, True], ids=["purge", "dry-run"])
 def test_purge_organization_keeps_a_fresh_sessionless_checkout_open(
     dry_run: bool,
@@ -1144,7 +1144,7 @@ def test_purge_organization_keeps_a_fresh_sessionless_checkout_open(
     assert Organization.objects.filter(pk=organization.pk).exists()
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("dry_run", [False, True], ids=["purge", "dry-run"])
 def test_purge_organization_refuses_a_sessionless_checkout_still_open_at_the_provider(
     dry_run: bool,
@@ -1206,7 +1206,7 @@ def test_purge_organization_refuses_a_sessionless_checkout_still_open_at_the_pro
     ).exists()
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("dry_run", [False, True], ids=["purge", "dry-run"])
 def test_purge_organization_refuses_open_purchase_checkout(dry_run: bool) -> None:
     """A provider-open one-time Checkout blocks both purge and dry run."""
@@ -1447,7 +1447,7 @@ def test_purge_organization_refuses_completed_checkout_past_local_expiry(
     ).exists()
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_purge_organization_rollback_on_error() -> None:
     """If anything fails inside the purge transaction, all rows must remain intact."""
     from unittest.mock import patch
@@ -1534,7 +1534,7 @@ def test_purge_organization_rollback_on_error() -> None:
     assert not OrganizationTombstone.objects.filter(organization_id=org_id).exists()
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_purge_organization_slug_reuse_safe() -> None:
     """After a successful purge, a new organization with the same slug must be creatable."""
     owner = get_user_model().objects.create_user(
@@ -1696,7 +1696,7 @@ def test_purge_organization_slug_preflight_refuses_system_org() -> None:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_purge_organization_refuses_personal_org_by_default(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1774,7 +1774,7 @@ def test_purge_organization_slug_preflight_refuses_personal_org() -> None:
     assert Organization.objects.filter(pk=organization.pk).exists()
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_purge_organization_force_overrides_system_org_guard() -> None:
     """--force must allow purging the System organization."""
     system_org = Organization.objects.get_system_org()
@@ -1796,7 +1796,7 @@ def test_purge_organization_force_overrides_system_org_guard() -> None:
     assert OrganizationTombstone.objects.filter(organization_id=system_org.pk).exists()
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_purge_organization_force_overrides_personal_org_guard() -> None:
     """--force must allow purging a personal organization."""
     owner = get_user_model().objects.create_user(
@@ -2227,7 +2227,7 @@ def test_control_plane_organization_children_are_discovered_from_metadata() -> N
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_purge_organization_deletes_social_rows() -> None:
     """quickscale_orgs_purge_organization must delete SocialLink rows."""
     from quickscale_modules_social.models import SocialLink
@@ -2263,7 +2263,7 @@ def test_purge_organization_deletes_social_rows() -> None:
     assert OrganizationTombstone.objects.filter(organization_id=org_id).exists()
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_purge_organization_deletes_forms_rows() -> None:
     """quickscale_orgs_purge_organization must delete Form rows (with FormSubmission PROTECT)."""
     from quickscale_modules_forms.models import Form, FormSubmission
@@ -2296,7 +2296,7 @@ def test_purge_organization_deletes_forms_rows() -> None:
     assert OrganizationTombstone.objects.filter(organization_id=org_id).exists()
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_purge_organization_deletes_listings_rows() -> None:
     """quickscale_orgs_purge_organization must delete Listing rows."""
     from quickscale_modules_listings.models import Listing
@@ -2324,7 +2324,7 @@ def test_purge_organization_deletes_listings_rows() -> None:
     assert OrganizationTombstone.objects.filter(organization_id=org_id).exists()
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_purge_organization_deletes_project_owned_child_rows() -> None:
     """A project-owned protected child purges without a command registry edit."""
     from tests.project_tenant_app.models import ProjectListing, ProjectListingImage
@@ -2361,7 +2361,7 @@ def test_purge_organization_deletes_project_owned_child_rows() -> None:
     assert OrganizationTombstone.objects.filter(organization_id=org_id).exists()
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_purge_organization_deletes_project_owned_self_protected_rows() -> None:
     """A project-owned self-PROTECT tree purges in one organization-wide delete."""
     from tests.project_tenant_app.models import ProjectFolder
@@ -2404,7 +2404,7 @@ def test_purge_organization_deletes_project_owned_self_protected_rows() -> None:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_purge_refuses_rows_carrying_provider_backed_project_values() -> None:
     """A declared provider-backed project value refuses dry-run and purge."""
     from django.core.management.base import CommandError
@@ -2463,7 +2463,7 @@ def test_purge_refuses_rows_carrying_provider_backed_project_values() -> None:
     assert OrganizationTombstone.objects.filter(organization_id=org_id).count() == 0
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_purge_deletes_rows_without_provider_backed_values() -> None:
     """An empty provider-backed field and a non-provider field do not refuse."""
     from tests.provider_id_app.models import ProjectProviderRecord
@@ -2592,7 +2592,7 @@ def test_provider_backed_guard_serializes_concurrent_project_updates(
     assert OrganizationTombstone.objects.filter(organization_id=org_id).exists()
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_purge_organization_deletes_blog_rows() -> None:
     """quickscale_orgs_purge_organization must delete Post, Category, and Tag rows."""
     from quickscale_modules_blog.models import Category, Post, Tag
@@ -2630,7 +2630,7 @@ def test_purge_organization_deletes_blog_rows() -> None:
     assert OrganizationTombstone.objects.filter(organization_id=org_id).exists()
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_purge_organization_deletes_crm_rows() -> None:
     """quickscale_orgs_purge_organization must delete Company rows (and protect-safe ordering)."""
     from quickscale_modules_crm.models import (
@@ -2751,7 +2751,7 @@ def test_purge_organization_dry_run_counts_all_modules() -> None:
     assert Organization.objects.filter(pk=org_id).exists()
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_purge_organization_clears_social_cache() -> None:
     """quickscale_orgs_purge_organization must invalidate social cache keys (CR-T117-R2).
 
@@ -2853,7 +2853,7 @@ def test_purge_cache_failure_happens_after_database_commit() -> None:
     assert OrganizationTombstone.objects.filter(organization_id=org_id).exists()
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_purge_tombstone_retry_heals_social_cache() -> None:
     """A rerun after post-commit cache failure retries invalidation."""
     from django.core.cache import cache

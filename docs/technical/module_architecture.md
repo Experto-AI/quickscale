@@ -34,7 +34,7 @@ User-editable configuration file. See [plan-apply-system.md § Schema Definition
 
 ### **Applied State Schema** (`.quickscale/state.yml`)
 
-System-managed; the sole authoritative applied-state store. Canonical shape, including per-module tracking fields (`prefix`, `branch`, `installed_at`) and `managed_files`: [plan-apply-system.md § Schema Definitions](./plan-apply-system.md#quickscalestateyml-applied-state--sole-authoritative-store).
+System-managed; the sole authoritative applied-state store. Canonical shape, including per-module tracking fields (`prefix`, `branch`, `installed_at`) and managed-file/region hash records (`managed_files`, `managed_regions`): [plan-apply-system.md § Schema Definitions](./plan-apply-system.md#quickscalestateyml-applied-state--sole-authoritative-store).
 
 Legacy `config.yml` and `file_hashes.yml` are compatibility inputs only: read-through imported when `state.yml` lacks the consolidated sections, ignored otherwise. Leftover legacy files are ignored debris.
 
@@ -58,6 +58,7 @@ Legacy `config.yml` and `file_hashes.yml` are compatibility inputs only: read-th
 - ❌ NEVER re-execute already-applied modules
 - ✅ Skip modules that are already embedded
 - ✅ Only embed modules that appear in desired state but not in applied state
+- ✅ Managed wiring is generated from the module set recorded in applied state, so a module present only in desired state while embedding is skipped (`--no-modules`) stays pending and does not reach generated settings, URLs, or project generation output; the later `.env.example` sync still follows desired configuration
 - ✅ Remove modules that were applied but no longer appear in desired state
 
 ### **State Integrity**
@@ -66,13 +67,23 @@ Legacy `config.yml` and `file_hashes.yml` are compatibility inputs only: read-th
 - ✅ Include timestamps plus canonical installed module version/commit metadata for auditing
 - ✅ Never repair state from manual edits — reject an invalid format outright
 - ✅ Hold an advisory lock (`.quickscale/<name>.lock`, exclusive-create, fail-fast)
-  around every `state.yml` read/modify/write so concurrent `apply` fails closed
-  instead of racing
-- ✅ Recovery state is separate: `.quickscale/apply-recovery.yml` holds only the
-  saga-model resume checkpoint and diagnostic progress, and
+  around every `state.yml` read/modify/write so concurrent apply, update and
+  remove operations fail closed instead of racing
+- ✅ Recovery state is separate: `.quickscale/apply-recovery.yml` holds recovery
+  metadata as defined by the [Plan/Apply Contract](implementation_contract.md#planapply-architecture), and
   `.quickscale/update-journal.yml` holds only an interrupted update's pre-pull
-  commit and module targets; the next update resumes that set and applied state
-  stays in `.quickscale/state.yml`
+  commit, module targets and the digests of the tracking files and module trees
+  it writes; the next update resumes that set, refusing a commit or unrecorded
+  change it would restore over, and applied state stays in `.quickscale/state.yml`.
+  `quickscale apply`, `quickscale deploy railway` and `quickscale remove` refuse
+  while the journal is pending; apply and deploy recheck it under the operation
+  lock before any state write or remote dispatch, deploy also refuses a pending
+  apply recovery ledger there, and `quickscale update` refuses under that lock
+  while a pending apply recovery ledger exists.
+- ✅ Resume progress is bound to intent: `quickscale apply` records the canonical
+  desired/execution digest before step 1, refuses a changed, legacy, or
+  newer-format recovery before any effect, and offers `--discard-recovery` as
+  the explicit reviewed fresh-plan path that rolls back no local or remote effect
 
 The apply execution sequence, the delta computation, and the declarative/
 idempotent/incremental/traceable/recoverable properties they produce are described
@@ -119,9 +130,16 @@ Retired keys fail hard in `.quickscale/state.yml` as well
 
 **Storage URL rule:** `modules.storage.public_base_url` is the sole
 public media URL setting for storage-backed assets. Helper-built blog/storage
-URLs must use `public_base_url` when configured and fall back to `MEDIA_URL`
-behavior in local development when it is blank. `custom_domain` is not part of
-the supported storage contract.
+URLs must use `public_base_url` when configured and fall back to Django's
+effective `MEDIA_URL` path with the authored query/fragment suffix in local
+development when it is blank, and it is required for the `s3` and `r2`
+backends. `custom_domain` is not part of the
+supported storage contract. The storage adapter projects the configured
+`public_base_url` (when set) as the neutral `PUBLIC_MEDIA_URL` setting for the
+generated enforcing CSP image policy; its own `MEDIA_URL` projection carries
+the slash-terminated path and the neutral `MEDIA_URL_SUFFIX` carries the
+authored query and fragment. Both are derived read-only settings, not operator
+settings.
 
 **Backups contract rule:** `modules.backups` artifacts are private operational
 files.
@@ -131,14 +149,41 @@ files.
 - ✅ JSON artifacts are **export-only** — acceptable for non-PostgreSQL
   development/test fixture export and operator inspection
 - ✅ Destructive restore is guarded on both supported surfaces: BackupPolicy-admin
-  restore requires exact filename confirmation plus the environment gate; CLI
+  restore requires exact filename confirmation plus the explicit `allow_restore`
+  request parameter the backups module fills from `QS_BACKUPS_ALLOW_RESTORE`; CLI
   restore keeps its existing syntax under the same guardrails
 - ✅ Scheduled execution is command-driven only (`manage.py quickscale_backups_create
   --trigger scheduled`, or an equivalent platform cron job)
 - ✅ Dump and restore run under a privileged PostgreSQL connection —
-  `QUICKSCALE_BACKUP_DATABASE_URL` when a dedicated backup role is configured,
+  `QS_BACKUPS_DB_URL` when a dedicated backup role is configured,
   otherwise `DATABASE_URL` — never the restricted runtime role; the engine refuses
   a `NOBYPASSRLS` role
+- ✅ Capture and restore MUST use a privileged connection that names the same
+  database as the default connection; a different NAME refuses, and a different
+  HOST or PORT refuses unless `QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1` declares a
+  documented proxy alias. The post-restore migration reuses the restore's guarded
+  connection; it MUST NOT resolve the target again
+- ✅ Capture MUST refuse while the database has an unapplied migration, so the
+  recorded module and project migration identity describes the dumped schema
+- ✅ A destructive restore MUST read the target's database purge history before it
+  overwrites the database, MUST read the restored artifact's captured history
+  when it records one, MUST read every retained snapshot report whose recorded
+  source identity matches the artifact and include that report's captured
+  history, and, for an artifact captured from a different database, MUST read
+  the source database's current history over the operator-declared read-only
+  `QS_BACKUPS_SOURCE_DB_URL` connection, MUST apply the union before replay,
+  MUST reconcile a preserved history table with the restored migration state
+  before any forward migration, and MUST re-apply every recorded purge inside
+  the same guarded operation; it MUST refuse when that history or a matching
+  retained report is unreadable, when a cross-database source history is
+  unreachable, or when it records no database history for a purge, unless the
+  request explicitly acknowledges that the recorded source database is lost by
+  typing that database's name. That acknowledgement MUST skip the source read,
+  MUST ignore any declared `QS_BACKUPS_SOURCE_DB_URL`, MUST apply the target's,
+  the retained reports' and the artifact's history, and MUST record the window
+  it cannot cover: the newest readable same-source retained capture when that
+  capture is strictly later than the restored recovery point, otherwise the
+  restored capture; it MUST NOT be implied by another flag
 - ✅ Private-remote credentials are referenced by environment-variable **name**
   only
 - ✅ When `modules.backups.local_directory` is repo-relative, `quickscale apply`
@@ -191,24 +236,37 @@ Engine boundary: §[DR Engine Boundary Contract](decisions.md#disaster-recovery-
 **Constraints:**
 - ✅ Every module MUST have `module.yml` at package root
 - ✅ `module.yml` `version` is the canonical installed-version source after embed
+- ✅ Every shipped `module.yml` declares `ui_contract: v1`, the kit compatibility contract this
+  release supports; generation refuses a manifest that omits it or names another contract, while an
+  embedded historical copy stays readable so an older project can be inspected and upgraded
+- ✅ Every shipped `module.yml` declares `extension_surfaces` from the closed vocabulary (`settings`
+  required, plus `templates`, `base_classes`, `extension_class`, and `signals`); it is declaration
+  metadata with no runtime wiring, and the Module Conventions conformance check (rule 52) keeps it
+  in agreement with the README's Structured extension points and the module's `extension.py`,
+  `signals.py`, and template folder
 - ✅ `module.yml` `dependencies` names MUST match the non-baseline runtime package names declared in the module `pyproject.toml`, listing the bare name only; `module.yml` defines the required package set and `pyproject.toml` carries the Poetry specs. Every module declares `quickscale-core`
 - ✅ Mutable options MUST specify `django_setting` key
 - ✅ Immutable options MUST NOT have `django_setting`
 - ✅ Package `pyproject.toml` version metadata and exported `__version__` values MUST match `module.yml` when present
 - ✅ Module code MUST read configurable values from settings (not hardcoded)
-- ✅ Backward compatible: modules without manifest treated as all-immutable
+- ✅ A present module directory MUST have a valid `module.yml` and its required adapter. A directory without a manifest is INCOMPLETE and fails hard, with no fallback and no all-immutable interpretation; a present module whose adapter is missing or unimportable fails hard at adapter import. Only an absent directory is a legitimate subset: non-strict inspection returns no module and strict inspection raises. Historical manifest-content exceptions do not permit a missing manifest file; `compute_delta`'s missing-map default is not an admission exception
 - ✅ Options that would require rewriting generated theme-owned frontend routes, navigation, or page registries are not valid mutable plan/apply config; use fixed built-in routes or treat the frontend change as fresh-generation/manual-adoption work
-- ✅ A module whose theme page calls its API declares the resource subpaths and payload types in
-  `frontend_resources`; a `{parameter}` path segment renders a typed builder, and a payload type may
-  use optional, array, declared-reference, nullable, or union forms. The generated managed
-  `frontend/src/quickscaleSeam.hooks.ts` renders them, and a user-owned page imports them instead
-  of restating a subpath or response shape. The closed-world emission check rejects either shape in
-  a user-owned file (Module Conventions rule 31)
+- ✅ A module page is a server-rendered Django template that calls the module's services; the
+  retired SPA's `frontend_resources` hook file is no longer emitted. A template passes the
+  service's display data straight into the page instead of fetching a JSON endpoint.
+- ✅ A module that ships a custom-element island declares it in `islands` as a `{tag, entry}`
+  pair: the tag is a `qs-<module>-` custom-element name and the entry is a module-relative
+  file. The loader refuses a malformed tag, a non-module-relative entry or a repeated tag;
+  `quickscale check` refuses a duplicate tag across installed modules and an entry that does
+  not resolve to a file inside its module
 - ✅ A module that contributes to the generated project's user-owned root files declares it in
   `project_blocks`: `make_targets` and `make_test_env` render into the `Makefile` region,
   `ci_steps` and `ci_jobs` into the CI workflow's two regions, and `compose_env` names the
   credential options whose resolved environment-variable names the Compose backend service passes
-  through. Core renders each region generically and names no module (Module Conventions rule 37)
+  through. `serving_strip_env` names the privileged maintenance credentials the generated
+  `start.sh` removes before any Django import; it is a generation-time declaration, so `apply`
+  does not rewrite an existing launcher. Core renders each managed region and the launcher strip
+  block generically and names no module (Module Conventions rule 37)
 - ✅ Every `contract_vintage` carries an `sa<NNN>-<slug>` `id`, its identity in the one
   adopted-step namespace: the loader refuses a vintage without one, and the CLI satisfies a
   declared vintage only while the project records its id — adoption is the one mechanism
@@ -267,10 +325,12 @@ with a type or attribute error, and no detector polices the hook bodies.
 relative-or-absolute path URL such as `MEDIA_URL`: strip whitespace; a blank
 result substitutes the owning option's declared string default and strips its
 whitespace through the same transformation; prepend `/` unless the value
-already starts with `/` or the literal `http`; append `/` when absent; and
+already starts with `/` or the literal `http`; append `/` to the path when
+absent, before any query or fragment, so their text is preserved unchanged; and
 preserve every other byte — repeated slashes, query/fragment text, and case
 included. It is distinct from `url`, which prepends `https://` to a scheme-less
-value and strips a trailing slash, and it never lowercases or collapses a path.
+value and strips a trailing path slash before any query or fragment, and it
+never lowercases or collapses a path.
 The default comes from the option's own declaration through shared
 normalization; no core or adapter constant supplies a media default, and a
 low-level normalization call with no declared default available must not invent
@@ -353,17 +413,21 @@ The **adapter** is the machine-readable form of Django's "add this app to
 - ❌ **No compatibility-fallback adapters, and no bundled/installed fallback wiring
   path.** A managed module whose manifest is present but whose adapter is not
   importable raises `ImproperlyConfigured` — see
-  [§Bundled Module Inventory and Source-Required Paths (AF7)](#bundled-module-inventory-and-source-required-paths-af7)
+  [§Bundled Module Inventory and Source-Required Paths](#bundled-module-inventory-and-source-required-paths)
   guard **G4** and the [§Fail-Hard Principle](decisions.md#fail-hard-principle). Bundled manifests
   are inventory metadata, never a second wiring authority
 - ❌ **No parsed-but-unread declarative surface.** A key accepted by the manifest
-  loader MUST be projected into wiring by a live code path, or MUST be removed from
-  the schema. A `QUICKSCALE_`-named derived setting MUST be read by module source or
-  rendered/read by core, CLI, or script source; an option with no consumer is removed
-  or refused by name with a "not supported" message. A key that looks authoritative
-  and is inert is a false-green. The loader's top-level key set is closed: a key outside the
-  parsed set is refused at load, so a stray or misspelled top-level section fails hard instead
-  of loading silently
+  loader MUST have a live consumer — a wiring projection, a runtime/CLI read path, or a
+  repository conformance gate that fails when it is absent or disagrees with the shipped
+  files — or MUST be removed from the schema. A `QUICKSCALE_`-named derived setting MUST be
+  read by module source or rendered/read by core, CLI, or script source; an option with no
+  consumer is removed or refused by name with a "not supported" message. A key that looks
+  authoritative and is inert is a false-green. The one declaration-only key is
+  `extension_surfaces` (Module Conventions rule 52): it is deliberately not projected into
+  wiring, and `make check-module-conventions` is its live consumer, refusing an unknown
+  value or a declaration that disagrees with the README and the module's files. The loader's
+  top-level key set is closed: a key outside the parsed set is refused at load, so a stray or
+  misspelled top-level section fails hard instead of loading silently
 
 **Tie-breaker:** When two places state which apps a module contributes, the module's
 own `module.yml` wins and the other copy is deleted, not reconciled.
@@ -397,7 +461,7 @@ code before it works is not shippable.
   package files, required tests, README outline, option schema, tenant models, model basics,
   package root, signals, management commands, package tooling, authorization, email, write effects,
   analytics events, the service surface, constraint names, webhooks, `on_delete`, file names,
-  test names, shared settings, the theme seam, throttles, shared-name stems, references by name,
+  test names, shared settings, module UI paths, throttles, shared-name stems, references by name,
   secrets, type checking, module lists, README content, and dependencies follow
   §[Module Conventions](module_conventions.md#module-conventions)
 - ✅ A module's server-rendered templates **extend the project's `base.html`** and
@@ -412,6 +476,14 @@ code before it works is not shippable.
   rewritten by `quickscale update`, so a module template that depends on a *new*
   block renders empty in every already-generated project — Django ignores a child
   block the parent does not define.
+- ✅ **Business logic lives in services** (decided 2026-11-07). Every write, transaction,
+  permission-dependent decision, and side effect (email, analytics, vendor call) lives in the
+  module's `services.py` or in private `_`-prefixed modules it delegates to. Template views,
+  htmx views, API views, serializers, and forms only validate input, call a service, and render
+  or serialize the result, so the pages and the API cannot drift apart.
+- ❌ `objects.create`, `.save()`, `.delete()`, `.update()` on a queryset, or
+  `transaction.atomic()` in a module's views, API views, serializers, or forms; a serializer or
+  form `create()`/`update()`/`save()` that does more than call a service.
 - ❌ Do not hand-edit `AVAILABLE_MODULES` — CLI module discovery is
   discovery-derived (`get_discovered_module_names()`); a module only needs to be
   discoverable
@@ -429,7 +501,8 @@ templates, registration steps, and the per-component checklist are in
 [module-extension.md § Building a Module](./module-extension.md#building-a-module-authoring-checklist).
 
 
-## Bundled Module Inventory and Source-Required Paths {#bundled-module-inventory-and-source-required-paths-af7}
+<a id="bundled-module-inventory-and-source-required-paths"></a>
+## Bundled Module Inventory and Source-Required Paths
 
 **Rule:** Distinguish authoritative bundled manifest inventory
 from real module source. The installed-wheel context uses synchronized bundled manifests
@@ -456,7 +529,7 @@ behaviour or diagnostics to the current context.
 | **G1 — Source inventory** | ``discover_shipped_module_names()`` scans ``*/module.yml`` at the configured base path | Monorepo dev / runtime override | Returns empty list (no manifests found) |
 | **G2 — Bundled inventory** | ``discover_bundled_module_names()`` reads ``importlib.resources:quickscale_core/data/manifests/`` | Installed wheel / editable install | ``ImproperlyConfigured`` if manifests dir absent or empty |
 | **G3 — Source-required path** | ``get_modules_base_path()`` resolves the monorepo path or override | Any operation needing real module source trees | ``ImproperlyConfigured`` — no fallback to bundled (bundled manifests are not source trees) |
-| **G4 — Managed adapter import** | ``refresh_managed_adapters()`` imports ``quickscale_modules_{name}.adapter`` | Wiring-spec assembly for the current managed modules (analytics, backups, billing, blog, CRM, forms, listings, notifications, and social) | ``ImproperlyConfigured`` if adapter package not importable |
+| **G4 — Managed adapter import** | ``refresh_managed_adapters()`` imports ``quickscale_modules_{name}.adapter`` | Wiring-spec assembly for the current managed modules (analytics, auth, backups, billing, blog, CRM, forms, listings, notifications, orgs, social, and storage) | ``ImproperlyConfigured`` if adapter package not importable |
 
 **Source-required operations (G3):** ``get_modules_base_path()``,
 ``discover_shipped_module_paths()``, ``load_module_manifest()``, and
@@ -467,7 +540,7 @@ behaviour or diagnostics to the current context.
 fallback) work from bundled data alone. ``resolve_required_modules()`` applies a
 fail-hard boundary in the bundled fallback path: missing selected or required module
 manifests raise ``ImproperlyConfigured`` rather than being silently skipped. This preserves
-the AF7 fail-hard intent where it is genuinely load-bearing — generation needs real module
+the fail-hard intent where it is genuinely load-bearing — generation needs real module
 source — while allowing the shipped module universe to be read from the bundled snapshot.
 
 ❌ **No import-time filesystem discovery.** Module discovery must be lazy —
@@ -506,7 +579,8 @@ three-state fact, not a count.
 **The rule.**
 
 1. Discovery **must** report INCOMPLETE distinctly. It may not silently exclude a
-   manifest-less directory.
+   manifest-less directory, except the runtime ``__pycache__`` bytecode cache directory, which
+   is not a module directory and is ignored.
 2. Consumers own their policy over the three states, and the policies differ legitimately:
    - **Adapter loading** (``refresh_managed_adapters``) — ABSENT is fine (subset projects are
      the normal case); INCOMPLETE is **fail-hard**.
@@ -526,6 +600,6 @@ fallbacks in one path: discovery silently excluding manifest-less directories, t
 silently skipping on a ``"Manifest file not found"`` substring, and
 ``authoritative_module_names`` silently substituting the bundled inventory under an override.
 Reporting the observed state removes all three. It refines, and does not replace,
-`§Bundled Module Inventory and Source-Required Paths (AF7) <#bundled-module-inventory-and-source-required-paths-af7>`_:
+[§Bundled Module Inventory and Source-Required Paths](#bundled-module-inventory-and-source-required-paths):
 the OVERRIDE / MONOREPO / BUNDLED precedence answers *where inventory came from*; these states
 answer *what was found there*.

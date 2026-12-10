@@ -246,6 +246,59 @@ class TestRemoveCommand:
         # Legacy config.yml is no longer mutated by remove; auth remains as-is.
         assert "auth" in legacy_config.get("modules", {})
 
+    def test_remove_refuses_while_an_update_journal_is_pending(
+        self,
+        cli_runner: CliRunner,
+        project_with_module: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A later update resume would restore the pre-removal baseline."""
+        journal_path = project_with_module / ".quickscale" / "update-journal.yml"
+        journal_path.write_text("version: '1'\nmodules: []\n")
+        monkeypatch.chdir(project_with_module)
+
+        result = cli_runner.invoke(
+            remove,
+            ["auth", "--force"],
+            catch_exceptions=False,
+        )
+
+        assert result.exit_code != 0
+        assert "interrupted module update is pending" in result.output
+        assert (project_with_module / "modules" / "auth").exists()
+        assert journal_path.exists()
+
+    def test_remove_refuses_a_journal_created_after_its_early_check(
+        self,
+        cli_runner: CliRunner,
+        project_with_module: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The lock-held re-check closes the update/remove race."""
+        from quickscale_core.advisory_lock import AdvisoryLock
+
+        journal_path = project_with_module / ".quickscale" / "update-journal.yml"
+        real_acquire = AdvisoryLock.acquire
+
+        def acquire_after_journal(lock: AdvisoryLock):
+            metadata = real_acquire(lock)
+            journal_path.write_text("version: '1'\nmodules: []\n")
+            return metadata
+
+        monkeypatch.setattr(AdvisoryLock, "acquire", acquire_after_journal)
+        monkeypatch.chdir(project_with_module)
+
+        result = cli_runner.invoke(
+            remove,
+            ["auth", "--force"],
+            catch_exceptions=False,
+        )
+
+        assert result.exit_code != 0
+        assert "interrupted module update is pending" in result.output
+        assert (project_with_module / "modules" / "auth").exists()
+        assert not (project_with_module / ".quickscale" / "state.lock").exists()
+
     def test_remove_refuses_a_module_a_remaining_module_requires(
         self,
         cli_runner: CliRunner,
@@ -395,15 +448,14 @@ class TestRemoveCommand:
         )
 
         assert result.exit_code == 0, result.output
-        seam_relative = "frontend/src/quickscaleSeam.d.ts"
+        managed_relative = "frontend/src/quickscaleSources.css"
         state = StateManager(project_path).load()
         assert state is not None
         for relative in (
             "myproject/settings/modules.py",
             "myproject/urls_modules.py",
-            seam_relative,
-            "frontend/src/quickscaleSeam.keys.ts",
-            "frontend/src/quickscaleSeam.hooks.ts",
+            managed_relative,
+            "frontend/src/quickscaleUi.css",
         ):
             assert relative in state.managed_files
             assert state.managed_files[relative].hash == hash_managed_file(
@@ -411,10 +463,10 @@ class TestRemoveCommand:
             )
         assert ProjectStateManager(project_path).detect_managed_file_drift() == []
 
-        # A later edit of the regenerated declaration is detected.
-        (project_path / seam_relative).write_text("// edited\n")
+        # A later edit of a regenerated managed file is detected.
+        (project_path / managed_relative).write_text("/* edited */\n")
         drift = ProjectStateManager(project_path).detect_managed_file_drift()
-        assert any(record.path == seam_relative for record in drift)
+        assert any(record.path == managed_relative for record in drift)
 
     def test_remove_listed_module_keeps_survivor_legacy_tracking(
         self,

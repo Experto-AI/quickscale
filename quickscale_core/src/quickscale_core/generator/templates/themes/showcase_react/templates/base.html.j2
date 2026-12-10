@@ -1,138 +1,81 @@
-{%raw%}{% load static %}<!doctype html>
+{%raw%}{% load static qs_ui %}<!doctype html>
 <html lang="en">
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>{% block title %}{%endraw%}{{ project_name }}{%raw%}{% endblock %}</title>
+    {% comment %}
+    The enabled-module list is server-rendered data for browser checks and
+    project-owned navigation hints; it is not executable and carries no
+    generated client bundle.
+    {% endcomment %}
+    <meta name="qs-modules" content="{{ enabled_modules|join:',' }}" />
     <link rel="icon" type="image/svg+xml" href="{% static 'frontend/favicon.svg' %}" />
-    <script>
-        (() => {
-            let theme = "light";
-            try {
-                const stored = JSON.parse(localStorage.getItem("theme-storage") || "{}");
-                if (stored?.state?.theme === "dark") {
-                    theme = "dark";
-                }
-            } catch (error) {
-                console.warn("QuickScale theme preference could not be restored.", error);
-            }
-            document.documentElement.classList.remove("light", "dark");
-            document.documentElement.classList.add(theme);
-        })();
-    </script>
+    {% comment %}
+    One kit-owned policy decides the page metadata classification: a page
+    classified public must supply its seo object, while a noindex page, or one
+    with no usable seo object, renders the explicit noindex tag.  A page with
+    no usable seo object keeps its block title; a noindex page that supplies
+    its own object follows that object's head.  A non-empty seo object without
+    a classification keeps its own public metadata.  The landing page is
+    public; project-owned pages classify themselves the same way.
+    {% endcomment %}
+    {% qs_page_metadata %}
+    {% if seo %}
+    {% qs_head %}
+    {% else %}
+    <title>{% block title %}{%endraw%}{{ project_name }}{%raw%}{% endblock %}</title>
+    {% endif %}
+    {% comment %}
+    The kit owns the head wiring: the fixed pre-paint theme bootstrap (on pages
+    without an SEO head), the kit failure detector and the CSP hash the
+    generated settings import from quickscale_ui.settings.
+    {% endcomment %}
+    {% qs_shell_head %}
     {% if settings.DEBUG %}
-    <link rel="stylesheet" href="{{ settings.QUICKSCALE_FRONTEND_ORIGIN|default:'http://localhost:5173' }}/static/frontend/src/index.css" />
+    <link rel="stylesheet" href="{{ settings.QS_FRONTEND_ORIGIN|default:'http://localhost:5173' }}/static/frontend/src/index.css" />
     {% else %}
     <link rel="stylesheet" href="{% static 'frontend/assets/index.css' %}" />
     {% endif %}
-    <style>
-        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-        body {
-            font-family: ui-sans-serif, system-ui, sans-serif;
-            line-height: 1.6;
-            color: hsl(var(--foreground));
-            background: hsl(var(--background));
-            min-height: 100vh;
-        }
-        button, input, select, textarea { font: inherit; }
-        a { color: hsl(var(--primary)); text-decoration: none; }
-        a:hover { text-decoration: underline; }
-        .qs-topbar {
-            background: hsl(var(--card));
-            border-bottom: 1px solid hsl(var(--border));
-            padding: 0.75rem 1.5rem;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 1rem;
-            flex-wrap: wrap;
-        }
-        .qs-topbar-brand {
-            font-weight: 600;
-            font-size: 1.125rem;
-            color: hsl(var(--foreground));
-        }
-        .qs-topbar-nav {
-            display: flex;
-            align-items: center;
-            gap: 0.5rem;
-            flex-wrap: wrap;
-        }
-        .qs-topbar-link {
-            font-size: 0.875rem;
-            color: hsl(var(--muted-foreground));
-            padding: 0.4rem 0.75rem;
-            border-radius: var(--radius);
-        }
-        .qs-topbar-link:hover {
-            color: hsl(var(--accent-foreground));
-            background: hsl(var(--accent));
-            text-decoration: none;
-        }
-        .qs-main { max-width: 1120px; margin: 0 auto; padding: 2.5rem 1.5rem; }
-        .qs-messages { margin-bottom: 1.5rem; }
-        .qs-alert {
-            padding: 0.75rem 1rem;
-            border-radius: var(--radius);
-            margin-bottom: 0.5rem;
-            font-size: 0.875rem;
-        }
-        .qs-alert-success, .qs-alert-info {
-            background: hsl(var(--secondary));
-            color: hsl(var(--secondary-foreground));
-            border: 1px solid hsl(var(--border));
-        }
-        .qs-alert-error, .qs-alert-danger {
-            background: hsl(var(--destructive) / 0.12);
-            color: hsl(var(--destructive));
-            border: 1px solid hsl(var(--destructive) / 0.35);
-        }
-        .qs-alert-warning {
-            background: hsl(var(--accent));
-            color: hsl(var(--accent-foreground));
-            border: 1px solid hsl(var(--border));
-        }
-        .qs-footer {
-            text-align: center;
-            padding: 1.5rem;
-            color: hsl(var(--muted-foreground));
-            font-size: 0.8rem;
-            border-top: 1px solid hsl(var(--border));
-            margin-top: 3rem;
-        }
-    </style>
+    {% block head_extra %}{% endblock %}
     {% block extra_css %}{% endblock %}
 </head>
 <body>
-    <nav class="qs-topbar">
-        <a href="/" class="qs-topbar-brand">{%endraw%}{{ project_name }}{%raw%}</a>
-        <div class="qs-topbar-nav">
-            <a href="/" class="qs-topbar-link">App</a>
-            {% if 'quickscale_modules_social' in settings.INSTALLED_APPS and settings.QUICKSCALE_SOCIAL_ENABLED and settings.QUICKSCALE_SOCIAL_LINK_TREE_ENABLED %}
-            <a href="{{ settings.QUICKSCALE_SOCIAL_LINK_TREE_PATH }}" class="qs-topbar-link">Social</a>
-            {% endif %}
-            {% if 'quickscale_modules_social' in settings.INSTALLED_APPS and settings.QUICKSCALE_SOCIAL_ENABLED and settings.QUICKSCALE_SOCIAL_EMBEDS_ENABLED %}
-            <a href="{{ settings.QUICKSCALE_SOCIAL_EMBEDS_PATH }}" class="qs-topbar-link">Embeds</a>
-            {% endif %}
-        </div>
-    </nav>
+    {% comment %}
+    The kit owns the VIEW-AS warning: it renders the orgs debug banner once
+    while a debug session is active and nothing when orgs is not installed.
+    {% endcomment %}
+    {% qs_shell_banner %}
+    {% block header %}{% qs_header %}
+        {% qs_header_brand href="/" %}{%endraw%}{{ project_name }}{%raw%}{% endqs_header_brand %}
+        {% block nav %}{% qs_header_nav %}
+            {% qs_header_link href="/" %}Home{% endqs_header_link %}
+            {% qs_header_link href="/profile/" %}Profile{% endqs_header_link %}
+            {% qs_header_link href="/settings/" %}Settings{% endqs_header_link %}
+            {% qs_header_link href="/admin/" %}Admin{% endqs_header_link %}
+        {% endqs_header_nav %}{% endblock %}
+        {% qs_header_actions %}{% qs_theme_toggle %}{% endqs_header_actions %}
+    {% endqs_header %}{% endblock %}
 
-    <main class="qs-main">
-        {% if messages %}
-        <div class="qs-messages">
-            {% for message in messages %}
-            <div class="qs-alert qs-alert-{{ message.tags }}">{{ message }}</div>
-            {% endfor %}
-        </div>
-        {% endif %}
+    {% qs_main %}
+        {% qs_messages %}
 
         {% block content %}{% endblock %}
-    </main>
+    {% endqs_main %}
 
-    <footer class="qs-footer">
+    {% block footer %}{% qs_footer %}
         &copy; {% now "Y" %} {%endraw%}{{ project_name }}{%raw%}. Built with QuickScale.
-    </footer>
+    {% endqs_footer %}{% endblock %}
 
     {% block extra_js %}{% endblock %}
+    {% comment %}
+    Analytics is a static, self-disabling module: it initializes only when the
+    project built it with a real VITE_POSTHOG_KEY. It emits no inline script, so
+    the CSP needs no extra hash.
+    {% endcomment %}
+    <script type="module" src="{% static 'frontend/assets/analytics.js' %}"></script>
+    <script type="module" src="{% static 'frontend/assets/alpine.js' %}"></script>
+    <script src="{% static 'django_htmx/htmx-2.min.js' %}" defer></script>
+    {% qs_shell_scripts %}
+    {% block scripts %}{% endblock %}
 </body>
 </html>{%endraw%}

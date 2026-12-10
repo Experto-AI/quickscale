@@ -1,0 +1,735 @@
+# Project Migration Procedure (Authoritative)
+
+> **Related docs**: [decisions.md](./decisions.md) | [generated_file_ownership.md](./generated_file_ownership.md) | [publish_procedure.md](./publish_procedure.md) | [railway-operations.md](../deployment/railway-operations.md)
+
+Moves a QuickScale-generated project onto a newer QuickScale release. **MUST** marks a binding
+rule; numbered lists run in order; every phase ends with its evidence in the migration ticket. A
+migration's own record (revisions, commands, results) lives in its git history, the project's
+`CUTOVER.md` and its roadmap ticket, never here. [decisions.md](./decisions.md) is the tie-breaker.
+
+**Terms**
+
+- **Donor** — the existing project, `~/code/<site>`. Changes only as §1 allows.
+- **Recipient** — a fresh project generated from the candidate in `~/code/<site>-v<release>`
+  (e.g. `~/code/bap-web-v0.90`). Receives the migration on every route except Maintenance.
+- **Candidate** — the QuickScale revision, wheels and sealed module refs being targeted.
+- **`<release>`** — the target minor (`0.90`). **`<version>`** — the full version, used in the
+  branch name `migrate/v0.90.0`.
+- **Swap** — after Phase 4, the recipient takes the donor's folder; the donor becomes the backup.
+
+## 1. Binding rules
+
+- **Always a fresh recipient.** Tool and Port routes MUST build a new project from the candidate
+  and carry the donor's project-owned code into it. MUST NOT migrate in place on a branch of the
+  donor. The donor only receives Phase 1 adoption commits, Phase 2 evidence copies and (Tool
+  route) Phase 2 reconciliation.
+- **Swap, then upkeep.** After Phase 4 approval the recipient replaces the donor through the
+  [swap](#swap--after-phase-4). Afterwards `quickscale update` and `quickscale apply` MUST work on
+  it, and module-only releases use the [Maintenance route](#maintenance-route) in place.
+- **Tool first, prompt for the rest.** The `website_migration` tool MUST do the deterministic
+  work: classification, identity reconciliation, file copies, project app carry, dependency
+  merges, design port, local verification stack. It writes every unresolved gap into the
+  recipient's `MIGRATION_PROMPT.md` (action slug, detail, paths, governing rule). The
+  prompt-driven port closes only those gaps.
+- **The prompt format is versioned.** `MIGRATION_PROMPT.md` MUST name `HANDOFF_PROMPT_VERSION`
+  (owner `quickscale_devtools/.../handoff_prompt.py`; golden snapshot
+  `quickscale_cli/tests/fixtures/handoff_prompt.md`). `MIGRATION_PROMPT.md` and `CUTOVER.md` live
+  only in the recipient, never in this repository.
+- **Triage module divergence.** The tool's divergence list holds both stale copies and real local
+  edits. Each real edit MUST be upstreamed to the module or re-expressed in project-owned code.
+  Never keep a divergent embedded copy.
+- **Boundary rule: recurring gaps go into code.** A gap seen in more than one migration MUST
+  become a `tool fix`, a `procedure step` or an `upstream to module` change. A one-off stays a
+  `project decision`.
+- **Fix QuickScale, not generated output.** A fault in generated or managed output MUST be fixed
+  in QuickScale with a test, then the candidate's release gates rerun. The project changes only
+  project-owned code ([ownership rules](generated_file_ownership.md#rules)).
+- **Re-measure.** A local checkout is not deployed state, and a written claim is not a
+  measurement. Every phase re-measures what it depends on.
+- **Operator gates.** Push, tag push, deploy, platform setting change, restore, deletion and
+  package upload are human actions. Agents prepare, rehearse on local fixtures and record; they
+  MUST NOT act on live services
+  ([external verification scope](decisions.md#beta-site-external-verification-scope)).
+- **Never copy** `.git`, `media/`, `.env`, `poetry.lock`, secrets or an unfinished recovery
+  ledger between projects or into a fixture. Histories join only through the swap's fetch and
+  merge.
+- **Preserve before reconcile.** Before discarding, replacing or reconciling a state file,
+  ledger, embedded module tree or data, keep a byte-for-byte copy and name it in the ticket. Never
+  delete the only recoverable copy.
+- **Revocation trigger.** A second long-lived project or a template security fix MUST end the
+  two-stage split (tool, then prompt): security fixes ship in generator or tool code, never in a
+  prompt a port can skip.
+- **Lessons change steps.** When a migration teaches something, it MUST edit the step and the
+  checklist here. The story goes in the commit and the ticket, not in this document. A lesson that changes
+  no step is a roadmap lead.
+
+## 2. Choose the route
+
+Run [Phase 0](#phase-0--intake) first, then take the first match:
+
+1. **Maintenance**: the donor is already on the previous release and only module code or the
+   module set changes. Follow the [Maintenance route](#maintenance-route). No recipient, no swap.
+2. **Tool**: the donor's generator version is inside the source window
+   (`quickscale_devtools/src/quickscale_devtools/website_migration/source_versions.py`: the
+   running release and the two preceding minors) **and** the preflight accepts it. Run
+   `make website-migrate-iterate` (it generates the recipient from the donor's `quickscale.yml`),
+   or `make website-migrate-fresh` into a recipient already built with `quickscale plan` +
+   `quickscale apply`.
+3. **Donor adoption, then Tool**: inside the window, but the preflight refuses (Tailwind 3 design
+   layer, retired environment names, package-owned settings read by the project, unrecognized
+   settings shape). Do [Phase 1](#phase-1--donor-adoption), then the Tool route.
+4. **Port**: older than the window (no `quickscale-core`/UI pin, old Python constraint, no
+   `predeploy.sh`, …). Do [Phase 2](#phase-2--state-reconciliation-and-apply) in a fresh
+   recipient, then the prompt-driven port.
+
+Routes 2–4 end with the swap. Data cleanup is never part of a route
+([Phase 6](#phase-6--data-cleanup)). Each release moves the source window forward one minor, and
+`make check-website-migration-smoke` proves the new window before release.
+
+## 3. Phases
+
+Order: 0 Intake → 1 Donor adoption → 2 State reconciliation → 3 Tool run or port → 4 Local proof
+→ Swap → 5 Deploy → 6 Data cleanup → 7 Close. Each phase is one delivery slice (§4).
+
+### Phase 0 — Intake
+
+**Who:** agent, read-only, repeatable.
+**Entry:** a candidate exists. Unpublished: the stamped revision, local wheels and sealed refs from
+[publish procedure](publish_procedure.md) Phases 1–5. Published: the released packages.
+
+Record from the files, not from memory:
+
+- donor revision and working-tree state, and the revision **production runs**. If local `main`
+  differs from production, stop: the maintainer picks the donor revision;
+- generator version, Python constraint, `quickscale-core`/UI pins, theme;
+- module sets and versions in `quickscale.yml`, `.quickscale/state.yml`, `pyproject.toml` and
+  `poetry.lock`, plus every disagreement; any `.quickscale/apply-recovery.yml`;
+- embedded module trees and their divergence from the candidate;
+- project apps beside `manage.py` and their migrations (data, `RunSQL`, `RunPython`);
+- project overrides of packaged templates, clients that call module endpoints, commands that
+  rewrite module data (seeders, importers);
+- `start.sh`, `predeploy.sh`, `Dockerfile`, `railway.json`/`railway.toml`, health and readiness
+  paths;
+- environment variable names the project reads, including retired ones;
+- the project's test, browser and CI setup, and which commands write to a database;
+- data cleanup needs.
+
+**Exit:** the route and the phase list are in the ticket; every disagreement is resolved or
+recorded as a named stop.
+
+### Phase 1 — Donor adoption
+
+**Who:** agent; deploying the adopted donor is an operator gate.
+**Entry:** Tool route; the preflight refused the donor and named the adoption steps.
+
+1. Adopt exactly the named steps in the donor's repository, nothing else.
+2. Rerun the preflight with `DRY_RUN=1`.
+
+**Exit:** the preflight accepts and the donor's own checks pass. Merge.
+
+### Phase 2 — State reconciliation and apply
+
+**Who:** agent, local fixtures only.
+**Entry:** Port route, or intake found recovery ledgers, unapplied embedded trees or disagreeing
+module sets.
+**Where:** Tool route: steps 1–2 in the donor, so the tool reads a consistent donor. Port route:
+the donor is read-only. Preserve its ledgers and trees as evidence, generate the recipient
+(`quickscale plan` with the donor's identity and the expanded module set, then `quickscale apply`
+from the sealed refs) and run steps 3–4 there.
+
+1. Preserve the evidence, then reconcile an unfinished or intent-less recovery ledger with
+   `quickscale apply --discard-recovery`. A ledger is not proof of applied state. If the ledger
+   predates the loadable format, reconcile a compatibility copy and keep the original.
+2. An embedded module tree absent from applied state is not applied: preserve it, then remove it
+   so the candidate apply re-embeds it from its sealed tag.
+3. Expand the desired module set to the candidate's required modules.
+4. Apply from the sealed refs through the default version-tag path (see
+   [sealed tags](#sealed-tags-and---split-ref)). Adopt the dependency floors and generated ignores
+   the apply asks for, then resume with the recorded intent.
+
+**Exit:** `quickscale status` shows the expected modules at the candidate version with no drift;
+installed wheel hashes and applied module commits equal the candidate's; migrations,
+`migrate --check` and `manage.py check` pass on a fresh local database; new module routes answer.
+If an unflagged apply stops at the contract-vintage gate, the adoption steps it names are Phase 3
+work.
+**Re-run:** `quickscale apply` resumes its recorded intent. Never reconcile a ledger twice
+without a fresh copy of it.
+
+### Phase 3 — Tool run or port
+
+**Who:** agent.
+
+#### Tool route
+
+Commands. `DONOR` and `RECIPIENT` are always explicit absolute paths:
+
+- `make website-migrate-fresh DONOR=<abs> RECIPIENT=<abs>` migrates into a recipient already built
+  with `quickscale plan` + `quickscale apply`. `DRY_RUN=1` plans without mutating.
+- `make website-migrate-iterate DONOR=<abs> RECIPIENT=<abs>` regenerates the recipient from the
+  donor's `quickscale.yml` and runs one iteration. `BASELINE=1` migrates an existing clean applied
+  recipient in place as a reviewable diff.
+- Always pass `REPORT=/abs/path/migration-report.json` (the tool's `--report-path`), outside the
+  recipient and the promotion paths. The tool refuses a path inside them.
+
+Before the candidate is published:
+
+1. `make install`.
+2. `export QS_LOCAL_WHEELHOUSE="$(readlink -f ~/.local/share/quickscale/current)/quickscale_wheels"`
+   so the unreleased core pin resolves in the steps below.
+3. Create a **local-only** version tag. Never push it: a pushed version tag starts publication.
+4. `make publish-modules`.
+5. Apply with `--split-refs-from-branches`.
+
+After sealing, drop the branch overrides and use the sealed refs. After publication, repin to the
+released packages.
+
+Iteration loop:
+
+- Never hand-edit the recipient between iterations. Each gap goes to the
+  [gap ledger](#6-gap-ledger), gets fixed in QuickScale, and the next iteration picks up the fix.
+- After a tool, generator, theme or CLI fix, run `make install`. After a module fix, commit,
+  re-point the local tag and run `make publish-modules`.
+- An interrupted run: [recover an interrupted run](#partial-run-continuation-agent). Never rerun
+  earlier mutations.
+- Only a run that completed its verification stack writes `MIGRATION_PROMPT.md`. Work its items
+  as in the port route below.
+- A project app the tool refuses (a data migration with a cross-app dependency, or a model-less
+  app whose carried migration operations cannot be reproduced): run the tool from a classified
+  donor copy without that app, or take the Port route, then carry the app by hand and record its
+  migration and registration in the ticket.
+- Keep the managed `<pkg>/settings/modules.py` and `<pkg>/urls_modules.py` out of the project's
+  lint and format hooks, with pre-commit `--force-exclude`. Otherwise a formatter turns managed
+  wiring into drift.
+
+Runtime sources in the fresh-first workflow: `settings/production.py` comes from the donor;
+`start.sh` and `Dockerfile` come from the recipient. The compatibility preflight keeps the donor's
+precedence.
+
+<a id="fresh-first-file-classification"></a>
+#### File classification
+
+Before any mutation the tool classifies every donor file as generated-untouched,
+generated-customized, project-owned, module-edited or build artifact. A file that fits no class
+blocks the run and is named in the report.
+
+| File | Disposition |
+|---|---|
+| `Dockerfile`, `docker-compose.yml`, `.pre-commit-config.yaml` | keep recipient's |
+| `start.sh` | keep recipient's; identity reconciliation fixes package refs. It strips the superuser and backup database URLs and runs no schema work |
+| `predeploy.sh` | keep recipient's; it provisions the runtime role and runs migrations and the cache table (Railway pre-deploy command) |
+| `frontend/vite.config.ts`, `tsconfig*.json`, `frontend/src/components/kit/` | keep recipient's |
+| `quickscale.yml`, `modules/` | keep recipient's (already target modules) |
+| `<pkg>/settings/modules.py`, `<pkg>/urls_modules.py` | keep recipient's (generated) |
+| `<pkg>/settings/base.py`, `local.py` | keep recipient's |
+| `.quickscale/state.yml` | keep recipient's; reconcile project identity and package-prefixed managed-file keys under the state lock |
+| `pyproject.toml` | keep recipient's; add the donor's missing path deps |
+| `frontend/package.json` | keep recipient's identity and scripts; merge donor-only deps; report each version conflict and keep the recipient's version |
+| `<pkg>/urls.py`, `views.py`, `middleware.py`, `sitemaps.py`, `context_processors.py` | copy from donor |
+| `<pkg>/settings/production.py` | copy from donor |
+| `frontend/src/assets/`, `data/`, `types/`, `stores/` | copy from donor |
+| `<project app>/` (beside `manage.py`) | copy from donor without `migrations/`; register in `settings/base.py`; mount its `urls.py` in `<pkg>/urls.py`; regenerate migrations before `migrate` |
+| `railway.json`, `railway.toml` | delete from recipient (see [Railway service settings](../deployment/railway-config-as-code.md)) |
+| `media/`, `.env`, `poetry.lock` | never copy; the recipient's `.env` gets identity-only reconciliation for local verification and stays untracked |
+
+Legacy React SPA donors only (the current theme emits Django templates and none of these files):
+`frontend/src/hooks/useModules.ts`, `main.tsx`, scaffold pages and `components/ui/` keep the
+recipient's copy when present. `App.tsx`, custom pages and custom component directories (all
+except `kit` and `ui`) are copied from the donor, and the port then replaces them with project
+templates. A customized `main.tsx` must be compared and reviewed by hand.
+
+#### Port route
+
+1. In the recipient Phase 2 generated, carry the donor's project-owned code (per the table) until
+   an unflagged `quickscale apply` reports "Configuration matches applied state".
+2. Port that code to the candidate's shapes: design layer, module client routes, launchers and
+   readiness, test settings, CI and Compose managed regions, deploy configuration.
+3. Re-express real module edits in project-owned code.
+4. Remove `railway.json`/`railway.toml`.
+
+Port rules (both routes):
+
+- Module state comes from `enabled_modules`, never `INSTALLED_APPS`. Navigation, SPA flags and
+  sitemaps must not hard-code a disabled module's links.
+- A module's `enabled` switch is a `quickscale.yml` change plus apply and redeploy, not an
+  environment variable.
+- Every public page is a Django template on the kit, under one project-owned header and footer.
+  Keeping a marketing SPA with its own header and footer does not count, and neither does sharing
+  design tokens with one.
+- Keep the donor's test suite shape. Generated scaffold tests the donor lacks are recorded and
+  reconciled, never silently dropped.
+- Adopt the candidate's PostgreSQL test settings: SQLite cannot run module migration SQL.
+
+**Exit:** the project's own checks pass against the exact candidate pins and refs; the contract
+reports every step satisfied.
+
+<a id="partial-run-continuation-agent"></a>
+#### Recover an interrupted run
+
+Use the given `DONOR` and `RECIPIENT` as authoritative; never infer roles from folder names. Never
+rerun an earlier destructive step. The tool owns the phase order: resume from its report instead
+of re-deriving phases.
+
+1. **Promotion journal present (iterate run).** Compare the journal's recorded recipient identity,
+   staged identity and ownership token with the recipient:
+   - The recipient carries the journal's published ownership marker, **or** its stable identity
+     equals the staged identity: this is the published tree, even if the journal says `prepared`
+     (the rename happens before the `published` write). Preserve it and finish the carry by hand.
+     **Never rerun iterate**: it would regenerate and promote another tree.
+   - The staged project is still at its recorded path **and** the recipient matches the recorded
+     previous identity **and** no published marker matches the token: rerun the same iterate
+     command. Journal recovery restores or cleans up, then regenerates.
+   - Anything else, or unclear: stop, preserve the recipient and the journal, escalate.
+2. **Report present, no journal.** Resume from the report's last completed step
+   (`completed_steps`, `skipped_steps`, `changed_files`, `pending_manual_actions`), and from
+   `MIGRATION_PROMPT.md` after a completed run. A report is evidence, not permission to run its
+   rerun action when publication is proved or unclear.
+3. **No journal, no report.** Identify the recipient from itself: `quickscale status` verifies the
+   candidate modules (it proves applied state, not which attempt published), and a diff of the
+   donor's tracked files against the recipient's working tree, excluding build artifacts and
+   deliberately uncarried files, names the missing carries. Finish the carry idempotently from the
+   donor and the recorded one-off adaptations, then run the project checks.
+4. **No recipient.** Rebuild from a classified donor copy; verify wheel hashes and sealed commits
+   before accepting it.
+5. **A step needs a guess** about module adoption, deploy timing or secrets: stop, list it in
+   `skipped_steps`, and put the operator follow-up in `pending_manual_actions`.
+
+Minimum handoff payload: `mode`, `completed_steps`, `skipped_steps`, `changed_files`,
+`pending_manual_actions`.
+
+### Phase 4 — Local proof
+
+**Who:** agent, including the parity run; the maintainer approves.
+**Entry:** Phase 3 closed. Prove on a fresh local database and, where the project keeps one, its
+retained local volume. Record a command and its result in the ticket for each item.
+
+1. `make check` (or the project's equivalent, with the [host environment](#host-environment)
+   exported) and its browser checks, on local fixtures only.
+2. Migrations from empty and from the retained volume; `migrate --check`; `manage.py check`.
+   The tool regenerates each project-owned app's migrations, so the recipient's own volume cannot
+   show a history mismatch: compare every project app's `migrations/` with the donor's, restore
+   each donor file a deployed database has applied byte for byte (name and dependencies), and put
+   the model changes in a new migration (`makemigrations`).
+3. Every module endpoint a project-owned client calls (e.g. the contact form POST).
+4. Effective behavior wherever a project override, seeder or setting can mask a module: form
+   definitions after seeding, Analytics eligibility with tracking off and on, effective Auth
+   routes, rendered metadata.
+   For Analytics, prove the **browser** path, not only the server snapshot: a rendered page
+   carries the PostHog key and host the running server resolved (a key inlined at build time,
+   e.g. `VITE_POSTHOG_KEY`, never reaches a production image built without it), and the enforcing
+   CSP's `script-src` and `connect-src` allow that host and its `-assets` host.
+5. The launcher shape: `predeploy.sh`, then `start.sh` serving `/ready/` and `/healthcheck/`
+   through the restricted runtime database URL.
+6. `make prod-local` where present: builds the production image, rehearses pre-deploy and serving
+   against a disposable database, requires `/ready/` 200. Run it before every deploy attempt; its
+   downstream-site re-entry note brings a QuickScale fix into the site.
+7. The Compose stack on non-default ports.
+8. The project's own routes and admin sections.
+9. Browser parity with the live site (below), once pages are final.
+
+#### Browser parity with the live site
+
+The Playwright harness lives in the project's browser-test tree. Copy it from the last migration
+whose harness reviewed clean (currently experto-ai-web `fec74c5`). Building the first one is its
+own slice (§4).
+
+The harness MUST:
+
+- build the page list from the live menu and footer, and fail when that list changes (update the
+  list and the ticket together);
+- take full-page screenshots, local and live, at one desktop and one mobile viewport, and **fail**
+  when the pixel difference exceeds 1% of the page area at a 0.1 per-pixel threshold (unless the
+  ticket sets another bar), on every page and viewport. Mask data-driven regions (listings,
+  prices, counts, dates) by selector;
+- compare visible text, menu labels and targets, form fields, and computed fonts, colors, spacing
+  and heights of the header, footer, links, buttons and form controls;
+- assert no console errors locally, and that every internal link and image is served;
+- treat live as read-only: GET only, no form submission, no login, no writes.
+
+Expected differences:
+
+- Only a whole page (it now redirects, is hidden behind a setting, or its content moved to a
+  module) or a narrow masked region. List each in the ticket with its reason and the check that
+  replaces the pixel comparison. Never mask silently.
+- Never the site's look: "kit shell" or "kit components" is not an expected difference.
+- A difference above the bar recorded only as an observation counts as open.
+
+To meet the bar: templates keep the donor's structure and layout classes, and a CSS layer scoped
+by a body class (marketing pages only) brings the kit header, main area and footer to the live
+geometry: header height, container width, padding, typography, mobile menu.
+
+Loop: run the harness, fix each unexpected difference in project-owned code (or in QuickScale
+with a test when the kit or a module causes it), rerun. Hand any difference you cannot or must
+not fix to the maintainer, who fixes or accepts it. Record each accepted one as a
+`project decision` in the gap ledger (Port route: in the ticket).
+
+**Exit:** every item has a command and a result; every page and viewport is within the bar or
+masked by a reasoned region; no unexpected difference is open; the maintainer compared the
+production image (served by a project-local target such as bap-web's `make prod-local-serve`;
+the generated Makefile has none) with live, side by side in a browser, and
+approved. A passing harness alone is not approval.
+
+### Swap — after Phase 4
+
+**Who:** agent, local only; the push is Phase 5.
+**Entry:** Phase 4 approved, every handed-back difference decided.
+
+1. Stop both local stacks (`docker compose down`, **no** `-v`). Confirm both working trees are
+   clean and the recipient's work is committed.
+2. Rename the donor folder to `~/code/<site>-pre-v<release>`. It keeps its `.git`, `.env` and
+   `media/` untouched. It is the code rollback point; nothing deletes it before the next
+   migration.
+3. Rename the recipient folder to `~/code/<site>`.
+4. Join histories **in the recipient's repository** (it holds the
+   `git-subtree-dir`/`git-subtree-split` commits that `quickscale update` and `apply` use to prove
+   module versions; a moved donor `.git` would lose them). Fetch from the backup folder, not
+   GitHub, so unpushed donor commits survive:
+   ```bash
+   BACKUP=~/code/<site>-pre-v<release>
+   git remote add donor "$BACKUP"
+   git fetch donor
+   git remote add origin "$(git -C "$BACKUP" remote get-url origin)"   # set-url if origin exists
+   git fetch origin <default>              # read-only; <default> = the site's GitHub default branch
+   git switch -c migrate/v<version>        # at the recipient's head
+   # <ref> = the donor branch the recipient was built from; it MUST contain
+   # GitHub's current default branch, else STOP:
+   git merge-base --is-ancestor origin/<default> donor/<ref>
+   git merge -s ours --allow-unrelated-histories donor/<ref>
+   git remote remove donor
+   ```
+   The merge keeps the recipient's files and makes the old history an ancestor, so the PR diff
+   is the whole migration. Never push the recipient without this merge.
+5. Rebuild environments (the rename breaks absolute paths in the virtualenv and pnpm store):
+   `poetry env remove --all && poetry install`, then a clean `CI=true pnpm install`.
+6. Rerun `make check` with the host environment exported ([below](#host-environment)). Compose now
+   reuses the donor's project name and database volume: rerun migrations on it, or remove only that
+   volume after confirming the backup needs nothing in it.
+7. Prove upstream updates work: `quickscale status` shows the candidate versions with no drift;
+   `quickscale update` (confirm its one prompt) passes the local-change, provenance and seal checks
+   and leaves the tree clean. Review any commit it makes. A refusal is a stop: fix the history or
+   the tool, never the module tree by hand.
+
+**Exit:** `~/code/<site>` is the recipient on `migrate/v<version>` with donor history merged,
+checks green, `quickscale update` passing; `~/code/<site>-pre-v<release>` is the untouched donor.
+**Undo** (before Phase 5): rename the two folders back. Each step checks its own result first
+(folder names, remotes, merge ancestry).
+
+### Phase 5 — Gated deploy and revert
+
+**Who:** operator only.
+**Entry:** the swap is closed; code and data rollback were rehearsed on a non-production
+environment.
+
+Prepare:
+
+1. Disable the platform's auto-deploy on every service before any push. An existing service
+   keeps its stored start, pre-deploy and healthcheck settings until `quickscale deploy railway`
+   runs, and an auto-deployed push skips that command.
+2. From `~/code/<site>`, push `migrate/v<version>` and open a PR. Its diff carries the intended
+   deletions too (the root `railway.json`/`railway.toml` stays deleted). Get review and approval.
+3. On **every** service, develop included, set: the runtime role password and URL, every enabled
+   module's vendor credentials (including a required module's key even when its feature is off,
+   e.g. a PostHog key for Forms), the storage backend; remove retired names. See
+   [module environment variables](#module-environment-variables).
+4. Configure live email delivery. The console backend writes every notification to stdout, which
+   hits Railway's log rate limit.
+5. For **every** deployed database (develop too), take a `pg_dump`, list its `django_migrations`
+   apps and rehearse `predeploy.sh` on a local copy; the upgraded schema must equal a fresh
+   install's (`pg_dump -s` diff empty). A history under older labels (pre-0.88
+   `quickscale_modules_<name>`) needs a planned route (data carry or fresh schema) before cutover;
+   a develop database that started empty cannot reveal it.
+6. Adopt the serving-preflight launcher step with a wheel that ships
+   `quickscale_core.runtime.preflight`; use a CLI that carries the pre-upload credential refusal.
+7. Run `make prod-local` before every deploy attempt.
+
+Deploy:
+
+8. Merge the approved branch.
+9. From a clean checkout of the merged revision, link the environment
+   (`railway environment <name>`) and run `quickscale deploy railway`. It names every gap before
+   the upload. Check that the readback's environment ID is the intended one. Every existing
+   service's first deploy goes through this command.
+10. If it prompts to clear the Config File path, record the printed pre-clear path and the verified
+    project/environment/service IDs before authorizing.
+11. Record the final readback: same-instance IDs, applied settings, Config File value (explicit
+    `None` when no path existed).
+12. On a fresh database, set the `django_site` domain (it starts as `example.com`), then restart
+    to clear the per-process Site cache.
+13. Confirm the running revision, migrations in the pre-deploy logs, served pages, login and the
+    agreed journeys. Where Analytics is enabled, a served page's `Content-Security-Policy` names
+    the PostHog host, the browser sends a capture request to it (`…i.posthog.com/e/`), and the
+    event appears in the PostHog project's live events.
+14. Record the tested revert and the data recovery point.
+
+**Exit:** the record is in the project's `CUTOVER.md` and the ticket.
+
+### Phase 6 — Data cleanup
+
+**Who:** operator only. **Entry:** a cleanup was named at intake.
+
+1. Approve exact record identifiers and their cascades.
+2. Prove recovery from a named artifact on a disposable target.
+3. Delete the approved records.
+
+**Exit:** the approved records are absent and a named unrelated set is unchanged.
+
+### Phase 7 — Record and close
+
+1. Close the ticket with the revision, candidate identity, evidence and open leads.
+2. Keep live evidence in the project's `CUTOVER.md`.
+3. Turn each recurring gap into a tool fix, procedure step or module change (§1).
+4. If the migration changed how a step is done, edit the step and the checklist here.
+
+### Maintenance route
+
+On a branch of the project:
+
+1. `quickscale update` (module code), or add the module to `quickscale.yml` and run
+   `quickscale apply` (new module).
+2. `quickscale manage migrate`.
+3. Run the project's tests; check the modules' pages and routes resolve through Django templates
+   (there are no client-side module files to look for).
+4. Set any new module environment variables ([below](#module-environment-variables)).
+5. Merge, then deploy through the operator gate.
+
+## 4. Slicing, review and tickets
+
+- **One phase, one slice.** The ticket lists phases as slices (a1, a2, b, …). Each merges when its
+  review is clean; a later slice never holds an earlier one for a cumulative review. The roadmap's
+  ~5-production-file slice size applies to QuickScale fixes; split a project port by phase and
+  surface (state, design, launchers, tests) instead.
+- **Review only the slice's own delta**, never the cumulative migration range.
+- **A port slice does not invent infrastructure.** New fixtures, database guards, CI jobs or
+  scripts are their own slice with their own acceptance. Once one migration has a reviewed shape,
+  the next copies it.
+- **State the threat model** for every slice that runs commands against a database or a deploy:
+  `Threat model: interruption at any step, then a re-run of <slice>; actors are <commands, make
+  targets, hosted CI, …>; out of scope are <caller shells that override .env, concurrent local
+  runs, …>.` A review scenario with an unnamed actor is a known limit, not a blocker. Adding an
+  actor is a user decision recorded in the ticket.
+- **Review convergence.** Two delivery cycles without a clean round → stop for the user's
+  keep/defer/drop triage, recorded in the ticket. Kept findings get one more cycle; unclean again
+  → triage again.
+- **Ticket shape:** Scope (route, phases as slices, threat model) · Files · Acceptance per slice ·
+  Dependencies (each slice after the previous) · Sizing · Gate (the project's checks; a
+  QuickScale fix reruns the candidate gates).
+
+## 5. Edge cases
+
+Format: symptom → handling (owner). **QS** = QuickScale code with a test; **project** =
+project-owned code; **operator** = gated human action.
+
+### Source and preflight
+
+- Donor older than the source window → Port route (project).
+- In-window donor refused by preflight → Phase 1 on the named steps (project).
+- Pre-facade `settings/production.py` → the tool rewrites a recognized inline database/command
+  block onto `quickscale_core.runtime.settings.resolve_runtime_database_url`, with the media guard
+  through `allow_local_media(config)`. An unrecognized shape, an extra direct `DATABASE_URL` read
+  or a facade-shaped file still reading literals is refused: adopt the facade by hand in the donor
+  (project).
+- Launcher refused (computed or continued `QS_PRIVILEGED_COMMAND`/`QS_NON_DB_COMMAND`, Docker
+  `ENV` assignments of them, privileged commands that keep the runtime URL, unguarded `manage.py`
+  calls, more than one `CMD ["./start.sh"]`) → fix the launcher in the donor (project).
+- Production revision differs from local donor → stop at intake; maintainer picks (operator).
+
+### State and apply
+
+- Intent-less or unfinished `apply-recovery.yml` → Phase 2 step 1 (project).
+- Module tree embedded but absent from applied state → Phase 2 step 2 (project).
+- Apply refused for an untracked `.quickscale/state.lock` → adopt the generated
+  `.quickscale/*.lock` ignore (project).
+- Apply stops at `poetry lock` on old floors → adopt the candidate's floors and resume; the
+  recorded intent and completed embeds are reused (project).
+- Unflagged apply refused at the contract-vintage gate → adopt the named contract steps in
+  Phase 3, close with an unflagged apply (project).
+- <a id="sealed-tags-and---split-ref"></a>`--split-ref` refuses a sealed
+  `splits/<module>-module/<version>` tag → it resolves remote branches only; consume sealed tags
+  through the default version-tag path (QS).
+- Failed first apply leaves `.quickscale/state.lock` and a Compose `.pending` marker, and the
+  retry refuses → keep the evidence, record the startup failure, escalate (QS).
+- Real local edits inside embedded modules → upstream or re-express in project code (project/QS).
+- Interrupted tool run → [recover an interrupted run](#partial-run-continuation-agent) (project).
+
+### Port and configuration
+
+- Project overrides mask a module fix (custom client posting to an old module route, overridden
+  module templates, a seeder rewriting form definitions) → prove effective behavior in Phase 4,
+  not with the module's tests (project).
+- A direct third-party include (e.g. allauth) before the module's URLs owns overlapping paths →
+  verify effective routes after the port (project).
+- Project app the tool refuses → Phase 3 tool route, project app item (project).
+- Module coupling (Forms requires Analytics) → set the required module's production keys even
+  with its feature off (operator).
+- Retained local database volume → apply the generated `db/init.sql` to it and verify the Compose
+  database healthcheck (project).
+- `.env` vs shell precedence: make targets sourcing `.env` with `set -a` let `.env` win; Docker
+  Compose lets the shell win → derive a value (e.g. the DB host port) once and pass it to every
+  phase, or state caller shells as out of scope (project).
+- Runtime URL leaking into privileged or test commands: host commands read `QS_RUNTIME_DB_URL`
+  from `.env` → every migrate, seed, test and test-server command clears it explicitly, including
+  servers a test runner starts as child processes (project).
+- Writable browser checks → one disposable-database fixture for every entry point (full, scoped,
+  direct, CI): a direct invocation is refused; the test server binds the verified `DATABASE_URL`
+  and clears inherited `QS_RUNTIME_DB_URL`. Reviewed shape: an `*_e2e` database, a fixture guard on
+  the seed path, fixed fixture ports, killing only its own positively identified stale listeners.
+  Copy it (project).
+- Deploy configuration as code → remove `railway.json`/`railway.toml`; `quickscale deploy railway`
+  applies the contract's settings through the API and clears the Config File path
+  (project + operator).
+- No Backups module selected → no supported restore route; stop until the operator picks one
+  (operator).
+- Restore target without the runtime role → set `QS_RUNTIME_DB_PASSWORD` before the drill so
+  `predeploy.sh` can create it (operator).
+
+### Host environment
+
+- Donor and recipient share container names (`QS_RESOURCE_PREFIX`, default the slug) → run only
+  one local stack at a time. Volumes differ while folder names differ; the swap hands the
+  recipient the donor's volume.
+- Docker Compose older than 2.24.4 → the verification run's `!override` port publication fails;
+  check `docker compose version`.
+- Docker Hub pulls fail with `network is unreachable` on hosts without IPv6 → pull over IPv4.
+- Host-run `poetry run pytest` or `make check` → needs PostgreSQL 18 on `localhost:5432` and the
+  recipient `.env` exported into the process environment: the generated settings read vendor
+  secrets from `os.environ`, and `make check`'s mypy step boots the apps. Export
+  `QS_RUNTIME_DB_URL=` so the test DB is created through the superuser `DATABASE_URL`, and
+  `QS_ALLOW_BYPASSRLS=1` as `make test-backend` sets it.
+
+### Troubleshooting
+
+- `quickscale apply`: "module already embedded" → the module is in `modules/` but not in
+  `quickscale.yml`; add it, rerun apply.
+- `quickscale update`: conflicts in `modules/<name>/` → local edits; stash or commit, contribute
+  with `quickscale push --module <name>`.
+- Frontend build fails after the tool's copies → a copied file imports something the recipient
+  lacks; copy only that file from the donor.
+- `tomli_w` missing → `pip install tomli-w`, or sync `pyproject.toml` path deps by hand (add the
+  donor's missing path deps whose targets exist; keep the recipient's other versions and pytest
+  block).
+- Module page 404 in production → confirm `quickscale apply` regenerated `urls_modules.py`,
+  redeploy.
+- New module admin section missing after deploy → migrations did not run; check pre-deploy logs.
+- Dockerfile PostgreSQL client step fails → use the explicit `-bookworm` base image.
+- Images or other `frontend/public/` files 404 in production while styles load → the generated
+  Dockerfile copies only `assets/`, `favicon.svg` and `.vite/` from the frontend stage; add a
+  `COPY --from=frontend-builder` line for `static/frontend/images` (or the missing folder).
+- `django-markdownx` import fails at startup → the blog module needs it; confirm the scaffold
+  includes it, then `poetry lock && poetry install`.
+- Formatter rewrote `settings/modules.py` or `urls_modules.py` → exclude both from Ruff/format,
+  `--force-exclude` in pre-commit.
+- Deploy refuses with a missing vendor credential → set it on that service (develop included);
+  the refusal names every gap.
+
+### Module environment variables
+
+Set before the first migrated deploy, for the selected modules:
+
+- **storage** — the S3/R2 variables in
+  [Railway operations](../deployment/railway-operations.md#media-storage-on-railway).
+- **notifications** — `RESEND_API_KEY` and `QS_NOTIFICATIONS_WEBHOOK_SECRET` (one per
+  environment); delete old `EMAIL_*` and `DEFAULT_FROM_EMAIL`; remove a rehearsal environment's
+  Resend endpoint once production is live.
+- **analytics** — a non-empty `POSTHOG_API_KEY` wherever another enabled module requires
+  Analytics, and `POSTHOG_HOST` matching the PostHog project's region (`https://eu.i.posthog.com`
+  for an EU project; unset means the US cloud). Both are runtime variables: changing them needs a
+  restart, not a rebuild.
+- **backups** — none for local backups; remote targets through the BackupPolicy admin.
+- **social** — none; configure links and embeds in the admin.
+
+## 6. Gap ledger
+
+A tool-route migration lists every gap an iteration finds in its record. A row closes only on the
+evidence it names; the final iteration runs with every row closed. Closed rows are deleted; their
+evidence lives in git history.
+
+| ID | Found in iteration | Gap | Kind | Resolution | Evidence | Status |
+|---|---|---|---|---|---|---|
+
+- **ID** — `G-NNN`, never reused within the record.
+- **Kind** — `tool fix`, `procedure step`, `project decision` or `upstream to module`.
+- **Evidence** — a test, commit or iteration whose check shows the gap gone. A masked screenshot
+  region or an adapted or excluded donor test is a `project decision` that says why.
+
+## 7. Count to watch
+
+The adoption steps a project must take per release — top-level `steps` and their nested
+`adoption_steps` in `quickscale_core/src/quickscale_core/data/project_contract.yml` — are the work
+the tool has not absorbed. Target: zero. Each release replaces the value below with its count,
+date and counting method.
+
+Last count: **193 steps / 359 sub-steps** on 2026-12-08 (entries under `steps`, plus the items in
+each step's `adoption_steps` list).
+
+## 8. Checklist
+
+Copy into the migration ticket; mark each item done or N/A with the reason.
+
+```
+Phase 0 — Intake
+[ ] DONOR (~/code/<site>) and RECIPIENT (~/code/<site>-v<release>) confirmed; roles never inferred from folder names
+[ ] Production revision recorded; local main == production, or the maintainer chose the donor revision
+[ ] Route and phase list in the ticket; every disagreement resolved or a named stop
+
+Phase 2–3 — Build the recipient
+[ ] Fresh recipient generated from the candidate; donor untouched except allowed adoption/evidence commits
+[ ] Recovery ledgers and embedded trees preserved byte-for-byte before reconciling
+[ ] Sealed tags consumed through the default version-tag path (not --split-ref)
+[ ] Managed settings/modules.py and urls_modules.py excluded from lint/format, --force-exclude in pre-commit
+[ ] Refused project apps carried by hand; migration and registration recorded
+[ ] Module state read from enabled_modules, never INSTALLED_APPS (nav, flags, sitemaps)
+[ ] Every public page is a Django template on the kit under one project header/footer; no marketing SPA
+[ ] Donor test suite shape kept; missing scaffold tests recorded and reconciled
+[ ] Interrupted runs recovered per "Recover an interrupted run"; no blind rerun of iterate
+
+Phase 4 — Local proof
+[ ] make check (project .env exported + QS_ALLOW_BYPASSRLS=1) + browser checks on local fixtures; migrations from empty and retained volume
+[ ] Project apps keep the donor's applied migration files byte for byte; model changes in a new migration
+[ ] Effective module behavior proven where overrides/seeders can mask it (forms, analytics on/off, auth routes, metadata)
+[ ] predeploy.sh then start.sh serve /ready/ and /healthcheck/ via the runtime URL
+[ ] make prod-local green (/ready/ 200)
+[ ] One host-port value reaches every phase (.env vs shell precedence handled or scoped out)
+[ ] Writable browser checks use the reviewed disposable-database fixture for every entry point
+[ ] Parity harness: full-page 1% bar fails the run on every page and viewport; no kit-shell/kit-component waiver
+[ ] Templates keep donor layout classes; body-class-scoped CSS layer matches live geometry
+[ ] Every remaining difference fixed or accepted by the maintainer and recorded
+[ ] Maintainer compared the production image with live side by side and approved Phase 4
+
+Swap
+[ ] Both stacks down (no -v); trees clean; recipient committed
+[ ] Donor renamed to ~/code/<site>-pre-v<release>; recipient renamed to ~/code/<site>
+[ ] Donor history fetched from the backup, ancestry of the GitHub default branch checked, merged -s ours --allow-unrelated-histories on migrate/v<version>
+[ ] origin set to the site's repository; donor remote removed
+[ ] Poetry env and pnpm install rebuilt; make check green (project .env exported + QS_ALLOW_BYPASSRLS=1)
+[ ] quickscale status no drift; quickscale update passes with a clean tree
+
+Phase 5 — Deploy (operator)
+[ ] Rollback rehearsed on a non-production environment
+[ ] Auto-deploy disabled on every service before any push; PR reviewed and approved
+[ ] Every service (develop included) has runtime role vars, every enabled module's vendor credential (incl. required modules), storage; retired names removed
+[ ] Live email delivery configured
+[ ] Every deployed database (develop too) dumped, django_migrations apps listed, predeploy.sh rehearsed on a copy; upgraded schema == fresh install's
+[ ] Serving-preflight launcher step adopted; CLI with pre-upload credential refusal
+[ ] make prod-local green before each attempt
+[ ] Railway CLI linked to the target environment; first deploy per service via quickscale deploy railway; readback environment ID checked
+[ ] Config File clear: pre-clear path and project/environment/service IDs recorded before authorizing
+[ ] Final readback recorded (IDs, settings, Config File value or None)
+[ ] django_site domain set on a fresh database; service restarted
+[ ] Running revision, pre-deploy migrations, pages, login and journeys confirmed
+[ ] Tested revert and data recovery point recorded in CUTOVER.md
+
+Phase 7 — Close
+[ ] Ticket closed with revision, candidate identity, evidence, open leads
+[ ] Recurring gaps turned into code; changed steps edited here
+```
+
+### Maintenance checklist
+
+```
+[ ] Branch created
+[ ] quickscale update (module code) / quickscale apply (new module)
+[ ] quickscale manage migrate
+[ ] Module pages and routes resolve through Django templates
+[ ] pytest and pnpm test pass
+[ ] Env vars set in Railway for new modules
+[ ] Merged; Railway deployment confirmed
+```

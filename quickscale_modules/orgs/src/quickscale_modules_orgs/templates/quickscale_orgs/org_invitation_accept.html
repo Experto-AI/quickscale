@@ -1,22 +1,36 @@
 {% extends "quickscale_orgs/base.html" %}
+{% load qs_ui %}
 
 {% block title %}Accept organization invitation{% endblock %}
 
 {% block orgs_content %}
-<h1>{{ invitation_page_title }}</h1>
-<p>{{ invitation_page_message }}</p>
-{% if invitation_page_state == "email_mismatch" %}
-<p>
-    You are signed in as {{ request.user.email|default:"another account" }}. Sign out and continue with
-    {{ invitation.email }} to accept this invitation.
-</p>
-{% elif invitation_page_state == "invalid_role" %}
-<p>Ask {{ organization.name }} to send a new invitation to {{ invitation.email }} for a supported role.</p>
-{% elif invitation_page_state == "accepted" %}
-<p>Contact {{ organization.name }} if you still need access to this organization.</p>
-{% elif invitation_page_state == "expired" %}
-<p>Ask {{ organization.name }} to send a new invitation to {{ invitation.email }}.</p>
-{% else %}
-<p>{{ organization.name }} invited {{ invitation.email }} to join as {{ invitation.get_role_display }}.</p>
-{% endif %}
+<section class="space-y-3">
+    <h1 class="text-4xl font-bold tracking-tight">{{ invitation_page_title }}</h1>
+    <p class="text-muted-foreground">{{ invitation_page_message }}</p>
+</section>
+
+{% qs_card %}
+    {% qs_card_content %}
+        {% if invitation_page_state == "email_mismatch" %}
+            {% qs_alert variant="warning" %}
+                You are signed in as {{ request.user.email|default:"another account" }}. Sign out and continue with
+                {{ invitation.email }} to accept this invitation.
+            {% endqs_alert %}
+        {% elif invitation_page_state == "invalid_role" %}
+            {% qs_alert variant="warning" %}
+                Ask {{ organization.name }} to send a new invitation to {{ invitation.email }} for a supported role.
+            {% endqs_alert %}
+        {% elif invitation_page_state == "accepted" %}
+            {% qs_alert variant="info" %}
+                Contact {{ organization.name }} if you still need access to this organization.
+            {% endqs_alert %}
+        {% elif invitation_page_state == "expired" %}
+            {% qs_alert variant="warning" %}
+                Ask {{ organization.name }} to send a new invitation to {{ invitation.email }}.
+            {% endqs_alert %}
+        {% else %}
+            <p>{{ organization.name }} invited {{ invitation.email }} to join as {{ invitation.get_role_display }}.</p>
+        {% endif %}
+    {% endqs_card_content %}
+{% endqs_card %}
 {% endblock %}

@@ -1,6 +1,6 @@
 # Generated-File Ownership Categories (Website-Migration Taxonomy)
 
-> **Related docs**: [Generated Project Structure](generated_project_structure.md) | [Beta-site migration](../planning/beta-site-migration.md)
+> **Related docs**: [Generated Project Structure](generated_project_structure.md) | [Project migration procedure](project_migration_procedure.md)
 
 **Purpose:** Rules for generated-file ownership during website migration, and the inventory of the `INTENTIONALLY_UNMANAGED` categories carried by `quickscale_devtools/website_migration/`. Existing files in these categories are never structurally replaced or merged; a path may still take part in copy-if-missing adoption or the fresh scaffold's one-time identity reconciliation, neither of which overwrites user-owned contents.
 
@@ -36,13 +36,15 @@ and asserts every emitted file is classified.
    database-selection contract moves to the tool, which re-expresses it
    versioned rather than copying it forward.
 
-2. **``start.sh`` and ``predeploy.sh`` follow the recipient scaffold's
-   identity.** The fresh scaffold's launchers are the effective launchers and
-   are reconciled in place: their embedded slug/package references follow the
-   reconciled identity, so the createcachetable env-pair fix and the
-   pre-deploy schema split reach the migrated project through the fresh-first
-   path. Classified under ``FRESH_FIRST_IDENTITY_ROOT_FILES``; the privileged
-   command contract is read from ``predeploy.sh``.
+2. **``start.sh``, ``predeploy.sh`` and ``gunicorn.conf.py`` follow the
+   recipient scaffold's identity.** The fresh scaffold's launchers and its
+   Gunicorn configuration are the effective copies and are reconciled in
+   place: their embedded slug/package references follow the reconciled
+   identity, so the createcachetable env-pair fix, the pre-deploy schema split
+   and the shared access-log policy reach the migrated project through the
+   fresh-first path. Classified under ``FRESH_FIRST_IDENTITY_ROOT_FILES``; the
+   privileged command contract is read from ``predeploy.sh``, and the Gunicorn
+   config carries no identity-bearing value for the rewrite to change.
 
 3. **``INTENTIONALLY_UNMANAGED`` is an explicit-only replacement/merge
    ownership class.** Existing files listed there are deliberately outside
@@ -61,7 +63,10 @@ and asserts every emitted file is classified.
    the gate surfaces the gap as a test failure listing every unclassified
    emitted path.  This is the systematic prevention for the class of defect
    where a new or renamed template file is silently missed by the migration
-   path (e.g. ``start.sh``/``production.py``).
+   path (e.g. ``start.sh``/``production.py``).  Data-driven outputs join the
+   same inventory through the generator's dynamic-output owner map, which the
+   migration classifier consumes, so the family of managed island shims is
+   covered without enumerating its file names.
 
 5. **Every ``INTENTIONALLY_UNMANAGED`` entry carries an explicit category and
    rationale.** No entry may be added without stating why that generated file is
@@ -85,18 +90,15 @@ and asserts every emitted file is classified.
    The website-migration preflight validation specs
    (``COMMON_REQUIRED_SPECS`` and ``MODE_REQUIRED_SPECS`` in the
    ``quickscale_devtools.website_migration`` package) define files and directories that must exist
-   before a migration step can proceed. Some of these specs (notably
-   ``frontend/src/App.tsx``) independently appear in an executor-owned
-   replacement or merge disposition, but merely being required does not make
-   a path structurally managed. The
-   conformance test includes all ``MODE_REQUIRED_SPECS`` entries as
-   classification sources so that a file like ``frontend/src/App.tsx`` is
-   properly categorized as part of the fresh-first required recipient
-   surface. The operation-derived disposition model, not this preflight list,
-   decides whether overlap with ``INTENTIONALLY_UNMANAGED`` is a conflict.
+   before a migration step can proceed. Some specs independently appear in an
+   executor-owned replacement or merge disposition, but merely being required
+   does not make a path structurally managed. The conformance test includes
+   all ``MODE_REQUIRED_SPECS`` entries as classification sources. The
+   operation-derived disposition model, not this preflight list, decides
+   whether overlap with ``INTENTIONALLY_UNMANAGED`` is a conflict.
 
 8. **Fresh-first identity reconciliation covers the complete generated
-   identity seam.** The recipient is a throwaway, newly generated scaffold,
+   identity seam.** The recipient is a newly generated scaffold,
    so changing its identity must reconcile every generated occurrence of the
    old slug/package, including derived database role/password values and the
    frontend package name. Reconciliation is field-aware when the source slug
@@ -115,16 +117,18 @@ and asserts every emitted file is classified.
 
 10. **The project-owned design layer is never overwritten.** The
     ``showcase_react`` theme ships ``frontend/design/`` as one folder holding
-    the tokens stylesheet, the Tailwind preset, fonts, and brand assets
+    the Tailwind 4 entry and token stylesheet, fonts, and brand assets
     (``INTENTIONALLY_UNMANAGED`` directory entry). No QuickScale upgrade or
     ``quickscale apply`` run replaces or merges its files. The website-migration
     tool ports the donor's design into it once (the ``port-donor-design``
     step): every file of a donor that carries its own design layer, or the
     legacy ``frontend/src/index.css`` and ``frontend/tailwind.config.js``
-    sources for a donor generated before the layer existed. The React entry
-    ``frontend/src/index.css`` imports the layer, and the Django-rendered
-    shell resolves the same tokens through that entry, so React and Django
-    share one design source.
+    sources for a donor generated before the layer existed. A donor whose
+    design entry predates Tailwind 4 is refused before mutation with the
+    ``sa365-tailwind4-theme`` adoption step; the tool does not convert a
+    Tailwind 3 design. The React entry ``frontend/src/index.css`` imports the
+    layer, and the Django-rendered shell resolves the same tokens through that
+    entry, so React and Django share one design source.
 
 11. **Project-owned app migrations: model state is regenerated, operations the
     autodetector cannot reproduce are carried.** The fresh-first migration
@@ -164,28 +168,83 @@ and not ``INTENTIONALLY_UNMANAGED``: ``production.py`` is donor-owned (rule 1), 
 recipient-owned fresh-first requirements. All import their runtime contracts from
 ``quickscale_core.runtime.settings``.
 
-### Managed theme seam files
+### Gunicorn access-log configuration
 
-``frontend/src/quickscaleSeam.d.ts`` is the theme's managed seam declaration:
-it carries the seam's module-key types, rendered from the shipped module set
-by ``quickscale apply``/``quickscale update`` under the managed-file hash
-guard.  ``frontend/src/quickscaleSeam.keys.ts`` is its generated runtime
-companion: the same tables as key arrays, which the theme's seam validator
-requires every seam entry against and the theme's tests build their fixtures
-from, so the module set has one generated home and a module that joins the set
-changes no user-owned theme file.  ``frontend/src/quickscaleSeam.hooks.ts`` is
-the managed module-hook file: it renders each active manifest's
-``frontend_resources`` declaration — the module's API resource subpaths (a
-``{parameter}`` segment becomes a typed builder) and payload types (interfaces
-and union aliases) — so a user-owned page imports a resource path, builder, or
-response type instead of restating it, and a module release that changes either
-changes only this file (SA320).  All three are classified as
-recipient-managed protected root files
-(``FRESH_FIRST_PROTECTED_ROOT_FILES``): the migration preserves the recipient's
-copies and never writes donor content over them, and a project does not
-hand-edit the files because the next apply that regenerates the managed files
-overwrites them (``quickscale apply --confirm-contract-adoption`` does so
-without a configuration change; a plain no-delta apply reports nothing to do).
+``gunicorn.conf.py`` is the generated project root's Gunicorn configuration.  It binds Gunicorn's
+access handlers to ``quickscale_core.runtime.settings.JsonFormatter`` and declares the bounded
+access format, and the generated ``start.sh`` passes it with
+``--config ./gunicorn.conf.py``.  It is classified under
+``FRESH_FIRST_IDENTITY_ROOT_FILES``: the fresh scaffold's copy is effective, and the file carries
+no project identity value for the one-time rewrite to change.  The project owns the file after
+generation; later changes arrive as the ``sa493-gunicorn-access-log-policy`` adoption step.
+
+### Managed Tailwind source list
+
+``frontend/src/quickscaleSources.css`` is the generated project's managed
+Tailwind 4 ``@source`` list.  It names the project's ``templates/``, every
+embedded ``modules/<name>/`` folder, and ``src/islands/`` so a utility written
+only in a Django template is emitted; the theme's user-owned
+``frontend/src/index.css`` imports it once.  It is classified as a
+recipient-managed protected root file
+(``FRESH_FIRST_PROTECTED_ROOT_FILES``): the migration preserves the
+recipient's copy and never writes donor content over it, and
+``quickscale apply``/``quickscale update``/``quickscale remove`` regenerate it
+from the embedded module set under the managed-file hash guard, so a module
+that joins or leaves the project changes only this managed file.
+
+### Managed island registry and Vite shims
+
+``frontend/src/quickscaleIslands.ts`` is the generated project's managed island
+registry and ``frontend/src/islands/quickscale/`` holds the managed Vite
+shims: one ``.ts`` entry per island declared in an installed module's manifest
+``islands:`` section.  ``quickscale apply``, ``quickscale update`` and
+``quickscale remove`` regenerate both from the embedded module set, and the
+shim directory is managed wholesale — a ``.ts`` file no current declaration
+names is stale output and is deleted.  The generator's dynamic-output owner
+map declares both paths, and the migration classifier consumes that map: a
+donor's generated shim is compared with the recipient's generated copy and
+classified ``generated-untouched`` or ``generated-customized``, never
+``project-owned``, and donor shim content is never written over the
+recipient's managed copy.  A project's own island under
+``frontend/src/islands/`` (for example ``PropertyMap.tsx``) names no owner
+entry and stays project-owned.
+
+### Managed dev-proxy route list
+
+``frontend/src/quickscaleRoutes.ts`` is the generated project's managed Vite
+dev-proxy route list.  It names every installed module's manifest-declared URL
+mount (``url_includes`` and ``pre_home_url_includes``, normalized to one
+leading slash and no trailing slash), and the user-owned
+``frontend/vite.config.ts`` imports ``QS_DEV_PROXY_ROUTES`` and spreads it
+into ``server.proxy``; the config keeps only the project-owned core prefixes
+(``/admin``, ``/healthcheck``, ``/_quickscale`` and the Django ``/static``
+exception).  Rule 7 rejects a module mount written as a proxy literal in the
+theme config.  It is classified as a recipient-managed protected root file
+(``FRESH_FIRST_PROTECTED_ROOT_FILES``): the migration preserves the
+recipient's copy and never writes donor content over it, and
+``quickscale apply``/``quickscale update``/``quickscale remove`` regenerate it
+from the embedded module set under the managed-file hash guard, so a module
+that joins or leaves the project changes only this managed file.
+
+### Managed UI kit stylesheet
+
+``frontend/src/quickscaleUi.css`` is the generated project's managed QuickScale
+UI kit stylesheet: the ``@layer components`` component classes (``.qs-btn``,
+``.qs-card``, ``.qs-input`` and the rest of the kit v1 set) on the project
+design tokens, with each widget state expressed through Radix's attributes
+(``data-state``, ``aria-*``).  Its first line stamps the QuickScale version
+that rendered it.  The theme's user-owned ``frontend/src/index.css`` imports
+it once after the managed ``@source`` list so Tailwind compiles the classes;
+the generated ``templates/base.html`` renders its header, main region, flash
+messages and footer through the ``qs_ui`` partials, so the kit classes reach
+the server-rendered shell without a hand-written stylesheet block.
+It is classified as a recipient-managed protected root file
+(``FRESH_FIRST_PROTECTED_ROOT_FILES``): the migration preserves the
+recipient's copy and never writes donor content over it, and
+``quickscale apply``/``quickscale update``/``quickscale remove`` regenerate it
+from the installed QuickScale version under the managed-file hash guard, so a
+local edit is reported as drift and a kit release changes only this managed
+file plus its import adoption step.
 
 ### Managed CI environment file
 
@@ -227,7 +286,7 @@ installed modules' manifest ``project_blocks`` declarations:
 
 - ``Makefile``: ``# QuickScale module make targets (managed)`` —
   ``make_targets`` render their names, help text, and recipes, and
-  ``make_test_env`` renders ``QUICKSCALE_TEST_ENV``.  The generic
+  ``make_test_env`` renders ``QS_TEST_ENV``.  The generic
   ``test-backend`` recipe reads that variable, so a module
   that needs a test-only environment value adds it with no core edit.
 - ``.github/workflows/ci.yml``: ``# QuickScale module CI environment (managed)``
@@ -241,9 +300,13 @@ installed modules' manifest ``project_blocks`` declarations:
 
 ``quickscale apply``, ``quickscale update``, and ``quickscale remove`` refresh
 every region from the same manifests, preserving the user-authored lines
-around them.  A project generated before the region contract has no markers;
-the recorded contract step documents the one-time adoption, and a sync leaves
-such a file untouched.  A file carrying only one marker of a pair fails
+around them.  Each region's body is hash-tracked in ``state.yml`` under
+``managed_regions``, so ``quickscale status`` reports a local edit inside a
+region as region drift while an edit to the surrounding user-owned lines stays
+clean.  A project generated before the region contract has no markers; the
+recorded contract step documents the one-time adoption, the sync leaves such a
+file untouched, and both the sync result and ``quickscale status`` report the
+missing marker pair.  A file carrying only one marker of a pair fails
 explicitly instead of leaving a half-written region.
 
 ## Categories
@@ -281,7 +344,8 @@ from the donor.
 
 ### Category U3 — Django HTML templates
 ``templates/404.html``, ``templates/500.html``, ``templates/base.html``,
-``templates/index.html``, ``templates/admin/index.html``,
+``templates/dashboard.html``, ``templates/profile.html``,
+``templates/settings.html``, ``templates/admin/index.html``,
 ``templates/admin/app_index.html``,
 ``templates/social/link_tree.html``, ``templates/social/embeds.html``.
 Rationale: User-editable Django templates.  Unlike infrastructure files
@@ -306,132 +370,62 @@ targets — ``showcase_react`` does not emit them.
 
 ### Category U5 — Test scaffolding
 ``tests/__init__.py``, ``tests/conftest.py``, ``tests/test_example.py``,
-``tests/test_tenant_isolation.py``.
+``tests/test_tenant_isolation.py``, ``tests/test_performance_budgets.py``,
+``tests/test_public_caching.py``.
 Rationale: One-time generated test scaffold that users customize. Fresh-first
-reconciles only its generated project-name docstrings.
+reconciles only its generated project-name docstrings. The performance-budget
+suite is emitted with the shell's own public-page asset allowlist and SQL query
+caps, and the public-caching suite pins the marked pages' headers with caching
+on and off; a project that changes those pages owns the resulting edits.
 
 ### Category U6 — Frontend build settings (user-owned after generation)
 ``frontend/vite.config.ts``, ``frontend/tsconfig.json``,
-``frontend/eslint.config.js``, ``frontend/postcss.config.js``,
+``frontend/eslint.config.js``,
 ``frontend/pnpm-workspace.yaml``, ``frontend/pnpm-lock.yaml``,
 ``frontend/.prettierignore``, ``frontend/.prettierrc``,
 ``frontend/vitest.config.ts``, ``frontend/playwright.config.ts``,
-``frontend/components.json``, ``frontend/tailwind.config.js``,
-``frontend/index.html``.
+``frontend/components.json``.
 Rationale: Generated once, user-editable, and not migration targets — the
 workflow keeps the recipient's copies exactly as generated. The generated
 ``frontend/pnpm-lock.yaml`` pins the image build's frontend dependencies; the
 project refreshes it with its own ``pnpm install`` and the image fails closed
 without it. ``frontend/package.json``
 is not in this category: it is part of the fresh-first identity seam and is
-classified through ``FRESH_FIRST_IDENTITY_ROOT_FILES`` instead.
+classified through ``FRESH_FIRST_IDENTITY_ROOT_FILES`` instead. The generated
+``frontend/vite.config.ts`` imports the managed
+``frontend/src/quickscaleRoutes.ts`` for its module proxy prefixes; only the
+core prefixes stay in the user-owned config.
 
 ### Category U7 — Frontend user-owned source files
- ``frontend/src/main.tsx``, ``frontend/src/renderQuickScaleRoot.tsx``,
  ``frontend/src/index.css``,
  ``frontend/src/vite-env.d.ts``, ``frontend/src/posthog-js.d.ts``,
- ``frontend/src/lib/utils.ts``, ``frontend/src/lib/analytics.ts``,
- ``frontend/src/lib/csrf.ts``, ``frontend/src/lib/validateQuickScaleSeam.ts``,
-  ``frontend/src/test/setup.ts``,
-  ``frontend/src/test/seamFixtures.ts``,
-  ``frontend/src/test/App.test.tsx``,
-  ``frontend/src/test/AppRoutes.test.tsx``,
-  ``frontend/src/test/analytics.test.ts``,
-  ``frontend/src/test/csrf.test.tsx``,
-  ``frontend/src/test/FormRenderer.test.tsx``,
-  ``frontend/src/test/formFields.test.tsx``,
-  ``frontend/src/test/layoutComponents.test.tsx``,
-  ``frontend/src/test/orgComponents.test.tsx``,
-  ``frontend/src/test/orgListPage.test.tsx``,
-  ``frontend/src/test/RootDispatch.test.tsx``,
-  ``frontend/src/test/PublicSocialPages.test.tsx``,
-  ``frontend/src/test/settingsPage.test.tsx``,
-  ``frontend/src/test/socialLinkTreeStates.test.tsx``,
-  ``frontend/src/test/themeStore.test.ts``,
-  ``frontend/src/test/uiPrimitives.test.tsx``,
-  ``frontend/src/test/useApiErrors.test.ts``,
-  ``frontend/src/test/useModules.test.tsx``,
-  ``frontend/src/test/useOrgNavigation.test.tsx``,
-  ``frontend/src/test/useOrgs.test.tsx``,
-  ``frontend/src/test/validateQuickScaleSeam.test.ts``,
-  ``frontend/src/test/viteAssetRouting.test.ts``,
- ``frontend/e2e/home.spec.ts``.
- Rationale: User-editable application source, styles, type declarations,
- utility helpers, and test files. They are not structural migration targets;
+ ``frontend/src/alpine.ts``, ``frontend/src/analytics.ts``,
+ ``frontend/e2e/home.spec.ts``, ``frontend/e2e/public-pages.ts``,
+ ``frontend/e2e/public-pages.spec.ts``, ``frontend/e2e/auth-flows.spec.ts``,
+ ``frontend/e2e/lighthouse-pages.mjs``, ``frontend/e2e/lighthouserc.cjs``,
+ ``frontend/e2e/lighthouse-ttfb.cjs``.
+ Rationale: User-editable stylesheet entry, type declarations, build-time
+ runtime modules and browser checks. They are not structural migration targets;
  generated identity text in ``frontend/e2e/home.spec.ts`` is reconciled on the
- fresh scaffold. ``frontend/src/hooks/useModules.ts`` is identity-reconciled on
- the fresh scaffold, and
- ``frontend/src/App.tsx`` is classified by the fresh-first
- required recipient spec (``MODE_REQUIRED_SPECS``) — it is a required
- preflight check for the fresh-first path and is copied from donor to
- recipient during the copy-custom-router-and-pages step (see rule 7).
- Existing page files stay with the user; donor-only pages may be adopted through
- the explicit copy-if-missing path. ``frontend/src/stores/`` is not in this
- category because fresh-first replaces donor utility directories structurally.
-
-### Category U8 — shadcn/ui components
-All ``frontend/src/components/ui/*.tsx`` files.
-Rationale: shadcn/ui components are copy-pasted user-owned code after
-generation.  They are not migration targets.
-
-### Fresh-first component directories — structurally replaced
-Generated files below ``frontend/src/components/`` are not intentionally
-unmanaged unless their first directory is ``ui/``. Fresh-first replaces each
-donor component directory except ``ui/`` as one structural operation. This
-includes generated ``forms/``, ``layout/``, ``orgs/``, and ``social/`` files;
-the operation-derived conformance classifier covers the directory walk so these
-paths cannot silently re-enter ``INTENTIONALLY_UNMANAGED``.
-
-### Category U9 — Non-module pages
-``frontend/src/pages/Dashboard.tsx``, ``frontend/src/pages/NotFound.tsx``,
-``frontend/src/pages/ProfilePage.tsx``, ``frontend/src/pages/SettingsPage.tsx``.
-Rationale: User-editable application pages, always emitted for the
-React theme.  Fresh-first copies donor-only pages via the hardcoded
-copy-custom-router-and-pages step, but individual pages are not
-migration-managed taxonomy entries.
-
-### Category U10 — Module-owned pages (non-module-surface)
-``frontend/src/pages/BlogPage.tsx``, ``frontend/src/pages/CrmPage.tsx``,
-``frontend/src/pages/ListingsPage.tsx``, ``frontend/src/pages/FormsPage.tsx``,
-``frontend/src/pages/SocialLinkTreePublicPage.tsx``,
-``frontend/src/pages/SocialEmbedsPublicPage.tsx``.
-Rationale: All six pages are emitted unconditionally as dormant entries and
-gated at runtime by the installed-module flags (SA105); the gating module
-decides whether their routes render, never whether the file exists.  After
-generation they are user-editable and are not structurally managed; donor-only
-copies may still be adopted through the explicit copy-if-missing walk, which
-never overwrites an existing user file.
-
-### Category U11 — Org pages (React theme)
-``frontend/src/pages/orgs/OrgLayout.tsx``,
-``frontend/src/pages/orgs/OrgDashboardPage.tsx``,
-``frontend/src/pages/orgs/OrgMembersPage.tsx``,
-``frontend/src/pages/orgs/OrgSettingsPage.tsx``,
-``frontend/src/pages/orgs/OrgCreatePage.tsx``,
-``frontend/src/pages/orgs/OrgListPage.tsx``.
-Rationale: Generated org-management pages that are user-editable after
-generation.  Not migration targets.
-
-### Category U12 — Non-infrastructure hooks
-``frontend/src/hooks/useOrgNavigation.ts``,
-``frontend/src/hooks/useOrgs.ts``,
-``frontend/src/hooks/useApi.ts``,
-``frontend/src/hooks/useFormSchema.ts``.
-Rationale: User-editable React hooks.  ``useModules.ts`` is
-identity-reconciled on the fresh scaffold; the rest, including
-``usePublicSocialSurface.ts``, are user-owned after generation.
+ fresh scaffold. The Lighthouse page list imports the theme's public-page list,
+ the config keeps every P15 budget a warning, and the TTFB check reads the raw
+ reports, so a project edits all three like its browser checks. The retired SPA source, seam files, page tests, components,
+ pages and hooks are gone; a legacy donor's copies are carried by the
+ copy-custom-router-and-pages step until the site migration replaces them with
+ Django templates.
 
 ### Category U13 — Project-owned design layer (never overwritten)
 ``frontend/design/`` — the directory entry covers every file the layer ships or
-later holds: ``tokens.css`` (the design-token stylesheet and Tailwind entry the
-React host imports), ``tailwind.preset.js`` (consumed by
-``frontend/tailwind.config.js`` through ``presets``), ``fonts/`` (project-owned
-webfonts), and ``brand/`` (project-owned brand assets imported by components or
-the stylesheet).
+later holds: ``tokens.css`` (the Tailwind 4 entry, the ``@theme inline``
+mapping, and the ``oklch()`` design-token stylesheet the stylesheet entry imports),
+``fonts/`` (project-owned webfonts), and ``brand/`` (project-owned brand assets
+imported by components or the stylesheet).
 Rationale: One folder the project owns outright. No QuickScale upgrade or
 ``quickscale apply`` run replaces or merges its files; the website-migration tool
-copies the donor's design into it once during migration (SA214 slice d), and
-every edit afterwards belongs to the project. ``frontend/src/index.css``
+copies the donor's design into it once during migration when the
+donor carries a Tailwind 4 entry, refusing a pre-Tailwind-4 design with the
+``sa365-tailwind4-theme`` adoption step, and every edit afterwards belongs to
+the project. ``frontend/src/index.css``
 remains the React entry that imports the layer, and the Django-rendered shell
 resolves the same tokens through that entry (or its production build). The
 served favicon stays at ``frontend/public/favicon.svg`` instead of moving into
@@ -439,8 +433,10 @@ served favicon stays at ``frontend/public/favicon.svg`` instead of moving into
 working.
 
 ### Category U6/U7 update (design consumer files)
-``frontend/tailwind.config.js`` (U6) and ``frontend/src/index.css`` (U7) stay
-user-owned, but since SA214 slice (d) they are also the design layer's
-consumers: the config consumes ``design/tailwind.preset.js`` and the entry
-imports ``design/tokens.css``. They remain non-migration targets; the layer
-above is where design values live.
+``frontend/src/index.css`` (U7) stays user-owned, but it
+is also the design layer's consumer: the entry imports ``design/tokens.css``
+and the managed ``quickscaleSources.css`` source list. It remains a
+non-migration target; the layer above is where design values live. Since the
+UI kit emission it also imports the managed ``quickscaleUi.css`` component
+classes; a project that predates that emission adds the import as the
+``sa367-kit-component-classes`` adoption step.

@@ -1,0 +1,7 @@
+<div class="qs-dropdown" data-qs-dropdown x-data="qsDropdown"{{ attributes }} @click.outside="close" @keydown.escape.prevent="closeAndFocusTrigger" @keydown.tab="closeForTab">
+  <button class="{{ trigger_classes }}" type="button" id="{{ dropdown_id }}-trigger" aria-haspopup="menu" aria-expanded="false" aria-controls="{{ dropdown_id }}-menu" data-state="closed" x-ref="trigger" @click="toggle" @keydown.arrow-down.prevent="openAndFocusFirst" @keydown.arrow-up.prevent="openAndFocusLast">
+    <span>{{ label }}</span>
+    <svg class="qs-dropdown-chevron" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
+  </button>
+  <div class="{{ menu_classes }}" id="{{ dropdown_id }}-menu" role="menu" aria-labelledby="{{ dropdown_id }}-trigger" data-state="closed" x-ref="menu" hidden @focusin="highlight" @focusout="clearHighlight" @pointerover="highlight" @pointerleave="clearHighlight" @keydown.arrow-down.prevent="focusNext" @keydown.arrow-up.prevent="focusPrevious" @keydown.home.prevent="focusFirst" @keydown.end.prevent="focusLast">{{ content }}</div>
+</div>

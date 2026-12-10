@@ -143,14 +143,17 @@ def _option_setting_violations(
         violations.append(f"{prefix} is immutable but declares a django_setting")
     elif isinstance(setting, str):
         exception = SETTING_NAME_EXCEPTIONS.get(module.name, {}).get(key)
+        expected = {
+            f"QUICKSCALE_{key.upper()}",
+            f"QUICKSCALE_{module.name.upper()}_{key.upper()}",
+            f"QS_{key.upper()}",
+            f"QS_{module.name.upper()}_{key.upper()}",
+        }
         if exception is not None:
             if setting != exception:
                 violations.append(f"{prefix} maps to {setting}, expected {exception}")
-        elif setting not in {
-            f"QUICKSCALE_{key.upper()}",
-            f"QUICKSCALE_{module.name.upper()}_{key.upper()}",
-        }:
-            violations.append(f"{prefix} maps to {setting}, expected a QUICKSCALE_ suffix")
+        elif setting not in expected:
+            violations.append(f"{prefix} maps to {setting}, expected a QUICKSCALE_ or QS_ suffix")
         if key.startswith(f"{module.name}_"):
             violations.append(f"{prefix} repeats the module name")
 
@@ -261,7 +264,7 @@ def _derived_consumer_violations(corpus: Corpus, module: Module) -> list[str]:
 
     A derived setting projects a value the manifest computes, so an unread one
     is a parsed-but-unread declarative surface (module architecture §Module
-    Manifest Architecture).  A ``QUICKSCALE_``-named setting must be mentioned
+    Manifest Architecture).  A ``QUICKSCALE_``- or ``QS_``-named setting must be mentioned
     by module source or by core/CLI/script source; a framework or vendor
     setting (``MEDIA_URL``, ``LOGOUT_REDIRECT_URL``, ``AWS_*``) is consumed by
     Django, a vendor, or the framework itself and stays outside this static
@@ -270,7 +273,7 @@ def _derived_consumer_violations(corpus: Corpus, module: Module) -> list[str]:
     module_names = _module_source_names(module)
     violations: list[str] = []
     for setting_key in _derived_setting_keys(module.manifest):
-        if not setting_key.startswith("QUICKSCALE_"):
+        if not setting_key.startswith(("QUICKSCALE_", "QS_")):
             continue
         if setting_key in module_names or _wider_source_mentions(corpus, setting_key):
             continue

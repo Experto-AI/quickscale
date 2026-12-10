@@ -61,6 +61,7 @@ from quickscale_modules_orgs.permissions import (
     resolve_request_org,
 )
 from quickscale_modules_orgs.public_context import PublicReadPresentationMixin
+from quickscale_ui.cache import PublicCacheMixin  # type: ignore[import-untyped]
 
 
 def _request_organization(request: Request) -> Any:
@@ -113,15 +114,15 @@ def _format_price_cents(cents: int, currency: str) -> str:
 
 
 class _TransactionPagination(PlainListPagination):
-    """Transactions page size driven by QUICKSCALE_BILLING_TRANSACTIONS_PER_PAGE."""
+    """Transactions page size driven by QS_BILLING_TRANSACTIONS_PER_PAGE."""
 
-    page_size_setting = "QUICKSCALE_BILLING_TRANSACTIONS_PER_PAGE"
+    page_size_setting = "QS_BILLING_TRANSACTIONS_PER_PAGE"
 
 
 class _PlanPagination(PlainListPagination):
-    """Plan catalog page size driven by QUICKSCALE_BILLING_PLANS_PER_PAGE."""
+    """Plan catalog page size driven by QS_BILLING_PLANS_PER_PAGE."""
 
-    page_size_setting = "QUICKSCALE_BILLING_PLANS_PER_PAGE"
+    page_size_setting = "QS_BILLING_PLANS_PER_PAGE"
 
 
 class _BillingAPIView(APIView):
@@ -439,7 +440,7 @@ class BillingPublicReadMixin(PublicReadPresentationMixin):
     """
 
 
-class PricingPageView(BillingPublicReadMixin, TemplateView):
+class PricingPageView(PublicCacheMixin, BillingPublicReadMixin, TemplateView):
     """Public billing pricing mount page."""
 
     template_name = "quickscale_billing/pricing.html"

@@ -1,7 +1,8 @@
-"""The CLI help tree is complete and self-describing (SA303)."""
+"""The CLI help tree is complete and self-describing."""
 
 from __future__ import annotations
 
+import re
 import subprocess
 
 import click
@@ -11,6 +12,14 @@ from click.testing import CliRunner
 from quickscale_cli.cli_help import ARGUMENT_HELP, EXAMPLES, TAIL_LINES
 from quickscale_cli.commands import development_commands
 from quickscale_cli.main import cli
+from quickscale_cli.utils.docker_utils import ComposeIdentity, ComposeServiceIdentity
+
+
+@pytest.fixture(autouse=True)
+def _clear_inherited_census_digest(monkeypatch):
+    """Keep an operator shell's census handoff out of the help tests."""
+    monkeypatch.delenv("_QS_COMPOSE_CONFIG_DIGEST", raising=False)
+    monkeypatch.delenv("COMPOSE_FILE", raising=False)
 
 
 def _invoke(runner: CliRunner, args: list[str]):
@@ -203,9 +212,27 @@ def test_logs_rejects_a_service_the_compose_file_lacks(
     monkeypatch.setattr(
         development_commands, "_validate_project_and_docker", lambda: True
     )
+    monkeypatch.setattr(
+        development_commands,
+        "_require_docker_compose_command",
+        lambda: ["docker", "compose"],
+    )
+    monkeypatch.setattr(
+        development_commands, "_backend_compose_environment", lambda **kwargs: {}
+    )
+    identity = ComposeIdentity(
+        "app",
+        tmp_path,
+        {"backend": ComposeServiceIdentity("backend", "app_backend")},
+    )
+    monkeypatch.setattr(
+        development_commands,
+        "resolve_compose_identity",
+        lambda *args, **kwargs: identity,
+    )
     result = _invoke(cli_runner, ["logs", "worker"])
     assert result.exit_code == 2
-    assert "is not declared in docker-compose.yml" in result.output
+    assert "is not declared by the effective Compose configuration" in result.output
 
 
 def test_logs_tail_rejects_a_non_integer(cli_runner: CliRunner) -> None:
@@ -234,8 +261,6 @@ def test_apply_help_has_no_rest_double_backticks(cli_runner: CliRunner) -> None:
 
 def test_remove_help_numbering_is_aligned(cli_runner: CliRunner) -> None:
     lines = _invoke(cli_runner, ["remove", "--help"]).output.splitlines()
-    numbered = [
-        line for line in lines if line.strip()[:2] in {"1.", "2.", "3.", "4.", "5."}
-    ]
-    assert len(numbered) == 4
+    numbered = [line for line in lines if re.match(r"^\s*\d+\.", line)]
+    assert len(numbered) == 6
     assert len({len(line) - len(line.lstrip()) for line in numbered}) == 1

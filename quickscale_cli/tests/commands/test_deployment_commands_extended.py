@@ -1,5 +1,6 @@
 """Extended tests for deployment_commands.py - covering missing helper functions."""
 
+from pathlib import Path
 from unittest.mock import Mock, patch
 import quickscale_cli.utils._railway_project as _railway_project
 import quickscale_cli.utils._railway_cli as _railway_cli
@@ -9,8 +10,9 @@ import quickscale_cli.commands._deploy_steps as _deploy_steps
 import click
 import pytest
 
-from quickscale_core.generator.runtime_database import RUNTIME_DB_ROLE
+from quickscale_core.generator.runtime_database import QS_RUNTIME_DB_ROLE
 
+from quickscale_cli.utils._railway_api import RailwayLink
 from quickscale_cli.commands._deploy_steps import (
     _check_and_upgrade_railway_cli,
     _check_poetry_lock_step,
@@ -58,12 +60,13 @@ class TestCheckUncommittedChangesStep:
 
     @patch("click.confirm")
     @patch("quickscale_cli.utils._railway_project.check_uncommitted_changes")
-    def test_has_changes_cancel(self, mock_check, mock_confirm):
+    def test_has_changes_cancel(self, mock_check, mock_confirm, capsys):
         """Test with uncommitted changes, user cancels"""
         mock_check.return_value = (True, "M file.py")
         mock_confirm.return_value = False
-        with pytest.raises(SystemExit):
+        with pytest.raises(click.Abort):
             _check_uncommitted_changes_step()
+        assert "Deployment cancelled" in capsys.readouterr().out
 
 
 # ============================================================================
@@ -75,25 +78,25 @@ class TestVerifyRailwayFilesStep:
     """Tests for _verify_railway_files_step"""
 
     @patch("quickscale_cli.utils._railway_project.verify_dockerfile")
-    @patch("quickscale_cli.utils._railway_project.verify_railway_json")
-    def test_all_valid(self, mock_json, mock_docker):
-        """Test all files valid"""
-        mock_json.return_value = (True, "")
+    @patch("quickscale_cli.utils._railway_project.verify_no_railway_config_file")
+    def test_all_valid(self, mock_config, mock_docker):
+        """Test no legacy Config File and a Dockerfile."""
+        mock_config.return_value = (True, "")
         mock_docker.return_value = (True, "")
         _verify_railway_files_step()
 
-    @patch("quickscale_cli.utils._railway_project.verify_railway_json")
-    def test_railway_json_invalid(self, mock_json):
-        """Test invalid railway.json"""
-        mock_json.return_value = (False, "Missing file")
+    @patch("quickscale_cli.utils._railway_project.verify_no_railway_config_file")
+    def test_legacy_config_file_refused(self, mock_config):
+        """Test a legacy root Config File is refused."""
+        mock_config.return_value = (False, "railway.json is present")
         with pytest.raises(SystemExit):
             _verify_railway_files_step()
 
     @patch("quickscale_cli.utils._railway_project.verify_dockerfile")
-    @patch("quickscale_cli.utils._railway_project.verify_railway_json")
-    def test_dockerfile_missing(self, mock_json, mock_docker):
+    @patch("quickscale_cli.utils._railway_project.verify_no_railway_config_file")
+    def test_dockerfile_missing(self, mock_config, mock_docker):
         """Test missing Dockerfile"""
-        mock_json.return_value = (True, "")
+        mock_config.return_value = (True, "")
         mock_docker.return_value = (False, "Missing Dockerfile")
         with pytest.raises(SystemExit):
             _verify_railway_files_step()
@@ -123,12 +126,13 @@ class TestVerifyDependenciesStep:
 
     @patch("click.confirm")
     @patch("quickscale_cli.utils._railway_project.verify_railway_dependencies")
-    def test_missing_deps_cancel(self, mock_verify, mock_confirm):
+    def test_missing_deps_cancel(self, mock_verify, mock_confirm, capsys):
         """Test missing deps, user cancels"""
         mock_verify.return_value = (False, ["gunicorn", "psycopg2-binary"])
         mock_confirm.return_value = False
-        with pytest.raises(SystemExit):
+        with pytest.raises(click.Abort):
             _verify_dependencies_step()
+        assert "Deployment cancelled" in capsys.readouterr().out
 
 
 # ============================================================================
@@ -148,12 +152,23 @@ class TestCheckPoetryLockStep:
     @patch("quickscale_cli.utils._railway_project.fix_poetry_lock")
     @patch("click.confirm")
     @patch("quickscale_cli.utils._railway_project.check_poetry_lock_consistency")
-    def test_inconsistent_fix_success(self, mock_check, mock_confirm, mock_fix):
-        """Test inconsistent lock, fix succeeds"""
+    def test_inconsistent_fix_success(
+        self, mock_check, mock_confirm, mock_fix, tmp_path
+    ):
+        """Test inconsistent lock, fix succeeds in an isolated project."""
+        project = tmp_path / "myapp"
+        project.mkdir()
+
+        def _fix() -> tuple[bool, str]:
+            (project / "poetry.lock").write_text("fixed", encoding="utf-8")
+            return True, "Fixed"
+
         mock_check.return_value = (False, "outdated")
         mock_confirm.return_value = True
-        mock_fix.return_value = (True, "Fixed")
-        _check_poetry_lock_step()
+        mock_fix.side_effect = _fix
+        with patch.object(Path, "cwd", return_value=project):
+            repaired = _check_poetry_lock_step()
+        assert repaired == b"fixed"
 
     @patch("quickscale_cli.utils._railway_project.fix_poetry_lock")
     @patch("click.confirm")
@@ -181,6 +196,38 @@ class TestCheckPoetryLockStep:
         mock_confirm.return_value = True  # continue anyway
         _check_poetry_lock_step()
 
+    @patch("quickscale_cli.utils._railway_project.fix_poetry_lock")
+    @patch("click.confirm")
+    @patch("quickscale_cli.utils._railway_project.check_poetry_lock_consistency")
+    def test_fix_failure_user_aborts(self, mock_check, mock_confirm, mock_fix, capsys):
+        """A failed lock refresh followed by a decline is terminal."""
+        mock_check.return_value = (False, "outdated")
+        mock_confirm.side_effect = [True, False]  # fix? yes, continue? no
+        mock_fix.return_value = (False, "Failed to fix")
+        with pytest.raises(click.Abort):
+            _check_poetry_lock_step()
+        assert "Deployment cancelled" in capsys.readouterr().out
+
+    @patch("click.confirm")
+    @patch("quickscale_cli.utils._railway_project.check_poetry_lock_consistency")
+    def test_declined_fix_then_abort(self, mock_check, mock_confirm, capsys):
+        """Declining the fix and then continuing without it is terminal."""
+        mock_check.return_value = (False, "outdated")
+        mock_confirm.side_effect = [False, False]  # don't fix, don't continue
+        with pytest.raises(click.Abort):
+            _check_poetry_lock_step()
+        assert "Deployment cancelled" in capsys.readouterr().out
+
+    @patch("click.confirm")
+    @patch("quickscale_cli.utils._railway_project.check_poetry_lock_consistency")
+    def test_missing_lock_user_aborts(self, mock_check, mock_confirm, capsys):
+        """Declining after a missing lock file is terminal."""
+        mock_check.return_value = (False, "lock not found")
+        mock_confirm.return_value = False
+        with pytest.raises(click.Abort):
+            _check_poetry_lock_step()
+        assert "Deployment cancelled" in capsys.readouterr().out
+
 
 # ============================================================================
 # _ensure_railway_cli_step
@@ -203,11 +250,15 @@ class TestEnsureRailwayCliStep:
     @patch("quickscale_cli.utils._railway_cli.is_npm_installed")
     @patch("quickscale_cli.utils._railway_cli.is_railway_cli_installed")
     def test_install_success(self, mock_installed, mock_npm, mock_install):
-        """Test successful CLI installation"""
+        """Test successful CLI installation then version verification"""
         mock_installed.return_value = False
         mock_npm.return_value = True
         mock_install.return_value = True
-        _ensure_railway_cli_step()
+        with patch(
+            "quickscale_cli.commands._deploy_steps._check_and_upgrade_railway_cli"
+        ) as mock_check:
+            _ensure_railway_cli_step()
+        mock_check.assert_called_once()
 
     @patch("quickscale_cli.utils._railway_cli.install_railway_cli")
     @patch("quickscale_cli.utils._railway_cli.is_npm_installed")
@@ -233,54 +284,54 @@ class TestCheckAndUpgradeRailwayCli:
     @patch("quickscale_cli.utils._railway_cli.get_railway_cli_version")
     def test_version_up_to_date(self, mock_get, mock_check):
         """Test when version is up to date"""
-        mock_get.return_value = "4.1.0"
+        mock_get.return_value = "5.77.1"
         mock_check.return_value = True
         _check_and_upgrade_railway_cli()
 
     @patch("quickscale_cli.utils._railway_cli.upgrade_railway_cli")
     @patch("quickscale_cli.utils._railway_cli.check_railway_cli_version")
     @patch("quickscale_cli.utils._railway_cli.get_railway_cli_version")
-    def test_upgrade_success(self, mock_get, mock_check, mock_upgrade):
-        """Test successful upgrade"""
-        mock_get.side_effect = ["3.0.0", "4.1.0"]
-        mock_check.return_value = False
+    def test_upgrade_then_recheck(self, mock_get, mock_check, mock_upgrade):
+        """Test an upgrade is followed by a successful recheck."""
+        mock_get.side_effect = ["5.76.0", "5.77.1"]
+        mock_check.side_effect = [False, True]
         mock_upgrade.return_value = True
         _check_and_upgrade_railway_cli()
 
-    @patch("click.confirm")
     @patch("quickscale_cli.utils._railway_cli.upgrade_railway_cli")
     @patch("quickscale_cli.utils._railway_cli.check_railway_cli_version")
     @patch("quickscale_cli.utils._railway_cli.get_railway_cli_version")
-    def test_upgrade_fails_continue(
-        self, mock_get, mock_check, mock_upgrade, mock_confirm
-    ):
-        """Test upgrade failure, user continues"""
-        mock_get.return_value = "3.0.0"
+    def test_upgrade_failure_refuses(self, mock_get, mock_check, mock_upgrade):
+        """Test a failed upgrade refuses instead of prompting to continue."""
+        mock_get.return_value = "5.76.0"
         mock_check.return_value = False
         mock_upgrade.return_value = False
-        mock_confirm.return_value = True
-        _check_and_upgrade_railway_cli()
-
-    @patch("click.confirm")
-    @patch("quickscale_cli.utils._railway_cli.upgrade_railway_cli")
-    @patch("quickscale_cli.utils._railway_cli.check_railway_cli_version")
-    @patch("quickscale_cli.utils._railway_cli.get_railway_cli_version")
-    def test_upgrade_fails_abort(
-        self, mock_get, mock_check, mock_upgrade, mock_confirm
-    ):
-        """Test upgrade failure, user aborts"""
-        mock_get.return_value = "3.0.0"
-        mock_check.return_value = False
-        mock_upgrade.return_value = False
-        mock_confirm.return_value = False
-        with pytest.raises(SystemExit):
+        with pytest.raises(click.ClickException, match="Failed to upgrade"):
             _check_and_upgrade_railway_cli()
 
+    @patch("quickscale_cli.utils._railway_cli.upgrade_railway_cli")
+    @patch("quickscale_cli.utils._railway_cli.check_railway_cli_version")
     @patch("quickscale_cli.utils._railway_cli.get_railway_cli_version")
-    def test_no_version(self, mock_get):
-        """Test when version cannot be determined"""
+    def test_recheck_after_upgrade_refuses_an_old_cli(
+        self, mock_get, mock_check, mock_upgrade
+    ):
+        """Test a CLI still below the minimum after upgrade is refused."""
+        mock_get.side_effect = ["5.76.0", "5.76.0"]
+        mock_check.side_effect = [False, False]
+        mock_upgrade.return_value = True
+        with pytest.raises(click.ClickException, match="still below"):
+            _check_and_upgrade_railway_cli()
+
+    @patch("quickscale_cli.utils._railway_cli.upgrade_railway_cli")
+    @patch("quickscale_cli.utils._railway_cli.check_railway_cli_version")
+    @patch("quickscale_cli.utils._railway_cli.get_railway_cli_version")
+    def test_no_version_refuses(self, mock_get, mock_check, mock_upgrade):
+        """Test an unverifiable CLI version is refused."""
         mock_get.return_value = None
-        _check_and_upgrade_railway_cli()
+        mock_check.return_value = False
+        mock_upgrade.return_value = False
+        with pytest.raises(click.ClickException, match="Failed to upgrade"):
+            _check_and_upgrade_railway_cli()
 
 
 # ============================================================================
@@ -488,24 +539,41 @@ class TestCreateAppServiceStep:
 class TestDeployAppStep:
     """Tests for _deploy_app_step"""
 
+    @staticmethod
+    def _link() -> RailwayLink:
+        return RailwayLink(
+            project_id="project-id",
+            environment_id="environment-id",
+            environment_name="production",
+            environment_is_fork=False,
+            service_id="service-id",
+            service_name="myapp",
+        )
+
     @patch("quickscale_cli.utils._railway_cli.deploy_railway_service")
     def test_success(self, mock_deploy):
-        """Test successful deployment"""
+        """Test successful deployment passes the verified IDs."""
         mock_deploy.return_value = Mock(returncode=0, stderr="")
-        _deploy_app_step("myapp")
+        _deploy_app_step("myapp", self._link())
+
+        kwargs = mock_deploy.call_args.kwargs
+        assert kwargs["service_name"] == "myapp"
+        assert kwargs["project_id"] == "project-id"
+        assert kwargs["environment_id"] == "environment-id"
+        assert kwargs["service_id"] == "service-id"
 
     @patch("quickscale_cli.utils._railway_cli.deploy_railway_service")
     def test_failure(self, mock_deploy):
         """Test deployment failure"""
         mock_deploy.return_value = Mock(returncode=1, stderr="build failed")
         with pytest.raises(SystemExit):
-            _deploy_app_step("myapp")
+            _deploy_app_step("myapp", self._link())
 
     @patch("quickscale_cli.utils._railway_cli.deploy_railway_service")
     def test_timeout(self, mock_deploy):
         """Test deployment timeout"""
         mock_deploy.side_effect = TimeoutError("timeout")
-        _deploy_app_step("myapp")
+        _deploy_app_step("myapp", self._link())
 
 
 # ============================================================================
@@ -553,7 +621,7 @@ class TestVerifyDeploymentStep:
     def test_unparsable_text_output_exits_nonzero(self, mock_vars):
         """Test that text-fallback ValueError causes non-zero exit.
 
-        CR-SA18.7-002: Non-empty unparsable text output surfaces as a hard
+        Non-empty unparsable text output surfaces as a hard
         failure at the deploy caller seam, not a warning.
         """
         mock_vars.side_effect = ValueError(
@@ -609,14 +677,14 @@ class TestRemainingHelpers:
         """Test successful database link"""
         mock_link.return_value = (True, "Linked")
         _link_database_step("myapp", "Postgres")
-        mock_link.assert_called_once_with("myapp", "Postgres")
+        assert mock_link.call_args.args == ("myapp", "Postgres")
 
     @patch("quickscale_cli.utils._railway_project.link_database_to_service")
     def test_link_database_failure(self, mock_link):
         """Test failed database link"""
         mock_link.return_value = (False, "Failed")
         _link_database_step("myapp", "primary-db")
-        mock_link.assert_called_once_with("myapp", "primary-db")
+        assert mock_link.call_args.args == ("myapp", "primary-db")
 
     @patch("quickscale_cli.utils._railway_project.generate_railway_domain")
     def test_generate_domain_success(self, mock_gen):
@@ -644,7 +712,7 @@ class TestRemainingHelpers:
     @patch("quickscale_cli.utils._railway_cli.set_railway_variables_batch")
     @patch("quickscale_cli.utils._railway_project.generate_django_secret_key")
     def test_configure_env_vars_failure(self, mock_secret, mock_batch):
-        """Test env var configuration with failures hard-stops (SA31)."""
+        """Test env var configuration with failures hard-stops."""
         mock_secret.return_value = "secret-key"
         mock_batch.return_value = (False, ["SECRET_KEY"])
         with pytest.raises(SystemExit):
@@ -724,13 +792,13 @@ class TestRemainingHelpers:
             "myapp",
             None,
             "Postgres",
-            {"RUNTIME_DB_PASSWORD": "p@ss:/w%rd#"},
+            {"QS_RUNTIME_DB_PASSWORD": "p@ss:/w%rd#"},
         )
 
         batch_vars = mock_batch.call_args[0][0]
-        assert batch_vars["RUNTIME_DB_PASSWORD"] == "p@ss:/w%rd#"
-        url = batch_vars["RUNTIME_DATABASE_URL"]
-        assert f"postgresql://{RUNTIME_DB_ROLE}:p%40ss%3A%2Fw%25rd%23@" in url
+        assert batch_vars["QS_RUNTIME_DB_PASSWORD"] == "p@ss:/w%rd#"
+        url = batch_vars["QS_RUNTIME_DB_URL"]
+        assert f"postgresql://{QS_RUNTIME_DB_ROLE}:p%40ss%3A%2Fw%25rd%23@" in url
         assert "p@ss" not in url
 
     @patch("quickscale_cli.utils._railway_cli.set_railway_variables_batch")
@@ -738,18 +806,18 @@ class TestRemainingHelpers:
     def test_configure_env_vars_sets_runtime_role(
         self, mock_secret, mock_batch, capsys
     ):
-        """The deploy provisions the runtime role inputs start.sh consumes."""
+        """The deploy provisions the runtime role inputs predeploy.sh consumes."""
         mock_secret.return_value = "secret-key"
         mock_batch.return_value = (True, [])
 
         _configure_env_vars_step("myapp", None, "PostgreSQL", {})
 
         batch_vars = mock_batch.call_args[0][0]
-        password = batch_vars["RUNTIME_DB_PASSWORD"]
-        assert batch_vars["RUNTIME_DB_ROLE"] == RUNTIME_DB_ROLE
+        password = batch_vars["QS_RUNTIME_DB_PASSWORD"]
+        assert batch_vars["QS_RUNTIME_DB_ROLE"] == QS_RUNTIME_DB_ROLE
         assert len(password) == 48 and all(c in "0123456789abcdef" for c in password)
-        assert batch_vars["RUNTIME_DATABASE_URL"] == (
-            f"postgresql://{RUNTIME_DB_ROLE}:{password}"
+        assert batch_vars["QS_RUNTIME_DB_URL"] == (
+            f"postgresql://{QS_RUNTIME_DB_ROLE}:{password}"
             "@${{PostgreSQL.PGHOST}}:${{PostgreSQL.PGPORT}}/${{PostgreSQL.PGDATABASE}}"
         )
         assert password not in capsys.readouterr().out
@@ -775,32 +843,54 @@ class TestRemainingHelpers:
         mock_batch.return_value = (True, [])
 
         _configure_env_vars_step(
-            "myapp", None, "Postgres", {"RUNTIME_DB_PASSWORD": "f" * 48}
+            "myapp", None, "Postgres", {"QS_RUNTIME_DB_PASSWORD": "f" * 48}
         )
 
         batch_vars = mock_batch.call_args[0][0]
-        assert batch_vars["RUNTIME_DB_PASSWORD"] == "f" * 48
-        assert f"{RUNTIME_DB_ROLE}:{'f' * 48}@" in batch_vars["RUNTIME_DATABASE_URL"]
+        assert batch_vars["QS_RUNTIME_DB_PASSWORD"] == "f" * 48
+        assert f"{QS_RUNTIME_DB_ROLE}:{'f' * 48}@" in batch_vars["QS_RUNTIME_DB_URL"]
 
     @patch("quickscale_cli.utils._railway_cli.set_railway_variables_batch")
     @patch("quickscale_cli.utils._railway_project.generate_django_secret_key")
     def test_configure_env_vars_leaves_operator_managed_url(
         self, mock_secret, mock_batch
     ):
-        """A hand-set RUNTIME_DATABASE_URL without the CLI password is not overwritten."""
+        """A hand-set QS_RUNTIME_DB_URL without the CLI password is not overwritten."""
         mock_secret.return_value = "secret-key"
         mock_batch.return_value = (True, [])
 
         _configure_env_vars_step(
-            "myapp", None, "Postgres", {"RUNTIME_DATABASE_URL": "postgresql://mine"}
+            "myapp", None, "Postgres", {"QS_RUNTIME_DB_URL": "postgresql://mine"}
         )
 
         batch_vars = mock_batch.call_args[0][0]
         assert not {
-            "RUNTIME_DB_ROLE",
-            "RUNTIME_DB_PASSWORD",
-            "RUNTIME_DATABASE_URL",
+            "QS_RUNTIME_DB_ROLE",
+            "QS_RUNTIME_DB_PASSWORD",
+            "QS_RUNTIME_DB_URL",
         } & set(batch_vars)
+
+    @patch("quickscale_cli.utils._railway_cli.set_railway_variables_batch")
+    @patch("quickscale_cli.utils._railway_project.generate_django_secret_key")
+    def test_configure_env_vars_refuses_unmigrated_legacy_runtime_variables(
+        self, mock_secret, mock_batch
+    ):
+        """An old-only runtime-role environment is refused, never rotated."""
+        mock_secret.return_value = "secret-key"
+
+        with pytest.raises(click.ClickException, match="retired runtime-role"):
+            _configure_env_vars_step(
+                "myapp",
+                None,
+                "Postgres",
+                {
+                    "RUNTIME_DATABASE_URL": "postgresql://old",
+                    "RUNTIME_DB_ROLE": "quickscale_runtime",
+                    "RUNTIME_DB_PASSWORD": "old-password",
+                },
+            )
+
+        mock_batch.assert_not_called()
 
 
 class TestFacadePatchTargets:
@@ -844,3 +934,140 @@ class TestFacadePatchTargets:
         setter.assert_called_once()
         env_vars = setter.call_args.args[0]
         assert env_vars["DEBUG"] == "False"
+
+
+class TestApplyServiceSettingsStep:
+    """Tests for _apply_service_settings_step"""
+
+    @patch(
+        "quickscale_cli.commands._deploy_service_config._railway_api.ensure_service_instance_settings"
+    )
+    @patch(
+        "quickscale_cli.commands._deploy_service_config._railway_api.resolve_railway_link"
+    )
+    @patch(
+        "quickscale_cli.commands._deploy_service_config.load_project_contract_vintage"
+    )
+    def test_prints_the_build_readback(
+        self, mock_load, mock_resolve, mock_ensure, capsys
+    ):
+        """The operator sees the observed builder and Dockerfile path."""
+        from quickscale_cli.utils._railway_api import ServiceInstanceSettings
+        from quickscale_core.manifest import RailwayServiceSettings
+
+        settings = RailwayServiceSettings(
+            start_command="./start.sh",
+            pre_deploy_command=("./predeploy.sh",),
+            healthcheck_path="/ready/",
+            healthcheck_timeout=100,
+            restart_policy_type="ON_FAILURE",
+            restart_policy_max_retries=10,
+        )
+        instance = ServiceInstanceSettings(
+            service_instance_id="instance-id",
+            service_id="service-id",
+            environment_id="environment-id",
+            service_name="myapp",
+            start_command="./start.sh",
+            pre_deploy_command=("./predeploy.sh",),
+            healthcheck_path="/ready/",
+            healthcheck_timeout=100,
+            healthcheck_type="HTTP",
+            restart_policy_type="ON_FAILURE",
+            restart_policy_max_retries=10,
+            railway_config_file=None,
+            builder="RAILPACK",
+            dockerfile_path=None,
+        )
+        from dataclasses import replace
+
+        pre_clear = replace(instance, railway_config_file="old.toml")
+
+        def _ensure(_link, _settings, *, announce_clear=None):
+            if announce_clear is not None:
+                announce_clear(pre_clear)
+            return ("updated", instance)
+
+        mock_load.return_value = Mock(railway=settings)
+        mock_resolve.return_value = RailwayLink(
+            project_id="project-id",
+            environment_id="environment-id",
+            environment_name="production",
+            environment_is_fork=False,
+            service_id="service-id",
+            service_name="myapp",
+        )
+        mock_ensure.side_effect = _ensure
+
+        with patch(
+            "quickscale_cli.commands._deploy_service_config._interaction.confirm",
+            return_value=True,
+        ):
+            _deploy_service_config._apply_service_settings_step("myapp")
+
+        output = capsys.readouterr().out
+        assert "builder=RAILPACK" in output
+        assert "dockerfilePath=root Dockerfile detection" in output
+        assert "Pre-clear evidence" in output
+        assert "ConfigFile='old.toml'" in output
+        assert "Instance=instance-id" in output
+        assert "Final readback: Instance=instance-id" in output
+        assert "ConfigFile=None" in output
+        assert "startCommand='./start.sh'" in output
+        assert "preDeployCommand=['./predeploy.sh']" in output
+        assert "healthcheckPath='/ready/'" in output
+        assert "restartPolicyType='ON_FAILURE'" in output
+        assert "restartPolicyMaxRetries=10" in output
+
+    @patch(
+        "quickscale_cli.commands._deploy_service_config._interaction.confirm",
+        return_value=False,
+    )
+    @patch(
+        "quickscale_cli.commands._deploy_service_config._railway_api.resolve_railway_link",
+        return_value=RailwayLink(
+            project_id="project-id",
+            environment_id="environment-id",
+            environment_name="production",
+            environment_is_fork=False,
+            service_id="service-id",
+            service_name="myapp",
+        ),
+    )
+    def test_declining_the_clear_authorization_keeps_the_path(
+        self, mock_resolve, mock_confirm
+    ):
+        """Withholding authorization leaves the Config File path unchanged."""
+        instance = {
+            "id": "instance-id",
+            "serviceId": "service-id",
+            "environmentId": "environment-id",
+            "serviceName": "myapp",
+            "startCommand": "./start.sh",
+            "preDeployCommand": ["./predeploy.sh"],
+            "healthcheckPath": "/ready/",
+            "healthcheckTimeout": 100,
+            "healthcheckType": "HTTP",
+            "restartPolicyType": "ON_FAILURE",
+            "restartPolicyMaxRetries": 10,
+            "railwayConfigFile": "old.toml",
+            "builder": "RAILPACK",
+            "dockerfilePath": None,
+        }
+        mutations: list[dict[str, object]] = []
+
+        def fake_api(query, variables, operation):
+            if "query ServiceInstanceSettings" in query:
+                return {"serviceInstance": dict(instance)}
+            mutations.append(variables["input"])
+            return {"serviceInstanceUpdate": True}
+
+        with patch(
+            "quickscale_cli.commands._deploy_service_config._railway_api._api_data",
+            side_effect=fake_api,
+        ):
+            with pytest.raises(click.ClickException, match="not authorized"):
+                _deploy_service_config._apply_service_settings_step("myapp")
+
+        assert all("railwayConfigFile" not in mutation for mutation in mutations)
+        assert instance["railwayConfigFile"] == "old.toml"

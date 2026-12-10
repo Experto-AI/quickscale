@@ -11,7 +11,7 @@ PGHOST_VALUE="${PGHOST:-localhost}"
 PGUSER_VALUE="${PGUSER:-postgres}"
 PGPORT_VALUE="${PGPORT:-5432}"
 USE_DOCKER=false
-DOCKER_CONTAINER="${QS_PG_CONTAINER:-}"
+DOCKER_CONTAINER="${_QS_PG_CONTAINER:-}"
 PROFILE=restricted
 
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }

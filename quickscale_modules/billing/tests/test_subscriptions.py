@@ -576,7 +576,7 @@ def test_response_lost_subscription_checkout_reconciles_exact_reservation(
     fake_client.event["type"] = event_type
     monkeypatch.setattr(
         settings,
-        "QUICKSCALE_BILLING_WEBHOOK_SECRET",
+        "QS_BILLING_WEBHOOK_SECRET",
         f"whsec_response_lost_subscription_{suffix}",
     )
 
@@ -1097,7 +1097,7 @@ def test_handle_stripe_event_updates_pending_row_on_subscription_created(
     )
     monkeypatch.setattr(
         settings,
-        "QUICKSCALE_BILLING_WEBHOOK_SECRET",
+        "QS_BILLING_WEBHOOK_SECRET",
         "whsec_subscription_created",
     )
 
@@ -1159,7 +1159,7 @@ def test_delayed_subscription_event_preserves_authoritative_customer_identity(
     fake_client = FakeSubscriptionStripeClient(event=event)
     monkeypatch.setattr(
         settings,
-        "QUICKSCALE_BILLING_WEBHOOK_SECRET",
+        "QS_BILLING_WEBHOOK_SECRET",
         "whsec_delayed_historical_subscription",
     )
 
@@ -1225,7 +1225,7 @@ def test_handle_stripe_event_reconciles_incomplete_reservation_before_crediting(
     )
     monkeypatch.setattr(
         settings,
-        "QUICKSCALE_BILLING_WEBHOOK_SECRET",
+        "QS_BILLING_WEBHOOK_SECRET",
         "whsec_invoice_first_incomplete",
     )
 
@@ -1320,9 +1320,7 @@ def test_handle_stripe_event_marks_subscription_past_due_on_payment_failed(
             )
         },
     )
-    monkeypatch.setattr(
-        settings, "QUICKSCALE_BILLING_WEBHOOK_SECRET", "whsec_payment_failed"
-    )
+    monkeypatch.setattr(settings, "QS_BILLING_WEBHOOK_SECRET", "whsec_payment_failed")
 
     result = handle_stripe_event(
         body=b'{"id":"evt_payment_failed"}',
@@ -1381,7 +1379,7 @@ def test_invoice_payment_failed_rejects_conflicting_provider_identity(
     )
     monkeypatch.setattr(
         settings,
-        "QUICKSCALE_BILLING_WEBHOOK_SECRET",
+        "QS_BILLING_WEBHOOK_SECRET",
         "whsec_failed_identity_conflict",
     )
 
@@ -1422,7 +1420,7 @@ def test_handle_stripe_event_recovers_after_payment_failed_and_resync(
         stripe_subscription_id="sub_recovery",
         status=Subscription.Status.ACTIVE,
     )
-    monkeypatch.setattr(settings, "QUICKSCALE_BILLING_WEBHOOK_SECRET", "whsec_recovery")
+    monkeypatch.setattr(settings, "QS_BILLING_WEBHOOK_SECRET", "whsec_recovery")
     fake_client = FakeSubscriptionStripeClient(
         event=_invoice_event(
             event_id="evt_failed_recovery",
@@ -1517,7 +1515,7 @@ def test_handle_stripe_event_recovers_after_payment_failed_on_later_invoice_paid
     )
     monkeypatch.setattr(
         settings,
-        "QUICKSCALE_BILLING_WEBHOOK_SECRET",
+        "QS_BILLING_WEBHOOK_SECRET",
         "whsec_recovery_invoice_paid",
     )
     fake_client = FakeSubscriptionStripeClient(
@@ -1606,9 +1604,7 @@ def test_handle_stripe_event_rejects_unsupported_subscription_status(
             status="future_state",
         )
     )
-    monkeypatch.setattr(
-        settings, "QUICKSCALE_BILLING_WEBHOOK_SECRET", "whsec_future_status"
-    )
+    monkeypatch.setattr(settings, "QS_BILLING_WEBHOOK_SECRET", "whsec_future_status")
 
     with pytest.raises(BillingWebhookError, match="not supported"):
         handle_stripe_event(
@@ -1636,7 +1632,7 @@ def test_handle_stripe_event_does_not_credit_subscription_checkout_completion(
     )
     monkeypatch.setattr(
         settings,
-        "QUICKSCALE_BILLING_WEBHOOK_SECRET",
+        "QS_BILLING_WEBHOOK_SECRET",
         "whsec_subscription_checkout_completed",
     )
 
@@ -1681,7 +1677,7 @@ def test_subscription_checkout_completion_binds_provider_identity_before_webhook
     )
     monkeypatch.setattr(
         settings,
-        "QUICKSCALE_BILLING_WEBHOOK_SECRET",
+        "QS_BILLING_WEBHOOK_SECRET",
         "whsec_checkout_completion_identity",
     )
 
@@ -1729,7 +1725,7 @@ def test_subscription_checkout_completion_rejects_customer_identity_conflict(
     fake_client = FakeSubscriptionStripeClient(event=event)
     monkeypatch.setattr(
         settings,
-        "QUICKSCALE_BILLING_WEBHOOK_SECRET",
+        "QS_BILLING_WEBHOOK_SECRET",
         "whsec_checkout_customer_conflict",
     )
 
@@ -1793,7 +1789,7 @@ def test_subscription_checkout_completion_rejects_conflicting_organizations(
     fake_client = FakeSubscriptionStripeClient(event=event)
     monkeypatch.setattr(
         settings,
-        "QUICKSCALE_BILLING_WEBHOOK_SECRET",
+        "QS_BILLING_WEBHOOK_SECRET",
         "whsec_cross_org_subscription",
     )
 
@@ -1857,9 +1853,7 @@ def test_handle_stripe_event_ignores_non_creditable_invoice_paid_reason(
             billing_reason=billing_reason,
         )
     )
-    monkeypatch.setattr(
-        settings, "QUICKSCALE_BILLING_WEBHOOK_SECRET", "whsec_manual_invoice"
-    )
+    monkeypatch.setattr(settings, "QS_BILLING_WEBHOOK_SECRET", "whsec_manual_invoice")
 
     result = handle_stripe_event(
         body=f'{{"id":"{event_id}"}}'.encode("utf-8"),
@@ -1915,9 +1909,7 @@ def test_late_subscription_update_cannot_reactivate_a_canceled_subscription(
             )
         },
     )
-    monkeypatch.setattr(
-        settings, "QUICKSCALE_BILLING_WEBHOOK_SECRET", "whsec_ordered_delete"
-    )
+    monkeypatch.setattr(settings, "QS_BILLING_WEBHOOK_SECRET", "whsec_ordered_delete")
 
     deleted_result = handle_stripe_event(
         body=b'{"id":"evt_ordered_deleted"}',
@@ -1994,9 +1986,7 @@ def test_late_invoice_payment_failed_keeps_the_newer_provider_status(
             )
         },
     )
-    monkeypatch.setattr(
-        settings, "QUICKSCALE_BILLING_WEBHOOK_SECRET", "whsec_ordered_invoices"
-    )
+    monkeypatch.setattr(settings, "QS_BILLING_WEBHOOK_SECRET", "whsec_ordered_invoices")
 
     paid_result = handle_stripe_event(
         body=b'{"id":"evt_ordered_paid"}',

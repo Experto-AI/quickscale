@@ -135,6 +135,25 @@ def _load_embedded_manifest_contract(project_path: Path) -> dict[str, Any]:
     }
 
 
+def _declared_setting_total(manifest_path: Path) -> int:
+    """Count the Django settings a shipped module.yml declares for its options."""
+    manifest = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
+    assert isinstance(manifest, dict), f"Manifest is not a mapping: {manifest_path}"
+    config = manifest.get("config")
+    assert isinstance(config, dict), (
+        f"Manifest config is not a mapping: {manifest_path}"
+    )
+    mutable = config.get("mutable") or {}
+    assert isinstance(mutable, dict), (
+        f"Manifest mutable options are not a mapping: {manifest_path}"
+    )
+    return sum(
+        1
+        for option in mutable.values()
+        if isinstance(option, dict) and isinstance(option.get("django_setting"), str)
+    )
+
+
 def _read_emitted_module_settings(project_path: Path) -> dict[str, Any]:
     """Read ``MODULE_SETTINGS`` without executing generated project code."""
     return _read_emitted_assignment(project_path, "MODULE_SETTINGS")
@@ -253,13 +272,13 @@ class TestRegenerateManagedWiringManifestPath:
         # The resolver normalises "Twitter" -> "x"; check for either form.
         assert "x" in views_content or "youtube" in views_content.lower()
 
-        # SA13.1 regeneration evidence (CR-SA13.1-003): verify the generated
+        # regeneration evidence: verify the generated
         # views use org_scope and avoid tenant_context/manual transaction
         # patterns — this confirms the template change propagates through the
         # full regenerate_managed_wiring pipeline to the on-disk file.
         assert "org_scope(resolved_org)" in views_content, (
             "Generated social_views.py must use org_scope() for unified "
-            "tenant-context activation (SA13.1)."
+            "tenant-context activation."
         )
         assert (
             "from quickscale_modules_orgs.current_org import get_current_org, org_scope"
@@ -290,7 +309,7 @@ class TestRegenerateManagedWiringManifestPath:
         """The managed operations page regenerates from the installed modules.
 
         The page must be byte-identical to the generation-time rendering, or
-        the managed-file hash guard reports drift on every apply (SA286).
+        the managed-file hash guard reports drift on every apply.
         """
         from quickscale_core.generator.operations_page import (
             OPERATIONS_PAGE_RELATIVE_PATH,
@@ -526,7 +545,10 @@ class TestRegenerateManagedWiringManifestPath:
         assert isinstance(options, dict)
         assert isinstance(expected_settings, dict)
         assert len(names) == 12
-        assert sum(len(settings) for settings in expected_settings.values()) == 94
+        assert sum(len(settings) for settings in expected_settings.values()) == sum(
+            _declared_setting_total(project / "modules" / name / "module.yml")
+            for name in names
+        ), "Manifest settings diverged from the embedded module.yml declarations"
 
         _write_minimal_project(
             project,
@@ -698,7 +720,7 @@ class TestManifestAdapterRegistryCompleteness:
 
     Uses an autouse fixture to refresh managed adapters so the test is
     self-contained and does not depend on prior tests priming the registry
-    via regenerate_managed_wiring (CR-SA44-REV-001).
+    via regenerate_managed_wiring.
     """
 
     @pytest.fixture(autouse=True)
@@ -933,9 +955,8 @@ class TestRegenerateManagedWiringAdapterFailure:
 
 
 class TestRegenerateManagedWiringFailHard:
-    """SA18.2 fail-hard: invalid analytics configuration must propagate
-    through regenerate_managed_wiring instead of being silently swallowed
-    (CR-SA18.2-001)."""
+    """Fail-hard: invalid analytics configuration must propagate
+    through regenerate_managed_wiring instead of being silently swallowed."""
 
     def test_invalid_analytics_config_fails_through_regenerate(
         self, tmp_path: Path
@@ -1202,7 +1223,7 @@ class TestRegenerateManagedWiringPriorBasePath:
     """regenerate_managed_wiring refreshes managed adapters when a prior base
     path exists but no embedded module manifests are present.
 
-    Regression coverage for CR-SA44-REV-001: before the fix,
+    Regression coverage: before the fix,
     refresh_managed_adapters() was only called on the embedded-manifests
     branch.  When a prior base path was active (e.g. maintainer monorepo)
     and the project had no embedded module manifests, managed-module specs
@@ -1343,7 +1364,7 @@ class TestRegenerateManagedWiringPriorBasePath:
 
 
 class TestRegenerateManagedWiringVersionMismatch:
-    """SA117: version mismatch enforcement in regenerate_managed_wiring.
+    """Version mismatch enforcement in regenerate_managed_wiring.
 
     When a loaded module manifest has a version older than the current core
     version, ``regenerate_managed_wiring`` must return ``(False, message)``
@@ -1470,7 +1491,7 @@ class TestRegenerateManagedWiringVersionMismatch:
         assert "regenerated" in message.lower()
 
     # ------------------------------------------------------------------
-    # SA117a: non-canonical manifest version blocks regeneration
+    # non-canonical manifest version blocks regeneration
     # ------------------------------------------------------------------
 
     def test_embedded_module_with_noncanonical_version_blocks_regeneration(
@@ -1536,12 +1557,12 @@ class TestRegenerateManagedWiringVersionMismatch:
 
 
 class TestRegenerateManagedWiringEmptySelection:
-    """SA127: empty module selection bypasses base-path preparation and adapter
+    """Empty module selection bypasses base-path preparation and adapter
     refresh. Empty selection succeeds in unconfigured contexts; non-empty
     selection still fails hard with the established error message."""
 
     # ------------------------------------------------------------------
-    # SA127a: empty selection succeeds without base path
+    # empty selection succeeds without base path
     # ------------------------------------------------------------------
 
     def test_empty_selection_succeeds_without_base_path(
@@ -1601,27 +1622,16 @@ class TestRegenerateManagedWiringEmptySelection:
                 in urls_content
             )
 
-            # The managed theme seam declaration, key manifest, and module
-            # hooks are regenerated too (SA276, SA320).
-            from quickscale_core.runtime.seam import (
-                render_seam_declaration,
-                render_seam_hooks,
-                render_seam_key_manifest,
-            )
+            # The retired theme seam files are never recreated.
+            assert not (project / "frontend" / "src" / "quickscaleSeam.d.ts").exists()
+            assert not (
+                project / "frontend" / "src" / "quickscaleSeam.keys.ts"
+            ).exists()
+            assert not (
+                project / "frontend" / "src" / "quickscaleSeam.hooks.ts"
+            ).exists()
 
-            seam_file = project / "frontend" / "src" / "quickscaleSeam.d.ts"
-            assert seam_file.exists()
-            assert seam_file.read_text() == render_seam_declaration()
-
-            seam_keys_file = project / "frontend" / "src" / "quickscaleSeam.keys.ts"
-            assert seam_keys_file.exists()
-            assert seam_keys_file.read_text() == render_seam_key_manifest()
-
-            seam_hooks_file = project / "frontend" / "src" / "quickscaleSeam.hooks.ts"
-            assert seam_hooks_file.exists()
-            assert seam_hooks_file.read_text() == render_seam_hooks()
-
-            # The managed CI environment file is regenerated too (SA286);
+            # The managed CI environment file is regenerated too;
             # an empty selection declares no module CI value.
             from quickscale_core.generator.ci_environment import (
                 CI_ENVIRONMENT_RELATIVE_PATH,
@@ -1631,7 +1641,7 @@ class TestRegenerateManagedWiringEmptySelection:
             assert ci_env_file.exists()
             assert ci_env_file.read_text() == ""
 
-            # The managed operations page is regenerated too (SA286); an
+            # The managed operations page is regenerated too; an
             # empty selection declares no module section.
             from quickscale_core.generator.operations_page import (
                 OPERATIONS_PAGE_RELATIVE_PATH,
@@ -1642,6 +1652,25 @@ class TestRegenerateManagedWiringEmptySelection:
             assert operations_page.exists()
             assert operations_page.read_text() == render_operations_page([])
 
+            # The managed Tailwind source list and UI kit stylesheet are
+            # regenerated too.
+            from quickscale_core.generator.kit_styles import (
+                KIT_STYLES_RELATIVE_PATH,
+                render_kit_styles,
+            )
+            from quickscale_core.generator.tailwind_sources import (
+                TAILWIND_SOURCES_RELATIVE_PATH,
+                render_tailwind_sources,
+            )
+
+            tailwind_sources = project / TAILWIND_SOURCES_RELATIVE_PATH
+            assert tailwind_sources.exists()
+            assert tailwind_sources.read_text() == render_tailwind_sources([])
+
+            kit_styles = project / KIT_STYLES_RELATIVE_PATH
+            assert kit_styles.exists()
+            assert kit_styles.read_text() == render_kit_styles()
+
             # No managed files when no module specs exist.
             managed_init = project / "myapp" / "quickscale_managed" / "__init__.py"
             assert not managed_init.exists()
@@ -1649,7 +1678,7 @@ class TestRegenerateManagedWiringEmptySelection:
             _md._modules_base_path = original_override
 
     # ------------------------------------------------------------------
-    # SA127b: non-empty selection still fails with exact message
+    # non-empty selection still fails with exact message
     # ------------------------------------------------------------------
 
     def test_non_empty_selection_fails_without_base_path(
@@ -1701,7 +1730,7 @@ class TestRegenerateManagedWiringEmptySelection:
 def test_seed_local_environment_fills_dotenv_only_when_present(tmp_path) -> None:
     from quickscale_cli.utils.module_wiring_manager import _seed_local_environment
 
-    entries = {"QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET": "whsec_x"}
+    entries = {"QS_NOTIFICATIONS_WEBHOOK_SECRET": "whsec_x"}
     _seed_local_environment(tmp_path, entries)
     assert not (tmp_path / ".env").exists()
 
@@ -1710,12 +1739,12 @@ def test_seed_local_environment_fills_dotenv_only_when_present(tmp_path) -> None
     assert (
         (tmp_path / ".env")
         .read_text()
-        .endswith("QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET=whsec_x\n")
+        .endswith("QS_NOTIFICATIONS_WEBHOOK_SECRET=whsec_x\n")
     )
 
 
 def test_apply_refreshes_module_project_regions(tmp_path: Path) -> None:
-    """Apply writes each module's declared blocks into the managed regions (SA320)."""
+    """Apply writes each module's declared blocks into the managed regions."""
     project = tmp_path / "myapp"
     _write_minimal_project(
         project,
@@ -1769,7 +1798,7 @@ def test_apply_refreshes_module_project_regions(tmp_path: Path) -> None:
     workflow_text = workflow.read_text()
     assert "tenant-isolation:" in workflow_text
     assert "quickscale_orgs_check_tenant_isolation" in workflow_text
-    assert 'QUICKSCALE_ALLOW_BYPASSRLS: "1"' in workflow_text
+    assert 'QS_ALLOW_BYPASSRLS: "1"' in workflow_text
     compose = (project / COMPOSE_RELATIVE_PATH).read_text()
     assert "- STRIPE_SECRET_KEY=${STRIPE_SECRET_KEY:-}" in compose
     assert "- RESEND_API_KEY=${RESEND_API_KEY:-}" in compose

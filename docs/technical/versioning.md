@@ -31,7 +31,7 @@ Or, equivalently, edit `VERSION` and propagate by hand:
 
 - every `quickscale*/pyproject.toml` version, including maintainer-only parity members
 - inter-package dependency constraints (e.g. `quickscale-core = "^X.Y.Z"`)
-- embedded `_version.py` files for core and CLI
+- embedded `_version.py` files for core and CLI, and the UI kit's `__init__.py` `__version__`
 - each `quickscale_modules/*/module.yml` version, its package version and `__init__.py`, and the
   matching core manifest snapshot
 - each module's `quickscale-core` dependency name stays bare in `module.yml` (rule 39); the

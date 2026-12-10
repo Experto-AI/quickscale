@@ -26,7 +26,7 @@ class TestPlanCommandBasic:
         with runner.isolated_filesystem():
             result = runner.invoke(plan, ["123invalid"])
 
-            assert result.exit_code != 0
+            assert result.exit_code == 2
             assert "not a valid project slug" in result.output
 
     def test_plan_without_project_slug_aborts_with_usage(self):
@@ -35,7 +35,7 @@ class TestPlanCommandBasic:
         with runner.isolated_filesystem():
             result = runner.invoke(plan, [])
 
-            assert result.exit_code != 0
+            assert result.exit_code == 2
             assert "PROJECT_SLUG is required" in result.output
             assert "Usage examples" in result.output
 
@@ -46,6 +46,21 @@ class TestPlanCommandBasic:
             ("1bad", "must be a valid Python identifier"),
             ("class", "Python keyword"),
             ("BadName", "must start with a lowercase letter"),
+            ("django", "reserved package name"),
+            ("tests", "reserved package name"),
+            ("json", "reserved package name"),
+            ("asgiref", "reserved package name"),
+            ("sqlparse", "reserved package name"),
+            ("yaml", "reserved package name"),
+            ("pytest_django", "reserved package name"),
+            ("staticfiles", "collides with a generated project path"),
+            ("modules", "collides with a generated project path"),
+            ("htmlcov", "collides with a generated project path"),
+            ("makefile", "collides with a generated project path"),
+            ("quickscale_core", "reserved package name"),
+            ("quickscale_ui", "reserved package name"),
+            ("quickscale_modules_orgs", "reserved package name"),
+            ("frontend", "collides with a generated project path"),
         ],
     )
     def test_plan_rejects_invalid_explicit_package(self, package, message):
@@ -54,8 +69,9 @@ class TestPlanCommandBasic:
         with runner.isolated_filesystem():
             result = runner.invoke(plan, ["myapp", "--package", package])
 
-            assert result.exit_code != 0
+            assert result.exit_code == 2
             assert message in result.output
+            assert not os.path.exists("myapp/quickscale.yml")
 
     def test_plan_help(self):
         """Test plan command help output"""
@@ -460,10 +476,24 @@ class TestFacadePatchTargets:
 
         monkeypatch.setattr(_plan_new_project, "_validate_package_name", reject)
 
-        with pytest.raises(click.Abort):
+        with pytest.raises(click.BadParameter):
             _plan_new_project._resolve_project_package("myapp", "valid_package")
 
         assert rejected == ["valid_package"]
+
+    def test_resolver_accepts_distinct_package_for_scaffold_slug(self):
+        """The slug keeps its constraints; the resolved package is checked."""
+        assert (
+            _plan_new_project._resolve_project_package("frontend", "backend_app")
+            == "backend_app"
+        )
+
+    def test_resolver_rejects_inferred_scaffold_package(self):
+        """An omitted --package still checks the slug-derived default."""
+        with pytest.raises(click.Abort):
+            _plan_new_project._resolve_project_package(
+                "frontend", None, non_interactive=True
+            )
 
     def test_patched_path_cwd_flows_through_planner(self, monkeypatch, tmp_path):
         """Patching the facade Path binding reaches cwd access in private modules."""

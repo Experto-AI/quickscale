@@ -15,9 +15,8 @@ from django.core.exceptions import ValidationError
 from django.db import connection
 from django.db.models import QuerySet
 from django.http import Http404, HttpRequest, HttpResponse
-from django.shortcuts import get_object_or_404, redirect
+from django.shortcuts import redirect
 from django.urls import reverse
-from django.utils import timezone
 from django.views import View
 from django.views.generic import FormView, ListView, TemplateView
 
@@ -28,6 +27,11 @@ from quickscale_modules_orgs._view_context import (
 )
 from quickscale_modules_orgs._view_serialization import _first_error_message
 from quickscale_modules_orgs._constants import ACTIVE_ORG_SESSION_KEY
+from quickscale_modules_orgs.exceptions import (
+    InvitationNotFoundError,
+    MembershipNotFoundError,
+    OrgsValidationError,
+)
 from quickscale_modules_orgs.forms import InviteForm, OrgSettingsForm, RoleChangeForm
 from quickscale_modules_orgs.models import (
     Organization,
@@ -35,10 +39,15 @@ from quickscale_modules_orgs.models import (
     OrganizationMembership,
     OrgRole,
 )
-from quickscale_modules_orgs.permissions import (
-    OrgRoleMixin,
-    is_platform_operator,
-    role_outranks_actor,
+from quickscale_modules_orgs.permissions import OrgRoleMixin, is_platform_operator
+from quickscale_modules_orgs.services import (
+    can_manage_member,
+    organization_member,
+    organization_members,
+    pending_invitations,
+    remove_member,
+    revoke_invitation,
+    user_organizations,
 )
 
 _MEMBERS_TEMPLATE_NAME = "quickscale_orgs/members.html"
@@ -48,22 +57,10 @@ class MemberManagementContextMixin(OrganizationContextMixin):
     """Shared helpers for the organization members admin surface."""
 
     def get_memberships(self) -> QuerySet[OrganizationMembership]:
-        return (
-            OrganizationMembership.objects.select_related("user")
-            .filter(organization=self.get_organization())
-            .order_by("user__username", "user__email")
-        )
+        return organization_members(organization=self.get_organization())
 
     def get_pending_invitations(self) -> QuerySet[OrganizationInvitation]:
-        return (
-            OrganizationInvitation.objects.select_related("invited_by")
-            .filter(
-                organization=self.get_organization(),
-                accepted_at__isnull=True,
-                expires_at__gt=timezone.now(),
-            )
-            .order_by("email", "expires_at")
-        )
+        return pending_invitations(organization=self.get_organization())
 
     def get_invite_form(self, *, data: Any | None = None) -> InviteForm:
         return InviteForm(
@@ -87,11 +84,15 @@ class MemberManagementContextMixin(OrganizationContextMixin):
         if not _membership_id_in_range(parsed_membership_id):
             raise ValidationError({"membership_id": ["Invalid member selection."]})
 
-        return get_object_or_404(
-            OrganizationMembership.objects.select_related("user"),
-            pk=parsed_membership_id,
-            organization=self.get_organization(),
-        )
+        try:
+            return organization_member(
+                organization=self.get_organization(),
+                membership_id=parsed_membership_id,
+            )
+        except MembershipNotFoundError as error:
+            raise Http404(
+                "No OrganizationMembership matches the given query."
+            ) from error
 
     def get_members_context(
         self,
@@ -127,14 +128,13 @@ class MemberManagementContextMixin(OrganizationContextMixin):
         Member management is rank-bound: a caller cannot mutate a member whose
         current role outranks theirs.  Platform operators bypass the check.
         """
-        if is_platform_operator(self.request.user):
-            return True
         acting_membership = self.get_acting_membership()
-        return not role_outranks_actor(
+        return can_manage_member(
             target_role=target_role,
             actor_role=(
                 acting_membership.role if acting_membership is not None else None
             ),
+            actor_is_operator=is_platform_operator(self.request.user),
         )
 
 
@@ -206,24 +206,19 @@ class MemberListView(
         membership: OrganizationMembership,
     ) -> HttpResponse | None:
         """Apply the remove action, returning an error response on refusal."""
-        if not self.acting_user_can_manage_role(membership.role):
-            return self._render_member_error(
-                OrganizationMembership.OWNER_MUTATION_MESSAGE
-            )
-        organization = self.get_organization()
-        if OrganizationMembership.is_last_owner_with_members(
-            user=membership.user,
-            organization=organization,
-        ):
-            return self._render_member_error("You cannot remove the last owner.")
+        acting_membership = self.get_acting_membership()
         try:
-            membership.delete()
-        except ValidationError as error:
+            remove_member(
+                organization=self.get_organization(),
+                membership=membership,
+                actor_role=(
+                    acting_membership.role if acting_membership is not None else None
+                ),
+                actor_is_operator=is_platform_operator(self.request.user),
+            )
+        except OrgsValidationError as error:
             return self._render_member_error(
-                _first_error_message(
-                    error,
-                    fallback="You cannot remove the last owner.",
-                )
+                error.first_message(fallback="You cannot remove the last owner.")
             )
         return None
 
@@ -242,11 +237,15 @@ class MemberListView(
         if not _membership_id_in_range(membership_id):
             return self._render_member_error("Invalid member selection.")
 
-        membership = get_object_or_404(
-            OrganizationMembership.objects.select_related("user"),
-            pk=membership_id,
-            organization=organization,
-        )
+        try:
+            membership = organization_member(
+                organization=organization,
+                membership_id=membership_id,
+            )
+        except MembershipNotFoundError as error:
+            raise Http404(
+                "No OrganizationMembership matches the given query."
+            ) from error
         action = request.POST.get("action")
 
         error_response: HttpResponse | None
@@ -280,12 +279,15 @@ class RevokeInvitationView(
         **kwargs: Any,
     ) -> HttpResponse:
         del request, args
-        invitation = get_object_or_404(
-            self.get_pending_invitations(),
-            pk=kwargs["invitation_id"],
-            organization=self.get_organization(),
-        )
-        invitation.delete()
+        try:
+            revoke_invitation(
+                organization=self.get_organization(),
+                invitation_id=kwargs["invitation_id"],
+            )
+        except InvitationNotFoundError as error:
+            raise Http404(
+                "No OrganizationInvitation matches the given query."
+            ) from error
         return self.get_members_redirect()
 
 
@@ -329,13 +331,20 @@ class OrgListView(SaasModeRequiredMixin, LoginRequiredMixin, ListView):
     context_object_name = "organizations"
 
     def get_queryset(self) -> QuerySet[Organization]:
-        return (
-            Organization.objects.filter(
-                quickscale_orgs_memberships__user=self.request.user
-            )
-            .distinct()
-            .order_by("name")
-        )
+        return user_organizations(user=self.request.user)
+
+
+def _remember_active_org(
+    request: HttpRequest,
+    organization: Organization,
+) -> None:
+    """Record *organization* as the session's active organization.
+
+    The session key is the sole ordinary-org authority, so both the
+    dashboard document and the explicit selection route write it through this
+    one helper.
+    """
+    request.session[ACTIVE_ORG_SESSION_KEY] = str(organization.pk)
 
 
 class OrgDashboardView(
@@ -364,11 +373,10 @@ class OrgDashboardView(
         *args: Any,
         **kwargs: Any,
     ) -> HttpResponse:
-        # Org-switcher: record the active org in the session so the middleware
-        # can resolve it for content routes.
+        # Document navigation records the active org in the session so the
+        # middleware can resolve it for flat content routes.
         if _is_saas_mode():
-            organization = self.get_organization()
-            request.session[ACTIVE_ORG_SESSION_KEY] = str(organization.pk)
+            _remember_active_org(request, self.get_organization())
         return super().get(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
@@ -387,3 +395,40 @@ class OrgDashboardView(
             }
         )
         return context
+
+
+class OrgSelectView(LoginRequiredMixin, OrgRoleMixin, OrganizationContextMixin, View):
+    """Record a document-navigation workspace selection, then open the organization page.
+
+    This route accepts a membership-scoped GET, records the selected
+    organization as the session's active organization, and redirects to the
+    organization page.  Flat module content then resolves the selected
+    organization through the ordinary session authority.
+    """
+
+    min_org_role = OrgRole.VIEWER
+
+    def dispatch(
+        self,
+        request: HttpRequest,
+        *args: Any,
+        **kwargs: Any,
+    ) -> HttpResponse:
+        if not _is_saas_mode():
+            raise Http404("Org routes are hidden in solo mode.")
+        return cast(HttpResponse, super().dispatch(request, *args, **kwargs))
+
+    def get(
+        self,
+        request: HttpRequest,
+        *args: Any,
+        **kwargs: Any,
+    ) -> HttpResponse:
+        organization = self.get_organization()
+        _remember_active_org(request, organization)
+        return redirect(
+            reverse(
+                "quickscale_orgs:detail",
+                kwargs={"org_slug": organization.slug},
+            )
+        )

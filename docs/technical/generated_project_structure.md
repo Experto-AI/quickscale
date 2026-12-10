@@ -13,10 +13,10 @@ Key rules:
 - The generated project is user-owned code.
 - `showcase_react` is the sole starter theme; no server-rendered HTML theme is offered.
 - Fresh generations include a root `Makefile` with generic `setup`, `lint`, `format`, `test`, `check`, and `ci` entrypoints; frontend-only targets guard on `frontend/package.json`.
-- Fresh generations with `orgs` include a `tenant-isolation` CI lane that migrates once, creates a `NOSUPERUSER NOBYPASSRLS` test role, and runs the two-organization `tests/test_tenant_isolation.py` suite; production settings refuse `QUICKSCALE_ALLOW_BYPASSRLS=1` while serving.
+- Fresh generations with `orgs` include a `tenant-isolation` CI lane that migrates once, creates a `NOSUPERUSER NOBYPASSRLS` test role, and runs the two-organization `tests/test_tenant_isolation.py` suite; production settings refuse `QS_ALLOW_BYPASSRLS=1` while serving.
 - Fresh generations also ship `scripts/lint.sh` as the shared helper surface behind `make lint` and `make check`.
 - Fresh `showcase_react` generations auto-scaffold Django-owned public `/social` and `/social/embeds` pages.
-- Generated starter output surfaces billing as a module flag only (`modules.billing`); the generated SPA does not currently include billing dashboard cards, sidebar navigation entries, org-dashboard billing cards/links, module paths for billing, or full-document links into billing Django pages (restoring those entry points is separate implementation work, not a blocked item). Teams placeholder routes, navigation, cards, and flags remain excluded.
+- Generated starter output surfaces billing through its module-owned Django pages; the retired starter SPA no longer carries billing dashboard cards, sidebar entries, org-dashboard cards/links or full-document links into billing pages. Teams placeholder routes, navigation, cards, and flags remain excluded.
 - Modules embed into the generated project and can later be updated through the documented git-subtree workflow.
 - QuickScale does not generate a maintainer-style `quickscale_modules/` workspace inside client projects.
 
@@ -27,6 +27,7 @@ myapp/
 ├── manage.py
 ├── quickscale.yml
 ├── Makefile
+├── gunicorn.conf.py
 ├── start.sh
 ├── predeploy.sh
 ├── myapp/
@@ -40,10 +41,10 @@ myapp/
 │   ├── wsgi.py
 │   └── asgi.py
 ├── frontend/                  # Default for showcase_react
-│   ├── src/
+│   ├── src/                   # Theme sources, including the managed route list
+│   ├── design/                # Project-owned Tailwind 4 entry and tokens
 │   ├── components.json
 │   ├── package.json
-│   ├── tailwind.config.js
 │   └── vite.config.ts
 ├── templates/
 ├── scripts/
@@ -60,9 +61,11 @@ myapp/
 Notes:
 - `quickscale.yml` is created during planning and remains the user-owned desired-state file.
 - `.quickscale/state.yml` is the sole authoritative applied-state store after apply writes state. It carries consolidated sub-sections for module-tracking metadata and managed-file drift records. Legacy `.quickscale/config.yml` and `.quickscale/file_hashes.yml` are compatibility inputs only (read-through imported when `state.yml` lacks consolidated sections; ignored when consolidated sections are present). Leftover legacy files may remain on disk as ignored compatibility debris after a successful authoritative save.
-- `.quickscale/<name>.lock` advisory lock files serialize concurrent `apply` operations.
+- `.quickscale/<name>.lock` advisory lock files serialize concurrent project operations (`apply`, `update`, `remove` and deploy's admission through its remote phase).
 - `Makefile` is always generated at the project root and is the local entrypoint for setup, lint, format, test, check, and ci workflows.
 - `scripts/lint.sh` is generated alongside the root `Makefile` and backs the shared `make lint` and `make check` workflows.
+- `gunicorn.conf.py` is generated at the project root and loaded by `start.sh`; it binds Gunicorn
+  access output to the shared JSON formatter and redaction policy that application logging uses.
 - Frontend-specific Makefile targets run only when `frontend/package.json` exists.
 - The root `Makefile`, `.github/workflows/ci.yml`, and `docker-compose.yml` carry marker-paired
   managed regions rendered from each installed module's `project_blocks` declaration. The user
@@ -96,7 +99,7 @@ Notes:
 - `quickscale apply` owns the managed backend and runtime wiring for installed modules.
 - Module-declared managed outputs land in `<package>/quickscale_managed/`. The directory is regenerated wholesale and its files are hash-tracked with the other managed files, so a local edit appears as managed-file drift in `quickscale status`.
 - `myapp/settings/base.py` imports the first-position `ClientIdentityMiddleware` from the versioned `quickscale_core.runtime.settings` facade, establishing the fail-closed client-identity boundary shared by canonical module consumers and ordinary DRF throttles before module middleware or views run. The generated settings keep only user configuration; the contract itself ships with `quickscale-core` under the lockstep pin.
-- The managed social backend transport remains theme-agnostic, but only fresh `showcase_react` starters auto-scaffold the public `/social` and `/social/embeds` pages.
+- The managed social backend transport remains theme-agnostic, but only fresh `showcase_react` starters auto-scaffold the public `/social` and `/social/embeds` pages; the module's page views pass the curated payload those theme templates render server-side on the kit, and an absent or switched-off module keeps the theme's inactive fallback.
 - Existing projects keep ownership of user-edited theme routes, navigation, and page files unless documentation for a specific release explicitly says otherwise.
 
 ### Current Simplifications
@@ -133,6 +136,7 @@ myapp/
 ├── manage.py
 ├── quickscale.yml
 ├── Makefile
+├── gunicorn.conf.py
 ├── start.sh
 ├── predeploy.sh
 ├── myapp/
@@ -147,24 +151,27 @@ myapp/
 │   └── asgi.py
 ├── frontend/
 │   ├── src/
-│   │   ├── components/
-│   │   ├── lib/
-│   │   ├── pages/
-│   │   ├── App.tsx
-│   │   └── main.tsx
+│   │   ├── islands/                # Project islands (empty until a project adds one)
+│   │   ├── alpine.ts               # Alpine CSP runtime entry
+│   │   ├── analytics.ts            # Dormant PostHog page-view module
+│   │   ├── index.css               # Stylesheet entry
+│   │   ├── quickscaleRoutes.ts     # Managed Vite dev-proxy route list
+│   │   ├── quickscaleSources.css   # Managed Tailwind 4 @source list
+│   │   └── quickscaleUi.css        # Managed UI kit component classes
 │   ├── public/
 │   │   └── favicon.svg
 │   ├── design/
 │   │   ├── tokens.css
-│   │   ├── tailwind.preset.js
 │   │   ├── fonts/
 │   │   └── brand/
 │   ├── components.json
 │   ├── package.json
-│   ├── tailwind.config.js
 │   └── vite.config.ts
 ├── templates/
-│   ├── index.html
+│   ├── base.html
+│   ├── dashboard.html
+│   ├── profile.html
+│   ├── settings.html
 │   └── social/
 │       ├── embeds.html
 │       └── link_tree.html
@@ -178,13 +185,18 @@ myapp/
 ```
 
 Notes:
-- Fresh `showcase_react` generations include `frontend/src/lib/analytics.ts` as dormant PostHog starter wiring. It initializes only when `VITE_POSTHOG_KEY` contains a real key.
-- Fresh `showcase_react` generations also emit the managed `frontend/src/quickscaleSeam.d.ts` and `frontend/src/quickscaleSeam.keys.ts`, which carry the seam's module-key types and the validator's required key manifest derived from the shipped module set, and which the theme's hooks and validator import instead of declaring the set themselves; `quickscale apply` and `quickscale update` regenerate the files, and a local edit is reported as managed-file drift.
-- Fresh `showcase_react` generations also emit the managed `frontend/src/quickscaleSeam.hooks.ts`, which carries each module's manifest-declared API resource subpaths (a `{parameter}` segment becomes a typed builder) and payload types (interfaces and union aliases); a user-owned page imports them instead of restating a module resource path or response type, and `quickscale apply`/`quickscale update` regenerate the file under the same managed-file hash guard (SA320).
-- Fresh `showcase_react` generations ship the project-owned design layer at `frontend/design/`: `tokens.css` holds the design tokens and Tailwind entry the React host imports, `tailwind.preset.js` carries the Tailwind preset that `frontend/tailwind.config.js` consumes, and `fonts/` and `brand/` hold project-owned webfonts and brand assets. The Django-rendered shell resolves the same tokens through the entry stylesheet, and no upgrade or `quickscale apply` run overwrites the layer.
-- Fresh `showcase_react` generations also include `frontend/src/pages/SocialLinkTreePublicPage.tsx` and `frontend/src/pages/SocialEmbedsPublicPage.tsx`, plus Django `templates/social/*.html` wrappers that keep `/social` and `/social/embeds` under Django ownership while hydrating the shared React bundle through `window.__QUICKSCALE__.publicPage`.
-- Fresh `showcase_react` generations surface billing as a module flag only (`modules.billing`). The generated SPA does not currently include billing dashboard cards, sidebar navigation entries, org-dashboard billing cards, module paths for billing, or full-document links into billing Django pages (restoring those entry points is separate implementation work, not a blocked item). QuickScale does not generate a starter-owned `BillingPage.tsx`.
-- That public-page scaffolding is fresh-generation-only; existing projects must manually adopt any equivalent public pages they want.
+- Fresh generated projects declare bounded `quickscale-core` and `quickscale-ui` lockstep pins in `pyproject.toml` and install `quickscale_ui` in `INSTALLED_APPS`; a module whose templates load the `qs_ui` tag library declares the kit dependency, so the kit resolves from the project's declared dependencies rather than an implicit maintainer install.
+- Fresh `showcase_react` generations include `frontend/src/analytics.ts` as a static, dormant PostHog page-view module. It initializes only when `VITE_POSTHOG_KEY` contains a real key, and `templates/base.html` loads its built `frontend/assets/analytics.js` file (no inline script).
+- Fresh `showcase_react` generations render the dashboard, profile and settings pages, and every module page, as Django templates on the `qs_ui` kit. The React shell, the client seam (`quickscaleSeam.*`), the SPA pages and their tests are retired; the server-rendered enabled-module list replaces the client flag object.
+- Fresh `showcase_react` generations ship the project-owned design layer at `frontend/design/`: `tokens.css` holds the Tailwind 4 entry, the `@theme inline` mapping, and the `oklch()` design tokens the stylesheet entry imports; `fonts/` and `brand/` hold project-owned webfonts and brand assets. The Django-rendered shell resolves the same tokens through the entry stylesheet, and no upgrade or `quickscale apply` run overwrites the layer.
+- Fresh `showcase_react` generations emit the managed `frontend/src/quickscaleSources.css`, the Tailwind 4 `@source` list for project `templates/`, every embedded `modules/<name>/` folder, and `src/islands/`; `quickscale apply` and `quickscale update` regenerate it from the embedded module set, and a local edit is reported as managed-file drift.
+- Fresh `showcase_react` generations emit the managed `frontend/src/quickscaleIslands.ts` and one Vite shim per island declared in an installed module's `islands:` manifest section under `frontend/src/islands/quickscale/`; `vite.config.ts` builds one entry per shim, the page loads it through django-vite, and `quickscale apply`/`quickscale update` regenerate the registry and shims. The production Dockerfile copies the built `static/frontend/.vite/manifest.json` beside the assets, because django-vite resolves each island entry from it at render time.
+- Fresh `showcase_react` generations emit the managed `frontend/src/quickscaleRoutes.ts`, the Vite dev-proxy route list derived from each installed module's manifest-declared URL mount; the user-owned `frontend/vite.config.ts` imports it for the module prefixes and keeps only the project-owned core prefixes (`/admin`, `/healthcheck`, `/_quickscale`, the Django `/static` exception) beside it. `quickscale apply`/`quickscale update` regenerate the list, so a module that joins or leaves the project needs no proxy edit.
+- Fresh `showcase_react` generations also emit the managed `frontend/src/quickscaleUi.css`, the QuickScale UI kit's `@layer components` classes on the design tokens, stamped with the QuickScale version that rendered it; the user-owned `frontend/src/index.css` imports it after the source list and `quickscale apply`/`quickscale update` regenerate it under the managed-file hash guard. The generated `templates/base.html` renders its header, main region, flash messages and footer through the kit's `qs_ui` partials with a project-owned navigation and no module slot, and generated `settings/base.py` sets `FORM_RENDERER` to the kit's renderer so `{{ form }}` and allauth forms render on the kit field templates; migrated module templates use the same partials.
+- Fresh `showcase_react` generations load the kit's `qs-errors.js` failure-detection module on every page, mount `quickscale_ui.urls` so JavaScript and CSP reports reach `/csp-report/`, and mark `<html data-qs-ready>` once the handlers are installed; the generated Playwright suite waits for that marker and fails on a CSP violation outside the development asset server's origins. Reports carry an allowlisted payload with a token-stripped path rather than the full URL, the endpoint logs a bounded entry count behind a per-IP throttle, and the generated JSON log formatter redacts token and email shapes before any handler writes them. The shell also loads the Django-shipped htmx build and the theme's `assets/alpine.js` entry with the kit's `qs-htmx.js`, `qs-ui.js` and `qs-boot.js` modules, and `django_htmx` joins `INSTALLED_APPS` to serve its static build, so htmx filters push history and the kit's Alpine widgets initialize on server-rendered pages.
+- Fresh `showcase_react` generations keep the Django `templates/social/*.html` pages under Django ownership; they render the social module's curated links and embeds server-side on the `qs_ui` kit, the module mounts the page views through its manifest, and an absent or switched-off module keeps the theme's inactive fallback.
+- Fresh `showcase_react` generations surface billing through its module-owned Django pages. There is no starter-owned `BillingPage.tsx` and no client-side billing route.
+- The theme pages are fresh-generation-only; existing projects adopt them through the `sa390-spa-retirement` contract step.
 
 ### HTML Starter Output (Removed)
 
@@ -197,12 +209,12 @@ When modules are embedded or applies are recorded, QuickScale writes:
 ```
 .quickscale/
 ├── state.yml   # Sole authoritative applied-state store
-└── <name>.lock # Advisory lock for concurrent-apply serialization
+└── <name>.lock # Advisory lock for project-operation serialization
 ```
 
 Rules:
 - `quickscale.yml` is user-edited desired state.
-- `.quickscale/state.yml` is the sole authoritative applied-state store (system-managed). It carries consolidated sub-sections for module-tracking metadata (`prefix`, `branch`, `installed_at`) and managed-file drift records (`managed_files`).
+- `.quickscale/state.yml` is the sole authoritative applied-state store (system-managed). It carries consolidated sub-sections for module-tracking metadata (`prefix`, `branch`, `installed_at`), managed-file drift records (`managed_files`), and marker-paired region body hashes (`managed_regions`).
 - Legacy `.quickscale/config.yml` and `.quickscale/file_hashes.yml` are compatibility inputs only: read-through imported when `state.yml` lacks consolidated sections, ignored when consolidated sections are present. Leftover legacy files may remain on disk as ignored compatibility debris.
 - Generated projects remain standalone even when modules are embedded.
 
@@ -221,17 +233,60 @@ Railway is the sole supported production path until an operator decision recorde
 [decisions.md](./decisions.md#generated-production-deployment-contract) replaces it. The generated
 artifact carries:
 
-- `railway.json` — `deploy.preDeployCommand` runs `./predeploy.sh`; `deploy.healthcheckPath` is
-  `/ready/`; `startCommand` is `./start.sh`.
-- `predeploy.sh` — the privileged pre-deploy bootstrap: `migrate` then `createcachetable` under
-  `QUICKSCALE_PRIVILEGED_COMMAND` with `RUNTIME_DATABASE_URL=""`. Schema work never runs at
-  container boot; a failed pre-deploy step aborts the deployment before it replaces the running one.
-- `start.sh` — provisions the restricted runtime role and execs Gunicorn; it runs no schema work.
-- `/healthcheck/` — DB-free liveness. `/ready/` — readiness: the database is reachable and no
-  migration is pending; Railway gates the deployment on it.
+- The project contract's typed `railway` values — the one source of the service instance's start
+  command (`./start.sh`), pre-deploy command (`["./predeploy.sh"]`), readiness path (`/ready/`)
+  and timeout (`100` seconds), and restart policy (`ON_FAILURE`, 10 retries).
+  `quickscale deploy railway` applies them through Railway's public API
+  (`serviceInstanceUpdate`), reads them back, refuses a mismatch, clears a legacy Config File
+  path, rereads the same instance, and only then uploads with the verified project, environment
+  and service IDs. No `railway.json`/`railway.toml` is generated: Railway deprecated Config as
+  Code and stops reading it on 2027-01-01, and a root legacy file refuses before any settings
+  write or upload.
+- Existing projects adopt `sa596-railway-service-settings`: delete any root
+  `railway.json`/`railway.toml`, then run `quickscale update`, `quickscale apply`, or the deploy's
+  adoption confirmation. The deploy's readback, not a file check, proves the remote settings.
+- `predeploy.sh` — the privileged pre-deploy bootstrap: it creates or updates the restricted
+  runtime role from `QS_RUNTIME_DB_PASSWORD`, then runs `migrate` and `createcachetable` under
+  `QS_PRIVILEGED_COMMAND` with `QS_RUNTIME_DB_URL=""`. Schema work never runs at container boot;
+  a failed pre-deploy step aborts the deployment before it replaces the running one.
+- `start.sh` — strips `DATABASE_URL`, `DATABASE_PUBLIC_URL`, `QS_BACKUPS_DB_URL` and
+  `QS_BACKUPS_SOURCE_DB_URL` from the environment, exports `QS_SERVING_PROCESS=1` and execs Gunicorn
+  under the restricted `QS_RUNTIME_DB_URL`; it runs no schema work and holds no superuser or
+  dedicated backup credential. Configure those backup URLs only on a separate maintenance job. The serving process also refuses to resolve a
+  maintenance credential for the DR engine or the backups admin create/restore dispatch, and a
+  separate operator job runs outside that process.
+- `gunicorn.conf.py` — the launcher passes it with `--config ./gunicorn.conf.py`; it binds every
+  Gunicorn access handler to the shared `quickscale_core.runtime.settings.JsonFormatter` and
+  declares the bounded access format (method, path without its query string, status, bytes sent,
+  request time and client address). The raw request line, query string, referrer and user agent
+  are not emitted, and the shared policy redacts full UUIDs, token-shaped path segments and email
+  addresses.
+- `start.sh` refuses a service-level `GUNICORN_CMD_ARGS` override of `--access-logformat`,
+  `--logger-class` or `--log-config` (including unambiguous abbreviations) at a token boundary.
+  The refusal is a conservative text check over the raw variable: a quoted value that Gunicorn's
+  parser would turn into one of those options can bypass it, and an unrelated quoted value that
+  contains whitespace followed by the same text can be refused. Remove such overrides rather than
+  relying on quoting; the generated config remains the authoritative policy. Adoption order:
+  (1) in a local or staging run with the production settings, confirm the config loads and one JSON
+  access event is emitted; (2) record the contract step from a clean tree; (3) run the plain CLI
+  deploy, which refuses until the step is recorded; (4) confirm one live event after promotion.
+- `/healthcheck/` — DB-free liveness. `/ready/` — readiness: the database is reachable, no
+  migration is pending, and, when the database-backed cache is selected, its cache table exists;
+  Railway gates the deployment on it.
+- The runtime image copies the built `static/frontend/.vite/manifest.json` beside the Vite
+  assets; django-vite reads it to resolve each page's island entry, so an image built without it
+  fails an island page in production.
 - Production serving refuses `django.core.files.storage.FileSystemStorage` uploads unless
-  `QUICKSCALE_ALLOW_LOCAL_MEDIA=1` marks a development or test deployment; bootstrap command modes
+  `QS_ALLOW_LOCAL_MEDIA=1` marks a development or test deployment; bootstrap command modes
   are exempt. `docker-compose.yml` remains local development only.
+- A project with the backups or orgs module records each completed purge in a database history
+  table that every QuickScale dump excludes. A restore re-applies the recorded history of every
+  retained report of the same source and a media sync refuses a recovery point at or before a
+  completed purge. Fresh projects declare neither
+  `QS_PURGE_AUTHORITY_DIRECTORY` nor `QS_ALLOW_LOCAL_PURGE_AUTHORITY`; both names are refused at
+  startup, and an existing file journal imports once with
+  `quickscale_orgs_import_journal_history --directory <journal path>` after the retired names are
+  removed from the environment.
 
 ## Crosswalk: Requirement to Artifact
 
@@ -241,10 +296,10 @@ artifact carries:
 | Local developer workflow entrypoints | `Makefile` |
 | Lint/check helper surface | `scripts/lint.sh` |
 | Applied state | `.quickscale/state.yml` (sole authoritative store; consolidated sub-sections for module tracking and managed-file drift) |
-| Advisory lock | `.quickscale/<name>.lock` (concurrent-apply serialization) |
+| Advisory lock | `.quickscale/<name>.lock` (project-operation serialization) |
 | Legacy compatibility inputs | `.quickscale/config.yml`, `.quickscale/file_hashes.yml` (read-through imported when `state.yml` lacks consolidated sections; ignored when present) |
 | Project generation | `quickscale_core/generator/` templates and generator logic |
-| Production deployment | `railway.json` (`preDeployCommand`, readiness gate), `predeploy.sh`, `start.sh` |
+| Production deployment | Project contract `railway` settings applied through the Railway API, `predeploy.sh`, `gunicorn.conf.py`, `start.sh` |
 | Probes | `/healthcheck/` (liveness), `/ready/` (readiness) |
 | Embedded modules | `modules/<name>/` inside the generated project |
 | Starter theme assets | project `frontend/` and `templates/` directories |

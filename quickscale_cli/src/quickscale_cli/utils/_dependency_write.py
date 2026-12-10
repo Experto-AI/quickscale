@@ -209,6 +209,114 @@ def _update_dependency_entries(
     _write_validated_toml(pyproject_path, "\n".join(updated_lines) + "\n")
 
 
+def _dependency_path_within(
+    project_path: Path,
+    dependency_value: Any,
+    target_root: Path,
+) -> bool:
+    """Return whether a dependency value points at *target_root* or below it."""
+    dependency_path = _resolve_declared_dependency_path(project_path, dependency_value)
+    if dependency_path is None:
+        return False
+    resolved_root = target_root.resolve()
+    return dependency_path == resolved_root or resolved_root in dependency_path.parents
+
+
+def _remove_dependency_entry_lines(
+    lines: list[str],
+    dependency_name: str,
+) -> list[str] | None:
+    """Remove an inline dependency assignment or its sub-table, when present.
+
+    Returns ``None`` when the document carries no removable line even though
+    its parsed dependency table names the key; the caller turns that into a
+    fail-closed error instead of leaving a dangling declaration behind.
+    """
+    inline_keys = (f"{dependency_name} =", f"{dependency_name}=")
+    subtable_headers = {
+        f"[tool.poetry.dependencies.{dependency_name}]",
+        f'[tool.poetry.dependencies."{dependency_name}"]',
+        f"[tool.poetry.dependencies.'{dependency_name}']",
+    }
+    remaining: list[str] = []
+    index = 0
+    in_dependencies_table = False
+    removed = False
+
+    while index < len(lines):
+        stripped = lines[index].strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            in_dependencies_table = stripped == "[tool.poetry.dependencies]"
+            if stripped in subtable_headers:
+                removed = True
+                index += 1
+                while index < len(lines):
+                    candidate = lines[index].strip()
+                    if candidate.startswith("[") and candidate.endswith("]"):
+                        break
+                    index += 1
+                continue
+        if in_dependencies_table and any(
+            stripped.startswith(key) for key in inline_keys
+        ):
+            removed = True
+            index += 1
+            continue
+        remaining.append(lines[index])
+        index += 1
+
+    return remaining if removed else None
+
+
+def _remove_managed_module_path_dependency(
+    project_path: Path,
+    dependency_name: str | None,
+    install_path: Path,
+) -> bool:
+    """Remove one module's managed path dependency from the project pyproject.
+
+    With a resolved package name, the entry is pruned only when its key matches
+    and its ``path`` resolves to the module's install path.  When the module
+    tree is already absent, the former module root is the remaining identity,
+    so a path at or below it is pruned.  A version pin, a wheel path, or a user
+    replacement from another location is preserved.  Returns True when an
+    entry was removed.
+    """
+    pyproject_path = project_path / "pyproject.toml"
+    if not pyproject_path.exists():
+        return False
+
+    project_pyproject = _dependency_io._load_toml_file(pyproject_path)
+    project_dependencies = _dependency_io._load_poetry_dependencies(
+        pyproject_path, project_pyproject
+    )
+    if dependency_name is not None:
+        candidates = [(dependency_name, project_dependencies.get(dependency_name))]
+    else:
+        candidates = list(project_dependencies.items())
+
+    matching_names = [
+        name
+        for name, value in candidates
+        if _dependency_path_within(project_path, value, install_path)
+    ]
+    if not matching_names:
+        return False
+
+    lines = pyproject_path.read_text(encoding="utf-8").splitlines()
+    for name in matching_names:
+        removed_lines = _remove_dependency_entry_lines(lines, name)
+        if removed_lines is None:
+            raise _dependency_io.DependencySyncError(
+                f"Unable to locate the {name!r} dependency entry in "
+                f"{pyproject_path}; remove it manually before removing the "
+                "module."
+            )
+        lines = removed_lines
+    _write_validated_toml(pyproject_path, "\n".join(lines) + "\n")
+    return True
+
+
 def _resolve_declared_dependency_path(
     install_path: Path, dep_value: Any
 ) -> Path | None:
@@ -250,8 +358,8 @@ def _has_unresolvable_path_dependency(
     return False
 
 
-def _core_lockstep_release_spec(version: str) -> str:
-    """Return the bounded lockstep spec for a core release version.
+def _lockstep_release_spec(version: str) -> str:
+    """Return the bounded lockstep spec for a QuickScale release version.
 
     The floor keeps the release's full ``major.minor.patch`` version, unlike
     the generator's major.minor runtime pin: an embedded module's replacement
@@ -261,16 +369,26 @@ def _core_lockstep_release_spec(version: str) -> str:
     return f">={version},<{major}.{int(minor) + 1}.0"
 
 
+#: Distributions shipped from this repository whose module pyproject entries
+#: point at sibling paths that do not exist inside a generated project. Their
+#: published replacement is the lockstep release spec derived from the running
+#: core version.
+_LOCKSTEP_PATH_DEPENDENCIES: frozenset[str] = frozenset(
+    {"quickscale-core", "quickscale-ui"}
+)
+
+
 def _published_path_dependency_spec(dep_name: str) -> str | None:
     """Return the published spec for a monorepo path dependency (rule 39).
 
     Module manifests list dependency names only, and a path-style dependency
-    (``quickscale-core``) is unresolvable inside a generated project, so its
-    replacement spec is the bounded lockstep release spec derived from the
-    running core version.  An unknown path dependency has no published spec.
+    (``quickscale-core`` or ``quickscale-ui``) is unresolvable inside a
+    generated project, so its replacement spec is the bounded lockstep release
+    spec derived from the running core version.  An unknown path dependency has
+    no published spec.
     """
-    if dep_name == "quickscale-core":
-        return _core_lockstep_release_spec(CORE_VERSION)
+    if dep_name in _LOCKSTEP_PATH_DEPENDENCIES:
+        return _lockstep_release_spec(CORE_VERSION)
     return None
 
 
@@ -336,8 +454,9 @@ def _patch_module_path_dependencies(
     When a module's pyproject.toml declares a dependency via a path (e.g.
     ``quickscale-core = {path = "../../quickscale_core", develop = true}``)
     and that path does not exist inside the generated project tree, replace
-    it with the dependency's published spec — the canonical ``quickscale-core``
-    lockstep pin — or a local wheel so that ``poetry lock`` can resolve it.
+    it with the dependency's published spec — the lockstep ``quickscale-core``
+    or ``quickscale-ui`` pin — or a local wheel so that ``poetry lock`` can
+    resolve it.
     """
     for module_name in sorted(module_options_by_name):
         install_path = _dependency_io.resolve_embedded_module_install_path(

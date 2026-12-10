@@ -10,16 +10,15 @@ module surfaces (Module Conventions rule 41) and the rule's ordering ship
 through the versioned ``quickscale-core`` lockstep pin instead of living in
 user-owned generated files.
 
-The theme's shell block is fixed data: the home route, orgs' ``/orgs*``
-React shell reservations (the tenancy mode decides which side owns the path,
-so the module's own include sits on either side of this block), the
-profile/settings and forms shallow reservations (forms' module entrypoint
-renders only a mount-point div, so the shell must win until it hydrates),
-and the public social pages (flat route names ``social-link-tree`` and
-``social-embeds``).  ``compose_managed_urlpatterns`` fixes the order the
-generated URLconf has always used: shell routes, pre-home module includes,
-public social pages, post-home module includes, then the manifest-declared
-React shell routes (``SPA_MODULE_URLPATTERNS``).
+The retired React SPA owned the home, profile, settings, orgs and forms
+paths.  Those are ordinary Django pages now: the project's own ``urls.py``
+declares the theme's home/profile/settings routes, the orgs and forms modules
+serve their own pages, and ``compose_managed_urlpatterns`` only orders the
+module includes around the public social fallbacks: pre-home module
+includes, public social pages, then post-home module includes.  The
+``spa`` and shell-view parameters remain accepted for projects that have not
+adopted the managed URLconf change yet; a fresh generated project passes
+none of them.
 
 :func:`installed_module_context` is the Django-template half of the same
 seam: it resolves the template-visible URL of each route-table module from
@@ -42,11 +41,12 @@ from django.urls import (
     URLPattern,
     URLResolver,
     NoReverseMatch,
-    path,
     re_path,
     reverse,
 )
-from django.views.generic import TemplateView
+from django.views.generic import RedirectView, TemplateView
+
+from quickscale_core.runtime.seam import module_enabled_setting
 
 __all__ = [
     "ManagedURLPattern",
@@ -57,53 +57,30 @@ __all__ = [
 ManagedURLPattern = URLPattern | URLResolver
 
 
-def _shell_urlpatterns(
-    *,
-    react_shell_view: Any,
-    orgs_shell_view: Any,
-) -> list[ManagedURLPattern]:
-    """Return the theme's host-rendered shell routes for module surfaces.
-
-    Every route here serves the React shell for a path a module owns
-    (Module Conventions rule 41's stated exceptions): orgs' ``/orgs*``
-    reservations are host-rendered because the tenancy mode decides which
-    side owns the path, forms' shallow reservations stay host-rendered until
-    the module's entrypoint hydrates, and the profile/settings pages are the
-    theme's own routes.  The orgs regexes exclude ``/orgs/api/`` so the
-    module's JSON API reaches Django instead of the shell.
-    """
-    return [
-        path("", react_shell_view, name="home"),
-        re_path(r"^orgs/?$", orgs_shell_view),
-        re_path(r"^orgs/new/?$", orgs_shell_view),
-        # The module's JSON API lives under /orgs/api/ and must reach Django.
-        re_path(r"^orgs/(?!api(?:/|$))[^/]+/?$", orgs_shell_view),
-        re_path(
-            r"^orgs/(?!api(?:/|$))[^/]+/(blog|listings|members|settings)/?$",
-            orgs_shell_view,
-        ),
-        re_path(r"^(profile|settings)/?$", react_shell_view),
-        # Forms' module entrypoint template renders only a mount-point div
-        # with no bundle or seam, so the host shell keeps its shallow paths
-        # working until the module page hydrates (rule 41 exception).
-        re_path(r"^forms/?$", react_shell_view),
-        re_path(r"^forms/[^/]+/?$", react_shell_view),
-    ]
-
-
 def _social_urlpatterns() -> list[ManagedURLPattern]:
     """Return the theme's public social pages (rule 41's stated exception).
 
     The flat route names ``social-link-tree`` and ``social-embeds`` are the
-    theme seam's ``modulePaths`` targets for social (rule 31); they are not a
-    module mount, which stays the manifest-declared ``_quickscale/social/``
-    transport include.
+    theme's public social fallbacks (rule 41); they are not a module mount,
+    which stays the manifest-declared ``_quickscale/social/`` transport
+    include.  The bare paths redirect to their trailing-slash variants, where
+    an installed and enabled module's ``social/`` page mount renders the
+    payload and an absent or switched-off module reaches the inactive
+    fallback.
     """
     return [
+        re_path(
+            r"^social$",
+            RedirectView.as_view(url="/social/", permanent=True),
+        ),
         re_path(
             r"^social/?$",
             TemplateView.as_view(template_name="social/link_tree.html"),
             name="social-link-tree",
+        ),
+        re_path(
+            r"^social/embeds$",
+            RedirectView.as_view(url="/social/embeds/", permanent=True),
         ),
         re_path(
             r"^social/embeds/?$",
@@ -117,57 +94,80 @@ def compose_managed_urlpatterns(
     *,
     pre_home: list[ManagedURLPattern],
     post_home: list[ManagedURLPattern],
-    spa: list[ManagedURLPattern],
-    react_shell_view: Any,
-    orgs_shell_view: Any,
+    spa: list[ManagedURLPattern] | None = None,
+    react_shell_view: Any = None,
+    orgs_shell_view: Any = None,
 ) -> list[ManagedURLPattern]:
     """Compose the managed URLconf in the generated project's fixed order.
 
-    The order is the actual specification of URL ownership (rule 41): the
-    theme shell wins over a module's post-home includes so a module's
-    server-rendered index keeps its path while its React shell route covers
-    the bare path, and the manifest-declared ``spa`` routes render after
-    every module include.  ``pre_home`` carries the modules whose manifest
-    says Django owns their path ahead of the shell (orgs in solo mode).
+    ``pre_home`` carries the modules whose manifest says Django owns their
+    path ahead of the public social fallbacks (orgs in solo mode), then the
+    public social pages, then ``post_home``.  ``spa`` and the two shell-view
+    arguments are the retired SPA's parameters: they stay accepted so a
+    project still running an older generated ``urls_modules.py`` imports,
+    and a fresh generated project passes neither.
     """
-    return [
-        *_shell_urlpatterns(
-            react_shell_view=react_shell_view,
-            orgs_shell_view=orgs_shell_view,
+    # The retired SPA's parameters stay accepted so an older generated
+    # ``urls_modules.py`` imports; a fresh project passes neither.
+    _ = (react_shell_view, orgs_shell_view)
+    patterns = [*pre_home, *_social_urlpatterns(), *post_home]
+    if spa:
+        patterns.extend(spa)
+    return patterns
+
+
+#: The template-visible route table: one entry per module whose named routes
+#: the Django-rendered shell links, as ``(module, destinations)``.  Each
+#: destination is ``(context key, anonymous route, authenticated route)``;
+#: the authenticated route is ``None`` for a link that does not select by
+#: authentication.  The module's manifest-declared enabled setting gates the
+#: entry, and every route is reversed rather than written as a path, so an
+#: absent, switched-off or partially mounted module yields only the
+#: destinations it can actually serve (rule 41).  The routes are named, never
+#: literal paths: the module owns its URLs (rule 37's listed exception for
+#: this table).
+_TEMPLATE_MODULE_URLS: tuple[
+    tuple[str, tuple[tuple[str, str, str | None], ...]], ...
+] = (
+    (
+        "billing",
+        (
+            (
+                "url",
+                "quickscale_billing:pricing_page",
+                "quickscale_billing:dashboard",
+            ),
         ),
-        *pre_home,
-        *_social_urlpatterns(),
-        *post_home,
-        *spa,
-    ]
-
-
-#: The template-visible URL table: one entry per module whose named routes
-#: the Django-rendered shell links, as ``(module, anonymous route,
-#: authenticated route)``.  The module's enabled setting
-#: (``QUICKSCALE_<MODULE>_ENABLED``) gates the value exactly the way the
-#: React seam gates its module flags, so a module that is absent or switched
-#: off yields ``None``.  The routes are named, never literal paths: the
-#: module owns its URLs (rule 41).  This is the theme seam's server-side
-#: route knowledge (rule 37's listed exception), the sibling of
-#: ``runtime/seam._SEAM_MODULE_PATHS``.
-_TEMPLATE_MODULE_URLS: tuple[tuple[str, str, str], ...] = (
-    ("billing", "quickscale_billing:pricing_page", "quickscale_billing:dashboard"),
+    ),
+    (
+        "auth",
+        (
+            ("login", "account_login", None),
+            ("signup", "account_signup", None),
+            ("profile", "quickscale_auth:profile", None),
+            ("password_change", "account_change_password", None),
+            ("password_reset", "account_reset_password", None),
+            ("account_delete", "quickscale_auth:account_delete", None),
+        ),
+    ),
 )
 
 
-def _template_module_url(
+def _template_route_url(
     module: str,
-    *,
     anonymous_route: str,
-    authenticated_route: str,
+    authenticated_route: str | None,
     request: HttpRequest,
 ) -> str | None:
-    """Resolve one module's template URL for the request's authentication."""
-    if not getattr(settings, f"QUICKSCALE_{module.upper()}_ENABLED", False):
+    """Resolve one module destination, selecting by authentication when asked."""
+    if not getattr(settings, module_enabled_setting(module), False):
         return None
     user = getattr(request, "user", None)
-    if user is None or not getattr(user, "is_authenticated", False):
+    if (
+        authenticated_route is None
+        or user is None
+        or not getattr(user, "is_authenticated", False)
+    ):
         route_name = anonymous_route
     else:
         route_name = authenticated_route
@@ -182,21 +182,22 @@ def installed_module_context(
 ) -> dict[str, dict[str, str | None]]:
     """Return the Django-template ``modules`` context for the installed set.
 
-    Every route-table module is present, with its URL resolved for the
-    request (anonymous visitors reach the pricing page, authenticated users
-    the dashboard) or ``None`` while the module is absent, switched off, or
-    its namespace does not resolve.  The generated
-    ``<package>/context_processors.py`` returns ``{"modules": ...}`` from
-    this helper.
+    ``auth`` carries the starter Profile's account destinations and
+    ``billing`` its pricing or dashboard URL selected for the request.  Each
+    destination is ``None`` while the module is absent, switched off, or its
+    named route does not resolve.  The generated
+    ``<package>/context_processors.py`` returns ``{"modules": ...}`` from this
+    helper.
     """
     return {
         module: {
-            "url": _template_module_url(
+            key: _template_route_url(
                 module,
-                anonymous_route=anonymous_route,
-                authenticated_route=authenticated_route,
-                request=request,
+                anonymous_route,
+                authenticated_route,
+                request,
             )
+            for key, anonymous_route, authenticated_route in destinations
         }
-        for module, anonymous_route, authenticated_route in _TEMPLATE_MODULE_URLS
+        for module, destinations in _TEMPLATE_MODULE_URLS
     }

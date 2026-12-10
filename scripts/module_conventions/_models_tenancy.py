@@ -24,12 +24,13 @@ from scripts.module_conventions.core import (
     _meta_class,
     _model_classes,
     _parse,
+    module_packages,
 )
 
 #: Rule 13: where the tenant admin base is defined, and its name.  The marker
 #: is matched by resolved import origin, so a same-named local class never
 #: satisfies the clause.
-ORG_ADMIN_MODULE = "quickscale_modules_orgs.admin"
+ORG_ADMIN_MODULES = tuple(f"{package}.admin" for package in module_packages("orgs"))
 TENANT_ADMIN_BASE = "TenantModelAdmin"
 
 #: Rule 13: where Django's plain admin base and the admin site registry are
@@ -191,17 +192,19 @@ def _package_class_origins(files: Mapping[str, str]) -> ClassOrigins:
     return origins
 
 
-def _is_package_internal(module_path: str | None, package: str) -> bool:
+def _is_package_internal(module_path: str | None, packages: tuple[str, str]) -> bool:
     """Return whether a resolved base origin stays inside the module's package."""
     if module_path is None or module_path.startswith("."):
         return True
-    return module_path == package or module_path.startswith(f"{package}.")
+    return any(
+        module_path == package or module_path.startswith(f"{package}.") for package in packages
+    )
 
 
 def _reachable_base_origins(
     name: str,
     origins_by_name: ClassOrigins,
-    package: str,
+    packages: tuple[str, str],
 ) -> set[tuple[str | None, str]]:
     """Return every base origin a package class reaches, transitively."""
     found: set[tuple[str | None, str]] = set()
@@ -213,7 +216,7 @@ def _reachable_base_origins(
             for module_path, origin_name in origin_list:
                 found.add((module_path, origin_name))
                 if (
-                    _is_package_internal(module_path, package)
+                    _is_package_internal(module_path, packages)
                     and origin_name in origins_by_name
                     and origin_name not in seen
                 ):
@@ -267,7 +270,7 @@ def _decorator_registration_violations(
     admin_node: ast.ClassDef,
     decorator: ast.Call,
     origins_by_name: ClassOrigins,
-    package: str,
+    packages: tuple[str, str],
     class_nodes: Mapping[str, ast.ClassDef],
 ) -> list[str]:
     """Rule 13: one ``@admin.register`` decorator against its admin base."""
@@ -275,8 +278,10 @@ def _decorator_registration_violations(
     model_names = _registered_model_names(decorator)
     if model_names is None:
         return [f"{location} registers a model through a spelling the detector cannot resolve"]
-    admin_origins = _reachable_base_origins(admin_node.name, origins_by_name, package)
-    tenant_base = (ORG_ADMIN_MODULE, TENANT_ADMIN_BASE) in admin_origins
+    admin_origins = _reachable_base_origins(admin_node.name, origins_by_name, packages)
+    tenant_base = any(
+        (module_path, TENANT_ADMIN_BASE) in admin_origins for module_path in ORG_ADMIN_MODULES
+    )
     model_base = (DJANGO_ADMIN_MODULE, ADMIN_BASE) in admin_origins
     violations: list[str] = []
     registers_tenant_model = False
@@ -286,7 +291,7 @@ def _decorator_registration_violations(
                 f"{location} registers {model_name}, which the module's package does not define"
             )
             continue
-        model_origins = _reachable_base_origins(model_name, origins_by_name, package)
+        model_origins = _reachable_base_origins(model_name, origins_by_name, packages)
         tenant = any(origin_name == "TenantModel" for _path, origin_name in model_origins)
         registers_tenant_model = registers_tenant_model or tenant
         if tenant and not tenant_base:
@@ -323,7 +328,7 @@ def _admin_registration_violations(module: Module) -> list[str]:
     cannot decide its tenant-ness.
     """
     origins_by_name = _package_class_origins(module.files)
-    package = f"quickscale_modules_{module.name}"
+    packages = module_packages(module.name)
     class_nodes: dict[str, ast.ClassDef] = {}
     for rel, text in sorted(module.files.items()):
         if not rel.endswith(".py") or rel.startswith("migrations/"):
@@ -354,7 +359,7 @@ def _admin_registration_violations(module: Module) -> list[str]:
                         node,
                         decorator,
                         origins_by_name,
-                        package,
+                        packages,
                         class_nodes,
                     )
                 )

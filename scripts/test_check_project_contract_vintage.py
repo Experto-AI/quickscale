@@ -170,7 +170,9 @@ _RUNTIME_WATCH_FIELD = "runtime_watch_since: '0.89.0'\n"
 _DECLARATION_WITH_RUNTIME_WATCH = _RUNTIME_WATCH_FIELD + "steps: []\n"
 
 
-def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
+def _git(
+    repo: Path, *args: str, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["git", *args],
         cwd=repo,
@@ -178,16 +180,21 @@ def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
         text=True,
         timeout=30,
         check=True,
+        env=env,
     )
 
 
-def _commit(repo: Path, message: str, files: dict[str, str]) -> str:
+def _commit(repo: Path, message: str, files: dict[str, str], *, date: int | None = None) -> str:
     for relative, content in files.items():
         path = repo / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
     _git(repo, "add", "-A")
-    _git(repo, "commit", "-qm", message)
+    env = None
+    if date is not None:
+        stamp = f"@{date} +0000"
+        env = {**os.environ, "GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp}
+    _git(repo, "commit", "-qm", message, env=env)
     return _git(repo, "rev-parse", "HEAD").stdout.strip()
 
 
@@ -1086,6 +1093,7 @@ def test_pre_commit_hook_selects_the_expanded_watched_paths() -> None:
         DECLARATION,
         SOURCE_MANIFEST,
         BUNDLED_MANIFEST,
+        _MODULE_RUNTIME,
     ):
         assert selector.match(path), f"pre-commit hook does not select {path}"
 
@@ -1511,13 +1519,2302 @@ def test_repository_head_range_is_clean() -> None:
         # Shallow checkouts have no HEAD^; the full-history CI job
         # "Project Contract Vintage Gate" runs this range check instead.
         pytest.skip("HEAD^ is unavailable in this (shallow) checkout")
+    # A merged release branch can bring a long second-parent history into the
+    # HEAD^ range. The checker is correctness-only; this bound guards a hang
+    # and must clear the measured range scan.
     result = subprocess.run(
         [sys.executable, str(CHECKER), "--base-ref", "HEAD^"],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
-        timeout=60,
+        timeout=600,
         check=False,
     )
 
     assert result.returncode == 0, result.stderr
+
+
+# ---------------------------------------------------------------------------
+# SA336a: step classes and the manual content/hash check
+# ---------------------------------------------------------------------------
+
+LOCK_TEMPLATE = (
+    "quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/pnpm-lock.yaml"
+)
+COMPOSE_TEMPLATE = "quickscale_core/src/quickscale_core/generator/templates/docker-compose.yml.j2"
+#: The shipped Compose template carries a real marker region; the control uses
+#: it so the outside-region line and the region body stay authoritative.
+_COMPOSE_TEMPLATE_TEXT = (REPO_ROOT / COMPOSE_TEMPLATE).read_text(encoding="utf-8")
+_COMPOSE_OUTSIDE_BEFORE = "--config.fetch-retries=5"
+_COMPOSE_OUTSIDE_AFTER = "--config.fetch-retries=6"
+_COMPOSE_INSIDE_BEFORE = '{{ module_compose_environment | default("") | indent(6, true) }}'
+_COMPOSE_INSIDE_AFTER = '{{ module_compose_environment | default("cache") | indent(6, true) }}'
+
+_CLASSIFIED_DECLARATION = (
+    "runtime_watch_since: '0.90.0'\n"
+    "step_classes_since: '0.90.0'\n"
+    "runtime_adoption_since: '0.90.0'\n"
+    "steps: []\n"
+)
+_RUNTIME_PUBLIC_MODULE = "quickscale_core/src/quickscale_core/runtime/urls.py"
+_MODULE_RUNTIME = "quickscale_modules/forms/src/quickscale_modules_forms/views.py"
+_MODULE_RUNTIME_OTHER = "quickscale_modules/analytics/src/quickscale_modules_analytics/views.py"
+_MODULE_VERSION_STAMP = "quickscale_modules/forms/src/quickscale_modules_forms/__init__.py"
+_CLASSIFIED_GENERATOR = {
+    "quickscale_core/src/quickscale_core/__init__.py": "",
+    "quickscale_core/src/quickscale_core/generator/__init__.py": (
+        "from quickscale_core.generator.generator import get_generator_emission_mapping\n"
+    ),
+    "quickscale_core/src/quickscale_core/generator/generator.py": (
+        "from pathlib import Path\n"
+        "\n"
+        "\n"
+        "def get_generator_emission_mapping(template_root: Path) -> dict[str, str]:\n"
+        "    mapping = {}\n"
+        "    for path in sorted(template_root.rglob('*.j2')):\n"
+        "        rel = str(path.relative_to(template_root))\n"
+        "        mapping[rel[:-3]] = rel\n"
+        "    mapping['frontend/pnpm-lock.yaml'] = 'themes/showcase_react/pnpm-lock.yaml'\n"
+        "    return mapping\n"
+    ),
+}
+
+
+def _classed_step(
+    *,
+    step_id: str,
+    step_class: str,
+    content_check: str = "",
+    package_minimum: str = "",
+) -> str:
+    return (
+        f"  - id: {step_id}\n"
+        f"    class: {step_class}\n"
+        f"{package_minimum}"
+        "    minimum: '0.90.0'\n"
+        "    title: Adopt the classified change\n"
+        "    adoption_steps:\n"
+        "      - Follow the adoption step.\n"
+        f"{content_check}"
+    )
+
+
+def _check_block(*, contains: str = "REST_FRAMEWORK") -> str:
+    return (
+        "    content_check:\n"
+        '      path: "<package>/settings/base.py"\n'
+        f'      contains: "{contains}"\n'
+    )
+
+
+def _module_check_block(*modules: str) -> str:
+    lines = [
+        "    content_check:",
+        f"      requires_modules: [{modules[0]}]",
+        "      targets:",
+    ]
+    for module in modules:
+        lines.extend(
+            (
+                f'        - path: "modules/{module}/module.yml"',
+                f'          contains: "QS_{module.upper()}_ENABLED"',
+            )
+        )
+    return "\n".join(lines) + "\n"
+
+
+@pytest.fixture
+def classed_repository(tmp_path: Path) -> tuple[Path, str]:
+    """Build a repository whose declaration activates the step-class rule (SA336a)."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.name", "Test User")
+    _git(repo, "config", "user.email", "test@example.invalid")
+    base = _commit(
+        repo,
+        "initial",
+        {
+            **_CLASSIFIED_GENERATOR,
+            SETTINGS_TEMPLATE: "settings v1\n",
+            LOCK_TEMPLATE: "lock v1\n",
+            COMPOSE_TEMPLATE: _COMPOSE_TEMPLATE_TEXT,
+            DECLARATION: _CLASSIFIED_DECLARATION,
+        },
+    )
+    return repo, base
+
+
+def test_classed_change_without_a_step_still_fails(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """The class rule narrows nothing: a missing step still fails."""
+    repo, base = classed_repository
+    commit = _commit(repo, "settings change without a step", {SETTINGS_TEMPLATE: "settings v2\n"})
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert commit[:12] in result.stderr
+    assert SETTINGS_TEMPLATE in result.stderr
+
+
+def test_new_manual_step_without_a_check_fails(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A manual step cannot pass without a verifiable content/hash check."""
+    repo, base = classed_repository
+    commit = _commit(
+        repo,
+        "declare an unchecked manual step",
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(step_id="sa336-new-manual", step_class="manual"),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert commit[:12] in result.stderr
+    assert "sa336-new-manual" in result.stderr
+    assert "declares no content/hash check" in result.stderr
+
+
+def test_new_manual_step_with_a_check_passes(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A declared content check satisfies the manual-step rule."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a checked manual step",
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="sa336-new-manual",
+                step_class="manual",
+                content_check=_check_block(),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_new_manual_step_with_a_multi_target_check_passes(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A check may declare one target per file a lane spans (SA336c1)."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a multi-target manual step",
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="sa336-new-manual",
+                step_class="manual",
+                content_check=(
+                    "    content_check:\n"
+                    "      targets:\n"
+                    '        - path: "<package>/settings/base.py"\n'
+                    '          contains: "REST_FRAMEWORK"\n'
+                    '        - path: "Makefile"\n'
+                    '          contains: "test-tenant-isolation:"\n'
+                ),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_new_manual_step_with_a_logging_handler_check_passes(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A handler-coverage check is a well-shaped content check."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a logging handler manual step",
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="sa336-new-manual",
+                step_class="manual",
+                content_check=(
+                    "    content_check:\n"
+                    "      targets:\n"
+                    '        - path: "<package>/settings/production.py"\n'
+                    "          logging_handlers_require_filter: redaction\n"
+                ),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_new_manual_step_with_a_mixed_logging_handler_check_fails(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """One target cannot declare both text and a handler-coverage rule."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare an ambiguous logging handler target",
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="sa336-new-manual",
+                step_class="manual",
+                content_check=(
+                    "    content_check:\n"
+                    "      targets:\n"
+                    '        - path: "<package>/settings/production.py"\n'
+                    '          contains: "RedactingAdminEmailHandler"\n'
+                    "          logging_handlers_require_filter: redaction\n"
+                ),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "exactly one of contains/sha256" in result.stderr
+
+
+def test_new_manual_step_with_a_mixed_check_fails(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A single path and a targets list cannot be mixed in one check."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a mixed manual check",
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="sa336-new-manual",
+                step_class="manual",
+                content_check=(
+                    "    content_check:\n"
+                    '      path: "<package>/settings/base.py"\n'
+                    '      contains: "REST_FRAMEWORK"\n'
+                    "      targets:\n"
+                    '        - path: "Makefile"\n'
+                    '          contains: "test-tenant-isolation:"\n'
+                ),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "mixes one target with a targets list" in result.stderr
+
+
+def test_new_manual_step_with_a_malformed_requires_modules_fails(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """The gate refuses a check whose module applicability is malformed."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a malformed module-scoped check",
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="sa336-new-manual",
+                step_class="manual",
+                content_check=(
+                    "    content_check:\n"
+                    '      path: ".github/workflows/ci.yml"\n'
+                    '      contains: "tenant-isolation:"\n'
+                    "      requires_modules: orgs\n"
+                ),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "requires_modules" in result.stderr
+
+
+def test_lock_only_step_is_informational(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A change to only a lockfile derives the informational class."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "refresh the lockfile",
+        {
+            LOCK_TEMPLATE: "lock v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(step_id="sa336-lock-only", step_class="informational"),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_informational_class_cannot_carry_a_user_owned_change(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A settings change is user-owned, so it cannot be declared informational."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "misclassify a settings change",
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(step_id="sa336-wrong-class", step_class="informational"),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "the changed files require manual" in result.stderr
+
+
+def test_runtime_only_package_step_passes(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A runtime-only change may declare the package-only class (SA336c2)."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a package-only runtime step",
+        {
+            _RUNTIME_PUBLIC_MODULE: "URLPATTERNS = []\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="sa336-package",
+                step_class="package",
+                package_minimum="    package_minimum: '0.90.0'\n",
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_runtime_only_informational_step_fails(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """The old sa373b shape: a runtime change cannot claim no runtime behavior."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare an informational runtime step",
+        {
+            _RUNTIME_PUBLIC_MODULE: "URLPATTERNS = []\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(step_id="sa463-runtime-informational", step_class="informational"),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "sa463-runtime-informational" in result.stderr
+    assert "the changed files require manual or package" in result.stderr
+
+
+def test_runtime_only_manual_step_passes(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A core runtime change may also be adopted by a verified manual edit."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a manual runtime step",
+        {
+            _RUNTIME_PUBLIC_MODULE: "URLPATTERNS = []\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="sa463-runtime-manual",
+                step_class="manual",
+                content_check=_check_block(),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_module_runtime_informational_step_fails(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A shipped module runtime change cannot be informational."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare an informational module runtime step",
+        {
+            _MODULE_RUNTIME: "def view():\n    return None\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(step_id="sa463-module-informational", step_class="informational"),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "the changed files require manual" in result.stderr
+
+
+def test_module_runtime_package_step_fails(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """The core pin cannot prove an embedded module's runtime change."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a package-only module runtime step",
+        {
+            _MODULE_RUNTIME: "def view():\n    return None\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="sa463-module-package",
+                step_class="package",
+                package_minimum="    package_minimum: '0.90.0'\n",
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "the changed files require manual" in result.stderr
+
+
+def test_module_runtime_manual_step_without_module_evidence_fails(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A manual step must bind the changed module's embedded evidence."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a manual step without module evidence",
+        {
+            _MODULE_RUNTIME: "def view():\n    return None\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="sa463-module-unbound",
+                step_class="manual",
+                content_check=_check_block(),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "no new manual step binds the embedded forms module evidence" in result.stderr
+
+
+def test_module_runtime_manual_step_with_optional_evidence_fails(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """Only a non-optional target proves an installed module's update."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare optional-only module evidence",
+        {
+            _MODULE_RUNTIME: "def view():\n    return None\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="sa463-module-optional",
+                step_class="manual",
+                content_check=(
+                    "    content_check:\n"
+                    "      requires_modules: [forms]\n"
+                    '      path: "modules/forms/src/quickscale_modules_forms/services.py"\n'
+                    '      contains: "settings.QS_FORMS_ENABLED"\n'
+                    "      optional: true\n"
+                ),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "non-optional" in result.stderr
+
+
+def test_module_runtime_manual_step_with_extra_module_scope_fails(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A check naming extra modules does not apply on a module-only checkout."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a check that needs another module",
+        {
+            _MODULE_RUNTIME: "def view():\n    return None\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="sa463-module-extra-scope",
+                step_class="manual",
+                content_check=(
+                    "    content_check:\n"
+                    "      requires_modules: [forms, analytics]\n"
+                    '      path: "modules/forms/src/quickscale_modules_forms/services.py"\n'
+                    '      contains: "settings.QS_FORMS_ENABLED"\n'
+                ),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "must declare exactly one module in requires_modules" in result.stderr
+
+
+def test_module_runtime_manual_step_must_apply_to_the_module(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A check scoped to another module does not prove the changed module."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a check scoped to another module",
+        {
+            _MODULE_RUNTIME: "def view():\n    return None\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="sa463-module-scoped",
+                step_class="manual",
+                content_check=(
+                    "    content_check:\n"
+                    "      requires_modules: [analytics]\n"
+                    '      path: "modules/forms/src/quickscale_modules_forms/services.py"\n'
+                    '      contains: "settings.QS_FORMS_ENABLED"\n'
+                ),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "must bind the embedded analytics module evidence" in result.stderr
+
+
+def _module_python_repository(tmp_path: Path, content: str) -> tuple[Path, str]:
+    """Build a repository whose module runtime Python file is versioned."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.name", "Test User")
+    _git(repo, "config", "user.email", "test@example.invalid")
+    base = _commit(
+        repo,
+        "initial",
+        {
+            DECLARATION: _CLASSIFIED_DECLARATION,
+            _MODULE_RUNTIME: content,
+            "README.md": "initial\n",
+        },
+    )
+    return repo, base
+
+
+def _core_runtime_repository(tmp_path: Path, content: str) -> tuple[Path, str]:
+    """Build a repository whose public core runtime module is versioned."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.name", "Test User")
+    _git(repo, "config", "user.email", "test@example.invalid")
+    base = _commit(
+        repo,
+        "initial",
+        {
+            DECLARATION: _CLASSIFIED_DECLARATION,
+            RUNTIME_SETTINGS: content,
+            "README.md": "initial\n",
+        },
+    )
+    return repo, base
+
+
+def test_core_runtime_comment_only_change_with_informational_passes(
+    tmp_path: Path,
+) -> None:
+    """A prose-only public runtime edit keeps the informational control (SA463)."""
+    repo, base = _core_runtime_repository(
+        tmp_path,
+        '"""Old docstring."""\n\n# old comment\ndef view():\n    return None\n',
+    )
+    _commit(
+        repo,
+        "clarify the runtime prose",
+        {
+            RUNTIME_SETTINGS: (
+                '"""New docstring."""\n\n# new comment\ndef view():\n    return None\n'
+            ),
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(step_id="sa463-core-prose", step_class="informational"),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_core_runtime_executable_change_with_informational_fails(
+    tmp_path: Path,
+) -> None:
+    """An executable public runtime edit still cannot be informational."""
+    repo, base = _core_runtime_repository(tmp_path, "def view():\n    return None\n")
+    _commit(
+        repo,
+        "change the runtime behavior",
+        {
+            RUNTIME_SETTINGS: "def view():\n    return 1\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(step_id="sa463-core-executable", step_class="informational"),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "the changed files require manual or package" in result.stderr
+
+
+def test_staged_core_runtime_prose_change_with_informational_passes(
+    tmp_path: Path,
+) -> None:
+    """The staged path applies the same prose exemption."""
+    repo, _ = _core_runtime_repository(tmp_path, "# old comment\ndef view():\n    return None\n")
+    _stage(
+        repo,
+        {
+            RUNTIME_SETTINGS: "# new comment\ndef view():\n    return None\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(step_id="sa463-core-prose", step_class="informational"),
+        },
+    )
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_module_comment_or_docstring_only_change_passes(tmp_path: Path) -> None:
+    """A prose-only Python edit changes no runtime behavior (SA463)."""
+    repo, base = _module_python_repository(
+        tmp_path,
+        '"""Old module docstring."""\n\n# old comment\ndef view():\n    return None\n',
+    )
+    _commit(
+        repo,
+        "clarify the module prose",
+        {
+            _MODULE_RUNTIME: (
+                '"""New module docstring."""\n\n# new comment\ndef view():\n    return None\n'
+            )
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_module_executable_change_stays_watched(tmp_path: Path) -> None:
+    """A changed function body is not a prose edit (SA463)."""
+    repo, base = _module_python_repository(
+        tmp_path,
+        '"""Old module docstring."""\n\ndef view():\n    return None\n',
+    )
+    _commit(
+        repo,
+        "change the function body",
+        {_MODULE_RUNTIME: ('"""New module docstring."""\n\ndef view():\n    return 1\n')},
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert _MODULE_RUNTIME in result.stderr
+    assert "without a new adoption step id" in result.stderr
+
+
+def test_docstring_only_module_file_passes(tmp_path: Path) -> None:
+    """Removing a sole docstring leaves an equivalent module (SA463)."""
+    repo, base = _module_python_repository(tmp_path, '"""Only a docstring."""\n')
+    _commit(repo, "remove the module docstring", {_MODULE_RUNTIME: ""})
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_local_version_assignment_stays_watched(tmp_path: Path) -> None:
+    """A local ``__version__`` is not the top-level release stamp (SA463)."""
+    repo, base = _version_stamp_repository(tmp_path)
+    _commit(
+        repo,
+        "add a local version assignment",
+        {
+            _MODULE_VERSION_STAMP: (
+                '__version__ = "0.89.0"\n\n\n'
+                "def local_version():\n"
+                '    __version__ = "0.89.0"\n'
+                "    return __version__\n"
+            )
+        },
+    )
+    base = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    _commit(
+        repo,
+        "change only the local assignment",
+        {
+            _MODULE_VERSION_STAMP: (
+                '__version__ = "0.89.0"\n\n\n'
+                "def local_version():\n"
+                '    __version__ = "0.90.0"\n'
+                "    return __version__\n"
+            )
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert _MODULE_VERSION_STAMP in result.stderr
+
+
+def test_comment_on_an_empty_tracked_file_passes(tmp_path: Path) -> None:
+    """An empty retained file is not an absent one (SA463)."""
+    repo, base = _module_python_repository(tmp_path, "")
+    _commit(repo, "add a comment to the empty file", {_MODULE_RUNTIME: "# prose\n"})
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_chained_version_assignment_stays_watched(tmp_path: Path) -> None:
+    """A chained assignment changes a second name and stays watched (SA463)."""
+    repo, base = _version_stamp_repository(tmp_path)
+    _commit(
+        repo,
+        "chain the mode with the version",
+        {_MODULE_VERSION_STAMP: '__version__ = API_MODE = "legacy"\n'},
+    )
+    base = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    _commit(
+        repo,
+        "change the chained mode",
+        {_MODULE_VERSION_STAMP: '__version__ = API_MODE = "current"\n'},
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert _MODULE_VERSION_STAMP in result.stderr
+
+
+def test_computed_version_assignment_stays_watched(tmp_path: Path) -> None:
+    """Only a standalone literal stamp is mechanical (SA463)."""
+    repo, base = _version_stamp_repository(tmp_path)
+    _commit(
+        repo,
+        "compute the version at import time",
+        {_MODULE_VERSION_STAMP: "__version__ = compute_version()\n"},
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert _MODULE_VERSION_STAMP in result.stderr
+
+
+def test_version_like_assignment_outside_the_package_file_is_watched(
+    tmp_path: Path,
+) -> None:
+    """Only the module package's own ``__init__.py`` stamp is mechanical."""
+    repo, base = _module_python_repository(
+        tmp_path,
+        '__version__ = "0.89.0"\n\ndef view():\n    return None\n',
+    )
+    _commit(
+        repo,
+        "change a version-like selector",
+        {_MODULE_RUNTIME: ('__version__ = "0.90.0"\n\ndef view():\n    return None\n')},
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert _MODULE_RUNTIME in result.stderr
+
+
+def test_merge_delete_modify_region_resolution_does_not_crash(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """The deleted parent is projected after a matching first parent."""
+    repo, base = classed_repository
+    _git(repo, "checkout", "-q", "-b", "feature")
+    (repo / COMPOSE_TEMPLATE).unlink()
+    (repo / DECLARATION).write_text(
+        _CLASSIFIED_DECLARATION
+        + "steps:\n"
+        + _classed_step(
+            step_id="sa463-feature-delete",
+            step_class="manual",
+            content_check=_check_block(),
+        ),
+        encoding="utf-8",
+    )
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "delete the Compose template with a step")
+    _git(repo, "checkout", "-q", "-")
+    _commit(
+        repo,
+        "modify the Compose region body",
+        {
+            COMPOSE_TEMPLATE: _COMPOSE_TEMPLATE_TEXT.replace(
+                _COMPOSE_INSIDE_BEFORE, _COMPOSE_INSIDE_AFTER
+            ),
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="sa463-main-inside",
+                step_class="manual",
+                content_check=_check_block(),
+            ),
+        },
+    )
+    conflict = subprocess.run(
+        ["git", "merge", "feature"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert conflict.returncode != 0, "the branches must conflict for a resolution"
+    third_inside = '{{ module_compose_environment | default("cache2") | indent(6, true) }}'
+    (repo / COMPOSE_TEMPLATE).write_text(
+        _COMPOSE_TEMPLATE_TEXT.replace(_COMPOSE_INSIDE_BEFORE, third_inside),
+        encoding="utf-8",
+    )
+    (repo / DECLARATION).write_text(
+        _CLASSIFIED_DECLARATION
+        + "steps:\n"
+        + _classed_step(
+            step_id="sa463-merge-region",
+            step_class="manual",
+            content_check=_check_block(),
+        ),
+        encoding="utf-8",
+    )
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "merge with a region resolution and a new step")
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+    assert "Traceback" not in result.stderr
+
+
+def test_staged_runtime_file_moved_out_of_src_fails(tmp_path: Path) -> None:
+    """A staged rename keeps its source side and is still watched."""
+    repo, _ = _module_python_repository(tmp_path, "def view():\n    return None\n")
+    _git(repo, "mv", _MODULE_RUNTIME, "quickscale_modules/forms/views.py")
+    _git(repo, "add", "-A")
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 1
+    assert _MODULE_RUNTIME in result.stderr
+
+
+def test_single_target_manifest_enabled_setting_step_passes(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """The single-target projection accepts the manifest-enabled mode."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a single-target manifest step",
+        {
+            _MODULE_RUNTIME: "def view():\n    return None\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="sa463-single-target",
+                step_class="manual",
+                content_check=(
+                    "    content_check:\n"
+                    "      requires_modules: [forms]\n"
+                    '      path: "modules/forms/module.yml"\n'
+                    "      manifest_enabled_setting: QS_FORMS_ENABLED\n"
+                ),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_mixed_manifest_enabled_setting_check_fails(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """The single-target mode cannot sit beside a targets list."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a mixed manifest check",
+        {
+            _MODULE_RUNTIME: "def view():\n    return None\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="sa463-mixed-target",
+                step_class="manual",
+                content_check=(
+                    "    content_check:\n"
+                    "      targets:\n"
+                    '        - path: "modules/forms/module.yml"\n'
+                    "          manifest_enabled_setting: QS_FORMS_ENABLED\n"
+                    "      manifest_enabled_setting: QS_FORMS_ENABLED\n"
+                ),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "mixes one target with a targets list" in result.stderr
+
+
+def test_module_runtime_manual_step_with_module_evidence_passes(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """The embedded module manifest check is the accepting control."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a manual step binding the module evidence",
+        {
+            _MODULE_RUNTIME: "def view():\n    return None\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="sa463-module-bound",
+                step_class="manual",
+                content_check=_module_check_block("forms"),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_module_runtime_manual_step_binds_every_changed_module(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """One target per changed module; a partial binding is refused."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a partial module binding",
+        {
+            _MODULE_RUNTIME: "def view():\n    return None\n",
+            _MODULE_RUNTIME_OTHER: "def view():\n    return None\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="sa463-module-partial",
+                step_class="manual",
+                content_check=_module_check_block("forms"),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "no new manual step binds the embedded analytics module evidence" in result.stderr
+
+
+def test_module_runtime_change_allows_an_independent_project_step(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A project-wide manual step is not forced into a module scope (SA463)."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a module step and an independent project step",
+        {
+            _MODULE_RUNTIME: "def view():\n    return None\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="sa463-project-step",
+                step_class="manual",
+                content_check=_check_block(),
+            )
+            + _classed_step(
+                step_id="sa463-forms-step",
+                step_class="manual",
+                content_check=_module_check_block("forms"),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_mixed_core_and_module_change_package_plus_manual_passes(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A mixed commit can prove core with the pin and the module manually."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a mixed core and module change",
+        {
+            _RUNTIME_PUBLIC_MODULE: "URLPATTERNS = []\n",
+            _MODULE_RUNTIME: "def view():\n    return None\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="sa463-core-package",
+                step_class="package",
+                package_minimum="    package_minimum: '0.90.0'\n",
+            )
+            + _classed_step(
+                step_id="sa463-forms-manual",
+                step_class="manual",
+                content_check=_module_check_block("forms"),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_mixed_core_and_module_change_package_only_fails(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """The pin does not prove the embedded module in a mixed commit."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare only the core package proof",
+        {
+            _RUNTIME_PUBLIC_MODULE: "URLPATTERNS = []\n",
+            _MODULE_RUNTIME: "def view():\n    return None\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="sa463-core-only",
+                step_class="package",
+                package_minimum="    package_minimum: '0.90.0'\n",
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "no new manual step binds the embedded forms module evidence" in result.stderr
+
+
+def test_two_module_change_with_two_scoped_steps_passes(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """Each changed module may carry its own scoped manual step (SA463)."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare one scoped step per changed module",
+        {
+            _MODULE_RUNTIME: "def view():\n    return None\n",
+            _MODULE_RUNTIME_OTHER: "def view():\n    return None\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="sa463-forms-step",
+                step_class="manual",
+                content_check=_module_check_block("forms"),
+            )
+            + _classed_step(
+                step_id="sa463-analytics-step",
+                step_class="manual",
+                content_check=_module_check_block("analytics"),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_staged_module_runtime_package_step_fails(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """The pre-commit path applies the module-runtime rule too."""
+    repo, _ = classed_repository
+    _stage(
+        repo,
+        {
+            _MODULE_RUNTIME: "def view():\n    return None\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="sa463-module-package",
+                step_class="package",
+                package_minimum="    package_minimum: '0.90.0'\n",
+            ),
+        },
+    )
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 1
+    assert "the changed files require manual" in result.stderr
+
+
+def _version_stamp_repository(tmp_path: Path) -> tuple[Path, str]:
+    """Build a repository whose module stamp is versioned at the base."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.name", "Test User")
+    _git(repo, "config", "user.email", "test@example.invalid")
+    base = _commit(
+        repo,
+        "initial",
+        {
+            DECLARATION: _CLASSIFIED_DECLARATION,
+            _MODULE_VERSION_STAMP: '__version__ = "0.89.0"\n',
+            "README.md": "initial\n",
+        },
+    )
+    return repo, base
+
+
+def test_module_version_stamp_only_change_passes(tmp_path: Path) -> None:
+    """A mechanical release stamp is metadata, not a runtime change (SA463)."""
+    repo, base = _version_stamp_repository(tmp_path)
+    _commit(
+        repo,
+        "bump the module version",
+        {_MODULE_VERSION_STAMP: '__version__ = "0.90.0"\n'},
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_module_version_stamp_with_a_behavior_change_fails(tmp_path: Path) -> None:
+    """A behavior edit in the same file stays watched (SA463)."""
+    repo, base = _version_stamp_repository(tmp_path)
+    _commit(
+        repo,
+        "bump the version and change behavior",
+        {_MODULE_VERSION_STAMP: ('__version__ = "0.90.0"\n\n\ndef view():\n    return None\n')},
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert _MODULE_VERSION_STAMP in result.stderr
+    assert "without a new adoption step id" in result.stderr
+
+
+def test_runtime_adoption_activation_commit_is_checked(tmp_path: Path) -> None:
+    """A commit cannot introduce the rule and a watched module change together."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.name", "Test User")
+    _git(repo, "config", "user.email", "test@example.invalid")
+    base = _commit(
+        repo,
+        "initial",
+        {
+            DECLARATION: "step_classes_since: '0.90.0'\nsteps: []\n",
+            "README.md": "initial\n",
+        },
+    )
+    _commit(
+        repo,
+        "activate the rule with an unclassified module change",
+        {
+            DECLARATION: (
+                "runtime_adoption_since: '0.90.0'\n"
+                "step_classes_since: '0.90.0'\n"
+                "steps:\n"
+                + _classed_step(
+                    step_id="sa463-activation",
+                    step_class="package",
+                    package_minimum="    package_minimum: '0.90.0'\n",
+                )
+            ),
+            _MODULE_RUNTIME: "def view():\n    return None\n",
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "the changed files require manual" in result.stderr
+
+
+def test_runtime_adoption_exempts_an_earlier_sibling_commit(tmp_path: Path) -> None:
+    """A module change authored before the rule stays exempt after the lines join."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.name", "Test User")
+    _git(repo, "config", "user.email", "test@example.invalid")
+    base = _commit(
+        repo,
+        "initial",
+        {
+            DECLARATION: "step_classes_since: '0.90.0'\nsteps: []\n",
+            "README.md": "initial\n",
+        },
+        date=1_700_000_000,
+    )
+    _git(repo, "checkout", "-q", "-b", "feature")
+    _commit(
+        repo,
+        "pre-rule module change",
+        {_MODULE_RUNTIME: "def view():\n    return None\n"},
+        date=1_700_000_100,
+    )
+    _git(repo, "checkout", "-q", "-")
+    _commit(
+        repo,
+        "activate the runtime-adoption rule",
+        {
+            DECLARATION: (
+                "runtime_adoption_since: '0.90.0'\nstep_classes_since: '0.90.0'\nsteps: []\n"
+            )
+        },
+        date=1_700_000_200,
+    )
+    _git(repo, "merge", "-q", "--no-ff", "feature", "-m", "merge feature")
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_runtime_adoption_checks_a_later_sibling_commit(tmp_path: Path) -> None:
+    """A module change authored after the rule is checked when it joins."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.name", "Test User")
+    _git(repo, "config", "user.email", "test@example.invalid")
+    base = _commit(
+        repo,
+        "initial",
+        {
+            DECLARATION: "step_classes_since: '0.90.0'\nsteps: []\n",
+            "README.md": "initial\n",
+        },
+        date=1_700_000_300,
+    )
+    _git(repo, "checkout", "-q", "-b", "feature", base)
+    _commit(
+        repo,
+        "post-rule module change",
+        {_MODULE_RUNTIME: "def view():\n    return None\n"},
+        date=1_700_000_500,
+    )
+    _git(repo, "checkout", "-q", "-")
+    _commit(
+        repo,
+        "activate the runtime-adoption rule",
+        {
+            DECLARATION: (
+                "runtime_adoption_since: '0.90.0'\nstep_classes_since: '0.90.0'\nsteps: []\n"
+            )
+        },
+        date=1_700_000_400,
+    )
+    _git(repo, "merge", "-q", "--no-ff", "feature", "-m", "merge feature")
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert _MODULE_RUNTIME in result.stderr
+    assert "without a new adoption step id" in result.stderr
+
+
+def test_staged_activation_commit_is_checked(tmp_path: Path) -> None:
+    """The index can introduce the rule and a watched module change together."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.name", "Test User")
+    _git(repo, "config", "user.email", "test@example.invalid")
+    _commit(
+        repo,
+        "initial",
+        {
+            DECLARATION: "step_classes_since: '0.90.0'\nsteps: []\n",
+            "README.md": "initial\n",
+        },
+    )
+    _stage(
+        repo,
+        {
+            DECLARATION: (
+                "runtime_adoption_since: '0.90.0'\n"
+                "step_classes_since: '0.90.0'\n"
+                "steps:\n"
+                + _classed_step(
+                    step_id="sa463-staged-activation",
+                    step_class="package",
+                    package_minimum="    package_minimum: '0.90.0'\n",
+                )
+            ),
+            _MODULE_RUNTIME: "def view():\n    return None\n",
+        },
+    )
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 1
+    assert "the changed files require manual" in result.stderr
+
+
+def test_staged_merge_checks_the_boundary_from_the_other_parent(
+    tmp_path: Path,
+) -> None:
+    """A staged resolution is checked when only MERGE_HEAD carries the boundary."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.name", "Test User")
+    _git(repo, "config", "user.email", "test@example.invalid")
+    _commit(
+        repo,
+        "initial",
+        {
+            DECLARATION: "step_classes_since: '0.90.0'\nsteps: []\n",
+            "README.md": "initial\n",
+        },
+    )
+    _git(repo, "checkout", "-q", "-b", "feature")
+    _commit(
+        repo,
+        "activate in feature",
+        {
+            DECLARATION: (
+                "runtime_adoption_since: '0.90.0'\nstep_classes_since: '0.90.0'\nsteps: []\n"
+            )
+        },
+    )
+    _git(repo, "checkout", "-q", "-")
+    _commit(
+        repo,
+        "main declaration edit",
+        {DECLARATION: ("runtime_watch_since: '0.90.0'\nstep_classes_since: '0.90.0'\nsteps: []\n")},
+    )
+    conflict = subprocess.run(
+        ["git", "merge", "feature"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert conflict.returncode != 0, "the branches must conflict for a resolution"
+    _stage(
+        repo,
+        {
+            DECLARATION: (
+                "runtime_adoption_since: '0.90.0'\n"
+                "step_classes_since: '0.90.0'\n"
+                "steps:\n"
+                + _classed_step(
+                    step_id="sa463-staged-merge",
+                    step_class="package",
+                    package_minimum="    package_minimum: '0.90.0'\n",
+                )
+            ),
+            _MODULE_RUNTIME: "def view():\n    return None\n",
+        },
+    )
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 1
+    assert "the changed files require manual" in result.stderr
+
+
+def test_runtime_adoption_rule_is_not_retroactive(
+    tmp_path: Path,
+) -> None:
+    """A declaration without ``runtime_adoption_since`` keeps the prior class rule."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.name", "Test User")
+    _git(repo, "config", "user.email", "test@example.invalid")
+    base = _commit(
+        repo,
+        "initial",
+        {
+            **_CLASSIFIED_GENERATOR,
+            SETTINGS_TEMPLATE: "settings v1\n",
+            DECLARATION: (
+                "runtime_watch_since: '0.90.0'\nstep_classes_since: '0.90.0'\nsteps: []\n"
+            ),
+        },
+    )
+    _commit(
+        repo,
+        "historical informational runtime step",
+        {
+            _RUNTIME_PUBLIC_MODULE: "URLPATTERNS = []\n",
+            DECLARATION: (
+                "runtime_watch_since: '0.90.0'\n"
+                "step_classes_since: '0.90.0'\n"
+                "steps:\n"
+                + _classed_step(step_id="sa463-legacy-runtime", step_class="informational")
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_package_step_without_package_minimum_fails(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A package-only step names the core release that carries it."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a package step with no release",
+        {
+            _RUNTIME_PUBLIC_MODULE: "URLPATTERNS = []\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(step_id="sa336-package", step_class="package"),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "declares no package_minimum" in result.stderr
+
+
+def test_project_file_change_cannot_declare_package(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """The pin cannot prove a project-file change, so it is not package-only."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "misclassify a lockfile change as package-only",
+        {
+            LOCK_TEMPLATE: "lock v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="sa336-package",
+                step_class="package",
+                package_minimum="    package_minimum: '0.90.0'\n",
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "the changed files require informational" in result.stderr
+
+
+def test_package_step_with_a_content_check_fails(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A package step's proof is the installed pin, not a project file."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a package step with a content check",
+        {
+            _RUNTIME_PUBLIC_MODULE: "URLPATTERNS = []\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="sa336-package",
+                step_class="package",
+                package_minimum="    package_minimum: '0.90.0'\n",
+                content_check=_check_block(),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "declares a content/hash check" in result.stderr
+
+
+def test_non_package_step_with_package_minimum_fails(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A project-file step cannot borrow the package proof."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a lockfile step with a package minimum",
+        {
+            LOCK_TEMPLATE: "lock v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="sa336-lock-only",
+                step_class="informational",
+                package_minimum="    package_minimum: '0.90.0'\n",
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "declares package_minimum on a informational step" in result.stderr
+
+
+def test_new_step_without_a_class_fails(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """Every new step must declare one of the declared classes."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a classless step",
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + "  - id: sa336-no-class\n"
+            + "    minimum: '0.90.0'\n"
+            + "    title: t\n"
+            + "    adoption_steps: [s]\n",
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "sa336-no-class" in result.stderr
+    assert "declares no valid class" in result.stderr
+
+
+def test_step_class_rule_is_not_retroactive(
+    repository: tuple[Path, str],
+) -> None:
+    """A declaration without ``step_classes_since`` keeps the id-only rule."""
+    repo, base = repository
+    _commit(
+        repo,
+        "declare a classless step before the boundary",
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: "steps:\n  - id: sa999-new\n    minimum: '0.89.0'\n",
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_staged_manual_step_without_a_check_fails(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """The pre-commit path applies the class rule too."""
+    repo, _ = classed_repository
+    _stage(
+        repo,
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(step_id="sa336-new-manual", step_class="manual"),
+        },
+    )
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 1
+    assert "declares no content/hash check" in result.stderr
+
+
+def test_staged_manual_step_with_a_check_passes(
+    classed_repository: tuple[Path, str],
+) -> None:
+    repo, _ = classed_repository
+    _stage(
+        repo,
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="sa336-new-manual",
+                step_class="manual",
+                content_check=_check_block(),
+            ),
+        },
+    )
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_staged_lock_only_step_is_informational(
+    classed_repository: tuple[Path, str],
+) -> None:
+    repo, _ = classed_repository
+    _stage(
+        repo,
+        {
+            LOCK_TEMPLATE: "lock v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(step_id="sa336-lock-only", step_class="informational"),
+        },
+    )
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_step_class_destination_copies_match_quickscale_core() -> None:
+    """The gate's literal destination classes stay pinned to their owners."""
+    import _vintage_classes as vintage_classes
+
+    from quickscale_core.generator.project_blocks import managed_region_paths
+    from quickscale_core.manifest.schema import CONTRACT_STEP_CLASSES
+    from quickscale_core.project_state_hashes import (
+        DEFAULT_MANAGED_PROJECT_PATHS,
+        DEFAULT_MANAGED_WIRING_PATHS,
+        MANAGED_OUTPUT_DIRECTORY,
+    )
+
+    managed = {f"{{package}}/{path}" for path in DEFAULT_MANAGED_WIRING_PATHS} | set(
+        DEFAULT_MANAGED_PROJECT_PATHS
+    )
+    assert vintage_classes.STEP_CLASSES == CONTRACT_STEP_CLASSES
+    assert vintage_classes.MANAGED_DESTINATIONS == managed
+    assert vintage_classes.MANAGED_OUTPUT_PREFIX == f"{{package}}/{MANAGED_OUTPUT_DIRECTORY}/"
+    assert vintage_classes.REGION_DESTINATIONS == set(managed_region_paths())
+
+
+@pytest.mark.parametrize(
+    ("destination", "expected"),
+    [
+        ("{package}/settings/modules.py", "managed"),
+        ("{package}/quickscale_managed/forms.py", "managed"),
+        ("Makefile", "region"),
+        (".github/workflows/ci.yml", "region"),
+        ("frontend/pnpm-lock.yaml", "informational"),
+        ("frontend/src/test/App.test.tsx", "informational"),
+        ("tests/test_example.py", "informational"),
+        ("README.md", "informational"),
+        ("{package}/settings/base.py", "manual"),
+        ("frontend/src/pages/Dashboard.tsx", "manual"),
+    ],
+)
+def test_destination_step_class(destination: str, expected: str) -> None:
+    import _vintage_classes as vintage_classes
+
+    assert vintage_classes.destination_step_class(destination) == expected
+
+
+def test_region_class_requires_a_marker_confined_change(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A user-owned Compose line cannot claim the marker-region class."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "change the Compose frontend command outside the region",
+        {
+            COMPOSE_TEMPLATE: _COMPOSE_TEMPLATE_TEXT.replace(
+                _COMPOSE_OUTSIDE_BEFORE, _COMPOSE_OUTSIDE_AFTER
+            ),
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(step_id="sa336-compose", step_class="region"),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "the changed files require manual" in result.stderr
+
+
+def test_user_owned_region_file_change_with_a_manual_check_passes(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """An outside-region Compose edit is manual and verifies its target."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "change the Compose frontend command with a check",
+        {
+            COMPOSE_TEMPLATE: _COMPOSE_TEMPLATE_TEXT.replace(
+                _COMPOSE_OUTSIDE_BEFORE, _COMPOSE_OUTSIDE_AFTER
+            ),
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + "  - id: sa336-compose\n"
+            + "    class: manual\n"
+            + "    minimum: '0.90.0'\n"
+            + "    title: Adopt the Compose frontend command\n"
+            + "    adoption_steps:\n"
+            + "      - Update the Compose frontend command.\n"
+            + "    content_check:\n"
+            + '      path: "docker-compose.yml"\n'
+            + f'      contains: "{_COMPOSE_OUTSIDE_AFTER}"\n',
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_marker_confined_change_may_declare_region(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A change inside the marker pair is applied by the region sync."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "change only the Compose region body",
+        {
+            COMPOSE_TEMPLATE: _COMPOSE_TEMPLATE_TEXT.replace(
+                _COMPOSE_INSIDE_BEFORE, _COMPOSE_INSIDE_AFTER
+            ),
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(step_id="sa336-compose-region", step_class="region"),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_lock_only_step_cannot_declare_managed(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A lock-only change is informational, never a managed write."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "misclassify the lockfile change",
+        {
+            LOCK_TEMPLATE: "lock v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(step_id="sa336-lock-only", step_class="managed"),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "the changed files require informational" in result.stderr
+
+
+def test_informational_step_with_a_malformed_check_fails(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A supplied check must be well shaped even when the class needs none."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare an informational step with a broken check",
+        {
+            LOCK_TEMPLATE: "lock v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + "  - id: sa336-lock-only\n"
+            + "    class: informational\n"
+            + "    minimum: '0.90.0'\n"
+            + "    title: Refresh the lockfile\n"
+            + "    adoption_steps: [s]\n"
+            + "    content_check: text\n",
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "malformed content/hash check" in result.stderr
+
+
+def test_staged_outside_region_change_with_region_class_fails(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """The pre-commit path also distinguishes marker regions from user lines."""
+    repo, _ = classed_repository
+    _stage(
+        repo,
+        {
+            COMPOSE_TEMPLATE: _COMPOSE_TEMPLATE_TEXT.replace(
+                _COMPOSE_OUTSIDE_BEFORE, _COMPOSE_OUTSIDE_AFTER
+            ),
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(step_id="sa336-compose", step_class="region"),
+        },
+    )
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 1
+    assert "the changed files require manual" in result.stderr
+
+
+def test_renamed_region_markers_require_manual_ownership(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A renamed marker pair is no longer a region the sync can apply."""
+    repo, base = classed_repository
+    renamed = _COMPOSE_TEMPLATE_TEXT.replace(
+        "# QuickScale module environment (managed)",
+        "# QuickScale module env (managed)",
+    ).replace(
+        "# End QuickScale module environment",
+        "# End QuickScale module env",
+    )
+    _commit(
+        repo,
+        "rename the Compose region markers",
+        {
+            COMPOSE_TEMPLATE: renamed,
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(step_id="sa336-compose-markers", step_class="region"),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "the changed files require manual" in result.stderr
+
+
+# ---------------------------------------------------------------------------
+# SA412: per-step identity for the project declaration
+# ---------------------------------------------------------------------------
+
+_IDENTITY_STEP = (
+    "  - id: sa412-existing\n"
+    "    class: manual\n"
+    "    content_check:\n"
+    '      path: "<package>/settings/base.py"\n'
+    '      contains: "REST_FRAMEWORK"\n'
+    "    minimum: '0.90.0'\n"
+    "    title: Adopt the existing change\n"
+    "    adoption_steps:\n"
+    "      - Follow the existing adoption step.\n"
+)
+
+
+def _identity_declaration(step: str = _IDENTITY_STEP) -> str:
+    return "step_identity_since: '0.90.0'\nsteps:\n" + step
+
+
+def _identity_rewrite(step: str, contains: str) -> str:
+    return step.replace('contains: "REST_FRAMEWORK"', f'contains: "{contains}"')
+
+
+@pytest.fixture
+def identity_repository(tmp_path: Path) -> tuple[Path, str]:
+    """Build a repository whose declaration activates the identity rule (SA412)."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.name", "Test User")
+    _git(repo, "config", "user.email", "test@example.invalid")
+    base = _commit(
+        repo,
+        "initial",
+        {"README.md": "initial\n", DECLARATION: _identity_declaration()},
+    )
+    return repo, base
+
+
+@pytest.fixture
+def pre_identity_repository(tmp_path: Path) -> tuple[Path, str]:
+    """Build a repository whose declaration predates the identity rule (SA412)."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.name", "Test User")
+    _git(repo, "config", "user.email", "test@example.invalid")
+    base = _commit(
+        repo,
+        "initial",
+        {"README.md": "initial\n", DECLARATION: "steps:\n" + _IDENTITY_STEP},
+    )
+    return repo, base
+
+
+def test_declaration_only_semantic_rewrite_fails(
+    identity_repository: tuple[Path, str],
+) -> None:
+    """Rewriting an adopted check under its old id is the SA412 defect."""
+    repo, base = identity_repository
+    commit = _commit(
+        repo,
+        "rewrite the adopted check",
+        {
+            DECLARATION: _identity_declaration(
+                _identity_rewrite(_IDENTITY_STEP, "compose_rest_framework(")
+            )
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert commit[:12] in result.stderr
+    assert "sa412-existing" in result.stderr
+    assert "changed its class, check, targets, or optionality" in result.stderr
+
+
+def test_prose_only_edit_with_the_marker_passes(
+    identity_repository: tuple[Path, str],
+) -> None:
+    """A reviewed prose edit keeps its id with the explicit marker."""
+    repo, base = identity_repository
+    _commit(
+        repo,
+        "clarify the adoption prose",
+        {
+            DECLARATION: _identity_declaration(
+                _IDENTITY_STEP.replace(
+                    "    title: Adopt the existing change\n",
+                    "    prose_only: true\n    title: Adopt the existing change clearly\n",
+                )
+            )
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_prose_only_edit_without_the_marker_fails(
+    identity_repository: tuple[Path, str],
+) -> None:
+    """A prose edit needs the explicit reviewed marker on the changed step."""
+    repo, base = identity_repository
+    _commit(
+        repo,
+        "clarify the adoption prose without the marker",
+        {
+            DECLARATION: _identity_declaration(
+                _IDENTITY_STEP.replace(
+                    "    title: Adopt the existing change\n",
+                    "    title: Adopt the existing change clearly\n",
+                )
+            )
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "sa412-existing" in result.stderr
+    assert "prose_only marker" in result.stderr
+
+
+def test_prose_only_marker_does_not_excuse_a_semantic_rewrite(
+    identity_repository: tuple[Path, str],
+) -> None:
+    """The marker certifies prose; changed evidence still needs a new id."""
+    repo, base = identity_repository
+    step = _identity_rewrite(_IDENTITY_STEP, "compose_rest_framework(").replace(
+        "    title: Adopt the existing change\n",
+        "    prose_only: true\n    title: Adopt the existing change\n",
+    )
+    _commit(repo, "mark a rewritten check as prose", {DECLARATION: _identity_declaration(step)})
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "changed its class, check, targets, or optionality" in result.stderr
+
+
+def test_reissuing_a_step_id_passes(identity_repository: tuple[Path, str]) -> None:
+    """A new id is the identity a changed step's evidence needs."""
+    repo, base = identity_repository
+    _commit(
+        repo,
+        "reissue the changed step",
+        {
+            DECLARATION: _identity_declaration(
+                _IDENTITY_STEP.replace("sa412-existing", "sa412-existing-v2")
+            )
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_identity_rule_is_not_retroactive(
+    pre_identity_repository: tuple[Path, str],
+) -> None:
+    """History reviewed before ``step_identity_since`` stays exempt."""
+    repo, base = pre_identity_repository
+    _commit(
+        repo,
+        "historical rewrite",
+        {DECLARATION: "steps:\n" + _identity_rewrite(_IDENTITY_STEP, "compose_rest_framework(")},
+    )
+    _commit(
+        repo,
+        "activate the identity rule",
+        {
+            DECLARATION: _identity_declaration(
+                _identity_rewrite(_IDENTITY_STEP, "compose_rest_framework(")
+            )
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_post_boundary_step_rewrite_fails(
+    pre_identity_repository: tuple[Path, str],
+) -> None:
+    """After the boundary lands, the same rewrite needs a new id."""
+    repo, base = pre_identity_repository
+    _commit(repo, "activate the identity rule", {DECLARATION: _identity_declaration()})
+    commit = _commit(
+        repo,
+        "rewrite after the boundary",
+        {
+            DECLARATION: _identity_declaration(
+                _identity_rewrite(_IDENTITY_STEP, "compose_rest_framework(")
+            )
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert commit[:12] in result.stderr
+    assert "changed its class, check, targets, or optionality" in result.stderr
+
+
+def test_staged_semantic_rewrite_fails(identity_repository: tuple[Path, str]) -> None:
+    """The pre-commit path also refuses an id whose evidence changed."""
+    repo, _ = identity_repository
+    _stage(
+        repo,
+        {
+            DECLARATION: _identity_declaration(
+                _identity_rewrite(_IDENTITY_STEP, "compose_rest_framework(")
+            )
+        },
+    )
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 1
+    assert "sa412-existing" in result.stderr
+    assert "changed its class, check, targets, or optionality" in result.stderr
+
+
+def test_staged_merge_identity_boundary_from_merge_head_fails(
+    pre_identity_repository: tuple[Path, str],
+) -> None:
+    """A staged merge carries the boundary when only MERGE_HEAD has it (SA412)."""
+    repo, _ = pre_identity_repository
+    feature_declaration = _identity_declaration(
+        _IDENTITY_STEP.replace(
+            "    title: Adopt the existing change\n",
+            "    title: Adopt the feature wording\n",
+        )
+    )
+    _git(repo, "checkout", "-q", "-b", "feature")
+    _commit(repo, "activate the identity rule", {DECLARATION: feature_declaration})
+    _git(repo, "checkout", "-q", "-")
+    _commit(
+        repo,
+        "main edits the prose before the boundary",
+        {
+            DECLARATION: "steps:\n"
+            + _IDENTITY_STEP.replace(
+                "    title: Adopt the existing change\n",
+                "    title: Adopt the main wording\n",
+            )
+        },
+    )
+    conflict = subprocess.run(
+        ["git", "merge", "feature"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert conflict.returncode != 0, "the branches must conflict for a resolution"
+    (repo / DECLARATION).write_text(
+        _identity_declaration(_identity_rewrite(_IDENTITY_STEP, "compose_rest_framework(")),
+        encoding="utf-8",
+    )
+    _git(repo, "add", "-A")
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 1
+    assert "sa412-existing" in result.stderr
+    assert "changed its class, check, targets, or optionality" in result.stderr
+
+
+def test_merge_resolution_semantic_rewrite_fails(
+    identity_repository: tuple[Path, str],
+) -> None:
+    """A merge resolution that rewrites an adopted check needs a new id."""
+    repo, base = identity_repository
+    _git(repo, "checkout", "-q", "-b", "feature")
+    _commit(
+        repo,
+        "feature edits the prose",
+        {
+            DECLARATION: _identity_declaration(
+                _IDENTITY_STEP.replace(
+                    "    title: Adopt the existing change\n",
+                    "    prose_only: true\n    title: Adopt the feature wording\n",
+                )
+            )
+        },
+    )
+    _git(repo, "checkout", "-q", "-")
+    _commit(
+        repo,
+        "main edits the prose",
+        {
+            DECLARATION: _identity_declaration(
+                _IDENTITY_STEP.replace(
+                    "    title: Adopt the existing change\n",
+                    "    prose_only: true\n    title: Adopt the main wording\n",
+                )
+            )
+        },
+    )
+    conflict = subprocess.run(
+        ["git", "merge", "feature"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert conflict.returncode != 0, "the branches must conflict for a resolution"
+    (repo / DECLARATION).write_text(
+        _identity_declaration(_identity_rewrite(_IDENTITY_STEP, "compose_rest_framework(")),
+        encoding="utf-8",
+    )
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "merge with a rewritten adopted step")
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "changed its class, check, targets, or optionality" in result.stderr

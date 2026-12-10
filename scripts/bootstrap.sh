@@ -133,7 +133,7 @@ if [ "$_DOCKER_AVAILABLE" = true ]; then
     done
     if [ -n "$PG_CONTAINER" ]; then
         echo "📋 Provisioning PostgreSQL test roles (SA59.3)..."
-        QS_PG_CONTAINER="$PG_CONTAINER" ./scripts/provision_test_roles.sh --docker && \
+        _QS_PG_CONTAINER="$PG_CONTAINER" ./scripts/provision_test_roles.sh --docker && \
             echo "✓ PostgreSQL test roles provisioned" || \
             echo "⚠️  Could not provision test roles (may need manual setup)"
     else

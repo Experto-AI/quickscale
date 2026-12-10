@@ -13,7 +13,8 @@ import ast
 import fnmatch
 import json
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -78,6 +79,12 @@ def _mutated_report(change: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
     return report
 
 
+@contextmanager
+def _ready_database(_trivy: Path) -> Iterator[int]:
+    """Keep report-validation controls independent of the Trivy database cache."""
+    yield 0
+
+
 #: ``(case, report, lock inventory, expected exact message)`` captured from the
 #: pre-split ``_trivy_scan``.
 TRIVY_REJECTION_CASES = (
@@ -138,6 +145,7 @@ def test_trivy_scan_rejections_keep_their_exact_messages(
 ) -> None:
     """Every Trivy validation failure keeps its pre-split wording."""
     monkeypatch.setattr(trivy_module, "_lock_inventory", lambda _path: lock_inventory)
+    monkeypatch.setattr(trivy_module, "_database_ready", _ready_database)
     monkeypatch.setattr(
         support,
         "run_command",

@@ -143,6 +143,100 @@ class TestAdvisoryLockAcquireRelease:
         assert lock._acquired_identity is None
         lock.lock_path.unlink()
 
+    def test_verify_ownership_tracks_the_acquired_inode(self, tmp_path: Path) -> None:
+        """A replaced or removed lock path no longer proves ownership."""
+        lock = AdvisoryLock(tmp_path, operation="publish")
+        lock.acquire()
+        try:
+            assert lock.verify_ownership() is True
+            lock.lock_path.unlink()
+            assert lock.verify_ownership() is False
+            replacement = tmp_path / "replacement-lock"
+            replacement.write_text("other owner")
+            replacement.rename(lock.lock_path)
+            assert lock.verify_ownership() is False
+        finally:
+            lock.release()
+        assert lock.verify_ownership() is False
+        lock.lock_path.unlink()
+
+    def test_interrupted_acquisition_removes_its_created_lock(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A cancellation during the metadata write removes only its lock."""
+        lock = AdvisoryLock(tmp_path, operation="publish")
+
+        class _Interrupted(BaseException):
+            """Stand-in for a cancellation that must unwind the lock file."""
+
+        def interrupted_write(_descriptor: int, _payload: bytes) -> None:
+            raise _Interrupted
+
+        monkeypatch.setattr(lock_module, "_write_all", interrupted_write)
+
+        with pytest.raises(_Interrupted):
+            lock.acquire()
+
+        monkeypatch.undo()
+        assert not lock.lock_path.exists()
+        fresh = AdvisoryLock(tmp_path, operation="after-cancel")
+        fresh.acquire()
+        fresh.release()
+
+    def test_interrupted_identity_read_still_removes_the_created_lock(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A cancellation at the identity read falls back to the open descriptor."""
+        lock = AdvisoryLock(tmp_path, operation="publish")
+
+        class _Interrupted(BaseException):
+            """Stand-in for a cancellation before identity is recorded."""
+
+        def interrupted_identity(_descriptor: int) -> tuple[int, int]:
+            raise _Interrupted
+
+        monkeypatch.setattr(
+            lock_module, "_file_identity_from_descriptor", interrupted_identity
+        )
+
+        with pytest.raises(_Interrupted):
+            lock.acquire()
+
+        monkeypatch.undo()
+        assert not lock.lock_path.exists()
+        fresh = AdvisoryLock(tmp_path, operation="after-cancel")
+        fresh.acquire()
+        fresh.release()
+
+    def test_cancellation_at_descriptor_close_releases_the_lock(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A cancellation at close still removes the created pathname."""
+        lock = AdvisoryLock(tmp_path, operation="publish")
+
+        class _Interrupted(BaseException):
+            """Stand-in for a cancellation at the close boundary."""
+
+        real_close = lock_module.os.close
+        raised: list[int] = []
+
+        def close_then_interrupt(descriptor: int) -> None:
+            real_close(descriptor)
+            if not raised:
+                raised.append(1)
+                raise _Interrupted
+
+        monkeypatch.setattr(lock_module.os, "close", close_then_interrupt)
+
+        with pytest.raises(_Interrupted):
+            lock.acquire()
+
+        monkeypatch.undo()
+        assert not lock.lock_path.exists()
+        fresh = AdvisoryLock(tmp_path, operation="after-cancel")
+        fresh.acquire()
+        fresh.release()
+
     def test_inherited_pid_cannot_release_acquiring_process_lock(
         self, tmp_path: Path
     ) -> None:
@@ -442,3 +536,130 @@ class TestPidIsAlive:
 
     def test_nonexistent_pid_is_not_alive(self) -> None:
         assert _pid_is_alive(999999999) is False
+
+
+def test_clear_stale_refuses_a_symlinked_lock(tmp_path: Path) -> None:
+    """A symlinked lock path is never followed for removal."""
+    lock = AdvisoryLock(tmp_path, operation="test")
+    lock.state_dir.mkdir(parents=True)
+    target = tmp_path / "other.lock"
+    target.write_text(
+        "pid: 0\n"
+        "hostname: test\n"
+        "operation: other\n"
+        "acquired_at: 2000-01-01T00:00:00+00:00\n"
+    )
+    lock.lock_path.symlink_to(target)
+
+    assert lock.clear_stale() is False
+    assert lock.lock_path.is_symlink()
+    assert target.exists()
+
+
+def test_clear_stale_refuses_a_dangling_symlink_installed_during_the_check(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A dangling symlink appearing before the candidate open is not cleared."""
+    import quickscale_core.advisory_lock as lock_module
+
+    lock = AdvisoryLock(tmp_path, operation="test")
+    lock.state_dir.mkdir(parents=True)
+    lock.lock_path.write_text(
+        "pid: 0\n"
+        "hostname: test\n"
+        "operation: test\n"
+        "acquired_at: 2000-01-01T00:00:00+00:00\n"
+    )
+    real_open = lock_module.os.open
+    installed: list[int] = []
+
+    def open_then_dangle(
+        path: object, flags: int, *args: object, **kwargs: object
+    ) -> int:
+        if Path(path) == lock.lock_path and not installed:
+            installed.append(1)
+            lock.lock_path.unlink()
+            lock.lock_path.symlink_to(tmp_path / "missing.lock")
+            raise FileNotFoundError("dangling link")
+        return real_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(lock_module.os, "open", open_then_dangle)
+
+    assert lock.clear_stale() is False
+    assert lock.lock_path.is_symlink()
+
+
+def test_clear_stale_returns_false_for_a_symlink_at_the_real_open(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A symlink installed at the no-follow open is reported as not cleared."""
+    import quickscale_core.advisory_lock as lock_module
+
+    lock = AdvisoryLock(tmp_path, operation="test")
+    lock.state_dir.mkdir(parents=True)
+    lock.lock_path.write_text(
+        "pid: 0\n"
+        "hostname: test\n"
+        "operation: test\n"
+        "acquired_at: 2000-01-01T00:00:00+00:00\n"
+    )
+    real_open = lock_module.os.open
+    installed: list[int] = []
+
+    def open_with_symlink(
+        path: object, flags: int, *args: object, **kwargs: object
+    ) -> int:
+        if Path(path) == lock.lock_path and not installed:
+            installed.append(1)
+            lock.lock_path.unlink()
+            target = tmp_path / "target.lock"
+            target.write_text("other\n")
+            lock.lock_path.symlink_to(target)
+        return real_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(lock_module.os, "open", open_with_symlink)
+
+    assert lock.clear_stale() is False
+    assert lock.lock_path.is_symlink()
+
+
+def test_clear_stale_returns_false_for_a_socket_at_the_real_open(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A socket replacing the lock at the open returns the documented False."""
+    import socket
+
+    import quickscale_core.advisory_lock as lock_module
+
+    lock = AdvisoryLock(tmp_path, operation="test")
+    lock.state_dir.mkdir(parents=True)
+    lock.lock_path.write_text(
+        "pid: 0\n"
+        "hostname: test\n"
+        "operation: test\n"
+        "acquired_at: 2000-01-01T00:00:00+00:00\n"
+    )
+    real_open = lock_module.os.open
+    listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    installed: list[int] = []
+
+    def open_with_socket(
+        path: object, flags: int, *args: object, **kwargs: object
+    ) -> int:
+        if Path(path) == lock.lock_path and not installed:
+            installed.append(1)
+            lock.lock_path.unlink()
+            listener.bind(str(lock.lock_path))
+        return real_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(lock_module.os, "open", open_with_socket)
+
+    try:
+        assert lock.clear_stale() is False
+    finally:
+        listener.close()
+
+    assert lock.lock_path.exists()

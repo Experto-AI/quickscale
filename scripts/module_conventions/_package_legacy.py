@@ -21,6 +21,8 @@ from scripts.module_conventions.core import (
     _is_settings_receiver,
     _parse,
     _settings_bindings,
+    accepted_prefix,
+    module_setting_prefixes,
 )
 
 # Rule 6's refusal declarations live in the module's manifest: retired option
@@ -142,15 +144,18 @@ def _setting_relist_findings(module: Module) -> list[str]:
     text = module.files.get("checks.py")
     if text is None:
         return []
-    prefix = f"QUICKSCALE_{module.name.upper()}_"
     tree = _parse(text)
     allowed = {id(key) for key in _retired_declaration_keys(tree)}
     docstrings = _docstring_nodes(tree)
     findings: list[str] = []
+    prefixes = module_setting_prefixes(module.name)
     for node in ast.walk(tree):
         if not isinstance(node, ast.Constant) or not isinstance(node.value, str):
             continue
-        suffix = node.value[len(prefix) :] if node.value.startswith(prefix) else ""
+        matched = accepted_prefix(node.value, prefixes)
+        if matched is None:
+            continue
+        suffix = node.value[len(matched) :]
         if not suffix or _SETTING_NAME_SUFFIX.fullmatch(suffix) is None:
             continue
         if id(node) in allowed or id(node) in docstrings:

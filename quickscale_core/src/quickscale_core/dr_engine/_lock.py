@@ -1,6 +1,11 @@
 """Lock management for DR backup operations.
 
-Cross-process filesystem locking to prevent overlapping backup runs.  Also
+Cross-process filesystem locking prevents overlapping backup runs.  The
+purge/restore/media-sync lifecycle takes one PostgreSQL session advisory lock
+on the target database over a direct connection, so those operations exclude
+each other across hosts; a non-PostgreSQL process keeps the historical file
+lease for its unit harness.  The old file lease is still checked during the
+transition so a lease left by an earlier release blocks a new operation.  Also
 carries the :class:`StagedAdminRestoreUpload` dataclass used by the admin
 restore flow.
 """
@@ -9,20 +14,24 @@ from __future__ import annotations
 
 import errno
 import fcntl
+import hashlib
 import json
 import os
 import secrets
+import tempfile
 import threading
+from collections.abc import Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterator
+from typing import Any, Iterator
 
-from quickscale_core.dr_engine.primitives import (
+from quickscale_core.dr_engine._errors import (
+    BackupConfigurationError,
     BackupError,
-    _ensure_private_directory,
 )
+import quickscale_core.dr_engine._primitives as _primitives
 
 
 # ---------------------------------------------------------------------------
@@ -30,13 +39,15 @@ from quickscale_core.dr_engine.primitives import (
 # ---------------------------------------------------------------------------
 
 _LOCK_FILENAME = ".quickscale-backup-create.lock"
-_RESTORE_LOCK_FILENAME = ".quickscale-backup-restore.lock"
+_LIFECYCLE_LOCK_FILENAME = ".quickscale-lifecycle.lock"
+_LIFECYCLE_ADVISORY_LOCK_NAMESPACE = "quickscale.lifecycle"
 _LOCK_TIMEOUT_SECONDS = 300
 _CREATE_LOCK_BUSY_MESSAGE = (
     "A backup operation is already in progress. Wait for it to finish first."
 )
-_RESTORE_LOCK_BUSY_MESSAGE = (
-    "A backup restore is already in progress. Wait for it to finish first."
+_LIFECYCLE_LOCK_BUSY_MESSAGE = (
+    "A purge, restore or media sync is already in progress. "
+    "Wait for it to finish first."
 )
 _BackupLockOwnerKey = tuple[int, int, Path]
 _BackupLockOwnership = tuple[tuple[int, int], str, int]
@@ -50,6 +61,17 @@ _backup_lock_ownership_guard = threading.Lock()
 
 class BackupLockError(BackupError):
     """Raised when a backup operation is already running."""
+
+
+class BackupLockReleaseError(BackupError):
+    """Raised when completed work could not release its lifecycle lock.
+
+    The work's effects are already committed when this is raised, so a caller
+    reports the completion with a warning instead of marking the work failed;
+    a retry would repeat an operation the database already reflects.  Closing
+    the lock session releases a PostgreSQL advisory lock, and a file lease
+    clears after its stale timeout.
+    """
 
 
 @dataclass(frozen=True)
@@ -80,28 +102,361 @@ def _backup_creation_lock(
         _release_backup_lock(lock_path)
 
 
+def _lifecycle_lock_identity(connection_settings: Mapping[str, Any]) -> str:
+    """Return the legacy file-lease identity for the target database.
+
+    This identity names the old ``BASE_DIR`` lease path, not the database
+    advisory lock.  The advisory key deliberately ignores the host and role so
+    two spellings of one database contend for the same lock.
+    """
+    identity = "\x1f".join(
+        (
+            str(connection_settings.get("ENGINE") or "").strip().lower(),
+            str(connection_settings.get("HOST") or "").strip().lower(),
+            str(connection_settings.get("PORT") or "").strip() or "5432",
+            str(connection_settings.get("NAME") or "").strip(),
+        )
+    )
+    return hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16]
+
+
+def _lifecycle_advisory_lock_key(connection_settings: Mapping[str, Any]) -> int:
+    """Return the PostgreSQL advisory-lock key for the target database.
+
+    The key is the target database name inside one fixed QuickScale namespace,
+    never the host or role: a purge on one host and a restore on another take
+    the same lock when they name one database, and two spellings of one host
+    resolve one key.  PostgreSQL advisory locks are scoped to the database they
+    are acquired in; the name in the key keeps two databases on one cluster
+    distinct.
+    """
+    database_name = str(connection_settings.get("NAME") or "").strip()
+    if not database_name:
+        raise BackupConfigurationError(
+            "DATABASES['default']['NAME'] is required to take the lifecycle "
+            "advisory lock."
+        )
+    digest = hashlib.blake2b(
+        f"{_LIFECYCLE_ADVISORY_LOCK_NAMESPACE}:{database_name}".encode("utf-8"),
+        digest_size=8,
+    ).digest()
+    return int.from_bytes(digest, "big", signed=True)
+
+
+def lifecycle_lease_directory(
+    base_dir: str | Path | None,
+    connection_settings: Mapping[str, Any],
+) -> Path:
+    """Resolve the legacy file-lease directory retained for the transition.
+
+    Before the database advisory lock, the purge/restore/media-sync lease was a
+    file under the project's private state area.  New PostgreSQL operations
+    never create this path; they check it after taking the advisory lock so an
+    older release's live lease still blocks.  The path remains the file lease
+    for a non-PostgreSQL process (a local SQLite project or a unit harness), and
+    an unconfigured process keeps the historical host temporary directory.
+    """
+    base_text = str(base_dir or "").strip()
+    root = (
+        Path(base_text) / ".quickscale" / "backups" / "lifecycle"
+        if base_text
+        else Path(tempfile.gettempdir()) / "quickscale-backup-restore"
+    )
+    return root / _lifecycle_lock_identity(connection_settings)
+
+
 @contextmanager
-def _restore_advisory_lock(
-    local_directory: Path,
+def lifecycle_lease(
+    base_dir: str | Path | None,
+    connection_settings: Mapping[str, Any],
     *,
     now: datetime | None = None,
-) -> Iterator[None]:
-    """Serialize restore execution across processes for one database target.
+    resolved_connection: Any | None = None,
+) -> Iterator[_PostgreSQLLease | None]:
+    """Serialize a purge, restore or media sync across processes and hosts.
 
-    The lease is a separate file from the backup-create lock; it serializes
-    concurrent restores, while a capture and a restore remain independent
-    operations.
+    A PostgreSQL target takes one session-level advisory lock in the target
+    database over a direct connection resolved through the guarded backup
+    connection (``QS_BACKUPS_DB_URL``, then ``DATABASE_URL``).  The key is the
+    target database name, so a purge on one host blocks a restore on another
+    and two spellings of one host contend for the same lock.  The operation is
+    refused immediately with the shared busy message; a transaction-mode
+    pooler does not support a session advisory lock and must not front the
+    connection.
+
+    During the transition a file lease left by an earlier release still
+    blocks: the new operation checks the legacy path after acquiring the
+    advisory lock and refuses while that holder is alive.  New operations never
+    create the legacy path.  A non-PostgreSQL process (a unit harness or a
+    local SQLite project) keeps the historical file lease; generated PostgreSQL
+    projects do not.
+
+    *resolved_connection* lets a caller that already resolved the guarded
+    connection (the restore path) reuse it.  *now* bounds the legacy file
+    lease's stale check and the non-PostgreSQL fallback.  When the body
+    completes and only the release fails, the lease raises
+    :class:`BackupLockReleaseError`; the body's effects are already committed.
     """
-    lock_path = _acquire_backup_lock(
-        local_directory,
-        now=now,
-        lock_filename=_RESTORE_LOCK_FILENAME,
-        busy_message=_RESTORE_LOCK_BUSY_MESSAGE,
-    )
+    lock_time = now or datetime.now(timezone.utc)
+    engine = str(connection_settings.get("ENGINE") or "").strip()
+    if _primitives._database_engine_family(engine) != "postgresql":
+        lock_directory = lifecycle_lease_directory(base_dir, connection_settings)
+        lock_path = _acquire_backup_lock(
+            lock_directory,
+            now=lock_time,
+            lock_filename=_LIFECYCLE_LOCK_FILENAME,
+            busy_message=_LIFECYCLE_LOCK_BUSY_MESSAGE,
+        )
+        try:
+            yield None
+        except BaseException as body_error:
+            try:
+                _release_backup_lock(lock_path)
+            except BackupError as release_error:
+                body_error.add_note(
+                    f"The lifecycle lease could not be released: {release_error}"
+                )
+            raise
+        try:
+            _release_backup_lock(lock_path)
+        except BackupError as release_error:
+            raise BackupLockReleaseError(
+                "The lifecycle lock could not be released after the operation "
+                f"completed: {release_error}"
+            ) from release_error
+        return
+
+    connection = resolved_connection
+    if connection is None:
+        from quickscale_core.dr_engine import _connection
+
+        connection = _connection.resolve_guarded_backup_connection(
+            connection_settings,
+            operation="lifecycle",
+            verify_role=False,
+        )
+    key = _lifecycle_advisory_lock_key(connection_settings)
+    with _postgresql_lifecycle_lock(connection, key=key) as lease:
+        _refuse_live_legacy_lease(
+            base_dir,
+            connection_settings,
+            now=lock_time,
+        )
+        yield lease
+
+
+@dataclass(frozen=True)
+class _PostgreSQLLease:
+    """An original lock session; never reconnect during finalization."""
+
+    connection: Any
+    key: int
+    backend_pid: int
+
+    @contextmanager
+    def verified_transaction(self) -> Iterator[Any]:
+        """Yield a cursor and commit only on the verified lock-owning session."""
+        import psycopg2
+
+        db = self.connection
+        try:
+            # psycopg2's connection context starts a transaction even with
+            # autocommit enabled and rolls it back on an exception.
+            with db, db.cursor() as cursor:
+                cursor.execute(
+                    "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_locks "
+                    "WHERE locktype = 'advisory' AND pid = pg_catalog.pg_backend_pid() "
+                    "AND pid = %s "
+                    "AND mode = 'ExclusiveLock' AND granted AND objsubid = 1 "
+                    "AND database = (SELECT oid FROM pg_catalog.pg_database "
+                    "WHERE datname = pg_catalog.current_database()) "
+                    "AND classid = %s::oid AND objid = %s::oid)",
+                    (
+                        self.backend_pid,
+                        (self.key >> 32) & 0xFFFFFFFF,
+                        self.key & 0xFFFFFFFF,
+                    ),
+                )
+                if cursor.fetchone() != (True,):
+                    raise BackupLockError(
+                        "The restore no longer owns its lifecycle lease."
+                    )
+                yield cursor
+        except psycopg2.Error as exc:
+            raise BackupLockError(
+                "The restore lifecycle lease transaction failed; verify the "
+                "replay marker and attempt evidence before deploying."
+            ) from exc
+
+
+def _require_restore_lease(engine: str, lease: _PostgreSQLLease | None) -> None:
+    """Prevent a PostgreSQL restore from taking the file-lease fallback."""
+    if lease is None and _primitives._database_engine_family(engine) == "postgresql":
+        raise BackupLockError(
+            "PostgreSQL restore requires a live lifecycle lease session."
+        )
+
+
+@contextmanager
+def _postgresql_lifecycle_lock(
+    connection: Any,
+    *,
+    key: int,
+) -> Iterator[_PostgreSQLLease]:
+    """Hold one PostgreSQL session advisory lock on a dedicated connection."""
+    database_connection = _open_lifecycle_connection(connection)
     try:
-        yield
+        if not _try_advisory_lock(database_connection, key=key):
+            raise BackupLockError(_LIFECYCLE_LOCK_BUSY_MESSAGE)
+        try:
+            yield _PostgreSQLLease(
+                database_connection, key, database_connection.get_backend_pid()
+            )
+        except BaseException as body_error:
+            try:
+                _release_advisory_lock(database_connection, key=key)
+            except BackupError as release_error:
+                body_error.add_note(
+                    "The lifecycle advisory lock could not be released: "
+                    f"{release_error}"
+                )
+            raise
+        else:
+            try:
+                _release_advisory_lock(database_connection, key=key)
+            except BackupError as release_error:
+                raise BackupLockReleaseError(
+                    "The lifecycle advisory lock could not be released after "
+                    f"the operation completed: {release_error}"
+                ) from release_error
     finally:
-        _release_backup_lock(lock_path)
+        database_connection.close()
+
+
+def _open_lifecycle_connection(connection: Any) -> Any:
+    """Open the direct PostgreSQL session that carries the advisory lock.
+
+    The lock must live on one session, so this opens a dedicated connection
+    from the resolved URL or Django settings instead of borrowing the serving
+    connection.  The error text never echoes the URL or its credentials.
+    """
+    try:
+        import psycopg2
+    except ImportError as exc:  # pragma: no cover - generated projects pin psycopg2
+        raise BackupConfigurationError(
+            "The lifecycle advisory lock requires psycopg2."
+        ) from exc
+
+    source = str(getattr(connection, "source", "") or "the resolved connection")
+    try:
+        url = getattr(connection, "url", None)
+        if url:
+            database_connection = psycopg2.connect(url)
+        else:
+            database_connection = psycopg2.connect(
+                **_postgresql_connection_parameters(connection.settings)
+            )
+    except psycopg2.Error as exc:
+        sqlstate = f", SQLSTATE {exc.pgcode}" if exc.pgcode else ""
+        raise BackupConfigurationError(
+            "Unable to open the direct lifecycle connection from "
+            f"{source} (psycopg2 {type(exc).__name__}{sqlstate}); check the "
+            "host, port, database name and role. A transaction-mode pooler "
+            "does not hold a session advisory lock; point the backup "
+            "connection at a direct session."
+        ) from None
+
+    database_connection.autocommit = True
+    return database_connection
+
+
+def _postgresql_connection_parameters(
+    connection_settings: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Return psycopg2 keyword arguments for one Django connection dict."""
+    database_name = str(connection_settings.get("NAME") or "").strip()
+    if not database_name:
+        raise BackupConfigurationError("DATABASES['default']['NAME'] is required")
+    parameters: dict[str, Any] = {
+        "dbname": database_name,
+        "user": str(connection_settings.get("USER") or "").strip(),
+        "password": str(connection_settings.get("PASSWORD") or ""),
+        "host": str(connection_settings.get("HOST") or "").strip(),
+        "port": str(connection_settings.get("PORT") or "").strip(),
+    }
+    options = connection_settings.get("OPTIONS")
+    if isinstance(options, dict):
+        parameters.update(options)
+    return {
+        name: value for name, value in parameters.items() if value not in (None, "")
+    }
+
+
+def _try_advisory_lock(database_connection: Any, *, key: int) -> bool:
+    """Try to take one session advisory lock without waiting."""
+    try:
+        import psycopg2
+    except ImportError as exc:  # pragma: no cover - generated projects pin psycopg2
+        raise BackupConfigurationError(
+            "The lifecycle advisory lock requires psycopg2."
+        ) from exc
+    try:
+        with database_connection.cursor() as cursor:
+            cursor.execute("SELECT pg_try_advisory_lock(%s)", (key,))
+            row = cursor.fetchone()
+    except psycopg2.Error as exc:
+        raise BackupError(
+            "Unable to acquire the lifecycle advisory lock "
+            f"(psycopg2 {type(exc).__name__}); check that the backup "
+            "connection is a direct PostgreSQL session."
+        ) from None
+    return bool(row and row[0])
+
+
+def _release_advisory_lock(database_connection: Any, *, key: int) -> None:
+    """Release one session advisory lock and report a lost session."""
+    try:
+        import psycopg2
+    except ImportError as exc:  # pragma: no cover - generated projects pin psycopg2
+        raise BackupConfigurationError(
+            "The lifecycle advisory lock requires psycopg2."
+        ) from exc
+    try:
+        with database_connection.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_unlock(%s)", (key,))
+            row = cursor.fetchone()
+    except psycopg2.Error as exc:
+        raise BackupError(
+            "The lifecycle advisory lock could not be released "
+            f"(psycopg2 {type(exc).__name__}); closing the direct session "
+            "releases it."
+        ) from None
+    if not row or not row[0]:
+        raise BackupError(
+            "The lifecycle advisory lock was not held at release; the direct "
+            "session no longer owns it."
+        )
+
+
+def _refuse_live_legacy_lease(
+    base_dir: str | Path | None,
+    connection_settings: Mapping[str, Any],
+    *,
+    now: datetime,
+) -> None:
+    """Refuse while an older release's file lease is still live.
+
+    The pre-advisory file lease is not visible to a database lock, so a
+    rolling upgrade checks it after taking the advisory lock.  A stale file is
+    cleared; a live holder refuses the operation.  New operations never create
+    this path.
+    """
+    legacy_path = (
+        lifecycle_lease_directory(base_dir, connection_settings)
+        / _LIFECYCLE_LOCK_FILENAME
+    )
+    if not _clear_stale_backup_lock(legacy_path, now=now):
+        raise BackupLockError(_LIFECYCLE_LOCK_BUSY_MESSAGE)
 
 
 def _acquire_backup_lock(
@@ -112,7 +467,7 @@ def _acquire_backup_lock(
     busy_message: str = _CREATE_LOCK_BUSY_MESSAGE,
 ) -> Path:
     """Create an exclusive lock file to prevent overlapping backup runs."""
-    _ensure_private_directory(local_directory)
+    _primitives._ensure_private_directory(local_directory)
     lock_path = local_directory / lock_filename
     lock_time = now or datetime.now(timezone.utc)
 
@@ -322,11 +677,15 @@ def _cleanup_local_backup_file(local_path: Path) -> str | None:
 
 __all__ = [
     "BackupLockError",
+    "BackupLockReleaseError",
     "StagedAdminRestoreUpload",
     "_acquire_backup_lock",
     "_backup_creation_lock",
     "_cleanup_local_backup_file",
     "_clear_stale_backup_lock",
+    "_lifecycle_advisory_lock_key",
+    "_lifecycle_lock_identity",
     "_release_backup_lock",
-    "_restore_advisory_lock",
+    "lifecycle_lease",
+    "lifecycle_lease_directory",
 ]

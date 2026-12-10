@@ -10,8 +10,10 @@ This file contains production-ready security and performance configurations:
 
 REQUIRED ENVIRONMENT VARIABLES:
 - SECRET_KEY: Django secret key (generate with: python -c 'from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())')
-- DATABASE_URL: Superuser PostgreSQL connection string; used for migrations (schema changes require elevated privileges)
-- RUNTIME_DATABASE_URL: Restricted NOSUPERUSER/NOBYPASSRLS role connection string; required for runtime serving
+- DATABASE_URL: Superuser PostgreSQL connection string; the pre-deploy bootstrap and an operator maintenance job use it. The serving launcher strips it before Gunicorn starts.
+- The restricted NOSUPERUSER/NOBYPASSRLS runtime-role connection string: required for runtime serving.
+  The operator names live in .env.example, README.md and OPERATIONS.md; this settings module
+  reads them through ``quickscale_core.runtime.env``.
 - ALLOWED_HOSTS: Comma-separated list of allowed hostnames
 - SENTRY_DSN: (optional) Sentry error tracking DSN
 
@@ -22,27 +24,37 @@ OPTIONAL ENVIRONMENT VARIABLES:
   deployments. Disabling it also stops ``X-Forwarded-Proto`` from being trusted, so the HTTPS
   redirect and secure cookies cannot be spoofed by a direct plaintext client.
 - TRUSTED_PROXY_COUNT: Defaults to ``1``; the number of reverse proxies in front of the app
-- QUICKSCALE_ALLOW_LOCAL_MEDIA: Defaults to ``False``. Set ``1`` only for a development or
+- The local-media allowance: defaults to ``False``. Set it to ``1`` only for a development or
   test deployment that deliberately accepts container-local media; production serving refuses
-  ``FileSystemStorage`` uploads without it.
+  ``FileSystemStorage`` uploads without it. See .env.example.
+- ADMIN_EMAIL: Address that receives Django error mail. A module that owns outbound email
+  supplies its applied sender address as the default instead; without either, ``ADMINS`` stays
+  empty rather than sending to an invented ``<project>.com`` mailbox.
 
-COMMAND-MODE ENVIRONMENT VARIABLES (mutually exclusive, one-shot):
-- QUICKSCALE_PRIVILEGED_COMMAND: Set by a launcher to ``migrate`` or
+COMMAND-MODE ENVIRONMENT VARIABLES (one-shot, set by the launchers):
+- The privileged-command selector: set by a launcher to ``migrate`` or
   ``createcachetable``
-  to run privileged DB commands with the superuser ``DATABASE_URL``. Requires
-  ``RUNTIME_DATABASE_URL=""`` (explicitly blank).
-- QUICKSCALE_NON_DB_COMMAND: Set by the launcher to ``collectstatic`` or
+  to run privileged DB commands with the superuser ``DATABASE_URL``. It also requires the
+  restricted runtime URL to be explicitly blank.
+- The non-database-command selector: set by the launcher to ``collectstatic`` or
   ``compilemessages`` to run DB-free bootstrap commands. Does not require
   a real database connection.
 """
 
-import os
 from typing import cast
 
 import dj_database_url
 from decouple import config
+from quickscale_core.runtime.env import (
+    allow_local_media,
+    non_db_command,
+    privileged_command,
+    runtime_database_url,
+)
+from quickscale_core.runtime.privilege import bypass_rls_enabled
 from quickscale_core.runtime.settings import (
     num_proxies_for,
+    process_serves_requests,
     require_production_media_backend,
     require_production_secret_key,
     require_redis_cache_client,
@@ -145,50 +157,72 @@ REST_FRAMEWORK["NUM_PROXIES"] = num_proxies_for(  # noqa: F405
 #
 # Runtime role pattern (fail-closed):
 # ------------------------------------
-# Runtime serving requires RUNTIME_DATABASE_URL (restricted
-# NOSUPERUSER/NOBYPASSRLS role). When unset during serving, the app
-# raises a clear error instead of silently falling back to the privileged
-# superuser DATABASE_URL.
+# Runtime serving requires the restricted NOSUPERUSER/NOBYPASSRLS role
+# connection. When it is unset during serving, the app raises a clear error
+# instead of silently falling back to the privileged superuser DATABASE_URL.
 #
-# Privileged DB commands (migrate and createcachetable) are
-# launched with QUICKSCALE_PRIVILEGED_COMMAND and RUNTIME_DATABASE_URL=""
-# so the superuser DATABASE_URL is used instead (schema changes require
-# elevated privileges).
+# Privileged DB commands (migrate and createcachetable) are launched with the
+# privileged-command selector and an explicitly blank runtime URL so the
+# superuser DATABASE_URL is used instead (schema changes require elevated
+# privileges).
 #
-# Non-DB bootstrap commands (collectstatic, compilemessages) are launched
-# with QUICKSCALE_NON_DB_COMMAND when the database is not needed.
+# Non-database bootstrap commands (collectstatic, compilemessages) are launched
+# with the non-database-command selector when the database is not needed.
 #
-# QUICKSCALE_ALLOW_BYPASSRLS=1 is a non-serving development and test
-# allowance only. Production serving refuses it: provide the restricted
-# RUNTIME_DATABASE_URL instead of bridging to the privileged DATABASE_URL.
-_runtime_db_url = config("RUNTIME_DATABASE_URL", default=None)
-database_url = config("DATABASE_URL", default=None)
-_privileged_command = os.environ.get("QUICKSCALE_PRIVILEGED_COMMAND", "")
-_non_db_command = os.environ.get("QUICKSCALE_NON_DB_COMMAND", "")
+# The bypass flag is a non-serving development and test allowance only.
+# Production serving refuses it: provide the restricted runtime URL instead of
+# bridging to the privileged DATABASE_URL.
+#
+# Every QuickScale variable above is read by quickscale_core.runtime.env (and
+# the bypass flag by quickscale_core.runtime.privilege), so renaming one is a
+# package change; .env.example and OPERATIONS.md keep the operator names.
+_runtime_db_url = runtime_database_url(config)
+_privileged_command = privileged_command()
+_non_db_command = non_db_command()
+
+# A serving process performs no direct DATABASE_URL lookup: the launcher
+# already removed the inherited value.  python-decouple still reads the project
+# .env or settings.ini for other settings, so keep the superuser URL out of any
+# file available to the serving image.  Only a one-shot bootstrap command reads
+# DATABASE_URL here.
+database_url = None if process_serves_requests() else config("DATABASE_URL", default=None)
 
 # The command-mode contract — mutual exclusivity, the supported-command
-# allowlists, and the privileged/runtime selection — lives in the versioned
-# QuickScale runtime settings facade, so every generated project and launcher
-# enforces the same fail-closed rules.
+# allowlists, the privileged/runtime selection, and the serving classification
+# — lives in the versioned QuickScale runtime settings facade, so every
+# generated project and launcher enforces the same fail-closed rules.  The
+# pre-deploy bootstrap and the documented one-shot schema commands select
+# the superuser URL here; the serving launcher strips it before Gunicorn starts.
 _db_url = resolve_runtime_database_url(
     runtime_database_url=_runtime_db_url,
     database_url=database_url,
     privileged_command=_privileged_command,
     non_db_command=_non_db_command,
-    allow_bypass_rls=os.environ.get("QUICKSCALE_ALLOW_BYPASSRLS") == "1",
+    allow_bypass_rls=bypass_rls_enabled(),
 )
 
 # Media durability: a serving production process MUST NOT write uploads to a
 # container-local filesystem, because a redeploy replaces the container and the
 # files are lost. Configure the storage module (S3) in quickscale.yml, or set
-# QUICKSCALE_ALLOW_LOCAL_MEDIA=1 to mark a development or test deployment that
+# the local-media allowance to mark a development or test deployment that
 # deliberately accepts the loss. Bootstrap command modes (migrations,
-# collectstatic) are exempt because they never serve requests.
+# collectstatic) are exempt because they never serve requests. The serving
+# classification is the shared runtime owner, so the media guard and the
+# database selection cannot disagree.
 require_production_media_backend(
     STORAGES,  # noqa: F405
-    allow_local_media=config("QUICKSCALE_ALLOW_LOCAL_MEDIA", default=False, cast=bool),
-    serving=not (_privileged_command or _non_db_command),
+    allow_local_media=allow_local_media(config),
+    serving=process_serves_requests(),
 )
+
+# Purge history lives in the database.  A completed organization purge writes
+# its history row in the same transaction as the deletion, every DR dump
+# excludes that table, and a restore re-applies the recorded purge before the
+# recovered database is served.  The retired QS_PURGE_AUTHORITY_DIRECTORY and
+# QS_ALLOW_LOCAL_PURGE_AUTHORITY names are refused by the generated base
+# settings; remove them from the environment, keep the journal path, import an
+# existing file journal once with the documented organization import command,
+# then delete the old setting declarations and unmount the volume.
 
 DATABASES = {
     "default": cast(
@@ -209,16 +243,17 @@ EMAIL_PORT = config("EMAIL_PORT", default=587, cast=int)
 EMAIL_USE_TLS = config("EMAIL_USE_TLS", default=True, cast=bool)
 EMAIL_HOST_USER = config("EMAIL_HOST_USER", default="")
 EMAIL_HOST_PASSWORD = config("EMAIL_HOST_PASSWORD", default="")
+# A module that owns outbound email projects its applied sender address onto
+# DEFAULT_FROM_EMAIL and SERVER_EMAIL, so remember the configured sender before
+# installing the localhost fallbacks. Error mail then follows a real configured
+# address instead of an invented <project>.com domain that may not be delegated.
+_configured_sender = str(globals().get("DEFAULT_FROM_EMAIL", "")).strip()
 if "DEFAULT_FROM_EMAIL" not in globals():
-    DEFAULT_FROM_EMAIL = config(
-        "DEFAULT_FROM_EMAIL",
-        default="noreply@{{ project_name }}.com",
-    )
+    _configured_sender = config("DEFAULT_FROM_EMAIL", default="").strip()
+    DEFAULT_FROM_EMAIL = _configured_sender or "webmaster@localhost"
 if "SERVER_EMAIL" not in globals():
-    SERVER_EMAIL = config(
-        "SERVER_EMAIL",
-        default="server@{{ project_name }}.com",
-    )
+    SERVER_EMAIL = config("SERVER_EMAIL", default="root@localhost")
+_admin_email = config("ADMIN_EMAIL", default=_configured_sender)
 
 # Static files - WhiteNoise for efficient serving
 # STATIC_ROOT and STORAGES are inherited from base.py
@@ -234,8 +269,11 @@ STORAGES["staticfiles"] = {  # noqa: F405
 # Media files - uploaded media must use external object storage in production.
 # The guard above refuses container-local FileSystemStorage while serving; run
 # `quickscale apply` with the storage module (S3) configured instead of
-# overriding MEDIA_ROOT here.
-# MEDIA_URL = config("MEDIA_URL", default="/media/")
+# overriding MEDIA_ROOT here. Configure a public media base through
+# quickscale.yml's storage `public_base_url` (required for S3/R2 and projected
+# as PUBLIC_MEDIA_URL); `modules.storage.media_url` is the local fallback only.
+# Do not override MEDIA_URL in this file, because base.py builds the enforcing
+# CSP image policy before this module runs.
 
 # Shared cache backend for production
 #
@@ -247,9 +285,9 @@ STORAGES["staticfiles"] = {  # noqa: F405
 # back to Django's database-backed cache which, while slower, still
 # provides cross-process coherence.
 #
-# To create the database cache table, run::
-#
-#     python manage.py createcachetable
+# To create the database cache table manually, select the production settings
+# and follow the privileged one-shot cache command in OPERATIONS.md. Django's
+# command creates a table only for the database-backed cache.
 #
 _redis_url = config("REDIS_URL", default=None)
 if _redis_url:
@@ -308,6 +346,9 @@ LOGGING = {
         "correlation_id": {
             "()": CorrelationIdFilter,  # noqa: F405
         },
+        "redaction": {
+            "()": "quickscale_core.runtime.settings.RedactionFilter",
+        },
         "require_debug_false": {
             "()": "django.utils.log.RequireDebugFalse",
         },
@@ -316,12 +357,12 @@ LOGGING = {
         "console": {
             "class": "logging.StreamHandler",
             "formatter": "json",
-            "filters": ["correlation_id"],
+            "filters": ["correlation_id", "redaction"],
         },
         "mail_admins": {
             "level": "ERROR",
-            "class": "django.utils.log.AdminEmailHandler",
-            "filters": ["require_debug_false"],
+            "class": "quickscale_core.runtime.settings.RedactingAdminEmailHandler",
+            "filters": ["require_debug_false", "redaction"],
             "formatter": "json",
         },
     },
@@ -354,7 +395,5 @@ LOGGING = {
 }
 
 # ADMINS - receive error emails
-ADMINS = [
-    ("Admin", config("ADMIN_EMAIL", default="admin@{{ project_name }}.com")),
-]
+ADMINS = [("Admin", _admin_email)] if _admin_email else []
 MANAGERS = ADMINS

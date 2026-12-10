@@ -11,12 +11,14 @@ edges: artifact CRUD, snapshot CRUD, and policy introspection.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from dataclasses import asdict
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from django.db import DatabaseError, transaction
+from django.db.models import Q
 
 if TYPE_CHECKING:
     from quickscale_core.runtime import PersistedBackupPolicy
@@ -169,6 +171,9 @@ def _summarize_full_backup_contract_issues(
 # ---------------------------------------------------------------------------
 
 
+_SNAPSHOT_LOCATOR_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+
+
 class _BackupArtifactPersistenceProvider:
     """Django-backed artifact persistence — queries ``BackupArtifact``.
 
@@ -192,9 +197,11 @@ class _BackupArtifactPersistenceProvider:
         try:
             return BackupArtifact.objects.get(pk=artifact_id)
         except BackupArtifact.DoesNotExist as exc:
-            from quickscale_core.runtime import BackupError
+            from quickscale_core.runtime import BackupLookupError
 
-            raise BackupError(f"Backup artifact not found: {artifact_id}") from exc
+            raise BackupLookupError(
+                f"Backup artifact not found: {artifact_id}"
+            ) from exc
 
     def resolve_admin_uploaded_restore_artifact(
         self,
@@ -291,12 +298,15 @@ class _BackupArtifactPersistenceProvider:
         restored_at: datetime,
         *,
         snapshot: Any = None,
+        metadata_updates: dict[str, Any] | None = None,
     ) -> tuple[RestoreWarning, ...]:
         """Re-record one restored artifact and relink its snapshot.
 
         ``pg_restore`` replaces the database with a dump taken before the
         artifact row existed, so the row is recreated through the restored
         database's identity sequence and the snapshot row is relinked.
+        *metadata_updates* are merged into the capture metadata so a
+        request-specific restore decision survives the replacement.
         Metadata failures raise a visible ``BackupError``; they are never
         downgraded to a warning on a successful restore.
         """
@@ -305,7 +315,9 @@ class _BackupArtifactPersistenceProvider:
         try:
             with transaction.atomic():
                 restored_artifact = self._recreate_restored_artifact(
-                    artifact, restored_at
+                    artifact,
+                    restored_at,
+                    metadata_updates=metadata_updates,
                 )
                 self._relink_restored_snapshot(restored_artifact, snapshot)
         except DatabaseError as exc:
@@ -323,12 +335,17 @@ class _BackupArtifactPersistenceProvider:
         self,
         artifact: Any,
         restored_at: datetime,
+        *,
+        metadata_updates: dict[str, Any] | None = None,
     ) -> Any:
         """Re-record the restored artifact and return its row.
 
         A missing row is inserted through the restored database's own identity
         sequence, so the next ordinary backup insert cannot reuse the
-        artifact's former key after a dump.
+        artifact's former key after a dump.  An existing row at the artifact's
+        key is updated only when its ``(filename, checksum_sha256)`` identity
+        matches: a divergent or rekeyed catalog can otherwise carry a different
+        capture at that key, and this writer must never overwrite it.
         """
         from django.contrib.auth import get_user_model
         from quickscale_modules_backups.models import BackupArtifact
@@ -341,6 +358,10 @@ class _BackupArtifactPersistenceProvider:
             .exists()
         ):
             initiated_by_id = None
+
+        metadata_json = dict(artifact.metadata_json or {})
+        if metadata_updates:
+            metadata_json.update(metadata_updates)
 
         values = {
             "filename": artifact.filename,
@@ -358,7 +379,7 @@ class _BackupArtifactPersistenceProvider:
             "database_name": artifact.database_name or "",
             "database_server_major": artifact.database_server_major,
             "dump_client_major": artifact.dump_client_major,
-            "metadata_json": artifact.metadata_json or {},
+            "metadata_json": metadata_json,
             "status": BackupArtifact.Status.RESTORED,
             "trigger": artifact.trigger or "manual",
             "initiated_by_id": initiated_by_id,
@@ -372,6 +393,17 @@ class _BackupArtifactPersistenceProvider:
         }
         existing = BackupArtifact.objects.filter(pk=artifact.pk).first()
         if existing is not None:
+            if (
+                existing.filename != artifact.filename
+                or existing.checksum_sha256 != artifact.checksum_sha256
+            ):
+                raise BackupError(
+                    "Restore executed, but the restored database's backup catalog "
+                    f"row {artifact.pk} is a different capture "
+                    f"({existing.filename!r}, checksum {existing.checksum_sha256!r}) "
+                    f"than the restored artifact ({artifact.filename!r}, checksum "
+                    f"{artifact.checksum_sha256!r}); refusing to overwrite it."
+                )
             for field_name, value in values.items():
                 setattr(existing, field_name, value)
             existing.save(update_fields=list(values))
@@ -477,19 +509,24 @@ class _BackupArtifactPersistenceProvider:
         from quickscale_modules_backups.models import BackupSnapshot
         from quickscale_core.runtime import (
             BackupConfigurationError,
-            BackupError,
+            BackupLookupError,
         )
 
         normalized_snapshot_id = snapshot_id.strip()
         if not normalized_snapshot_id:
             raise BackupConfigurationError("snapshot_id cannot be blank")
+        if not _SNAPSHOT_LOCATOR_PATTERN.fullmatch(normalized_snapshot_id):
+            raise BackupConfigurationError(
+                "snapshot_id is not a valid snapshot locator; use the stored "
+                "snapshot id."
+            )
 
         try:
             return BackupSnapshot.objects.select_related("authoritative_dump").get(
                 snapshot_id=normalized_snapshot_id
             )
         except BackupSnapshot.DoesNotExist as exc:
-            raise BackupError(
+            raise BackupLookupError(
                 f"Backup snapshot not found: {normalized_snapshot_id}"
             ) from exc
 
@@ -514,6 +551,36 @@ class _BackupArtifactPersistenceProvider:
         yield from BackupSnapshot.objects.filter(
             created_at__lt=cutoff,
         ).exclude(status=BackupSnapshot.Status.DELETED)
+
+    def iter_retained_snapshots(self) -> Iterator[Any]:
+        """Yield every snapshot whose report is retained in the catalog.
+
+        Deleted snapshots and deleted authoritative dumps are excluded.  A
+        pending or failed capture without a dump is not a report and is
+        skipped; a ready snapshot without its dump is yielded so the report
+        reader can refuse it instead of silently omitting a recorded purge.
+        """
+        from quickscale_modules_backups.models import BackupArtifact, BackupSnapshot
+
+        snapshots = (
+            BackupSnapshot.objects.select_related("authoritative_dump")
+            .filter(
+                Q(authoritative_dump__isnull=True)
+                | (
+                    Q(authoritative_dump__deleted_at__isnull=True)
+                    & ~Q(authoritative_dump__status=BackupArtifact.Status.DELETED)
+                )
+            )
+            .exclude(status=BackupSnapshot.Status.DELETED)
+            .order_by("created_at", "pk")
+        )
+        for snapshot in snapshots:
+            if (
+                snapshot.authoritative_dump is None
+                and snapshot.status != BackupSnapshot.Status.READY
+            ):
+                continue
+            yield snapshot
 
     def get_newest_live_snapshot(self) -> Any | None:
         """Return the newest complete snapshot that counts as a recovery point."""

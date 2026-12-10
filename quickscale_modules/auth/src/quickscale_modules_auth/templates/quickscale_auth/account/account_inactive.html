@@ -1,8 +1,13 @@
 {% extends "quickscale_auth/base.html" %}
+{% load qs_ui %}
+
 {% block title %}Account Inactive - QuickScale{% endblock %}
+
 {% block auth_content %}
-<div class="auth-form-container">
-    <h2>Account Inactive</h2>
-    <p>This account is inactive. Please contact support.</p>
-</div>
+{% qs_card %}
+    {% qs_card_header %}
+        <h1 class="text-2xl font-semibold tracking-tight">Account Inactive</h1>
+        {% qs_card_description %}This account is inactive. Please contact support.{% endqs_card_description %}
+    {% endqs_card_header %}
+{% endqs_card %}
 {% endblock %}

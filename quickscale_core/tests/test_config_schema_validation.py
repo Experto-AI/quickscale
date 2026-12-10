@@ -121,6 +121,55 @@ class TestValidateProject:
                 'version: "1"\nproject:\n  slug: myapp\n  package: "MyApp"\n'
             )
 
+    @pytest.mark.parametrize(
+        "package",
+        [
+            "django",
+            "tests",
+            "json",
+            "asgiref",
+            "sqlparse",
+            "yaml",
+            "pytest_django",
+            "quickscale_core",
+            "quickscale_ui",
+            "quickscale_modules_orgs",
+        ],
+    )
+    def test_reserved_import_package_name(self, package: str) -> None:
+        with pytest.raises(ConfigValidationError, match="reserved package name"):
+            validate_config(
+                f'version: "1"\nproject:\n  slug: myapp\n  package: {package}\n'
+            )
+
+    @pytest.mark.parametrize(
+        "package",
+        ["frontend", "staticfiles", "media", "logs", "modules", "htmlcov", "makefile"],
+    )
+    def test_scaffold_owned_package_name(self, package: str) -> None:
+        with pytest.raises(
+            ConfigValidationError, match="collides with a generated project path"
+        ):
+            validate_config(
+                f'version: "1"\nproject:\n  slug: myapp\n  package: {package}\n'
+            )
+
+    def test_explicit_package_distinct_from_slug_is_accepted(self) -> None:
+        config = validate_config(
+            'version: "1"\nproject:\n  slug: my-app\n  package: backend_app\n'
+        )
+
+        assert config.project.slug == "my-app"
+        assert config.project.package == "backend_app"
+
+    def test_scaffold_slug_with_distinct_package_is_accepted(self) -> None:
+        config = validate_config(
+            'version: "1"\nproject:\n  slug: frontend\n  package: backend_app\n'
+        )
+
+        assert config.project.slug == "frontend"
+        assert config.project.package == "backend_app"
+
     def test_unknown_project_key(self) -> None:
         with pytest.raises(ConfigValidationError, match="Unknown key"):
             validate_config(
@@ -298,6 +347,79 @@ class TestValidateModules:
                 "modules:\n  storage:\n    custom_domain: cdn.example.com\n"
             )
 
+    def test_storage_cloud_backend_requires_a_public_base_url(self) -> None:
+        with pytest.raises(ConfigValidationError, match="public_base_url"):
+            validate_config(
+                'version: "1"\nproject:\n  slug: myapp\n  package: myapp\n'
+                "modules:\n  storage:\n    backend: s3\n"
+                "    bucket_name: bucket\n    region_name: us-east-1\n"
+            )
+
+    def test_storage_public_base_url_rejects_an_out_of_range_port(self) -> None:
+        with pytest.raises(ConfigValidationError, match="public_base_url"):
+            validate_config(
+                'version: "1"\nproject:\n  slug: myapp\n  package: myapp\n'
+                "modules:\n  storage:\n    backend: s3\n"
+                "    public_base_url: https://cdn.example.com:65536/media\n"
+                "    bucket_name: bucket\n    region_name: us-east-1\n"
+            )
+
+    def test_storage_public_base_url_accepts_a_valid_nondefault_port(self) -> None:
+        validate_config(
+            'version: "1"\nproject:\n  slug: myapp\n  package: myapp\n'
+            "modules:\n  storage:\n    backend: s3\n"
+            "    public_base_url: https://cdn.example.com:8443/media\n"
+            "    bucket_name: bucket\n    region_name: us-east-1\n"
+        )
+
+    def test_storage_endpoint_url_keeps_the_provider_port_contract(self) -> None:
+        """The endpoint URL accepts a provider port the stricter public base refuses."""
+        validate_config(
+            'version: "1"\nproject:\n  slug: myapp\n  package: myapp\n'
+            "modules:\n  storage:\n    backend: s3\n"
+            "    public_base_url: https://cdn.example.com/media\n"
+            "    bucket_name: bucket\n    region_name: us-east-1\n"
+            "    endpoint_url: http://localhost:09000\n"
+        )
+
+    @pytest.mark.parametrize(
+        "public_base_url",
+        [
+            "https://[2001:db8::1]/media",
+            "https://media..example.com/uploads",
+            "https://cdn.example.com:0/media",
+            "https://cdn.example.com:65536/media",
+        ],
+    )
+    def test_storage_public_base_url_rejects_csp_incompatible_hosts_and_ports(
+        self, public_base_url: str
+    ) -> None:
+        with pytest.raises(ConfigValidationError, match="public_base_url"):
+            validate_config(
+                'version: "1"\nproject:\n  slug: myapp\n  package: myapp\n'
+                "modules:\n  storage:\n    backend: s3\n"
+                f"    public_base_url: {public_base_url}\n"
+                "    bucket_name: bucket\n    region_name: us-east-1\n"
+            )
+
+    @pytest.mark.parametrize(
+        "public_base_url",
+        [
+            "https://cdn.example.com:1/media",
+            "https://cdn.example.com:65535/media",
+            "https://cdn.example.com/media?x=1#f",
+        ],
+    )
+    def test_storage_public_base_url_accepts_boundary_ports_and_query(
+        self, public_base_url: str
+    ) -> None:
+        validate_config(
+            'version: "1"\nproject:\n  slug: myapp\n  package: myapp\n'
+            "modules:\n  storage:\n    backend: s3\n"
+            f"    public_base_url: {public_base_url}\n"
+            "    bucket_name: bucket\n    region_name: us-east-1\n"
+        )
+
     def test_billing_enabled_not_bool(self) -> None:
         with pytest.raises(ConfigValidationError, match="enabled"):
             validate_config(
@@ -343,7 +465,7 @@ class TestValidateConfigValid:
 
 
 # ---------------------------------------------------------------------------
-# SA109 Phase 2 — lazy import-time/empty-config discovery guards
+# lazy import-time/empty-config discovery guards
 # ---------------------------------------------------------------------------
 
 

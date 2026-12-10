@@ -119,7 +119,7 @@ def test_ignored_prefix_matches_case_insensitively() -> None:
 
 
 def test_quickscale_backups_allow_restore_is_manual() -> None:
-    assert get_env_var_portability("QUICKSCALE_BACKUPS_ALLOW_RESTORE") == (
+    assert get_env_var_portability("QS_BACKUPS_ALLOW_RESTORE") == (
         ENV_VAR_PORTABILITY_MANUAL,
         "destructive restore gate must be set manually",
     )
@@ -128,14 +128,14 @@ def test_quickscale_backups_allow_restore_is_manual() -> None:
 @pytest.mark.parametrize(
     "name",
     [
-        "QUICKSCALE_BACKUPS_ALLOW_RESTORE",
-        "QUICKSCALE_BACKUPS_ALLOW_NIGHTLY_RESTORE",
-        "QUICKSCALE_BACKUPS_ALLOW_PARTIAL_RESTORE",
+        "QS_BACKUPS_ALLOW_RESTORE",
+        "QS_BACKUPS_ALLOW_NIGHTLY_RESTORE",
+        "QS_BACKUPS_ALLOW_PARTIAL_RESTORE",
     ],
 )
 def test_allow_restore_family_is_manual(name: str) -> None:
     # The destructive-restore gate rule fires before the portable
-    # prefix rule, so a name like ``QUICKSCALE_BACKUPS_ALLOW_RESTORE``
+    # prefix rule, so a name like ``QS_BACKUPS_ALLOW_RESTORE``
     # is forced to manual even though the ``QUICKSCALE_`` prefix would
     # otherwise mark it portable.
     assert get_env_var_portability(name) == (
@@ -275,7 +275,7 @@ def test_classification_matches_legacy_allow_restore_case() -> None:
     # The destructive-restore gate case is asserted by the CLI test
     # suite in a slightly different shape, so we mirror the same shape
     # here.
-    assert get_env_var_portability("QUICKSCALE_BACKUPS_ALLOW_RESTORE") == (
+    assert get_env_var_portability("QS_BACKUPS_ALLOW_RESTORE") == (
         ENV_VAR_PORTABILITY_MANUAL,
         "destructive restore gate must be set manually",
     )

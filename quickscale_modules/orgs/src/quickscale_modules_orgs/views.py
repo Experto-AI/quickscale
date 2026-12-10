@@ -14,16 +14,14 @@ path keep resolving.
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Callable, Mapping as Mapping
-from datetime import UTC
 from typing import Any, cast
 
 from django.conf import settings as settings
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import ValidationError
-from django.db import connection as connection, transaction
+from django.db import connection as connection
 from django.db.models import QuerySet as QuerySet
 from django.http import Http404 as Http404, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404 as get_object_or_404, redirect
@@ -51,7 +49,8 @@ from rest_framework.views import APIView as APIView
 
 import quickscale_modules_orgs._view_serialization as _view_serialization
 
-from quickscale_core.runtime import collect_capabilities
+from quickscale_core.runtime import PlainListPagination, collect_capabilities
+from quickscale_modules_orgs import services
 from quickscale_modules_orgs._api_views import (
     OrgApiBaseView as OrgApiBaseView,
     OrgApiDetailView as OrgApiDetailView,
@@ -73,12 +72,12 @@ from quickscale_modules_orgs._view_org_management import (
     MemberManagementContextMixin as MemberManagementContextMixin,
     OrgDashboardView as OrgDashboardView,
     OrgListView as OrgListView,
+    OrgSelectView as OrgSelectView,
     OrgSettingsView as OrgSettingsView,
     RevokeInvitationView as RevokeInvitationView,
 )
 from quickscale_modules_orgs._constants import (
     ACTIVE_ORG_SESSION_KEY,
-    ORG_INVITATION_ACCEPT_URL_NAME,
     PENDING_ORG_INVITATION_TOKEN_SESSION_KEY as PENDING_ORG_INVITATION_TOKEN_SESSION_KEY,
 )
 from quickscale_modules_orgs.forms import (
@@ -87,12 +86,7 @@ from quickscale_modules_orgs.forms import (
     OrgSettingsForm as OrgSettingsForm,
     RoleChangeForm as RoleChangeForm,
 )
-from quickscale_modules_orgs.models import (
-    Organization,
-    OrganizationInvitation,
-    OrganizationMembership,
-    OrgRole,
-)
+from quickscale_modules_orgs.models import Organization, OrgRole
 from quickscale_modules_orgs.permissions import (
     OrgRoleMixin,
     user_has_org_role as user_has_org_role,
@@ -102,19 +96,7 @@ from quickscale_modules_orgs.throttles import (
     OrgInviteThrottle,
 )
 
-logger = logging.getLogger(__name__)
-
-_UNSET = object()
-_ORG_INVITATION_TEMPLATE_KEY = "quickscale_orgs.invitation"
 _MEMBERS_TEMPLATE_NAME = "quickscale_orgs/members.html"
-_INVITATION_NOTIFICATION_QUEUED = "queued"
-_INVITATION_NOTIFICATION_FAILED = "failed"
-#: ``NotificationMessage.Status`` values that report a failed dispatch.
-#: Notifications persists a provider failure on the message and returns
-#: normally, so the returned status is the only synchronous signal.
-_INVITATION_NOTIFICATION_FAILED_STATUSES: frozenset[str] = frozenset(
-    {"failed", "partial"}
-)
 _INVITATION_NOTIFICATION_FAILED_MESSAGE = (
     "The invitation was saved, but the email could not be sent."
 )
@@ -179,9 +161,12 @@ class InvitationNotificationMixin:
 
     #: Delivery state of the last scheduled invitation email: "queued" until
     #: the post-commit sender reports a notifications failure ("failed").
-    invitation_notification_status: str = _INVITATION_NOTIFICATION_QUEUED
+    invitation_notification_status: str = services.INVITATION_NOTIFICATION_QUEUED
 
-    def save_invitation_form(self, form: InviteForm) -> OrganizationInvitation | None:
+    def save_invitation_form(
+        self,
+        form: InviteForm,
+    ) -> services.InvitationNotification | None:
         sender = _load_invitation_notification_sender()
         if sender is None:
             form.add_error(
@@ -191,24 +176,22 @@ class InvitationNotificationMixin:
             return None
 
         try:
-            with transaction.atomic():
-                invitation = form.save()
-                recipients = [invitation.email]
-                notification_context = self.get_notification_context(invitation)
-                # Rule 50: the inviter link travels as ``about_users``;
-                # notifications stores it where anonymization reads it.
-                about_users = [self.request.user]
-                # Rule 21: the invitation email is an effect of the write and
-                # runs only if that write commits.
-                transaction.on_commit(
-                    lambda: self._send_invitation_notification(
-                        sender=sender,
-                        invitation=invitation,
-                        recipients=recipients,
-                        notification_context=notification_context,
-                        about_users=about_users,
-                    )
+            delivery = services.save_invitation_with_notification(
+                create=form.save,
+                sender=sender,
+                request=self.request,
+                inviter_name=_view_serialization._get_inviter_display_name(
+                    self.request.user
+                ),
+                charge=self.charge_invitation_throttles,
+            )
+        except services.OrgsValidationError as error:
+            for field, messages in error.errors.items():
+                form.add_error(
+                    None if field == "non_field_errors" else field,
+                    messages,
                 )
+            return None
         except ValidationError as error:
             if hasattr(error, "error_dict"):
                 for field, field_errors in error.error_dict.items():
@@ -217,67 +200,8 @@ class InvitationNotificationMixin:
                 form.add_error(None, error)
             return None
 
-        self.invitation_notification_status = _INVITATION_NOTIFICATION_QUEUED
-        return invitation
-
-    def _send_invitation_notification(
-        self,
-        *,
-        sender: Any,
-        invitation: OrganizationInvitation,
-        recipients: list[str],
-        notification_context: dict[str, str],
-        about_users: list[Any],
-    ) -> None:
-        """Send the invitation after commit under the recorded failure policy.
-
-        Rule 21 keeps the email on the write's commit.  Coherence proposal 15
-        and the Q2 default make a notifications failure best-effort: the
-        committed invitation stays, the failure is logged and surfaced as a
-        delivery status, and no exception escapes after the commit.  Any other
-        error (rule 43) stays visible.
-
-        Notifications raises for a refused send and persists a provider
-        dispatch failure on the returned message without raising; both paths
-        are failures to surface.
-        """
-        from quickscale_modules_notifications.services import NotificationsError
-
-        try:
-            message = sender(
-                template_key=_ORG_INVITATION_TEMPLATE_KEY,
-                recipients=recipients,
-                context=notification_context,
-                about_users=about_users,
-                tags=["auth"],
-                metadata={"workflow": "org-invitation"},
-            )
-        except NotificationsError:
-            self._record_failed_invitation_notification(invitation, exc_info=True)
-            return
-
-        if getattr(message, "status", None) is not None and hasattr(
-            message, "refresh_from_db"
-        ):
-            # Notifications persists the provider outcome on its own row after
-            # dispatch; the returned instance predates that write.
-            message.refresh_from_db(fields=["status"])
-        if getattr(message, "status", None) in _INVITATION_NOTIFICATION_FAILED_STATUSES:
-            self._record_failed_invitation_notification(invitation)
-
-    def _record_failed_invitation_notification(
-        self,
-        invitation: OrganizationInvitation,
-        *,
-        exc_info: bool = False,
-    ) -> None:
-        """Mark the delivery failed and log it without recipient PII."""
-        self.invitation_notification_status = _INVITATION_NOTIFICATION_FAILED
-        logger.warning(
-            "Failed to send the invitation email for invitation %s",
-            invitation.pk,
-            exc_info=exc_info,
-        )
+        self.invitation_notification_status = delivery.status
+        return delivery
 
     def charge_invitation_throttles(self) -> bool:
         """Charge both invitation buckets, or neither (rule 32).
@@ -294,34 +218,6 @@ class InvitationNotificationMixin:
             throttle.charge()
         return True
 
-    def get_notification_context(
-        self,
-        invitation: OrganizationInvitation,
-    ) -> dict[str, str]:
-        # The inviter link travels as the sender's ``about_users`` argument
-        # (rule 50); the context carries render data only.  The sender chooses
-        # the organization's and inviter's names, but each is bounded by its
-        # own stored field (255 for the organization name, the account name
-        # fields for the inviter) — never truncated here, so the stored
-        # spelling is the one account anonymization matches — and the
-        # template's autoescaping escapes it in the HTML body.
-        return {
-            "organization_name": invitation.organization.name,
-            "invitee_email": invitation.email,
-            "inviter_name": self.get_inviter_display_name(),
-            "role_display": str(OrgRole(invitation.role).label),
-            "accept_url": self.request.build_absolute_uri(
-                reverse(
-                    ORG_INVITATION_ACCEPT_URL_NAME,
-                    kwargs={"token": invitation.token},
-                )
-            ),
-            "expires_at": invitation.expires_at.astimezone(UTC).isoformat(),
-        }
-
-    def get_inviter_display_name(self) -> str:
-        return _view_serialization._get_inviter_display_name(self.request.user)
-
 
 class OrgCreateView(SaasModeRequiredMixin, LoginRequiredMixin, FormView):
     """Create a new organization and hand off to the next onboarding step."""
@@ -330,7 +226,11 @@ class OrgCreateView(SaasModeRequiredMixin, LoginRequiredMixin, FormView):
     template_name = "quickscale_orgs/org_create.html"
 
     def form_valid(self, form: OrgCreateForm) -> HttpResponse:
-        organization = form.save(user=self.request.user)
+        try:
+            organization = form.save(user=self.request.user)
+        except ValidationError as error:
+            form.add_error(None, error)
+            return self.form_invalid(form)
         # The handoff lands on a flat billing route, which TenantMiddleware
         # resolves from the session, so record the new organization as active
         # before redirecting; solo mode ignores the key.
@@ -387,20 +287,18 @@ class InviteView(
         # a refusal by either spends neither budget; a throttle refusal rolls
         # the just-written invitation back, so no email is sent.
         try:
-            with transaction.atomic():
-                invitation = self.save_invitation_form(form)
-                if invitation is None:
-                    return self.form_invalid(form)
-                if not self.charge_invitation_throttles():
-                    raise Throttled()
-        except Throttled:
+            delivery = self.save_invitation_form(form)
+        except services.InvitationThrottledError:
             return HttpResponse(
                 "Too many invitation sends. Try again later.",
                 status=429,
                 content_type="text/plain",
             )
 
-        if self.invitation_notification_status == _INVITATION_NOTIFICATION_FAILED:
+        if delivery is None:
+            return self.form_invalid(form)
+
+        if delivery.failed:
             messages.warning(
                 self.request,
                 _INVITATION_NOTIFICATION_FAILED_MESSAGE,
@@ -409,8 +307,16 @@ class InviteView(
         return self.get_members_redirect()
 
 
+class OrgListPagination(PlainListPagination):
+    """Organization list page size driven by QS_ORGS_ORGANIZATIONS_PER_PAGE."""
+
+    page_size_setting = "QS_ORGS_ORGANIZATIONS_PER_PAGE"
+
+
 class OrgApiListCreateView(OrgApiBaseView):
-    """Return the acting user's org list or create a new org from JSON."""
+    """Return one page of the acting user's orgs or create a new org from JSON."""
+
+    pagination_class = OrgListPagination
 
     def get(
         self,
@@ -419,20 +325,16 @@ class OrgApiListCreateView(OrgApiBaseView):
         **kwargs: Any,
     ) -> Response:
         del args, kwargs
-        memberships = (
-            OrganizationMembership.objects.select_related("organization")
-            .filter(user=request.user)
-            .order_by("organization__name")
-        )
-        return Response(
-            {
-                "organizations": [
-                    _view_serialization._serialize_organization(
-                        membership.organization, role=membership.role
-                    )
-                    for membership in memberships
-                ]
-            }
+        memberships = services.user_organization_memberships(user=request.user)
+        paginator = self.pagination_class()
+        page = paginator.paginate_queryset(memberships, request, view=self)
+        return paginator.get_paginated_response(
+            [
+                _view_serialization._serialize_organization(
+                    membership.organization, role=membership.role
+                )
+                for membership in (page or [])
+            ]
         )
 
     def post(
@@ -448,7 +350,12 @@ class OrgApiListCreateView(OrgApiBaseView):
         if not form.is_valid():
             raise DRFValidationError(_view_serialization._form_error_data(form))
 
-        organization = form.save(user=request.user)
+        try:
+            organization = form.save(user=request.user)
+        except ValidationError as error:
+            raise DRFValidationError(
+                _view_serialization._validation_error_data(error)
+            ) from error
         # See OrgCreateView.form_valid: the flat-route handoff resolves its
         # organization from the session, so the new organization becomes active.
         request.session[ACTIVE_ORG_SESSION_KEY] = str(organization.pk)
@@ -496,17 +403,20 @@ class OrgApiInviteView(
 
         # A refused throttle rolls the just-written invitation back, so the
         # 429 leaves no invitation and sends no email.
-        with transaction.atomic():
-            invitation = self.save_invitation_form(form)
-            if invitation is None:
-                raise DRFValidationError(_view_serialization._form_error_data(form))
-            if not self.charge_invitation_throttles():
-                raise Throttled()
+        try:
+            delivery = self.save_invitation_form(form)
+        except services.InvitationThrottledError as error:
+            raise Throttled() from error
+
+        if delivery is None:
+            raise DRFValidationError(_view_serialization._form_error_data(form))
 
         return Response(
             {
-                "invitation": _view_serialization._serialize_invitation(invitation),
-                "notification_status": self.invitation_notification_status,
+                "invitation": _view_serialization._serialize_invitation(
+                    delivery.invitation
+                ),
+                "notification_status": delivery.status,
             },
             status=201,
         )

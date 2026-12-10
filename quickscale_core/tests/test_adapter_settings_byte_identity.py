@@ -1,7 +1,7 @@
 """Byte-identity of every module's generated settings across the hook seam.
 
 The manifest boundary hands each adapter hook a frozen, typed resolved-options
-object (SA281).  These tests pin the generated ``settings/modules.py`` block
+object. These tests pin the generated ``settings/modules.py`` block
 for every shipped module's fixture options byte-for-byte against the checked-in
 goldens under ``tests/fixtures/adapter_settings/``: the hook migration must not
 move a single byte of the generated settings.
@@ -57,6 +57,7 @@ FIXTURE_OPTIONS: dict[str, dict[str, Any]] = {
     "storage": {
         "enabled": True,
         "backend": "s3",
+        "public_base_url": "https://cdn.example.com/media",
         "bucket_name": "demo-bucket",
         "region_name": "eu-central-1",
     },

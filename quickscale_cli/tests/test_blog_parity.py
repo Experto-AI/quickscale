@@ -59,15 +59,14 @@ class TestBlogManifestContract:
         manifest = _manifest()
         assert (
             manifest.get_option("posts_per_page").django_setting
-            == "QUICKSCALE_BLOG_POSTS_PER_PAGE"
+            == "QS_BLOG_POSTS_PER_PAGE"
         )
         assert (
-            manifest.get_option("rss_enabled").django_setting
-            == "QUICKSCALE_BLOG_RSS_ENABLED"
+            manifest.get_option("rss_enabled").django_setting == "QS_BLOG_RSS_ENABLED"
         )
         assert (
             manifest.get_option("api_rate_limit").django_setting
-            == "QUICKSCALE_BLOG_API_RATE_LIMIT"
+            == "QS_BLOG_API_RATE_LIMIT"
         )
 
     def test_manifest_declares_the_option_types(self) -> None:
@@ -84,7 +83,7 @@ class TestBlogManifestContract:
         assert manifest.get_option("api_allowed_image_formats").option_type == "list"
         assert (
             manifest.get_option("api_allowed_image_formats").django_setting
-            == "QUICKSCALE_BLOG_API_ALLOWED_IMAGE_FORMATS"
+            == "QS_BLOG_API_ALLOWED_IMAGE_FORMATS"
         )
 
     def test_unsupported_or_blank_image_format_is_refused(self) -> None:
@@ -128,7 +127,7 @@ class TestBlogValidation:
         )
         assert any(
             issue.option_name == "posts_per_page"
-            and "QUICKSCALE_BLOG_POSTS_PER_PAGE" in issue.message
+            and "QS_BLOG_POSTS_PER_PAGE" in issue.message
             for issue in issues
         )
 

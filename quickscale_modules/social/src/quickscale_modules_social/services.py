@@ -11,15 +11,9 @@ from django.db.utils import OperationalError, ProgrammingError
 from quickscale_modules_orgs.current_org import get_current_org_id
 
 from quickscale_modules_social._contracts import (
-    DEFAULT_SOCIAL_EMBED_PROVIDER_ALLOWLIST,
-    DEFAULT_SOCIAL_PROVIDER_ALLOWLIST,
     SOCIAL_EMBEDS_CACHE_KEY,
-    SOCIAL_EMBEDS_PATH,
     SocialEmbedResolution,
-    SOCIAL_INTEGRATION_BASE_PATH,
-    SOCIAL_INTEGRATION_EMBEDS_PATH,
     SOCIAL_LINKS_CACHE_KEY,
-    SOCIAL_LINK_TREE_PATH,
     SOCIAL_STATUS_DISABLED,
     SOCIAL_STATUS_EMPTY,
     SOCIAL_STATUS_ENABLED,
@@ -259,12 +253,12 @@ def _embed_provider_allowlist(provider_allowlist: tuple[str, ...]) -> list[str]:
 
 def _payload_allowlists(
     runtime_settings: SocialRuntimeSettingsSnapshot | None,
-) -> tuple[list[str], list[str]]:
+) -> tuple[list[str] | None, list[str] | None]:
+    # Rule 3: the configured allowlist comes only from the validated runtime
+    # snapshot.  Without one (the error payload), it is unavailable rather
+    # than a catalog default the project never configured.
     if runtime_settings is None:
-        return (
-            list(DEFAULT_SOCIAL_PROVIDER_ALLOWLIST),
-            list(DEFAULT_SOCIAL_EMBED_PROVIDER_ALLOWLIST),
-        )
+        return (None, None)
 
     provider_allowlist = list(runtime_settings.provider_allowlist)
     return (
@@ -289,8 +283,8 @@ def _base_payload(
         "status": status,
         "enabled": enabled,
         "public_path": public_path,
-        "integration_base_path": SOCIAL_INTEGRATION_BASE_PATH,
-        "integration_embeds_path": SOCIAL_INTEGRATION_EMBEDS_PATH,
+        "integration_base_path": settings.QS_SOCIAL_INTEGRATION_BASE_PATH,
+        "integration_embeds_path": settings.QS_SOCIAL_INTEGRATION_EMBEDS_PATH,
         "provider_allowlist": provider_allowlist,
         "embed_provider_allowlist": embed_provider_allowlist,
         "error": error,
@@ -309,19 +303,25 @@ def _link_tree_payload(
         surface="link_tree",
         status=status,
         enabled=enabled,
-        public_path=SOCIAL_LINK_TREE_PATH,
+        public_path=settings.QS_SOCIAL_LINK_TREE_PATH,
         runtime_settings=runtime_settings,
         error=error,
     )
     payload.update(
         {
+            # Rule 3: an option-derived value comes only from the validated
+            # runtime snapshot.  When no valid settings exist (the error
+            # payload), it is explicitly unavailable rather than a code-side
+            # copy of the manifest default.
             "layout_variant": (
                 runtime_settings.layout_variant
                 if runtime_settings is not None
-                else "list"
+                else None
             ),
             "links_per_page": (
-                runtime_settings.links_per_page if runtime_settings is not None else 24
+                runtime_settings.links_per_page
+                if runtime_settings is not None
+                else None
             ),
             "total_links": len(links),
             "links": _serialize_records(links),
@@ -342,19 +342,23 @@ def _embeds_payload(
         surface="embeds",
         status=status,
         enabled=enabled,
-        public_path=SOCIAL_EMBEDS_PATH,
+        public_path=settings.QS_SOCIAL_EMBEDS_PATH,
         runtime_settings=runtime_settings,
         error=error,
     )
     payload.update(
         {
+            # Rule 3: see ``_link_tree_payload``; the error payload reports
+            # unavailable option-derived values instead of manifest defaults.
             "cache_ttl_seconds": (
                 runtime_settings.cache_ttl_seconds
                 if runtime_settings is not None
-                else 300
+                else None
             ),
             "embeds_per_page": (
-                runtime_settings.embeds_per_page if runtime_settings is not None else 12
+                runtime_settings.embeds_per_page
+                if runtime_settings is not None
+                else None
             ),
             "total_embeds": len(embeds),
             "embeds": _serialize_records(embeds),
@@ -547,12 +551,12 @@ def organization_cache_keys(organization_id: object) -> tuple[str, ...]:
 
 
 def is_enabled() -> bool:
-    """Return whether the module is enabled by ``QUICKSCALE_SOCIAL_ENABLED``.
+    """Return whether the module is enabled by ``QS_SOCIAL_ENABLED``.
 
     Rule 4: the question a caller asks before using an optional module;
     rule 3: the declared setting is read directly, with no default.
     """
-    return bool(settings.QUICKSCALE_SOCIAL_ENABLED)
+    return bool(settings.QS_SOCIAL_ENABLED)
 
 
 # ``invalidate_social_cache()`` intentionally stays out of ``__all__``: it only

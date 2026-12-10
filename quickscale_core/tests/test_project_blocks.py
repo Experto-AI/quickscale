@@ -1,4 +1,4 @@
-"""Tests for the generated-project managed regions (SA320).
+"""Tests for the generated-project managed regions.
 
 Each test exercises the production renderer and the marker-paired sync that
 ``quickscale apply``/``update``/``remove`` run, not a hand-built fixture.
@@ -19,7 +19,13 @@ from quickscale_core.generator.project_blocks import (
     COMPOSE_RELATIVE_PATH,
     MAKEFILE_RELATIVE_PATH,
     MAKE_REGION_TITLE,
+    REGION_FILE_MISSING,
+    REGION_MARKERS_MISSING,
+    REGION_MARKERS_PRESENT,
+    REGIONS,
     ProjectBlockRegionError,
+    inspect_project_block_regions,
+    region_body_from_text,
     render_project_block_content,
     sync_project_block_regions,
 )
@@ -43,30 +49,29 @@ _ALL_MODULES = [
 def test_render_includes_each_modules_declared_blocks() -> None:
     content = render_project_block_content(_ALL_MODULES, package_name="demo")
 
-    assert (
-        "QUICKSCALE_MODULE_PHONY := check-tenant-isolation test-tenant-isolation"
-        in (content.make)
+    assert "QS_MODULE_PHONY := check-tenant-isolation test-tenant-isolation" in (
+        content.make
     )
-    assert "QUICKSCALE_TEST_ENV := QUICKSCALE_ALLOW_BYPASSRLS=1" in content.make
-    assert 'QUICKSCALE_ALLOW_BYPASSRLS: "1"' in content.ci_test_env
+    assert "QS_TEST_ENV := QS_ALLOW_BYPASSRLS=1" in content.make
+    assert 'QS_ALLOW_BYPASSRLS: "1"' in content.ci_test_env
     assert "check-tenant-isolation: ## Run tenant isolation conformance check" in (
         content.make
     )
-    assert "\tQUICKSCALE_REQUIRE_TENANT_ISOLATION=1 poetry run pytest" in content.make
+    assert "\tQS_REQUIRE_TENANT_ISOLATION=1 poetry run pytest" in content.make
     assert "demo.settings.local" in content.ci_steps
     assert "tenant-isolation:" in content.ci_jobs
     assert "postgres:18.6" in content.ci_jobs
     for variable in (
         "STRIPE_PUBLISHABLE_KEY",
         "STRIPE_SECRET_KEY",
-        "QUICKSCALE_BILLING_WEBHOOK_SECRET",
+        "QS_BILLING_WEBHOOK_SECRET",
         "RESEND_API_KEY",
-        "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET",
+        "QS_NOTIFICATIONS_WEBHOOK_SECRET",
         "POSTHOG_API_KEY",
         "AWS_ACCESS_KEY_ID",
         "AWS_SECRET_ACCESS_KEY",
-        "QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID",
-        "QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY",
+        "QS_BACKUPS_REMOTE_ACCESS_KEY_ID",
+        "QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY",
     ):
         assert f"- {variable}=${{{variable}:-}}" in content.compose_environment
 
@@ -140,17 +145,18 @@ def test_sync_splices_content_at_the_marker_indentation(tmp_path: Path) -> None:
     _seed_files(tmp_path)
     content = render_project_block_content(["orgs", "billing"], package_name="demo")
 
-    changed = sync_project_block_regions(tmp_path, content)
+    result = sync_project_block_regions(tmp_path, content)
 
-    assert changed == [
+    assert list(result.changed) == [
         CI_WORKFLOW_RELATIVE_PATH,
         MAKEFILE_RELATIVE_PATH,
         COMPOSE_RELATIVE_PATH,
     ]
+    assert result.missing_markers == ()
     makefile = (tmp_path / MAKEFILE_RELATIVE_PATH).read_text()
     assert "check-tenant-isolation:" in makefile
     workflow = (tmp_path / CI_WORKFLOW_RELATIVE_PATH).read_text()
-    assert '        QUICKSCALE_ALLOW_BYPASSRLS: "1"' in workflow
+    assert '        QS_ALLOW_BYPASSRLS: "1"' in workflow
     assert "    - name: Run migrations" in workflow
     assert "  tenant-isolation:" in workflow
     compose = (tmp_path / COMPOSE_RELATIVE_PATH).read_text()
@@ -162,7 +168,7 @@ def test_sync_is_idempotent(tmp_path: Path) -> None:
     content = render_project_block_content(["orgs"], package_name="demo")
 
     sync_project_block_regions(tmp_path, content)
-    assert sync_project_block_regions(tmp_path, content) == []
+    assert sync_project_block_regions(tmp_path, content).changed == ()
 
 
 def test_sync_leaves_a_file_without_markers_untouched(tmp_path: Path) -> None:
@@ -170,7 +176,11 @@ def test_sync_leaves_a_file_without_markers_untouched(tmp_path: Path) -> None:
     makefile.write_text(".DEFAULT_GOAL := help\n")
     content = render_project_block_content(["orgs"], package_name="demo")
 
-    assert sync_project_block_regions(tmp_path, content) == []
+    result = sync_project_block_regions(tmp_path, content)
+    assert result.changed == ()
+    assert [
+        (marker.relative_path, marker.title) for marker in result.missing_markers
+    ] == [(MAKEFILE_RELATIVE_PATH, MAKE_REGION_TITLE)]
     assert makefile.read_text() == ".DEFAULT_GOAL := help\n"
 
 
@@ -192,7 +202,9 @@ def test_generated_project_regions_match_the_sync(tmp_path: Path, monkeypatch) -
     ProjectGenerator(selected_modules=_ALL_MODULES).generate("demo", output)
     content = render_project_block_content(_ALL_MODULES, package_name="demo")
 
-    assert sync_project_block_regions(output, content) == []
+    result = sync_project_block_regions(output, content)
+    assert result.changed == ()
+    assert result.missing_markers == ()
 
 
 def test_restore_managed_region_content_preserves_outside_edits() -> None:
@@ -204,14 +216,14 @@ def test_restore_managed_region_content_preserves_outside_edits() -> None:
     baseline = (
         "USER_LINE := original\n"
         "# QuickScale module make targets (managed)\n"
-        "QUICKSCALE_MODULE_PHONY := old\n"
+        "QS_MODULE_PHONY := old\n"
         "# End QuickScale module make targets\n"
         "USER_TAIL := original\n"
     )
     current = (
         "USER_LINE := operator-edit\n"
         "# QuickScale module make targets (managed)\n"
-        "QUICKSCALE_MODULE_PHONY := new\n"
+        "QS_MODULE_PHONY := new\n"
         "# End QuickScale module make targets\n"
         "USER_TAIL := keep-operator-tail\n"
     )
@@ -220,8 +232,8 @@ def test_restore_managed_region_content_preserves_outside_edits() -> None:
 
     assert "USER_LINE := operator-edit" in restored
     assert "USER_TAIL := keep-operator-tail" in restored
-    assert "QUICKSCALE_MODULE_PHONY := old" in restored
-    assert "QUICKSCALE_MODULE_PHONY := new" not in restored
+    assert "QS_MODULE_PHONY := old" in restored
+    assert "QS_MODULE_PHONY := new" not in restored
 
 
 def test_restore_managed_region_content_refuses_a_marker_mismatch() -> None:
@@ -236,3 +248,43 @@ def test_restore_managed_region_content_refuses_a_marker_mismatch() -> None:
             "# QuickScale module make targets (managed)\n"
             "# End QuickScale module make targets\n",
         )
+
+
+def test_region_inspection_reports_each_marker_state(tmp_path: Path) -> None:
+    _seed_files(tmp_path)
+    inspections = inspect_project_block_regions(tmp_path)
+
+    assert len(inspections) == len(REGIONS)
+    assert {inspection.state for inspection in inspections} == {REGION_MARKERS_PRESENT}
+
+    (tmp_path / MAKEFILE_RELATIVE_PATH).write_text(".DEFAULT_GOAL := help\n")
+    inspections = inspect_project_block_regions(tmp_path)
+    makefile_states = [
+        inspection.state
+        for inspection in inspections
+        if inspection.relative_path == MAKEFILE_RELATIVE_PATH
+    ]
+    assert makefile_states == [REGION_MARKERS_MISSING]
+
+    (tmp_path / COMPOSE_RELATIVE_PATH).unlink()
+    inspections = inspect_project_block_regions(tmp_path)
+    compose_states = [
+        inspection.state
+        for inspection in inspections
+        if inspection.relative_path == COMPOSE_RELATIVE_PATH
+    ]
+    assert compose_states == [REGION_FILE_MISSING]
+
+
+def test_region_body_excludes_the_marker_lines() -> None:
+    text = (
+        "before\n"
+        f"# QuickScale {MAKE_REGION_TITLE} (managed)\n"
+        "RENDERED := content\n"
+        f"# End QuickScale {MAKE_REGION_TITLE}\n"
+        "after\n"
+    )
+    region = next(item for item in REGIONS if item.title == MAKE_REGION_TITLE)
+
+    assert region_body_from_text(text, region) == "RENDERED := content"
+    assert region_body_from_text("no markers\n", region) is None

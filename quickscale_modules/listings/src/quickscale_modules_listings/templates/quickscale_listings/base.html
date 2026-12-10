@@ -1,20 +1,7 @@
 {% extends "base.html" %}
-{% load static %}
-
-{% block title %}Listings{% endblock %}
-
-{% block extra_css %}
-{{ block.super }}
-<link rel="stylesheet" href="{% static 'quickscale_listings/css/listings.css' %}">
-{% endblock %}
 
 {% block content %}
-{% include "quickscale_orgs/_debug_banner.html" %}
-<nav class="listings-nav">
-    <a href="{% url 'quickscale_listings:listing_list' %}">Listings Home</a>
-</nav>
-
-<div class="listings-content">
+<div class="mx-auto w-full max-w-5xl space-y-6">
 {% block listings_content %}{% endblock %}
 </div>
 {% endblock %}

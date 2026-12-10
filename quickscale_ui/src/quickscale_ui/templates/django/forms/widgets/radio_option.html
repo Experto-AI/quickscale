@@ -1,0 +1,1 @@
+{% if widget.wrap_label %}<label class="qs-radio-field"><span class="qs-radio-control">{% include "django/forms/widgets/input.html" %}{% include "quickscale_ui/forms/radio_indicator.html" %}</span> {{ widget.label }}</label>{% else %}{% include "django/forms/widgets/input.html" %}{% endif %}

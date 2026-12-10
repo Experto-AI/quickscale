@@ -19,6 +19,7 @@ from quickscale_core.manifest.loader_derivation_rules import (
     _DERIVATION_TYPES,
     _INERT_DERIVATION_SECTION_ERRORS,
     _OPTION_DERIVATION_KEYS,
+    _RETIRED_WIRING_FIELDS,
     _WIRING_FIELDS,
     _assert_is_list,
     _assert_is_mapping,
@@ -50,8 +51,17 @@ def _validate_derivation_type(
 def _validate_wiring_field(
     entry: dict[str, Any], path: str, module_name: str | None
 ) -> str:
-    """Validate a wiring entry's ``wiring_field`` and return it."""
+    """Validate a wiring entry's ``wiring_field`` and return it.
+
+    A retired field is refused by name with its replacement: accepting it and
+    then ignoring its contribution would be an inert declaration.
+    """
     wiring_field_raw = entry.get("wiring_field")
+    if isinstance(wiring_field_raw, str) and wiring_field_raw in _RETIRED_WIRING_FIELDS:
+        raise ManifestError(
+            f"{path}.wiring_field: {_RETIRED_WIRING_FIELDS[wiring_field_raw]}",
+            module_name,
+        )
     if not isinstance(wiring_field_raw, str) or wiring_field_raw not in _WIRING_FIELDS:
         allowed = ", ".join(sorted(_WIRING_FIELDS))
         raise ManifestError(
@@ -178,7 +188,7 @@ def _validate_computed_wiring_target(
     """Refuse a computed projection that targets a URL wiring field."""
     if not wiring:
         return
-    if wiring_field in ("url_includes", "pre_home_url_includes", "spa_routes"):
+    if wiring_field in ("url_includes", "pre_home_url_includes"):
         raise ManifestError(
             f"{path}: computed projections cannot target URL wiring fields",
             module_name,
@@ -304,7 +314,7 @@ def _validate_direct_url_option(
     wiring_field: str | None,
 ) -> None:
     """Validate a direct URL projection's declared option and default items."""
-    if wiring_field not in ("url_includes", "pre_home_url_includes", "spa_routes"):
+    if wiring_field not in ("url_includes", "pre_home_url_includes"):
         return
     if getattr(declared, "option_type", None) != "list":
         raise ManifestError(

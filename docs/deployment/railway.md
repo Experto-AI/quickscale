@@ -1,6 +1,6 @@
 # Railway Deployment Guide
 
-> Railway guides: [deploy](railway.md) · [operations](railway-operations.md) · [config as code](railway-config-as-code.md) · [troubleshooting](railway-troubleshooting.md)
+> Railway guides: [deploy](railway.md) · [operations](railway-operations.md) · [service settings](railway-config-as-code.md) · [troubleshooting](railway-troubleshooting.md)
 
 ## Overview
 
@@ -8,8 +8,9 @@ Railway.app is a modern platform-as-a-service (PaaS) that simplifies deploying D
 
 **Important**: QuickScale's RLS boot guard requires a dedicated PostgreSQL runtime role with
 ``NOSUPERUSER``/``NOBYPASSRLS`` for production serving. ``quickscale deploy railway`` provisions it:
-it sets the role's credentials as Railway variables, ``predeploy.sh`` applies migrations before the
-new deployment starts, and the generated ``start.sh`` creates the role at boot (see
+it sets the role's credentials as Railway variables, ``predeploy.sh`` creates the role and applies
+migrations before the new deployment starts, and the generated ``start.sh`` strips the superuser
+connection before serving under the restricted URL (see
 [Runtime Role Setup](#runtime-role-setup)).
 
 ## Prerequisites
@@ -17,21 +18,69 @@ new deployment starts, and the generated ``start.sh`` creates the role at boot (
 - Railway account ([railway.app](https://railway.app))
 - Node.js/npm installed (for Railway CLI)
   - **Note**: QuickScale will automatically install/upgrade Railway CLI if needed
-  - Railway CLI v4.0+ is required for multi-service project support
+  - Railway CLI 5.77.1+ is required for the `railway api` command the deploy uses
+- Poetry installed and able to inspect the project (`poetry check --lock`): the deploy preflight
+  checks the admitted `pyproject.toml`/`poetry.lock` pair and stops before Railway setup when the
+  check cannot complete (missing Poetry, timeout or an interrupted check). Repair the Poetry
+  environment and re-run `quickscale deploy railway`; an unverified lock check is never treated as
+  success.
 - QuickScale project generated via `quickscale plan` + `quickscale apply`
 - Git repository for your project (recommended)
 - For **manual** deployments only: a PostgreSQL runtime role with ``NOSUPERUSER``/``NOBYPASSRLS``
-  and ``RUNTIME_DATABASE_URL`` pointing to it (the CLI deploy provisions both)
+  and ``QS_RUNTIME_DB_URL`` pointing to it (the CLI deploy provisions both)
 
 **Automated Setup**: The `quickscale deploy railway` command automatically handles
 Railway project setup, including the restricted runtime database role. Before that it:
 - ✅ Checks if npm is installed (warns if missing)
 - ✅ Installs Railway CLI if not present
-- ✅ Upgrades Railway CLI if version < 4.0.0
+- ✅ Upgrades Railway CLI when it is older than 5.77.1 and rechecks the version
 - ✅ Handles authentication via browserless login if not authenticated
-- ✅ Performs pre-flight checks (uncommitted changes, railway.json, Dockerfile, dependencies)
+- ✅ Performs pre-flight checks (uncommitted changes, legacy Railway Config File, Dockerfile, dependencies)
+- ✅ Verifies the lock on the admitted `pyproject.toml`/`poetry.lock` pair and stops if Poetry
+  cannot complete the check
 
-**Note**: Railway CLI v4+ is required for multi-service project support. Earlier versions may have API compatibility issues. QuickScale handles this automatically.
+**Note**: Railway CLI 5.77.1+ is required for multi-service project support and the `railway api` command. QuickScale handles the upgrade, refuses an unverifiable or older CLI before remote setup, and never continues with an unsupported version.
+
+## Test locally before deploying
+
+`make prod-local` runs the production image steps a Railway deploy runs, without a Railway
+project: it builds the `Dockerfile` with `INSTALL_DEV=false`, creates a disposable
+`<package>_prodlocal` database on the Compose `db` service, runs `./predeploy.sh` and
+`./start.sh` from that image on the Compose network, and fails unless `/ready/` answers HTTP 200
+within its bounded wait. The development database is never touched.
+
+Create `.env.prod.local` beside `.env` before the first run; the existing `.env.*.local` rule
+keeps it out of Git. It layers over `.env`, which already carries the module credential blocks,
+and sets:
+
+- `ALLOWED_HOSTS=localhost,127.0.0.1`
+- `QS_RUNTIME_DB_PASSWORD` — a local-only password so `./predeploy.sh` provisions the
+  rehearsal-only `<runtime role>_prodlocal` role; the development runtime role is not touched
+- `QS_ALLOW_LOCAL_MEDIA=1`, or the S3-compatible storage settings when the project configures
+  object storage
+
+The served rehearsal holds only the rehearsal role's URL; the pre-deploy step uses the
+disposable database's superuser URL. The target refuses the development database name and the
+development runtime role before any drop, creates or updates its rehearsal-only role, and generates
+an ephemeral `SECRET_KEY` for the run; it never reads or changes a deployment secret. It marks its
+database and role with a fixed comment and refuses an existing target without that marker instead
+of dropping or altering it; drop a leftover unmarked `<package>_prodlocal` database or
+`<runtime role>_prodlocal` role once before the first run. A missing enabled-module credential, container-local media
+without the allowance, or an unusable runtime role fails the serving preflight with one report
+naming every gap, exactly as a Railway pre-deploy does.
+
+Loop until the rehearsal passes:
+
+```bash
+make prod-local      # fix any refusal, then repeat
+make prod-local
+quickscale deploy railway
+railway logs --service myapp
+```
+
+The target lives in the generated `Makefile`, which is user-owned: an existing project adds it by
+hand through the project contract's `makefile-prod-local-rehearsal` step. The target never pushes,
+deploys or changes a Railway service.
 
 ## Quick Start (CLI Automated)
 
@@ -57,14 +106,15 @@ The `quickscale deploy railway` command automatically:
 
 **Pre-flight Checks:**
 - ✅ Checks for uncommitted Git changes (warns but allows continuation)
-- ✅ Verifies railway.json exists and is valid JSON
+- ✅ Refuses a root railway.json or railway.toml: Railway no longer reads Config as Code, and a legacy file would override the API-applied settings
 - ✅ Verifies Dockerfile exists
 - ✅ Checks for required Railway dependencies (gunicorn, psycopg2-binary, dj-database-url, whitenoise)
+- ✅ Refuses a service whose live Railway variable map still carries any retired `QUICKSCALE_*` or `RUNTIME_*` name, naming each replacement before the deploy writes variables or deploys
 
 **Railway CLI Management:**
 - ✅ Checks if npm is installed (warns with instructions if missing)
 - ✅ Installs Railway CLI via npm if not present
-- ✅ Upgrades Railway CLI if version < 4.0.0
+- ✅ Upgrades Railway CLI when it is older than 5.77.1 and rechecks the version
 - ✅ Authenticates via browserless login if not logged in (shows pairing code)
 
 **Deployment Setup:**
@@ -77,17 +127,20 @@ The `quickscale deploy railway` command automatically:
 - ✅ Sets DJANGO_SETTINGS_MODULE
 - ✅ **Auto-generates public domain** (e.g., myapp-production-abc123.up.railway.app)
 - ✅ **Auto-configures ALLOWED_HOSTS** with detected domain
-- ✅ Deploys using railway.json config (pre-deploy migrations + static files handled automatically)
+- ✅ Applies the project contract's Railway service settings through the public API, reads them back, refuses a mismatch, clears a legacy Config File path, and then deploys with the verified project, environment and service IDs
 - ✅ Provides deployment URL and next steps
 
-- ✅ Provisions the restricted runtime database role: sets ``RUNTIME_DB_ROLE``,
-  ``RUNTIME_DB_PASSWORD``, and ``RUNTIME_DATABASE_URL``; ``predeploy.sh`` migrates before the new
-  deployment starts and ``start.sh`` creates the role at boot
+- ✅ Provisions the restricted runtime database role: sets ``QS_RUNTIME_DB_ROLE``,
+  ``QS_RUNTIME_DB_PASSWORD``, and ``QS_RUNTIME_DB_URL``; ``predeploy.sh`` creates the role and
+  migrates before the new deployment starts, and ``start.sh`` strips the superuser and dedicated backup URLs before
+  serving
 
-**Config-First Approach**: QuickScale uses Railway's config-as-code (railway.json) for deployment.
-Generated projects delegate startup to `./start.sh` and schema work to `./predeploy.sh`
-(`deploy.preDeployCommand`), which runs migrations and the cache table before the new deployment is
-promoted; static files are collected during the Docker build.
+**Contract-Applied Settings**: Railway deprecated Config as Code. `quickscale deploy railway`
+applies the project contract's service settings (start command, pre-deploy command, readiness path
+and timeout, restart policy) through Railway's public API before the upload, reads them back, and
+refuses to deploy on a mismatch. Generated projects keep `./start.sh` and privileged pre-deploy work
+in `./predeploy.sh`, which provisions the runtime role, runs migrations and the cache table before
+the new deployment is promoted; static files are collected during the Docker build.
 
 **Note**: Railway projects support multiple services (your app + PostgreSQL). The CLI automatically handles service creation and configuration.
 
@@ -109,18 +162,23 @@ quickscale deploy railway --help
 
 **Note**: Migrations and static file collection are handled automatically: the Railway pre-deploy
 command runs `./predeploy.sh`, and the Docker build collects static files. The `--skip-migrations`
-and `--skip-collectstatic` flags have been removed in favor of the config-first approach.
+and `--skip-collectstatic` flags have been removed in favor of the contract-applied settings.
 
 For an existing generated project, deploy checks the recorded `project_contract` before any
 Railway preflight or remote operation. Projects older than the CLI's runtime-role contract stop and
-name the required `settings/production.py`, `settings/base.py`, `db/init.sql`, `.env.example`,
-`docker-compose.yml`, `start.sh`, `Dockerfile`, and `OPERATIONS.md` adoption work. For an existing
+name the required `predeploy.sh`, `start.sh`, `settings/production.py`, `settings/local.py`,
+`settings/base.py`, `db/init.sql`, `.env.example`, `docker-compose.yml`, `Dockerfile`, and
+`OPERATIONS.md` adoption work. For an existing
 local database, run the role/grant SQL from `OPERATIONS.md` with `<password>` set to the password in
-the adopted local `RUNTIME_DATABASE_URL`, or reset the disposable Compose database volume before
+the adopted local `QS_RUNTIME_DB_URL`, or reset the disposable Compose database volume before
 starting services. After manually adopting every named surface, use
-`--acknowledge-contract-vintage` for that invocation, or `--confirm-contract-adoption` to record
-the adoption in `.quickscale/state.yml`. Neither flag updates those files, and only the recording
-option advances the recorded contract so later commands no longer need a flag.
+`--acknowledge-contract-vintage` for that invocation, or `--confirm-contract-adoption` to proceed
+while recording the steps that verify in `.quickscale/state.yml`. The confirming option verifies
+every unadopted manual step's declared content/hash check and records only the passing steps; a
+missing or unchanged target stays unrecorded and is named, and does not block the deploy. Deploy
+rewrites no managed file or region, so those steps stay outstanding for the next apply or update.
+Neither flag updates the user-owned files, and only the recording option advances the recorded
+contract so later commands no longer need a flag.
 
 ## Manual Deployment (Alternative)
 
@@ -148,11 +206,15 @@ railway variable set 'SECRET_KEY=your-secret-key' --service myapp --skip-deploys
 railway variable set 'ALLOWED_HOSTS=myapp.railway.app' --service myapp --skip-deploys
 railway variable set 'DEBUG=False' --service myapp --skip-deploys
 railway variable set 'DJANGO_SETTINGS_MODULE=myapp.settings.production' --service myapp --skip-deploys
-railway variable set 'RUNTIME_DATABASE_URL=postgresql://quickscale_runtime:password@host:port/db' --service myapp --skip-deploys
+railway variable set 'QS_RUNTIME_DB_URL=postgresql://quickscale_runtime:password@host:port/db' --service myapp --skip-deploys
 
-# 6. Deploy to app service
-#    railway.json's deploy.preDeployCommand runs ./predeploy.sh, then the
-#    platform starts ./start.sh.
+# 6. Set the service instance settings in the Railway dashboard from the
+#    project contract's typed `railway` values:
+#    docs/technical/generated_project_structure.md#generated-production-deployment-contract.
+#    Delete any root railway.json/railway.toml first: Railway no longer reads
+#    Config as Code and a legacy file would override these settings.
+
+# 7. Deploy to app service
 railway up --service myapp
 ```
 
@@ -172,22 +234,72 @@ railway run --service myapp ./predeploy.sh
 |----------|-------------|---------|
 | `SECRET_KEY` | Django secret key (generate a secure random string) | `django-insecure-...` |
 | `DATABASE_URL` | PostgreSQL connection (auto-provided by Railway) | `postgresql://...` |
-| `RUNTIME_DATABASE_URL` | PostgreSQL connection for the restricted runtime role (``NOSUPERUSER``/``NOBYPASSRLS``) — the production settings fail closed without this, using the superuser ``DATABASE_URL`` only for privileged one-shot commands. Set by the CLI deploy | `postgresql://quickscale_runtime:...@${{<selected-postgres-service>.PGHOST}}:...` |
-| `RUNTIME_DB_ROLE` / `RUNTIME_DB_PASSWORD` | Credentials ``start.sh`` uses to create or update the runtime role. Set by the CLI deploy; leave unset for a hand-managed role | `quickscale_runtime` / `<generated>` |
+| `QS_RUNTIME_DB_URL` | PostgreSQL connection for the restricted runtime role (``NOSUPERUSER``/``NOBYPASSRLS``) — the production settings fail closed without this, using the superuser ``DATABASE_URL`` only for privileged one-shot commands. Set by the CLI deploy | `postgresql://quickscale_runtime:...@${{<selected-postgres-service>.PGHOST}}:...` |
+| `QS_RUNTIME_DB_ROLE` / `QS_RUNTIME_DB_PASSWORD` | Credentials ``predeploy.sh`` uses to create or update the runtime role. Set by the CLI deploy; leave unset for a hand-managed role | `quickscale_runtime` / `<generated>` |
 | `ALLOWED_HOSTS` | Comma-separated list of allowed hosts | `myapp.railway.app` |
 | `DEBUG` | Debug mode (always False in production) | `False` |
 | `DJANGO_SETTINGS_MODULE` | Django settings module | `myapp.settings.production` |
 
+### Re-set Variables After the QS_ Env-Var Rename
+
+This release retires every core, CLI and deploy `QUICKSCALE_*` and `RUNTIME_*` name. Values do not
+change; only the variable names do. Re-set the names on every deployed environment before deploying
+the renamed image, then delete the old ones. A generated project's settings load refuses a retired
+name still present in the environment or the project configuration file `python-decouple` reads
+(`settings.ini` preferred over `.env`) and names the replacement: the `QS_*` rewrite, the backups
+URL family's current name, or the module manifest's declared name (`QUICKSCALE_MODE` becomes
+`QS_ORGS_MODE`), so a deployment that keeps an old name fails closed at boot instead of silently
+ignoring it. `quickscale deploy railway` applies the same refusal to the service's live variable map before it
+writes variables or deploys, so a deployment cannot reach predeploy with a retired name still set.
+
+| Environment | Old variable (delete) | New variable (set to the same value) |
+|---|---|---|
+| bap-web | `RUNTIME_DATABASE_URL` | `QS_RUNTIME_DB_URL` |
+| bap-web | `RUNTIME_DB_ROLE` | `QS_RUNTIME_DB_ROLE` |
+| bap-web | `RUNTIME_DB_PASSWORD` | `QS_RUNTIME_DB_PASSWORD` |
+| experto-ai-web | `RUNTIME_DATABASE_URL` | `QS_RUNTIME_DB_URL` |
+| experto-ai-web | `RUNTIME_DB_ROLE` | `QS_RUNTIME_DB_ROLE` |
+| experto-ai-web | `RUNTIME_DB_PASSWORD` | `QS_RUNTIME_DB_PASSWORD` |
+| both, when set | `QUICKSCALE_ALLOW_BYPASSRLS` | `QS_ALLOW_BYPASSRLS` |
+| both, when set | `QUICKSCALE_ALLOW_LOCAL_MEDIA` | `QS_ALLOW_LOCAL_MEDIA` |
+| both, when set | `QUICKSCALE_DEBUG` | `QS_DEBUG` |
+| both, when set | `QUICKSCALE_ENVIRONMENT` | `QS_ENVIRONMENT` |
+| both, when set | `QUICKSCALE_BACKUPS_ALLOW_RESTORE` | `QS_BACKUPS_ALLOW_RESTORE` |
+| both, when set | `QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID` / `QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY` | `QS_BACKUPS_REMOTE_ACCESS_KEY_ID` / `QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY` |
+| both, when set | `QUICKSCALE_BACKUP_DATABASE_URL` / `QS_BACKUP_DATABASE_URL` | `QS_BACKUPS_DB_URL` |
+
+A dedicated backup connection (`QS_BACKUPS_DB_URL`) and its restore source
+(`QS_BACKUPS_SOURCE_DB_URL`) belong on the separate operator maintenance job, never on the
+serving app service: the generated `start.sh` strips both before Gunicorn starts, and the DR
+resolver refuses a serving process anyway. Set them only in the one-off job that runs
+`quickscale_backups_*` or the DR CLI.
+
+Any other deployed environment follows the same mapping. `QUICKSCALE_PRIVILEGED_COMMAND` and
+`QUICKSCALE_NON_DB_COMMAND` are one-shot inline prefixes in `predeploy.sh` and the Dockerfile, never
+persistent Railway variables, so there is nothing to re-set for them; a persistent copy of either is
+refused at startup like every other retired name. Module settings
+(`QUICKSCALE_<MODULE>_*`) are re-set by their own 0.90.0 steps (`sa373-module-qs-settings-v2` in the
+project contract). The backups names are part of this release: the retired
+`QUICKSCALE_BACKUP_DATABASE_URL` and `QS_BACKUP_DATABASE_URL` are refused rather than read, so a
+deployment left on either fails its backup instead of silently connecting with the superuser
+`DATABASE_URL` credentials.
+
 ### Module Vendor Credentials
 
 The CLI deploy's environment batch covers only the core variables above. A project whose selected
-modules gate startup on a vendor credential fails its module startup checks (and its migrations
-step) until the credential is present on the service:
+modules gate startup on a vendor credential fails its module startup checks until the credential is
+present on the service. `quickscale deploy railway` refuses before the upload while an enabled
+module's credential is empty, naming every missing variable and the command that sets it. A deploy
+started by a git push reaches the generated `predeploy.sh`, whose serving preflight
+(`python -m quickscale_core.runtime.preflight`, run after the runtime role step and before
+migrations) lists every refusal in one report and fails the pre-deploy step, so the previous
+deployment keeps serving. The same two checks refuse container-local media unless
+`QS_ALLOW_LOCAL_MEDIA=1` is set. A module turned off with `enabled: false` reads no credential.
 
 | Module | Variables |
 |--------|-----------|
-| `billing` | `STRIPE_PUBLISHABLE_KEY`, `STRIPE_SECRET_KEY`, `QUICKSCALE_BILLING_WEBHOOK_SECRET` |
-| `notifications` | `RESEND_API_KEY`, `QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET` |
+| `billing` | `STRIPE_PUBLISHABLE_KEY`, `STRIPE_SECRET_KEY`, `QS_BILLING_WEBHOOK_SECRET` |
+| `notifications` | `RESEND_API_KEY`, `QS_NOTIFICATIONS_WEBHOOK_SECRET` |
 | `analytics` | `POSTHOG_API_KEY` |
 
 Set each value through stdin so it never appears in process arguments, for example:
@@ -211,10 +323,13 @@ defaults; a project that configured its own ``*_env_var`` names reads the config
   redirect nor make Django set secure cookies on a plaintext response. This is deliberate: the
   header used to be trusted unconditionally, which let a spoofed `X-Forwarded-Proto: https` mark a
   plaintext request secure.
-- `QUICKSCALE_ALLOW_LOCAL_MEDIA` - Development and test only. Production serving refuses
+- `QS_ALLOW_LOCAL_MEDIA` - Development and test only. Production serving refuses
   `FileSystemStorage` uploads by default because a redeploy replaces the container and loses them.
   Configure the storage module with S3-compatible object storage instead of setting this flag on a
   production service.
+- `QS_BACKUPS_ALLOW_DB_HOST_ALIAS` - Set to `1` only when `QS_BACKUPS_DB_URL` reaches the same
+  database through a proxy host or port alias. Backup capture otherwise refuses a backup URL whose
+  host or port differs from the default connection, and always refuses a different database name.
 
 ## Railway Multi-Service Architecture
 
@@ -225,34 +340,40 @@ Railway projects support multiple services within a single project. When you dep
 
 ### Deployment Workflow
 
-The `quickscale deploy railway` command follows this config-first workflow:
+The `quickscale deploy railway` command follows this contract-applied workflow:
 
 1. **Initialize Project**: Reuses the linked Railway project, and creates one only when the directory is not linked (see **Project Initialization** under Important Notes)
 2. **Add PostgreSQL**: Provisions PostgreSQL 18 database service
 3. **Create App Service**: Creates empty service container via `railway add --service <app-name>`
-4. **Link DATABASE_URL Reference**: Links app `DATABASE_URL` to PostgreSQL with retry/backoff
-5. **Generate Public Domain**: Auto-generates Railway domain (e.g., myapp-production-abc123.up.railway.app)
-6. **Configure Environment (per-variable stdin)**: Writes each variable with `railway variable set KEY --stdin --skip-deploys` — values never reach process arguments, and earlier writes remain when a later one fails — so no deployment starts until step 7
+4. **Apply Service Settings**: Proves the linked project, environment and app service once, applies the contract's settings through `railway api` (`serviceInstanceUpdate`), reads them back, refuses a mismatch, clears a legacy Config File path, rereads the same instance, and refuses unless the settings match and the path is clear
+5. **Link DATABASE_URL Reference**: Links app `DATABASE_URL` to PostgreSQL with retry/backoff and `--skip-deploys`
+6. **Generate Public Domain**: Auto-generates Railway domain (e.g., myapp-production-abc123.up.railway.app)
+7. **Configure Environment (per-variable stdin)**: Writes each variable with `railway variable set KEY --stdin --skip-deploys` — values never reach process arguments, and earlier writes remain when a later one fails — so no deployment starts until step 8
    - SECRET_KEY (generated once, reused on re-deploy)
    - DEBUG=False
    - DJANGO_SETTINGS_MODULE
    - ALLOWED_HOSTS (using generated domain)
-   - RUNTIME_DB_ROLE, RUNTIME_DB_PASSWORD (generated once, reused on re-deploy), RUNTIME_DATABASE_URL
+   - QS_RUNTIME_DB_ROLE, QS_RUNTIME_DB_PASSWORD (generated once, reused on re-deploy), QS_RUNTIME_DB_URL
      (see [Runtime Role Setup](#runtime-role-setup))
-7. **Deploy Application**: Deploys using railway.json config via `railway up --service <app-name>`
-   - railway.json defines Dockerfile builder
+8. **Deploy Application**: Deploys with the verified project, environment and service IDs via `railway up --project <id> --environment <id> --service <id>`
+   - Railway detects the root Dockerfile
    - Dockerfile builds the image (collectstatic runs at build time via an inline
-     ``QUICKSCALE_NON_DB_COMMAND=collectstatic`` prefix — a one-shot command-mode
+     ``QS_NON_DB_COMMAND=collectstatic`` prefix — a one-shot command-mode
      env var, never persistent environment configuration)
-   - railway.json runs ``./predeploy.sh`` as ``deploy.preDeployCommand`` before the new
+   - the API-applied pre-deploy command runs ``./predeploy.sh`` before the new
      deployment starts; it applies migrations and creates the cache table under the superuser
-     ``DATABASE_URL`` with the one-shot      ``QUICKSCALE_PRIVILEGED_COMMAND`` prefix. A failed pre-deploy step aborts promotion and leaves
+     ``DATABASE_URL`` with the one-shot      ``QS_PRIVILEGED_COMMAND`` prefix. A failed pre-deploy step aborts promotion and leaves
      the previous deployment serving, but the schema may already be ahead, so migrations must
      remain backward-compatible until the new deployment is accepted.
-   - ``start.sh`` then creates or updates the runtime role and starts Gunicorn
-   - Railway gates the deployment on ``/ready/`` (database reached, no pending migrations);
-     ``/healthcheck/`` stays a DB-free liveness probe
-   - Gunicorn defaults to 1 worker for the low-cost baseline unless ``GUNICORN_WORKERS`` or ``WEB_CONCURRENCY`` is set
+   - ``predeploy.sh`` creates or updates the runtime role, then ``start.sh`` strips the superuser
+     URLs and starts Gunicorn under the restricted URL through ``gunicorn.conf.py``, which emits
+     access events through the application's shared JSON formatter and redaction policy
+   - The launcher also refuses a service-level ``GUNICORN_CMD_ARGS`` logging override; treat the
+     check as a conservative text guard and remove such overrides rather than quoting them
+   - Railway gates the deployment on ``/ready/`` (database reached, no pending migrations, and
+     the database cache table present when that backend is selected); ``/healthcheck/`` stays a
+     DB-free liveness probe
+   - Gunicorn defaults to 1 worker with 4 threads for the low-cost baseline unless ``GUNICORN_WORKERS``/``WEB_CONCURRENCY`` or ``GUNICORN_THREADS`` is set
    - No separate migration or static file steps needed
 
 **Important Notes**:
@@ -261,19 +382,20 @@ The `quickscale deploy railway` command follows this config-first workflow:
 - **Module Vendor Credentials**: the CLI's environment configuration writes the core variables only. Set any credentials the selected modules require (see [Module Vendor Credentials](#module-vendor-credentials)) on the service before the first boot, or the deployment fails its module startup checks.
 - **Project Initialization**: the command checks the live link state with `railway status --json` and runs `railway init` only when the directory is not linked. Railway CLI 5.x keeps directory links in ``~/.railway/config.json`` and writes no ``.railway`` marker, so pre-creating or pre-linking the project with `railway init`/`railway link` is safe: the deploy reuses that link instead of creating a second project (the application service still takes the directory slug as its name). If the link state cannot be read, the command aborts rather than initializing again.
 - Railway CLI v4+ requires explicit service creation with `railway add --service` before deployment.
-- **Config-as-Code**: railway.json is generated with every `quickscale apply` and handles build/deploy configuration.
-- **Automatic Migrations**: The generated `./predeploy.sh` runs before the new deployment starts via `deploy.preDeployCommand`, so migrations happen in the deployment environment with `DATABASE_URL` available and a failed migration never reaches serving. Migrations use the one-shot `QUICKSCALE_PRIVILEGED_COMMAND=migrate RUNTIME_DATABASE_URL=""` inline prefix so the superuser `DATABASE_URL` is used (the runtime role has NOSUPERUSER/NOBYPASSRLS and cannot run DDL).
-- **RUNTIME_DATABASE_URL Required**: Production serving fails closed without it. The CLI deploy sets it together with the role credentials; manual deployments must follow [Runtime Role Setup](#runtime-role-setup).
+- **Service Settings**: the project contract is the one source of the applied start command, pre-deploy command, readiness path/timeout and restart policy; `quickscale deploy railway` applies them through the API and reads them back. A root railway.json or railway.toml is refused because Railway no longer reads Config as Code and a legacy file would override the stored settings.
+- **Automatic Migrations**: The generated `./predeploy.sh` runs before the new deployment starts as the API-applied pre-deploy command, so migrations happen in the deployment environment with `DATABASE_URL` available and a failed migration never reaches serving. Migrations use the one-shot privileged command mode and clear the runtime URL so the superuser `DATABASE_URL` is used (the runtime role has NOSUPERUSER/NOBYPASSRLS and cannot run DDL).
+- **QS_RUNTIME_DB_URL Required**: Production serving fails closed without it. The CLI deploy sets it together with the role credentials; manual deployments must follow [Runtime Role Setup](#runtime-role-setup).
 - **Live State Required**: Re-deploys abort when Railway variables or services cannot be read. The CLI never treats an unreadable environment as empty, and it requires exactly one PostgreSQL service before writing configuration.
-- **DATABASE_URL Validation**: Production settings now validate DATABASE_URL is set and provide clear error messages if missing.
-- **Default Scaling Baseline**: Generated projects start with one Railway replica and one Gunicorn worker. Increase replicas in Railway if you want more containers; set `GUNICORN_WORKERS` or `WEB_CONCURRENCY` if you want more workers inside each container. These controls are independent.
+- **Database URL Validation**: The selected database URL is validated at settings load. Production serving fails closed without `QS_RUNTIME_DB_URL`; the privileged pre-deploy commands require the superuser `DATABASE_URL`.
+- **Default Scaling Baseline**: Generated projects start with one Railway replica and one Gunicorn worker running 4 threads. Increase replicas in Railway if you want more containers; set `GUNICORN_WORKERS` or `WEB_CONCURRENCY` if you want more workers inside each container, and `GUNICORN_THREADS` (default 4) for threads inside each worker. These controls are independent.
+- **Threads Before Workers**: One worker with 4 threads serves 4 requests at once. A thread waiting on the database or a vendor API lets another run, and each extra thread costs a few megabytes where each extra worker loads another full copy of the application. Add workers only when the container's CPU stays saturated. Persistent database connections are per thread, so expect up to workers × threads open PostgreSQL connections per replica. With more than one thread Gunicorn runs its `gthread` worker, whose `--timeout 60` restarts a stalled worker but does not cut off a single slow request. Set the sizing through these variables, not `GUNICORN_CMD_ARGS`: `start.sh` passes `--workers` and `--threads` on the command line, which Gunicorn applies after that variable.
 
 ## Runtime Role Setup
 
 QuickScale production settings require two database connections:
 
-1. **``DATABASE_URL``** — the superuser connection (auto-provided by Railway). Used only for one-shot privileged work: ``predeploy.sh`` runs ``migrate`` and ``createcachetable``, and ``start.sh`` creates the runtime role.
-2. **``RUNTIME_DATABASE_URL``** — a restricted runtime role with ``NOSUPERUSER``/``NOBYPASSRLS`` for production serving. This is the connection Django uses for web requests, background workers, and all normal database operations.
+1. **``DATABASE_URL``** — the superuser connection (auto-provided by Railway). Used only by the one-shot privileged pre-deploy step: ``predeploy.sh`` creates or updates the runtime role, runs ``migrate`` and ``createcachetable``, then ``start.sh`` strips the URL before serving.
+2. **``QS_RUNTIME_DB_URL``** — a restricted runtime role with ``NOSUPERUSER``/``NOBYPASSRLS`` for production serving. This is the connection Django uses for web requests, background workers, and all normal database operations.
 
 ### Automatic (``quickscale deploy railway``)
 
@@ -281,35 +403,35 @@ The deploy sets three variables on the app service:
 
 | Variable | Value |
 |---|---|
-| ``RUNTIME_DB_ROLE`` | ``quickscale_runtime`` |
-| ``RUNTIME_DB_PASSWORD`` | a generated 48-character hex password |
-| ``RUNTIME_DATABASE_URL`` | ``postgresql://quickscale_runtime:<password>@${{<selected-postgres-service>.PGHOST}}:${{<selected-postgres-service>.PGPORT}}/${{<selected-postgres-service>.PGDATABASE}}`` |
+| ``QS_RUNTIME_DB_ROLE`` | ``quickscale_runtime`` |
+| ``QS_RUNTIME_DB_PASSWORD`` | a generated 48-character hex password |
+| ``QS_RUNTIME_DB_URL`` | ``postgresql://quickscale_runtime:<password>@${{<selected-postgres-service>.PGHOST}}:${{<selected-postgres-service>.PGPORT}}/${{<selected-postgres-service>.PGDATABASE}}`` |
 
 Host, port, and database are Railway reference variables on the PostgreSQL service, resolved at
-deploy time. The pre-deploy bootstrap applies the schema first; on boot, when ``RUNTIME_DB_PASSWORD``
-is set, ``start.sh`` connects with the superuser ``DATABASE_URL`` and creates the role, or updates
-its password and attributes if it already exists, then grants DML on the ``public`` schema. The log
-line is ``✅ Runtime role 'quickscale_runtime' created`` (or ``updated``).
+deploy time. The pre-deploy bootstrap creates or updates the runtime role from
+``QS_RUNTIME_DB_PASSWORD``, then applies the schema; ``start.sh`` strips the superuser and dedicated backup URLs before
+serving, so the web process holds only the restricted connection. The log line is
+``✅ Runtime role 'quickscale_runtime' created`` (or ``updated``).
 
-Re-running the deploy reuses the existing ``RUNTIME_DB_PASSWORD``, so the container still serving
-traffic keeps authenticating during the rollover. If the service has ``RUNTIME_DATABASE_URL`` but no
-``RUNTIME_DB_PASSWORD``, the role is treated as operator-managed and none of the three variables is
-written. ``start.sh`` refuses a ``RUNTIME_DB_ROLE`` that is the ``DATABASE_URL`` login itself or an
-existing superuser, instead of demoting it.
+Re-running the deploy reuses the existing ``QS_RUNTIME_DB_PASSWORD``, so the container still serving
+traffic keeps authenticating during the rollover. If the service has ``QS_RUNTIME_DB_URL`` but no
+``QS_RUNTIME_DB_PASSWORD``, the role is treated as operator-managed and none of the three variables is
+written. ``predeploy.sh`` refuses a ``QS_RUNTIME_DB_ROLE`` that is the ``DATABASE_URL`` login itself
+or an existing superuser, instead of demoting it.
 
 The same re-run reuses the service's existing ``SECRET_KEY``, preserving sessions and signed links;
 a new key is generated only when the live environment has none. If the CLI cannot read the live
-variables, it stops without changing credentials or an operator-managed ``RUNTIME_DATABASE_URL``.
+variables, it stops without changing credentials or an operator-managed ``QS_RUNTIME_DB_URL``.
 
 ### Manual
 
 Skip this when you used the CLI deploy. For a manual deployment, or to manage the role yourself,
-leave ``RUNTIME_DB_PASSWORD`` unset (``start.sh`` then skips role creation) and:
+leave ``QS_RUNTIME_DB_PASSWORD`` unset (``predeploy.sh`` then skips role creation) and:
 
 1. Generate a URL-safe password and open psql on the Railway database:
    ```bash
-   RUNTIME_DB_PASSWORD=$(openssl rand -hex 24)
-   echo "$RUNTIME_DB_PASSWORD"
+   QS_RUNTIME_DB_PASSWORD=$(openssl rand -hex 24)
+   echo "$QS_RUNTIME_DB_PASSWORD"
    railway connect primary-db
    ```
    ```sql
@@ -321,10 +443,10 @@ leave ``RUNTIME_DB_PASSWORD`` unset (``start.sh`` then skips role creation) and:
    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO quickscale_runtime;
    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE ON SEQUENCES TO quickscale_runtime;
    ```
-2. Set only ``RUNTIME_DATABASE_URL`` on the app service, in the same shell:
+2. Set only ``QS_RUNTIME_DB_URL`` on the app service, in the same shell:
    ```bash
    railway variable set \
-     "RUNTIME_DATABASE_URL=postgresql://quickscale_runtime:${RUNTIME_DB_PASSWORD}"'@${{primary-db.PGHOST}}:${{primary-db.PGPORT}}/${{primary-db.PGDATABASE}}' \
+     "QS_RUNTIME_DB_URL=postgresql://quickscale_runtime:${QS_RUNTIME_DB_PASSWORD}"'@${{primary-db.PGHOST}}:${{primary-db.PGPORT}}/${{primary-db.PGDATABASE}}' \
      --service myapp --skip-deploys
    ```
    Replace ``primary-db`` in both commands with the exact PostgreSQL service name shown by
@@ -332,7 +454,7 @@ leave ``RUNTIME_DB_PASSWORD`` unset (``start.sh`` then skips role creation) and:
    half passes ``${{...}}`` to Railway literally.
 3. Redeploy: ``railway up --service myapp --detach``.
 
-**Why this is necessary**: The RLS boot guard in the orgs module raises ``ImproperlyConfigured`` at startup if the connected role has ``BYPASSRLS`` or ``SUPERUSER`` — both of which the default Railway superuser role has. Setting ``RUNTIME_DATABASE_URL`` to a restricted role satisfies the guard and keeps RLS enforcement active during production serving.
+**Why this is necessary**: The RLS boot guard in the orgs module raises ``ImproperlyConfigured`` at startup if the connected role has ``BYPASSRLS`` or ``SUPERUSER`` — both of which the default Railway superuser role has. Setting ``QS_RUNTIME_DB_URL`` to a restricted role satisfies the guard and keeps RLS enforcement active during production serving.
 
 ## Database Setup
 

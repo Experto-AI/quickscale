@@ -7,8 +7,7 @@ names-only projection a module's startup check reads
 (``projected_setting_names``).  A module's
 option defaults, normalization, and validation live in its ``module.yml``;
 adapter code resolves through the manifest engine via
-``quickscale_core.runtime.build_generic_manifest_spec``.  SA217 removed the last
-per-module option functions from this surface.  A supplied key the manifest
+``quickscale_core.runtime.build_generic_manifest_spec``.  A supplied key the manifest
 declares retired is refused with the manifest's message before anything is
 resolved, so a retired name is never silently ignored.
 """
@@ -22,30 +21,56 @@ from quickscale_core.manifest.derivation import (
     DerivedSetting,
     build_schema_from_manifest,
 )
-from quickscale_core.manifest.loader import load_manifest_from_path
+from quickscale_core.manifest.loader import (
+    load_manifest_from_path,
+    require_ui_contract,
+)
 from quickscale_core.manifest.resolver import resolve_module_config
 from quickscale_core.manifest.resolver_derived import _ENV_VAR_SETTING_SUFFIX
 
 from quickscale_core.contracts.module_discovery import (
     resolve_manifest_base_path,
+    resolve_release_manifest_base_path,
 )
 
 
 def load_module_manifest_with_fallback(module_name: str) -> Any:
     """Load a shipped module's ``module.yml``, source tree first.
 
-    Follows the AF7 discovery contract established by SA109/SA113/SA111a: read
-    from the maintainer monorepo's ``quickscale_modules/`` workspace when it is
+    Read from the maintainer monorepo's ``quickscale_modules/`` workspace when it is
     present, and fall back to the bundled manifest snapshots shipped inside the
     ``quickscale_core`` wheel when it is not (installed-wheel context).
 
     Fail-hard is preserved: when neither source resolves, the underlying
     ``ImproperlyConfigured``/load error propagates rather than yielding a
-    silently empty or defaulted manifest.
+    silently empty or defaulted manifest.  A shipped manifest must also declare
+    a supported ``ui_contract``: generation and option consumers read
+    the kit compatibility contract through this one seam, so a module that
+    omits it or names another release's contract refuses here instead of
+    rendering against the wrong kit.
     """
-    return load_manifest_from_path(
+    manifest = load_manifest_from_path(
         resolve_manifest_base_path() / module_name / "module.yml"
     )
+    require_ui_contract(manifest, module_name)
+    return manifest
+
+
+def load_release_module_manifest(module_name: str) -> Any:
+    """Load a shipped module's manifest from the release source.
+
+    Unlike :func:`load_module_manifest_with_fallback`, this ignores an embedded
+    project's ``set_modules_base_path`` override.  A release inventory read
+    pairs it with :func:`release_module_inventory`, so the names and the
+    declarations generation reads come from the same maintainer-source or
+    bundled-wheel tree even when the calling process points manifest discovery
+    at an embedded subset.
+    """
+    manifest = load_manifest_from_path(
+        resolve_release_manifest_base_path() / module_name / "module.yml"
+    )
+    require_ui_contract(manifest, module_name)
+    return manifest
 
 
 def raise_for_retired_options(manifest: Any, options: Mapping[str, Any]) -> None:

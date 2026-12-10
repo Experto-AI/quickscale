@@ -1,128 +1,271 @@
-"""Tests for auth module template rendering and CSS loading"""
+"""Tests for the auth template contract.
+
+The account pages extend the project shell through the flat module base and
+render through the ``qs_ui`` kit partials; allauth's forms render through the
+shipped QuickScale form renderer.  The module ships no stylesheet.
+"""
+
+import re
+from pathlib import Path
 
 import pytest
 from django.urls import reverse
 
+import quickscale_modules_auth
+
+MODULE_PATH = Path(quickscale_modules_auth.__file__).parent
+BASE_TEMPLATE = MODULE_PATH / "templates" / "quickscale_auth" / "base.html"
+CHILD_DIR = MODULE_PATH / "templates" / "quickscale_auth" / "account"
+STATIC_DIR = MODULE_PATH / "static" / "quickscale_auth"
+CHILD_TEMPLATES = (
+    "account_delete.html",
+    "account_inactive.html",
+    "email.html",
+    "email_confirm.html",
+    "login.html",
+    "logout.html",
+    "password_change.html",
+    "password_reset_done.html",
+    "password_reset_from_key_done.html",
+    "password_reset_from_key.html",
+    "password_reset.html",
+    "password_set.html",
+    "profile_edit.html",
+    "profile.html",
+    "signup.html",
+    "signup_closed.html",
+    "verification_sent.html",
+    "verified_email_required.html",
+)
+FORM_PAGES = (
+    "email.html",
+    "login.html",
+    "signup.html",
+    "profile_edit.html",
+    "password_change.html",
+    "password_reset.html",
+    "password_reset_from_key.html",
+    "password_set.html",
+)
+
+
+class TestBaseTemplateInheritance:
+    """The module base extends the project shell instead of owning a document."""
+
+    def test_base_extends_the_project_shell(self):
+        content = BASE_TEMPLATE.read_text()
+        assert '{% extends "base.html" %}' in content
+
+    def test_base_is_not_a_standalone_document(self):
+        content = BASE_TEMPLATE.read_text().lower()
+        for tag in ("<!doctype", "<html", "<head>", "<body", "<footer"):
+            assert tag not in content, f"{tag} must come from base.html, not auth"
+
+    def test_base_ships_no_module_stylesheet(self):
+        content = BASE_TEMPLATE.read_text()
+        assert "auth.css" not in content
+        assert "{% block extra_css %}" not in content
+
+    def test_base_wraps_child_block_in_a_tailwind_layout(self):
+        content = BASE_TEMPLATE.read_text()
+        assert 'class="mx-auto w-full max-w-2xl space-y-6"' in content
+
+    def test_base_loads_the_auth_script_after_the_shell(self):
+        content = BASE_TEMPLATE.read_text()
+        assert "{% block extra_js %}" in content
+        assert "{{ block.super }}" in content
+        assert "quickscale_auth/js/auth.js" in content
+
+    def test_base_has_no_inline_style_block(self):
+        assert "<style" not in BASE_TEMPLATE.read_text().lower()
+
+
+class TestChildTemplates:
+    """Child templates target the module content block and the kit."""
+
+    def test_children_use_the_module_content_block(self):
+        for name in CHILD_TEMPLATES:
+            content = (CHILD_DIR / name).read_text()
+            assert '{% extends "quickscale_auth/base.html" %}' in content, name
+            assert "{% block auth_content %}" in content, name
+            assert "{% block content %}" not in content, name
+
+    def test_children_load_the_kit_library(self):
+        for name in CHILD_TEMPLATES:
+            content = (CHILD_DIR / name).read_text()
+            assert "{% load qs_ui %}" in content, name
+
+    def test_children_render_through_the_kit_card(self):
+        for name in CHILD_TEMPLATES:
+            content = (CHILD_DIR / name).read_text()
+            assert "{% qs_card %}" in content, name
+            assert "{% endqs_card %}" in content, name
+
+    def test_form_pages_render_fields_through_the_form_renderer(self):
+        for name in FORM_PAGES:
+            content = (CHILD_DIR / name).read_text()
+            assert "{{ form }}" in content, name
+            assert "{% for field in form %}" not in content, name
+
+    def test_children_use_kit_tags_not_module_component_classes(self):
+        for name in CHILD_TEMPLATES:
+            content = (CHILD_DIR / name).read_text()
+            for component_markup in (
+                'class="btn',
+                'class="form-group',
+                'class="auth-form-container',
+                'class="auth-login',
+            ):
+                assert component_markup not in content, (name, component_markup)
+
+
+class TestStaticAssets:
+    """The module ships no stylesheet; only the auth script remains."""
+
+    def test_module_ships_no_stylesheet(self):
+        assert not list(STATIC_DIR.rglob("*.css"))
+
+    def test_module_keeps_the_auth_script(self):
+        assert (STATIC_DIR / "js" / "auth.js").is_file()
+
+    def test_auth_script_keeps_token_backed_strength_utilities(self):
+        content = (STATIC_DIR / "js" / "auth.js").read_text()
+        assert not re.search(r"#[0-9a-fA-F]{3,8}\b", content)
+        assert ".style.color" not in content
+        for utility in ("text-destructive", "text-accent-foreground", "text-primary"):
+            assert utility in content, utility
+
 
 @pytest.mark.django_db
-class TestTemplateCSSLoading:
-    """Tests for CSS loading in auth templates"""
+class TestRenderedPages:
+    """Rendered pages inherit the shell and use the kit's markup."""
 
-    def test_auth_base_template_has_css_block(self):
-        """Test that auth base template includes CSS in extra_css block"""
-        # Read the template file directly to verify structure
-        from pathlib import Path
-        import quickscale_modules_auth
-
-        module_path = Path(quickscale_modules_auth.__file__).parent
-        template_path = module_path / "templates" / "quickscale_auth" / "base.html"
-
-        assert template_path.exists(), f"Template not found at {template_path}"
-
-        template_content = template_path.read_text()
-
-        # Verify template extends base.html
-        assert '{% extends "base.html" %}' in template_content
-
-        # Verify CSS block exists and loads auth.css
-        assert "{% block extra_css %}" in template_content
-        assert "quickscale_auth/css/auth.css" in template_content
-
-        # Verify block.super is called to inherit parent CSS
-        assert "{{ block.super }}" in template_content
-
-    def test_profile_page_includes_auth_css(self, authenticated_client):
-        """Test profile page includes auth module CSS"""
-        response = authenticated_client.get(reverse("quickscale_auth:profile"))
-        assert response.status_code == 200
-        assert b"quickscale_auth/css/auth.css" in response.content
-
-    def test_profile_edit_page_includes_auth_css(self, authenticated_client):
-        """Test profile edit page includes auth module CSS"""
-        response = authenticated_client.get(reverse("quickscale_auth:profile_edit"))
-        assert response.status_code == 200
-        assert b"quickscale_auth/css/auth.css" in response.content
-
-    def test_account_delete_page_includes_auth_css(self, authenticated_client):
-        """Test account delete page includes auth module CSS"""
-        response = authenticated_client.get(reverse("quickscale_auth:account_delete"))
-        assert response.status_code == 200
-        assert b"quickscale_auth/css/auth.css" in response.content
-
-    def test_login_page_uses_shared_shell_and_login_specific_structure(
-        self, anonymous_client
+    def test_profile_renders_through_the_kit_inside_the_shell(
+        self, authenticated_client
     ):
-        """Test login page stays inside the project shell while using login-specific markup."""
-        response = anonymous_client.get(reverse("account_login"))
-        assert response.status_code == 200
+        response = authenticated_client.get(reverse("quickscale_auth:profile"))
+        content = response.content.decode()
 
-        content = response.content.decode("utf-8")
+        assert response.status_code == 200
         assert 'class="site-nav"' in content
-        assert "quickscale_auth/css/auth.css" in content
+        assert 'class="qs-card"' in content
+        assert 'class="qs-btn ' in content
+        assert "quickscale_auth/css/auth.css" not in content
+
+    def test_login_renders_fields_through_the_form_renderer(self, anonymous_client):
+        response = anonymous_client.get(reverse("account_login"))
+        content = response.content.decode()
+
+        assert response.status_code == 200
         assert 'data-auth-view="login"' in content
-        assert 'class="auth-login"' in content
-        assert "auth-form-container--login" in content
-        assert 'type="checkbox"' in content
+        assert 'class="qs-field"' in content
+        assert 'class="qs-input"' in content
+        assert "auth-form-container" not in content
+        assert "quickscale_auth/css/auth.css" not in content
 
-        from pathlib import Path
-        import quickscale_modules_auth
-
-        module_path = Path(quickscale_modules_auth.__file__).parent
-        auth_css = (
-            module_path / "static" / "quickscale_auth" / "css" / "auth.css"
-        ).read_text()
-        assert (
-            '.form-group input:not([type="checkbox"]):not([type="radio"])' in auth_css
+    def test_invalid_login_renders_the_kit_error_alert(self, anonymous_client):
+        response = anonymous_client.post(
+            reverse("account_login"),
+            {"login": "", "password": ""},
         )
+        content = response.content.decode()
 
-    def test_css_loading_order_in_module_templates(self, authenticated_client):
-        """Test that main CSS loads before auth CSS in our module templates"""
-        response = authenticated_client.get(reverse("quickscale_auth:profile"))
         assert response.status_code == 200
+        assert 'class="qs-alert qs-alert-error"' in content
 
-        content = response.content.decode("utf-8")
-        main_css_pos = content.find('href="/static/css/style.css"')
-        auth_css_pos = content.find("quickscale_auth/css/auth.css")
+    def test_email_page_renders_management_actions_on_the_kit(
+        self, authenticated_client, user
+    ):
+        from allauth.account.models import EmailAddress
 
-        # Both should be present
-        assert main_css_pos != -1, "Main CSS not found in response"
-        assert auth_css_pos != -1, "Auth CSS not found in response"
-
-        # Main CSS should come before auth CSS (due to block.super)
-        assert main_css_pos < auth_css_pos, (
-            "CSS loading order incorrect: main CSS should load before auth CSS"
+        EmailAddress.objects.create(
+            user=user,
+            email="second@example.com",
+            verified=False,
+            primary=False,
         )
+        response = authenticated_client.get(reverse("account_email"))
+        content = response.content.decode()
 
-
-@pytest.mark.django_db
-class TestNavigationStyling:
-    """Tests for navigation consistency across pages"""
-
-    def test_home_page_has_navigation(self, anonymous_client):
-        """Test home page includes navigation component"""
-        response = anonymous_client.get("/")
         assert response.status_code == 200
-        assert b'class="site-nav"' in response.content
-        assert b'class="nav-brand"' in response.content
+        assert 'class="qs-card"' in content
+        assert 'class="qs-badge' in content
+        assert 'name="action_primary"' in content
+        assert 'name="action_send"' in content
+        assert 'name="action_remove"' in content
+        assert 'name="action_add"' in content
+        assert 'class="qs-field"' in content
+        assert "Menu:" not in content
 
-    def test_profile_page_has_navigation(self, authenticated_client):
-        """Test profile page includes navigation component (uses our custom template)"""
-        response = authenticated_client.get(reverse("quickscale_auth:profile"))
+    def test_email_confirmation_renders_through_the_kit(self, client, user):
+        from allauth.account.models import EmailAddress, EmailConfirmationHMAC
+
+        address = EmailAddress.objects.create(
+            user=user,
+            email=user.email,
+            verified=False,
+            primary=True,
+        )
+        response = client.get(
+            reverse("account_confirm_email", args=[EmailConfirmationHMAC(address).key])
+        )
+        content = response.content.decode()
+
         assert response.status_code == 200
-        assert b'class="site-nav"' in response.content
-        assert b'class="nav-brand"' in response.content
+        assert 'class="qs-card"' in content
+        assert 'class="qs-btn ' in content
+        assert "Menu:" not in content
 
-    def test_navigation_consistency_in_module_pages(self, authenticated_client):
-        """Test navigation uses consistent CSS classes in our module pages"""
-        # Check home page
-        home_response = authenticated_client.get("/")
-        assert b'class="nav-menu"' in home_response.content
+    def test_verification_sent_renders_through_the_kit(self, anonymous_client):
+        response = anonymous_client.get(reverse("account_email_verification_sent"))
+        content = response.content.decode()
 
-        # Check profile page (our custom template)
-        profile_response = authenticated_client.get(reverse("quickscale_auth:profile"))
-        assert b'class="nav-menu"' in profile_response.content
+        assert response.status_code == 200
+        assert 'class="qs-card"' in content
+        assert "Verify Your Email Address" in content
 
-        # Both should have the same navigation structure
-        assert home_response.content.count(
-            b'class="site-nav"'
-        ) == profile_response.content.count(b'class="site-nav"')
+    def test_password_set_and_signup_closed_render_through_the_kit(self, user):
+        from allauth.account.forms import SetPasswordForm
+        from django.template.loader import render_to_string
+
+        password_set = render_to_string(
+            "account/password_set.html", {"form": SetPasswordForm(user)}
+        )
+        assert 'class="qs-card"' in password_set
+        assert 'class="qs-field"' in password_set
+
+        signup_closed = render_to_string("account/signup_closed.html")
+        assert 'class="qs-card"' in signup_closed
+        assert "Sign Up Closed" in signup_closed
+
+    def test_password_reset_from_key_invalid_link_renders_the_kit_warning(self, client):
+        url = reverse("account_reset_password_from_key", args=["1", "invalid-token"])
+        response = client.get(url)
+        content = response.content.decode()
+
+        assert response.status_code == 200
+        assert 'class="qs-alert qs-alert-warning"' in content
+        assert "invalid" in content.lower()
+        assert 'name="password1"' not in content
+
+    def test_verified_email_required_renders_through_the_kit(self):
+        from django.template.loader import render_to_string
+
+        content = render_to_string("account/verified_email_required.html")
+        assert 'class="qs-card"' in content
+        assert "verify ownership of your email address" in content
+
+    def test_logout_confirmation_preserves_the_next_destination(
+        self, authenticated_client
+    ):
+        url = reverse("account_logout") + "?next=/goodbye/"
+        page = authenticated_client.get(url)
+        assert page.status_code == 200
+
+        form_tag = re.search(r"<form[^>]*method=\"post\"[^>]*>", page.content.decode())
+        assert form_tag is not None
+        assert "action=" not in form_tag.group(0)
+
+        response = authenticated_client.post(url)
+        assert response.status_code == 302
+        assert response.url == "/goodbye/"

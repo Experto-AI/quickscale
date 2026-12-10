@@ -1,0 +1,33 @@
+"""Gunicorn configuration for a generated QuickScale project.
+
+Gunicorn reads this file from the project root, and the generated ``start.sh``
+passes it explicitly. Access events are written through the shared
+``quickscale_core.runtime.settings.JsonFormatter``, so they use the same JSON
+formatter and redaction policy as application logging: an access line never
+carries a URL query string, a full UUID or other token-shaped path segment, an
+email address or a referrer. The format below keeps the bounded route data an
+operator needs:
+method, path, status, bytes sent, request time and client address.
+"""
+
+from gunicorn.glogging import Logger
+from quickscale_core.runtime.settings import JsonFormatter
+
+#: Method, path without its query string, status, bytes sent, request time and
+#: remote address. The raw request line (%(r)s), query string (%(q)s),
+#: referrer (%(f)s) and user agent (%(a)s) are deliberately absent; the shared
+#: formatter still redacts token-shaped path segments.
+access_log_format = "%(m)s %(U)s %(s)s %(b)s %(L)s %(h)s"
+
+
+class AccessLogLogger(Logger):
+    """Route every Gunicorn access sink through the shared log policy."""
+
+    def setup(self, cfg: object) -> None:
+        """Configure Gunicorn, then bind the shared formatter to access output."""
+        super().setup(cfg)
+        for handler in self.access_log.handlers:
+            handler.setFormatter(JsonFormatter())
+
+
+logger_class = AccessLogLogger

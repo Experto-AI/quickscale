@@ -1,7 +1,7 @@
 """Tests for quickscale_core.contracts.module_options.
 
 Covers the sanitize dispatcher and the DR env-var portability helpers that form
-the central module-options contract surface.  SA217 removed the per-module
+the central module-options contract surface. removed the per-module
 normalizers and validators: the manifest's declared rules own canonicalization
 and validation, and the dispatcher applies them.
 """
@@ -35,7 +35,11 @@ class TestGetEnvVarPortability:
         assert cat == ENV_VAR_PORTABILITY_IGNORED
 
     def test_portable_variable(self) -> None:
-        cat, _ = get_env_var_portability("QUICKSCALE_BILLING_ENABLED")
+        cat, _ = get_env_var_portability("QS_BILLING_ENABLED")
+        assert cat == ENV_VAR_PORTABILITY_PORTABLE
+
+    def test_legacy_stem_stays_portable(self) -> None:
+        cat, _ = get_env_var_portability("QS_CRM_ENABLED")
         assert cat == ENV_VAR_PORTABILITY_PORTABLE
 
     def test_manual_variable(self) -> None:
@@ -43,7 +47,12 @@ class TestGetEnvVarPortability:
         assert cat == ENV_VAR_PORTABILITY_MANUAL
 
     def test_restore_gate_is_manual(self) -> None:
-        cat, _ = get_env_var_portability("QUICKSCALE_BACKUPS_ALLOW_RESTORE")
+        cat, _ = get_env_var_portability("QS_BACKUPS_ALLOW_RESTORE")
+        assert cat == ENV_VAR_PORTABILITY_MANUAL
+        assert "destructive" in _
+
+    def test_qs_restore_gate_is_manual(self) -> None:
+        cat, _ = get_env_var_portability("QS_BACKUPS_ALLOW_RESTORE")
         assert cat == ENV_VAR_PORTABILITY_MANUAL
         assert "destructive" in _
 

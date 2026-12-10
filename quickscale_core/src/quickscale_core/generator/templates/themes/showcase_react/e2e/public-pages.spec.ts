@@ -1,0 +1,686 @@
+import { createHash } from 'node:crypto'
+
+import { test, expect } from '@playwright/test'
+import type { Browser, Page } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
+
+import {
+  BROWSER_PATHS,
+  PUBLIC_PAGES,
+  applyRootEnvironment,
+  developmentAssetOrigin,
+  readModuleFlags as readModuleFlagsFromShell,
+} from './public-pages'
+import type { PublicPage } from './public-pages'
+
+type ModuleFlags = Record<string, boolean>
+
+const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
+
+let moduleFlags: ModuleFlags = {}
+
+/**
+ * Read the enabled module list from the shell document.
+ *
+ * The Django shell lists the installed-and-enabled modules, so the suite never
+ * tests a page an installed-but-off module does not mount.
+ */
+async function readModuleFlags(browser: Browser): Promise<ModuleFlags> {
+  const context = await browser.newContext()
+  const page = await context.newPage()
+  try {
+    return await readModuleFlagsFromShell(page)
+  } finally {
+    await context.close()
+  }
+}
+
+function activePublicPages(): readonly PublicPage[] {
+  return PUBLIC_PAGES.filter(
+    (page) => page.module === undefined || moduleFlags[page.module] === true,
+  )
+}
+
+function activeBrowserPaths(): readonly string[] {
+  return [
+    '/',
+    ...activePublicPages().map((page) => page.path),
+  ]
+}
+
+type CspViolation = {
+  blockedURI: string
+  effectiveDirective: string
+  violatedDirective: string
+}
+
+/**
+ * Wait for the kit's failure detector to initialize.
+ *
+ * `qs-errors.js` installs the global error, rejection, CSP and htmx handlers
+ * and then marks `<html data-qs-ready>`. A page that never carries the marker
+ * has lost its failure detection, so the wait turns that regression into a
+ * browser failure instead of a silent one.
+ */
+async function waitForReady(page: Page, path: string): Promise<void> {
+  try {
+    await page.waitForFunction(
+      () => document.documentElement.hasAttribute('data-qs-ready'),
+      undefined,
+      { timeout: 10_000 },
+    )
+  } catch {
+    throw new Error(
+      `${path} never marked the document ready; the kit's failure-detection script did not initialize`,
+    )
+  }
+}
+
+/**
+ * The CSP check exempts only the development asset origin, only under the
+ * report-only development policy, and only for asset loads, so an enforcing
+ * policy or any other cross-origin resource still fails.
+ */
+function isDevelopmentAssetViolation(
+  violation: CspViolation,
+  reportOnly: boolean,
+): boolean {
+  const configuredOrigin = developmentAssetOrigin()
+  if (
+    !reportOnly ||
+    configuredOrigin === null ||
+    !/^https?:/i.test(violation.blockedURI)
+  ) {
+    return false
+  }
+  let origin: string
+  try {
+    origin = new URL(violation.blockedURI).origin
+  } catch {
+    return false
+  }
+  return (
+    origin === configuredOrigin &&
+    /^(style-src|font-src|img-src)/.test(violation.effectiveDirective)
+  )
+}
+
+/** The SA377 policy: same-origin scripts plus the one fixed bootstrap. */
+function expectStrictPolicy(
+  path: string,
+  headers: Record<string, string>,
+): { reportOnly: boolean } {
+  const enforcing = headers['content-security-policy']
+  const reportOnlyPolicy = headers['content-security-policy-report-only']
+  const policy = enforcing ?? reportOnlyPolicy
+  expect(policy, `${path} must send a Content Security Policy header`).toBeTruthy()
+  const scriptSrc = (policy ?? '')
+    .split(';')
+    .map((directive) => directive.trim())
+    .find((directive) => directive.startsWith('script-src '))
+  expect(scriptSrc, `${path} must declare script-src`).toBeTruthy()
+  expect(scriptSrc).toContain("'self'")
+  expect(scriptSrc).toMatch(/'sha256-[A-Za-z0-9+/=]+'/)
+  expect(scriptSrc).not.toContain("'unsafe-inline'")
+  expect(scriptSrc).not.toContain("'unsafe-eval'")
+  return { reportOnly: enforcing === undefined && reportOnlyPolicy !== undefined }
+}
+
+/** Absolute hrefs of the page's main-region links. */
+async function mainLinkHrefs(page: Page): Promise<string[]> {
+  return page.locator('main a[href]').evaluateAll((anchors) =>
+    anchors.map((anchor) => anchor.href),
+  )
+}
+
+test('resolves the development asset origin from the project settings', () => {
+  expect(
+    developmentAssetOrigin({
+      QS_FRONTEND_ORIGIN: '',
+      QS_FRONTEND_HOST_PORT: '5174',
+    }),
+  ).toBe('http://localhost:5174')
+  expect(
+    developmentAssetOrigin({ QS_FRONTEND_ORIGIN: '  https://tunnel.example/  ' }),
+  ).toBe('https://tunnel.example')
+  expect(developmentAssetOrigin({ QS_FRONTEND_ORIGIN: 'not a url' })).toBeNull()
+  expect(developmentAssetOrigin({})).toBe('http://localhost:5173')
+})
+
+test('applies root environment defaults without inventing values', () => {
+  const originalOrigin = process.env.QS_FRONTEND_ORIGIN
+  const originalPort = process.env.QS_FRONTEND_HOST_PORT
+  try {
+    delete process.env.QS_FRONTEND_ORIGIN
+    delete process.env.QS_FRONTEND_HOST_PORT
+    applyRootEnvironment({})
+    expect(process.env.QS_FRONTEND_ORIGIN).toBeUndefined()
+    expect(developmentAssetOrigin()).toBe('http://localhost:5173')
+
+    applyRootEnvironment({ QS_FRONTEND_HOST_PORT: '5174' })
+    expect(process.env.QS_FRONTEND_ORIGIN).toBeUndefined()
+    expect(developmentAssetOrigin()).toBe('http://localhost:5174')
+
+    applyRootEnvironment({
+      QS_FRONTEND_ORIGIN: '',
+      QS_FRONTEND_HOST_PORT: '5174',
+    })
+    expect(developmentAssetOrigin()).toBe('http://localhost:5174')
+  } finally {
+    if (originalOrigin === undefined) {
+      delete process.env.QS_FRONTEND_ORIGIN
+    } else {
+      process.env.QS_FRONTEND_ORIGIN = originalOrigin
+    }
+    if (originalPort === undefined) {
+      delete process.env.QS_FRONTEND_HOST_PORT
+    } else {
+      process.env.QS_FRONTEND_HOST_PORT = originalPort
+    }
+  }
+})
+
+test.beforeAll(async ({ browser }) => {
+  moduleFlags = await readModuleFlags(browser)
+})
+
+test.describe('public pages without JavaScript', () => {
+  for (const publicPage of PUBLIC_PAGES) {
+    test(`${publicPage.path} renders its content without JavaScript`, async ({
+      browser,
+    }) => {
+      test.skip(
+        publicPage.module !== undefined && moduleFlags[publicPage.module] !== true,
+        `module ${publicPage.module} is not installed and enabled`,
+      )
+
+      const context = await browser.newContext({ javaScriptEnabled: false })
+      const page = await context.newPage()
+
+      try {
+        const response = await page.goto(publicPage.path, {
+          waitUntil: 'domcontentloaded',
+        })
+        expect(
+          response?.status(),
+          `${publicPage.path} must return HTTP 200`,
+        ).toBe(200)
+
+        const mainText = (await page.locator('main').first().innerText()).trim()
+        expect(
+          mainText,
+          `${publicPage.path} must render its main content in the HTML, not behind JavaScript`,
+        ).not.toBe('')
+        expect(
+          publicPage.content.some((marker) => mainText.includes(marker)),
+          `${publicPage.path} must render one of its supported states: ${publicPage.content.join(
+            ', ',
+          )}`,
+        ).toBe(true)
+      } finally {
+        await context.close()
+      }
+    })
+  }
+})
+
+test.describe('links do not depend on JavaScript', () => {
+  for (const publicPage of PUBLIC_PAGES) {
+    test(`${publicPage.path} keeps its links in the HTML`, async ({ browser }) => {
+      test.skip(
+        publicPage.module !== undefined && moduleFlags[publicPage.module] !== true,
+        `module ${publicPage.module} is not installed and enabled`,
+      )
+
+      const javascriptOn = await browser.newContext()
+      const javascriptOff = await browser.newContext({ javaScriptEnabled: false })
+      const onPage = await javascriptOn.newPage()
+      const offPage = await javascriptOff.newPage()
+
+      try {
+        await onPage.goto(publicPage.path, { waitUntil: 'networkidle' })
+        await offPage.goto(publicPage.path, { waitUntil: 'domcontentloaded' })
+
+        const renderedLinks = await mainLinkHrefs(onPage)
+        const serverLinks = await mainLinkHrefs(offPage)
+        const missingLinks = renderedLinks.filter(
+          (href) => !serverLinks.includes(href),
+        )
+        expect(
+          missingLinks,
+          `${publicPage.path} renders these links only after JavaScript runs`,
+        ).toEqual([])
+      } finally {
+        await javascriptOn.close()
+        await javascriptOff.close()
+      }
+    })
+  }
+})
+
+test.describe('pages with JavaScript enabled', () => {
+  for (const path of BROWSER_PATHS) {
+    test(`${path} raises no page or console errors`, async ({ browser }) => {
+      if (path !== '/' && !activeBrowserPaths().includes(path)) {
+        test.skip(true, `${path} belongs to a module that is not enabled`)
+      }
+
+      const context = await browser.newContext()
+      const page = await context.newPage()
+      const errors: string[] = []
+      page.on('pageerror', (error) => {
+        errors.push(`uncaught exception: ${error.message}`)
+      })
+      page.on('console', (message) => {
+        if (message.type() === 'error') {
+          errors.push(`console error: ${message.text()}`)
+        }
+      })
+
+      try {
+        const response = await page.goto(path, { waitUntil: 'networkidle' })
+        expect(response?.status(), `${path} must return HTTP 200`).toBe(200)
+        expect(errors, `${path} raised JavaScript errors`).toEqual([])
+      } finally {
+        await context.close()
+      }
+    })
+
+    test(`${path} loads every script and stylesheet`, async ({ browser }) => {
+      if (path !== '/' && !activeBrowserPaths().includes(path)) {
+        test.skip(true, `${path} belongs to a module that is not enabled`)
+      }
+
+      const context = await browser.newContext()
+      const page = await context.newPage()
+
+      try {
+        const response = await page.goto(path, { waitUntil: 'domcontentloaded' })
+        expect(response?.status(), `${path} must return HTTP 200`).toBe(200)
+
+        const assetUrls = await page.evaluate(() => {
+          const scripts = Array.from(
+            document.querySelectorAll<HTMLScriptElement>('script[src]'),
+          )
+          const stylesheets = Array.from(
+            document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"][href]'),
+          )
+          return [
+            ...scripts.map((script) => script.src),
+            ...stylesheets.map((stylesheet) => stylesheet.href),
+          ]
+        })
+        expect(
+          assetUrls.length,
+          `${path} must reference at least one script or stylesheet`,
+        ).toBeGreaterThan(0)
+
+        for (const url of new Set(assetUrls)) {
+          const assetResponse = await page.request.get(url)
+          expect(assetResponse.status(), `${url} must return HTTP 200`).toBe(200)
+        }
+      } finally {
+        await context.close()
+      }
+    })
+
+    test(`${path} marks the document ready`, async ({ browser }) => {
+      if (path !== '/' && !activeBrowserPaths().includes(path)) {
+        test.skip(true, `${path} belongs to a module that is not enabled`)
+      }
+
+      const context = await browser.newContext()
+      const page = await context.newPage()
+
+      try {
+        const response = await page.goto(path, { waitUntil: 'domcontentloaded' })
+        expect(response?.status(), `${path} must return HTTP 200`).toBe(200)
+        await waitForReady(page, path)
+      } finally {
+        await context.close()
+      }
+    })
+
+    test(`${path} raises no CSP violations`, async ({ browser }) => {
+      if (path !== '/' && !activeBrowserPaths().includes(path)) {
+        test.skip(true, `${path} belongs to a module that is not enabled`)
+      }
+
+      const context = await browser.newContext()
+      const page = await context.newPage()
+      await page.addInitScript(() => {
+        const violations: CspViolation[] = []
+        const target = window as unknown as {
+          __qsCspViolations?: CspViolation[]
+        }
+        target.__qsCspViolations = violations
+        document.addEventListener('securitypolicyviolation', (event) => {
+          violations.push({
+            blockedURI: event.blockedURI,
+            effectiveDirective: event.effectiveDirective,
+            violatedDirective: event.violatedDirective,
+          })
+        })
+      })
+
+      try {
+        const response = await page.goto(path, { waitUntil: 'networkidle' })
+        expect(response?.status(), `${path} must return HTTP 200`).toBe(200)
+        const { reportOnly } = expectStrictPolicy(path, response?.headers() ?? {})
+
+        // Let a violation raised during load reach the init-script listener.
+        await page.waitForTimeout(250)
+        const violations = await page.evaluate(() => {
+          const target = window as unknown as {
+            __qsCspViolations?: CspViolation[]
+          }
+          return target.__qsCspViolations ?? []
+        })
+        const unexpected = violations.filter(
+          (violation) => !isDevelopmentAssetViolation(violation, reportOnly),
+        )
+        expect(
+          unexpected,
+          `${path} raised CSP violations outside the development asset server`,
+        ).toEqual([])
+      } finally {
+        await context.close()
+      }
+    })
+  }
+})
+
+test.describe('listings filters and gallery', () => {
+  test('Back after a pushed listing filter returns the full page', async ({
+    browser,
+  }) => {
+    test.skip(
+      moduleFlags.listings !== true,
+      'listings module is not installed and enabled',
+    )
+
+    const context = await browser.newContext()
+    const page = await context.newPage()
+    try {
+      await page.goto('/listings/', { waitUntil: 'networkidle' })
+      expect(
+        await page.evaluate(
+          () =>
+            Boolean((window as unknown as { htmx?: unknown }).htmx),
+        ),
+        'the generated shell must load htmx on a public page',
+      ).toBe(true)
+
+      await page.locator('#listing-filter-location').fill('Back navigation')
+      await page.evaluate(() => {
+        ;(window as unknown as { __qsFilterPushSeen?: boolean })
+          .__qsFilterPushSeen = true
+      })
+      const filterResponse = page.waitForResponse(
+        (response) =>
+          response.url().includes('location=Back') &&
+          response.request().headers()['hx-request'] === 'true',
+      )
+      await page.getByRole('button', { name: 'Apply filters' }).click()
+      await filterResponse
+      await page.waitForURL(/[?&]location=Back/)
+      expect(
+        await page.evaluate(
+          () =>
+            (window as unknown as { __qsFilterPushSeen?: boolean })
+              .__qsFilterPushSeen === true,
+        ),
+        'the filter must swap the results through htmx instead of reloading the page',
+      ).toBe(true)
+
+      // htmx sends this request when Back misses its history cache; the server
+      // must answer with the full page, never the results fragment.
+      const restore = await page.request.get(
+        '/listings/?location=Back+navigation',
+        {
+          headers: {
+            'HX-Request': 'true',
+            'HX-History-Restore-Request': 'true',
+          },
+        },
+      )
+      expect(restore.status()).toBe(200)
+      const restored = await restore.text()
+      expect(restored.toLowerCase()).toContain('<!doctype html>')
+      expect(restored).toContain('Filter listings')
+      expect(restored).toContain('Back navigation')
+
+      await page.goto('/')
+      await page.goBack()
+      await page.waitForURL(/[?&]location=Back/)
+      const mainText = await page.locator('main').first().innerText()
+      expect(mainText).toContain('Filter listings')
+      await expect(page.locator('#listing-filter-location')).toHaveValue(
+        'Back navigation',
+      )
+      await expect(page.locator('#listing-results')).toBeVisible()
+    } finally {
+      await context.close()
+    }
+  })
+
+  test('the listing gallery passes axe and keyboard', async ({ browser }) => {
+    test.skip(
+      moduleFlags.listings !== true,
+      'listings module is not installed and enabled',
+    )
+
+    const context = await browser.newContext()
+    const page = await context.newPage()
+    try {
+      await page.goto('/listings/', { waitUntil: 'networkidle' })
+      const detailHref = await page.locator('main a[href]').evaluateAll(
+        (anchors) =>
+          anchors
+            .map((anchor) => anchor.getAttribute('href') ?? '')
+            .find((href) => /^\/listings\/[^/]+\/$/.test(href)),
+      )
+      if (detailHref === undefined) {
+        test.skip(true, 'no published listing has a detail page')
+        return
+      }
+      await page.goto(detailHref, { waitUntil: 'networkidle' })
+
+      const featuredImage = page.locator('main img').first()
+      if ((await featuredImage.count()) === 0) {
+        test.skip(true, 'the listing has no featured image')
+        return
+      }
+
+      // A featured image must open through the kit dialog from its real
+      // trigger: the shell loads Alpine and registers the kit components, so a
+      // keyboard user activating the trigger must see the gallery.
+      const trigger = page.locator('button.qs-dialog-trigger').first()
+      expect(
+        await trigger.count(),
+        'a listing featured image must render through the kit dialog trigger',
+      ).toBe(1)
+      await expect(trigger).toHaveAttribute('aria-haspopup', 'dialog')
+
+      const dialog = page.locator('dialog.qs-dialog').first()
+      await trigger.focus()
+      await page.keyboard.press('Enter')
+      await expect(dialog).toBeVisible()
+      await expect(page.locator('dialog .qs-dialog-title')).not.toHaveText('')
+
+      const accessibility = await new AxeBuilder({ page })
+        .withTags(AXE_TAGS)
+        .analyze()
+      expect(
+        accessibility.violations,
+        JSON.stringify(accessibility.violations, null, 2),
+      ).toEqual([])
+
+      await page.keyboard.press('Tab')
+      // The native modal keeps focus in the dialog or at its cyclic body stop,
+      // the same rule the kit's dialog keyboard test applies.
+      expect(
+        await page.evaluate(() => {
+          const element = document.querySelector('dialog.qs-dialog')
+          const active = document.activeElement
+          return (
+            element !== null &&
+            (element.contains(active) || active === document.body)
+          )
+        }),
+        'keyboard focus must stay inside the open gallery dialog',
+      ).toBe(true)
+      await expect(dialog).toBeVisible()
+
+      await page.keyboard.press('Escape')
+      await expect(dialog).toBeHidden()
+      expect(
+        await trigger.evaluate((element) => element === document.activeElement),
+        'Escape must return focus to the gallery trigger',
+      ).toBe(true)
+    } finally {
+      await context.close()
+    }
+  })
+})
+
+const THEME_STORAGE_KEY = 'qs-theme'
+
+/** The one inline executable script the generated document serves. */
+async function inlineScripts(page: Page): Promise<string[]> {
+  return page.evaluate(() =>
+    Array.from(document.querySelectorAll('script:not([src])'))
+      .filter((script) => !script.getAttribute('type'))
+      .map((script) => script.textContent ?? ''),
+  )
+}
+
+test.describe('dark mode', () => {
+  test('applies the stored preference before paint', async ({ browser }) => {
+    const context = await browser.newContext({ colorScheme: 'light' })
+    const page = await context.newPage()
+    try {
+      await page.addInitScript((key) => {
+        window.localStorage.setItem(key, 'dark')
+      }, THEME_STORAGE_KEY)
+      await page.goto('/', { waitUntil: 'domcontentloaded' })
+
+      expect(
+        await page.evaluate(() => ({
+          dark: document.documentElement.classList.contains('dark'),
+          colorScheme: document.documentElement.style.colorScheme,
+        })),
+        'the synchronous head bootstrap must apply the stored mode before the body renders',
+      ).toEqual({ dark: true, colorScheme: 'dark' })
+      await expect(page.locator('[data-qs-theme-toggle]')).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      )
+    } finally {
+      await context.close()
+    }
+  })
+
+  test('follows the OS preference when no preference is stored', async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({ colorScheme: 'dark' })
+    const page = await context.newPage()
+    try {
+      await page.addInitScript((key) => {
+        window.localStorage.removeItem(key)
+      }, THEME_STORAGE_KEY)
+      await page.goto('/', { waitUntil: 'domcontentloaded' })
+
+      expect(
+        await page.evaluate(() =>
+          document.documentElement.classList.contains('dark'),
+        ),
+        'an absent preference must follow prefers-color-scheme',
+      ).toBe(true)
+    } finally {
+      await context.close()
+    }
+  })
+
+  test('the header toggle persists the chosen mode', async ({ browser }) => {
+    const context = await browser.newContext({ colorScheme: 'light' })
+    const page = await context.newPage()
+    try {
+      await page.goto('/', { waitUntil: 'networkidle' })
+      const toggle = page.locator('[data-qs-theme-toggle]')
+      await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+
+      await toggle.click()
+      await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+      expect(
+        await page.evaluate(
+          (key) => window.localStorage.getItem(key),
+          THEME_STORAGE_KEY,
+        ),
+        'the toggle must write the explicit mode under the kit key',
+      ).toBe('dark')
+      expect(
+        await page.evaluate(() =>
+          document.documentElement.classList.contains('dark'),
+        ),
+      ).toBe(true)
+
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      expect(
+        await page.evaluate(() =>
+          document.documentElement.classList.contains('dark'),
+        ),
+        'the next page load must restore the stored mode',
+      ).toBe(true)
+      await expect(page.locator('[data-qs-theme-toggle]')).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      )
+    } finally {
+      await context.close()
+    }
+  })
+
+  test('serves one inline bootstrap hash', async ({ browser }) => {
+    const context = await browser.newContext()
+    const page = await context.newPage()
+    try {
+      const response = await page.goto('/', { waitUntil: 'domcontentloaded' })
+      expect(response?.status()).toBe(200)
+      const headers = response?.headers() ?? {}
+      const policy =
+        headers['content-security-policy']
+        ?? headers['content-security-policy-report-only']
+        ?? ''
+      const scriptSrc = policy
+        .split(';')
+        .map((directive) => directive.trim())
+        .find((directive) => directive.startsWith('script-src '))
+      expect(scriptSrc, 'the page must declare script-src').toBeTruthy()
+      const hashes = scriptSrc?.match(/'sha256-[^']+'/g) ?? []
+      const scripts = await inlineScripts(page)
+
+      expect(scripts, 'the shell serves exactly one inline script').toHaveLength(
+        1,
+      )
+      const digest = createHash('sha256')
+        .update(scripts[0])
+        .digest('base64')
+      expect(
+        hashes,
+        'script-src must allow only the kit bootstrap hash',
+      ).toEqual([`'sha256-${digest}'`])
+      expect(scriptSrc).not.toContain("'unsafe-inline'")
+      expect(scriptSrc).not.toContain("'unsafe-eval'")
+      expect(
+        await page.evaluate(() =>
+          Boolean(document.querySelector('head script:not([src])')),
+        ),
+        'the bootstrap must run from the document head',
+      ).toBe(true)
+    } finally {
+      await context.close()
+    }
+  })
+})

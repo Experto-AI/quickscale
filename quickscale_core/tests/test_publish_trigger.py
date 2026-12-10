@@ -82,14 +82,64 @@ def test_pypi_publish_resumes_a_partial_upload() -> None:
     assert publish_step["with"]["skip-existing"] == "true"
 
 
+def test_pypi_promotion_requires_the_verified_testpypi_candidate() -> None:
+    """Production promotes only after TestPyPI confirms the verified candidate."""
+    workflow = _workflow(_PUBLISH_WORKFLOW)
+    jobs = cast(dict[str, Any], workflow["jobs"])
+    pypi_job = cast(dict[str, Any], jobs["publish-pypi"])
+    testpypi_job = cast(dict[str, Any], jobs["publish-testpypi"])
+    verify_job = cast(dict[str, Any], jobs["verify-testpypi"])
+
+    assert pypi_job["needs"] == ["build", "candidate-smoke", "verify-testpypi"]
+    assert verify_job["needs"] == ["build", "candidate-smoke", "publish-testpypi"]
+    assert "continue-on-error" not in testpypi_job
+    assert "continue-on-error" not in verify_job
+
+    testpypi_steps = cast(list[dict[str, Any]], testpypi_job["steps"])
+    upload_step = next(
+        step for step in testpypi_steps if step.get("name") == "Publish to TestPyPI"
+    )
+    assert "continue-on-error" not in upload_step
+
+    steps = cast(list[dict[str, Any]], verify_job["steps"])
+    commands = "\n".join(cast(str, step.get("run", "")) for step in steps)
+    assert "scripts/check_release_published.py" in commands
+    assert "--index-url https://test.pypi.org/pypi" in commands
+    assert '--manifest "$GITHUB_WORKSPACE/candidate/release-candidate.json"' in commands
+    assert "sha256sum -c" in commands
+    assert "check-sums" in commands
+    verification_step = next(
+        step
+        for step in steps
+        if step.get("name") == "Verify TestPyPI distribution filenames and digests"
+    )
+    assert "continue-on-error" not in verification_step
+    download = next(
+        step for step in steps if step.get("name") == "Download release candidate"
+    )
+    assert cast(str, download["uses"]).startswith("actions/download-artifact@")
+    assert download["with"]["artifact-ids"] == "${{ needs.build.outputs.artifact_id }}"
+
+
 def test_published_release_is_verified_after_the_upload() -> None:
-    """Every distribution is checked against the index after publishing."""
+    """Every distribution and candidate file is checked against the index after publishing."""
     workflow = _workflow(_PUBLISH_WORKFLOW)
     verify_job = cast(dict[str, Any], workflow["jobs"]["verify-published"])
+    create_job = cast(dict[str, Any], workflow["jobs"]["create-release"])
 
-    assert verify_job["needs"] == "publish-pypi"
-    commands = "\n".join(
-        cast(str, step.get("run", ""))
-        for step in cast(list[dict[str, Any]], verify_job["steps"])
-    )
+    assert verify_job["needs"] == ["build", "publish-pypi"]
+    assert "verify-published" in create_job["needs"]
+    steps = cast(list[dict[str, Any]], verify_job["steps"])
+    commands = "\n".join(cast(str, step.get("run", "")) for step in steps)
     assert "scripts/check_release_published.py" in commands
+    assert "--manifest" in commands
+    assert "release-candidate.json" in commands
+    assert "sha256sum -c" in commands
+    assert "check-sums" in commands
+    assert '--manifest "$GITHUB_WORKSPACE/candidate/release-candidate.json"' in commands
+    download = next(
+        step for step in steps if step.get("name") == "Download release candidate"
+    )
+    assert cast(str, download["uses"]).startswith("actions/download-artifact@")
+    assert download["with"]["path"] == "candidate/"
+    assert download["with"]["artifact-ids"] == "${{ needs.build.outputs.artifact_id }}"

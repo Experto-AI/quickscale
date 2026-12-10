@@ -13,8 +13,11 @@ import pytest
 from quickscale_core.runtime import (
     DELETED_ADDRESS,
     REDACTED,
+    mark_safe_restore_detail,
+    redact_addresses,
     redact_names,
     replace_address,
+    safe_restore_detail,
 )
 
 
@@ -98,3 +101,19 @@ def test_redact_names_is_word_bounded(
     value: str, name: str, username: str, expected: str
 ) -> None:
     assert redact_names(value, name=name, username=username) == expected
+
+
+def test_redact_addresses_replaces_every_complete_address() -> None:
+    assert redact_addresses("Contact test@example.com now") == "Contact [redacted] now"
+    assert redact_addresses("no address here") == "no address here"
+
+
+def test_safe_restore_detail_requires_the_current_marker() -> None:
+    """Only a detail written by the current code is rendered, never a legacy one."""
+    legacy = "Post-restore forward migration failed for target db (exit 1)."
+    assert safe_restore_detail(legacy) is None
+    assert safe_restore_detail(mark_safe_restore_detail(legacy)) == legacy
+    assert (
+        safe_restore_detail(mark_safe_restore_detail("Contact test@example.com"))
+        == "Contact [redacted]"
+    )

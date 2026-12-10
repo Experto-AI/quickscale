@@ -9,8 +9,8 @@ are checked for each category.
 Negative detection tests verify that the gate catches missing
 ``organization_id`` columns, missing ``TenantManager`` declarations,
 and unaccounted or double-accounted models. Static completed-remediation
-cases retain the parent seams while the registry requires zero pending
-entries.
+cases retain the parent seams, and the only pending-remediation entries are
+the reviewed tenant-to-tenant ManyToMany through-table deferrals.
 
 PostgreSQL-only RLS assertions are gated behind
 ``@pytest.mark.skipif`` and disabled on SQLite (the default test DB).
@@ -37,19 +37,27 @@ from quickscale_modules_orgs.current_org import (
     set_current_org_id,
 )
 from quickscale_modules_orgs.managers import TenantManager
+from quickscale_modules_orgs.models import TenantModel
 from quickscale_modules_orgs.tenancy import (
+    TENANT_M2M_DEFERRAL_REASON,
     TenantTableStatus,
     apply_force_rls,
+    get_derived_registry_overview,
+    get_tenant_m2m_through_models,
     get_tenant_models,
     table_has_force_rls,
+    tenant_m2m_through_gaps,
 )
-from tests._tenant_table_registry import TENANT_TABLE_REGISTRY
+from tests._tenant_table_registry import (
+    KNOWN_UNPROTECTED_TENANT_M2M,
+    TENANT_TABLE_REGISTRY,
+)
 
 # ---------------------------------------------------------------------------
 # Which app labels fall under conformance-gate coverage?
 # ---------------------------------------------------------------------------
 
-QS_APP_PREFIX = "quickscale_"
+MODULE_APP_LABEL_PREFIX = "quickscale_"
 
 #: Every installed tenant-to-tenant foreign key from a QuickScale module child
 #: table, derived from model metadata — never hand-listed — so a new reference
@@ -60,7 +68,7 @@ _TENANT_REFERENCES: tuple[TenantReference, ...] = tuple(
     reference
     for reference in get_tenant_references()
     if reference.exempt_reason is None
-    and reference.model_label.split(".", 1)[0].startswith(QS_APP_PREFIX)
+    and reference.model_label.split(".", 1)[0].startswith(MODULE_APP_LABEL_PREFIX)
 )
 
 #: Every distinct child table carrying a derived tenant reference.
@@ -69,10 +77,35 @@ _TENANT_REFERENCE_CHILD_TABLES: tuple[str, ...] = tuple(
 )
 
 
+#: Synthetic tenant endpoints used only to prove that a *new* tenant-to-tenant
+#: ManyToMany is derived from its relation endpoints and fails the gate.  The
+#: app label is deliberately not installed, so the probe never reaches the
+#: installed-model walk, the database or the conformance registries.
+_PROBE_APP_LABEL = "tenant_m2m_probe"
+
+
+class _TenantM2MTarget(TenantModel):
+    """Synthetic tenant endpoint for the new-M2M negative control."""
+
+    class Meta:
+        app_label = _PROBE_APP_LABEL
+        managed = False
+
+
+class _TenantM2MSource(TenantModel):
+    """Synthetic tenant source whose M2M creates a new through table."""
+
+    targets = models.ManyToManyField(_TenantM2MTarget, related_name="+")
+
+    class Meta:
+        app_label = _PROBE_APP_LABEL
+        managed = False
+
+
 def _is_qs_model(model: type[models.Model]) -> bool:
     """Return True for models belonging to a QuickScale module."""
     app_label: str = model._meta.app_label
-    return app_label.startswith(QS_APP_PREFIX)
+    return app_label.startswith(MODULE_APP_LABEL_PREFIX)
 
 
 def _is_concrete(model: type[models.Model]) -> bool:
@@ -995,27 +1028,114 @@ def test_abstract_registry_entries_are_abstract() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Registry must have exact pending-remediation count of 0
+# Tenant-to-tenant ManyToMany through-table deferrals
 # ---------------------------------------------------------------------------
 
 
-def test_exactly_zero_pending_remediation_entries() -> None:
-    """There must be zero pending-remediation entries.
+def _tenant_m2m_labels(
+    through_models: list[type[models.Model]],
+) -> set[tuple[str, str]]:
+    """Return ``(app_label, model_name)`` labels for derived through models."""
+    return {(through._meta.app_label, through.__name__) for through in through_models}
 
-    After the remediation, all remaining forms child/detail tables — FormField,
-    FormSubmission, and FormFieldValue — are promoted to ENROLLED with
-    direct organization_id + FORCE-RLS.
+
+def test_known_unprotected_tenant_m2m_deferrals_match_derived_set() -> None:
+    """The derived tenant-to-tenant tables are exactly the reviewed deferrals.
+
+    The set is derived from relation endpoints, so it does not trust the
+    registry literal.  The three existing tables pass with their deferral
+    reason; any fourth table changes the derived set and fails here until it
+    is either protected or explicitly reviewed.
     """
-    pending = [
-        e
-        for e in TENANT_TABLE_REGISTRY
-        if e.status == TenantTableStatus.PENDING_REMEDIATION
-    ]
-    assert len(pending) == 0, (
-        f"Expected 0 PENDING_REMEDIATION entries (remediation complete), "
-        f"but found {len(pending)}. "
-        f"Entries: {[(e.app_label, e.model_name) for e in pending]}"
+    derived = _tenant_m2m_labels(get_tenant_m2m_through_models())
+    known = set(KNOWN_UNPROTECTED_TENANT_M2M)
+    assert derived == known, (
+        f"Derived tenant-to-tenant ManyToMany through tables ({sorted(derived)}) "
+        f"differ from the reviewed deferrals ({sorted(known)}). A new tenant "
+        "M2M must be protected with an organization-scoped through model or "
+        "recorded in KNOWN_UNPROTECTED_TENANT_M2M after review."
     )
+
+    pending = {
+        (entry.app_label, entry.model_name)
+        for entry in TENANT_TABLE_REGISTRY
+        if entry.status == TenantTableStatus.PENDING_REMEDIATION
+    }
+    assert pending == known, (
+        f"PENDING_REMEDIATION registry entries ({sorted(pending)}) differ from "
+        f"the reviewed tenant M2M deferrals ({sorted(known)})."
+    )
+
+    for entry in TENANT_TABLE_REGISTRY:
+        if (entry.app_label, entry.model_name) not in known:
+            continue
+        assert entry.reason == TENANT_M2M_DEFERRAL_REASON, (
+            f"{entry.app_label}.{entry.model_name} must carry the shared "
+            "tenant M2M deferral reason."
+        )
+        assert "migration release" in entry.reason
+
+
+def test_derived_overview_records_known_tenant_m2m_as_pending() -> None:
+    """The marker-derived overview reports each known table as deferred."""
+    overview = {
+        (entry.app_label, entry.model_name): entry
+        for entry in get_derived_registry_overview()
+    }
+    for key in KNOWN_UNPROTECTED_TENANT_M2M:
+        entry = overview[key]
+        assert entry.status == TenantTableStatus.PENDING_REMEDIATION, (
+            f"{key[0]}.{key[1]} must be PENDING_REMEDIATION in the derived "
+            f"overview, got {entry.status}."
+        )
+        assert entry.reason == TENANT_M2M_DEFERRAL_REASON
+
+
+def test_new_tenant_m2m_through_table_fails_the_gate() -> None:
+    """A tenant M2M outside the reviewed deferrals is a gate failure."""
+    synthetic = get_tenant_m2m_through_models([_TenantM2MSource])
+    assert _tenant_m2m_labels(synthetic), (
+        "The synthetic tenant M2M must be derived from its relation endpoints."
+    )
+
+    gaps = tenant_m2m_through_gaps(KNOWN_UNPROTECTED_TENANT_M2M, [_TenantM2MSource])
+    assert _tenant_m2m_labels(gaps) == _tenant_m2m_labels(synthetic), (
+        "A new tenant-to-tenant through table must be reported as a conformance gap."
+    )
+
+
+def test_tenant_m2m_check_lists_the_known_tables() -> None:
+    """The warning check lists every derived tenant-to-tenant through table."""
+    from quickscale_modules_orgs.checks import check_tenant_m2m_through_tables
+
+    messages = check_tenant_m2m_through_tables(app_configs=None)
+    expected = {
+        f"{entry.app_label}.{entry.model_name}"
+        for entry in TENANT_TABLE_REGISTRY
+        if entry.status == TenantTableStatus.PENDING_REMEDIATION
+    }
+    assert {message.id for message in messages} == {"quickscale_orgs.W008"}
+    assert len(messages) == len(expected)
+    for message in messages:
+        assert "no organization column or FORCE-RLS policy" in message.msg
+        assert any(label in message.msg for label in expected)
+
+
+def test_tenant_m2m_check_reports_derivation_failure(monkeypatch: Any) -> None:
+    """A derivation failure is reported as W008 instead of escaping the check."""
+    from quickscale_modules_orgs import _checks_declarations
+    from quickscale_modules_orgs import checks as checks_module
+
+    def _raise() -> list[type[models.Model]]:
+        raise RuntimeError("synthetic derivation failure")
+
+    monkeypatch.setattr(_checks_declarations, "get_tenant_m2m_through_models", _raise)
+
+    messages = checks_module.check_tenant_m2m_through_tables(app_configs=None)
+
+    assert len(messages) == 1
+    assert messages[0].id == "quickscale_orgs.W008"
+    assert "Failed to derive" in messages[0].msg
 
 
 # ---------------------------------------------------------------------------

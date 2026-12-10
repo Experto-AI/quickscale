@@ -9,7 +9,6 @@ resolves collaborators through the sibling modules that define them
 
 from __future__ import annotations
 
-import shlex as shlex
 from pathlib import (
     Path as Path,
 )
@@ -157,9 +156,12 @@ from quickscale_cli.commands._types import ApplyContext as ApplyContext
 from quickscale_cli.commands._types import EmbedModulesResult as EmbedModulesResult
 import quickscale_cli.commands.apply_support as _apply_support
 import quickscale_cli.commands.contract_vintage as _contract_vintage
+import quickscale_cli.commands.interaction as _interaction
 import quickscale_cli.commands._generation as _generation
 import quickscale_cli.commands._split_refs as _split_refs
 import quickscale_cli.commands._context as _context
+import quickscale_cli.utils.module_checkpoints as _module_checkpoints
+import quickscale_cli.commands._config as _config
 import quickscale_cli.commands._steps as _steps
 
 
@@ -185,6 +187,18 @@ import quickscale_cli.commands._steps as _steps
     "--no-modules",
     is_flag=True,
     help="Skip module embedding",
+)
+@click.option(
+    "--discard-recovery",
+    is_flag=True,
+    help=(
+        "Discard an interrupted apply's recovery pointer and run a fresh "
+        "apply from the first step. Review the project first; no local or "
+        "remote effect is rolled back. A changed desired configuration or "
+        "split-ref selection is refused while a generated scaffold or "
+        "an unresolved module prefix would be reused; re-run with the original "
+        "intent or reconcile it first."
+    ),
 )
 @click.option(
     "--split-ref",
@@ -215,20 +229,26 @@ import quickscale_cli.commands._steps as _steps
     "--confirm-contract-adoption",
     is_flag=True,
     help=(
-        "Record the generated-project contract adoption in .quickscale/state.yml "
-        "and proceed."
+        "Proceed for this invocation and record only the generated-project "
+        "contract steps whose check passes. Each unadopted manual step's "
+        "content/hash check is verified first; a failing step stays "
+        "unrecorded and is named, and no longer blocks this run. Complete the "
+        "manual steps 'quickscale status' lists to record them."
     ),
 )
+@_interaction.non_interactive_option
 def apply(
     config: str,
     force: bool,
     no_docker: bool,
     no_modules: bool,
+    discard_recovery: bool,
     split_refs: tuple[str, ...],
     split_refs_from_branches: bool,
     verbose_docker: bool,
     acknowledge_contract_vintage: bool,
     confirm_contract_adoption: bool,
+    non_interactive: bool,
 ) -> None:
     """
     Execute project configuration from quickscale.yml.
@@ -236,11 +256,22 @@ def apply(
     Generates a Django project based on the configuration file,
     embeds selected modules, and optionally starts Docker services.
 
-    Apply is resumable from the first unsatisfied step when a
-    recovery checkpoint exists (.quickscale/apply-recovery.yml).
+    Resume requires matching configuration and invocation options. An
+    untouched first provision requires a vacant target; for a first provision,
+    an earlier startup attempt without evidence refuses automatic retry. An
+    established project with a verified owner and recorded target can re-prove
+    the target at a startup retry and capture the evidence a later
+    migration-only retry uses; a migration-only retry requires matching saved
+    Compose, daemon, volume and database evidence. A changed, missing or
+    unsettled target refuses and names the settlement procedure.
+    To resume a valid checkpoint, re-run apply with the original configuration
+    and options. Use --discard-recovery only to intentionally start over after
+    reconciling prior effects. It neither rolls back effects nor authorizes
+    reuse of an occupied Docker target.
     Steps 11-16 are gated behind a destructive/remote confirmation
     prompt: the operator must explicitly confirm before Docker startup,
-    database migrations, Railway deploy, or state finalization proceed.
+    database migrations, Railway deploy, or state finalization proceed;
+    --yes accepts that prompt's declared default for unattended runs.
 
     \b
     Execution Order:
@@ -269,6 +300,15 @@ def apply(
     split_ref_overrides = _split_refs._parse_split_ref_overrides(split_refs)
     config_path = Path(config)
     output_path = _context._resolve_apply_preflight(config_path)
+    if output_path.is_symlink():
+        raise click.ClickException(
+            f"The apply target is a symbolic link: {output_path}"
+        )
+    state_dir = output_path / ".quickscale"
+    if state_dir.is_symlink():
+        raise click.ClickException(
+            f"The apply target's state directory is a symbolic link: {state_dir}"
+        )
     _context._enforce_apply_contract_vintage_preflight(
         config_path,
         output_path,
@@ -278,13 +318,29 @@ def apply(
 
     # Prepare context
     ctx = _context._prepare_apply_context(config_path)
+    context_root = getattr(ctx, "output_path", None)
+    if isinstance(context_root, Path) and context_root != output_path:
+        raise click.ClickException(
+            "The desired configuration's project root changed while apply "
+            f"prepared its preflight: {config_path}. Re-run 'quickscale apply'."
+        )
     ctx.confirm_contract_adoption = confirm_contract_adoption
+    ctx.acknowledge_contract_vintage = acknowledge_contract_vintage
+    ctx.discard_recovery = discard_recovery
     _contract_vintage.enforce_shipped_contract_vintage(
         ctx.existing_state,
         set(ctx.qs_config.modules)
         | set(ctx.existing_state.modules if ctx.existing_state else ()),
         operation="'quickscale apply'",
         acknowledged=acknowledge_contract_vintage or confirm_contract_adoption,
+        allow_mechanical_steps=True,
+        applied_mechanical_classes=_contract_vintage.applied_mechanical_step_classes(
+            ctx.output_path
+        ),
+        confirming=confirm_contract_adoption,
+        project_path=ctx.output_path,
+        writes_managed_files=True,
+        records_verified_steps=True,
     )
     if split_refs_from_branches:
         split_ref_overrides = _split_refs._expand_split_refs_from_branches(ctx)
@@ -302,28 +358,42 @@ def apply(
     # _execute_apply_steps (CR-F26-001).
     has_pending_provenance_repair = _context._provenance_repair_might_be_needed(ctx)
 
+    # A normalization-only desired change has no config delta, but it still
+    # needs the lock: the write happens only after the project is admitted,
+    # so this case must not exit through the pre-lock no-op gate.
+    has_pending_normalization = _config._normalization_pending(ctx)
+
     # Adoption-only confirmation: a project whose configuration is unchanged
-    # still needs a path to record the confirmed adoption (SA207).  The record
-    # is written under the same advisory lock the mutating path uses.
+    # still needs a path to record the confirmed adoption, and a project that
+    # can prove its steps records them with no flag.  The record is written
+    # under the same advisory lock the mutating path uses.
     if (
-        confirm_contract_adoption
+        _context._context_needs_adoption_refresh(ctx)
         and ctx.existing_state is not None
         and not ctx.delta.has_changes
         and not ctx.has_pending_post_embed_recovery
         and not has_pending_provenance_repair
     ):
-        adopted = _context._record_confirmed_adoption(ctx)
+        adopted = _context._record_adoption(
+            ctx,
+            automatic=not confirm_contract_adoption,
+            no_modules=no_modules,
+            no_docker=no_docker,
+            split_ref_overrides=split_ref_overrides,
+            split_refs_from_branches=split_refs_from_branches,
+        )
         if adopted is None:
             # A concurrent apply landed between the pre-lock read and the
             # lock.  The desired configuration in memory may be stale, so do
-            # not act on it: ask the operator to re-run against the current
-            # state instead of applying a stale desired snapshot.
+            # not act on it: ask the operator to re-run their actual command
+            # against the current state.  Do not print a rebuilt command here:
+            # it would drop the operator's other options, and adding the
+            # confirmation flag would widen a mechanical retry into a full
+            # manual adoption.
             click.secho(
                 "\n⚠️  The project configuration changed while waiting for "
-                "the state lock. Re-run the same command "
-                f"(quickscale apply {shlex.quote(str(config))} "
-                "--confirm-contract-adoption) to "
-                "apply the current configuration.",
+                "the state lock. Re-run the original command to apply the "
+                "current configuration.",
                 fg="yellow",
                 err=True,
             )
@@ -337,29 +407,46 @@ def apply(
         return
 
     # Handle delta and existing state
-    _context._handle_delta_and_existing_state(
-        ctx.delta,
-        ctx.existing_state,
-        has_pending_post_embed_recovery=ctx.has_pending_post_embed_recovery,
-        has_pending_provenance_repair=has_pending_provenance_repair,
-    )
+    try:
+        _context._handle_delta_and_existing_state(
+            ctx.delta,
+            ctx.existing_state,
+            has_pending_post_embed_recovery=ctx.has_pending_post_embed_recovery,
+            has_pending_provenance_repair=has_pending_provenance_repair,
+            has_pending_normalization=has_pending_normalization,
+            non_interactive=non_interactive,
+        )
+    except _interaction.NoChangesRequired:
+        _interaction.exit_success()
 
-    # Check output directory
-    _generation._check_output_directory(ctx.output_path, ctx.existing_state, force)
+    # Check output directory.  A verified first-provision retry already
+    # generated its target; admit it without --force so the interrupted run
+    # resumes instead of replacing it.
+    _generation._check_output_directory(
+        ctx.output_path,
+        ctx.existing_state,
+        force,
+        first_provision_retry=_module_checkpoints.first_provision_retry_verified(ctx),
+    )
 
     show_docker_output = _apply_support._confirm_apply(
         ctx,
         no_docker=no_docker,
         verbose_docker=verbose_docker,
+        non_interactive=non_interactive,
     )
 
     # Execute apply steps
-    _steps._execute_apply_steps(
-        ctx,
-        force,
-        no_docker,
-        no_modules,
-        show_docker_output,
-        split_ref_overrides,
-        split_refs_from_branches=split_refs_from_branches,
-    )
+    try:
+        _steps._execute_apply_steps(
+            ctx,
+            force,
+            no_docker,
+            no_modules,
+            show_docker_output,
+            split_ref_overrides,
+            split_refs_from_branches=split_refs_from_branches,
+            non_interactive=non_interactive,
+        )
+    except _interaction.NoChangesRequired:
+        _interaction.exit_success()

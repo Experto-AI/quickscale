@@ -8,6 +8,7 @@ from dataclasses import replace
 import pytest
 
 from scripts import check_module_conventions as checker
+from scripts.module_conventions.rules_identity import RULE_37_ALLOWED_STRING_SITES
 from scripts.tests_module_conventions._support import (
     _corpus,
     _golden_module,
@@ -961,11 +962,11 @@ def test_module_list_controls() -> None:
                 "    Spec(module='gamma'),\n"
                 ")\n"
             ),
-            "runtime/seam.py": (
-                "_SEAM_MODULE_PATHS = (\n"
-                "    ('alpha', '{% url one %}'),\n"
-                "    ('beta', '{% url two %}'),\n"
-                "    ('gamma', '{% url three %}'),\n"
+            "runtime/urls.py": (
+                "_TEMPLATE_MODULE_URLS = (\n"
+                "    ('alpha', 'a', 'b'),\n"
+                "    ('beta', 'a', 'b'),\n"
+                "    ('gamma', 'a', 'b'),\n"
                 ")\n"
             ),
         },
@@ -1104,9 +1105,169 @@ def test_module_knowledge_branch_and_constant_controls() -> None:
     assert checker.rule_37_module_lists(runtime_lookup) == []
     media_descriptor = replace(
         _corpus(_golden_module("storage")),
-        core_files={"dr_engine/_media.py": "def copy(runtime):\n    return runtime['storage']\n"},
+        core_files={
+            "dr_engine/_media_transfer.py": "def copy(runtime):\n    return runtime['storage']\n"
+        },
     )
     assert checker.rule_37_module_lists(media_descriptor) == []
+
+
+def test_string_form_module_name_controls() -> None:
+    """Rule 37 reads module identities in core and kit strings (SA440)."""
+    corpus = _corpus(
+        _golden_module("alpha"),
+        _golden_module("backups"),
+        _golden_module("orgs"),
+    )
+    package = replace(
+        corpus,
+        core_files={
+            "dr_engine/_probe.py": (
+                "from importlib import import_module\n\n"
+                '_load = import_module("quickscale_modules_alpha.services")\n'
+            )
+        },
+    )
+    assert any(
+        "names module 'alpha' in a string: quickscale_modules_alpha" in violation
+        for violation in checker.rule_37_module_lists(package)
+    )
+    settings_read = replace(
+        corpus,
+        core_files={"runtime/_probe.py": 'X = getattr(settings, "QS_BACKUPS_ENABLED", False)\n'},
+    )
+    assert any(
+        "names module 'backups' in a string: QS_BACKUPS_ENABLED" in violation
+        for violation in checker.rule_37_module_lists(settings_read)
+    )
+    environment_read = replace(
+        corpus,
+        core_files={"dr_engine/recovery.py": 'X = os.getenv("QS_BACKUPS_ALLOW_RESTORE", "")\n'},
+    )
+    assert any(
+        "names module 'backups' in a string: QS_BACKUPS_ALLOW_RESTORE" in violation
+        for violation in checker.rule_37_module_lists(environment_read)
+    )
+    install_check = replace(
+        corpus,
+        core_files={"runtime/purge_probe.py": 'X = apps.is_installed("quickscale_modules_orgs")\n'},
+    )
+    assert any(
+        "names module 'orgs' in a string: quickscale_modules_orgs" in violation
+        for violation in checker.rule_37_module_lists(install_check)
+    )
+    template_path = replace(
+        corpus,
+        core_files={"dr_engine/_probe.py": '_BANNER = "quickscale_orgs/_debug_banner.html"\n'},
+    )
+    assert any(
+        "names module 'orgs' in a string: quickscale_orgs/" in violation
+        for violation in checker.rule_37_module_lists(template_path)
+    )
+    app_label = replace(
+        corpus,
+        core_files={"dr_engine/_probe.py": '_LABEL = "quickscale_orgs"\n'},
+    )
+    assert any(
+        "names module 'orgs' in a string: quickscale_orgs" in violation
+        for violation in checker.rule_37_module_lists(app_label)
+    )
+    kit = replace(
+        corpus,
+        product_files={
+            **corpus.product_files,
+            "quickscale_ui/src/quickscale_ui/templatetags/_probe.py": (
+                '_APP = "quickscale_modules_alpha"\n'
+            ),
+        },
+    )
+    assert any(
+        "rule 37: kit/templatetags/_probe.py:1 names module 'alpha' in a string" in violation
+        for violation in checker.rule_37_module_lists(kit)
+    )
+    docstring = replace(
+        corpus,
+        core_files={"dr_engine/_probe.py": '"""The quickscale_modules_alpha package."""\n'},
+    )
+    assert checker.rule_37_module_lists(docstring) == []
+    core_owned = replace(
+        corpus,
+        core_files={
+            "runtime/_probe.py": (
+                'X = getattr(settings, "QS_PUBLIC_CACHING", False)\n'
+                'Y = os.getenv("QS_SKIP_POETRY_LOCK")\n'
+            )
+        },
+    )
+    assert checker.rule_37_module_lists(core_owned) == []
+    accepted = replace(
+        corpus,
+        core_files={
+            "runtime/urls.py": "_TEMPLATE_MODULE_URLS = (('alpha', 'a', 'b'),)\n",
+            "contracts/module_options.py": (
+                'def gate(name):\n    return name == "QS_BACKUPS_ALLOW_RESTORE"\n'
+            ),
+        },
+        product_files={
+            **corpus.product_files,
+            "quickscale_ui/src/quickscale_ui/templatetags/_shell.py": (
+                '_ORGS_APP = "quickscale_modules_orgs"\n'
+                '_BANNER = "quickscale_orgs/_debug_banner.html"\n'
+            ),
+        },
+    )
+    assert checker.rule_37_module_lists(accepted) == []
+
+
+def test_rule_37_cross_database_source_site_is_listed(monkeypatch) -> None:
+    """The source-history site is listed; removing its entry fails the check."""
+    from scripts.module_conventions import rules_identity
+
+    corpus = replace(
+        _corpus(_golden_module("backups")),
+        core_files={
+            "dr_engine/_cross_database.py": (
+                'SOURCE_DB_URL_ENV_VAR = "QS_BACKUPS_SOURCE_DB_URL"\n'
+            ),
+            "dr_engine/_connection.py": 'BACKUP_DB_URL_ENV_VAR = "QS_BACKUPS_DB_URL"\n',
+        },
+    )
+    assert checker.rule_37_module_lists(corpus) == []
+    without_site = {
+        key: site
+        for key, site in RULE_37_ALLOWED_STRING_SITES.items()
+        if key != ("core", "dr_engine/_cross_database.py", "backups")
+    }
+    monkeypatch.setattr(rules_identity, "RULE_37_ALLOWED_STRING_SITES", without_site)
+    findings = checker.rule_37_module_lists(corpus)
+    assert any(
+        "dr_engine/_cross_database.py" in finding
+        and "names module 'backups' in a string: QS_BACKUPS_SOURCE_DB_URL" in finding
+        for finding in findings
+    )
+
+
+def test_rule_37_string_sites_state_reason_trigger_and_fix() -> None:
+    """Every string-form exception records why, when it retires, and its fix."""
+    assert RULE_37_ALLOWED_STRING_SITES
+    for key, site in RULE_37_ALLOWED_STRING_SITES.items():
+        assert site.reason.strip(), key
+        assert site.trigger.strip(), key
+        assert site.fix.strip(), key
+
+
+def test_rule_37_incomplete_string_site_fails_the_check(monkeypatch) -> None:
+    """The convention entrypoint fails an exception missing its metadata."""
+    from scripts.module_conventions import rules_identity
+
+    incomplete = {
+        ("core", "runtime/_probe.py", "alpha"): rules_identity.Rule37Site(
+            reason="", trigger="SA999", fix="move it"
+        )
+    }
+    monkeypatch.setattr(rules_identity, "RULE_37_ALLOWED_STRING_SITES", incomplete)
+    findings = checker.rule_37_module_lists(_corpus(_golden_module("alpha")))
+    assert any("exception for 'alpha' omits reason" in finding for finding in findings)
 
 
 def test_module_list_template_control() -> None:
@@ -1194,8 +1355,7 @@ def test_module_list_template_control() -> None:
         route_corpus,
         core_files={
             "runtime/urls.py": (
-                "PATTERNS = [re_path(r'^orgs/(?!api(?:/|$))[^/]+/"
-                "(blog|listings|members|settings)/?$', view)]\n"
+                "_TEMPLATE_MODULE_URLS = (('blog', 'a', 'b'), ('listings', 'a', 'b'))\n"
             )
         },
     )
@@ -1261,9 +1421,7 @@ def test_single_name_template_branch_and_constant_control() -> None:
     assert checker.rule_37_module_lists(derived) == []
     envelope = replace(
         corpus,
-        core_files={
-            "generator/templates/project_name/config.j2": ("QUICKSCALE_FRONTEND_ORIGIN=example\n")
-        },
+        core_files={"generator/templates/project_name/config.j2": ("QS_FRONTEND_ORIGIN=example\n")},
     )
     assert checker.rule_37_module_lists(envelope) == []
     # The theme's declared module surface is the recorded exception.
@@ -1271,7 +1429,7 @@ def test_single_name_template_branch_and_constant_control() -> None:
         corpus,
         core_files={
             "generator/templates/themes/showcase_react/templates/index.html.j2": (
-                "QUICKSCALE_FRONTEND_ORIGIN\n"
+                "QS_FRONTEND_ORIGIN\n"
             )
         },
     )

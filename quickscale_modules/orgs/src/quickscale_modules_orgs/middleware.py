@@ -128,9 +128,9 @@ class TenantMiddleware:
 
     Orgs-module management paths (``/orgs/``, ``/orgs/new/``,
     ``/orgs/invitations/...``, ``/orgs/<slug>/``, ``/orgs/<slug>/members/...``,
-    ``/orgs/<slug>/settings/``, and all ``/orgs/api/...``) pass through
-    without org resolution — the views own membership and access control
-    for those routes.
+    ``/orgs/<slug>/settings/``, ``/orgs/<slug>/select/``, and all
+    ``/orgs/api/...``) pass through without org resolution — the views own
+    membership and access control for those routes.
 
     All other paths under ``/orgs/<slug>/`` go through org resolution
     (fail-closed).  Unknown segments are not treated as management bypass.
@@ -300,6 +300,16 @@ class TenantMiddleware:
         if path.startswith(api):
             return True
 
+        # The slugless banner exit is the one root debug route; admit only
+        # its exact reversed path so an organization slug named ``debug``
+        # keeps normal resolution.
+        try:
+            debug_exit = _path_info(reverse("quickscale_orgs:debug_exit_root"))
+        except NoReverseMatch:
+            debug_exit = None
+        if debug_exit is not None and path == debug_exit:
+            return True
+
         # For the org-scoped pages under the index prefix, inspect what
         # follows the mount, relative to the mount itself, so a nested mount
         # keeps the same classification.
@@ -317,7 +327,7 @@ class TenantMiddleware:
             # segments[0] is the slug; segments[1] follows it.
             next_segment = segments[1]
             # Known management sub-paths.
-            if next_segment in ("members", "settings"):
+            if next_segment in ("members", "settings", "select"):
                 return True
             # VIEW-AS debug paths — bypass org resolution so the debug
             # views can activate/exit without an active session org.
@@ -330,6 +340,6 @@ class TenantMiddleware:
 
     @staticmethod
     def _is_saas_mode() -> bool:
-        # QUICKSCALE_ORGS_MODE is guaranteed by the boot guard in
+        # QS_ORGS_MODE is guaranteed by the boot guard in
         # QuickscaleOrgsConfig.ready() — direct access, no fallback.
-        return settings.QUICKSCALE_ORGS_MODE == "saas"
+        return settings.QS_ORGS_MODE == "saas"

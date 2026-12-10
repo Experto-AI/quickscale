@@ -12,6 +12,8 @@ import configparser
 import os
 import re
 
+from scripts.module_conventions.core import module_packages
+
 # Rule 36's bounded relaxations: the section may turn off the three standard
 # strictness flags and disable only the ``var-annotated`` error code.  Any
 # other setting is allowed when it is not a relaxation — "stricter is allowed"
@@ -238,15 +240,19 @@ def _mypy_section_findings(
 
 def _module_typecheck_findings(module_name: str, parser: configparser.RawConfigParser) -> list[str]:
     """Return rule 36's findings for one module's mypy.ini configuration."""
-    section = RULE_36_SECTION_TEMPLATE.format(module=module_name)
-    module_glob = RULE_36_MODULE_GLOB.format(module=module_name)
-    targeting = _mypy_targeting_sections(parser, module_glob)
+    packages = module_packages(module_name)
+    sections = tuple(f"mypy-{package}.*" for package in packages)
+    targeting: set[str] = set()
+    for package in packages:
+        targeting.update(_mypy_targeting_sections(parser, package))
     violations = [
         f"rule 36: {module_name}: mypy.ini declares an extra section [{extra}]"
-        for extra in sorted(name for name in targeting if name != section)
+        for extra in sorted(name for name in targeting if name not in sections)
     ]
-    if section not in targeting:
-        violations.append(f"rule 36: {module_name}: mypy.ini has no [{section}] section")
+    present = [section for section in sections if section in targeting]
+    if not present:
+        violations.append(f"rule 36: {module_name}: mypy.ini has no [{sections[0]}] section")
         return violations
-    violations.extend(_mypy_section_findings(module_name, section, parser))
+    for section in present:
+        violations.extend(_mypy_section_findings(module_name, section, parser))
     return violations

@@ -29,6 +29,7 @@ import fcntl
 import os
 import secrets
 import socket
+import stat
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -137,6 +138,46 @@ class AdvisoryLock:
         """Return True if this instance currently holds the lock."""
         return self._acquired
 
+    def verify_ownership(self) -> bool:
+        """Return whether the lock pathname still names this acquisition.
+
+        A caller that publishes by pathname verifies this immediately before
+        a staged move: a renamed project directory, a removed lock, a different
+        inode, or a same-inode replacement with another owner's token means the
+        caller no longer owns the destination it admitted.  An unreadable path
+        is reported as False.
+        """
+        ownership = self._releasable_ownership()
+        if ownership is None:
+            return False
+        acquired_identity, acquired_pid, acquisition_token = ownership
+        try:
+            descriptor = os.open(
+                self.lock_path,
+                os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW,
+            )
+        except OSError:
+            return False
+        try:
+            if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+                return False
+            if _file_identity_from_descriptor(descriptor) != acquired_identity:
+                return False
+            if not _descriptor_matches_owner(
+                descriptor,
+                acquired_pid=acquired_pid,
+                acquisition_token=acquisition_token,
+            ):
+                return False
+            # The descriptor outlives the pathname it was opened at: a
+            # replacement detaches it while the old inode and its metadata
+            # still match.  Re-resolve the path after the descriptor read.
+            return _path_matches_identity(self.lock_path, acquired_identity)
+        except OSError, UnicodeError, yaml.YAMLError:
+            return False
+        finally:
+            os.close(descriptor)
+
     def acquire(self) -> AdvisoryLockMetadata:
         """Acquire the advisory lock.
 
@@ -190,17 +231,32 @@ class AdvisoryLock:
             )
             _write_all(fd, payload.encode("utf-8"))
         except OSError as error:
-            try:
-                current_identity = _file_identity_from_path(self.lock_path)
-            except FileNotFoundError:
-                current_identity = None
-            if current_identity == acquired_identity:
-                self.lock_path.unlink(missing_ok=True)
+            self._remove_created_lock(acquired_identity)
             raise AdvisoryLockError(
                 f"Failed to acquire advisory lock {self.lock_path}: {error}"
             ) from error
+        except BaseException:
+            # A cancellation after the exclusive create must not strand the
+            # lock file.  The interrupted call may have been the identity read
+            # itself, so recover it from the still-open descriptor before
+            # removing only the inode this acquisition created.
+            identity = acquired_identity
+            if identity is None:
+                try:
+                    info = os.fstat(fd)
+                    identity = (info.st_dev, info.st_ino)
+                except OSError:
+                    identity = None
+            self._remove_created_lock(identity)
+            raise
         finally:
-            os.close(fd)
+            try:
+                os.close(fd)
+            except BaseException:
+                # A cancellation at the close boundary must still release
+                # the created pathname before registration.
+                self._remove_created_lock(acquired_identity)
+                raise
 
         self._acquired = True
         self._metadata = metadata
@@ -243,6 +299,21 @@ class AdvisoryLock:
         ):
             return None
         return acquired_identity, acquired_pid, acquisition_token
+
+    def _remove_created_lock(self, identity: tuple[int, int] | None) -> None:
+        """Remove the lock pathname only while it is this created inode."""
+        if identity is None:
+            return
+        try:
+            current_identity = _file_identity_from_path(self.lock_path)
+        except OSError:
+            current_identity = None
+        if current_identity != identity:
+            return
+        try:
+            self.lock_path.unlink(missing_ok=True)
+        except OSError:
+            return
 
     def _remove_owned_lock(
         self,
@@ -348,7 +419,8 @@ class AdvisoryLock:
         This method checks PID liveness and age before removing.  If the
         owning process is still alive and the lock is within the age
         threshold, the lock is **not** removed and this method returns
-        False.
+        False.  A symlinked or non-regular lock path is never removed and
+        also returns False, because following it could remove another file.
 
         Args:
             max_age_seconds: Maximum age before a lock is considered stale.
@@ -361,6 +433,16 @@ class AdvisoryLock:
 
         """
         try:
+            path_info = os.lstat(self.lock_path)
+        except FileNotFoundError:
+            return True
+        except OSError as error:
+            raise AdvisoryLockError(
+                f"Failed to inspect advisory lock {self.lock_path}: {error}"
+            ) from error
+        if not stat.S_ISREG(path_info.st_mode):
+            return False
+        try:
             with _opened_locked_candidate(self.lock_path) as (descriptor, identity):
                 if not _descriptor_metadata_is_stale(
                     descriptor,
@@ -368,11 +450,33 @@ class AdvisoryLock:
                 ):
                     return False
                 if not _path_matches_identity(self.lock_path, identity):
-                    return True
+                    try:
+                        replacement = os.lstat(self.lock_path)
+                    except FileNotFoundError:
+                        return True
+                    return stat.S_ISREG(replacement.st_mode)
                 self.lock_path.unlink()
         except FileNotFoundError:
-            return True
+            try:
+                replacement = os.lstat(self.lock_path)
+            except FileNotFoundError:
+                return True
+            except OSError as error:
+                raise AdvisoryLockError(
+                    f"Failed to inspect advisory lock {self.lock_path}: {error}"
+                ) from error
+            return stat.S_ISREG(replacement.st_mode)
         except OSError as error:
+            try:
+                replacement = os.lstat(self.lock_path)
+            except FileNotFoundError:
+                return True
+            except OSError as inspect_error:
+                raise AdvisoryLockError(
+                    f"Failed to inspect advisory lock {self.lock_path}: {inspect_error}"
+                ) from inspect_error
+            if not stat.S_ISREG(replacement.st_mode):
+                return False
             raise AdvisoryLockError(
                 f"Failed to clear stale advisory lock {self.lock_path}: {error}"
             ) from error
@@ -417,8 +521,17 @@ def _opened_locked_candidate(
     lock_path: Path,
 ) -> Iterator[tuple[int, tuple[int, int]]]:
     """Open and exclusively flock one candidate lock inode."""
-    descriptor = os.open(lock_path, os.O_RDONLY)
+    descriptor = os.open(
+        lock_path,
+        os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+    )
     try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise OSError(
+                errno.ELOOP,
+                "advisory lock is not a regular file",
+                str(lock_path),
+            )
         fcntl.flock(descriptor, fcntl.LOCK_EX)
         yield descriptor, _file_identity_from_descriptor(descriptor)
     finally:
@@ -452,16 +565,20 @@ def _file_identity_from_descriptor(descriptor: int) -> tuple[int, int]:
 
 def _file_identity_from_path(lock_path: Path) -> tuple[int, int]:
     """Return the current device and inode identity at a lock pathname."""
-    stat_result = lock_path.stat()
+    stat_result = lock_path.lstat()
     return stat_result.st_dev, stat_result.st_ino
 
 
 def _path_matches_identity(lock_path: Path, identity: tuple[int, int]) -> bool:
-    """Return whether a pathname still resolves to the expected lock inode."""
+    """Return whether a pathname still names the expected regular-file inode."""
     try:
-        return _file_identity_from_path(lock_path) == identity
+        stat_result = lock_path.lstat()
     except FileNotFoundError:
         return False
+    return (
+        stat.S_ISREG(stat_result.st_mode)
+        and (stat_result.st_dev, stat_result.st_ino) == identity
+    )
 
 
 def _descriptor_matches_owner(

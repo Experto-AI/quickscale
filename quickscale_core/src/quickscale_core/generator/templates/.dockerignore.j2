@@ -30,9 +30,18 @@ htmlcov/
 *.cover
 .hypothesis/
 
-# Development
-.env
-.env.local
+# Local configuration and environment variables
+# The generated settings read local values through python-decouple, which
+# prefers `settings.ini` over `.env` in the settings package directory and
+# every parent.  Exclude each supported input from the three directories that
+# search can read — the project root, the package root and the settings
+# package — because the Dockerfile's `COPY . .` would otherwise bake local
+# credentials into the runtime image and its layers.  `frontend/.env` stays
+# visible: it is a Vite build input, not a Django settings input.
+{% for filename in local_settings_filenames %}{{ filename }}
+{{ package_name }}/{{ filename }}
+{{ package_name }}/settings/{{ filename }}
+{% endfor %}.env.local
 .env.*.local
 *.env
 
@@ -57,7 +66,14 @@ LICENSE
 # Other
 *.bak
 *.tmp
+# Docker anchors `.dockerignore` patterns at the build-context root, so
+# `node_modules/` matches only the root directory. Exclude the directory at
+# any depth too: the Dockerfile's frontend stage installs, then `COPY . /app`
+# lays the host tree over it, and `pnpm run build` aborts with
+# ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY. Keep the root rule: the
+# generator derives its scaffold-owned top-level names from it.
 node_modules/
+**/node_modules
 npm-debug.log*
 
 # QuickScale state and local backups

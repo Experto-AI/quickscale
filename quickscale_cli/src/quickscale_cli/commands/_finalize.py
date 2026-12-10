@@ -39,6 +39,7 @@ import quickscale_cli.commands._state as _state
 import quickscale_cli.commands._context as _context
 import quickscale_core.schema.state_schema as _state_schema
 import quickscale_cli.commands._config as _config
+import quickscale_cli.commands.interaction as _interaction
 import quickscale_cli.commands.apply_support as _apply_support
 import quickscale_cli.commands._git_ops as _git_ops
 import quickscale_cli.utils._railway_cli as _railway_cli
@@ -95,8 +96,10 @@ def _display_docker_next_steps(
         return
     click.echo("  quickscale up        # Start Docker services")
     click.echo("  quickscale manage migrate  # Run migrations after services start")
-    click.echo("  # Or run without Docker:")
-    click.echo("  poetry run python manage.py migrate")
+    click.echo("  # Or run without Docker (one-shot privileged mode for schema work):")
+    click.echo(
+        '  QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" poetry run python manage.py migrate'
+    )
     click.echo("  poetry run python manage.py runserver")
 
 
@@ -116,7 +119,7 @@ def _display_backups_next_steps(
         "  poetry run python manage.py quickscale_backups_restore --file /path/to/BACKUP_FILENAME.dump --confirm BACKUP_FILENAME.dump --dry-run"
     )
     click.echo(
-        "  export QUICKSCALE_BACKUPS_ALLOW_RESTORE=true  # Required for destructive restores outside local DEBUG"
+        "  export QS_BACKUPS_ALLOW_RESTORE=true  # Required for destructive restores outside local DEBUG"
     )
     click.echo(
         "  JSON artifacts are export-only; generated PostgreSQL projects restore only PostgreSQL 18 custom dumps."
@@ -341,7 +344,7 @@ def _abort_after_post_embed_failure(
     _print_apply_failure_summary(
         failed_step="apply recovery state persistence",
         reason=(
-            f"{failed_step} failed and QuickScale could not save "
+            f"{failed_step} failed: {reason} QuickScale could not save "
             f".quickscale/{_APPLY_RECOVERY_FILENAME} for rerun recovery."
         ),
     )
@@ -400,11 +403,15 @@ def _exec_step_post_embed_snapshot(
     ctx: ApplyContext,
     embedded_modules: list[str],
     provenance_payloads: dict[str, ModuleEmbedProvenance] | None,
+    *,
+    verified_commit_shas: dict[str, str] | None = None,
 ) -> tuple[QuickScaleState | None, str | None]:
     """Adapter for step 2 (post-embed state snapshot + git index capture).
 
-    Returns ``(post_embed_state, checkpoint_tree_id)`` on success, or
-    ``(None, None)`` and raises ``click.Abort`` on failure.
+    *verified_commit_shas* carries refs proved from local checkpoint evidence
+    for modules a retry did not re-add.  Returns ``(post_embed_state,
+    checkpoint_tree_id)`` on success, or ``(None, None)`` and raises
+    ``click.Abort`` on failure.
     """
     step_ctx = _context._build_step_context(ctx, embedded_modules=embedded_modules)
 
@@ -416,6 +423,7 @@ def _exec_step_post_embed_snapshot(
             embedded_modules,
             ctx.delta,
             provenance_payloads=provenance_payloads,
+            verified_commit_shas=verified_commit_shas,
         )
 
     def _capture_index() -> GitIndexSnapshot | None:
@@ -493,6 +501,7 @@ def _confirm_destructive_remote_phase(
     *,
     should_auto_start_docker: bool,
     should_run_local_migrations: bool,
+    non_interactive: bool = False,
 ) -> None:
     """Display the destructive/remote banner and confirm before steps 11-16.
 
@@ -519,9 +528,12 @@ def _confirm_destructive_remote_phase(
     click.echo("  • Trigger Railway deployment (if Railway-linked)")
     click.echo("  • Finalize authoritative apply state")
     click.echo("  • Display next steps\n")
-    if not click.confirm("Proceed with destructive/remote operations?", default=True):
-        click.secho(
-            "\n❌ Destructive/remote phase cancelled. Steps 1-10 completed successfully.",
-            fg="yellow",
-        )
-        raise click.Abort()
+    _interaction.confirm_or_cancel(
+        "Proceed with destructive/remote operations?",
+        default=True,
+        non_interactive=non_interactive,
+        cancelled_message=(
+            "\n❌ Destructive/remote phase cancelled. "
+            "Steps 1-10 completed successfully."
+        ),
+    )

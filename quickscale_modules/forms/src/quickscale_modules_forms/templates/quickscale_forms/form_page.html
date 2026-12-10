@@ -1,4 +1,107 @@
 {% extends "quickscale_forms/base.html" %}
+{% load qs_ui %}
+
+{% block title %}{{ form_definition.title }}{% endblock %}
+
 {% block forms_content %}
-<div id="form-root" data-form-slug="{{ slug }}"></div>
+{% qs_card %}
+    {% qs_card_header %}
+        {% qs_card_title %}<h1>{{ form_definition.title }}</h1>{% endqs_card_title %}
+        {% if form_definition.description %}
+            {% qs_card_description %}{{ form_definition.description }}{% endqs_card_description %}
+        {% endif %}
+    {% endqs_card_header %}
+    {% qs_card_content %}
+        {% if submission_saved %}
+            {% qs_alert variant="info" role="status" %}
+                <div class="space-y-1">
+                    {% if success_message %}<p>{{ success_message }}</p>{% endif %}
+                    <p>Your submission was saved. You don't need to send it again or wait for a confirmation email.</p>
+                </div>
+            {% endqs_alert %}
+        {% else %}
+            {% for error in form_errors.non_field_errors %}
+                {% qs_alert variant="destructive" role="alert" %}{{ error }}{% endqs_alert %}
+            {% endfor %}
+            <form method="post" class="space-y-4">
+                {% csrf_token %}
+                {% for row in fields %}
+                    {% if row.field.field_type == "hidden" %}
+                        <input type="hidden" name="{{ row.field.name }}" value="{{ row.value }}">
+                    {% elif row.field.field_type == "checkbox" %}
+                        <fieldset class="space-y-2">
+                            <legend class="text-sm font-medium">{{ row.field.label }}</legend>
+                            {% for option in row.options %}
+                                {% qs_checkbox name=row.field.name value=option.value checked=option.selected %}{{ option.label }}{% endqs_checkbox %}
+                            {% empty %}
+                                {% qs_checkbox name=row.field.name value="true" checked=row.value %}{{ row.field.label }}{% endqs_checkbox %}
+                                <input type="hidden" name="{{ row.field.name }}" value="false">
+                            {% endfor %}
+                            {% if row.field.help_text %}
+                                <p class="text-sm text-muted-foreground">{{ row.field.help_text }}</p>
+                            {% endif %}
+                            {% for error in row.errors %}
+                                {% qs_alert variant="destructive" role="alert" %}{{ error }}{% endqs_alert %}
+                            {% endfor %}
+                        </fieldset>
+                    {% elif row.field.field_type == "select" %}
+                        <div class="space-y-2">
+                            {% qs_label for_id=row.id %}{{ row.field.label }}{% endqs_label %}
+                            {% qs_select name=row.field.name id=row.id invalid=row.invalid %}
+                                <option value="">Choose an option</option>
+                                {% for option in row.options %}
+                                    <option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>
+                                {% endfor %}
+                            {% endqs_select %}
+                            {% if row.field.help_text %}
+                                <p class="text-sm text-muted-foreground">{{ row.field.help_text }}</p>
+                            {% endif %}
+                            {% for error in row.errors %}
+                                {% qs_alert variant="destructive" role="alert" %}{{ error }}{% endqs_alert %}
+                            {% endfor %}
+                        </div>
+                    {% elif row.field.field_type == "radio" %}
+                        {% qs_radio_group legend=row.field.label %}
+                            {% for option in row.options %}
+                                {% qs_radio name=row.field.name value=option.value checked=option.selected %}{{ option.label }}{% endqs_radio %}
+                            {% endfor %}
+                        {% endqs_radio_group %}
+                        {% for error in row.errors %}
+                            {% qs_alert variant="destructive" role="alert" %}{{ error }}{% endqs_alert %}
+                        {% endfor %}
+                    {% elif row.field.field_type == "textarea" %}
+                        <div class="space-y-2">
+                            {% qs_label for_id=row.id %}{{ row.field.label }}{% endqs_label %}
+                            {% qs_textarea name=row.field.name id=row.id rows=5 placeholder=row.field.placeholder invalid=row.invalid %}{{ row.value }}{% endqs_textarea %}
+                            {% if row.field.help_text %}
+                                <p class="text-sm text-muted-foreground">{{ row.field.help_text }}</p>
+                            {% endif %}
+                            {% for error in row.errors %}
+                                {% qs_alert variant="destructive" role="alert" %}{{ error }}{% endqs_alert %}
+                            {% endfor %}
+                        </div>
+                    {% else %}
+                        <div class="space-y-2">
+                            {% qs_label for_id=row.id %}{{ row.field.label }}{% endqs_label %}
+                            {% qs_input type=row.input_type name=row.field.name id=row.id value=row.value placeholder=row.field.placeholder required=row.field.required invalid=row.invalid %}
+                            {% if row.field.help_text %}
+                                <p class="text-sm text-muted-foreground">{{ row.field.help_text }}</p>
+                            {% endif %}
+                            {% for error in row.errors %}
+                                {% qs_alert variant="destructive" role="alert" %}{{ error }}{% endqs_alert %}
+                            {% endfor %}
+                        </div>
+                    {% endif %}
+                {% endfor %}
+                {% if honeypot_name %}
+                    <div class="hidden" aria-hidden="true">
+                        <label for="id_{{ honeypot_name }}">Leave this field empty</label>
+                        <input type="text" name="{{ honeypot_name }}" id="id_{{ honeypot_name }}" value="" tabindex="-1" autocomplete="off">
+                    </div>
+                {% endif %}
+                {% qs_button type="submit" %}Submit{% endqs_button %}
+            </form>
+        {% endif %}
+    {% endqs_card_content %}
+{% endqs_card %}
 {% endblock %}

@@ -1,7 +1,11 @@
 """Website migration report planning and planned-action assembly."""
 
 from .classification import _classify_donor_files
-from .compatibility import _validate_runtime_compatibility
+from .compatibility import (
+    _validate_legacy_env_names,
+    _validate_package_owned_env_reads,
+    _validate_runtime_compatibility,
+)
 from .constants import (
     DESIGN_LAYER_RELATIVE_DIR,
     DRY_RUN_REASON,
@@ -9,13 +13,16 @@ from .constants import (
     FRESH_FIRST_UTILITY_DIRS,
     PHASE_BOUNDARY_REASON,
 )
-from .design_layer import _design_port_sources, _validate_design_port_targets
+from .deployment_contract import _deployment_contract_action
+from .design_layer import (
+    _design_port_sources,
+    _validate_design_port_targets,
+)
 from .identity import _validate_identity_reconciliation
 from .model import (
     WebsiteMigrationInput,
     WebsiteMigrationReport,
     DiffSummary,
-    DonorFileClassification,
     FrontendDependencyMerge,
     PendingManualAction,
     PlannedAction,
@@ -30,6 +37,7 @@ from .package_json_editing import (
     _validate_fresh_first_frontend_dependency_targets,
 )
 from .project_apps import _project_app_carry_plan, _validate_project_app_targets
+from .report_actions import _cleanup_actions, _module_divergence_action
 from .settings_facade import _plan_pre_facade_settings_rewrite
 from .preflight import (
     _blocked_due_to_missing_snapshots,
@@ -48,7 +56,6 @@ from .toml_editing import _validate_fresh_first_path_dependency_targets
 from ..handoff_prompt import HANDOFF_PROMPT_FILENAME
 from pathlib import Path
 from typing import Literal
-import json
 import re
 
 
@@ -125,9 +132,9 @@ def _fresh_first_actions(
                 step="rewrite-pre-facade-production-settings",
                 description=(
                     "Rewrite the donor's pre-facade database-selection contract onto the "
-                    "versioned QuickScale runtime settings facade in the recipient while "
-                    "carrying every other donor production setting unchanged and reporting "
-                    "the carried set."
+                    "versioned QuickScale runtime settings facade and its local-media read "
+                    "onto the package helper in the recipient while carrying the remaining "
+                    "donor production source unchanged and reporting the carried set."
                 ),
                 targets=[
                     str(donor_production_settings),
@@ -239,14 +246,19 @@ def _fresh_first_actions(
             PlannedAction(
                 step="start-recipient-services",
                 description=(
-                    "Start the recipient's throwaway Docker Compose database service "
-                    "with a reserved loopback port before the database-backed "
-                    "verification command. The production backend image is not built "
+                    "Start the recipient's database service under a unique run-owned "
+                    "Docker Compose project with a reserved loopback port before the "
+                    "database-backed verification command. Startup replays the frozen "
+                    "model resolved from Compose, so later file or dotenv edits cannot "
+                    "change the resource set. The production backend image is not built "
                     "because its frontend stage compiles the pre-port frontend sources "
                     "the manual port owns, and the migration runs in the recipient's own "
                     "Poetry environment against the Compose database."
                 ),
-                commands=["docker compose up -d db"],
+                commands=[
+                    "docker compose --project-name <run-owned verification project> -f - up -d db",
+                    "<resolved Compose model from docker compose config on stdin>",
+                ],
                 targets=[str(recipient.path)],
             ),
             PlannedAction(
@@ -258,11 +270,18 @@ def _fresh_first_actions(
             PlannedAction(
                 step="stop-recipient-services",
                 description=(
-                    "Stop the recipient's Docker Compose stack and remove its throwaway "
-                    "volumes after the verification stack, even when a verification "
-                    "command fails."
+                    "Stop the run-owned Docker Compose project from its resolved model "
+                    "and remove only volumes whose Compose labels prove that project "
+                    "created them, plus an image-declared volume the run-owned database "
+                    "container mounted outside that model, after the verification stack, "
+                    "even when a verification command fails. Keep the run marker and "
+                    "report the leftover resources when a run-owned network or volume "
+                    "remains."
                 ),
-                commands=["docker compose down --remove-orphans --volumes"],
+                commands=[
+                    "docker compose --project-name <run-owned verification project> -f - down",
+                    "docker volume rm <volumes whose project and logical labels match the resolved model, or whose exact names the run-owned db container mounted outside it>",
+                ],
                 targets=[str(recipient.path)],
             ),
             PlannedAction(
@@ -310,118 +329,12 @@ def _pre_port_failure_excerpt(result: VerificationCommandResult) -> str:
     return output[-300:] if len(output) > 300 else output
 
 
-def _module_divergence_action(
-    classification: DonorFileClassification | None,
-) -> PendingManualAction | None:
-    """Return the module-divergence triage action for a classified donor.
-
-    Classification compares donor module content against the recipient's
-    current module content, so the list holds both stale donor copies the
-    current content supersedes and real local edits. The port triages each
-    path instead of treating every recorded divergence as an edit to
-    re-express; the action emits those recorded paths instead of only
-    counting them.
-    """
-    if classification is None or not classification.module_edited:
-        return None
-    divergent_paths = list(classification.module_edited)
-    return PendingManualAction(
-        action="triage-module-divergences",
-        detail=(
-            "Triage the donor's module divergences; the migration never copies donor "
-            "module content verbatim, so each of the "
-            f"{len(divergent_paths)} differing path(s) is either module content the "
-            "current version supersedes (keep the current content) or a real local "
-            "edit to upstream or re-express as project-owned code."
-        ),
-        paths=divergent_paths,
-        rule=(
-            "In-place edits under vendored module source are outside the extension "
-            "contract: keep the current module content where the donor path is only "
-            "an older copy, and upstream or re-express a real local edit, so the "
-            "recipient is handed over with no edits under `modules/`."
-        ),
-    )
-
-
-def _deployment_contract_action(
-    report: WebsiteMigrationReport,
-) -> PendingManualAction | None:
-    """Name the production-deployment adoption a migrated project still needs.
-
-    The fresh scaffold's ``railway.json`` is recipient-managed and keeps the
-    SA321 pre-deploy/readiness contract, while fresh-first copies the donor's
-    ``settings/production.py`` and router unchanged. A donor that predates the
-    contract therefore leaves the deployment artifact pointing at a readiness
-    route (and a media guard) the copied code does not provide.
-    """
-    if report.recipient is None:
-        return None
-
-    railway_path = report.recipient.path / "railway.json"
-    try:
-        config = json.loads(railway_path.read_text())
-    except OSError, ValueError:
-        return None
-    deploy = config.get("deploy") if isinstance(config, dict) else None
-    if not isinstance(deploy, dict):
-        return None
-
-    pre_deploy = deploy.get("preDeployCommand")
-    references_predeploy = pre_deploy == "./predeploy.sh" or (
-        isinstance(pre_deploy, list) and "./predeploy.sh" in pre_deploy
-    )
-    uses_readiness = deploy.get("healthcheckPath") == "/ready/"
-    if not (references_predeploy or uses_readiness):
-        return None
-
-    package_dir = report.recipient.package_dir
-    production_path = package_dir / "settings" / "production.py"
-    urls_path = package_dir / "urls.py"
-    try:
-        production_text = production_path.read_text()
-    except OSError:
-        production_text = ""
-    try:
-        urls_text = urls_path.read_text()
-    except OSError:
-        urls_text = ""
-
-    missing: list[str] = []
-    if uses_readiness and "readiness" not in urls_text:
-        missing.append("the /ready/ route in urls.py")
-    if uses_readiness and not (
-        "SECURE_REDIRECT_EXEMPT" in production_text and "ready" in production_text
-    ):
-        missing.append("the /ready/ HTTPS-redirect exemption in settings/production.py")
-    if "require_production_media_backend" not in production_text:
-        missing.append("the production media refusal in settings/production.py")
-    if not missing:
-        return None
-
-    return PendingManualAction(
-        action="adopt-production-deployment-contract",
-        detail=(
-            "Adopt the generated production deployment contract before deploying: "
-            + "; ".join(missing)
-            + ". Copy the current /ready/ view and SECURE_REDIRECT_EXEMPT entry from "
-            "the fresh scaffold, and add require_production_media_backend(...) to the "
-            "donor production settings (or configure the storage module with S3)."
-        ),
-        paths=["railway.json", "settings/production.py", "urls.py"],
-        rule=(
-            "The generated Railway config runs predeploy.sh and gates on /ready/; a "
-            "migrated donor whose router or production settings predate that contract "
-            "must adopt the bounded readiness/media guard before deployment."
-        ),
-    )
-
-
 def _build_pending_manual_actions(
     report: WebsiteMigrationReport,
 ) -> list[PendingManualAction]:
     """Build pending manual actions based on the current report state."""
     actions: list[PendingManualAction] = []
+    cleanup_actions = _cleanup_actions(report)
     module_paths = (
         [f"modules/{module}" for module in report.recipient.modules]
         if report.recipient is not None
@@ -439,7 +352,23 @@ def _build_pending_manual_actions(
                 ),
             )
         )
-        if report.changed_files:
+        if report.mode == "iterate" and report.phase == "iterate-regeneration-failed":
+            actions.append(
+                PendingManualAction(
+                    action="rerun-to-recover-promotion",
+                    detail=(
+                        "Rerun the same iterate command. A pending promotion journal restores the "
+                        "previous recipient before the commit point or finishes the recorded "
+                        "cleanup after it before regeneration begins."
+                    ),
+                    paths=["."],
+                    rule=(
+                        "Journal recovery owns the staging, run, retained and journal paths; do "
+                        "not delete or edit them before rerunning."
+                    ),
+                )
+            )
+        elif report.changed_files:
             actions.append(
                 PendingManualAction(
                     action="resume-from-report",
@@ -455,6 +384,7 @@ def _build_pending_manual_actions(
                     ),
                 )
             )
+        actions.extend(cleanup_actions)
         return actions
 
     if report.phase in {
@@ -510,6 +440,8 @@ def _build_pending_manual_actions(
             )
         )
 
+    actions.extend(cleanup_actions)
+
     module_divergence_action = _module_divergence_action(
         report.donor_file_classification
     )
@@ -542,11 +474,12 @@ def _build_pending_manual_actions(
             ),
             PendingManualAction(
                 action="create-pr-and-merge",
-                detail="Commit in the real repository, open a PR, review the diff, and merge after approval.",
+                detail="Commit in the real repository, open a PR, review the diff, disable the service's auto-deploy, and merge after approval.",
                 paths=["."],
                 rule=(
-                    "Merge exactly the reviewed and verified recipient; do not hand-edit past "
-                    "the reviewed tip."
+                    "Merge exactly the reviewed and verified recipient with the service "
+                    "auto-deploy disabled; a merge must not trigger the first migrated "
+                    "deployment."
                 ),
             ),
             PendingManualAction(
@@ -560,11 +493,13 @@ def _build_pending_manual_actions(
             ),
             PendingManualAction(
                 action="deploy-and-verify",
-                detail="Deploy through the existing repo workflow, confirm migrations in logs, and run production smoke checks.",
+                detail="Run the operator-gated `quickscale deploy railway` from the merged candidate after disabling auto-deploy. It applies the contract's settings, reads them back, prints the pre-clear Config File path with the verified project, environment, service and instance IDs, and asks for authorization; retain that evidence before authorizing the clear, then retain the matching final readback and settings. Confirm migrations in logs and run production smoke checks.",
                 paths=["."],
                 rule=(
-                    "Confirm the deployment logs show the migrations applying before running "
-                    "production smoke checks."
+                    "A merge must not trigger the first migrated deployment: Railway "
+                    "watches the repository, and an auto-deploy does not apply the API "
+                    "service settings. The first deploy runs through "
+                    "`quickscale deploy railway` and proves the same-instance clear."
                 ),
             ),
             PendingManualAction(
@@ -672,7 +607,13 @@ def _build_report_planned_actions(report: WebsiteMigrationReport) -> None:
 
 
 def _prepare_report_plan(report: WebsiteMigrationReport) -> None:
-    if report.blockers or _blocked_due_to_missing_snapshots(report):
+    if _blocked_due_to_missing_snapshots(report):
+        return
+    if report.blockers:
+        # The donor-design refusal is independent of the blockers recorded
+        # before this point (for example the runtime-settings-facade shape), so
+        # report it beside them instead of skipping the whole plan.
+        _validate_design_port_targets(report)
         return
     _populate_report_diffs(report)
     _classify_donor_files(report)
@@ -680,6 +621,8 @@ def _prepare_report_plan(report: WebsiteMigrationReport) -> None:
     _validate_fresh_first_frontend_dependency_targets(report)
     _validate_project_app_targets(report)
     _validate_design_port_targets(report)
+    _validate_legacy_env_names(report)
+    _validate_package_owned_env_reads(report)
     _validate_identity_reconciliation(report)
     if not report.blockers:
         _build_report_planned_actions(report)

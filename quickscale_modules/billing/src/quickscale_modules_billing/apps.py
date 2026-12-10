@@ -1,7 +1,7 @@
 """Django app configuration for QuickScale billing.
 
 Fail-hard billing enabled-flag setting: requires
-``QUICKSCALE_BILLING_ENABLED`` in Django settings at startup
+``QS_BILLING_ENABLED`` in Django settings at startup
 instead of silently defaulting to ``True``.
 """
 
@@ -316,7 +316,7 @@ class QuickscaleBillingConfig(AppConfig):
         """
         from django.conf import settings
 
-        if not bool(settings.QUICKSCALE_BILLING_ENABLED):
+        if not bool(settings.QS_BILLING_ENABLED):
             return ()
         from quickscale_modules_billing._settings import organization_pricing_page_url
 

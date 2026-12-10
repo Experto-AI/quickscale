@@ -139,7 +139,10 @@ discover_python_modules() {
 
     local modules=()
 
-    # Find all directories with pyproject.toml (excluding root repo pyproject.toml)
+    # Find all directories with pyproject.toml (excluding root repo pyproject.toml).
+    # Hidden directories (.git, .venv, .quickscale scratch projects) and
+    # node_modules hold no workspace packages; pruning them keeps discovery
+    # from walking the whole object store and site-packages.
     while IFS= read -r pyproject_file; do
         local package_dir=$(dirname "$pyproject_file")
         local src_dir="$package_dir/src"
@@ -151,7 +154,8 @@ discover_python_modules() {
                 modules+=("$src_dir")
             fi
         fi
-    done < <(find "$ROOT" -name "pyproject.toml" -type f ! -path "$ROOT/pyproject.toml" 2>/dev/null)
+    done < <(find "$ROOT" \( -type d ! -path "$ROOT" \( -name ".*" -o -name node_modules \) \) -prune \
+        -o -name "pyproject.toml" -type f ! -path "$ROOT/pyproject.toml" -print 2>/dev/null)
 
     # SA278(b): the governance code under scripts/ meets the same quality bar
     # as package source.  Its test files stay out, named the way this
@@ -180,8 +184,14 @@ get_module_paths() {
     #
     # Discovery is the only source: when it finds nothing, the gate fails
     # closed instead of silently analyzing a hardcoded fallback list (SA259).
+    # main() discovers once into DISCOVERED_MODULE_PATHS; each analyzer reads
+    # that result instead of repeating the filesystem walk.
     local discovered
-    discovered=$(discover_python_modules)
+    if [ -n "${DISCOVERED_MODULE_PATHS+set}" ]; then
+        discovered="$DISCOVERED_MODULE_PATHS"
+    else
+        discovered=$(discover_python_modules)
+    fi
 
     if [ -z "$discovered" ]; then
         print_error "Auto-discovery found no modules — refusing a hardcoded fallback list" >&2
@@ -628,19 +638,19 @@ PY
 generate_json_report() {
     print_header "Generating JSON Report"
 
-    export QS_ROOT="$ROOT"
-    export QS_TIMESTAMP="$TIMESTAMP"
-    export QS_OUTPUT_DIR="$OUTPUT_DIR"
-    export QS_JSON_OUTPUT="$JSON_OUTPUT"
-    export QS_STATUS_OUTPUT="$STATUS_OUTPUT"
-    export QS_RADON_HIGH_COMPLEXITY_CC="$RADON_HIGH_COMPLEXITY_CC"
-    export QS_RADON_ERROR_COMPLEXITY_CC="$RADON_ERROR_COMPLEXITY_CC"
-    export QS_LARGE_FILE_WARNING_LINES="$LARGE_FILE_WARNING_LINES"
-    export QS_LARGE_FILE_ERROR_LINES="$LARGE_FILE_ERROR_LINES"
-    export QS_VULTURE_MIN_CONFIDENCE="$VULTURE_MIN_CONFIDENCE"
-    export QS_VULTURE_ERROR_CONFIDENCE="$VULTURE_ERROR_CONFIDENCE"
-    export QS_PYLINT_WARN_MIN_LINES="$PYLINT_WARN_MIN_LINES"
-    export QS_PYLINT_FAIL_MIN_LINES="$PYLINT_FAIL_MIN_LINES"
+    export _QS_ROOT="$ROOT"
+    export _QS_TIMESTAMP="$TIMESTAMP"
+    export _QS_OUTPUT_DIR="$OUTPUT_DIR"
+    export _QS_JSON_OUTPUT="$JSON_OUTPUT"
+    export _QS_STATUS_OUTPUT="$STATUS_OUTPUT"
+    export _QS_RADON_HIGH_COMPLEXITY_CC="$RADON_HIGH_COMPLEXITY_CC"
+    export _QS_RADON_ERROR_COMPLEXITY_CC="$RADON_ERROR_COMPLEXITY_CC"
+    export _QS_LARGE_FILE_WARNING_LINES="$LARGE_FILE_WARNING_LINES"
+    export _QS_LARGE_FILE_ERROR_LINES="$LARGE_FILE_ERROR_LINES"
+    export _QS_VULTURE_MIN_CONFIDENCE="$VULTURE_MIN_CONFIDENCE"
+    export _QS_VULTURE_ERROR_CONFIDENCE="$VULTURE_ERROR_CONFIDENCE"
+    export _QS_PYLINT_WARN_MIN_LINES="$PYLINT_WARN_MIN_LINES"
+    export _QS_PYLINT_FAIL_MIN_LINES="$PYLINT_FAIL_MIN_LINES"
 
     python3 <<'PY'
 from pathlib import Path
@@ -648,20 +658,20 @@ import json
 import os
 import re
 
-root = Path(os.environ["QS_ROOT"]).resolve()
-output_dir = Path(os.environ["QS_OUTPUT_DIR"])
-json_output = Path(os.environ["QS_JSON_OUTPUT"])
-status_output = Path(os.environ["QS_STATUS_OUTPUT"])
-timestamp = os.environ["QS_TIMESTAMP"]
+root = Path(os.environ["_QS_ROOT"]).resolve()
+output_dir = Path(os.environ["_QS_OUTPUT_DIR"])
+json_output = Path(os.environ["_QS_JSON_OUTPUT"])
+status_output = Path(os.environ["_QS_STATUS_OUTPUT"])
+timestamp = os.environ["_QS_TIMESTAMP"]
 
-high_complexity_threshold = int(os.environ["QS_RADON_HIGH_COMPLEXITY_CC"])
-error_complexity_threshold = int(os.environ["QS_RADON_ERROR_COMPLEXITY_CC"])
-large_file_warning_threshold = int(os.environ["QS_LARGE_FILE_WARNING_LINES"])
-large_file_error_threshold = int(os.environ["QS_LARGE_FILE_ERROR_LINES"])
-vulture_min_confidence = int(os.environ["QS_VULTURE_MIN_CONFIDENCE"])
-vulture_error_confidence = int(os.environ["QS_VULTURE_ERROR_CONFIDENCE"])
-pylint_min_lines = int(os.environ["QS_PYLINT_WARN_MIN_LINES"])
-pylint_error_lines = int(os.environ["QS_PYLINT_FAIL_MIN_LINES"])
+high_complexity_threshold = int(os.environ["_QS_RADON_HIGH_COMPLEXITY_CC"])
+error_complexity_threshold = int(os.environ["_QS_RADON_ERROR_COMPLEXITY_CC"])
+large_file_warning_threshold = int(os.environ["_QS_LARGE_FILE_WARNING_LINES"])
+large_file_error_threshold = int(os.environ["_QS_LARGE_FILE_ERROR_LINES"])
+vulture_min_confidence = int(os.environ["_QS_VULTURE_MIN_CONFIDENCE"])
+vulture_error_confidence = int(os.environ["_QS_VULTURE_ERROR_CONFIDENCE"])
+pylint_min_lines = int(os.environ["_QS_PYLINT_WARN_MIN_LINES"])
+pylint_error_lines = int(os.environ["_QS_PYLINT_FAIL_MIN_LINES"])
 
 
 def read_text_safe(filename: str) -> str:
@@ -907,33 +917,33 @@ PY
 generate_markdown_report() {
     print_header "Generating Markdown Report"
 
-    export QS_JSON_OUTPUT="$JSON_OUTPUT"
-    export QS_MD_OUTPUT="$MD_OUTPUT"
-    export QS_RADON_HIGH_COMPLEXITY_CC="$RADON_HIGH_COMPLEXITY_CC"
-    export QS_RADON_ERROR_COMPLEXITY_CC="$RADON_ERROR_COMPLEXITY_CC"
-    export QS_LARGE_FILE_WARNING_LINES="$LARGE_FILE_WARNING_LINES"
-    export QS_LARGE_FILE_ERROR_LINES="$LARGE_FILE_ERROR_LINES"
-    export QS_VULTURE_MIN_CONFIDENCE="$VULTURE_MIN_CONFIDENCE"
-    export QS_VULTURE_ERROR_CONFIDENCE="$VULTURE_ERROR_CONFIDENCE"
-    export QS_PYLINT_WARN_MIN_LINES="$PYLINT_WARN_MIN_LINES"
-    export QS_PYLINT_FAIL_MIN_LINES="$PYLINT_FAIL_MIN_LINES"
+    export _QS_JSON_OUTPUT="$JSON_OUTPUT"
+    export _QS_MD_OUTPUT="$MD_OUTPUT"
+    export _QS_RADON_HIGH_COMPLEXITY_CC="$RADON_HIGH_COMPLEXITY_CC"
+    export _QS_RADON_ERROR_COMPLEXITY_CC="$RADON_ERROR_COMPLEXITY_CC"
+    export _QS_LARGE_FILE_WARNING_LINES="$LARGE_FILE_WARNING_LINES"
+    export _QS_LARGE_FILE_ERROR_LINES="$LARGE_FILE_ERROR_LINES"
+    export _QS_VULTURE_MIN_CONFIDENCE="$VULTURE_MIN_CONFIDENCE"
+    export _QS_VULTURE_ERROR_CONFIDENCE="$VULTURE_ERROR_CONFIDENCE"
+    export _QS_PYLINT_WARN_MIN_LINES="$PYLINT_WARN_MIN_LINES"
+    export _QS_PYLINT_FAIL_MIN_LINES="$PYLINT_FAIL_MIN_LINES"
 
     python3 <<'PY'
 from pathlib import Path
 import json
 import os
 
-report = json.loads(Path(os.environ["QS_JSON_OUTPUT"]).read_text())
-md_output = Path(os.environ["QS_MD_OUTPUT"])
+report = json.loads(Path(os.environ["_QS_JSON_OUTPUT"]).read_text())
+md_output = Path(os.environ["_QS_MD_OUTPUT"])
 
-high_complexity_threshold = int(os.environ["QS_RADON_HIGH_COMPLEXITY_CC"])
-error_complexity_threshold = int(os.environ["QS_RADON_ERROR_COMPLEXITY_CC"])
-large_file_warning_threshold = int(os.environ["QS_LARGE_FILE_WARNING_LINES"])
-large_file_error_threshold = int(os.environ["QS_LARGE_FILE_ERROR_LINES"])
-vulture_min_confidence = int(os.environ["QS_VULTURE_MIN_CONFIDENCE"])
-vulture_error_confidence = int(os.environ["QS_VULTURE_ERROR_CONFIDENCE"])
-pylint_similarity_lines = int(os.environ["QS_PYLINT_WARN_MIN_LINES"])
-pylint_error_lines = int(os.environ["QS_PYLINT_FAIL_MIN_LINES"])
+high_complexity_threshold = int(os.environ["_QS_RADON_HIGH_COMPLEXITY_CC"])
+error_complexity_threshold = int(os.environ["_QS_RADON_ERROR_COMPLEXITY_CC"])
+large_file_warning_threshold = int(os.environ["_QS_LARGE_FILE_WARNING_LINES"])
+large_file_error_threshold = int(os.environ["_QS_LARGE_FILE_ERROR_LINES"])
+vulture_min_confidence = int(os.environ["_QS_VULTURE_MIN_CONFIDENCE"])
+vulture_error_confidence = int(os.environ["_QS_VULTURE_ERROR_CONFIDENCE"])
+pylint_similarity_lines = int(os.environ["_QS_PYLINT_WARN_MIN_LINES"])
+pylint_error_lines = int(os.environ["_QS_PYLINT_FAIL_MIN_LINES"])
 
 summary = report["summary"]
 failures = report["fail_findings"]
@@ -1098,7 +1108,7 @@ lines.extend(
         f"- pylint: Code duplication (minimum {pylint_similarity_lines} similar lines; >= {pylint_error_lines} fails)",
         f"- Custom: Large file detection ({large_file_warning_threshold}+ warning, {large_file_error_threshold}+ failure)",
         "",
-        f"Full JSON report: {os.environ['QS_JSON_OUTPUT']}",
+        f"Full JSON report: {os.environ['_QS_JSON_OUTPUT']}",
     ]
 )
 
@@ -1118,6 +1128,9 @@ main() {
 
     # Check all dependencies are installed
     check_dependencies
+
+    # Discover the analyzed paths once for every analyzer below.
+    DISCOVERED_MODULE_PATHS=$(discover_python_modules)
 
     # Run all analyses
     analyze_dead_code

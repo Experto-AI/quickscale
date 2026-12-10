@@ -16,13 +16,14 @@ SECRET_KEY = suite_secret_key("auth")
 # This suite installs billing enabled; billing's rule 35 startup check needs
 # the Stripe secret key and webhook secret to resolve.
 os.environ.setdefault("STRIPE_SECRET_KEY", "sk_test_auth_suite")
-os.environ.setdefault("QUICKSCALE_BILLING_WEBHOOK_SECRET", "whsec_auth_suite")
+os.environ.setdefault("QS_BILLING_WEBHOOK_SECRET", "whsec_auth_suite")
 
-QUICKSCALE_AUTH_ENABLED = True
-QUICKSCALE_ORGS_ENABLED = True
-QUICKSCALE_ORGS_INVITE_RATE_LIMIT = "20/day"
-QUICKSCALE_ORGS_PENDING_INVITATION_LIMIT = 50
-QUICKSCALE_ORGS_MODE = "solo"
+QS_AUTH_ENABLED = True
+QS_ORGS_ENABLED = True
+QS_ORGS_INVITE_RATE_LIMIT = "20/day"
+QS_ORGS_PENDING_INVITATION_LIMIT = 50
+QS_ORGS_ORGANIZATIONS_PER_PAGE = 50
+QS_ORGS_MODE = "solo"
 
 INSTALLED_APPS = [
     "django.contrib.contenttypes",
@@ -36,9 +37,16 @@ INSTALLED_APPS = [
     "quickscale_modules_billing",
     "allauth",
     "allauth.account",
+    # The account templates render through the kit's ``qs_ui`` tags, so the
+    # kit app (its tag library and partials) must be installed in the suite.
+    "quickscale_ui",
 ]
 
-QUICKSCALE_BILLING_ENABLED = True
+# allauth's forms render through the kit renderer, so the suite exercises the
+# same field, error and help-text templates a generated project installs.
+FORM_RENDERER = "quickscale_ui.forms.QuickScaleFormRenderer"
+
+QS_BILLING_ENABLED = True
 
 DATABASES = {
     "default": suite_database("auth", user="quickscale_test_role"),
@@ -66,16 +74,16 @@ EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
 
 # billing is installed in this suite; declare its options and the projected
 # secret settings apply renders from the `_ENV_VAR` names (rule 35).
-QUICKSCALE_BILLING_PUBLISHABLE_KEY_ENV_VAR = "STRIPE_PUBLISHABLE_KEY"
-QUICKSCALE_BILLING_SECRET_KEY_ENV_VAR = "STRIPE_SECRET_KEY"
-QUICKSCALE_BILLING_WEBHOOK_SECRET_ENV_VAR = "QUICKSCALE_BILLING_WEBHOOK_SECRET"
-QUICKSCALE_BILLING_PUBLISHABLE_KEY = "pk_test_auth_suite"
-QUICKSCALE_BILLING_SECRET_KEY = "sk_test_auth_suite"
-QUICKSCALE_BILLING_WEBHOOK_SECRET = "whsec_auth_suite"
-QUICKSCALE_BILLING_CURRENCY = "usd"
-QUICKSCALE_BILLING_API_RATE_LIMIT = "30/hour"
-QUICKSCALE_BILLING_TRANSACTIONS_PER_PAGE = 25
-QUICKSCALE_BILLING_PLANS_PER_PAGE = 25
+QS_BILLING_PUBLISHABLE_KEY_ENV_VAR = "STRIPE_PUBLISHABLE_KEY"
+QS_BILLING_SECRET_KEY_ENV_VAR = "STRIPE_SECRET_KEY"
+QS_BILLING_WEBHOOK_SECRET_ENV_VAR = "QS_BILLING_WEBHOOK_SECRET"
+QS_BILLING_PUBLISHABLE_KEY = "pk_test_auth_suite"
+QS_BILLING_SECRET_KEY = "sk_test_auth_suite"
+QS_BILLING_WEBHOOK_SECRET = "whsec_auth_suite"
+QS_BILLING_CURRENCY = "usd"
+QS_BILLING_API_RATE_LIMIT = "30/hour"
+QS_BILLING_TRANSACTIONS_PER_PAGE = 25
+QS_BILLING_PLANS_PER_PAGE = 25
 
 # Rule 3: schemas for every installed module that registers the generic check.
 MODULE_SETTINGS_SCHEMA = module_settings_schema(

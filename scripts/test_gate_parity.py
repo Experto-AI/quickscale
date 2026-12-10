@@ -20,7 +20,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import check_gate_parity as check_gate_parity_module
 import pytest
@@ -113,7 +113,7 @@ E2E_YML = REPO_ROOT / ".github" / "workflows" / "e2e.yml"
 #: from ``gate_registry.json``, so a registry resize would otherwise flow
 #: through every derived expectation unnoticed.  Adding or removing a gate
 #: fails here until this literal is re-pinned deliberately.
-EXPECTED_GATE_COUNT = 25
+EXPECTED_GATE_COUNT = 26
 
 # These service-backed workflow stations are the only callers allowed to
 # provision hosted PostgreSQL.  This mapping is the test-owned station
@@ -122,6 +122,7 @@ EXPECTED_HOSTED_PROFILE_BY_STATION: dict[tuple[str, str], str] = {
     (".github/workflows/ci.yml", "backups-validation"): "backups",
     (".github/workflows/ci.yml", "test"): "restricted",
     (".github/workflows/ci.yml", "isolation-conformance"): "isolation",
+    (".github/workflows/ci.yml", "generated-project-automation-gate"): "restricted",
     (".github/workflows/publish.yml", "test"): "restricted",
     (".github/workflows/e2e.yml", "e2e-tests"): "client-only",
     (".github/workflows/nightly-bypassrls.yml", "bypassrls"): "bypassrls",
@@ -449,14 +450,14 @@ class TestHostedPostgresProfileParity:
             for step in nightly["jobs"]["bypassrls"]["steps"]
             if step["name"] == "Run BYPASSRLS-privileged tests (make test-bypassrls)"
         )
-        assert privileged_step["env"] == {"QUICKSCALE_ALLOW_BYPASSRLS": "1"}
+        assert privileged_step["env"] == {"QS_ALLOW_BYPASSRLS": "1"}
 
         backups_step = next(
             step
             for step in ci_jobs["backups-validation"]["steps"]
             if step["name"] == "Run backups module validation tests"
         )
-        assert "QUICKSCALE_ALLOW_BYPASSRLS" not in backups_step.get("env", {})
+        assert "QS_ALLOW_BYPASSRLS" not in backups_step.get("env", {})
 
         authorization_sites: list[tuple[str, str, str]] = []
         workflow_dir = REPO_ROOT / ".github" / "workflows"
@@ -465,11 +466,11 @@ class TestHostedPostgresProfileParity:
             workflow = sync_ci_gate_jobs_module._parse_workflow(
                 workflow_path.read_text(encoding="utf-8"), str(workflow_path)
             )
-            assert workflow.get("env", {}).get("QUICKSCALE_ALLOW_BYPASSRLS") != "1"
+            assert workflow.get("env", {}).get("QS_ALLOW_BYPASSRLS") != "1"
             for job_id, job in workflow.get("jobs", {}).items():
-                assert job.get("env", {}).get("QUICKSCALE_ALLOW_BYPASSRLS") != "1"
+                assert job.get("env", {}).get("QS_ALLOW_BYPASSRLS") != "1"
                 for step in job.get("steps", []):
-                    if step.get("env", {}).get("QUICKSCALE_ALLOW_BYPASSRLS") == "1":
+                    if step.get("env", {}).get("QS_ALLOW_BYPASSRLS") == "1":
                         authorization_sites.append(
                             (
                                 workflow_path.relative_to(REPO_ROOT).as_posix(),
@@ -1079,6 +1080,20 @@ class TestRegistryMetadataFields:
         with pytest.raises(SchemaValidationError, match="must be a dict"):
             _validate_registry(self._registry_with([null_object]))
 
+    def test_hosted_postgres_profile_is_validated(self) -> None:
+        """A profile name is safe lowercase text; anything else fails closed."""
+        gate = self._hosted_gate()
+        gate["hosted"]["postgres_profile"] = "restricted"
+        assert _validate_registry(self._registry_with([gate]))
+
+        for profile in ("", "Restricted", "restricted profile", "restricted\nprofile", 3):
+            invalid = self._hosted_gate()
+            invalid["hosted"]["postgres_profile"] = profile
+            with pytest.raises(
+                SchemaValidationError, match="postgres_profile must be a lowercase profile name"
+            ):
+                _validate_registry(self._registry_with([invalid]))
+
     def test_duplicate_hosted_order_is_rejected(self) -> None:
         """Two hosted gates cannot claim the same execution order."""
         first = self._hosted_gate()
@@ -1132,6 +1147,17 @@ class TestRegistryMetadataFields:
         with pytest.raises(SchemaValidationError, match="must be a dict"):
             _validate_registry(self._registry_with([null_object]))
 
+    def test_publish_job_placement_is_validated(self) -> None:
+        """A publish step may name one lowercase GitHub job; other spellings fail."""
+        valid = self._publish_gate()
+        valid["publish"]["job"] = "candidate-smoke"
+        assert _validate_registry(self._registry_with([valid]))
+        for value in ("Candidate", "candidate smoke", "", "candidate-smoke\n", 1):
+            gate = self._publish_gate()
+            gate["publish"]["job"] = value
+            with pytest.raises(SchemaValidationError, match="lowercase GitHub job id"):
+                _validate_registry(self._registry_with([gate]))
+
     def test_duplicate_publish_order_is_rejected(self) -> None:
         """Two publish gates cannot claim the same execution order."""
         first = self._publish_gate()
@@ -1151,6 +1177,117 @@ class TestRegistryMetadataFields:
         gate["help"] = 42
         with pytest.raises(SchemaValidationError, match="non-empty trimmed string"):
             _validate_registry(self._registry_with([gate]))
+
+
+class TestPublishContextImplication:
+    """A gate required locally and hosted must also re-run on the publish path."""
+
+    @staticmethod
+    def _implicated_gate(**over: Any) -> dict[str, Any]:
+        gate: dict[str, Any] = {
+            "id": "test-gate",
+            "description": "A test gate",
+            "required_contexts": ["local-serial", "hosted"],
+            "bindings": {
+                "make_target": "test-gate",
+                "ci_job": "test-job",
+                "local_ci_stage": 3,
+            },
+            "hosted": {
+                "order": 1,
+                "display_name": "Test Gate",
+                "check_step_name": "Run test gate",
+            },
+            "depends_on": [],
+            "trigger_inputs": [],
+        }
+        gate.update(over)
+        return gate
+
+    @staticmethod
+    def _gate_for_contexts(contexts: list[str]) -> dict[str, Any]:
+        """Build a self-sufficient gate for one declared context set."""
+        hosted = "hosted" in contexts
+        publish = "publish" in contexts
+        local = bool({"local-serial", "local-parallel"} & set(contexts))
+        gate: dict[str, Any] = {
+            "id": "test-gate",
+            "description": "A test gate",
+            "required_contexts": contexts,
+            "bindings": {
+                "make_target": "test-gate",
+                "ci_job": "test-job" if hosted else None,
+                "local_ci_stage": 3 if local else None,
+            },
+            "depends_on": [],
+            "trigger_inputs": [],
+        }
+        if hosted:
+            gate["hosted"] = {
+                "order": 1,
+                "display_name": "Test Gate",
+                "check_step_name": "Run test gate",
+            }
+        if publish:
+            gate["publish"] = {"order": 1, "step_name": "Run test gate"}
+        return gate
+
+    @staticmethod
+    def _registry_with(gates: list[dict[str, Any]]) -> dict[str, Any]:
+        data = dict(_MINIMAL_REGISTRY)
+        data["gates"] = gates
+        return data
+
+    def test_local_and_hosted_without_publish_is_rejected(self) -> None:
+        """The registry schema, not projection currency, owns the implication."""
+        gate = self._implicated_gate()
+        with pytest.raises(
+            SchemaValidationError,
+            match="declares local and hosted contexts but not publish",
+        ):
+            _validate_registry(self._registry_with([gate]))
+
+    def test_projection_currency_cannot_authorize_the_omission(self) -> None:
+        """A regenerated workflow that agrees with the omission is still rejected."""
+        data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
+        gate = next(gate for gate in data["gates"] if gate["id"] == "check-gate-suites")
+        gate["required_contexts"].remove("publish")
+        gate.pop("publish")
+        current = DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8")
+        step = (
+            "      - name: Run registered scripts test suites\n"
+            "        run: |\n"
+            "          make check-gate-suites\n"
+        )
+        assert step in current
+        projected = expected_publish_workflow_text(current.replace(step, "", 1), data["gates"])
+        assert "make check-gate-suites\n" not in projected
+        assert expected_publish_workflow_text(projected, data["gates"]) == projected
+        with pytest.raises(
+            SchemaValidationError,
+            match="declares local and hosted contexts but not publish",
+        ):
+            _validate_registry(data)
+
+    @pytest.mark.parametrize(
+        "contexts",
+        [
+            ["local-serial"],
+            ["local-parallel"],
+            ["hosted"],
+            ["publish"],
+            ["e2e-trigger"],
+            ["publish", "e2e-trigger"],
+            ["local-serial", "local-parallel", "hosted", "publish"],
+        ],
+        ids=lambda contexts: "+".join(contexts),
+    )
+    def test_valid_memberships_and_single_context_exceptions_are_accepted(
+        self, contexts: list[str]
+    ) -> None:
+        """Every valid single-context exception and the full membership pass."""
+        validated = _validate_registry(self._registry_with([self._gate_for_contexts(contexts)]))
+        assert validated[0]["required_contexts"] == contexts
 
 
 class TestLocalAndMakefileHelpMetadata:
@@ -2157,6 +2294,79 @@ class TestE2eWorkflowGeneration:
         for path in expected:
             assert paths.count(path) == 1
 
+    def test_regenerated_region_lists_every_wheel_build_input(self) -> None:
+        """Every file the E2E wheel build reads is a trigger path."""
+        workflow = yaml.load(E2E_YML.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+        paths = workflow["on"]["pull_request"]["paths"]
+        for path in (
+            "VERSION",
+            "README.md",
+            "scripts/workspace_packages.py",
+            "scripts/gate_registry.json",
+            "quickscale_cli/pyproject.toml",
+            "quickscale/pyproject.toml",
+        ):
+            assert paths.count(path) == 1, path
+
+    def test_allowlist_covers_every_wheel_build_input(self) -> None:
+        """Every wheel-build input is an E2E trigger path."""
+        assert (
+            check_gate_parity_module._e2e_trigger_gaps(
+                DEFAULT_REGISTRY, _parse_registry(DEFAULT_REGISTRY)
+            )
+            == []
+        )
+
+    @pytest.mark.parametrize(
+        "removed",
+        [
+            "VERSION",
+            "README.md",
+            "scripts/workspace_packages.py",
+            "scripts/gate_registry.json",
+            "quickscale_cli/pyproject.toml",
+            "quickscale/pyproject.toml",
+            "quickscale_core/pyproject.toml",
+            "quickscale_ui/pyproject.toml",
+        ],
+    )
+    def test_removed_wheel_build_input_is_reported_after_regeneration(
+        self, removed: str, tmp_path: Path
+    ) -> None:
+        """A removed wheel-build input is reported even when the region agrees."""
+        data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
+        for gate in data["gates"]:
+            if removed in gate.get("trigger_inputs", []):
+                gate["trigger_inputs"].remove(removed)
+                break
+        else:  # pragma: no cover - the real registry carries every input
+            raise AssertionError(f"{removed} is not a registry trigger path")
+        registry_path = tmp_path / "registry.json"
+        registry_path.write_text(json.dumps(data), encoding="utf-8")
+        gates = _parse_registry(registry_path)
+
+        assert removed not in _expected_e2e_paths(gates)
+        assert check_gate_parity_module._e2e_trigger_gaps(registry_path, gates) == [removed]
+
+    def test_checker_fails_when_a_wheel_build_input_is_not_a_trigger_path(
+        self, tmp_path: Path
+    ) -> None:
+        """The parity checker exits 2 when the allowlist drops a wheel-build input."""
+        data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
+        for gate in data["gates"]:
+            if gate["id"] == "smoke-install":
+                gate["trigger_inputs"].remove("VERSION")
+                break
+        else:  # pragma: no cover - the real registry always carries this gate
+            raise AssertionError("smoke-install gate missing from the registry")
+        registry_path = _repo_fixture_file(tmp_path, "missing-wheel-trigger.json")
+        registry_path.write_text(json.dumps(data), encoding="utf-8")
+
+        result = _run_checker(["--registry", str(registry_path)])
+        assert result.returncode == 2, result.stderr
+        assert "E2E_TRIGGER_GAP" in result.stderr
+        assert "VERSION" in result.stderr
+
     def test_markerless_exact_paths_check_write_and_clean_exit_contract(
         self, tmp_path: Path
     ) -> None:
@@ -2826,6 +3036,7 @@ class TestOneStationFixtureProjection:
         assert f"make {target}\n" in workflow
         parsed = _parse_workflow(workflow, "fixture ci.yml")
         assert "fixture-gate" in parsed["jobs"]["test"]["needs"]
+        assert "services" not in parsed["jobs"]["fixture-gate"]
 
         e2e = expected_e2e_workflow_text(DEFAULT_E2E_WORKFLOW.read_text(encoding="utf-8"), gates)
         assert "      - 'scripts/check_fixture_gate.py'\n" in e2e
@@ -2853,6 +3064,34 @@ class TestOneStationFixtureProjection:
             DEFAULT_MAKEFILE.read_text(encoding="utf-8"), gates
         )
         assert f"  make {target} - Fixture gate help line" in help_text
+
+    def test_fixture_gate_with_a_profile_renders_a_service_and_setup_step(self) -> None:
+        """A hosted postgres_profile projects a service and a hosted-setup step."""
+        gates, fixture = self._fixture_gates()
+        fixture["hosted"]["postgres_profile"] = "restricted"
+        workflow = expected_workflow_text(DEFAULT_WORKFLOW.read_text(encoding="utf-8"), gates)
+        parsed = _parse_workflow(workflow, "fixture ci.yml")
+        job = parsed["jobs"]["fixture-gate"]
+        assert job["services"] == {
+            "postgres": {
+                "image": "postgres:18.6",
+                "env": {"POSTGRES_HOST_AUTH_METHOD": "trust"},
+                "options": (
+                    "--health-cmd pg_isready --health-interval 10s "
+                    "--health-timeout 5s --health-retries 5"
+                ),
+                "ports": ["5432:5432"],
+            }
+        }
+        assert len(job["steps"]) == 6
+        assert job["steps"][4] == {
+            "name": "Provision hosted PostgreSQL restricted profile",
+            "run": "scripts/provision_ci_postgres.sh hosted-setup --profile restricted",
+        }
+        assert job["steps"][5] == {
+            "name": "Run fixture gate",
+            "run": f"make {fixture['bindings']['make_target']}\n",
+        }
 
     def test_fixture_registry_passes_schema_validation(self) -> None:
         """The fixture row is self-sufficient: no station needs a companion edit."""
@@ -2898,19 +3137,113 @@ class TestPublishWorkflowGeneration:
         current = DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8")
         generated = expected_publish_workflow_text(current, registry)
         assert expected_publish_workflow_text(generated, registry) == generated
-        assert generated.count(PUBLISH_BEGIN) == 1
-        assert generated.count(PUBLISH_END) == 1
+        generated_lines = generated.splitlines()
+        assert generated_lines.count(PUBLISH_BEGIN) == 1
+        assert generated_lines.count(PUBLISH_END) == 1
+        assert (
+            generated_lines.count("      # BEGIN GENERATED: publish-gate-steps-candidate-smoke")
+            == 1
+        )
+        assert (
+            generated_lines.count("      # END GENERATED: publish-gate-steps-candidate-smoke") == 1
+        )
         workflow = _parse_workflow(generated, "fixture publish.yml")
-        steps = workflow["jobs"]["test"]["steps"]
-        names = [step.get("name") for step in steps if isinstance(step, dict)]
         publish_gates = sorted(
             (gate for gate in registry if "publish" in gate["required_contexts"]),
             key=lambda gate: gate["publish"]["order"],
         )
         expected_names = [gate["publish"]["step_name"] for gate in publish_gates]
+        all_steps = [
+            step
+            for job in workflow["jobs"].values()
+            if isinstance(job, dict)
+            for step in job.get("steps", [])
+            if isinstance(step, dict)
+        ]
+        all_names = [step.get("name") for step in all_steps]
         for name in expected_names:
-            assert names.count(name) == 1, f"expected exactly one {name!r} step"
-        assert [name for name in names if name in set(expected_names)] == expected_names
+            assert all_names.count(name) == 1, f"expected exactly one {name!r} step"
+        expected_by_job: dict[str, list[str]] = {}
+        for gate in publish_gates:
+            job = gate["publish"].get("job", "test")
+            expected_by_job.setdefault(job, []).append(gate["publish"]["step_name"])
+        for job, expected in expected_by_job.items():
+            job_names = [
+                step.get("name")
+                for step in workflow["jobs"][job]["steps"]
+                if isinstance(step, dict)
+            ]
+            assert [name for name in job_names if name in set(expected_names)] == expected, job
+
+    def test_publish_smoke_gate_runs_once_in_the_candidate_job(self) -> None:
+        """The tag workflow never source-builds a second candidate for the smoke gate."""
+        workflow = _parse_workflow(
+            DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8"), "fixture publish.yml"
+        )
+        smoke_jobs = [
+            job_id
+            for job_id, job in workflow["jobs"].items()
+            if isinstance(job, dict)
+            and any(
+                isinstance(step, dict)
+                and isinstance(step.get("run"), str)
+                and "make smoke-install" in step["run"]
+                for step in job.get("steps", [])
+            )
+        ]
+        assert smoke_jobs == ["candidate-smoke"]
+        env = workflow["jobs"]["candidate-smoke"]["env"]
+        assert env["_QS_CANDIDATE_DIST_DIR"].endswith("/candidate/dist")
+        assert env["_QS_CANDIDATE_MANIFEST"].endswith("/candidate/release-candidate.json")
+        assert env["PYTHON"] == "python"
+        download_steps: dict[str, dict[str, Any]] = {}
+        for job_id, job in workflow["jobs"].items():
+            if not isinstance(job, dict):
+                continue
+            for step in job.get("steps", []):
+                if isinstance(step, dict) and cast(str, step.get("uses", "")).startswith(
+                    "actions/download-artifact@"
+                ):
+                    download_steps[job_id] = cast(dict[str, Any], step)
+        assert set(download_steps) == {
+            "candidate-smoke",
+            "publish-testpypi",
+            "verify-testpypi",
+            "publish-pypi",
+            "verify-published",
+            "create-release",
+        }
+        for job_id, download_step in download_steps.items():
+            binding = cast(dict[str, Any], download_step["with"])
+            assert binding["artifact-ids"] == "${{ needs.build.outputs.artifact_id }}", job_id
+        candidate_checks = (
+            "sha256sum -c ../release-candidate.sha256",
+            "diff -u <(awk '{print $2}' ../release-candidate.sha256 | sort)",
+            "<(ls -A1 | sort)",
+        )
+        for job_id in ("publish-testpypi", "verify-testpypi", "publish-pypi", "verify-published"):
+            runs = "\n".join(
+                cast(str, step["run"])
+                for step in workflow["jobs"][job_id]["steps"]
+                if isinstance(step, dict) and isinstance(step.get("run"), str)
+            )
+            for command in candidate_checks:
+                assert command in runs, f"{job_id} must verify the candidate artifact"
+
+    def test_publish_path_runs_app_declaration_and_gate_suites(self) -> None:
+        """The exact publication path executes both newly covered commands."""
+        registry = _parse_registry(DEFAULT_REGISTRY)
+        generated = expected_publish_workflow_text(
+            DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8"), registry
+        )
+        workflow = _parse_workflow(generated, "fixture publish.yml")
+        runs = [
+            step["run"]
+            for step in workflow["jobs"]["test"]["steps"]
+            if isinstance(step, dict) and isinstance(step.get("run"), str)
+        ]
+        assert "make check-module-app-declaration\n" in runs
+        assert "make check-gate-suites\n" in runs
 
     def test_registry_make_target_edit_projects_into_publish_region(self, tmp_path: Path) -> None:
         """A registry target edit propagates into its owned publish step."""
@@ -2949,6 +3282,230 @@ class TestPublishWorkflowGeneration:
             generated.split(PUBLISH_BEGIN + "\n", 1)[0] == current.split(PUBLISH_BEGIN + "\n", 1)[0]
         )
         assert generated.split(PUBLISH_END + "\n", 1)[1] == current.split(PUBLISH_END + "\n", 1)[1]
+
+    def test_removing_the_last_gate_from_a_job_rejects_its_orphaned_region(self) -> None:
+        """A generated region cannot outlive the registry gate that owns it."""
+        registry_data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
+        smoke = next(row for row in registry_data["gates"] if row["id"] == "smoke-install")
+        smoke["required_contexts"].remove("publish")
+        del smoke["publish"]
+        gates = _validate_registry(registry_data)
+        with pytest.raises(GeneratorError, match="has no registry gate"):
+            expected_publish_workflow_text(
+                DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8"), gates
+            )
+
+    def test_leftover_step_for_a_retired_publish_gate_fails(self) -> None:
+        """Removing both markers cannot hide an executable retired-gate step."""
+        registry_data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
+        smoke = next(row for row in registry_data["gates"] if row["id"] == "smoke-install")
+        smoke["required_contexts"].remove("publish")
+        del smoke["publish"]
+        gates = _validate_registry(registry_data)
+        text = DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8")
+        text = text.replace("      # BEGIN GENERATED: publish-gate-steps-candidate-smoke\n", "", 1)
+        text = text.replace("      # END GENERATED: publish-gate-steps-candidate-smoke\n", "", 1)
+        text = text.replace("make smoke-install", "make -s version-check smoke-install", 1)
+        with pytest.raises(GeneratorError, match="is not a publish gate"):
+            expected_publish_workflow_text(text, gates)
+
+    def test_duplicate_active_gate_invocation_fails(self) -> None:
+        """A second differently named step cannot run an active publish gate."""
+        registry = _parse_registry(DEFAULT_REGISTRY)
+        text = DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8").replace(
+            "      - name: Run linting (ruff)\n",
+            "      - name: Second smoke\n"
+            "        run: make smoke-install\n\n"
+            "      - name: Run linting (ruff)\n",
+            1,
+        )
+        with pytest.raises(GeneratorError, match="must run exactly once"):
+            expected_publish_workflow_text(text, registry)
+
+    def test_word_joined_make_continuation_is_detected(self) -> None:
+        """A same-indent word join reaches Bash and is still detected."""
+        registry_data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
+        smoke = next(row for row in registry_data["gates"] if row["id"] == "smoke-install")
+        smoke["required_contexts"].remove("publish")
+        del smoke["publish"]
+        gates = _validate_registry(registry_data)
+        text = DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8")
+        text = text.replace("      # BEGIN GENERATED: publish-gate-steps-candidate-smoke\n", "", 1)
+        text = text.replace("      # END GENERATED: publish-gate-steps-candidate-smoke\n", "", 1)
+        text = text.replace(
+            "          make smoke-install\n",
+            "          make smoke-\\\n          install\n",
+            1,
+        )
+        with pytest.raises(GeneratorError, match="is not a publish gate"):
+            expected_publish_workflow_text(text, gates)
+
+    def test_escaped_backslashes_do_not_join_commands(self) -> None:
+        """Two backslashes leave the newline active, so no invocation is present."""
+        registry_data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
+        smoke = next(row for row in registry_data["gates"] if row["id"] == "smoke-install")
+        smoke["required_contexts"].remove("publish")
+        del smoke["publish"]
+        gates = _validate_registry(registry_data)
+        text = DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8")
+        text = text.replace("      # BEGIN GENERATED: publish-gate-steps-candidate-smoke\n", "", 1)
+        text = text.replace("      # END GENERATED: publish-gate-steps-candidate-smoke\n", "", 1)
+        text = text.replace(
+            "          make smoke-install\n",
+            "          make -n \\\\\n          smoke-install\n",
+            1,
+        )
+        assert expected_publish_workflow_text(text, gates) == text
+
+    def test_comment_trailing_backslash_does_not_hide_a_retired_invocation(self) -> None:
+        """Bash ends the comment at the newline, so the next line's invocation counts."""
+        registry_data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
+        smoke = next(row for row in registry_data["gates"] if row["id"] == "smoke-install")
+        smoke["required_contexts"].remove("publish")
+        del smoke["publish"]
+        gates = _validate_registry(registry_data)
+        text = DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8")
+        text = text.replace("      # BEGIN GENERATED: publish-gate-steps-candidate-smoke\n", "", 1)
+        text = text.replace("      # END GENERATED: publish-gate-steps-candidate-smoke\n", "", 1)
+        text = text.replace(
+            "      - name: Run linting (ruff)\n",
+            "      - name: Unowned comment\n"
+            "        run: |\n"
+            "          echo ready # note\\\n"
+            "          make smoke-install\n\n"
+            "      - name: Run linting (ruff)\n",
+            1,
+        )
+        with pytest.raises(GeneratorError, match="is not a publish gate"):
+            expected_publish_workflow_text(text, gates)
+
+    def test_single_quoted_continuation_is_not_an_invocation(self) -> None:
+        """A single-quoted literal keeps its newline, so no Make command is present."""
+        registry_data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
+        smoke = next(row for row in registry_data["gates"] if row["id"] == "smoke-install")
+        smoke["required_contexts"].remove("publish")
+        del smoke["publish"]
+        gates = _validate_registry(registry_data)
+        text = DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8")
+        text = text.replace("      # BEGIN GENERATED: publish-gate-steps-candidate-smoke\n", "", 1)
+        text = text.replace("      # END GENERATED: publish-gate-steps-candidate-smoke\n", "", 1)
+        text = text.replace(
+            "          make smoke-install\n",
+            "          echo 'make smoke-\\\n          install'\n",
+            1,
+        )
+        assert expected_publish_workflow_text(text, gates) == text
+
+    def test_double_quoted_command_substitution_is_detected(self) -> None:
+        """Double-quoted text can execute a substitution, so its Make call counts."""
+        registry_data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
+        smoke = next(row for row in registry_data["gates"] if row["id"] == "smoke-install")
+        smoke["required_contexts"].remove("publish")
+        del smoke["publish"]
+        gates = _validate_registry(registry_data)
+        text = DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8")
+        text = text.replace("      # BEGIN GENERATED: publish-gate-steps-candidate-smoke\n", "", 1)
+        text = text.replace("      # END GENERATED: publish-gate-steps-candidate-smoke\n", "", 1)
+        text = text.replace(
+            "          make smoke-install\n",
+            '          echo "$(make smoke-install)"\n',
+            1,
+        )
+        with pytest.raises(GeneratorError, match="is not a publish gate"):
+            expected_publish_workflow_text(text, gates)
+
+    def test_comment_after_a_joined_word_is_not_a_comment(self) -> None:
+        """A continuation joining a word to ``#`` keeps the rest executable."""
+        registry_data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
+        smoke = next(row for row in registry_data["gates"] if row["id"] == "smoke-install")
+        smoke["required_contexts"].remove("publish")
+        del smoke["publish"]
+        gates = _validate_registry(registry_data)
+        text = DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8")
+        text = text.replace("      # BEGIN GENERATED: publish-gate-steps-candidate-smoke\n", "", 1)
+        text = text.replace("      # END GENERATED: publish-gate-steps-candidate-smoke\n", "", 1)
+        text = text.replace(
+            "      - name: Run linting (ruff)\n",
+            "      - name: Joined comment\n"
+            "        run: |\n"
+            "          echo ready\\\n"
+            "          #note; make smoke-install\n\n"
+            "      - name: Run linting (ruff)\n",
+            1,
+        )
+        with pytest.raises(GeneratorError, match="is not a publish gate"):
+            expected_publish_workflow_text(text, gates)
+
+    def test_even_backslash_quote_is_not_an_escaped_quote(self) -> None:
+        """Two backslashes leave the quote active, so the literal is not an invocation."""
+        registry_data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
+        smoke = next(row for row in registry_data["gates"] if row["id"] == "smoke-install")
+        smoke["required_contexts"].remove("publish")
+        del smoke["publish"]
+        gates = _validate_registry(registry_data)
+        text = DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8")
+        text = text.replace("      # BEGIN GENERATED: publish-gate-steps-candidate-smoke\n", "", 1)
+        text = text.replace("      # END GENERATED: publish-gate-steps-candidate-smoke\n", "", 1)
+        text = text.replace(
+            "          make smoke-install\n",
+            "          echo \\\\'make smoke-install'\n",
+            1,
+        )
+        assert expected_publish_workflow_text(text, gates) == text
+
+    def test_escaped_space_before_a_continuation_keeps_the_word_joined(self) -> None:
+        """An escaped space keeps the next line's ``#`` in the word, not a comment."""
+        registry_data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
+        smoke = next(row for row in registry_data["gates"] if row["id"] == "smoke-install")
+        smoke["required_contexts"].remove("publish")
+        del smoke["publish"]
+        gates = _validate_registry(registry_data)
+        text = DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8")
+        text = text.replace("      # BEGIN GENERATED: publish-gate-steps-candidate-smoke\n", "", 1)
+        text = text.replace("      # END GENERATED: publish-gate-steps-candidate-smoke\n", "", 1)
+        text = text.replace(
+            "      - name: Run linting (ruff)\n",
+            "      - name: Escaped space\n"
+            "        run: |\n"
+            "          echo ready\\ \\\n"
+            "          #note; make smoke-install\n\n"
+            "      - name: Run linting (ruff)\n",
+            1,
+        )
+        with pytest.raises(GeneratorError, match="is not a publish gate"):
+            expected_publish_workflow_text(text, gates)
+
+    def test_unmatched_end_marker_without_a_registry_owner_fails(self) -> None:
+        """Either half of an unowned generated region is rejected."""
+        registry_data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
+        smoke = next(row for row in registry_data["gates"] if row["id"] == "smoke-install")
+        smoke["required_contexts"].remove("publish")
+        del smoke["publish"]
+        gates = _validate_registry(registry_data)
+        text = DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8").replace(
+            "      # BEGIN GENERATED: publish-gate-steps-candidate-smoke\n", "", 1
+        )
+        with pytest.raises(GeneratorError, match="has no registry gate"):
+            expected_publish_workflow_text(text, gates)
+
+    def test_publish_step_outside_its_declared_job_fails_closed(self) -> None:
+        """The registry-owned job placement rejects a step moved to another job."""
+        registry = _parse_registry(DEFAULT_REGISTRY)
+        smoke = next(gate for gate in registry if gate["id"] == "smoke-install")
+        current = DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8")
+        step = (
+            f"      - name: {smoke['publish']['step_name']}\n"
+            "        run: |\n"
+            "          make smoke-install\n"
+        )
+        relocated = current.replace(step, "", 1)
+        relocated = relocated.replace(
+            "      # BEGIN GENERATED: publish-gate-steps\n",
+            "      # BEGIN GENERATED: publish-gate-steps\n" + step,
+            1,
+        )
+        with pytest.raises(GeneratorError, match="expected 'candidate-smoke'"):
+            expected_publish_workflow_text(relocated, registry)
 
     def test_marker_region_moved_outside_test_steps_fails_closed(self) -> None:
         """A marker pair moved into another job cannot authorize rewriting that job."""
@@ -3041,7 +3598,7 @@ class TestPublishWorkflowGeneration:
         """A publish-context removal the file does not project fails closed."""
         registry_data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
         for gate in registry_data["gates"]:
-            if gate["id"] == "check-split-facade-imports":
+            if gate["id"] == "frontend-proof":
                 gate["required_contexts"] = [
                     context for context in gate["required_contexts"] if context != "publish"
                 ]

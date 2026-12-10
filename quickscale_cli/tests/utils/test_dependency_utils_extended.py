@@ -26,32 +26,32 @@ from quickscale_cli.utils.dependency_utils import (
 class TestShouldSkipDependencyChecks:
     """Tests for _should_skip_dependency_checks"""
 
-    @patch.dict(os.environ, {"QUICKSCALE_SKIP_DEPENDENCY_CHECKS": ""}, clear=False)
+    @patch.dict(os.environ, {"QS_SKIP_DEPENDENCY_CHECKS": ""}, clear=False)
     def test_empty_value(self):
         """Empty value returns False"""
         assert _should_skip_dependency_checks() is False
 
-    @patch.dict(os.environ, {"QUICKSCALE_SKIP_DEPENDENCY_CHECKS": "1"}, clear=False)
+    @patch.dict(os.environ, {"QS_SKIP_DEPENDENCY_CHECKS": "1"}, clear=False)
     def test_value_1(self):
         """Value '1' returns True"""
         assert _should_skip_dependency_checks() is True
 
-    @patch.dict(os.environ, {"QUICKSCALE_SKIP_DEPENDENCY_CHECKS": "true"}, clear=False)
+    @patch.dict(os.environ, {"QS_SKIP_DEPENDENCY_CHECKS": "true"}, clear=False)
     def test_value_true(self):
         """Value 'true' returns True"""
         assert _should_skip_dependency_checks() is True
 
-    @patch.dict(os.environ, {"QUICKSCALE_SKIP_DEPENDENCY_CHECKS": "YES"}, clear=False)
+    @patch.dict(os.environ, {"QS_SKIP_DEPENDENCY_CHECKS": "YES"}, clear=False)
     def test_value_yes(self):
         """Value 'YES' returns True"""
         assert _should_skip_dependency_checks() is True
 
-    @patch.dict(os.environ, {"QUICKSCALE_SKIP_DEPENDENCY_CHECKS": "on"}, clear=False)
+    @patch.dict(os.environ, {"QS_SKIP_DEPENDENCY_CHECKS": "on"}, clear=False)
     def test_value_on(self):
         """Value 'on' returns True"""
         assert _should_skip_dependency_checks() is True
 
-    @patch.dict(os.environ, {"QUICKSCALE_SKIP_DEPENDENCY_CHECKS": "no"}, clear=False)
+    @patch.dict(os.environ, {"QS_SKIP_DEPENDENCY_CHECKS": "no"}, clear=False)
     def test_value_no(self):
         """Value 'no' returns False"""
         assert _should_skip_dependency_checks() is False
@@ -59,7 +59,7 @@ class TestShouldSkipDependencyChecks:
     @patch.dict(os.environ, {}, clear=False)
     def test_env_var_not_set(self):
         """Missing env var returns False"""
-        os.environ.pop("QUICKSCALE_SKIP_DEPENDENCY_CHECKS", None)
+        os.environ.pop("QS_SKIP_DEPENDENCY_CHECKS", None)
         assert _should_skip_dependency_checks() is False
 
 
@@ -99,7 +99,7 @@ class TestSkippedDependency:
 class TestCheckGitInstalled:
     """Tests for check_git_installed subprocess error paths"""
 
-    @patch.dict(os.environ, {"QUICKSCALE_SKIP_DEPENDENCY_CHECKS": "0"}, clear=False)
+    @patch.dict(os.environ, {"QS_SKIP_DEPENDENCY_CHECKS": "0"}, clear=False)
     @patch("quickscale_cli.utils.dependency_utils.shutil.which")
     @patch("quickscale_cli.utils.dependency_utils.subprocess.run")
     def test_git_subprocess_error(self, mock_run, mock_which):
@@ -110,7 +110,7 @@ class TestCheckGitInstalled:
         assert result.installed is False
         assert result.version is None
 
-    @patch.dict(os.environ, {"QUICKSCALE_SKIP_DEPENDENCY_CHECKS": "0"}, clear=False)
+    @patch.dict(os.environ, {"QS_SKIP_DEPENDENCY_CHECKS": "0"}, clear=False)
     @patch("quickscale_cli.utils.dependency_utils.shutil.which")
     @patch("quickscale_cli.utils.dependency_utils.subprocess.run")
     def test_git_timeout(self, mock_run, mock_which):
@@ -120,7 +120,7 @@ class TestCheckGitInstalled:
         result = check_git_installed()
         assert result.installed is False
 
-    @patch.dict(os.environ, {"QUICKSCALE_SKIP_DEPENDENCY_CHECKS": "0"}, clear=False)
+    @patch.dict(os.environ, {"QS_SKIP_DEPENDENCY_CHECKS": "0"}, clear=False)
     @patch("quickscale_cli.utils.dependency_utils.shutil.which")
     def test_git_not_found(self, mock_which):
         """Test when git binary not on PATH"""
@@ -129,7 +129,7 @@ class TestCheckGitInstalled:
         assert result.installed is False
         assert result.version is None
 
-    @patch.dict(os.environ, {"QUICKSCALE_SKIP_DEPENDENCY_CHECKS": "0"}, clear=False)
+    @patch.dict(os.environ, {"QS_SKIP_DEPENDENCY_CHECKS": "0"}, clear=False)
     @patch("quickscale_cli.utils.dependency_utils.shutil.which")
     @patch("quickscale_cli.utils.dependency_utils.subprocess.run")
     def test_git_file_not_found(self, mock_run, mock_which):
@@ -148,7 +148,7 @@ class TestCheckGitInstalled:
 class TestCheckDockerInstalled:
     """Tests for check_docker_installed compose v2-only paths"""
 
-    @patch.dict(os.environ, {"QUICKSCALE_SKIP_DEPENDENCY_CHECKS": "0"}, clear=False)
+    @patch.dict(os.environ, {"QS_SKIP_DEPENDENCY_CHECKS": "0"}, clear=False)
     @patch("quickscale_cli.utils.dependency_utils.shutil.which")
     @patch("quickscale_cli.utils.dependency_utils.subprocess.run")
     def test_docker_with_compose_v2(self, mock_run, mock_which):
@@ -169,7 +169,7 @@ class TestCheckDockerInstalled:
         assert result.installed is True
         assert result.version is not None
 
-    @patch.dict(os.environ, {"QUICKSCALE_SKIP_DEPENDENCY_CHECKS": "0"}, clear=False)
+    @patch.dict(os.environ, {"QS_SKIP_DEPENDENCY_CHECKS": "0"}, clear=False)
     @patch("quickscale_cli.utils.dependency_utils.shutil.which")
     @patch("quickscale_cli.utils.dependency_utils.subprocess.run")
     def test_docker_without_compose_v2_plugin(self, mock_run, mock_which):
@@ -190,7 +190,7 @@ class TestCheckDockerInstalled:
         assert result.installed is False
         assert "v2 plugin" in result.purpose
 
-    @patch.dict(os.environ, {"QUICKSCALE_SKIP_DEPENDENCY_CHECKS": "0"}, clear=False)
+    @patch.dict(os.environ, {"QS_SKIP_DEPENDENCY_CHECKS": "0"}, clear=False)
     @patch("quickscale_cli.utils.dependency_utils.shutil.which")
     @patch("quickscale_cli.utils.dependency_utils.subprocess.run")
     def test_docker_no_compose(self, mock_run, mock_which):
@@ -209,7 +209,7 @@ class TestCheckDockerInstalled:
         assert result.installed is False
         assert "v2 plugin" in result.purpose
 
-    @patch.dict(os.environ, {"QUICKSCALE_SKIP_DEPENDENCY_CHECKS": "0"}, clear=False)
+    @patch.dict(os.environ, {"QS_SKIP_DEPENDENCY_CHECKS": "0"}, clear=False)
     @patch("quickscale_cli.utils.dependency_utils.shutil.which")
     @patch("quickscale_cli.utils.dependency_utils.subprocess.run")
     def test_docker_version_error(self, mock_run, mock_which):
@@ -219,7 +219,7 @@ class TestCheckDockerInstalled:
         result = check_docker_installed()
         assert result.installed is False
 
-    @patch.dict(os.environ, {"QUICKSCALE_SKIP_DEPENDENCY_CHECKS": "0"}, clear=False)
+    @patch.dict(os.environ, {"QS_SKIP_DEPENDENCY_CHECKS": "0"}, clear=False)
     @patch("quickscale_cli.utils.dependency_utils.shutil.which")
     def test_docker_not_found(self, mock_which):
         """Test when docker binary not on PATH"""
@@ -236,7 +236,7 @@ class TestCheckDockerInstalled:
 class TestCheckPostgresqlInstalled:
     """Tests for check_postgresql_installed error paths"""
 
-    @patch.dict(os.environ, {"QUICKSCALE_SKIP_DEPENDENCY_CHECKS": "0"}, clear=False)
+    @patch.dict(os.environ, {"QS_SKIP_DEPENDENCY_CHECKS": "0"}, clear=False)
     @patch("quickscale_cli.utils.dependency_utils.shutil.which")
     @patch("quickscale_cli.utils.dependency_utils.subprocess.run")
     def test_psql_subprocess_error(self, mock_run, mock_which):
@@ -246,7 +246,7 @@ class TestCheckPostgresqlInstalled:
         result = check_postgresql_installed()
         assert result.installed is False
 
-    @patch.dict(os.environ, {"QUICKSCALE_SKIP_DEPENDENCY_CHECKS": "0"}, clear=False)
+    @patch.dict(os.environ, {"QS_SKIP_DEPENDENCY_CHECKS": "0"}, clear=False)
     @patch("quickscale_cli.utils.dependency_utils.shutil.which")
     @patch("quickscale_cli.utils.dependency_utils.subprocess.run")
     def test_psql_timeout(self, mock_run, mock_which):
@@ -256,7 +256,7 @@ class TestCheckPostgresqlInstalled:
         result = check_postgresql_installed()
         assert result.installed is False
 
-    @patch.dict(os.environ, {"QUICKSCALE_SKIP_DEPENDENCY_CHECKS": "0"}, clear=False)
+    @patch.dict(os.environ, {"QS_SKIP_DEPENDENCY_CHECKS": "0"}, clear=False)
     @patch("quickscale_cli.utils.dependency_utils.shutil.which")
     def test_psql_not_found(self, mock_which):
         """Test when psql not on PATH"""
@@ -264,7 +264,7 @@ class TestCheckPostgresqlInstalled:
         result = check_postgresql_installed()
         assert result.installed is False
 
-    @patch.dict(os.environ, {"QUICKSCALE_SKIP_DEPENDENCY_CHECKS": "0"}, clear=False)
+    @patch.dict(os.environ, {"QS_SKIP_DEPENDENCY_CHECKS": "0"}, clear=False)
     @patch("quickscale_cli.utils.dependency_utils.shutil.which")
     @patch("quickscale_cli.utils.dependency_utils.subprocess.run")
     def test_psql_success(self, mock_run, mock_which):
@@ -355,7 +355,7 @@ class TestCheckAllDependencies:
 class TestCheckPoetryInstalled:
     """Tests for check_poetry_installed"""
 
-    @patch.dict(os.environ, {"QUICKSCALE_SKIP_DEPENDENCY_CHECKS": "0"}, clear=False)
+    @patch.dict(os.environ, {"QS_SKIP_DEPENDENCY_CHECKS": "0"}, clear=False)
     @patch("quickscale_cli.utils.dependency_utils.subprocess.run")
     def test_poetry_success(self, mock_run):
         """Test successful poetry check"""
@@ -364,7 +364,7 @@ class TestCheckPoetryInstalled:
         assert result.installed is True
         assert "1.8.3" in result.version
 
-    @patch.dict(os.environ, {"QUICKSCALE_SKIP_DEPENDENCY_CHECKS": "0"}, clear=False)
+    @patch.dict(os.environ, {"QS_SKIP_DEPENDENCY_CHECKS": "0"}, clear=False)
     @patch("quickscale_cli.utils.dependency_utils.subprocess.run")
     def test_poetry_not_found(self, mock_run):
         """Test when poetry command not found"""
@@ -372,7 +372,7 @@ class TestCheckPoetryInstalled:
         result = check_poetry_installed()
         assert result.installed is False
 
-    @patch.dict(os.environ, {"QUICKSCALE_SKIP_DEPENDENCY_CHECKS": "0"}, clear=False)
+    @patch.dict(os.environ, {"QS_SKIP_DEPENDENCY_CHECKS": "0"}, clear=False)
     @patch("quickscale_cli.utils.dependency_utils.subprocess.run")
     def test_poetry_timeout(self, mock_run):
         """Test when poetry --version times out"""

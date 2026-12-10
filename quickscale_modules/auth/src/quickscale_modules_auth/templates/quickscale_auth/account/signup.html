@@ -1,49 +1,26 @@
 {% extends "quickscale_auth/base.html" %}
+{% load qs_ui %}
 
 {% block title %}Sign Up - QuickScale{% endblock %}
 
-{% block header %}Join QuickScale{% endblock %}
-
 {% block auth_content %}
-<div class="auth-form-container">
-    <h2>Create Account</h2>
-    <p class="auth-subtitle">Get started with your new account today</p>
-
-    <form method="post" class="auth-form" novalidate>
-        {% csrf_token %}
-
-        {% if form.non_field_errors %}
-        <div class="form-errors">
-            {% for error in form.non_field_errors %}
-            <p class="error">{{ error }}</p>
-            {% endfor %}
-        </div>
-        {% endif %}
-
-        {% for field in form %}
-        <div class="form-group {% if field.errors %}has-error{% endif %}">
-            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
-            {{ field }}
-            {% if field.errors %}
-                {% for error in field.errors %}
-                <span class="error-message">{{ error }}</span>
-                {% endfor %}
-            {% endif %}
-            {% if field.help_text %}
-            <small class="form-text">{{ field.help_text }}</small>
-            {% endif %}
-        </div>
-        {% endfor %}
-
-        <div class="form-actions">
-            <button type="submit" class="btn btn-primary">
-                ✨ Create Account
-            </button>
-        </div>
-    </form>
-
-    <div class="auth-links">
-        <p>Already have an account? <a href="{% url 'account_login' %}">Sign in here</a></p>
-    </div>
-</div>
+{% qs_card %}
+    {% qs_card_header %}
+        <h1 class="text-2xl font-semibold tracking-tight">Create Account</h1>
+        {% qs_card_description %}Get started with your new account today.{% endqs_card_description %}
+    {% endqs_card_header %}
+    {% qs_card_content %}
+        <form method="post" class="space-y-4" novalidate>
+            {% csrf_token %}
+            {{ form }}
+            {% qs_button type="submit" %}Create Account{% endqs_button %}
+        </form>
+    {% endqs_card_content %}
+    {% qs_card_footer %}
+        <p class="text-sm text-muted-foreground">
+            Already have an account?
+            <a class="underline underline-offset-4" href="{% url 'account_login' %}">Sign in here</a>
+        </p>
+    {% endqs_card_footer %}
+{% endqs_card %}
 {% endblock %}

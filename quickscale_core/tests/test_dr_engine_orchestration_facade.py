@@ -16,7 +16,6 @@ import quickscale_core.dr_engine.verification as _verification
 import quickscale_core.dr_engine._report as _report
 import django.utils as _utils
 import quickscale_core.dr_engine._policy as _policy_2
-import quickscale_core.dr_engine.recovery as _recovery
 import quickscale_core.dr_engine._types as _types
 import quickscale_core.dr_engine._prune as _prune
 import quickscale_core.dr_engine._media as _media
@@ -79,7 +78,7 @@ class TestFacadePatchTargets:
             patch.object(
                 _conf,
                 "settings",
-                SimpleNamespace(QUICKSCALE_APP_VERSION="9.9"),
+                SimpleNamespace(QS_APP_VERSION="9.9"),
             ),
             patch.object(_metadata, "django") as django_module,
         ):
@@ -223,18 +222,18 @@ class TestFacadePatchTargets:
         assert runtime["backend"] == "local"
 
     def test_restore_guard_resolves_core_seam_through_the_facade(self) -> None:
-        """Patching the facade core guard reaches the restore wrapper."""
+        """Patching the restore sibling's core guard reaches the wrapper."""
         with (
             patch.object(
-                _recovery,
-                "_restore_execution_allowed",
+                _restore,
+                "_core_restore_execution_allowed",
                 return_value=True,
             ) as guard,
             patch.object(_conf, "settings", SimpleNamespace(DEBUG=False)),
         ):
             assert _restore._restore_execution_allowed() is True
 
-        guard.assert_called_once_with(is_debug=False)
+        guard.assert_called_once_with(is_debug=False, allow_restore=False)
 
 
 class TestFacadeSurface:

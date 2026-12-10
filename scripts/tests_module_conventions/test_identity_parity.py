@@ -57,6 +57,7 @@ RULE_37_TABLES = (
     "RULE_37_ALLOWED_CONSTANTS",
     "RULE_37_ALLOWED_LITERALS",
     "RULE_37_ALLOWED_LITERAL_FILES",
+    "RULE_37_ALLOWED_STRING_SITES",
 )
 
 
@@ -241,12 +242,7 @@ def _rule37_seam_corpus() -> Corpus:
     corpus = _corpus(_golden_module("blog"), _golden_module("listings"))
     return replace(
         corpus,
-        core_files={
-            "runtime/urls.py": (
-                "PATTERNS = [re_path(r'^orgs/(?!api(?:/|$))[^/]+/"
-                "(blog|listings|members|settings)/?$', view)]\n"
-            )
-        },
+        core_files={"runtime/urls.py": ("_TEMPLATE_MODULE_URLS = (('billing', 'a', 'b'),)\n")},
     )
 
 

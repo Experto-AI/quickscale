@@ -136,3 +136,38 @@ def test_violation_keeps_its_exact_findings_output(
         "    _enforce_csrf\n"
         "\n"
     )
+
+
+def test_package_root_scan_catches_an_unrecorded_csrf_exempt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A workspace package root is scanned, not only the module workspace."""
+    (tmp_path / "quickscale_modules").mkdir()
+    source_dir = tmp_path / "demo" / "src"
+    source_dir.mkdir(parents=True)
+    (source_dir / "views.py").write_text(VIOLATING_SOURCE, encoding="utf-8")
+    monkeypatch.setattr(gate._workspace_packages, "gate_roots", lambda _gate: ("demo/src",))
+
+    assert gate.main([str(tmp_path)]) == 1
+    output = capsys.readouterr().out
+    assert "[demo] Unprotected csrf_exempt usage:" in output
+    assert "1 unprotected csrf_exempt usage(s)" in output
+
+
+def test_recorded_exemption_skips_only_that_scope(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A named exception is the only way a package callsite is skipped."""
+    (tmp_path / "quickscale_modules").mkdir()
+    source_dir = tmp_path / "demo" / "src"
+    source_dir.mkdir(parents=True)
+    (source_dir / "views.py").write_text(VIOLATING_SOURCE, encoding="utf-8")
+    monkeypatch.setattr(gate._workspace_packages, "gate_roots", lambda _gate: ("demo/src",))
+    monkeypatch.setattr(gate, "EXEMPT_SCOPES", {("demo/src/views.py", "get"): "test exemption"})
+
+    assert gate.main([str(tmp_path)]) == 0
+
+
+def test_kit_csp_report_is_a_recorded_exemption() -> None:
+    """The kit's intentionally exempt CSP endpoint is recorded by name."""
+    assert ("quickscale_ui/src/quickscale_ui/reporting.py", "csp_report") in (gate.EXEMPT_SCOPES)

@@ -1,4 +1,4 @@
-"""Managed generated-project regions for module-declared blocks (SA320).
+"""Managed generated-project regions for module-declared blocks.
 
 The generated project's ``Makefile``, ``.github/workflows/ci.yml``, and
 ``docker-compose.yml`` are user-owned.  Each carries one or more marker-paired
@@ -54,11 +54,20 @@ __all__ = [
     "MAKEFILE_RELATIVE_PATH",
     "MAKE_REGION_TITLE",
     "PROJECT_BLOCK_TOKENS",
+    "REGION_FILE_MISSING",
+    "REGION_MARKERS_MALFORMED",
+    "REGION_MARKERS_MISSING",
+    "REGION_MARKERS_PRESENT",
     "ManagedRegion",
+    "ManagedRegionInspection",
+    "MissingRegionMarker",
     "ProjectBlockContent",
     "ProjectBlockRegionError",
+    "ProjectBlockSyncResult",
     "REGIONS",
+    "inspect_project_block_regions",
     "managed_region_paths",
+    "region_body_from_text",
     "restore_managed_region_content",
     "strip_managed_region_content",
     "render_project_block_content",
@@ -131,6 +140,48 @@ REGIONS: tuple[ManagedRegion, ...] = (
     ManagedRegion(CI_WORKFLOW_RELATIVE_PATH, CI_JOBS_REGION_TITLE, "ci_jobs"),
     ManagedRegion(COMPOSE_RELATIVE_PATH, COMPOSE_REGION_TITLE, "compose_environment"),
 )
+
+#: A region-bearing file is absent from the project.
+REGION_FILE_MISSING = "file_missing"
+#: The file carries both markers of the pair, exactly once and in order.
+REGION_MARKERS_PRESENT = "present"
+#: The file carries neither marker of the pair.
+REGION_MARKERS_MISSING = "markers_missing"
+#: The file carries a half, duplicate, or out-of-order marker pair.
+REGION_MARKERS_MALFORMED = "markers_malformed"
+
+
+@dataclass(frozen=True)
+class ManagedRegionInspection:
+    """The marker-presence state of one managed region in a project file."""
+
+    relative_path: str
+    title: str
+    state: str
+
+
+@dataclass(frozen=True)
+class MissingRegionMarker:
+    """One existing file whose region marker pair is absent."""
+
+    relative_path: str
+    title: str
+
+
+@dataclass(frozen=True)
+class ProjectBlockSyncResult:
+    """The outcome of one managed-region sync.
+
+    Attributes:
+        changed: Project-relative paths whose bytes the sync rewrote, sorted.
+        missing_markers: Existing files that carry no marker pair for a
+            region, in the fixed :data:`REGIONS` order.  Such a file is left
+            untouched, so its region cannot be refreshed until the operator
+            adds the pair.
+    """
+
+    changed: tuple[str, ...] = ()
+    missing_markers: tuple[MissingRegionMarker, ...] = ()
 
 
 def strip_managed_region_content(text: str) -> str:
@@ -326,13 +377,13 @@ def _render_make(module_names: list[str]) -> str:
         return ""
     lines = ["# Rendered from each installed module's project_blocks declaration."]
     lines.append(
-        "QUICKSCALE_MODULE_PHONY := " + " ".join(target_names)
+        "QS_MODULE_PHONY := " + " ".join(target_names)
         if target_names
-        else "QUICKSCALE_MODULE_PHONY :="
+        else "QS_MODULE_PHONY :="
     )
     if test_env:
         lines.append(
-            "QUICKSCALE_TEST_ENV := "
+            "QS_TEST_ENV := "
             + " ".join(f"{name}={value}" for name, value in sorted(test_env.items()))
         )
     if sections:
@@ -455,6 +506,103 @@ def _indent_region(content: str, indent: str) -> list[str]:
     return [f"{indent}{line}" if line.strip() else "" for line in content.splitlines()]
 
 
+def _marker_indexes(
+    lines: list[str], region: ManagedRegion
+) -> tuple[list[int], list[int]]:
+    """Return the start and end marker line indexes for *region*."""
+    start_indexes = [
+        index for index, line in enumerate(lines) if line.strip() == region.start_marker
+    ]
+    end_indexes = [
+        index for index, line in enumerate(lines) if line.strip() == region.end_marker
+    ]
+    return start_indexes, end_indexes
+
+
+def _classify_region_markers(start_indexes: list[int], end_indexes: list[int]) -> str:
+    """Classify one region's marker pair from its observed line indexes."""
+    if not start_indexes and not end_indexes:
+        return REGION_MARKERS_MISSING
+    if (
+        len(start_indexes) != 1
+        or len(end_indexes) != 1
+        or end_indexes[0] <= start_indexes[0]
+    ):
+        return REGION_MARKERS_MALFORMED
+    return REGION_MARKERS_PRESENT
+
+
+def _locate_region_pair(
+    lines: list[str], region: ManagedRegion, relative_path: str
+) -> tuple[int, int] | None:
+    """Return a complete marker pair's indexes, or ``None`` when both are absent."""
+    start_indexes, end_indexes = _marker_indexes(lines, region)
+    state = _classify_region_markers(start_indexes, end_indexes)
+    if state == REGION_MARKERS_MISSING:
+        return None
+    if state == REGION_MARKERS_MALFORMED:
+        if len(start_indexes) != 1 or len(end_indexes) != 1:
+            raise ProjectBlockRegionError(
+                f"{relative_path} must carry exactly one '{region.start_marker}' and "
+                f"one '{region.end_marker}' marker; found {len(start_indexes)} and "
+                f"{len(end_indexes)}"
+            )
+        raise ProjectBlockRegionError(
+            f"{relative_path} carries the '{region.end_marker}' marker before its "
+            f"'{region.start_marker}' marker"
+        )
+    return start_indexes[0], end_indexes[0]
+
+
+def inspect_project_block_regions(
+    project_path: Path | str,
+) -> list[ManagedRegionInspection]:
+    """Report every managed region's marker-pair presence without raising.
+
+    A file that is absent or that carries no marker pair is reported instead
+    of refusing, so a read-only diagnostic can name the regions an existing
+    project has not adopted yet.  A malformed pair is reported as
+    ``markers_malformed``; the sync raises on the same shape.
+    """
+    base = Path(project_path)
+    texts: dict[str, str | None] = {}
+    inspections: list[ManagedRegionInspection] = []
+    for region in REGIONS:
+        if region.relative_path not in texts:
+            path = base / region.relative_path
+            texts[region.relative_path] = (
+                path.read_text(encoding="utf-8") if path.is_file() else None
+            )
+        text = texts[region.relative_path]
+        if text is None:
+            state = REGION_FILE_MISSING
+        else:
+            start_indexes, end_indexes = _marker_indexes(text.splitlines(), region)
+            state = _classify_region_markers(start_indexes, end_indexes)
+        inspections.append(
+            ManagedRegionInspection(
+                relative_path=region.relative_path,
+                title=region.title,
+                state=state,
+            )
+        )
+    return inspections
+
+
+def region_body_from_text(text: str, region: ManagedRegion) -> str | None:
+    """Return one region's body without its marker lines.
+
+    Returns ``None`` when the file carries neither marker of the pair.  A
+    half, duplicate, or out-of-order pair raises, matching the sync's
+    refusal: a caller must not hash or compare an ambiguous region.
+    """
+    pair = _locate_region_pair(text.splitlines(), region, region.relative_path)
+    if pair is None:
+        return None
+    lines = text.splitlines()
+    return "\n".join(lines[pair[0] + 1 : pair[1]])
+
+
 def _splice_one_region(
     content: str,
     region: ManagedRegion,
@@ -463,27 +611,10 @@ def _splice_one_region(
 ) -> tuple[str, bool]:
     """Splice one region into *content*, returning the new text and change flag."""
     lines = content.splitlines()
-    start_indexes = [
-        index for index, line in enumerate(lines) if line.strip() == region.start_marker
-    ]
-    end_indexes = [
-        index for index, line in enumerate(lines) if line.strip() == region.end_marker
-    ]
-    if not start_indexes and not end_indexes:
+    pair = _locate_region_pair(lines, region, relative_path)
+    if pair is None:
         return content, False
-    if len(start_indexes) != 1 or len(end_indexes) != 1:
-        raise ProjectBlockRegionError(
-            f"{relative_path} must carry exactly one '{region.start_marker}' and "
-            f"one '{region.end_marker}' marker; found {len(start_indexes)} and "
-            f"{len(end_indexes)}"
-        )
-    start_index = start_indexes[0]
-    end_index = end_indexes[0]
-    if end_index <= start_index:
-        raise ProjectBlockRegionError(
-            f"{relative_path} carries the '{region.end_marker}' marker before its "
-            f"'{region.start_marker}' marker"
-        )
+    start_index, end_index = pair
     start_line = lines[start_index]
     indent = start_line[: len(start_line) - len(start_line.lstrip())]
     replacement = [
@@ -500,20 +631,23 @@ def _splice_one_region(
 def sync_project_block_regions(
     project_path: Path | str,
     content: ProjectBlockContent,
-) -> list[str]:
+) -> ProjectBlockSyncResult:
     """Refresh every managed region in the generated project's root files.
 
     A missing file, or a file without the region's marker pair, is left
     untouched: projects generated before the region contract adopt it through
     the recorded contract step, and a project may legitimately have removed a
-    user-owned root file.  A half-present marker pair fails explicitly.
+    user-owned root file.  A file that exists without a pair is reported in
+    the result so a caller can surface the one-time adoption it still needs.
+    A half-present marker pair fails explicitly.
 
     Args:
         project_path: Root of the generated project.
         content: The rendered region content.
 
     Returns:
-        The project-relative paths whose bytes changed, sorted.
+        The changed project-relative paths and the existing files whose
+        marker pairs are absent.
 
     Raises:
         ProjectBlockRegionError: When a marker pair is incomplete.
@@ -521,16 +655,29 @@ def sync_project_block_regions(
     """
     base = Path(project_path)
     changed: set[str] = set()
+    missing: list[MissingRegionMarker] = []
     for region in REGIONS:
         path = base / region.relative_path
         if not path.is_file():
             continue
         original = path.read_text(encoding="utf-8")
         rendered = getattr(content, region.content_attribute)
+        pair = _locate_region_pair(original.splitlines(), region, region.relative_path)
+        if pair is None:
+            missing.append(
+                MissingRegionMarker(
+                    relative_path=region.relative_path,
+                    title=region.title,
+                )
+            )
+            continue
         updated, did_change = _splice_one_region(
             original, region, rendered, region.relative_path
         )
         if did_change:
             path.write_text(updated, encoding="utf-8")
             changed.add(region.relative_path)
-    return sorted(changed)
+    return ProjectBlockSyncResult(
+        changed=tuple(sorted(changed)),
+        missing_markers=tuple(missing),
+    )

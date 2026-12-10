@@ -17,7 +17,7 @@ import stat
 import subprocess
 import sys
 import tomllib
-from collections.abc import Hashable
+from collections.abc import Hashable, Mapping
 from pathlib import Path
 from typing import Any, Final
 
@@ -266,12 +266,21 @@ def _parse_project_version(content: bytes, path: str, expected_name: str) -> str
 
 
 def _expected_inventory(
-    repo_root: Path | None = None, module_names: list[str] | None = None
+    repo_root: Path | None = None,
+    module_names: list[str] | None = None,
+    package_names: Mapping[str, str] | None = None,
 ) -> list[str]:
-    """Return the inventory paths derived from the authoritative modules."""
+    """
+    Return the inventory paths derived from the authoritative modules.
+
+    ``package_names`` pins each module's package directory for one tree (the
+    candidate filesystem or a Git baseline); without it the candidate tree's
+    directory is used.
+    """
     module_names = (
         module_names if module_names is not None else _authoritative_module_names(repo_root)
     )
+    root = (repo_root or SCOPE_DIR.parent).resolve()
     paths = ["VERSION", "poetry.lock"]
     paths.extend(
         [
@@ -287,15 +296,78 @@ def _expected_inventory(
         ]
     )
     for module in module_names:
+        package = package_names.get(module) if package_names is not None else None
+        if package is None:
+            package = _module_package_name(root, module)
+        if package is None:
+            package = f"quickscale_modules_{module}"
         paths.extend(
             [
                 f"quickscale_modules/{module}/pyproject.toml",
-                f"quickscale_modules/{module}/src/quickscale_modules_{module}/__init__.py",
+                f"quickscale_modules/{module}/src/{package}/__init__.py",
                 f"quickscale_modules/{module}/module.yml",
                 f"quickscale_core/src/quickscale_core/data/manifests/{module}/module.yml",
             ]
         )
     return paths
+
+
+def _module_package_name(repo_root: Path, module: str) -> str | None:
+    """Return the module package directory name the tree carries, if any."""
+    source = repo_root / "quickscale_modules" / module / "src"
+    candidates = [
+        package
+        for package in (f"quickscale_modules_{module}", f"qs_{module}")
+        if (source / package).is_dir()
+    ]
+    if len(candidates) > 1:
+        raise LockDiffError(f"module package is ambiguous: quickscale_modules/{module}/src")
+    return candidates[0] if candidates else None
+
+
+def _git_baseline_package_names(
+    repo_root: Path, resolved_sha: str, module_names: list[str]
+) -> dict[str, str]:
+    """Return each module's package directory in the baseline tree."""
+    result = subprocess.run(
+        [
+            "git",
+            "ls-tree",
+            "-r",
+            "-z",
+            "--name-only",
+            "--full-tree",
+            resolved_sha,
+            "--",
+            _SOURCE_MANIFEST_ROOT,
+        ],
+        cwd=repo_root,
+        capture_output=True,
+        timeout=30,
+    )
+    if result.returncode:
+        raise LockDiffError(f"git ls-tree failed: {result.stderr.decode(errors='replace')}")
+    found: dict[str, set[str]] = {module: set() for module in module_names}
+    for record in result.stdout.split(b"\0"):
+        if not record:
+            continue
+        try:
+            path = record.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise LockDiffError("baseline tree contains an invalid path") from exc
+        parts = path.split("/")
+        if len(parts) < 5 or parts[0] != _SOURCE_MANIFEST_ROOT.rstrip("/") or parts[2] != "src":
+            continue
+        module, package = parts[1], parts[3]
+        if module in found and package in (f"quickscale_modules_{module}", f"qs_{module}"):
+            found[module].add(package)
+    packages: dict[str, str] = {}
+    for module, candidates in found.items():
+        if len(candidates) > 1:
+            raise LockDiffError(f"baseline module package is ambiguous: {module}")
+        if candidates:
+            packages[module] = next(iter(candidates))
+    return packages
 
 
 def _parse_lock_data(content: bytes, path: str, module_packages: list[str]) -> dict[str, Any]:
@@ -358,7 +430,17 @@ def _parse_inventory(
         values[project_path] = _parse_project_version(
             contents[project_path], f"{label}/{project_path}", f"quickscale-module-{module}"
         )
-        init_path = f"quickscale_modules/{module}/src/quickscale_modules_{module}/__init__.py"
+        init_path = next(
+            (
+                path
+                for path in contents
+                if path.startswith(f"quickscale_modules/{module}/src/")
+                and path.endswith("/__init__.py")
+            ),
+            None,
+        )
+        if init_path is None:
+            raise LockDiffError(f"{label}: no package __init__.py for module {module!r}")
         values[init_path] = _parse_python_version(contents[init_path], f"{label}/{init_path}")
     module_packages = _locked_module_packages(module_names)
     lock_data = _parse_lock_data(contents["poetry.lock"], f"{label}/poetry.lock", module_packages)

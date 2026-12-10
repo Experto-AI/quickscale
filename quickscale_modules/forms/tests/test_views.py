@@ -2,6 +2,7 @@
 
 import csv
 import io
+import logging
 from typing import Any
 from unittest.mock import Mock, patch
 
@@ -34,17 +35,406 @@ def clear_forms_test_cache():
 
 
 @pytest.mark.django_db
-def test_form_page_renders_inside_the_module_base(client):
-    """The public form page extends the flat forms module base and shell."""
+def test_form_page_renders_inside_the_module_base(client, form, form_field):
+    """The public form page renders the server-side form on the kit."""
     response = client.get(
         reverse("quickscale_forms:form_page", kwargs={"slug": "test-contact"})
     )
 
     assert response.status_code == 200
     content = response.content.decode()
-    assert 'data-form-slug="test-contact"' in content
-    assert 'class="forms-content"' in content
+    assert 'name="full_name"' in content
+    assert "Test Contact" in content
+    assert "Get in touch." in content
+    assert 'class="qs-card"' in content
+    assert 'class="forms-content"' not in content
     assert "<style" not in content.lower()
+    assert 'id="form-root"' not in content
+    assert "needs JavaScript" not in content
+
+
+@pytest.mark.django_db
+def test_form_page_rejects_a_blank_required_field(client, form, form_field):
+    """A blank required field re-renders with HTTP 422 and the field error."""
+    response = client.post(
+        reverse("quickscale_forms:form_page", kwargs={"slug": "test-contact"}),
+        {"full_name": ""},
+    )
+
+    assert response.status_code == 422
+    content = response.content.decode()
+    assert "This field is required." in content
+    assert 'name="full_name"' in content
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("configured_redirect", [False, True])
+def test_form_page_submits_a_valid_payload(
+    client, form, form_field, configured_redirect, django_capture_on_commit_callbacks
+):
+    """Both success destinations are GETs; refreshing never repeats the write or email."""
+    from django.test import Client
+
+    from quickscale_modules_orgs.current_org import org_scope
+
+    url = reverse("quickscale_forms:form_page", kwargs={"slug": form.slug})
+    destination = url
+    if configured_redirect:
+        destination = f"http://testserver{url}?custom=thanks"
+        form.redirect_url = destination
+        with org_scope(form.organization):
+            form.save(update_fields=["redirect_url"])
+
+    with django_capture_on_commit_callbacks(execute=True):
+        response = client.post(url, {"full_name": "Ada Lovelace"}, follow=True)
+    [(location, status)] = response.redirect_chain
+    assert location.partition("?")[0] == destination.partition("?")[0]
+    assert status == (302 if configured_redirect else 303)
+    if configured_redirect:
+        assert location == destination
+    destination = location
+    assert response.wsgi_request.method == "GET"
+    assert response.status_code == 200
+    assert len(mail.outbox) == 1
+
+    content = response.content.decode()
+    assert ("Thank you, we will be in touch." in content) is not configured_redirect
+    assert ("Your submission was saved." in content) is not configured_redirect
+    if not configured_redirect:
+        assert "no-store" in response["Cache-Control"]
+        assert 'name="full_name"' not in content
+    assert b"Your submission was saved." not in Client().get(destination).content
+
+    with django_capture_on_commit_callbacks(execute=True):
+        refreshed = client.get(destination)
+    assert refreshed.status_code == 200
+    assert b"Your submission was saved." not in refreshed.content
+    assert b'name="full_name"' in refreshed.content
+    assert len(mail.outbox) == 1
+
+    with org_scope(form.organization):
+        submission = FormSubmission.all_objects.get(form=form)
+        assert submission.values.get(field_name="full_name").value == "Ada Lovelace"
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("same_page", [False, True])
+def test_form_page_keeps_separate_pending_confirmations(
+    client, form, form_field, same_page, django_capture_on_commit_callbacks
+):
+    """Independent POST responses merge into the browser without losing either receipt."""
+    from django.test import Client
+
+    from quickscale_modules_forms.models import Form
+    from quickscale_modules_orgs.current_org import org_scope
+
+    other_form = form
+    if not same_page:
+        with org_scope(form.organization):
+            other_form = Form.objects.create(
+                organization=form.organization,
+                slug="other-form",
+                title="Other form",
+                success_message="Thank you from the other form.",
+                notify_emails=form.notify_emails,
+            )
+    first_url = reverse("quickscale_forms:form_page", kwargs={"slug": form.slug})
+    other_url = reverse("quickscale_forms:form_page", kwargs={"slug": other_form.slug})
+    session = client.session
+    session["existing"] = True
+    session.save()
+    tabs = [Client(), Client()]
+    for tab in tabs:
+        tab.cookies.update(client.cookies)
+    # Both tabs use the same existing session. Prohibiting writes rules out
+    # lost updates regardless of when either middleware response would save.
+    with (
+        patch.object(
+            type(session), "save", side_effect=AssertionError("session write")
+        ),
+        django_capture_on_commit_callbacks(execute=True),
+    ):
+        first = tabs[0].post(first_url, {"full_name": "Ada"})
+        other = tabs[1].post(other_url, {"full_name": "Grace"})
+    assert first.status_code == other.status_code == 303
+    assert first.url != other.url
+    assert len(mail.outbox) == 2
+    client.cookies.update(first.cookies)
+    client.cookies.update(other.cookies)
+
+    with (
+        patch.object(
+            type(session), "save", side_effect=AssertionError("session write")
+        ),
+        django_capture_on_commit_callbacks(execute=True),
+    ):
+        assert form.success_message.encode() in client.get(first.url).content
+        assert other_form.success_message.encode() in client.get(other.url).content
+        for redirect in (first, other):
+            assert b"Your submission was saved." not in client.get(redirect.url).content
+    assert len(mail.outbox) == 2
+    with org_scope(form.organization):
+        assert (
+            FormSubmission.all_objects.filter(form__in=[form, other_form]).count() == 2
+        )
+
+
+@pytest.mark.django_db
+def test_form_page_ignores_an_invalid_confirmation_cookie(client, form, form_field):
+    """An unsigned cookie cannot make the page display a saved confirmation."""
+    url = reverse("quickscale_forms:form_page", kwargs={"slug": form.slug})
+    response = client.post(url, {"full_name": "Ada"})
+    receipt = next(
+        name for name in response.cookies if name.startswith("qs_forms_confirmation_")
+    )
+    client.cookies[receipt] = str(form.pk)
+
+    page = client.get(response.url)
+    assert page.status_code == 200
+    assert b"Your submission was saved." not in page.content
+
+
+@pytest.mark.django_db
+def test_form_page_confirms_even_when_the_success_message_is_empty(
+    client, form, form_field
+):
+    """Successful submission never depends on optional display text."""
+    from quickscale_modules_orgs.current_org import org_scope
+
+    form.success_message = ""
+    with org_scope(form.organization):
+        form.save(update_fields=["success_message"])
+
+    response = client.post(
+        reverse("quickscale_forms:form_page", kwargs={"slug": "test-contact"}),
+        {"full_name": "Ada Lovelace"},
+        follow=True,
+    )
+
+    [(destination, status)] = response.redirect_chain
+    assert destination.partition("?")[0] == response.wsgi_request.path
+    assert status == 303
+    assert response.status_code == 200
+    content = response.content.decode()
+    assert (
+        "Your submission was saved. You don't need to send it again or wait for "
+        "a confirmation email." in content
+    )
+    assert 'name="full_name"' not in content
+
+
+@pytest.mark.django_db
+def test_form_page_missing_inactive_or_slugless_returns_404(client, inactive_form):
+    """A missing, inactive or slugless public form page is a Django 404."""
+    missing = client.get(
+        reverse("quickscale_forms:form_page", kwargs={"slug": "does-not-exist"})
+    )
+    assert missing.status_code == 404
+
+    inactive = client.get(
+        reverse("quickscale_forms:form_page", kwargs={"slug": "inactive"})
+    )
+    assert inactive.status_code == 404
+
+    slugless = client.get(reverse("quickscale_forms:form_list"))
+    assert slugless.status_code == 404
+
+
+@pytest.mark.django_db
+def test_form_page_html_submission_is_throttled(client, form, form_field):
+    """The HTML submission shares the API's per-IP submission budget."""
+    from rest_framework.throttling import ScopedRateThrottle
+
+    cache.clear()
+    url = reverse("quickscale_forms:form_page", kwargs={"slug": "test-contact"})
+    scope_rates = {"quickscale_forms_submit": "2/minute"}
+
+    with (
+        override_settings(REST_FRAMEWORK={"DEFAULT_THROTTLE_RATES": scope_rates}),
+        patch.object(ScopedRateThrottle, "THROTTLE_RATES", scope_rates),
+    ):
+        first = client.post(url, {"full_name": "Alice"})
+        second = client.post(url, {"full_name": "Bob"})
+        third = client.post(url, {"full_name": "Carol"})
+
+    assert first.status_code == 303
+    assert second.status_code == 303
+    assert third.status_code == 429
+    cache.clear()
+
+
+@pytest.mark.django_db
+class TestPublicSubmissionNotificationStatus:
+    """The public response's notification status describes the send workflow.
+
+    The recorded forms exception keeps best-effort sends and the existing
+    values: the email goes to the form's configured recipients, never the
+    submitter, and a send that fails after commit keeps the submission and
+    leaves the value at ``queued``.
+    """
+
+    def _submit(self, api_client):
+        url = reverse("quickscale_forms:form_submit", kwargs={"slug": "test-contact"})
+        return api_client.post(
+            url,
+            data={"full_name": "Alice", "email": "alice@example.com"},
+            format="json",
+        )
+
+    def test_configured_recipients_report_queued(
+        self,
+        api_client,
+        form,
+        form_field,
+        email_field,
+        django_capture_on_commit_callbacks,
+    ):
+        """A configured recipient schedules the tracked send and reports queued."""
+        with django_capture_on_commit_callbacks(execute=True):
+            response = self._submit(api_client)
+
+        assert response.status_code == 201
+        assert response.data["notification_status"] == "queued"
+        assert len(mail.outbox) == 1
+        assert mail.outbox[0].recipients() == ["admin@example.com"]
+
+    def test_absent_recipients_report_no_recipients(
+        self,
+        api_client,
+        form,
+        form_field,
+        email_field,
+        django_capture_on_commit_callbacks,
+    ):
+        """A form with no configured recipients sends nothing and says so."""
+        from quickscale_modules_orgs.current_org import org_scope
+
+        form.notify_emails = ""
+        with org_scope(form.organization):
+            form.save(update_fields=["notify_emails"])
+
+        with django_capture_on_commit_callbacks(execute=True):
+            response = self._submit(api_client)
+
+        assert response.status_code == 201
+        assert response.data["notification_status"] == "no_recipients"
+        assert mail.outbox == []
+
+    def test_disabled_notifications_report_skipped(
+        self,
+        api_client,
+        form,
+        form_field,
+        email_field,
+        django_capture_on_commit_callbacks,
+    ):
+        """A switched-off notifications module schedules nothing and reports skipped."""
+        with override_settings(QS_NOTIFICATIONS_ENABLED=False):
+            with django_capture_on_commit_callbacks(execute=True):
+                response = self._submit(api_client)
+
+        assert response.status_code == 201
+        assert response.data["notification_status"] == "skipped"
+        assert mail.outbox == []
+
+    def test_send_failure_keeps_the_submission_and_reports_queued(
+        self,
+        api_client,
+        form,
+        form_field,
+        email_field,
+        caplog,
+        monkeypatch,
+        django_capture_on_commit_callbacks,
+    ):
+        """A post-commit failure keeps the write, logs it and reports the workflow value."""
+        from quickscale_modules_notifications.services import NotificationsError
+        from quickscale_modules_orgs.current_org import org_scope
+
+        def failing_send(*args, **kwargs):
+            raise NotificationsError("SMTP connection refused")
+
+        monkeypatch.setattr(
+            "quickscale_modules_forms._email.send_notification",
+            failing_send,
+        )
+
+        with caplog.at_level(logging.WARNING, logger="quickscale_modules_forms.views"):
+            with django_capture_on_commit_callbacks(execute=True):
+                response = self._submit(api_client)
+
+        assert response.status_code == 201
+        assert response.data["notification_status"] == "queued"
+        with org_scope(form.organization):
+            assert FormSubmission.all_objects.filter(form=form).exists()
+        messages = "\n".join(record.getMessage() for record in caplog.records)
+        assert "Failed to send notification email" in messages
+        assert "admin@example.com" not in messages
+
+
+@pytest.mark.django_db(transaction=True)
+def test_provider_failure_is_persisted_logged_and_reports_queued(
+    api_client, form, form_field, email_field, caplog, monkeypatch
+):
+    """A real tracked dispatch failure is persisted, logged and reports queued."""
+    from quickscale_modules_notifications.models import NotificationMessage
+    from quickscale_modules_notifications.services import (
+        ensure_default_settings,
+        send_notification,
+    )
+    from quickscale_modules_orgs.current_org import org_scope
+
+    ensure_default_settings()
+
+    def failing_mailer(mail):
+        raise RuntimeError("provider is down")
+
+    def provider_sender(**kwargs):
+        return send_notification(**kwargs, mailer=failing_mailer)
+
+    monkeypatch.setattr(
+        "quickscale_modules_forms._email.send_notification",
+        provider_sender,
+    )
+
+    with caplog.at_level(logging.WARNING, logger="quickscale_modules_forms.views"):
+        response = api_client.post(
+            reverse("quickscale_forms:form_submit", kwargs={"slug": "test-contact"}),
+            data={"full_name": "Alice", "email": "alice@example.com"},
+            format="json",
+        )
+
+    assert response.status_code == 201
+    assert response.data["notification_status"] == "queued"
+    message = NotificationMessage.objects.get(
+        template_key="quickscale_forms.submission"
+    )
+    assert message.status == NotificationMessage.Status.FAILED
+    with org_scope(form.organization):
+        assert FormSubmission.all_objects.filter(form=form).exists()
+    messages = "\n".join(record.getMessage() for record in caplog.records)
+    assert "Notification delivery failed for submission" in messages
+    assert "admin@example.com" not in messages
+
+
+@pytest.mark.django_db
+@override_settings(QS_FORMS_API_ENABLED=False)
+def test_public_json_adapters_are_off_by_default(api_client, client, form, form_field):
+    """The public schema/submit adapters are opt-in; the HTML page is not."""
+    schema = api_client.get(
+        reverse("quickscale_forms:form_schema", kwargs={"slug": "test-contact"})
+    )
+    assert schema.status_code == 404
+    submit = api_client.post(
+        reverse("quickscale_forms:form_submit", kwargs={"slug": "test-contact"}),
+        data={"full_name": "Alice"},
+        format="json",
+    )
+    assert submit.status_code == 404
+    page = client.get(
+        reverse("quickscale_forms:form_page", kwargs={"slug": "test-contact"})
+    )
+    assert page.status_code == 200
 
 
 @pytest.mark.django_db
@@ -59,16 +449,22 @@ class TestFormSchemaAPIView:
         assert response.data["slug"] == "test-contact"
 
     def test_returns_404_for_unknown_slug(self, api_client):
-        """Non-existent slug returns 404"""
+        """Non-existent slug returns the shared 404 body"""
         url = reverse("quickscale_forms:form_schema", kwargs={"slug": "does-not-exist"})
         response = api_client.get(url)
         assert response.status_code == 404
+        assert response.data == {
+            "error": {"code": "not_found", "message": "Not found."}
+        }
 
     def test_returns_404_for_inactive_form(self, api_client, inactive_form):
-        """Inactive form returns 404 on the public endpoint"""
+        """Inactive form returns the shared 404 body on the public endpoint"""
         url = reverse("quickscale_forms:form_schema", kwargs={"slug": "inactive"})
         response = api_client.get(url)
         assert response.status_code == 404
+        assert response.data == {
+            "error": {"code": "not_found", "message": "Not found."}
+        }
 
     def test_injects_honeypot_marker_in_schema(self, api_client, form, form_field):
         """Schema response includes hidden _hp_name marker when spam protection is enabled"""
@@ -78,7 +474,7 @@ class TestFormSchemaAPIView:
         field_names = [field["name"] for field in response.data["fields"]]
         assert "_hp_name" in field_names
 
-    @override_settings(QUICKSCALE_FORMS_SPAM_PROTECTION_ENABLED=False)
+    @override_settings(QS_FORMS_SPAM_PROTECTION_ENABLED=False)
     def test_omits_honeypot_marker_when_global_spam_protection_disabled(
         self, api_client, form, form_field
     ):
@@ -112,6 +508,50 @@ class TestFormSchemaAPIView:
 @pytest.mark.django_db
 class TestFormSubmitAPIView:
     """Tests for the public POST /forms/api/{slug}/submit/ endpoint"""
+
+    def test_options_returns_metadata(self, api_client, form):
+        """DRF metadata answers OPTIONS without a serializer assertion failure."""
+        url = reverse("quickscale_forms:form_submit", kwargs={"slug": "test-contact"})
+        response = api_client.options(url)
+        assert response.status_code == 200
+
+    def test_options_unknown_slug_returns_the_shared_404(self, api_client):
+        """OPTIONS resolves the slug and answers not-found for a missing form."""
+        url = reverse("quickscale_forms:form_submit", kwargs={"slug": "does-not-exist"})
+        response = api_client.options(url)
+        assert response.status_code == 404
+        assert response.data == {
+            "error": {"code": "not_found", "message": "Not found."}
+        }
+
+    def test_options_inactive_slug_returns_the_shared_404(
+        self, api_client, inactive_form
+    ):
+        """OPTIONS resolves the slug and answers not-found for an inactive form."""
+        url = reverse("quickscale_forms:form_submit", kwargs={"slug": "inactive"})
+        response = api_client.options(url)
+        assert response.status_code == 404
+        assert response.data == {
+            "error": {"code": "not_found", "message": "Not found."}
+        }
+
+    def test_unknown_form_wins_over_malformed_body(self, api_client):
+        """Form resolution precedes body parsing, so an unknown slug stays 404."""
+        url = reverse("quickscale_forms:form_submit", kwargs={"slug": "does-not-exist"})
+        response = api_client.post(url, data="{", content_type="application/json")
+        assert response.status_code == 404
+        assert response.data == {
+            "error": {"code": "not_found", "message": "Not found."}
+        }
+
+    def test_unknown_form_wins_over_unsupported_media_type(self, api_client):
+        """Form resolution precedes parser selection, so an unknown slug stays 404."""
+        url = reverse("quickscale_forms:form_submit", kwargs={"slug": "does-not-exist"})
+        response = api_client.post(url, data={"full_name": "Alice"})
+        assert response.status_code == 404
+        assert response.data == {
+            "error": {"code": "not_found", "message": "Not found."}
+        }
 
     def test_returns_201_on_valid_submission(
         self, api_client, form, form_field, email_field
@@ -269,7 +709,7 @@ class TestFormSubmitAPIView:
             )
         assert submission.is_spam is True
 
-    @override_settings(QUICKSCALE_FORMS_SPAM_PROTECTION_ENABLED=False)
+    @override_settings(QS_FORMS_SPAM_PROTECTION_ENABLED=False)
     def test_honeypot_is_ignored_when_global_spam_protection_disabled(
         self, api_client, form, form_field, email_field
     ):
@@ -314,7 +754,9 @@ class TestFormSubmitAPIView:
         url = reverse("quickscale_forms:form_submit", kwargs={"slug": "inactive"})
         response = api_client.post(url, data={}, format="json")
         assert response.status_code == 404
-        assert response.data["error"]["code"] == "not_found"
+        assert response.data == {
+            "error": {"code": "not_found", "message": "Not found."}
+        }
 
     def test_creates_submission_and_field_values(
         self, api_client, form, form_field, email_field
@@ -385,7 +827,7 @@ class TestFormSubmitAPIView:
         assert submission.is_spam is True
         assert stored.value == ""
 
-    @override_settings(QUICKSCALE_ANALYTICS_ENABLED=True)
+    @override_settings(QS_ANALYTICS_ENABLED=True)
     def test_submission_captures_analytics_when_available(
         self,
         api_client,
@@ -433,7 +875,7 @@ class TestFormSubmitAPIView:
             },
         )
 
-    @override_settings(QUICKSCALE_ANALYTICS_ENABLED=False)
+    @override_settings(QS_ANALYTICS_ENABLED=False)
     def test_submission_skips_analytics_when_disabled_but_installed_and_env_present(
         self,
         api_client,
@@ -503,7 +945,7 @@ class TestFormSubmitAPIView:
         with org_scope(form.organization):
             assert FormSubmission.all_objects.filter(form=form).count() == 1
 
-    @override_settings(QUICKSCALE_ANALYTICS_ENABLED=True)
+    @override_settings(QS_ANALYTICS_ENABLED=True)
     def test_submission_stays_non_blocking_when_analytics_capture_fails(
         self,
         api_client,
@@ -584,7 +1026,7 @@ class TestFormSubmitAPIView:
                 value="Alice",
             ).exists()
 
-    @override_settings(QUICKSCALE_NOTIFICATIONS_ENABLED=False)
+    @override_settings(QS_NOTIFICATIONS_ENABLED=False)
     def test_submission_persists_when_notifications_disabled(
         self,
         api_client,
@@ -620,7 +1062,7 @@ class TestFormSubmitAPIView:
         data = {"full_name": "Alice", "email": "alice@example.com"}
         scope_rates = {"quickscale_forms_submit": "2/minute"}
 
-        # The forms wiring contributes the rate from QUICKSCALE_FORMS_RATE_LIMIT; DRF
+        # The forms wiring contributes the rate from QS_FORMS_RATE_LIMIT; DRF
         # binds DEFAULT_THROTTLE_RATES onto the throttle class at import time,
         # so the test applies both bindings itself.  A wholesale REST_FRAMEWORK
         # override replaces the module settings' exception handler, so the
@@ -676,11 +1118,11 @@ class TestAdminFormListAPIView:
         assert len(response.data) >= 1
         assert "submission_count" in response.data[0]
 
-    @override_settings(QUICKSCALE_FORMS_PER_PAGE=1)
+    @override_settings(QS_FORMS_PER_PAGE=1)
     def test_admin_form_list_respects_forms_per_page_setting(
         self, superuser_client, form
     ):
-        """The admin form list pages by QUICKSCALE_FORMS_PER_PAGE (rule 9)."""
+        """The admin form list pages by QS_FORMS_PER_PAGE (rule 9)."""
         from quickscale_modules_forms.models import Form
         from quickscale_modules_orgs.current_org import org_scope
 
@@ -727,7 +1169,7 @@ class TestAdminFormListAPIView:
     def test_staff_with_org_uses_scoped_queryset_not_none(self, db, org):
         """Staff with active org context gets a scoped queryset (not .none()).
 
-        Verifies the _get_org_bound_queryset contract
+        Verifies the service's organization-scoped queryset contract
         by checking the queryset class type rather than executing a
         database query (which requires PG RLS GUC setup).  The actual
         end-to-end behavior is covered by the superuser test above and
@@ -767,8 +1209,8 @@ class TestAdminFormListAPIView:
             qs = view.get_queryset()
 
             # Must NOT be .none() queryset (fail-closed)
-            assert qs.query.order_by == ("title",), (
-                "Queryset must have order_by from annotate/order_by"
+            assert qs.query.order_by == ("title", "pk"), (
+                "Queryset must end on a unique key so tied titles page stably"
             )
             # The underlying model is Form — proves it's a real queryset
             assert qs.model is not None, "Queryset must have a model"
@@ -798,7 +1240,7 @@ class TestAdminFormListAPIView:
     # * An org member without active org: middleware redirects to
     #   /orgs/ before the view executes (302).
     # * Superuser with active org: ContextVar populated but
-    #   _get_org_bound_queryset returns all_objects.all() regardless.
+    #   the service's admin queryset returns all_objects.all() regardless.
     # * Superuser without active org: same 302 redirect.
     #
     # The force_authenticate tests above (staff_client / superuser_client)
@@ -970,7 +1412,7 @@ class TestAdminFormListAPIView:
 
         Proves superuser cross-tenant bypass on the
         non-exempt admin path.  TenantMiddleware runs and populates the
-        ContextVar, but _get_org_bound_queryset returns all_objects.all()
+        ContextVar, but the service's admin queryset returns all_objects.all()
         for superusers regardless of ContextVar state.
 
         Uses clean ``api_client`` with ``force_login`` (real session
@@ -1082,7 +1524,7 @@ class TestAdminFormListAPIView:
             f"Expected Location: /orgs/, got {response['Location']}"
         )
 
-    @override_settings(QUICKSCALE_FORMS_API_ENABLED=False)
+    @override_settings(QS_FORMS_API_ENABLED=False)
     def test_returns_404_when_admin_api_disabled(self, superuser_client, form):
         """Disabling the submissions API should hide the staff admin endpoints."""
         url = reverse("quickscale_forms:admin_form_list")
@@ -1125,9 +1567,9 @@ class TestAdminSubmissionListAPIView:
         response = superuser_client.get(url, {"status": "pending"})
         assert response.status_code == 200
 
-    @override_settings(QUICKSCALE_FORMS_SUBMISSIONS_PER_PAGE=1)
+    @override_settings(QS_FORMS_SUBMISSIONS_PER_PAGE=1)
     def test_respects_forms_per_page_setting(self, superuser_client, form, submission):
-        """The admin submission list should page according to QUICKSCALE_FORMS_SUBMISSIONS_PER_PAGE."""
+        """The admin submission list should page according to QS_FORMS_SUBMISSIONS_PER_PAGE."""
         from quickscale_modules_orgs.current_org import org_scope
 
         with org_scope(form.organization):
@@ -1142,6 +1584,80 @@ class TestAdminSubmissionListAPIView:
 
         assert response.status_code == 200
         assert len(response.data) == 1
+
+
+@pytest.mark.django_db
+class TestFormsStableCollectionOrdering:
+    """Tied titles and timestamps page once, in primary-key order."""
+
+    @override_settings(QS_FORMS_PER_PAGE=1)
+    def test_form_list_pages_tied_titles_once(self, superuser_client, form):
+        """Forms sharing a title page in pk order without repeats."""
+        from quickscale_modules_forms.models import Form
+        from quickscale_modules_orgs.current_org import org_scope
+
+        with org_scope(form.organization):
+            Form.all_objects.create(
+                slug="same-title",
+                title=form.title,
+                organization=form.organization,
+            )
+
+        seen: list[str] = []
+        for page in range(1, 20):
+            response = superuser_client.get(
+                reverse("quickscale_forms:admin_form_list"), {"page": page}
+            )
+            assert response.status_code == 200
+            if not response.data:
+                break
+            seen.extend(row["slug"] for row in response.data)
+
+        assert len(seen) == len(set(seen))
+        assert form.slug in seen
+        assert "same-title" in seen
+        # Both titles tie, so the primary key decides: the fixture first.
+        assert seen.index(form.slug) + 1 == seen.index("same-title")
+
+    @override_settings(QS_FORMS_SUBMISSIONS_PER_PAGE=1)
+    def test_submission_list_pages_tied_timestamps_once(
+        self, superuser_client, form, submission
+    ):
+        """Submissions sharing a timestamp page in pk order without repeats."""
+        from django.utils import timezone
+
+        from quickscale_modules_forms.models import FormSubmission
+        from quickscale_modules_orgs.current_org import org_scope
+
+        tied_at = timezone.now()
+        with org_scope(form.organization):
+            created = [
+                FormSubmission.all_objects.create(
+                    form=form,
+                    organization=form.organization,
+                    ip_address=f"127.0.0.{index + 2}",
+                    user_agent="TestBrowser/2.0",
+                )
+                for index in range(2)
+            ]
+            FormSubmission.all_objects.filter(
+                pk__in=[submission.pk, *(item.pk for item in created)]
+            ).update(submitted_at=tied_at)
+        expected = sorted([submission.pk, *(item.pk for item in created)])
+
+        seen: list[int] = []
+        for page in (1, 2, 3):
+            response = superuser_client.get(
+                reverse(
+                    "quickscale_forms:admin_submission_list",
+                    kwargs={"pk": form.pk},
+                ),
+                {"page": page},
+            )
+            assert response.status_code == 200
+            seen.extend(row["id"] for row in response.data)
+
+        assert seen == expected
 
 
 @pytest.mark.django_db
@@ -1187,8 +1703,9 @@ class TestAdminSubmissionDetailAPIView:
 
         A superuser whose session active org differs from the
         target submission's owning org must still be able to PATCH and have
-        the response materialized correctly (serializer.data evaluated inside
-        org_scope).  Also proves the persisted value survives a DB refresh.
+        the response materialized correctly (the detail lookup eagerly loads
+        the form and field values before the write scope closes).  Also
+        proves the persisted value survives a DB refresh.
         """
         from quickscale_modules_orgs._constants import ACTIVE_ORG_SESSION_KEY
         from quickscale_modules_orgs.current_org import org_scope
@@ -1217,11 +1734,12 @@ class TestAdminSubmissionDetailAPIView:
             f"Superuser PATCH with mismatched org should return 200, "
             f"got {response.status_code}: {response.data}"
         )
-        # Verify the response data is materialized correctly (not lazy-evaluated
-        # after org_scope exits).
+        # Verify the response data is materialized correctly (the service's
+        # detail lookup eagerly loads the form and value rows, so serialization
+        # needs no ambient org scope).
         assert "status" in response.data, (
             "Response must include status field — proves serializer.data "
-            "was materialized inside org_scope"
+            "materialized from the eagerly loaded relations"
         )
         assert response.data["status"] == "read"
 
@@ -1482,10 +2000,13 @@ class TestAdminSubmissionExportView:
         assert response.status_code == 401
 
     def test_superuser_gets_404_for_missing_form(self, superuser_client):
-        """Export view returns 404 when form pk does not exist."""
+        """Export view returns the shared 404 body when form pk does not exist."""
         url = reverse("quickscale_forms:admin_submission_export", kwargs={"pk": 99999})
         response = superuser_client.get(url)
         assert response.status_code == 404
+        assert response.data == {
+            "error": {"code": "not_found", "message": "Not found."}
+        }
 
 
 @pytest.mark.django_db
@@ -1521,19 +2042,49 @@ class TestAdminSubmissionListFilters:
         response = superuser_client.get(url, {"submitted_at__date__lte": "2099-12-31"})
         assert response.status_code == 200
 
+    @pytest.mark.parametrize(
+        "parameter",
+        ["submitted_at__date__gte", "submitted_at__date__lte"],
+    )
+    @pytest.mark.parametrize("value", ["not-a-date", "2026-13-01"])
+    def test_invalid_date_filter_returns_400(
+        self,
+        superuser_client,
+        form,
+        submission,
+        parameter,
+        value,
+    ):
+        """A malformed date filter is a shaped 400, never a 500."""
+        url = reverse("quickscale_forms:admin_submission_list", kwargs={"pk": form.pk})
+
+        response = superuser_client.get(url, {parameter: value})
+
+        assert response.status_code == 400
+        assert response.data == {
+            "error": {
+                "code": "validation_error",
+                "message": "Invalid input.",
+                "fields": {parameter: ["Enter a valid date."]},
+            }
+        }
+
 
 @pytest.mark.django_db
 class TestAdminSubmissionDetailNotFound:
     """Tests for 404 behavior in AdminSubmissionDetailAPIView"""
 
     def test_superuser_gets_404_for_unknown_submission(self, superuser_client, form):
-        """Submission detail returns 404 when sub_pk does not exist."""
+        """Submission detail returns the shared 404 body when sub_pk does not exist."""
         url = reverse(
             "quickscale_forms:admin_submission_detail",
             kwargs={"pk": form.pk, "sub_pk": 99999},
         )
         response = superuser_client.get(url)
         assert response.status_code == 404
+        assert response.data == {
+            "error": {"code": "not_found", "message": "Not found."}
+        }
 
 
 # ---------------------------------------------------------------------------
@@ -2063,7 +2614,7 @@ class TestFormCallerParity:
         with org_scope(session_form.organization):
             assert not FormSubmission.all_objects.filter(form=session_form).exists()
 
-    @override_settings(QUICKSCALE_ORGS_MODE="solo")
+    @override_settings(QS_ORGS_MODE="solo")
     def test_solo_staff_session_resolves_system_org(
         self, api_client, form, form_field, email_field, staff_user
     ):
@@ -2353,7 +2904,7 @@ class TestPostCommitTransactionBoundary:
             Mock(return_value=True),
         )
         monkeypatch.setattr(
-            "quickscale_modules_forms.views._emit_submission_event",
+            "quickscale_modules_forms.services._emit_submission_event",
             _recording_emit,
         )
         monkeypatch.setattr(

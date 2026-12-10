@@ -5,15 +5,12 @@ emission mapping: no Django-side user-owned emitted file may enumerate module
 names or name a module URL (a namespaced route name, a module-stemmed flat
 name, or a mount/route alternation), and no user-owned emitted TypeScript file
 may declare the shipped module set (a typed key block, a quoted name list, a
-union, or a complete flag object) or name a module route — the set lives in
-the generated managed seam declaration, key manifest, and module hooks
-(``frontend/src/quickscaleSeam.d.ts``, ``frontend/src/quickscaleSeam.keys.ts``,
-and ``frontend/src/quickscaleSeam.hooks.ts``), and the theme's hooks import
-its types from there (SA276).  A single module reference — a gate, a card
+union, or a complete flag object) or name a module route.  The server-rendered
+module list resolves from settings; a single module reference — a gate, a card
 entry, a navigation key — is rule 37's allowed theme surface and is not
 flagged.
 
-The same closed world covers module resource contracts (SA320): no user-owned
+The same closed world covers module resource contracts: no user-owned
 emitted TypeScript file may name a module's manifest-declared API resource
 subpath (``stats/``), hand-write the shape a ``{parameter}`` path builder
 produces (``members/${id}/role/``), or declare its payload type (``interface
@@ -26,7 +23,7 @@ template URLs) reaches a project only through the versioned
 ``settings/modules.py`` files that ``apply`` regenerates, so a module release
 changes no user-owned file.
 
-The same closed world covers module CI environment values (SA286): an emitted
+The same closed world covers module CI environment values: an emitted
 user-owned CI workflow (``.github/workflows/*.yml``) may not name a module's
 declared CI environment variable or a declared placeholder value.  Those
 values live in the managed ``.github/quickscale-ci-env`` file the workflow
@@ -35,7 +32,7 @@ the names and values are derived from the shipped manifests' ``ci_env``
 declarations, so a module that adds or renames a credential is covered
 without editing this test.
 
-The closed world also covers module-owned operations text (SA286): the
+The closed world also covers module-owned operations text: the
 emitted user-owned operations guide (``OPERATIONS.md``) may not name a
 module's declared operations value — a version, an event list, an endpoint,
 or a declared option's name — nor a module CI value.  Those live in the
@@ -45,10 +42,10 @@ declarations, so a module that changes its operations text is covered without
 editing this test.
 
 The scanned set is derived from ``get_generator_emission_mapping`` (the closed
-world), not a hand-maintained path list; the managed wiring files, the
-generated seam files, and the generated CI environment file are the
-documented exclusions.  Each detector has a control case below proving it
-rejects the wiring shapes it exists to catch.
+world), not a hand-maintained path list; the managed wiring files and the
+generated CI environment file are the documented exclusions.  Each detector
+has a control case below proving it rejects the wiring shapes it exists to
+catch.
 """
 
 from __future__ import annotations
@@ -64,15 +61,11 @@ from quickscale_core.contracts.module_catalog import MODULE_CATALOG
 from quickscale_core.contracts.resolvers import load_module_manifest_with_fallback
 from quickscale_core.generator import ProjectGenerator, get_generator_emission_mapping
 from quickscale_core.generator.ci_environment import CI_ENVIRONMENT_RELATIVE_PATH
+from quickscale_core.generator.dev_proxy_routes import DEV_PROXY_ROUTES_RELATIVE_PATH
+from quickscale_core.generator.island_entries import ISLAND_ENTRIES_RELATIVE_PATH
 from quickscale_core.generator.operations_page import (
     OPERATIONS_PAGE_RELATIVE_PATH,
     operations_sections,
-)
-from quickscale_core.runtime.seam import (
-    SEAM_DECLARATION_RELATIVE_PATH,
-    SEAM_HOOKS_RELATIVE_PATH,
-    SEAM_KEY_MANIFEST_RELATIVE_PATH,
-    seam_modules,
 )
 
 _PROJECT_NAME = "emission_closed_world"
@@ -90,30 +83,29 @@ _MANAGED_PACKAGE_PATHS = frozenset({"settings/modules.py", "urls_modules.py"})
 
 _MODULE_NAMES = frozenset(entry.name for entry in MODULE_CATALOG)
 
-#: The shipped module flag set: every catalog module the seam reports as a
-#: boolean flag (``orgs`` carries none; rule 31).
-_MODULE_FLAG_KEYS = frozenset(module.name for module in seam_modules())
-
-#: The generated managed seam files: the module set, and each module's
-#: resource contract, live there by design.
-_MANAGED_SEAM_PATHS = frozenset(
-    {
-        SEAM_DECLARATION_RELATIVE_PATH,
-        SEAM_KEY_MANIFEST_RELATIVE_PATH,
-        SEAM_HOOKS_RELATIVE_PATH,
-    }
+#: The shipped module flag set: every catalog module except orgs.
+_MODULE_FLAG_KEYS = frozenset(
+    entry.name for entry in MODULE_CATALOG if entry.name != "orgs"
 )
 
 #: The generated managed CI environment file: the module-owned CI values
-#: live there by design (SA286).
+#: live there by design.
 _MANAGED_CI_PATH = frozenset({CI_ENVIRONMENT_RELATIVE_PATH})
 
+#: The generated managed island registry: it lists the declared island tags
+#: and their managed Vite shims, so it is not user-owned theme source.
+_MANAGED_ISLAND_PATH = frozenset({ISLAND_ENTRIES_RELATIVE_PATH})
+
+#: The generated managed dev-proxy route list: it names the declared module
+#: mounts by design, so it is not user-owned theme source.
+_MANAGED_DEV_PROXY_PATH = frozenset({DEV_PROXY_ROUTES_RELATIVE_PATH})
+
 #: The generated managed operations page: the module-owned operations text
-#: lives there by design (SA286).
+#: lives there by design.
 _MANAGED_OPERATIONS_PATH = frozenset({OPERATIONS_PAGE_RELATIVE_PATH})
 
 #: The user-owned operations guide: it links the managed page once and names
-#: no module value (SA286).
+#: no module value.
 _USER_OWNED_OPERATIONS_GUIDE = "OPERATIONS.md"
 
 
@@ -256,17 +248,21 @@ def _scan_kind(emitted_path: str, package_name: str) -> str | None:
     scaffold all count.      Django-side templates are the emitted HTML under
     ``templates/``.  Emitted CI workflows are the YAML files under
     ``.github/workflows/``; the module CI values they reference live in the
-    managed ``.github/quickscale-ci-env`` file (SA286).  The emitted
+    managed ``.github/quickscale-ci-env`` file. The emitted
     user-owned operations guide is ``OPERATIONS.md``; the module-owned
     operations values it references live in the managed
-    ``quickscale-operations.md`` page (SA286).  User-owned TypeScript is
+    ``quickscale-operations.md`` page. User-owned TypeScript is
     every emitted ``.ts``/``.tsx`` file under ``frontend/`` except the
     generated managed seam files, which carry the module set and each
-    module's frontend resource contract by design (SA276, SA320).
+    module's frontend resource contract by design, and the
+    managed island registry, which lists the declared island tags and their
+    shims by design, and the managed dev-proxy route list, which names
+    the declared module mounts by design.
     """
     if (
-        emitted_path in _MANAGED_SEAM_PATHS
-        or emitted_path in _MANAGED_CI_PATH
+        emitted_path in _MANAGED_CI_PATH
+        or emitted_path in _MANAGED_ISLAND_PATH
+        or emitted_path in _MANAGED_DEV_PROXY_PATH
         or emitted_path in _MANAGED_OPERATIONS_PATH
     ):
         return None
@@ -507,7 +503,7 @@ def _ci_environment_violations(text: str) -> list[str]:
 
     The names and placeholder values come from the shipped manifests'
     ``ci_env`` declarations: no user-owned CI workflow may name them, because
-    the managed ``.github/quickscale-ci-env`` file is their one home (SA286).
+    the managed ``.github/quickscale-ci-env`` file is their one home.
     A single managed-file reference — the load step's
     ``.github/quickscale-ci-env`` path — names no module value and is not
     flagged.
@@ -539,7 +535,7 @@ def _operations_guide_violations(text: str) -> list[str]:
     declared value of either kind in the guide fails.  The one legitimate
     reference — the managed page's link — names the path, not a value, and
     is not flagged; module URL names and module-stemmed flat names are
-    covered by the shared shape checks (SA286).
+    covered by the shared shape checks.
     """
     violations: list[str] = []
     for match in _MODULE_URL_NAME.finditer(text):
@@ -586,7 +582,7 @@ def test_python_detector_rejects_a_namespaced_f_string() -> None:
 
 def test_python_detector_rejects_a_module_alternation() -> None:
     assert _python_violations(
-        're_path(r"^orgs/(?!api(?:/|$))[^/]+/(blog|listings|members|settings)/?$", v)\n'
+        're_path(r"^orgs/(?!api(?:/|$))[^/]+/(?:blog|listings|members|settings)/?$", v)\n'
     )
 
 
@@ -737,7 +733,7 @@ def test_operations_guide_detector_rejects_a_module_operations_value() -> None:
 
 def test_operations_guide_detector_rejects_a_module_ci_value() -> None:
     assert _operations_guide_violations(
-        "Set QUICKSCALE_BILLING_WEBHOOK_SECRET before enabling billing.\n"
+        "Set QS_BILLING_WEBHOOK_SECRET before enabling billing.\n"
     )
     assert _operations_guide_violations("Stripe CI key: sk_test_ci\n")
 
@@ -813,34 +809,41 @@ def test_scan_set_excludes_only_the_managed_files() -> None:
 
     assert kinds.get(f"{_PROJECT_NAME}/urls_modules.py") is None
     assert kinds.get(f"{_PROJECT_NAME}/settings/modules.py") is None
-    assert kinds.get(SEAM_DECLARATION_RELATIVE_PATH) is None
-    assert kinds.get(SEAM_KEY_MANIFEST_RELATIVE_PATH) is None
-    assert kinds.get(SEAM_HOOKS_RELATIVE_PATH) is None
-    assert SEAM_DECLARATION_RELATIVE_PATH in mapping
-    assert SEAM_KEY_MANIFEST_RELATIVE_PATH in mapping
-    assert SEAM_HOOKS_RELATIVE_PATH in mapping
     # The managed CI environment file is excluded; the user-owned workflow
-    # that loads it is scanned (SA286).
+    # that loads it is scanned.
     assert kinds.get(CI_ENVIRONMENT_RELATIVE_PATH) is None
     assert CI_ENVIRONMENT_RELATIVE_PATH in mapping
     assert kinds.get(".github/workflows/ci.yml") == "ci_workflow"
+    # The managed island registry is excluded; a project island in the theme
+    # is user-owned and scanned.
+    assert kinds.get(ISLAND_ENTRIES_RELATIVE_PATH) is None
+    assert ISLAND_ENTRIES_RELATIVE_PATH in mapping
+    # The managed dev-proxy route list is excluded; it names the manifest
+    # mounts by design.
+    assert kinds.get(DEV_PROXY_ROUTES_RELATIVE_PATH) is None
+    assert DEV_PROXY_ROUTES_RELATIVE_PATH in mapping
+    assert (
+        _scan_kind("frontend/src/islands/blog-reading.tsx", _PROJECT_NAME)
+        == "typescript"
+    )
     # The managed operations page is excluded; the user-owned guide that
-    # links it is scanned (SA286).
+    # links it is scanned.
     assert kinds.get(OPERATIONS_PAGE_RELATIVE_PATH) is None
     assert OPERATIONS_PAGE_RELATIVE_PATH in mapping
     assert kinds.get("OPERATIONS.md") == "operations_guide"
 
     assert kinds.get(f"{_PROJECT_NAME}/urls.py") == "python"
     assert kinds.get(f"{_PROJECT_NAME}/context_processors.py") == "python"
-    assert kinds.get("templates/index.html") == "template"
+    assert kinds.get("templates/base.html") == "template"
+    assert kinds.get("templates/dashboard.html") == "template"
+    assert kinds.get("templates/index.html") is None
     # Root and test-scaffold Python are Django-side user-owned too.
     assert kinds.get("manage.py") == "python"
     assert kinds.get("tests/conftest.py") == "python"
     assert kinds.get("tests/test_example.py") == "python"
-    # The theme's TypeScript is user-owned and scanned, tests included.
-    assert kinds.get("frontend/src/hooks/useModules.ts") == "typescript"
-    assert kinds.get("frontend/src/lib/validateQuickScaleSeam.ts") == "typescript"
-    assert kinds.get("frontend/src/test/useModules.test.tsx") == "typescript"
+    # The theme's build-time TypeScript is user-owned and scanned.
+    assert kinds.get("frontend/src/analytics.ts") == "typescript"
+    assert kinds.get("frontend/src/alpine.ts") == "typescript"
 
 
 @pytest.mark.parametrize("module_name", sorted(_MODULE_NAMES))

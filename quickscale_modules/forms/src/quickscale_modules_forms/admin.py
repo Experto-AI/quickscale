@@ -37,7 +37,7 @@ class OrganizationListFilter(admin.SimpleListFilter):
     title = "organization"
     parameter_name = "organization__id__exact"
 
-    def lookups(self, request: HttpRequest, model_admin: Any) -> list[tuple[str, str]]:
+    def lookups(self, request: HttpRequest, _model_admin: Any) -> list[tuple[str, str]]:
         from quickscale_modules_orgs.models import Organization
 
         return [

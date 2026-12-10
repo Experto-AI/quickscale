@@ -9,10 +9,10 @@ from quickscale_core.testing.settings import (
 )
 
 # BYPASSRLS escape hatch removed from settings.py AND conftest.py.
-# No module test code automatically primes QUICKSCALE_ALLOW_BYPASSRLS.
+# No module test code automatically primes QS_ALLOW_BYPASSRLS.
 # NOBYPASSRLS is the default for module test suites. Mark individual
 # tests that need BYPASSRLS with @pytest.mark.bypass_rls.
-# Set QUICKSCALE_ALLOW_BYPASSRLS=1 in the shell to include bypass_rls tests.
+# Set QS_ALLOW_BYPASSRLS=1 in the shell to include bypass_rls tests.
 
 SECRET_KEY = suite_secret_key("notifications")
 
@@ -25,10 +25,11 @@ ALLOWED_HOSTS = ["*"]
 
 # Required by quickscale_modules_orgs; saas is the correct mode for
 # orgs-dependent module test suites (forms, blog, listings, crm, social).
-QUICKSCALE_ORGS_ENABLED = True
-QUICKSCALE_ORGS_INVITE_RATE_LIMIT = "20/day"
-QUICKSCALE_ORGS_PENDING_INVITATION_LIMIT = 50
-QUICKSCALE_ORGS_MODE = "saas"
+QS_ORGS_ENABLED = True
+QS_ORGS_INVITE_RATE_LIMIT = "20/day"
+QS_ORGS_PENDING_INVITATION_LIMIT = 50
+QS_ORGS_ORGANIZATIONS_PER_PAGE = 50
+QS_ORGS_MODE = "saas"
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -46,18 +47,18 @@ INSTALLED_APPS = [
 
 # required forms settings; forms AppConfig.ready() will fail
 # startup otherwise.
-QUICKSCALE_FORMS_ENABLED = True
-QUICKSCALE_FORMS_API_ENABLED = True
-QUICKSCALE_FORMS_RATE_LIMIT = "5/hour"
-QUICKSCALE_FORMS_SPAM_PROTECTION_ENABLED = True
-QUICKSCALE_FORMS_SUBMISSIONS_PER_PAGE = 25
-QUICKSCALE_FORMS_PER_PAGE = 25
-QUICKSCALE_FORMS_RETENTION_DAYS = 365
+QS_FORMS_ENABLED = True
+QS_FORMS_API_ENABLED = True
+QS_FORMS_RATE_LIMIT = "5/hour"
+QS_FORMS_SPAM_PROTECTION_ENABLED = True
+QS_FORMS_SUBMISSIONS_PER_PAGE = 25
+QS_FORMS_PER_PAGE = 25
+QS_FORMS_RETENTION_DAYS = 365
 
 # forms requires analytics (rule 5); the capture path asks the required
 # module's is_enabled() directly, so its switch is defined here even though
 # the suite never wires analytics' app or URLs.
-QUICKSCALE_ANALYTICS_ENABLED = False
+QS_ANALYTICS_ENABLED = False
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
@@ -123,24 +124,25 @@ CACHES = {
     }
 }
 
-QUICKSCALE_NOTIFICATIONS_ENABLED = True
-QUICKSCALE_NOTIFICATIONS_PROVIDER = "resend"
-QUICKSCALE_NOTIFICATIONS_SENDER_NAME = "QuickScale"
-QUICKSCALE_NOTIFICATIONS_SENDER_EMAIL = "noreply@quickscale.example"
-QUICKSCALE_NOTIFICATIONS_REPLY_TO_EMAIL = "support@example.com"
-QUICKSCALE_NOTIFICATIONS_RESEND_DOMAIN = "mg.example.com"
-QUICKSCALE_NOTIFICATIONS_RESEND_API_KEY_ENV_VAR = "RESEND_API_KEY"
-QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET_ENV_VAR = (
-    "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET"
+QS_NOTIFICATIONS_ENABLED = True
+QS_NOTIFICATIONS_EXTENSION = (
+    "quickscale_modules_notifications.extension.NotificationsExtension"
 )
-QUICKSCALE_NOTIFICATIONS_RESEND_API_KEY = "test-resend-api-key"
+QS_NOTIFICATIONS_PROVIDER = "resend"
+QS_NOTIFICATIONS_SENDER_NAME = "QuickScale"
+QS_NOTIFICATIONS_SENDER_EMAIL = "noreply@quickscale.example"
+QS_NOTIFICATIONS_REPLY_TO_EMAIL = "support@example.com"
+QS_NOTIFICATIONS_RESEND_DOMAIN = "mg.example.com"
+QS_NOTIFICATIONS_RESEND_API_KEY_ENV_VAR = "RESEND_API_KEY"
+QS_NOTIFICATIONS_WEBHOOK_SECRET_ENV_VAR = "QS_NOTIFICATIONS_WEBHOOK_SECRET"
+QS_NOTIFICATIONS_RESEND_API_KEY = "test-resend-api-key"
 # Synthetic, non-secret fixture for the Svix-shaped webhook signing secret:
 # base64 of sixteen literal "a" bytes. The human-readable variant previously
 # here (base64 of "test-webhook-secret") tripped the gate's generic-api-key
 # entropy rule as a false positive.
-QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET = "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
-QUICKSCALE_NOTIFICATIONS_DEFAULT_TAGS = ["quickscale", "transactional"]
-QUICKSCALE_NOTIFICATIONS_ALLOWED_TAGS = [
+QS_NOTIFICATIONS_WEBHOOK_SECRET = "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
+QS_NOTIFICATIONS_DEFAULT_TAGS = ["quickscale", "transactional"]
+QS_NOTIFICATIONS_ALLOWED_TAGS = [
     "quickscale",
     "transactional",
     "notifications",
@@ -149,7 +151,7 @@ QUICKSCALE_NOTIFICATIONS_ALLOWED_TAGS = [
     "ops",
     "testing",
 ]
-QUICKSCALE_NOTIFICATIONS_WEBHOOK_TTL_SECONDS = 300
+QS_NOTIFICATIONS_WEBHOOK_TTL_SECONDS = 300
 
 _MODULES_ROOT = Path(__file__).resolve().parents[3] / "quickscale_modules"
 MODULE_SETTINGS_SCHEMA = module_settings_schema(

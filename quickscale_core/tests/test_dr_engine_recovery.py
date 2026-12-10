@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 import pytest
 
-from quickscale_core.dr_engine.primitives import (
+from quickscale_core.dr_engine._primitives import (
     BackupConfigurationError,
     BackupError,
     _POSTGRESQL_CUSTOM_ARCHIVE_MAGIC,
@@ -257,7 +257,7 @@ class TestCollectLocalBackupValidationIssues:
     def test_checksum_match(self, tmp_path: Path) -> None:
         f = tmp_path / "test.dump"
         f.write_text("content")
-        from quickscale_core.dr_engine.primitives import _compute_sha256
+        from quickscale_core.dr_engine._primitives import _compute_sha256
 
         expected = _compute_sha256(f)
         issues = _collect_local_backup_validation_issues(
@@ -764,7 +764,9 @@ class TestEnsureOperatorSuppliedCustomArchiveValid:
             local_path=f,
             backup_format="pg_dump_custom",
         )
-        with patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run:
+        with patch(
+            "quickscale_core.dr_engine._primitives._run_shell_command"
+        ) as mock_run:
             _ensure_operator_supplied_custom_archive_valid(src)
             mock_run.assert_called_once()
 
@@ -810,30 +812,18 @@ class TestEnsurePostgresql18RestoreRuntime:
 
 class TestRestoreExecutionAllowed:
     def test_debug_allows(self) -> None:
-        assert _restore_execution_allowed(is_debug=True) is True
+        assert _restore_execution_allowed(is_debug=True, allow_restore=False) is True
 
-    def test_non_debug_without_env_var(self) -> None:
-        with patch.dict("os.environ", {}, clear=True):
-            assert _restore_execution_allowed(is_debug=False) is False
+    def test_explicit_allow_restore_allows(self) -> None:
+        assert _restore_execution_allowed(is_debug=False, allow_restore=True) is True
 
-    def test_non_debug_with_env_var(self) -> None:
+    def test_absent_allow_restore_refuses(self) -> None:
+        assert _restore_execution_allowed(is_debug=False) is False
+
+    def test_environment_variable_is_not_read(self) -> None:
         with patch.dict(
             "os.environ",
-            {"QUICKSCALE_BACKUPS_ALLOW_RESTORE": "true"},
-        ):
-            assert _restore_execution_allowed(is_debug=False) is True
-
-    def test_env_var_case_insensitive(self) -> None:
-        with patch.dict(
-            "os.environ",
-            {"QUICKSCALE_BACKUPS_ALLOW_RESTORE": "True"},
-        ):
-            assert _restore_execution_allowed(is_debug=False) is True
-
-    def test_env_var_false_value(self) -> None:
-        with patch.dict(
-            "os.environ",
-            {"QUICKSCALE_BACKUPS_ALLOW_RESTORE": "false"},
+            {"QS_BACKUPS_ALLOW_RESTORE": "true"},
         ):
             assert _restore_execution_allowed(is_debug=False) is False
 
@@ -919,6 +909,31 @@ class TestResolveRestoreSource:
                 resolution_mode=RestoreSourceResolutionMode.REMOTE_FALLBACK,
             ):
                 pass  # pragma: no cover
+
+    def test_remote_materialization_failure_withholds_provider_text(
+        self,
+    ) -> None:
+        """A provider diagnostic never reaches the restore refusal."""
+        artifact = FakeArtifact(
+            local_path="/nonexistent.dump",
+            filename="remote.dump",
+            remote_key="remote/key",
+        )
+
+        def materializer(remote_key: str, policy: Any, destination: Path) -> None:
+            del remote_key, policy, destination
+            raise RuntimeError("sensitive provider diagnostic")
+
+        with pytest.raises(BackupRestoreBlocked) as caught:
+            with _resolve_restore_source(
+                artifact=artifact,
+                remote_materializer=materializer,
+            ):
+                pass  # pragma: no cover
+
+        message = str(caught.value)
+        assert "private remote materialization failed for remote.dump" in message
+        assert "sensitive provider diagnostic" not in message
 
     def test_artifact_local_missing_local_only_raises(self) -> None:
         artifact = FakeArtifact(
@@ -1098,6 +1113,69 @@ class TestBuildVerificationPayload:
         assert payload["rollback_pin"]["active"] is True
         assert payload["rollback_pin"]["expires_at"] == "2026-06-23T12:00:00+00:00"
         assert payload["rollback_pin"]["reason"] == "deployment window"
+
+    def test_redacts_database_urls_from_the_recorded_payload(self) -> None:
+        payload = _build_verification_payload(
+            snapshot_id="snap-redacted",
+            project_slug="myapp",
+            source_environment="local",
+            captured_at="2026-06-22T10:00:00+00:00",
+            status="failed",
+            updated_at="2026-06-22T12:00:00+00:00",
+            full_backup_contract={"status": "incomplete"},
+            existing_reports=[],
+            existing_notes="",
+            rollback_pin_active=False,
+            rollback_pin_expires_at=None,
+            rollback_pin_reason="",
+            route="local-to-railway-develop",
+            phase="execute",
+            payload={
+                "database": {
+                    "status": "failed",
+                    "error": (
+                        "could not parse postgresql://backup:s3cr3t-sidecar@db/app"
+                    ),
+                },
+                "media": {"status": "skipped"},
+            },
+        )
+
+        recorded = payload["reports"][0]["payload"]["database"]["error"]
+        assert "s3cr3t-sidecar" not in recorded
+        assert "postgresql://" not in recorded
+        assert "<redacted-database-url>" in recorded
+        assert payload["reports"][0]["payload"]["media"] == {"status": "skipped"}
+
+    def test_redacts_database_urls_carried_in_existing_reports(self) -> None:
+        existing_report = {
+            "route": "previous-route",
+            "phase": "execute",
+            "payload": {
+                "error": "connect failed for postgresql://backup:s3cr3t-old@db/app"
+            },
+        }
+        payload = _build_verification_payload(
+            snapshot_id="snap-redacted-existing",
+            project_slug="myapp",
+            source_environment="local",
+            captured_at="2026-06-22T10:00:00+00:00",
+            status="failed",
+            updated_at="2026-06-22T12:00:00+00:00",
+            full_backup_contract={"status": "incomplete"},
+            existing_reports=[existing_report],
+            existing_notes="",
+            rollback_pin_active=False,
+            rollback_pin_expires_at=None,
+            rollback_pin_reason="",
+            route="local-to-railway-develop",
+            phase="execute",
+            payload={},
+        )
+
+        recorded = payload["reports"][0]["payload"]["error"]
+        assert "s3cr3t-old" not in recorded
+        assert "postgresql://" not in recorded
 
     def test_preserves_captured_at_from_existing_payload(self) -> None:
         payload = _build_verification_payload(
@@ -1298,7 +1376,9 @@ class TestExecuteRestoreForResolvedSource:
             local_path=dump_file,
             backup_format="pg_dump_custom",
         )
-        with patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run:
+        with patch(
+            "quickscale_core.dr_engine._primitives._run_shell_command"
+        ) as mock_run:
             result = _execute_restore_for_resolved_source(
                 src,
                 confirmation="test-backup.dump",
@@ -1312,7 +1392,9 @@ class TestExecuteRestoreForResolvedSource:
         assert result.dry_run is True
         assert "Restore validation completed successfully" in result.message
 
-    def test_execution_blocked_when_env_gate_closed(self, tmp_path: Path) -> None:
+    def test_execution_blocked_when_request_does_not_allow_restore(
+        self, tmp_path: Path
+    ) -> None:
         dump_file = tmp_path / "test-backup.dump"
         dump_file.write_bytes(_POSTGRESQL_CUSTOM_ARCHIVE_MAGIC + b"rest")
         src = ResolvedRestoreSource(
@@ -1320,25 +1402,26 @@ class TestExecuteRestoreForResolvedSource:
             local_path=dump_file,
             backup_format="pg_dump_custom",
         )
-        with patch("quickscale_core.dr_engine.recovery._run_shell_command"):
-            with patch.dict("os.environ", {}, clear=True):
-                with pytest.raises(
-                    BackupRestoreBlocked,
-                    match="Restore execution is blocked",
-                ):
-                    _execute_restore_for_resolved_source(
-                        src,
-                        confirmation="test-backup.dump",
-                        dry_run=False,
-                        allow_production=False,
-                        is_debug=False,
-                    )
+        with patch("quickscale_core.dr_engine._primitives._run_shell_command"):
+            with pytest.raises(
+                BackupRestoreBlocked,
+                match="does not carry destructive-restore permission",
+            ) as exc_info:
+                _execute_restore_for_resolved_source(
+                    src,
+                    confirmation="test-backup.dump",
+                    dry_run=False,
+                    allow_production=True,
+                    is_debug=False,
+                )
+
+        assert "does not bypass this request gate" in str(exc_info.value)
 
     def test_execution_blocked_non_pgdmp_format(self, tmp_path: Path) -> None:
         json_file = tmp_path / "data.json"
         content = json.dumps({"key": "value"})
         json_file.write_text(content)
-        from quickscale_core.dr_engine.primitives import _compute_sha256
+        from quickscale_core.dr_engine._primitives import _compute_sha256
 
         checksum = _compute_sha256(json_file)
         src = ResolvedRestoreSource(
@@ -1355,17 +1438,17 @@ class TestExecuteRestoreForResolvedSource:
         # For json format without export-only and with matching checksum,
         # source validation passes but execution is blocked
         # because executable restore requires pg_dump_custom format.
-        with patch.dict("os.environ", {"QUICKSCALE_BACKUPS_ALLOW_RESTORE": "true"}):
-            with pytest.raises(
-                BackupRestoreBlocked,
-                match="Executable restore is only supported for PostgreSQL",
-            ):
-                _execute_restore_for_resolved_source(
-                    src,
-                    confirmation="data.json",
-                    dry_run=False,
-                    allow_production=True,
-                )
+        with pytest.raises(
+            BackupRestoreBlocked,
+            match="Executable restore is only supported for PostgreSQL",
+        ):
+            _execute_restore_for_resolved_source(
+                src,
+                confirmation="data.json",
+                dry_run=False,
+                allow_production=True,
+                allow_restore=True,
+            )
 
     def test_execution_success(self, tmp_path: Path) -> None:
         dump_file = tmp_path / "test-backup.dump"
@@ -1376,17 +1459,16 @@ class TestExecuteRestoreForResolvedSource:
             backup_format="pg_dump_custom",
         )
         with (
-            patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
-            patch.dict(
-                "os.environ",
-                {"QUICKSCALE_BACKUPS_ALLOW_RESTORE": "true"},
-            ),
+            patch(
+                "quickscale_core.dr_engine._primitives._run_shell_command"
+            ) as mock_run,
         ):
             result = _execute_restore_for_resolved_source(
                 src,
                 confirmation="test-backup.dump",
                 dry_run=False,
                 allow_production=True,
+                allow_restore=True,
                 current_engine="django.db.backends.postgresql",
                 connection_settings={
                     "HOST": "localhost",
@@ -1406,7 +1488,7 @@ class TestExecuteRestoreForResolvedSource:
     ) -> None:
         dump_file = tmp_path / "test-backup.dump"
         dump_file.write_bytes(_POSTGRESQL_CUSTOM_ARCHIVE_MAGIC + b"rest")
-        from quickscale_core.dr_engine.primitives import _compute_sha256
+        from quickscale_core.dr_engine._primitives import _compute_sha256
 
         artifact = FakeArtifact(
             filename="test-backup.dump",
@@ -1426,11 +1508,9 @@ class TestExecuteRestoreForResolvedSource:
             artifact=artifact,
         )
         with (
-            patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
-            patch.dict(
-                "os.environ",
-                {"QUICKSCALE_BACKUPS_ALLOW_RESTORE": "true"},
-            ),
+            patch(
+                "quickscale_core.dr_engine._primitives._run_shell_command"
+            ) as mock_run,
         ):
             with pytest.raises(
                 BackupRestoreBlocked,
@@ -1441,6 +1521,7 @@ class TestExecuteRestoreForResolvedSource:
                     confirmation="test-backup.dump",
                     dry_run=False,
                     allow_production=True,
+                    allow_restore=True,
                     current_engine="django.db.backends.postgresql",
                     connection_settings={
                         "HOST": "localhost",
@@ -1461,7 +1542,7 @@ class TestExecuteRestoreForResolvedSource:
     ) -> None:
         dump_file = tmp_path / "test-backup.dump"
         dump_file.write_bytes(_POSTGRESQL_CUSTOM_ARCHIVE_MAGIC + b"rest")
-        from quickscale_core.dr_engine.primitives import _compute_sha256
+        from quickscale_core.dr_engine._primitives import _compute_sha256
 
         artifact = FakeArtifact(
             filename="test-backup.dump",
@@ -1481,17 +1562,16 @@ class TestExecuteRestoreForResolvedSource:
             artifact=artifact,
         )
         with (
-            patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
-            patch.dict(
-                "os.environ",
-                {"QUICKSCALE_BACKUPS_ALLOW_RESTORE": "true"},
-            ),
+            patch(
+                "quickscale_core.dr_engine._primitives._run_shell_command"
+            ) as mock_run,
         ):
             result = _execute_restore_for_resolved_source(
                 src,
                 confirmation="test-backup.dump",
                 dry_run=False,
                 allow_production=True,
+                allow_restore=True,
                 current_engine="django.db.backends.postgresql",
                 connection_settings={
                     "HOST": "localhost",
@@ -1517,7 +1597,7 @@ class TestExecuteRestoreForResolvedSource:
     ) -> None:
         dump_file = tmp_path / "test-backup.dump"
         dump_file.write_bytes(_POSTGRESQL_CUSTOM_ARCHIVE_MAGIC + b"rest")
-        from quickscale_core.dr_engine.primitives import _compute_sha256
+        from quickscale_core.dr_engine._primitives import _compute_sha256
 
         artifact = FakeArtifact(
             filename="test-backup.dump",
@@ -1536,11 +1616,9 @@ class TestExecuteRestoreForResolvedSource:
             artifact=artifact,
         )
         with (
-            patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
-            patch.dict(
-                "os.environ",
-                {"QUICKSCALE_BACKUPS_ALLOW_RESTORE": "true"},
-            ),
+            patch(
+                "quickscale_core.dr_engine._primitives._run_shell_command"
+            ) as mock_run,
         ):
             with pytest.raises(
                 BackupRestoreBlocked,
@@ -1551,6 +1629,7 @@ class TestExecuteRestoreForResolvedSource:
                     confirmation="test-backup.dump",
                     dry_run=False,
                     allow_production=True,
+                    allow_restore=True,
                     current_engine="django.db.backends.postgresql",
                     connection_settings={
                         "HOST": "localhost",
@@ -1575,7 +1654,7 @@ class TestExecuteRestoreForResolvedSource:
         # installed label but no migration content identity.
         dump_file = tmp_path / "test-backup.dump"
         dump_file.write_bytes(_POSTGRESQL_CUSTOM_ARCHIVE_MAGIC + b"rest")
-        from quickscale_core.dr_engine.primitives import _compute_sha256
+        from quickscale_core.dr_engine._primitives import _compute_sha256
 
         artifact = FakeArtifact(
             filename="test-backup.dump",
@@ -1590,11 +1669,9 @@ class TestExecuteRestoreForResolvedSource:
             artifact=artifact,
         )
         with (
-            patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
-            patch.dict(
-                "os.environ",
-                {"QUICKSCALE_BACKUPS_ALLOW_RESTORE": "true"},
-            ),
+            patch(
+                "quickscale_core.dr_engine._primitives._run_shell_command"
+            ) as mock_run,
         ):
             with pytest.raises(
                 BackupRestoreBlocked,
@@ -1605,6 +1682,7 @@ class TestExecuteRestoreForResolvedSource:
                     confirmation="test-backup.dump",
                     dry_run=False,
                     allow_production=True,
+                    allow_restore=True,
                     current_engine="django.db.backends.postgresql",
                     connection_settings={
                         "HOST": "localhost",
@@ -1624,7 +1702,7 @@ class TestExecuteRestoreForResolvedSource:
     ) -> None:
         dump_file = tmp_path / "test-backup.dump"
         dump_file.write_bytes(_POSTGRESQL_CUSTOM_ARCHIVE_MAGIC + b"rest")
-        from quickscale_core.dr_engine.primitives import _compute_sha256
+        from quickscale_core.dr_engine._primitives import _compute_sha256
 
         artifact = FakeArtifact(
             filename="test-backup.dump",
@@ -1644,17 +1722,16 @@ class TestExecuteRestoreForResolvedSource:
             artifact=artifact,
         )
         with (
-            patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
-            patch.dict(
-                "os.environ",
-                {"QUICKSCALE_BACKUPS_ALLOW_RESTORE": "true"},
-            ),
+            patch(
+                "quickscale_core.dr_engine._primitives._run_shell_command"
+            ) as mock_run,
         ):
             result = _execute_restore_for_resolved_source(
                 src,
                 confirmation="test-backup.dump",
                 dry_run=False,
                 allow_production=True,
+                allow_restore=True,
                 current_engine="django.db.backends.postgresql",
                 connection_settings={
                     "HOST": "localhost",
@@ -1676,7 +1753,7 @@ class TestExecuteRestoreForResolvedSource:
     ) -> None:
         dump_file = tmp_path / "test-backup.dump"
         dump_file.write_bytes(_POSTGRESQL_CUSTOM_ARCHIVE_MAGIC + b"rest")
-        from quickscale_core.dr_engine.primitives import _compute_sha256
+        from quickscale_core.dr_engine._primitives import _compute_sha256
 
         artifact = FakeArtifact(
             filename="test-backup.dump",
@@ -1695,11 +1772,9 @@ class TestExecuteRestoreForResolvedSource:
             artifact=artifact,
         )
         with (
-            patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
-            patch.dict(
-                "os.environ",
-                {"QUICKSCALE_BACKUPS_ALLOW_RESTORE": "true"},
-            ),
+            patch(
+                "quickscale_core.dr_engine._primitives._run_shell_command"
+            ) as mock_run,
         ):
             with pytest.raises(
                 BackupRestoreBlocked,
@@ -1710,6 +1785,7 @@ class TestExecuteRestoreForResolvedSource:
                     confirmation="test-backup.dump",
                     dry_run=False,
                     allow_production=True,
+                    allow_restore=True,
                     connection_settings={
                         "HOST": "localhost",
                         "PORT": 5432,
@@ -1734,11 +1810,9 @@ class TestExecuteRestoreForResolvedSource:
             backup_format="pg_dump_custom",
         )
         with (
-            patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
-            patch.dict(
-                "os.environ",
-                {"QUICKSCALE_BACKUPS_ALLOW_RESTORE": "true"},
-            ),
+            patch(
+                "quickscale_core.dr_engine._primitives._run_shell_command"
+            ) as mock_run,
         ):
             with pytest.raises(
                 BackupRestoreBlocked,
@@ -1749,6 +1823,7 @@ class TestExecuteRestoreForResolvedSource:
                     confirmation="snapshot-restore.dump",
                     dry_run=False,
                     allow_production=True,
+                    allow_restore=True,
                     current_engine="django.db.backends.postgresql",
                     connection_settings={
                         "HOST": "localhost",
@@ -1777,11 +1852,9 @@ class TestExecuteRestoreForResolvedSource:
             backup_format="pg_dump_custom",
         )
         with (
-            patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
-            patch.dict(
-                "os.environ",
-                {"QUICKSCALE_BACKUPS_ALLOW_RESTORE": "true"},
-            ),
+            patch(
+                "quickscale_core.dr_engine._primitives._run_shell_command"
+            ) as mock_run,
         ):
             with pytest.raises(
                 BackupRestoreBlocked,
@@ -1792,6 +1865,7 @@ class TestExecuteRestoreForResolvedSource:
                     confirmation="snapshot-restore.dump",
                     dry_run=False,
                     allow_production=True,
+                    allow_restore=True,
                     current_engine="django.db.backends.postgresql",
                     connection_settings={
                         "HOST": "localhost",
@@ -1817,17 +1891,16 @@ class TestExecuteRestoreForResolvedSource:
             backup_format="pg_dump_custom",
         )
         with (
-            patch("quickscale_core.dr_engine.recovery._run_shell_command") as mock_run,
-            patch.dict(
-                "os.environ",
-                {"QUICKSCALE_BACKUPS_ALLOW_RESTORE": "true"},
-            ),
+            patch(
+                "quickscale_core.dr_engine._primitives._run_shell_command"
+            ) as mock_run,
         ):
             result = _execute_restore_for_resolved_source(
                 src,
                 confirmation="snapshot-restore.dump",
                 dry_run=False,
                 allow_production=True,
+                allow_restore=True,
                 current_engine="django.db.backends.postgresql",
                 connection_settings={
                     "HOST": "localhost",
@@ -1849,7 +1922,7 @@ class TestExecuteRestoreForResolvedSource:
     def test_manifest_version_gate_refuses_unknown_or_missing_version(
         self, tmp_path: Path
     ) -> None:
-        from quickscale_core.dr_engine.primitives import _compute_sha256
+        from quickscale_core.dr_engine._primitives import _compute_sha256
 
         dump_file = tmp_path / "test-backup.dump"
         dump_file.write_bytes(_POSTGRESQL_CUSTOM_ARCHIVE_MAGIC + b"rest")
@@ -1888,7 +1961,7 @@ class TestExecuteRestoreForResolvedSource:
     def test_manifest_without_project_identity_refused_before_pg_restore(
         self, tmp_path: Path
     ) -> None:
-        from quickscale_core.dr_engine.primitives import _compute_sha256
+        from quickscale_core.dr_engine._primitives import _compute_sha256
 
         dump_file = tmp_path / "test-backup.dump"
         dump_file.write_bytes(_POSTGRESQL_CUSTOM_ARCHIVE_MAGIC + b"rest")
@@ -1922,7 +1995,7 @@ class TestExecuteRestoreForResolvedSource:
     def test_changed_project_migration_content_refused_before_pg_restore(
         self, tmp_path: Path
     ) -> None:
-        from quickscale_core.dr_engine.primitives import _compute_sha256
+        from quickscale_core.dr_engine._primitives import _compute_sha256
 
         dump_file = tmp_path / "test-backup.dump"
         dump_file.write_bytes(_POSTGRESQL_CUSTOM_ARCHIVE_MAGIC + b"rest")
@@ -1965,7 +2038,7 @@ class TestExecuteRestoreForResolvedSource:
     def test_matching_project_identity_passes_the_manifest_gate(
         self, tmp_path: Path
     ) -> None:
-        from quickscale_core.dr_engine.primitives import _compute_sha256
+        from quickscale_core.dr_engine._primitives import _compute_sha256
 
         dump_file = tmp_path / "test-backup.dump"
         dump_file.write_bytes(_POSTGRESQL_CUSTOM_ARCHIVE_MAGIC + b"rest")
@@ -2027,3 +2100,24 @@ class TestExecuteRestoreForResolvedSource:
                 recorded_manifest_version=7,
                 recorded_project_migration_hashes={},
             )
+
+
+def test_validation_checksum_resolves_through_the_defining_module(
+    tmp_path: Path,
+) -> None:
+    """A defining-module checksum patch controls the validation result."""
+    from quickscale_core.dr_engine import _primitives
+
+    artifact = tmp_path / "dump"
+    artifact.write_bytes(b"payload")
+    with patch.object(
+        _primitives, "_compute_sha256", return_value="sentinel"
+    ) as digest:
+        issues = _collect_local_backup_validation_issues(
+            artifact,
+            backup_format="pg_dump_custom",
+            expected_checksum="sentinel",
+        )
+
+    digest.assert_called_once_with(artifact)
+    assert issues == []

@@ -18,10 +18,16 @@ import pytest
 #: ``(module, facade module name)`` for every private sibling; a sibling must
 #: never import its own facade back.
 SPLIT_SIBLINGS = {
+    "_vintage_adoption": "check_project_contract_vintage",
     "_vintage_emission": "check_project_contract_vintage",
+    "_vintage_exceptions": "check_project_contract_vintage",
     "_vintage_git": "check_project_contract_vintage",
+    "_vintage_identity": "check_project_contract_vintage",
     "_vintage_manifest": "check_project_contract_vintage",
+    "_vintage_module_runtime": "check_project_contract_vintage",
+    "_vintage_merge": "check_project_contract_vintage",
     "_vintage_staged": "check_project_contract_vintage",
+    "_vintage_classes": "check_project_contract_vintage",
 }
 
 
@@ -112,6 +118,7 @@ def test_report_output_is_byte_identical(capsys: pytest.CaptureFixture[str]) -> 
         "    quickscale_core/src/quickscale_core/generator/templates/x.j2\n"
         "\n"
         f"Declare the change in {vintage.DECLARATION_PATH} under a new adoption step id "
-        "in the same commit, or give the changed module manifest step a new id "
+        "in the same commit, give the changed module manifest step a new id, or "
+        "bind a shipped-module runtime change to its embedded module evidence "
         "(see the SA207/SA211 declaration blocks).\n"
     )

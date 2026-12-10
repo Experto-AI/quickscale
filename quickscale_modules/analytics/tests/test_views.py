@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import pytest
@@ -103,12 +104,18 @@ def test_analytics_dashboard_returns_200_for_viewer(client) -> None:
 
     response = client.get(_dashboard_url())
 
+    content = response.content.decode()
     assert response.status_code == 200
-    assert "Analytics" in response.content.decode()
+    assert "Analytics" in content
+    visible = re.sub(r"<!--.*?-->", "", content, flags=re.DOTALL)
+    assert visible.count('<main class="qs-main">') == 1
+    main_start = visible.index('<main class="qs-main">')
+    main_end = visible.index("</main>", main_start)
+    assert main_start < visible.index('id="analytics-root"') < main_end
 
 
 @pytest.mark.django_db
-@override_settings(QUICKSCALE_ANALYTICS_ENABLED=False)
+@override_settings(QS_ANALYTICS_ENABLED=False)
 def test_analytics_dashboard_reports_disabled(client) -> None:
     """The analytics dashboard indicates when analytics is disabled."""
     user, organization = _viewer_user("analytics-viewer-disabled")

@@ -112,7 +112,7 @@ def _make_config(modules: tuple[str, ...]) -> QuickScaleConfig:
 @pytest.fixture(scope="module")
 def generated_env_example(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """Generate a real project once and sync the managed blocks into it."""
-    output_root = tmp_path_factory.mktemp("sa193")
+    output_root = tmp_path_factory.mktemp("env-example")
     output_path = output_root / "testproject"
     ProjectGenerator(theme="showcase_react").generate("testproject", output_path)
     result = sync_env_example_blocks(output_path, _make_config(_DECLARING_MODULES))
@@ -180,8 +180,8 @@ def test_backups_private_remote_placeholders_are_present(
 ) -> None:
     """The runtime-required private-remote names are shown to the operator."""
     content = generated_env_example.read_text()
-    assert "QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID=" in content
-    assert "QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY=" in content
+    assert "QS_BACKUPS_REMOTE_ACCESS_KEY_ID=" in content
+    assert "QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY=" in content
 
 
 def test_covered_module_blocks_stay_byte_identical() -> None:
@@ -192,7 +192,7 @@ def test_covered_module_blocks_stay_byte_identical() -> None:
             "# Leave these blank until your verified Resend domain is ready for live delivery.",
             "# Sender address from quickscale.yml: noreply@example.com",
             "RESEND_API_KEY=",
-            "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET=",
+            "QS_NOTIFICATIONS_WEBHOOK_SECRET=",
             "# End QuickScale Notifications",
         ]
     )
@@ -216,7 +216,7 @@ def test_covered_module_blocks_stay_byte_identical() -> None:
             "# Billing currency from quickscale.yml: usd",
             "STRIPE_PUBLISHABLE_KEY=",
             "STRIPE_SECRET_KEY=",
-            "QUICKSCALE_BILLING_WEBHOOK_SECRET=",
+            "QS_BILLING_WEBHOOK_SECRET=",
             "# End QuickScale Billing",
         ]
     )
@@ -232,7 +232,7 @@ def test_absent_storage_and_backups_blocks_are_removed(tmp_path: Path) -> None:
     ).success
     content = (output_path / ".env.example").read_text()
     assert "AWS_ACCESS_KEY_ID=" in content
-    assert "QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID=" in content
+    assert "QS_BACKUPS_REMOTE_ACCESS_KEY_ID=" in content
 
     result = sync_env_example_blocks(
         output_path,

@@ -10,11 +10,12 @@ for marketplace verticals (real estate, jobs, events, products).
 - Rich listing fields: title, slug, description, price, location, status, and featured image.
 - Filtering by price range, location, and status through django-filter.
 - Status lifecycle: draft, published, sold, archived.
-- Semantic, zero-style HTML templates and SEO-friendly slugs.
+- Semantic HTML templates on the shared `qs_ui` kit partials and SEO-friendly slugs.
 - Tenant-scoped through orgs' `TenantModel`; `orgs` is required alongside `listings`.
 
 Dependencies: Django >= 6.0, Django REST Framework >= 3.18.2, django-filter >= 26.1,
-django-markdownx >= 4.0.11, and Pillow >= 13.0.0,<14.0.0.
+django-markdownx >= 4.0.11, Pillow >= 13.0.0,<14.0.0, and the lockstep
+`quickscale-ui` kit whose `qs_ui` tags render the pages.
 
 ## Configuration
 
@@ -23,9 +24,9 @@ write them to the generated settings, and `quickscale.yml` carries the desired v
 
 | Option | Type | Default | Django setting | Description |
 |--------|------|---------|----------------|-------------|
-| `enabled` | boolean | `true` | `QUICKSCALE_LISTINGS_ENABLED` | Mount the module's pages and API. Off keeps the app, its data, and the admin Markdownx editor (behind a staff check) but serves none of the module's own public URLs. |
-| `per_page` | integer | `12` | `QUICKSCALE_LISTINGS_PER_PAGE` | Number of listings per page. |
-| `api_rate_limit` | string | `5/hour` | `QUICKSCALE_LISTINGS_API_RATE_LIMIT` | Throttle rate for the listing publish API, keyed per authenticated user. Format: `<count>/<period>`. |
+| `enabled` | boolean | `true` | `QS_LISTINGS_ENABLED` | Mount the module's pages and API. Off keeps the app, its data, and the admin Markdownx editor (behind a staff check) but serves none of the module's own public URLs. |
+| `per_page` | integer | `12` | `QS_LISTINGS_PER_PAGE` | Number of listings per page. |
+| `api_rate_limit` | string | `5/hour` | `QS_LISTINGS_API_RATE_LIMIT` | Throttle rate for the listing publish API, keyed per authenticated user. Format: `<count>/<period>`. |
 
 ## Public surface
 
@@ -45,11 +46,13 @@ organization it is given and never resolves the ambient context or the System or
 | `price` | DecimalField | Price (nullable for "Contact for price") |
 | `location` | CharField(200) | Free-text location |
 | `status` | CharField | DRAFT, PUBLISHED, SOLD, ARCHIVED |
-| `featured_image` | ImageField | Featured image (optional, stored under `listings/images/`) |
+| `featured_image` | ImageField | Featured image (optional, stored under `org/<organization-uuid>/listings/images/`) |
 | `featured_image_alt` | CharField | Alt text for accessibility |
 | `created_at` | DateTimeField | Auto-set on creation |
 | `updated_at` | DateTimeField | Auto-set on update |
 | `published_at` | DateTimeField | Set when the status becomes PUBLISHED |
+| `ever_published` | BooleanField | Set once on the first publish; withdrawn listings stay distinguishable |
+| `slug_history` | JSONField | Previous slugs, kept for permanent redirects |
 
 ### Publish API
 
@@ -69,7 +72,8 @@ middleware before the view runs, and a request that reaches the view without an 
 is refused with `permission_denied` instead of falling back to the System organization. The
 service takes that organization as a required argument. Requests are validated before creation
 and answer with a validation error, or a conflict error when the slug or a unique field already
-exists.
+exists. `price`, when supplied, must be a finite number between `0` and `9999999999.99`; an
+out-of-range value answers a `price` field error instead of a database failure.
 
 ### Filtering
 
@@ -82,6 +86,11 @@ The list view supports query parameters:
 /listings/?price_min=100&price_max=500&location=LA&status=published
 ```
 
+The filter form is an ordinary GET form enhanced with htmx: it sends `hx-get` to the page URL,
+swaps the results region in place and pushes the filtered URL (`hx-push-url`), so a shared link
+loads the full page. Without htmx, or on a direct page load, the same form submits a plain GET
+and the view returns the full page.
+
 ## URLs
 
 `quickscale apply` mounts the module under `listings/`; the module's paths are:
@@ -90,11 +99,21 @@ The list view supports query parameters:
 |----------|------|---------|
 | `quickscale_listings:listing_list` | `listings/` | Paginated, filterable listing list |
 | `quickscale_listings:listing_detail` | `listings/<slug>/` | Listing detail |
+| `quickscale_listings:sitemap` | `listings/sitemap.xml` | Sitemap of the listings index and published listings |
 | `quickscale_listings:api_publish_listing` | `listings/api/publish/` | Member-role publish endpoint (JSON) |
 
-Project-owned verticals typically override the list and detail views with subclasses that set
-their own concrete model and mount them under their own paths (for example `properties/`), as
-described in [module-extension.md](../../docs/technical/module-extension.md).
+Filtered and page-2+ list views carry `noindex` and a canonical URL without query state. Each
+public view passes a `seo` context object (title, description, canonical URL, Open Graph fields
+and optional JSON-LD) to the shared `{% qs_head %}` head tag. A listing detail page returns 404
+for a slug that was never published, 410 Gone for a listing that was published and then made
+non-public, and 301 to the current URL for a previously used slug.
+
+Project-owned verticals typically override the list, detail and sitemap views with subclasses
+that set their own concrete model and mount them under their own paths (for example
+`properties/`), as described in
+[module-extension.md](../../docs/technical/module-extension.md). Set the sitemap subclass's
+`index_url_name` to the project's list route and override the concrete model's
+`get_absolute_url()` too, so its page and sitemap entry share one URL.
 
 ## Management commands
 
@@ -116,11 +135,16 @@ captures the module options in `quickscale.yml`.
 A manual installation embeds the orgs baseline first (the models need `quickscale_orgs` and
 `TenantMiddleware`), then adds `rest_framework`, `django_filters`, `markdownx`, storage (the
 required module that mounts the shared staff-guarded Markdownx editor endpoints at `markdownx/`),
-and `quickscale_modules_listings` to `INSTALLED_APPS`, mounts the module URLs under `listings/`,
-composes `REST_FRAMEWORK` through the runtime helper so the shared error handler, core's default
-throttle classes, and the proxy state are installed, and runs `python manage.py migrate`.
+`quickscale_ui` (the lockstep `quickscale-ui` package's app, which supplies the `qs_ui` tag
+library and partials the listings pages render through), and `quickscale_modules_listings` to
+`INSTALLED_APPS`, mounts the module URLs under `listings/`, composes `REST_FRAMEWORK` through the
+runtime helper so the shared error handler, core's default throttle classes, and the proxy state
+are installed, and runs `python manage.py migrate`. The pages render through the kit's Tailwind
+component classes, so the project's `frontend/src/index.css` must import the kit stylesheet
+(`frontend/src/quickscaleUi.css`) and Tailwind must scan the module templates (the managed
+`frontend/src/quickscaleSources.css` `@source` list).
 Pass every module-contributed key — such as this module's
-`quickscale_listings_api` throttle rate from `QUICKSCALE_LISTINGS_API_RATE_LIMIT` — as the
+`quickscale_listings_api` throttle rate from `QS_LISTINGS_API_RATE_LIMIT` — as the
 helper's contribution; replacing the dict drops them:
 
 ```python
@@ -129,7 +153,7 @@ from quickscale_core.runtime.settings import compose_rest_framework
 REST_FRAMEWORK = compose_rest_framework(
     {
         "DEFAULT_THROTTLE_RATES": {
-            "quickscale_listings_api": QUICKSCALE_LISTINGS_API_RATE_LIMIT,
+            "quickscale_listings_api": QS_LISTINGS_API_RATE_LIMIT,
         },
     },
     use_x_forwarded_for=USE_X_FORWARDED_FOR,
@@ -139,8 +163,9 @@ REST_FRAMEWORK = compose_rest_framework(
 
 Template customization: all templates extend `quickscale_listings/base.html`.
 Override the base at `templates/quickscale_listings/base.html` or individual pages at
-`templates/quickscale_listings/<page>.html`. The module ships zero-style semantic
-templates; add your own CSS in the project.
+`templates/quickscale_listings/<page>.html`. The module renders through the shared
+`qs_ui` kit partials and Tailwind layout utilities, so it ships no module stylesheet;
+add project-specific styling through the project design layer.
 
 ## Extending
 
@@ -187,11 +212,19 @@ class PropertyListing(AbstractListing):
         verbose_name_plural = "Property Listings"
 ```
 
+An existing project-owned concrete model needs its own additive migration after this update: the
+`slug_history` and `ever_published` fields are inherited from `AbstractListing`, and the module
+migration changes only its own `Listing` table. Existing rows need no data backfill: a non-null
+`published_at` still identifies a published row, and the first save after the upgrade also sets
+`ever_published`.
+
 Ship the FORCE RLS migration through orgs' `apply_force_rls`, classify every non-relational
 `*_id` field in `provider_id_classification`, and point project views, URLs, filters, and admin
 registration at the concrete model. The
 [module extension guide](../../docs/technical/module-extension.md) documents project-owned
-tenant models, their provider-ID classification, and the RLS boundary they inherit.
+tenant models, their provider-ID classification, and the RLS boundary they inherit. The
+manifest's `settings` options configure the module, and project overrides under
+`templates/quickscale_listings/` are the presentation surface.
 
 ### Upgrade expectations
 

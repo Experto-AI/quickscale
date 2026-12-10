@@ -25,7 +25,7 @@ QuickScale supports two first-class deployment modes, switchable at runtime with
 | Org management UI | Hidden | Full (create, invite, settings, billing) |
 | Org switcher | Not shown | Not shown (VIEW-AS only for superusers) |
 | Invitations | Disabled | Enabled |
-| URL structure | Flat module routes such as `/blog/`, `/crm/dashboard/`, `/forms/`, `/listings/` (no tenant slug in content routes) | Org-management pages under `/orgs/...`; shipped server content routes stay flat, while fresh `showcase_react` SaaS pages keep org-slug blog/listings pages plus flat redirect shims |
+| URL structure | Flat module routes such as `/blog/`, `/crm/dashboard/`, `/listings/` and public `/forms/<slug>/` (no tenant slug in content routes) | Org-management pages under `/orgs/...`; content routes stay flat and resolve the session's active organization, and public form pages resolve the System organization |
 | Billing scope | Per-org (the personal org is the billing owner) | Per-org (team billing contact) |
 | Isolation today | `request.org` + ContextVar + FORCE-RLS on the enrolled tenant-table surface | `request.org` + ContextVar + FORCE-RLS on the enrolled tenant-table surface |
 | PostgreSQL RLS | Active on all 22 enrolled tenant models; reviewed exclusions stay outside the tenant-table contract | Active on all 22 enrolled tenant models; reviewed exclusions stay outside the tenant-table contract |
@@ -46,7 +46,7 @@ However, runtime resolution is preferable for QuickScale because:
 
 ```python
 # settings.py
-QUICKSCALE_ORGS_MODE = "solo"  # or 'saas'
+QS_ORGS_MODE = "solo"  # or 'saas'
 ```
 
 `TenantMiddleware` reads this setting and changes two behaviours:
@@ -66,13 +66,13 @@ The same org views serve both modes. Org-management pages keep `org_slug` where 
 
 ```bash
 # 1. Change setting
-QUICKSCALE_ORGS_MODE = 'saas'
+QS_ORGS_MODE = 'saas'
 
 # 2. Run once after deploy
 python manage.py quickscale_orgs_promote_to_saas
 ```
 
-`quickscale_orgs_promote_to_saas` ships as part of the org/billing bridge. It keeps existing personal organizations, fills blank personal-org slugs from the owner username, suffixes collisions deterministically, and prints the required `QUICKSCALE_ORGS_MODE = 'saas'` settings change instead of mutating settings files directly.
+`quickscale_orgs_promote_to_saas` ships as part of the org/billing bridge. It keeps existing personal organizations, fills blank personal-org slugs from the owner username, suffixes collisions deterministically, and prints the required `QS_ORGS_MODE = 'saas'` settings change instead of mutating settings files directly.
 
 ---
 
@@ -146,7 +146,7 @@ In the current shipped foundation slice, that platform-owner `✅` for org-scope
 |------|-----------|
 | **Platform Owner** | The operator who deploys and runs the SaaS. Has Django `is_superuser`. Not an org member. |
 | **Organization** | The paying client unit. Equivalent to "team", "workspace", or "tenant". |
-| **Member** | An individual user who belongs to one or more organizations. |
+| **Member** | An individual user who belongs to one organization; multi-organization membership remains a database-layer capability that the ordinary UI does not expose. |
 | **Role** | The member's permission level within a specific organization. |
 | **Org Owner** | The member who created the organization; the Stripe billing contact. |
 | **Invitation** | A pending email-based request to join an organization before the recipient has a user account. |
@@ -160,7 +160,7 @@ A user account is global (one email, one login). A user's role is org-scoped. Re
 
 ### Architecture
 
-One Railway project: one application service and one PostgreSQL 18 service. All organizations share the same database and the same schema. `TenantMiddleware` resolves the active org, the execute-wrapper derives `app.current_org_id` from the current-org ContextVar, and marker-derived discovery identifies the installed concrete tenant models. The shipped module surface contains **22 ENROLLED models** across CRM, Forms, Billing, Blog, Listings, and Social; each enrolled table has a direct `organization_id` column and the exact two-policy FORCE-RLS pair rendered by `apply_force_rls()`. Reviewed exclusions (org control-plane models, billing control-plane models (`Plan`, `WebhookEvent`, `BillingCustomer`), `AuthorProfile`, abstract bases, test-only models, auth `User`, backups operational models, and notifications operational models) remain outside the tenant-table contract intentionally. The authoritative human-readable overview of the shipped tenant-table surface is the marker-based derived registry view (:func:`get_derived_registry_overview` in ``quickscale_modules_orgs.tenancy``). The derived view is purely marker-driven — every excluded concrete model carries an explicit ``tenant_excluded`` class attribute. Runtime refresh binds each existing table to its unique live `FOR ALL` policy from `pg_policies` before changing RLS state, while conformance checks require that base policy and its matching `<base>_select` operator-read policy match the rendered predicates exactly. The literal ``TENANT_TABLE_REGISTRY`` is a test-owned shipped-module parity oracle; project-owned tenant models do not edit it.
+One Railway project: one application service and one PostgreSQL 18 service. All organizations share the same database and the same schema. `TenantMiddleware` resolves the active org, the execute-wrapper derives `app.current_org_id` from the current-org ContextVar, and marker-derived discovery identifies the installed concrete tenant models. The shipped module surface contains **22 ENROLLED models** across CRM, Forms, Billing, Blog, Listings, and Social; each enrolled table has a direct `organization_id` column and the exact two-policy FORCE-RLS pair rendered by `apply_force_rls()`. Reviewed exclusions (org control-plane models, billing control-plane models (`Plan`, `WebhookEvent`, `BillingCustomer`), `AuthorProfile`, abstract bases, test-only models, auth `User`, backups operational models, and notifications operational models) remain outside the tenant-table contract intentionally. The authoritative human-readable overview of the shipped tenant-table surface is the marker-based derived registry view (:func:`get_derived_registry_overview` in ``quickscale_modules_orgs.tenancy``). The derived view is purely marker-driven: every reviewed exclusion carries an explicit ``tenant_excluded`` class attribute, while an auto-created ManyToMany through table between tenant models is reported as ``PENDING_REMEDIATION`` — a known-unprotected deferral until the migration release adds an organization-scoped through model or a same-org constraint. The tenant-table conformance gate derives that tenant-to-tenant set from the relation endpoints and fails a new one. Runtime refresh binds each existing table to its unique live `FOR ALL` policy from `pg_policies` before changing RLS state, while conformance checks require that base policy and its matching `<base>_select` operator-read policy match the rendered predicates exactly. The literal ``TENANT_TABLE_REGISTRY`` is a test-owned shipped-module parity oracle; project-owned tenant models do not edit it.
 
 ```
 Railway project
@@ -201,7 +201,7 @@ QuickScale adds the Solo/SaaS deployment mode distinction that Supabase (as a pe
 
 ### Known Constraints
 
-- **Operator access must stay explicit**: the current admin/operator surface is outside the tenant-scoped runtime path. With RLS active on the enrolled tenant-table surface, operator access is implemented deliberately per the per-org runtime-role admin contract — explicit per-org selection via the session, fail-closed when unresolved, with no `BYPASSRLS` or automatic cross-tenant bypass. Django `is_superuser` does not infer database-level access.
+- **Operator access must stay explicit**: the current admin/operator surface is outside the tenant-scoped runtime path. With RLS active on the enrolled tenant-table surface, operator access is implemented deliberately per the per-org runtime-role admin contract — explicit per-org selection via the session, authorized before it is used, and fail-closed when unresolved, with no `BYPASSRLS` or automatic cross-tenant bypass. In SaaS mode only the platform operator may select or retain an organization scope; outside SaaS an existing permitted staff path also requires membership in the selected organization. A platform operator with no resolved organization defaults to the System organization (or the sole non-personal organization) and sees an "organization not selected" notice; denied and stale selections stay fail-closed. Django `is_superuser` does not infer database-level access.
 - **Noisy neighbour**: One tenant running expensive queries slows response times for others. Acceptable at MVP scale; address with `statement_timeout` and rate limiting later.
 - **RLS debugging**: when PostgreSQL policies are active, policy failures are silent (rows vanish; no exception is raised). Debugging requires checking `pg_policies` and PostgreSQL logs, not just Django stack traces.
 - **Migrations**: Migrations that add columns or change constraints on tenant tables run against all tenants at once. This is a feature (one migration), but large-table migrations need `CONCURRENTLY` indexes and zero-downtime patterns.
@@ -230,7 +230,7 @@ Django's permission groups are global — a user in the "Admin" group is an admi
 
 Django's `is_staff` and `is_superuser` flags continue to control access to the Django admin panel. They have no relationship to org roles.
 
-> **SA215** ([module_conventions.md](module_conventions.md#module-conventions) rule 19): module
+> **Back-office authorization** ([module_conventions.md](module_conventions.md#module-conventions) rule 19): module
 > back offices (blog, listings, crm, forms) stop checking `is_staff` / `IsAdminUser` and check the
 > org role through this module's `permissions`, including a DRF `HasOrgRole(min_role)` that
 > delegates to `user_has_org_role`. The four back offices now do this; Django admin keeps its
@@ -328,7 +328,7 @@ The shipped repo-enrolled surface currently covers CRM, blog, forms, listings, b
 
 ---
 
-**Historical design note**: some headings below preserve rollout-era phase labels, but the current shipped contract already includes the org-billing bridge, enrolled-table PostgreSQL RLS, VIEW-AS, and generated React org pages. Only sections explicitly labeled future-ready or deferred should be read as not-yet-shipped work.
+**Historical design note**: some headings below preserve rollout-era phase labels, but the current shipped contract already includes the org-billing bridge, enrolled-table PostgreSQL RLS, VIEW-AS, and Django org-management pages on the kit. Only sections explicitly labeled future-ready or deferred should be read as not-yet-shipped work.
 
 ---
 
@@ -444,6 +444,8 @@ Customers self-provision without platform owner intervention:
 
 **Post-signup guard**: Authenticated users with no `OrganizationMembership` are redirected to `/orgs/new/` by `TenantMiddleware` for ordinary requests. The shipped carveout is the slugless invitation continuation path under `/orgs/invitations/<token>/accept/`, which stays reachable so a pending invite can resume after auth instead of being forced through org creation.
 
+**First-creation invariant**: Ordinary organization creation through `POST /orgs/new/` and `POST /orgs/api/` succeeds only while the acting account has no organization membership. The shared `OrgCreateForm.save` boundary locks the acting user row, rechecks the membership set, and refuses a second creation with a shaped form error or JSON 4xx response; a refused create writes no organization or membership row and leaves the active-organization session key unchanged. Invitation acceptance, Django admin, `quickscale_orgs_create_site_org`, and Solo personal-org creation remain separate sanctioned paths and do not pass through this boundary.
+
 ### Solo Mode
 
 ```
@@ -461,7 +463,7 @@ and uses the first one that answers, so `orgs` never subclasses or imports the a
 def post_login_redirect(request) -> str | None:
     if not request.user.is_authenticated:
         return None
-    saas = settings.QUICKSCALE_ORGS_MODE == "saas"
+    saas = settings.QS_ORGS_MODE == "saas"
     has_membership = OrganizationMembership.objects.filter(user=request.user).exists()
     if not saas and not has_membership:
         Organization.objects.create_personal_for(request.user)
@@ -510,7 +512,7 @@ stored fields and rendered escaped.
 ### Focused Validation Notes
 
 - Coverage stays focused on invite send/revoke, the slugless accept continuation path, auth redirect/resume behavior, normalized-email redemption guards, and Solo-mode 404 handling.
-- This slice now sits on top of the shipped enrolled-table RLS surface and coexists with the generated React org pages; neither changes the invitation contract itself.
+- This slice now sits on top of the shipped enrolled-table RLS surface and coexists with the Django org-management pages; neither changes the invitation contract itself.
 
 ---
 
@@ -532,15 +534,14 @@ Path routing (not subdomain). The org slug is part of the org-management surface
 /blog/                                     # Blog index
 /blog/post/<slug>/                         # Blog detail
 /crm/dashboard/                            # CRM dashboard
-/forms/                                    # Forms index
-/forms/<slug>/                             # Form detail
+/forms/<slug>/                             # Public form page (System organization)
 /listings/                                 # Listings index
 /billing/dashboard/                        # Authenticated billing dashboard
 /billing/pricing/                          # Public pricing
 
 **Note**: The billing module uses flat routes exclusively in both modes (`/billing/dashboard/`, `/billing/pricing/`, `/billing/api/...`). No org-scoped billing URL tree exists — the org is resolved from `request.org` (set by middleware from session or personal-org fallback), not from a URL slug.
 
-**Note**: CRM, blog, forms, listings, and billing all use flat server routes in the shipped contract. The active organization is resolved from `request.org` / the current-org ContextVar, not from a URL slug.
+**Note**: CRM, blog, listings and billing use flat server routes in the shipped contract and resolve the active organization from `request.org` / the current-org ContextVar, not from a URL slug. Public form pages are the exception: they resolve the System organization, and the slugless `/forms/` route returns 404.
 ```
 
 ### Solo Mode
@@ -549,7 +550,7 @@ Path routing (not subdomain). The org slug is part of the org-management surface
 /                      # Project home (the site root belongs to the project)
 /blog/                 # Blog
 /crm/                  # CRM
-/forms/                # Forms
+/forms/<slug>/         # Public form page (System organization)
 /listings/             # Listings
 /billing/pricing/      # Public pricing
 /billing/dashboard/    # Authenticated billing dashboard
@@ -559,38 +560,47 @@ Path routing (not subdomain). The org slug is part of the org-management surface
 No org management pages are exposed in solo mode; the module's routes live under `/orgs/` and
 answer 404 there, apart from the superuser VIEW-AS debug routes.
 
-### React Frontend Routes
+### Organization Pages
+
+The organization module owns every organization page as a Django template on the QuickScale UI
+kit. There is no client-side organization route tree.
 
 #### SaaS mode
 
 ```
-/orgs                   → OrgListPage
-/orgs/new               → OrgCreatePage
-/orgs/:slug             → OrgDashboardPage  (rendered inside OrgLayout)
-/orgs/:slug/blog        → BlogPage (SaaS org-context page; `/blog` redirects here)
-/orgs/:slug/listings    → ListingsPage (SaaS org-context page; `/listings` redirects here)
-/orgs/:slug/members     → OrgMembersPage (member list, role changes, invite send/revoke)
-/orgs/:slug/settings    → OrgSettingsPage
-/crm                    → CrmPage (flat route)
-/forms                  → FormsPage (flat route)
-/forms/:slug            → FormsPage (flat route)
+/orgs                   → organization list
+/orgs/new               → create organization
+/orgs/:slug/select      → records the active org session, then redirects to /orgs/:slug/
+/orgs/:slug             → organization dashboard
+/orgs/:slug/members     → member list, role changes, invite send/revoke
+/orgs/:slug/settings    → organization settings
+/crm/dashboard/         → flat CRM page (session resolves the active org)
+/forms/:slug/           → public form page (System organization)
 ```
 
-**Note:** The generated `showcase_react` SaaS surface keeps org-management pages under `/orgs/:orgSlug/...`, serves CRM and forms at flat routes, and uses legacy redirect shims (`/blog`, `/listings`, `/settings`) to land the user on the active-org route when needed. Billing remains Django-page navigation (`/billing/dashboard/`, `/billing/pricing/`) rather than a generated React billing page.
-
-`OrgLayout` is a React wrapper that injects `orgSlug` from `useParams()` into the generated org pages. No org switcher is rendered in the user-facing UI — regular users belong to exactly one org. VIEW-AS (superuser-only) provides the debug path for operators; see [decisions.md §Module & Theme Architecture](./decisions.md#module-theme-architecture).
+Content pages are flat: blog, listings, CRM and billing resolve the active organization from
+`request.org` / the current-org ContextVar, never from a URL slug. Public form pages are the
+exception: they resolve the System organization independently of the session's active org, so a
+form URL names one published form. The slugless `/forms/` entrypoint returns 404. An organization page
+requires a signed-in member; a non-member gets a 403 and an anonymous visitor is redirected to
+login. The organization list offers no second-organization create action for a regular
+single-membership user beyond `/orgs/new/`; opening a workspace is a full document navigation to
+`/orgs/<slug>/select/`, which records the active organization in the server session. VIEW-AS
+(superuser-only) provides the separate operator debug path; see
+[decisions.md §Module & Theme Architecture](./decisions.md#module-theme-architecture).
 
 #### Solo mode
 
 ```
-/                       → DashboardPage
-/blog                   → BlogPage
-/crm                    → CrmPage
-/forms                  → FormsPage
-/listings               → ListingsPage
+/                       → dashboard
+/blog/                  → blog index
+/crm/dashboard/         → CRM dashboard
+/forms/:slug/           → public form page (System organization)
+/listings/              → listings index
 ```
 
-No `OrgLayout` or org switcher is rendered. Billing remains Django-page navigation rather than a generated React billing page.
+No organization management pages are exposed in solo mode; the module's routes live under
+`/orgs/` and answer 404 there, apart from the superuser VIEW-AS debug routes.
 
 ### Subdomain Routing (Future-Ready)
 
@@ -633,13 +643,13 @@ Key behaviours (current):
 
 ## Admin Panel Contract
 
-The current organizations foundation keeps Django `/admin/` as the primary operator surface. With RLS now active on the enrolled tenant-table surface, the per-org runtime-role admin contract applies: org-aware admin flows operate through explicit per-org request selection → session persistence → fail-closed behavior under the app runtime role. No `BYPASSRLS` role or automatic cross-tenant operator bypass was introduced. Django superusers on the runtime-role connection see only the rows their session org selects, matching the contract enforced for ordinary users.
+The current organizations foundation keeps Django `/admin/` as the primary operator surface. With RLS now active on the enrolled tenant-table surface, the per-org runtime-role admin contract applies: org-aware admin flows operate through one authorized selector: explicit per-org request selection → session persistence → platform-operator default → fail-closed behavior under the app runtime role. The selector applies the owner-only boundary before it resolves scope: in SaaS mode only the platform operator (an authenticated superuser) may select or retain an organization; outside SaaS an existing permitted staff path must also hold a membership in the selected organization. VIEW-AS (superuser-only) takes precedence over both sources. A denied explicit selection fails closed without replacing the retained scope. A nonexistent or malformed retained selection is cleared; a valid SaaS workspace selection remains available to the tenant routes even while the admin refuses its use. Every successful switch and denied scope request is recorded with the actor, organization and request path. A superuser with no resolved organization defaults to the System organization when it exists, otherwise to the sole non-personal organization, and sees an "organization not selected" notice; a non-operator with no resolved organization stays fail-closed. No `BYPASSRLS` role or automatic cross-tenant operator bypass was introduced. Django superusers on the runtime-role connection see only the rows their selected or default org permits, matching the contract enforced for ordinary users.
 
 **RLS note**: operator access is implemented deliberately per the per-org runtime-role contract. Do **not** assume Django `is_superuser` or `is_staff` automatically bypasses database policies — they do not, and no operator bypass policy was deployed.
 
-**Operator expectation**: admin list views for org-aware models should expose an `organization` column and an `organization` list filter so the operator can focus on a specific client when needed. Any later registry or admin-query-path change must re-verify those caller-parity paths before claiming all-tenant visibility.
+**Operator expectation**: admin list views for org-aware models should expose an `organization` column and an `organization` list filter so the operator can focus on a specific client when needed. A fresh superuser session with no selection lists the System organization's rows (or the sole non-personal organization's) and shows an "organization not selected" notice rather than an empty changelist. Any later registry or admin-query-path change must re-verify those caller-parity paths before claiming all-tenant visibility.
 
-**No tenant should ever have `is_staff=True`.** Organization-scoped administration happens through the org settings pages at `/orgs/<slug>/settings/`, not through Django admin.
+**No tenant should ever have `is_staff=True`.** Organization-scoped administration happens through the org settings pages at `/orgs/<slug>/settings/`, not through Django admin. The `quickscale_orgs.E007` system check enforces this in SaaS mode: a non-superuser account carrying `is_staff` fails `manage.py check` and the pre-deploy `migrate`.
 
 ---
 
@@ -674,7 +684,7 @@ Supabase ships a dashboard "Impersonate User" button so operators can see the ap
 | `orgs/admin.py` | Add `view_as_org` and `exit_debug_mode` actions to `OrganizationAdmin` |
 | `orgs/views.py` | Add `DebugAsOrgView`, `ExitDebugModeView` (superuser-only) |
 | `orgs/urls.py` | Two new URL patterns for activate/exit |
-| Base template | Debug banner conditional on session key + `is_superuser` |
+| Kit page shell | `{% qs_shell_banner %}` renders the debug banner once on every page while a superuser VIEW-AS session is active; the tag is inert when orgs is not installed |
 
 ---
 
@@ -686,10 +696,10 @@ All open questions from the original design were resolved before implementation 
 |----------|----------|-----------|
 | Multi-org membership? | **No** — regular SaaS users belong to exactly one org | Eliminates the dual-source-of-truth problem (session is sole authority); removes need for explicit-org API contract. Multi-org membership at the DB level is not precluded but is not exposed in the UI. VIEW-AS handles operator debug needs. |
 | `Organization` model location? | **`quickscale_modules_orgs`** | Auth stays minimal and standalone; orgs depends on auth, not the reverse |
-| Solo vs SaaS resolution? | **Runtime** — `QUICKSCALE_ORGS_MODE` setting | Start solo, scale to SaaS without code regeneration; one schema, one codebase |
+| Solo vs SaaS resolution? | **Runtime** — `QS_ORGS_MODE` setting | Start solo, scale to SaaS without code regeneration; one schema, one codebase |
 | Billing migration path? | **Current installs require organization ownership** | The retired recovery command `migrate_billing_to_orgs` is deleted; no supported install holds the nullable shape it repaired |
-| Admin panel isolation? | **Operator access is explicit and separate from tenant runtime** | The enrolled tenant-table surface now runs under the per-org runtime-role admin contract (explicit per-org selection → session → fail-closed); no operator bypass or `BYPASSRLS` deployed |
-| Active org routing? | **Session-based in SaaS; personal-org resolution in Solo** | Org-management pages stay under `/orgs/...`; shipped server content routes are flat for CRM, blog, forms, listings, and billing; fresh `showcase_react` SaaS pages keep org-slug blog/listings routes with flat redirect shims. Solo mode resolves the personal org transparently. |
+| Admin panel isolation? | **Operator access is explicit, authorized and separate from tenant runtime** | The enrolled tenant-table surface now runs under the per-org runtime-role admin contract (authorized explicit per-org selection → session → operator default + notice → fail-closed for denied or stale selections); SaaS scope is owner-only, outside SaaS a non-operator needs membership, and no operator bypass or `BYPASSRLS` is deployed |
+| Active org routing? | **Session-based in SaaS; personal-org resolution in Solo** | Org-management pages stay under `/orgs/...`; blog, listings, CRM and billing are flat and resolve the session's active organization, while public form pages resolve the System organization. Solo mode resolves the personal org transparently. |
 | Post-signup flow? | **SaaS: force `/orgs/new/`. Solo: auto-create personal org** | SaaS users must name their workspace; solo users should not see org concepts |
 | Module access per plan? | **Feature gates + credits** | Credits for consumption metering; feature gates for upsell leverage; no per-org custom flags |
 | Seat pricing? | **Optional, designed in** | Operator-configurable; enforced at UI/API layer; hard DB enforcement deferred |
@@ -707,7 +717,7 @@ This section records the current repository slice, not the eventual end-state de
 | `Organization`, `OrganizationMembership`, `OrganizationInvitation` models | ✅ implemented |
 | Django admin registration for core org models | ✅ implemented |
 | `TenantModel` abstract base class with `organization` FK | ✅ implemented |
-| `QUICKSCALE_ORGS_MODE` setting with Solo / SaaS behaviour | ✅ implemented |
+| `QS_ORGS_MODE` setting with Solo / SaaS behaviour | ✅ implemented |
 | `TenantMiddleware` (Solo/SaaS org resolution, `request.org`, `app.current_org_id`) | ✅ implemented |
 | Middleware caller-parity coverage for bootstrap/exempt vs org-scoped paths | ✅ implemented |
 | `require_org_role` decorator + `OrgRoleMixin` | ✅ implemented |
@@ -718,13 +728,103 @@ This section records the current repository slice, not the eventual end-state de
 | Server-rendered invitation flow: invite send/revoke on org admin surfaces, notifications registry-backed email, and slugless public accept continuation under `/orgs` | ✅ implemented |
 | Org-authoritative billing bridge (organization ownership fields, canonical org billing routes, and flat compatibility shims) | ✅ implemented |
 | `quickscale_orgs_promote_to_saas` management command | ✅ implemented |
-| Marker-derived organization purge and shared removal obligations | ✅ implemented — installed tenant models are FK-ordered child-before-parent; purge and account deletion discharge the removal obligations each app declares on its own `AppConfig` through one shared coordinator, and a provider-ID system check with per-model `provider_id_classification` refuses the purge while a provider-backed project value remains |
-| React org-management UI surfaces | ✅ implemented for fresh `showcase_react` generations (`OrgListPage`, `OrgCreatePage`, `OrgLayout`, `OrgDashboardPage`, `OrgMembersPage`, `OrgSettingsPage`) |
+| Interrupted-restore reconciliation (`quickscale_orgs_reconcile_restore`) | ✅ implemented — additive per-attempt evidence and a target-database commit probe distinguish a proved rollback from an ambiguous or committed restore; the read-only report names every blocker, and the lease-protected `--clear --attempt-id` action clears the replay marker only for a proved rollback. |
+| Marker-derived organization purge and shared removal obligations | ✅ implemented — installed tenant models are FK-ordered child-before-parent; purge and account deletion discharge the removal obligations each app declares on its own `AppConfig` through one shared coordinator, and a provider-ID system check with per-model `provider_id_classification` refuses the purge while a provider-backed project value remains; the purge writes its database history row in the same transaction as the deletion, and the core exposes the restore/replay registry |
+| Django org-management pages on the kit | ✅ implemented (`org_list.html`, `org_create.html`, `org_dashboard.html`, `members.html`, `settings.html`); the former React pages are retired |
 | Subdomain routing | ❌ future-ready (middleware decoupled; DNS/NGINX config deferred) |
 | Hard seat-count enforcement at DB layer | ❌ deferred |
 | Per-tenant analytics | ❌ deferred |
 | Operator debug mode: "view app as this org" (VIEW-AS) | ✅ implemented — superuser session-scoped impersonation with debug banner and audit trail |
 | Cross-org admin tooling beyond VIEW-AS | ❌ deferred |
+
+The organization purge writes its history row in the same transaction as the
+deletion: organization UUID, purge ID and completion time. The history table is
+excluded from every DR dump, so restoring a pre-purge dump leaves the record in
+place for the restore preflight. The purge reaches the shared core surface
+through `quickscale_core.runtime`; it names no `dr_engine` internal. A failed
+history write rolls back the deletion. A tombstone heal writes a missing row for
+an older tombstone and keeps the original purge completion. A destructive purge
+must be a top-level transaction; the command refuses a caller-owned outer
+transaction or disabled autocommit before any provider or destructive work. A
+destructive purge also holds the project's target-database PostgreSQL advisory
+lock for its whole operation — the same lock a database restore or media sync
+takes over the direct backup connection — so the three operations exclude one
+another across hosts and two host spellings of one database contend for the
+same lock; a lease file from an earlier release still blocks during the
+transition, and a refused operation reports that another lifecycle operation is
+running and asks the operator to wait. The pre-authority
+`.quickscale/backups/purge-records/` entries remain readable as legacy terminal
+history; the command no longer writes them. `quickscale_orgs_import_journal_history`
+reads a legacy file journal without changing it and records each terminal purge
+in `OrganizationPurgeHistory`; it takes the shared purge/restore/media-sync
+lease and refuses a missing or unreadable journal, a pending intent with no
+terminal intent recorded after it, or another lifecycle operation running,
+writing no rows on a refusal, and a rerun adds nothing. The retired
+`QS_PURGE_AUTHORITY_DIRECTORY` and `QS_ALLOW_LOCAL_PURGE_AUTHORITY` names fail
+the generated settings at startup.
+
+The shared core exposes the database purge-history registry
+(`register_purge_history_table`) so a module that owns a history table declares
+its reader, re-applier, optional restore preparer, the paired replay-pending
+marker hooks and the optional restore-attempt evidence hooks. Every dump excludes the registered table, and a restore re-applies
+the union without core naming the owning module. Every registered table's marker
+runs immediately before `pg_restore`, including when its history is empty, and
+its clearer runs only after the re-application succeeds; a table with recorded
+history that declares no marker hooks refuses the restore before the database is
+replaced. The file purge journal and its module-neutral port are retired; only a
+read-only legacy reader remains for the import command, and a future retention
+decision must establish its own evidence across every retained recovery point.
+
+A destructive database restore or media sync reconciles the recorded database
+history before it runs. A database restore reads the target's table, the
+restored artifact's captured history, every retained report's captured history
+and, for a copy, the source database's current history, and after `pg_restore`
+re-applies every recorded purge inside the same target-database advisory lock,
+so a recovery point captured before a completed
+purge restores without resurrecting the organization; a complete purge with no
+history row refuses instead of being replayed. Immediately before `pg_restore`
+the restore writes a restore-level replay-pending row and marks the known history
+rows, then clears both only after every recorded purge is re-applied; a failure
+after `pg_restore` leaves the marker set even when a fallback replay applied the
+purges already known, so a process that stops between the steps leaves a durable
+signal: the orgs system check reports
+`quickscale_orgs.E005` from `manage.py check` and the pre-deploy `migrate`
+runs, blocking the deploy until a resolved retry or the reconciliation
+command clears it. The restore also records
+additive per-attempt evidence in a dump-excluded table and a target-database
+commit probe: a migration-recorder row that the archive's single transaction
+replaces only when it commits, so a surviving probe from a recorded attempt
+proves that attempt did not commit, provided the archive's table of contents
+carries the exact schema-qualified migration-recorder definition; otherwise
+the report marks the probe unsupported and the marker stays; an unsupported probe blocks
+`--clear`, not necessarily a full retry, so the report's next-step guidance decides the action. Each
+retry is a separate row. A fully successful retry under the lifecycle lease
+supersedes every earlier attempt that finished as `committed` or `unknown` and
+started before it: it records those rows `superseded` by the completing attempt
+before clearing the marker. An unfinished attempt (the lease does not fence its
+runner), a late-skewed attempt, a lost lease or a competing restore keeps the
+earlier evidence and the marker; an unresolved cross-database attempt also
+keeps the marker and deployment blocked until source identity is bound.
+`quickscale_orgs_reconcile_restore` reports the marker and the chain without
+writing state; its explicit `--clear --attempt-id` action clears only when the
+latest attempt is a terminal `rolled_back`, every earlier attempt is resolved
+(`rolled_back`, `completed`, `not_started` or `superseded`), the history is
+unchanged and E006 is clear, under the lifecycle lease. An ambiguous or committed attempt, an unconfirmed or unreadable probe, a
+stale attempt, lease contention, a live purged organization or an unreconciled
+cross-database history refuses and preserves every purge record. The same check reports
+`quickscale_orgs.E006` when a live organization still has a completed
+purge-history row. The
+[Railway operations runbook](../deployment/railway-operations.md#interrupted-or-failed-restore)
+records the failed-restore outcomes and the operator action. Both paths refuse a live
+`OrganizationTombstone` with no history row and an unreadable history. The
+preflight emits a dry-run replay plan naming each affected organization's
+`org/<organization-hex>/` media prefix and the discovered `DELETE_FILE`
+obligations; the media path executes no deletion, while the restore path
+re-applies the recorded purges. A media sync refuses a recovery point at or
+before a completed purge or its recorded file-effects completion and does not
+re-apply history; a row with no effects completion is unproven. A snapshot
+captured after the latest completed purge and its effects completion passes the
+preflight.
 
 ---
 
@@ -767,7 +867,7 @@ Use the default `objects` manager only after the current org has been establishe
 
 Use `Model.all_objects.all()` in:
 
-- **Admin classes** — subclass `TenantModelAdmin` (from `quickscale_modules_orgs.admin`) instead of `admin.ModelAdmin` for tenant-scoped models. `TenantModelAdmin` resolves the active org from the VIEW-AS session, explicit request selection, or session persistence (fail-closed) and automatically scopes `get_queryset` to that org via `_org_db_context`. All standard admin views (`changelist_view`, `add_view`, `change_view`, `delete_view`, `history_view`) are wrapped in `org_scope()` so the Python ContextVar and PostgreSQL GUC are set correctly for RLS. Add an `organization` column and list filter so the operator can focus on a specific client when needed.
+- **Admin classes** — subclass `TenantModelAdmin` (from `quickscale_modules_orgs.admin`) instead of `admin.ModelAdmin` for tenant-scoped models. `TenantModelAdmin` resolves the active org from the VIEW-AS session, explicit request selection, or session persistence through one authorized selector: SaaS mode is owner-only, and outside SaaS a non-operator needs membership in the selected organization. A platform operator with no resolved org defaults to the System organization (or the sole non-personal organization) with an "organization not selected" notice, and a denied or stale selection fails closed. It automatically scopes `get_queryset` to that org via `_org_db_context`. All standard admin views (`changelist_view`, `add_view`, `change_view`, `delete_view`, `history_view`) are wrapped in `org_scope()` so the Python ContextVar and PostgreSQL GUC are set correctly for RLS. Add an `organization` column and list filter so the operator can focus on a specific client when needed.
 - **Management commands** — cross-tenant commands should run under the command-only `operator_access_for_command(command=..., reason=...)` and use `all_objects` only when they truly need an unfiltered queryset:
   ```python
   from django.db import transaction
@@ -787,12 +887,12 @@ Use `Model.all_objects.all()` in:
 For a generated project that already exists and is adding structural isolation:
 
 1. **Add `quickscale_modules_orgs` to `INSTALLED_APPS`** and run its migrations.
-2. **Add `TenantMiddleware`** to the middleware stack and configure `QUICKSCALE_ORGS_MODE` (see [Deployment Mode](#deployment-mode-solo-vs-saas-organizations) above).
-3. **Wire URL routing** — load org-scoped or solo URL patterns conditionally based on `QUICKSCALE_ORGS_MODE`.
+2. **Add `TenantMiddleware`** to the middleware stack and configure `QS_ORGS_MODE` (see [Deployment Mode](#deployment-mode-solo-vs-saas-organizations) above).
+3. **Wire URL routing** — load org-scoped or solo URL patterns conditionally based on `QS_ORGS_MODE`.
 4. **Inherit `TenantModel`** (directly or through a module's abstract base) on every tenant-scoped model. The base provides the `objects` / `all_objects` `TenantManager` pair; a `TenantManager` on a model that does not inherit `TenantModel` fails startup (see [TenantModel Abstract Base](#tenantmodel-abstract-base)).
 5. **Backfill `organization_id`** on existing rows — the FK is required for new rows; existing rows may need a data migration to assign an org.
 6. **Switch views and services** — remove `.for_org(...)` chaining and rely on middleware-established org context for request paths; for non-request paths, enter scope explicitly with `org_scope(...)` / `tenant_context(...)` / `set_current_org_for_context(...)` before using `objects`.
-7. **Switch admin classes** — change parent class from `admin.ModelAdmin` to `TenantModelAdmin` (from `quickscale_modules_orgs.admin`). `TenantModelAdmin` auto-scopes querysets to the resolved org and wraps all standard views in org context. Add an `organization` column and list filter for org-aware filtering.
+7. **Switch admin classes** — change parent class from `admin.ModelAdmin` to `TenantModelAdmin` (from `quickscale_modules_orgs.admin`). `TenantModelAdmin` auto-scopes querysets to the resolved org, applies the platform-operator default with its notice, and wraps all standard views in org context. Add an `organization` column and list filter for org-aware filtering.
 8. **Switch management commands** — audited cross-tenant commands use `operator_access_for_command(command=..., reason=...)` and `all_objects`; tenant-scoped commands establish org scope explicitly before using the default manager.
 
 ### Async Jobs

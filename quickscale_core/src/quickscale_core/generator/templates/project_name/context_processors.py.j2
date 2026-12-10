@@ -6,6 +6,7 @@ from typing import Any
 
 from django.conf import settings as django_settings
 from django.http import HttpRequest
+from quickscale_core.runtime.seam import seam_module_flags
 from quickscale_core.runtime.urls import installed_module_context
 
 
@@ -21,5 +22,14 @@ def project_settings(request: HttpRequest) -> dict[str, Any]:
 
 
 def installed_modules(request: HttpRequest) -> dict[str, Any]:
-    """Provide installed module context for templates (e.g. billing URL)."""
-    return {"modules": installed_module_context(request)}
+    """Provide installed module context for server-rendered pages.
+
+    ``modules`` carries the route-derived URLs the shared kit pages link
+    (billing and auth today); ``enabled_modules`` is the installed-and-enabled
+    module name list the dashboard, settings page and browser checks read.
+    """
+    enabled = seam_module_flags(django_settings)
+    return {
+        "modules": installed_module_context(request),
+        "enabled_modules": [name for name, on in enabled.items() if on],
+    }

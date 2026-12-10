@@ -10,10 +10,10 @@ from quickscale_core.testing.settings import (
 )
 
 # BYPASSRLS escape hatch removed from settings.py AND conftest.py.
-# No module test code automatically primes QUICKSCALE_ALLOW_BYPASSRLS.
+# No module test code automatically primes QS_ALLOW_BYPASSRLS.
 # NOBYPASSRLS is the default for module test suites. Mark individual
 # tests that need BYPASSRLS with @pytest.mark.bypass_rls.
-# Set QUICKSCALE_ALLOW_BYPASSRLS=1 in the shell to include bypass_rls tests.
+# Set QS_ALLOW_BYPASSRLS=1 in the shell to include bypass_rls tests.
 
 SECRET_KEY = suite_secret_key("billing")
 DEBUG = True
@@ -24,9 +24,9 @@ ALLOWED_HOSTS = ["*"]
 # so the projected secret settings must be populated here.  Apply renders
 # these from the environment variables the `_ENV_VAR` options name; the suite
 # sets them directly, as notifications' suite does.
-QUICKSCALE_BILLING_PUBLISHABLE_KEY = "pk_test_billing_suite"
-QUICKSCALE_BILLING_SECRET_KEY = "sk_test_billing_suite"
-QUICKSCALE_BILLING_WEBHOOK_SECRET = "whsec_billing_suite"
+QS_BILLING_PUBLISHABLE_KEY = "pk_test_billing_suite"
+QS_BILLING_SECRET_KEY = "sk_test_billing_suite"
+QS_BILLING_WEBHOOK_SECRET = "whsec_billing_suite"
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -37,6 +37,9 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "quickscale_modules_orgs",
     "quickscale_modules_billing",
+    # Billing page templates render through the kit's ``qs_ui`` tags, so the
+    # kit app (its tag library and partials) must be installed in the suite.
+    "quickscale_ui",
 ]
 
 MIDDLEWARE = [
@@ -49,18 +52,19 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
-QUICKSCALE_ORGS_ENABLED = True
-QUICKSCALE_ORGS_INVITE_RATE_LIMIT = "20/day"
-QUICKSCALE_ORGS_PENDING_INVITATION_LIMIT = 50
-QUICKSCALE_ORGS_MODE = "solo"
-QUICKSCALE_BILLING_ENABLED = True
-QUICKSCALE_BILLING_PUBLISHABLE_KEY_ENV_VAR = "STRIPE_PUBLISHABLE_KEY"
-QUICKSCALE_BILLING_SECRET_KEY_ENV_VAR = "STRIPE_SECRET_KEY"
-QUICKSCALE_BILLING_WEBHOOK_SECRET_ENV_VAR = "QUICKSCALE_BILLING_WEBHOOK_SECRET"
-QUICKSCALE_BILLING_CURRENCY = "usd"
-QUICKSCALE_BILLING_API_RATE_LIMIT = "30/hour"
-QUICKSCALE_BILLING_TRANSACTIONS_PER_PAGE = 25
-QUICKSCALE_BILLING_PLANS_PER_PAGE = 25
+QS_ORGS_ENABLED = True
+QS_ORGS_INVITE_RATE_LIMIT = "20/day"
+QS_ORGS_PENDING_INVITATION_LIMIT = 50
+QS_ORGS_ORGANIZATIONS_PER_PAGE = 50
+QS_ORGS_MODE = "solo"
+QS_BILLING_ENABLED = True
+QS_BILLING_PUBLISHABLE_KEY_ENV_VAR = "STRIPE_PUBLISHABLE_KEY"
+QS_BILLING_SECRET_KEY_ENV_VAR = "STRIPE_SECRET_KEY"
+QS_BILLING_WEBHOOK_SECRET_ENV_VAR = "QS_BILLING_WEBHOOK_SECRET"
+QS_BILLING_CURRENCY = "usd"
+QS_BILLING_API_RATE_LIMIT = "30/hour"
+QS_BILLING_TRANSACTIONS_PER_PAGE = 25
+QS_BILLING_PLANS_PER_PAGE = 25
 
 # Rule 3: the compiled option schema the generic startup check reads, derived
 # from the module's own manifest so it can never drift from the declarations.

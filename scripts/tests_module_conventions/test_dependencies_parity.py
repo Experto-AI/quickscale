@@ -104,11 +104,7 @@ CASE_BUILDERS = {
     ),
     "core_setting": lambda: _core_files(
         _corpus(_golden_module()),
-        {
-            "runtime.py": (
-                "from django.conf import settings\n\nMODE = settings.QUICKSCALE_ORGS_MODE\n"
-            )
-        },
+        {"runtime.py": ("from django.conf import settings\n\nMODE = settings.QS_ORGS_MODE\n")},
     ),
     "getenv": lambda: _corpus(
         _with_files(_golden_module(), services='import os\n\nKEY = os.getenv("DEMO_KEY")\n')
@@ -119,7 +115,7 @@ CASE_BUILDERS = {
     "boot_guard": lambda: _corpus(
         _with_files(
             _golden_module("orgs"),
-            checks='import os\n\nBYPASS = os.environ.get("QUICKSCALE_ALLOW_BYPASSRLS")\n',
+            checks='import os\n\nBYPASS = os.environ.get("QS_ALLOW_BYPASSRLS")\n',
         )
     ),
     "required_specifier": lambda: _corpus(
@@ -178,7 +174,7 @@ EXACT_FINDINGS = (
     (
         "core_setting",
         "rule_5_dependency_direction",
-        ("rule 5: core runtime.py:3 names module setting QUICKSCALE_ORGS_MODE",),
+        ("rule 5: core runtime.py:3 names module setting QS_ORGS_MODE",),
     ),
     (
         "getenv",
@@ -196,7 +192,14 @@ EXACT_FINDINGS = (
             "instead of an applied setting",
         ),
     ),
-    ("boot_guard", "rule_35_secrets", ()),
+    (
+        "boot_guard",
+        "rule_35_secrets",
+        (
+            "rule 35: orgs: checks.py:3 uses os.getenv/os.environ "
+            "(QS_ALLOW_BYPASSRLS) instead of an applied setting",
+        ),
+    ),
     (
         "required_specifier",
         "rule_39_module_dependencies",

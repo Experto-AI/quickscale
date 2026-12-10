@@ -10,6 +10,7 @@ Uses PostgreSQL unconditionally.  Configure the connection via env vars:
 """
 
 import os
+import tempfile
 from pathlib import Path
 
 from quickscale_core.testing.settings import (
@@ -21,22 +22,23 @@ from quickscale_core.testing.settings import (
 _MODULES_ROOT = Path(__file__).resolve().parents[3] / "quickscale_modules"
 
 # BYPASSRLS escape hatch removed from settings.py AND conftest.py.
-# No module test code automatically primes QUICKSCALE_ALLOW_BYPASSRLS.
+# No module test code automatically primes QS_ALLOW_BYPASSRLS.
 # NOBYPASSRLS is the default for module test suites. Mark individual
 # tests that need BYPASSRLS with @pytest.mark.bypass_rls.
-# Set QUICKSCALE_ALLOW_BYPASSRLS=1 in the shell to include bypass_rls tests.
+# Set QS_ALLOW_BYPASSRLS=1 in the shell to include bypass_rls tests.
 
 SECRET_KEY = suite_secret_key("orgs")
 DEBUG = True
 ALLOWED_HOSTS = ["*"]
+BASE_DIR = Path(tempfile.mkdtemp(prefix="qs_orgs_test_state_"))
 
 # This suite installs billing and notifications enabled; their rule 35
 # startup checks need the Stripe and Resend webhook secrets to resolve and the
 # notifications webhook secret to be Svix-shaped.
 os.environ.setdefault("STRIPE_SECRET_KEY", "sk_test_orgs_suite")
-os.environ.setdefault("QUICKSCALE_BILLING_WEBHOOK_SECRET", "whsec_orgs_suite")
+os.environ.setdefault("QS_BILLING_WEBHOOK_SECRET", "whsec_orgs_suite")
 os.environ.setdefault(
-    "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET",
+    "QS_NOTIFICATIONS_WEBHOOK_SECRET",
     "whsec_YWFhYWFhYWFhYWFhYWFhYQ==",
 )
 
@@ -53,7 +55,11 @@ INSTALLED_APPS = [
     "allauth.account",
     "quickscale_modules_auth",
     "quickscale_modules_orgs",
+    "quickscale_modules_analytics",
     "quickscale_modules_billing",
+    # The billing pricing page the orgs create flow follows renders through
+    # the kit's ``qs_ui`` tags, so the kit app must be installed here too.
+    "quickscale_ui",
     "quickscale_modules_social",
     "quickscale_modules_forms",
     "quickscale_modules_listings",
@@ -63,6 +69,7 @@ INSTALLED_APPS = [
     "quickscale_modules_notifications",
     "tests.project_tenant_app.apps.ProjectTenantAppConfig",
     "tests.provider_id_app.apps.ProviderIdAppConfig",
+    "tests.media_obligation_app.apps.MediaObligationAppConfig",
 ]
 
 MIDDLEWARE = [
@@ -74,6 +81,11 @@ MIDDLEWARE = [
     "allauth.account.middleware.AccountMiddleware",
     "quickscale_modules_orgs.middleware.TenantMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
+    # The suite renders blog, listings and CRM pages through the kit's htmx
+    # helpers, which read ``request.htmx``; the kit middleware attaches
+    # messages and turns login redirects and 403s into htmx answers.
+    "django_htmx.middleware.HtmxMiddleware",
+    "quickscale_ui.middleware.QuickScaleHtmxMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
@@ -112,10 +124,11 @@ AUTHENTICATION_BACKENDS = [
     "allauth.account.auth_backends.AuthenticationBackend",
 ]
 LOGIN_REDIRECT_URL = "/"
-QUICKSCALE_ORGS_ENABLED = True
-QUICKSCALE_ORGS_MODE = "solo"
-QUICKSCALE_ORGS_INVITE_RATE_LIMIT = "20/day"
-QUICKSCALE_ORGS_PENDING_INVITATION_LIMIT = 50
+QS_ORGS_ENABLED = True
+QS_ORGS_MODE = "solo"
+QS_ORGS_INVITE_RATE_LIMIT = "20/day"
+QS_ORGS_PENDING_INVITATION_LIMIT = 50
+QS_ORGS_ORGANIZATIONS_PER_PAGE = 50
 USE_X_FORWARDED_FOR = False
 TRUSTED_PROXY_COUNT = 0
 
@@ -143,26 +156,26 @@ REST_FRAMEWORK = {
 # Rule 3: every declared setting of the installed modules, so each module's
 # generic startup check runs against a complete stub.
 # auth
-QUICKSCALE_AUTH_ENABLED = True
+QS_AUTH_ENABLED = True
 SESSION_COOKIE_AGE = 1209600
 # billing
-QUICKSCALE_BILLING_ENABLED = True
-QUICKSCALE_BILLING_PUBLISHABLE_KEY_ENV_VAR = "STRIPE_PUBLISHABLE_KEY"
-QUICKSCALE_BILLING_SECRET_KEY_ENV_VAR = "STRIPE_SECRET_KEY"
-QUICKSCALE_BILLING_WEBHOOK_SECRET_ENV_VAR = "QUICKSCALE_BILLING_WEBHOOK_SECRET"
-QUICKSCALE_BILLING_PUBLISHABLE_KEY = "pk_test_orgs_suite"
-QUICKSCALE_BILLING_SECRET_KEY = "sk_test_orgs_suite"
-QUICKSCALE_BILLING_WEBHOOK_SECRET = "whsec_orgs_suite"
-QUICKSCALE_BILLING_CURRENCY = "usd"
-QUICKSCALE_BILLING_API_RATE_LIMIT = "30/hour"
-QUICKSCALE_BILLING_TRANSACTIONS_PER_PAGE = 25
-QUICKSCALE_BILLING_PLANS_PER_PAGE = 25
+QS_BILLING_ENABLED = True
+QS_BILLING_PUBLISHABLE_KEY_ENV_VAR = "STRIPE_PUBLISHABLE_KEY"
+QS_BILLING_SECRET_KEY_ENV_VAR = "STRIPE_SECRET_KEY"
+QS_BILLING_WEBHOOK_SECRET_ENV_VAR = "QS_BILLING_WEBHOOK_SECRET"
+QS_BILLING_PUBLISHABLE_KEY = "pk_test_orgs_suite"
+QS_BILLING_SECRET_KEY = "sk_test_orgs_suite"
+QS_BILLING_WEBHOOK_SECRET = "whsec_orgs_suite"
+QS_BILLING_CURRENCY = "usd"
+QS_BILLING_API_RATE_LIMIT = "30/hour"
+QS_BILLING_TRANSACTIONS_PER_PAGE = 25
+QS_BILLING_PLANS_PER_PAGE = 25
 # social
-QUICKSCALE_SOCIAL_ENABLED = True
-QUICKSCALE_SOCIAL_LINK_TREE_ENABLED = True
-QUICKSCALE_SOCIAL_LAYOUT_VARIANT = "list"
-QUICKSCALE_SOCIAL_EMBEDS_ENABLED = True
-QUICKSCALE_SOCIAL_PROVIDER_ALLOWLIST = [
+QS_SOCIAL_ENABLED = True
+QS_SOCIAL_LINK_TREE_ENABLED = True
+QS_SOCIAL_LAYOUT_VARIANT = "list"
+QS_SOCIAL_EMBEDS_ENABLED = True
+QS_SOCIAL_PROVIDER_ALLOWLIST = [
     "facebook",
     "instagram",
     "linkedin",
@@ -170,77 +183,89 @@ QUICKSCALE_SOCIAL_PROVIDER_ALLOWLIST = [
     "x",
     "youtube",
 ]
-QUICKSCALE_SOCIAL_CACHE_TTL_SECONDS = 300
-QUICKSCALE_SOCIAL_LINKS_PER_PAGE = 24
-QUICKSCALE_SOCIAL_EMBEDS_PER_PAGE = 12
+QS_SOCIAL_CACHE_TTL_SECONDS = 300
+QS_SOCIAL_LINKS_PER_PAGE = 24
+QS_SOCIAL_EMBEDS_PER_PAGE = 12
 # forms
-QUICKSCALE_FORMS_ENABLED = True
-QUICKSCALE_FORMS_API_ENABLED = True
-QUICKSCALE_FORMS_RATE_LIMIT = "5/hour"
-QUICKSCALE_FORMS_SPAM_PROTECTION_ENABLED = True
-QUICKSCALE_FORMS_SUBMISSIONS_PER_PAGE = 25
-QUICKSCALE_FORMS_PER_PAGE = 25
-QUICKSCALE_FORMS_RETENTION_DAYS = 365
+QS_FORMS_ENABLED = True
+QS_FORMS_API_ENABLED = True
+QS_FORMS_RATE_LIMIT = "5/hour"
+QS_FORMS_SPAM_PROTECTION_ENABLED = True
+QS_FORMS_SUBMISSIONS_PER_PAGE = 25
+QS_FORMS_PER_PAGE = 25
+QS_FORMS_RETENTION_DAYS = 365
 # listings
-QUICKSCALE_LISTINGS_ENABLED = True
-QUICKSCALE_LISTINGS_PER_PAGE = 12
-QUICKSCALE_LISTINGS_API_RATE_LIMIT = "5/hour"
+QS_LISTINGS_ENABLED = True
+QS_LISTINGS_PER_PAGE = 12
+QS_LISTINGS_API_RATE_LIMIT = "5/hour"
 # blog
-QUICKSCALE_BLOG_ENABLED = True
+QS_BLOG_ENABLED = True
 # blog requires storage (rule 5); its seam asks the required module's
 # is_enabled() directly, so the switch is defined here even though this suite
-# never wires storage's app or URLs.
-QUICKSCALE_STORAGE_ENABLED = False
-QUICKSCALE_BLOG_RSS_ENABLED = True
-QUICKSCALE_BLOG_API_RATE_LIMIT = "5/hour"
-QUICKSCALE_BLOG_POSTS_PER_PAGE = 10
-QUICKSCALE_BLOG_API_UPLOAD_MAX_BYTES = 10 * 1024 * 1024
-QUICKSCALE_BLOG_API_UPLOAD_MAX_WIDTH = 4096
-QUICKSCALE_BLOG_API_UPLOAD_MAX_HEIGHT = 4096
-QUICKSCALE_BLOG_API_ALLOWED_IMAGE_FORMATS = ["PNG", "JPEG", "WEBP", "GIF"]
+# never wires storage's app or URLs.  The backend selection is still declared
+# because the purge's media deletion asks storage's service where the uploads
+# were written.
+QS_STORAGE_ENABLED = False
+QS_STORAGE_BACKEND = "local"
+MEDIA_ROOT = Path(tempfile.mkdtemp(prefix="qs_orgs_test_media_"))
+QS_BLOG_RSS_ENABLED = True
+QS_BLOG_API_RATE_LIMIT = "5/hour"
+QS_BLOG_POSTS_PER_PAGE = 10
+QS_BLOG_API_UPLOAD_MAX_BYTES = 10 * 1024 * 1024
+QS_BLOG_API_UPLOAD_MAX_WIDTH = 4096
+QS_BLOG_API_UPLOAD_MAX_HEIGHT = 4096
+QS_BLOG_API_ALLOWED_IMAGE_FORMATS = ["PNG", "JPEG", "WEBP", "GIF"]
 # crm
-QUICKSCALE_CRM_ENABLED = True
-QUICKSCALE_CRM_API_ENABLED = True
-QUICKSCALE_CRM_DEALS_PER_PAGE = 25
-QUICKSCALE_CRM_CONTACTS_PER_PAGE = 50
-QUICKSCALE_CRM_TAGS_PER_PAGE = 50
-QUICKSCALE_CRM_COMPANIES_PER_PAGE = 50
-QUICKSCALE_CRM_STAGES_PER_PAGE = 50
-QUICKSCALE_CRM_CONTACT_NOTES_PER_PAGE = 50
-QUICKSCALE_CRM_DEAL_NOTES_PER_PAGE = 50
+QS_CRM_ENABLED = True
+QS_CRM_API_ENABLED = True
+QS_CRM_DEALS_PER_PAGE = 25
+QS_CRM_CONTACTS_PER_PAGE = 50
+QS_CRM_TAGS_PER_PAGE = 50
+QS_CRM_COMPANIES_PER_PAGE = 50
+QS_CRM_STAGES_PER_PAGE = 50
+QS_CRM_CONTACT_NOTES_PER_PAGE = 50
+QS_CRM_DEAL_NOTES_PER_PAGE = 50
+# analytics — the debug-banner discovery test renders its org-scoped page.
+QS_ANALYTICS_ENABLED = True
+QS_ANALYTICS_PROVIDER = "posthog"
+QS_ANALYTICS_POSTHOG_API_KEY_ENV_VAR = "POSTHOG_API_KEY"
+QS_ANALYTICS_POSTHOG_HOST_ENV_VAR = "POSTHOG_HOST"
+QS_ANALYTICS_POSTHOG_HOST = "https://us.i.posthog.com"
+QS_ANALYTICS_EXCLUDE_DEBUG = True
+QS_ANALYTICS_EXCLUDE_STAFF = False
+QS_ANALYTICS_ANONYMOUS_BY_DEFAULT = True
+QS_ANALYTICS_POSTHOG_API_KEY = ""
+QS_ANALYTICS_POSTHOG_HOST_OVERRIDE = ""
 # backups
-QUICKSCALE_BACKUPS_ENABLED = True
-QUICKSCALE_BACKUPS_RETENTION_DAYS = 14
-QUICKSCALE_BACKUPS_NAMING_PREFIX = "db"
-QUICKSCALE_BACKUPS_TARGET_MODE = "local"
-QUICKSCALE_BACKUPS_LOCAL_DIRECTORY = ".quickscale/backups"
-QUICKSCALE_BACKUPS_REMOTE_BUCKET_NAME = ""
-QUICKSCALE_BACKUPS_REMOTE_PREFIX = "backups/private"
-QUICKSCALE_BACKUPS_REMOTE_ENDPOINT_URL = ""
-QUICKSCALE_BACKUPS_REMOTE_REGION_NAME = ""
-QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID_ENV_VAR = (
-    "QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID"
-)
-QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY_ENV_VAR = (
-    "QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY"
-)
-QUICKSCALE_BACKUPS_AUTOMATION_ENABLED = False
-QUICKSCALE_BACKUPS_SCHEDULE = "0 2 * * *"
+QS_BACKUPS_ENABLED = True
+QS_BACKUPS_RETENTION_DAYS = 14
+QS_BACKUPS_NAMING_PREFIX = "db"
+QS_BACKUPS_TARGET_MODE = "local"
+QS_BACKUPS_LOCAL_DIRECTORY = ".quickscale/backups"
+QS_BACKUPS_REMOTE_BUCKET_NAME = ""
+QS_BACKUPS_REMOTE_PREFIX = "backups/private"
+QS_BACKUPS_REMOTE_ENDPOINT_URL = ""
+QS_BACKUPS_REMOTE_REGION_NAME = ""
+QS_BACKUPS_REMOTE_ACCESS_KEY_ID_ENV_VAR = "QS_BACKUPS_REMOTE_ACCESS_KEY_ID"
+QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY_ENV_VAR = "QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY"
+QS_BACKUPS_AUTOMATION_ENABLED = False
+QS_BACKUPS_SCHEDULE = "0 2 * * *"
 # notifications
-QUICKSCALE_NOTIFICATIONS_ENABLED = True
-QUICKSCALE_NOTIFICATIONS_PROVIDER = "resend"
-QUICKSCALE_NOTIFICATIONS_SENDER_NAME = "QuickScale"
-QUICKSCALE_NOTIFICATIONS_SENDER_EMAIL = "noreply@quickscale.example"
-QUICKSCALE_NOTIFICATIONS_REPLY_TO_EMAIL = "support@example.com"
-QUICKSCALE_NOTIFICATIONS_RESEND_DOMAIN = "mg.example.com"
-QUICKSCALE_NOTIFICATIONS_RESEND_API_KEY_ENV_VAR = "RESEND_API_KEY"
-QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET_ENV_VAR = (
-    "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET"
+QS_NOTIFICATIONS_ENABLED = True
+QS_NOTIFICATIONS_EXTENSION = (
+    "quickscale_modules_notifications.extension.NotificationsExtension"
 )
-QUICKSCALE_NOTIFICATIONS_RESEND_API_KEY = "test-resend-api-key"
-QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET = "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
-QUICKSCALE_NOTIFICATIONS_DEFAULT_TAGS = ["quickscale", "transactional"]
-QUICKSCALE_NOTIFICATIONS_ALLOWED_TAGS = [
+QS_NOTIFICATIONS_PROVIDER = "resend"
+QS_NOTIFICATIONS_SENDER_NAME = "QuickScale"
+QS_NOTIFICATIONS_SENDER_EMAIL = "noreply@quickscale.example"
+QS_NOTIFICATIONS_REPLY_TO_EMAIL = "support@example.com"
+QS_NOTIFICATIONS_RESEND_DOMAIN = "mg.example.com"
+QS_NOTIFICATIONS_RESEND_API_KEY_ENV_VAR = "RESEND_API_KEY"
+QS_NOTIFICATIONS_WEBHOOK_SECRET_ENV_VAR = "QS_NOTIFICATIONS_WEBHOOK_SECRET"
+QS_NOTIFICATIONS_RESEND_API_KEY = "test-resend-api-key"
+QS_NOTIFICATIONS_WEBHOOK_SECRET = "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
+QS_NOTIFICATIONS_DEFAULT_TAGS = ["quickscale", "transactional"]
+QS_NOTIFICATIONS_ALLOWED_TAGS = [
     "quickscale",
     "transactional",
     "notifications",
@@ -249,13 +274,14 @@ QUICKSCALE_NOTIFICATIONS_ALLOWED_TAGS = [
     "ops",
     "testing",
 ]
-QUICKSCALE_NOTIFICATIONS_WEBHOOK_TTL_SECONDS = 300
+QS_NOTIFICATIONS_WEBHOOK_TTL_SECONDS = 300
 MEDIA_URL = "/media/"
 
 MODULE_SETTINGS_SCHEMA = module_settings_schema(
     _MODULES_ROOT,
     "auth",
     "orgs",
+    "analytics",
     "billing",
     "social",
     "forms",

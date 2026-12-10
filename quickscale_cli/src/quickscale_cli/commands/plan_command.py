@@ -56,6 +56,7 @@ from quickscale_core.utils.theme_validation import (
     validate_theme_preflight as validate_theme_preflight,
 )
 import quickscale_cli.commands.plan_selection as _plan_selection
+import quickscale_cli.commands.interaction as _interaction
 import quickscale_core.schema.config_schema as _config_schema
 import quickscale_cli.commands._plan_new_project as _plan_new_project
 import quickscale_cli.commands._plan_reconfigure as _plan_reconfigure
@@ -95,6 +96,7 @@ import quickscale_cli.commands._plan_reconfigure as _plan_reconfigure
     is_flag=True,
     help="Interactively configure supported module options during planning",
 )
+@_interaction.non_interactive_option
 def plan(
     project_slug: str | None,
     output: str | None,
@@ -103,12 +105,15 @@ def plan(
     reconfigure: bool,
     include_experimental: bool,
     configure_modules: bool,
+    non_interactive: bool,
 ) -> None:
     """
-    Create or update a project configuration via interactive wizard.
+    Create or update a project configuration via the interactive wizard.
 
     Creates a quickscale.yml file with your project configuration.
     Run 'quickscale apply' afterwards to generate or update the project.
+    Pass --yes/--non-interactive to accept every prompt's declared default
+    without asking.
 
     \b
     New project wizard:
@@ -127,13 +132,16 @@ def plan(
         reconfigure,
         include_experimental=include_experimental,
         configure_modules=configure_modules,
+        non_interactive=non_interactive,
     ):
         return
 
     # Validate and prepare for new project
     validated_slug = _plan_new_project._validate_new_project_slug(project_slug)
     resolved_package = _plan_new_project._resolve_project_package(
-        validated_slug, package
+        validated_slug,
+        package,
+        non_interactive=non_interactive,
     )
 
     click.echo("\n🚀 QuickScale Project Planner")
@@ -143,15 +151,19 @@ def plan(
     output_path = _plan_new_project._determine_output_path_for_plan(
         validated_slug, output
     )
-    _plan_new_project._check_output_path_exists(output_path)
+    source_snapshot = _plan_new_project._check_output_path_exists(
+        output_path,
+        non_interactive=non_interactive,
+    )
 
     # Interactive wizard
-    theme = _plan_selection._select_theme()
+    theme = _plan_selection._select_theme(non_interactive=non_interactive)
     selected_modules = _plan_selection._select_modules(
-        include_experimental=include_experimental
+        include_experimental=include_experimental,
+        non_interactive=non_interactive,
     )
     docker_start, docker_build, docker_create_superuser = (
-        _plan_new_project._configure_docker()
+        _plan_new_project._configure_docker(non_interactive=non_interactive)
     )
 
     config = _plan_new_project._build_new_project_config(
@@ -163,9 +175,17 @@ def plan(
         docker_build,
         docker_create_superuser,
         configure_modules=configure_modules,
+        non_interactive=non_interactive,
     )
 
     yaml_content = _config_schema.generate_yaml(config)
     _plan_new_project._preview_and_save_new_config(
-        output_path, validated_slug, yaml_content
+        output_path,
+        validated_slug,
+        yaml_content,
+        non_interactive=non_interactive,
+        expected_source=source_snapshot.source,
+        expected_identity=source_snapshot.identity,
+        expected_link=source_snapshot.link,
+        expect_absent=source_snapshot.absent,
     )

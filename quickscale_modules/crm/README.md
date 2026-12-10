@@ -21,15 +21,15 @@ write them to the generated settings, and `quickscale.yml` carries the desired v
 
 | Option | Type | Default | Django setting | Description |
 |--------|------|---------|----------------|-------------|
-| `enabled` | boolean | `true` | `QUICKSCALE_CRM_ENABLED` | Mount the module's dashboard and API. Off keeps the app and its data installed but serves none of its URLs. |
-| `api_enabled` | boolean | `true` | `QUICKSCALE_CRM_API_ENABLED` | Enable REST API endpoints at `crm/api/`. |
-| `deals_per_page` | integer | `25` | `QUICKSCALE_CRM_DEALS_PER_PAGE` | Number of deals per page in list views. |
-| `contacts_per_page` | integer | `50` | `QUICKSCALE_CRM_CONTACTS_PER_PAGE` | Number of contacts per page in list views. |
-| `tags_per_page` | integer | `50` | `QUICKSCALE_CRM_TAGS_PER_PAGE` | Number of tags per page in the tag list API. |
-| `companies_per_page` | integer | `50` | `QUICKSCALE_CRM_COMPANIES_PER_PAGE` | Number of companies per page in the company list API. |
-| `stages_per_page` | integer | `50` | `QUICKSCALE_CRM_STAGES_PER_PAGE` | Number of pipeline stages per page in the stage list API. |
-| `contact_notes_per_page` | integer | `50` | `QUICKSCALE_CRM_CONTACT_NOTES_PER_PAGE` | Number of contact notes per page in the contact note list APIs. |
-| `deal_notes_per_page` | integer | `50` | `QUICKSCALE_CRM_DEAL_NOTES_PER_PAGE` | Number of deal notes per page in the deal note list APIs. |
+| `enabled` | boolean | `true` | `QS_CRM_ENABLED` | Mount the module's dashboard and API. Off keeps the app and its data installed but serves none of its URLs. |
+| `api_enabled` | boolean | `false` | `QS_CRM_API_ENABLED` | Enable REST API endpoints at `crm/api/`. |
+| `deals_per_page` | integer | `25` | `QS_CRM_DEALS_PER_PAGE` | Number of deals per page in list views. |
+| `contacts_per_page` | integer | `50` | `QS_CRM_CONTACTS_PER_PAGE` | Number of contacts per page in list views. |
+| `tags_per_page` | integer | `50` | `QS_CRM_TAGS_PER_PAGE` | Number of tags per page in the tag list API. |
+| `companies_per_page` | integer | `50` | `QS_CRM_COMPANIES_PER_PAGE` | Number of companies per page in the company list API. |
+| `stages_per_page` | integer | `50` | `QS_CRM_STAGES_PER_PAGE` | Number of pipeline stages per page in the stage list API. |
+| `contact_notes_per_page` | integer | `50` | `QS_CRM_CONTACT_NOTES_PER_PAGE` | Number of contact notes per page in the contact note list APIs. |
+| `deal_notes_per_page` | integer | `50` | `QS_CRM_DEAL_NOTES_PER_PAGE` | Number of deal notes per page in the deal note list APIs. |
 
 ## Public surface
 
@@ -39,14 +39,21 @@ Models: `Tag`, `Company`, `Contact`, `Stage`, `Deal`, `ContactNote`, and `DealNo
 - `Company` holds company records with a name and optional industry and website.
 - `Contact` holds first name, last name, email, optional phone and job title, a status
   (`new`, `contacted`, `in_discussion`, `pending_response`, `inactive`), a required company
-  association, multiple tags, and a `last_contacted_at` timestamp that is updated
-  automatically when a contact note is created.
+  association, multiple tags, and a `last_contacted_at` timestamp that advances
+  automatically when a contact note is created; it only moves forward, so a
+  delayed earlier note cannot overwrite a newer interaction time.
 - `Stage` is a pipeline stage with a name and order for sequencing. Terminal won/lost
   semantics are tracked internally and are not part of the public config surface.
 - `Deal` holds a title, a required contact association, an optional amount, a required stage,
   an optional expected close date, a probability (default 50), an optional owner, and tags;
   the company is derived from the contact.
 - `ContactNote` and `DealNote` attach notes to contacts or deals with `created_by` tracking.
+
+The module's `services.py` is the service surface behind the API: it owns CRM writes, the
+organization-scoped rules behind validation and display fields, and the bulk deal transitions;
+the serializers validate input and render its results. A contact or deal update writes only the
+fields the request submits, so a stale edit cannot revert a newer note time or a bulk stage move,
+and deleting a stage that still holds deals answers `409`.
 
 Terminal won/lost stages are managed internally through hidden stage semantics. Stage CRUD
 stays editable through the admin and API, and the bulk `mark-won` / `mark-lost` actions
@@ -56,7 +63,7 @@ stage.
 ### API
 
 All member-authenticated API endpoints are available under `crm/api/` when
-`QUICKSCALE_CRM_API_ENABLED` is `true` (route names are snake_case under
+`QS_CRM_API_ENABLED` is `true` (route names are snake_case under
 `quickscale_crm:`):
 
 | Endpoint | Methods | Description |
@@ -90,8 +97,8 @@ bulk actions, and note creation) require the `member` role, and an authenticated
 the minimum is refused. The HTML dashboard at `crm/dashboard/` requires the `viewer` role:
 anonymous users are redirected to
 the configured login entry, an authenticated caller below `viewer` receives `403`, and a
-`viewer` can view the dashboard regardless of the `QUICKSCALE_CRM_API_ENABLED` toggle. When
-`QUICKSCALE_CRM_API_ENABLED` is `false`, the
+`viewer` can view the dashboard regardless of the `QS_CRM_API_ENABLED` toggle. When
+`QS_CRM_API_ENABLED` is `false`, the
 `crm/api/` routes remain hidden and return `404`.
 
 The list endpoints keep rule 9's bare-list shape — a page is the whole response body — so the
@@ -141,8 +148,10 @@ quickscale plan --add crm
 quickscale apply
 ```
 
-A manual installation adds `rest_framework`, `django_filters`, and `quickscale_modules_crm` to
-`INSTALLED_APPS`, mounts the module's URLs, and runs `python manage.py migrate quickscale_crm`.
+A manual installation adds `rest_framework`, `django_filters`, `quickscale_ui` (the lockstep
+`quickscale-ui` package's app, which supplies the `qs_ui` tag library and partials the dashboard
+renders through), and `quickscale_modules_crm` to `INSTALLED_APPS`, mounts the module's URLs, and
+runs `python manage.py migrate quickscale_crm`.
 The API and dashboard are subject to the active-organization behavior of orgs'
 `TenantMiddleware`: a user without a selected organization is redirected to the org
 selector before the dashboard or API runs.
@@ -169,10 +178,11 @@ registered from project URLs or admin code.
 
 ### Structured extension points
 
-The module's admin, API viewsets, serializers, and filters are the documented customization
-points, and the tenant behavior comes from orgs' `TenantModel` and `TenantModelAdmin`. The
+The module's admin, API viewsets, serializers, and filters are the documented base classes to
+subclass, and the tenant behavior comes from orgs' `TenantModel` and `TenantModelAdmin`. The
 `crm/api/stats/` totals contract and the snake_case route names are stable API surface; the
-terminal stage semantics stay internal.
+terminal stage semantics stay internal. The manifest's `settings` options configure the module,
+and project overrides under `templates/quickscale_crm/` are the presentation surface.
 
 ### Upgrade expectations
 

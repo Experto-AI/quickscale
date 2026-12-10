@@ -1,4 +1,4 @@
-"""Contract tests for the shared DRF helper classes (SA262).
+"""Contract tests for the shared DRF helper classes.
 
 The one session authentication class keeps a 401 challenge for anonymous
 callers, so every module session API and the generated settings share the
@@ -307,3 +307,149 @@ class TestPlainListPagination:
                 [1, 2, 3],
                 cast(Request, SimpleNamespace(query_params={"page": "0"})),
             )
+
+
+def _ordering_request(**params: str) -> Request:
+    """Build a request stand-in carrying only the ordering query parameters."""
+    return cast(Request, SimpleNamespace(query_params=params))
+
+
+def _ordering_view(**attributes: object) -> object:
+    """Build a view stand-in carrying only the ordering attributes."""
+    return SimpleNamespace(**attributes)
+
+
+class TestStableOrderingFilter:
+    """Client ordering reuses DRF's validation and ends on a unique key."""
+
+    def test_is_an_ordering_filter_subclass(self) -> None:
+        from rest_framework.filters import OrderingFilter
+
+        from quickscale_core.runtime import StableOrderingFilter
+
+        assert issubclass(StableOrderingFilter, OrderingFilter)
+
+    def test_facade_serves_the_submodule_symbol(self) -> None:
+        from quickscale_core.runtime import StableOrderingFilter
+        from quickscale_core.runtime import drf as drf_helpers
+
+        assert StableOrderingFilter is drf_helpers.StableOrderingFilter
+
+    def test_appends_pk_to_a_client_ordering(self) -> None:
+        from quickscale_core.runtime import StableOrderingFilter
+
+        ordering = StableOrderingFilter().get_ordering(
+            _ordering_request(ordering="created_at"),
+            object(),
+            _ordering_view(ordering=["name"], ordering_fields=["name", "created_at"]),
+        )
+
+        assert ordering == ["created_at", "pk"]
+
+    def test_appends_pk_to_a_multi_term_client_ordering(self) -> None:
+        from quickscale_core.runtime import StableOrderingFilter
+
+        ordering = StableOrderingFilter().get_ordering(
+            _ordering_request(ordering="-created_at,name"),
+            object(),
+            _ordering_view(ordering=["name"], ordering_fields=["name", "created_at"]),
+        )
+
+        assert ordering == ["-created_at", "name", "pk"]
+
+    def test_appends_pk_to_the_view_default(self) -> None:
+        from quickscale_core.runtime import StableOrderingFilter
+
+        ordering = StableOrderingFilter().get_ordering(
+            _ordering_request(),
+            object(),
+            _ordering_view(ordering=["name"], ordering_fields=["name", "created_at"]),
+        )
+
+        assert ordering == ["name", "pk"]
+
+    def test_keeps_a_pk_final_term(self) -> None:
+        from quickscale_core.runtime import StableOrderingFilter
+
+        ordering = StableOrderingFilter().get_ordering(
+            _ordering_request(),
+            object(),
+            _ordering_view(
+                ordering=["name", "pk"], ordering_fields=["name", "created_at"]
+            ),
+        )
+
+        assert ordering == ["name", "pk"]
+
+    def test_recognizes_the_model_primary_key_name(self) -> None:
+        from quickscale_core.runtime import StableOrderingFilter
+
+        queryset = SimpleNamespace(
+            model=SimpleNamespace(_meta=SimpleNamespace(pk=SimpleNamespace(name="id")))
+        )
+        ordering = StableOrderingFilter().get_ordering(
+            _ordering_request(ordering="id"),
+            queryset,
+            _ordering_view(ordering=["name"], ordering_fields=["name", "id"]),
+        )
+
+        assert ordering == ["id"]
+
+    def test_does_not_trust_an_unrelated_id_field(self) -> None:
+        from quickscale_core.runtime import StableOrderingFilter
+
+        custom_primary_key = SimpleNamespace(
+            model=SimpleNamespace(
+                _meta=SimpleNamespace(pk=SimpleNamespace(name="uuid"))
+            )
+        )
+        custom = StableOrderingFilter().get_ordering(
+            _ordering_request(ordering="id"),
+            custom_primary_key,
+            _ordering_view(ordering=["name"], ordering_fields=["name", "id"]),
+        )
+        unknown_model = StableOrderingFilter().get_ordering(
+            _ordering_request(ordering="id"),
+            object(),
+            _ordering_view(ordering=["name"], ordering_fields=["name", "id"]),
+        )
+
+        assert custom == ["id", "pk"]
+        assert unknown_model == ["id", "pk"]
+
+    def test_preserves_a_django_ordering_expression(self) -> None:
+        from django.db.models import F
+
+        from quickscale_core.runtime import StableOrderingFilter
+
+        expression = F("created_at").asc()
+        ordering = StableOrderingFilter().get_ordering(
+            _ordering_request(),
+            object(),
+            _ordering_view(ordering=[expression]),
+        )
+
+        assert ordering[0] is expression
+        assert ordering[-1] == "pk"
+
+    def test_invalid_client_ordering_falls_back_to_the_default_then_pk(self) -> None:
+        from quickscale_core.runtime import StableOrderingFilter
+
+        ordering = StableOrderingFilter().get_ordering(
+            _ordering_request(ordering="unknown"),
+            object(),
+            _ordering_view(ordering=["name"], ordering_fields=["name", "created_at"]),
+        )
+
+        assert ordering == ["name", "pk"]
+
+    def test_no_ordering_answers_empty(self) -> None:
+        from quickscale_core.runtime import StableOrderingFilter
+
+        ordering = StableOrderingFilter().get_ordering(
+            _ordering_request(),
+            object(),
+            _ordering_view(ordering_fields=["name"]),
+        )
+
+        assert ordering == []

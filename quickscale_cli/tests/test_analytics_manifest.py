@@ -29,14 +29,14 @@ _EXPECTED_DEFAULTS: dict[str, object] = {
 }
 
 _EXPECTED_SETTINGS: dict[str, str] = {
-    "enabled": "QUICKSCALE_ANALYTICS_ENABLED",
-    "provider": "QUICKSCALE_ANALYTICS_PROVIDER",
-    "posthog_api_key_env_var": "QUICKSCALE_ANALYTICS_POSTHOG_API_KEY_ENV_VAR",
-    "posthog_host_env_var": "QUICKSCALE_ANALYTICS_POSTHOG_HOST_ENV_VAR",
-    "posthog_host": "QUICKSCALE_ANALYTICS_POSTHOG_HOST",
-    "exclude_debug": "QUICKSCALE_ANALYTICS_EXCLUDE_DEBUG",
-    "exclude_staff": "QUICKSCALE_ANALYTICS_EXCLUDE_STAFF",
-    "anonymous_by_default": "QUICKSCALE_ANALYTICS_ANONYMOUS_BY_DEFAULT",
+    "enabled": "QS_ANALYTICS_ENABLED",
+    "provider": "QS_ANALYTICS_PROVIDER",
+    "posthog_api_key_env_var": "QS_ANALYTICS_POSTHOG_API_KEY_ENV_VAR",
+    "posthog_host_env_var": "QS_ANALYTICS_POSTHOG_HOST_ENV_VAR",
+    "posthog_host": "QS_ANALYTICS_POSTHOG_HOST",
+    "exclude_debug": "QS_ANALYTICS_EXCLUDE_DEBUG",
+    "exclude_staff": "QS_ANALYTICS_EXCLUDE_STAFF",
+    "anonymous_by_default": "QS_ANALYTICS_ANONYMOUS_BY_DEFAULT",
 }
 
 
@@ -92,7 +92,10 @@ class TestAnalyticsManifestDeclaration:
         for option_name in ("posthog_api_key_env_var", "posthog_host_env_var"):
             option = manifest.get_option(option_name)
             assert option is not None
-            assert option.validation.get("pattern") == "^(?:[A-Z][A-Z0-9_]*)?$"
+            pattern = option.validation.get("pattern", "")
+            # A custom name may not use a shape the startup guard refuses.
+            assert "QUICKSCALE_" in pattern
+            assert "_DATABASE_" in pattern
 
     def test_manifest_declares_the_host_pattern(self) -> None:
         option = _load_analytics_manifest().get_option("posthog_host")

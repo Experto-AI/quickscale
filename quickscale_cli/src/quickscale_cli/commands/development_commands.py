@@ -1,10 +1,11 @@
 """Development lifecycle commands for QuickScale projects."""
 
+from collections.abc import Mapping
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any, NoReturn
 
 import click
 
@@ -15,24 +16,32 @@ from quickscale_cli.cli_help import (
     list_django_commands,
     validate_compose_service,
 )
+from quickscale_core.runtime.privilege import PRIVILEGED_COMMANDS
 from quickscale_core.schema.config_schema import QuickScaleConfig
-from quickscale_core.utils.theme_validation import (
-    ThemeValidationError,
-    validate_theme_preflight,
-)
 from quickscale_cli.utils.docker_utils import (
-    BackendImageIdentityError,
-    DockerComposePluginRequiredError,
-    build_backend_child_environment,
-    build_backend_image_identity,
+    COMPOSE_IDENTITY_REFUSAL,
+    ComposeIdentity,
+    ComposeIdentityUnavailableError,
+    VolumeRemovalUncertain,
+    backend_host_port,
+    compose_project_present,
+    effective_backend_port,
+    expected_compose_config_digest,
     find_stale_project_volumes,
-    get_docker_compose_command,
-    get_port_from_env,
     is_docker_running,
     is_interactive,
     is_port_available,
+    remove_volumes,
+    require_expected_compose_config_digest,
+    resolve_compose_identity,
+    teardown_compose_environment,
     wait_for_port_release,
 )
+from quickscale_cli.utils._compose_identity import DOCKER_RECOVERY_GUIDANCE
+from quickscale_cli.utils._compose_media_owner import verify_dispatched_media_owner
+from quickscale_cli.utils._compose_start_lock import pending_settlement
+import quickscale_cli.utils._docker_evidence as _docker_evidence
+import quickscale_cli.utils._docker_ownership as _docker_ownership
 from quickscale_cli.utils.development_state import (
     _dependencies_changed_since_last_build,
     _get_build_state_file,  # noqa: F401 - preserve the historical private seam
@@ -43,418 +52,48 @@ from quickscale_cli.utils.project_manager import (
     get_project_config,
     is_in_quickscale_project,
     ProjectConfigLoadError,
+    ProjectContainerNotFoundError,
+)
+import quickscale_cli.commands._development_identity as _development_identity
+from quickscale_cli.commands._development_identity import (
+    _backend_compose_environment as _backend_compose_environment,
+    _prove_compose_identity as _prove_compose_identity,
+    _port_owned_by_running_project as _port_owned_by_running_project,
+    _require_docker_compose_command as _require_docker_compose_command,
+    _show_compose_v2_required_error as _show_compose_v2_required_error,
+    _show_port_conflict_error as _show_port_conflict_error,
+    _validate_theme_preflight_for_up as _validate_theme_preflight_for_up,
+    _validated_verifier_compose_project as _validated_verifier_compose_project,
+)
+from quickscale_cli.commands._development_up import (
+    _SUPERUSER_SENTINEL as _SUPERUSER_SENTINEL,
+    _execute_compose_up as _execute_compose_up,
+    _handle_superuser_after_up as _handle_superuser_after_up,
+    _report_changed_dependencies as _report_changed_dependencies,
+    _run_docker_compose_up as _run_docker_compose_up,
+    _run_docker_exec_command as _run_docker_exec_command,
+    _run_migrations_after_up as _run_migrations_after_up,
+    _superuser_exists_in_backend as _superuser_exists_in_backend,
+)
+
+from quickscale_cli.commands._development_up_errors import (
+    _command_contains as _command_contains,
+    _handle_up_error as _handle_up_error,
+    _handle_up_process_error as _handle_up_process_error,
+    _is_inconsistent_migration_history as _is_inconsistent_migration_history,
+    _report_manage_failure,
+    _report_manage_interruption,
+    _show_inconsistent_migration_history_help as _show_inconsistent_migration_history_help,
+    _show_manage_recovery_hint,
 )
 
 
-VERIFY_COMPOSE_PROJECT_ENV_VAR = "QUICKSCALE_VERIFY_COMPOSE_PROJECT"
-_VERIFY_COMPOSE_PROJECT_PATTERN = re.compile(r"qs-sa117b-[0-9a-f]{32}\Z")
-_PRIVILEGED_DJANGO_COMMANDS = frozenset({"migrate", "createcachetable"})
-
-
-def _validated_verifier_compose_project() -> str | None:
-    """Return the exact verifier-owned Compose identity, if present."""
-    marker = os.environ.get(VERIFY_COMPOSE_PROJECT_ENV_VAR)
-    if marker is None or _VERIFY_COMPOSE_PROJECT_PATTERN.fullmatch(marker) is None:
-        return None
-    return marker
-
-
 def _validate_project_and_docker() -> bool:
-    """Validate that we're in a QuickScale project and Docker is running.
-
-    Returns:
-        True if validation passes, exits with code 1 otherwise.
-    """
-    if not is_in_quickscale_project():
-        click.secho(
-            "❌ Error: Not in a QuickScale project directory", fg="red", err=True
-        )
-        if (Path.cwd() / "quickscale.yml").exists():
-            click.echo(
-                "💡 Tip: Found quickscale.yml but project files are not generated yet. "
-                "Run 'quickscale apply' first.",
-                err=True,
-            )
-        else:
-            click.echo(
-                "💡 Tip: Navigate to a generated project directory "
-                "(contains docker-compose.yml)",
-                err=True,
-            )
-        sys.exit(1)
-
-    if not is_docker_running():
-        click.secho("❌ Error: Docker is not running", fg="red", err=True)
-        click.echo("💡 Tip: Start Docker Desktop or the Docker daemon", err=True)
-        sys.exit(1)
-
-    return True
-
-
-def _show_port_conflict_error(port: int | str) -> None:
-    """Display user-friendly error message for port conflicts."""
-    click.secho(f"❌ Error: Port {port} is already in use", fg="red", err=True)
-    click.echo(
-        f"\n💡 To resolve this issue, try one of the following:\n"
-        f"   1. If you just ran 'quickscale down': Wait 5-10 seconds for docker-proxy to release the port\n"
-        f"   2. Stop and cleanup: quickscale down && sleep 5 && quickscale up\n"
-        f"   3. Check for other containers: docker ps -a | grep {port}\n"
-        f"   4. Find and kill the process using the port:\n"
-        f"      • Check what's using it: sudo netstat -tulpn | grep :{port}\n"
-        f"      • If it's docker-proxy: wait a few seconds and try again\n"
-        f"      • If it's another process: sudo lsof -ti:{port} | xargs kill -9\n"
-        f"   5. Change the port in .env file: PORT=8001",
-        err=True,
+    """Validate the project directory and Docker daemon with patchable seams."""
+    return _development_identity.validate_project_and_docker(
+        is_project=is_in_quickscale_project,
+        docker_running=is_docker_running,
     )
-
-
-def _show_compose_v2_required_error() -> None:
-    """Display a user-friendly error when Docker Compose v2 is unavailable."""
-    click.secho(
-        "❌ Error: Docker Compose v2 plugin is required",
-        fg="red",
-        err=True,
-    )
-    click.echo(
-        "💡 Tip: Install or update Docker so the 'docker compose' command is "
-        "available. QuickScale keeps the generated 'docker-compose.yml' file "
-        "name, but the CLI uses the Docker Compose v2 plugin.",
-        err=True,
-    )
-
-
-def _require_docker_compose_command() -> list[str]:
-    """Return the Docker Compose v2 command or exit with remediation text."""
-    try:
-        return get_docker_compose_command()
-    except DockerComposePluginRequiredError:
-        _show_compose_v2_required_error()
-        sys.exit(1)
-
-
-def _validate_theme_preflight_for_up() -> None:
-    """Run the read-only theme preflight and display its up remediation."""
-    try:
-        validate_theme_preflight(Path.cwd())
-    except ThemeValidationError as exc:
-        exc_text = str(exc)
-        click.secho(
-            "\n❌ Theme validation failed:",
-            fg="red",
-            err=True,
-            bold=True,
-        )
-        for line in exc_text.splitlines():
-            click.echo(f"  • {line}", err=True)
-        click.echo(
-            "\n💡 Update project.theme to 'showcase_react' in all present "
-            "configuration files before running 'quickscale up'.",
-            err=True,
-        )
-        sys.exit(1)
-
-
-def _backend_compose_environment(project_path: Path | None = None) -> dict[str, str]:
-    """Build the isolated Compose environment for a generated project."""
-    root = project_path or Path.cwd()
-    environment = os.environ.copy()
-    if not ((root / "Dockerfile").exists() or (root / "docker-compose.yml").exists()):
-        return environment
-    try:
-        image_identity = build_backend_image_identity(root)
-        return build_backend_child_environment(
-            image_identity,
-            base_environment=environment,
-            project_path=root,
-        )
-    except BackendImageIdentityError as error:
-        click.secho("❌ Error: Backend image identity is invalid", fg="red", err=True)
-        click.echo(str(error), err=True)
-        sys.exit(1)
-    except ValueError as error:
-        click.secho("❌ Error: Docker resource prefix is invalid", fg="red", err=True)
-        click.echo(str(error), err=True)
-        sys.exit(1)
-
-
-def _run_docker_compose_up(
-    compose_cmd: list,
-    build: bool,
-    no_cache: bool,
-    *,
-    environment: dict[str, str] | None = None,
-) -> None:
-    """Execute docker compose up with appropriate flags."""
-    project_name = _validated_verifier_compose_project()
-    compose_prefix = compose_cmd + (
-        ["--project-name", project_name] if project_name else []
-    )
-    if build or no_cache:
-        cmd = compose_prefix + ["--progress", "plain", "up", "-d"]
-    else:
-        cmd = compose_prefix + ["up", "-d"]
-
-    if build or no_cache:
-        cmd.append("--build")
-
-    click.echo("🚀 Starting Docker services...")
-
-    show_output = build or no_cache
-    if show_output:
-        click.echo("📦 Building Docker images...")
-        click.echo("")
-    if no_cache:
-        _execute_compose_up(
-            [*compose_prefix, "--progress", "plain", "build", "--no-cache"],
-            show_output=True,
-            environment=environment,
-        )
-    _execute_compose_up(cmd, show_output=show_output, environment=environment)
-
-    click.secho("✅ Services started successfully!", fg="green", bold=True)
-    click.echo("💡 Tip: Use 'quickscale logs' to view service logs")
-
-
-def _execute_compose_up(
-    cmd: list[str],
-    *,
-    show_output: bool,
-    environment: dict[str, str] | None,
-) -> None:
-    """Run one prepared Compose command with the requested output policy."""
-    child_environment = dict(environment or os.environ)
-    if show_output:
-        subprocess.run(cmd, check=True, text=True, env=child_environment)  # noqa: S603 - fixed argv list, shell disabled
-        return
-    subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-        cmd,
-        check=True,
-        capture_output=True,
-        text=True,
-        env=child_environment,
-    )
-
-
-def _handle_up_error(error: subprocess.CalledProcessError) -> None:
-    """Handle docker compose up errors with user-friendly messages."""
-    error_output = error.stderr if error.stderr else ""
-    stdout_output = error.stdout if error.stdout else ""
-    full_output = error_output + stdout_output
-
-    port_conflict_match = re.search(
-        r"Bind for [\d.]+:(\d+) failed: port is already allocated",
-        full_output,
-        re.IGNORECASE,
-    )
-
-    if port_conflict_match:
-        conflict_port = port_conflict_match.group(1)
-        click.secho(
-            f"❌ Error: Port {conflict_port} is already in use",
-            fg="red",
-            err=True,
-        )
-        click.echo(
-            f"\n💡 To resolve this issue, try one of the following:\n"
-            f"   1. Stop existing containers: quickscale down\n"
-            f"   2. Remove orphaned containers: docker compose down --remove-orphans\n"
-            f"   3. Find and kill the process: lsof -ti:{conflict_port} | xargs kill -9\n"
-            f"   4. Find process details: sudo lsof -i:{conflict_port}\n"
-            f"   5. Or use: sudo fuser -k {conflict_port}/tcp",
-            err=True,
-        )
-    else:
-        click.secho(
-            f"❌ Error: Failed to start services (exit code: {error.returncode})",
-            fg="red",
-            err=True,
-        )
-        if full_output:
-            click.echo(f"\nError output:\n{full_output}", err=True)
-        click.echo(
-            "💡 Tip: Check Docker logs with 'quickscale logs' for details",
-            err=True,
-        )
-
-
-def _run_migrations_after_up() -> None:
-    """Run Django migrations in backend container after services start"""
-    click.echo("⏳ Applying database migrations...")
-    container_name = get_backend_container_name()
-    _run_docker_exec_command(
-        container_name,
-        ["python", "manage.py", "migrate"],
-        capture=True,
-        privileged_command="migrate",
-    )
-    click.secho("✅ Database migrations applied", fg="green")
-
-
-_SUPERUSER_SENTINEL = "QUICKSCALE_SUPERUSER="
-
-
-def _superuser_exists_in_backend(container_name: str) -> bool | None:
-    """Check whether a Django superuser already exists.
-
-    The probe prints an explicit ``QUICKSCALE_SUPERUSER=1`` or ``=0`` sentinel
-    to stdout so that the reader can determine the result without relying on
-    exit codes or stream emptiness (Django 5.2+ emits an auto-import banner to
-    stdout on every ``manage.py shell`` invocation).
-
-    Returns:
-        True when at least one superuser exists
-        False when no superuser exists
-        None when status cannot be verified reliably
-    """
-    check_cmd = [
-        "docker",
-        "exec",
-        container_name,
-        "python",
-        "manage.py",
-        "shell",
-        "-c",
-        (
-            "from django.contrib.auth import get_user_model; "
-            "import sys; "
-            "exists = get_user_model().objects.filter(is_superuser=True).exists(); "
-            "print(f'QUICKSCALE_SUPERUSER={int(exists)}'); "
-            "sys.exit(0)"
-        ),
-    ]
-    result = subprocess.run(check_cmd, capture_output=True, text=True)  # noqa: S603 - fixed argv list, shell disabled
-    if result.returncode != 0:
-        return None
-
-    for line in reversed((result.stdout or "").splitlines()):
-        stripped = line.strip()
-        if stripped.startswith(_SUPERUSER_SENTINEL):
-            value = stripped[len(_SUPERUSER_SENTINEL) :]
-            if value == "1":
-                return True
-            if value == "0":
-                return False
-            return None
-    return None
-
-
-def _handle_superuser_after_up(config: QuickScaleConfig | None) -> None:
-    """Create superuser if configured and one does not already exist"""
-    if config is None or config.docker is None:
-        return
-
-    if not getattr(config.docker, "create_superuser", False):
-        return
-
-    container_name = get_backend_container_name()
-    superuser_exists = _superuser_exists_in_backend(container_name)
-    interactive_session = is_interactive()
-
-    if superuser_exists is True:
-        click.echo("ℹ️  Superuser already exists. Skipping createsuperuser step.")
-        return
-
-    if superuser_exists is None:
-        click.secho("⚠️  Could not verify superuser status.", fg="yellow")
-        if not interactive_session:
-            click.echo("   Run: quickscale manage createsuperuser")
-            return
-        click.echo("   Proceeding with interactive superuser creation.")
-    elif not interactive_session:
-        click.secho(
-            "⚠️  Superuser creation is enabled but requires interactive input.",
-            fg="yellow",
-        )
-        click.echo("   Run: quickscale manage createsuperuser")
-        return
-
-    click.echo("👤 Creating Django superuser...")
-    _run_docker_exec_command(
-        container_name,
-        ["python", "manage.py", "createsuperuser"],
-        capture=False,
-    )
-
-
-def _command_contains(error: subprocess.CalledProcessError, *tokens: str) -> bool:
-    """Check whether error command contains all tokens"""
-    cmd = error.cmd
-    if isinstance(cmd, list):
-        cmd_text = " ".join(str(part) for part in cmd)
-    else:
-        cmd_text = str(cmd)
-    return all(token in cmd_text for token in tokens)
-
-
-def _is_inconsistent_migration_history(error: subprocess.CalledProcessError) -> bool:
-    """Return whether a failed migrate reported InconsistentMigrationHistory."""
-    output = (error.stderr or "") + (error.stdout or "")
-    return "InconsistentMigrationHistory" in output
-
-
-def _show_inconsistent_migration_history_help() -> None:
-    """Explain the leftover-volume cause of an inconsistent migration history.
-
-    Compose names volumes after the project directory, so a project reusing an
-    earlier project's directory name attaches to that project's database.  Its
-    recorded migration history predates the modules embedded now (a swapped
-    ``AUTH_USER_MODEL`` in particular), and Django refuses to continue.
-    """
-    stale_volumes = find_stale_project_volumes(Path.cwd())
-    click.echo(
-        "\n💡 This usually means the database predates the modules embedded in "
-        "this project.\n"
-        "   Docker volumes are named after the project directory, so a new "
-        "project reuses\n"
-        "   the database of any earlier project with the same name.",
-        err=True,
-    )
-    if stale_volumes:
-        click.echo("\n   Volumes currently attached to this project:", err=True)
-        for volume in stale_volumes:
-            click.echo(f"     • {volume}", err=True)
-    click.echo(
-        "\n   To start from a clean database (destroys its contents):\n"
-        "     quickscale down\n"
-        "     docker volume rm "
-        + (" ".join(stale_volumes) if stale_volumes else "<project>_postgres_data")
-        + "\n"
-        "     quickscale up\n"
-        "\n   To keep the data instead, inspect it with 'quickscale logs backend' "
-        "and reconcile\n   the migration history manually.",
-        err=True,
-    )
-
-
-def _handle_up_process_error(error: subprocess.CalledProcessError) -> None:
-    """Report a failed post-start action or Compose invocation."""
-    if _command_contains(error, "manage.py", "migrate"):
-        click.secho(
-            "❌ Error: Services started but database migration failed",
-            fg="red",
-            err=True,
-        )
-        if error.stderr:
-            click.echo(f"\nError output:\n{error.stderr}", err=True)
-        if _is_inconsistent_migration_history(error):
-            _show_inconsistent_migration_history_help()
-        else:
-            click.echo(
-                "💡 Tip: Run 'quickscale manage migrate' and inspect logs with 'quickscale logs backend'",
-                err=True,
-            )
-        return
-
-    if _command_contains(error, "manage.py", "createsuperuser"):
-        click.secho(
-            "❌ Error: Services started but superuser creation failed",
-            fg="red",
-            err=True,
-        )
-        click.echo("💡 Tip: Run 'quickscale manage createsuperuser' manually", err=True)
-        return
-
-    _handle_up_error(error)
 
 
 def _load_up_config(build: bool) -> tuple[QuickScaleConfig | None, bool]:
@@ -479,16 +118,9 @@ def _load_up_config(build: bool) -> tuple[QuickScaleConfig | None, bool]:
 def _warn_about_changed_dependencies(should_build: bool) -> None:
     """Warn when dependencies changed and the selected mode will not rebuild."""
     if not should_build and _dependencies_changed_since_last_build():
-        click.secho(
-            "⚠️  Warning: Dependencies may have changed since last Docker build",
-            fg="yellow",
-            bold=True,
+        _report_changed_dependencies(
+            apply_owned=_docker_evidence.startup_migrations_skipped()
         )
-        click.echo(
-            "   This can happen after embedding modules or updating dependencies.\n"
-            "   If you encounter import errors, rebuild the image:\n"
-        )
-        click.secho("   quickscale down && quickscale up --build\n", fg="cyan")
 
 
 def _run_up_services(
@@ -496,26 +128,75 @@ def _run_up_services(
     should_build: bool,
     no_cache: bool,
     compose_environment: dict[str, str],
+    identity: ComposeIdentity | None = None,
+    *,
+    reset: bool = False,
+    pending_claim: tuple[bool, Mapping[str, object] | None] | None = None,
 ) -> None:
-    """Start services and run the post-start Django commands."""
+    """Start services and run the post-start Django commands.
+
+    The apply startup child sets the skip flag and leaves schema work to the
+    migration stage; standalone ``quickscale up`` keeps migrations and superuser.
+    """
+    skip_schema_work = _docker_evidence.startup_migrations_skipped()
     try:
         compose_cmd = _require_docker_compose_command()
-        _run_docker_compose_up(
-            compose_cmd,
-            should_build,
-            no_cache,
-            environment=compose_environment,
-        )
+        if identity is not None:
+            current = resolve_compose_identity(
+                Path.cwd(),
+                environment=compose_environment,
+            )
+            if current is None or current.config_digest != identity.config_digest:
+                click.secho(
+                    "❌ Error: Compose inputs changed before startup.",
+                    fg="red",
+                    err=True,
+                )
+                sys.exit(1)
+            try:
+                verify_dispatched_media_owner(
+                    current,
+                    environment=compose_environment,
+                )
+            except ValueError as error:
+                click.secho(f"❌ Error: {error}", fg="red", err=True)
+                sys.exit(1)
+        if pending_claim is not None and identity is not None:
+            _development_identity.claim_up_namespace(
+                Path.cwd(), identity, pending_claim[1]
+            )
+        if identity is None:
+            _run_docker_compose_up(
+                compose_cmd,
+                should_build,
+                no_cache,
+                environment=compose_environment,
+            )
+        else:
+            _run_docker_compose_up(
+                compose_cmd,
+                should_build,
+                no_cache,
+                environment=compose_environment,
+                project_name=identity.project_name,
+                config_json=identity.config_json or None,
+            )
 
-        # Update build timestamp if build was performed
         if should_build:
             _update_last_build_timestamp()
 
-        _run_migrations_after_up()
-        _handle_superuser_after_up(config)
+        if not skip_schema_work:
+            _development_identity.verify_started_up_target(identity, reset=reset)
+            _development_identity.record_started_up_target(identity, reset=reset)
+            _run_migrations_after_up(identity)
+            _handle_superuser_after_up(config, identity)
 
+    except ProjectContainerNotFoundError as error:
+        click.secho(f"❌ Error: {error}", fg="red", err=True)
+        click.echo("💡 Start services with 'quickscale up' first.", err=True)
+        sys.exit(1)
     except subprocess.CalledProcessError as error:
-        _handle_up_process_error(error)
+        _handle_up_process_error(error, identity=identity)
         sys.exit(1)
     except KeyboardInterrupt:
         click.echo("\n⚠️  Interrupted by user")
@@ -538,15 +219,232 @@ def up(build: bool, no_cache: bool) -> None:
     # Compute the stable identity after strict configuration validation and
     # before the port probe or any Compose invocation.
     compose_environment = _backend_compose_environment()
+    handed_evidence, compose_environment = _development_identity.up_environment(
+        compose_environment,
+        reader=_docker_evidence.evidence_from_environment,
+    )
     _warn_about_changed_dependencies(should_build)
 
-    # Check if required port is available BEFORE calling docker compose.
-    port = get_port_from_env()
-    if not is_port_available(port):
-        _show_port_conflict_error(port)
+    # Resolve the effective Compose identity once and carry it through the
+    # port preflight, the frozen startup model and the post-start actions.
+    # The frozen model names the project, so no environment pin is injected;
+    # a pin would change any `.env` value that interpolates the project name.
+    try:
+        if compose_project_present(Path.cwd(), environment=compose_environment):
+            identity = resolve_compose_identity(
+                Path.cwd(),
+                environment=compose_environment,
+            )
+            if identity is None:
+                _require_docker_compose_command()
+                raise ComposeIdentityUnavailableError(COMPOSE_IDENTITY_REFUSAL)
+        else:
+            identity = None
+        # An inherited census digest requires a resolved matching model on
+        # every path, including a project directory that changed underneath
+        # the invocation.
+        require_expected_compose_config_digest(
+            identity,
+            environment=compose_environment,
+        )
+        with _development_identity.standalone_up_admission(identity, handed_evidence):
+            identity, reset, pending_claim = _development_identity.verify_up_target(
+                Path.cwd(),
+                compose_environment,
+                identity=identity,
+                evidence=handed_evidence,
+                resolver=resolve_compose_identity,
+                verifier=_docker_evidence.verify_evidence,
+                first_start_requested=_docker_evidence.first_start_requested,
+                conflict=_docker_evidence.first_start_volume_conflict,
+                established_conflict=_docker_ownership.established_target_conflict,
+                guidance=DOCKER_RECOVERY_GUIDANCE,
+            )
+            port: int | None
+            if identity is None:
+                port = effective_backend_port(None, environment=compose_environment)
+            else:
+                port = backend_host_port(identity)
+            startup_environment = dict(compose_environment)
+
+            # Check the host port before Compose: this project's running
+            # backend is reconcilable, another owner is refused.
+            if port is not None and not is_port_available(port):
+                if _port_owned_by_running_project(port, identity):
+                    click.echo(
+                        f"ℹ️  Port {port} is held by this project's running backend; "
+                        "letting Docker Compose reconcile it."
+                    )
+                else:
+                    _show_port_conflict_error(port)
+                    sys.exit(1)
+
+            run_services: dict[str, Any] = {"reset": True} if reset else {}
+            if pending_claim is not None:
+                run_services["pending_claim"] = pending_claim
+            _run_up_services(
+                config,
+                should_build,
+                no_cache,
+                startup_environment,
+                identity,
+                **run_services,
+            )
+    except ComposeIdentityUnavailableError as error:
+        click.secho(f"❌ Error: {error}", fg="red", err=True)
         sys.exit(1)
 
-    _run_up_services(config, should_build, no_cache, compose_environment)
+
+def _refuse_name_only_teardown() -> NoReturn:
+    """Refuse to run Compose down without the effective model it inspected."""
+    click.secho(
+        "❌ Error: Could not resolve this project's effective Compose "
+        "model; refusing to run a name-only teardown.",
+        fg="red",
+        err=True,
+    )
+    click.echo(
+        "💡 Run 'docker compose config' in the project directory, fix "
+        "the reported error, and retry 'quickscale down'.",
+        err=True,
+    )
+    sys.exit(1)
+
+
+def _report_uncertain_volume_removal(
+    project_name: str,
+    error: VolumeRemovalUncertain,
+) -> None:
+    """Report an unconfirmed removal and the settlement it now requires."""
+    for volume in error.removed:
+        click.secho(f"🗑️  Removed volume: {volume}", fg="green")
+    if error.failed:
+        click.secho(
+            "❌ Error: Could not remove: " + ", ".join(error.failed),
+            fg="red",
+            err=True,
+        )
+    marker = pending_settlement(project_name)
+    marker_text = str(marker) if marker is not None else "the .pending settlement file"
+    click.secho(
+        "❌ Error: Docker did not confirm the removal outcome for: "
+        + ", ".join(error.uncertain),
+        fg="red",
+        err=True,
+    )
+    click.echo(
+        "💡 The volume teardown is unsettled, so the .pending settlement marker "
+        f"is kept at {marker_text}. Confirm the interrupted or timed-out removal "
+        "is no longer in flight on the Docker daemon that ran it (for example, "
+        "`docker volume inspect <volume>` reports the volume absent there), then "
+        "delete that marker and retry. A "
+        "same-namespace 'quickscale up' or 'quickscale apply' is refused until "
+        "it is settled.",
+        err=True,
+    )
+
+
+def _run_teardown(
+    identity: ComposeIdentity | None,
+    *,
+    volumes: bool,
+    environment: dict[str, str],
+    fingerprint: str | None,
+    compose_cmd: list[str],
+) -> None:
+    """Stop the resolved stack, removing only census-proved volumes."""
+    cmd = list(compose_cmd)
+    if identity is not None and identity.project_name:
+        cmd.extend(["--project-name", identity.project_name])
+    cmd.extend(["-f", "-", "down"])
+    down_environment = teardown_compose_environment(environment)
+    if not volumes:
+        if identity is None or not identity.config_json:
+            _refuse_name_only_teardown()
+        click.echo("🛑 Stopping Docker services...")
+        subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            cmd,
+            check=True,
+            text=True,
+            env=down_environment,
+            input=identity.config_json,
+        )  # noqa: S603 - fixed argv list, shell disabled
+        return
+    assert identity is not None  # noqa: S101 - the caller refused absence
+    with _development_identity.volume_teardown_admission(identity.project_name):
+        inspected = find_stale_project_volumes(Path.cwd(), identity=identity)
+        if inspected is None:
+            click.secho(
+                "❌ Error: Could not inspect this project's Docker volumes; "
+                "refusing to remove volumes.",
+                fg="red",
+                err=True,
+            )
+            click.echo(
+                "💡 Make sure Docker is running, then re-run "
+                "'quickscale down --volumes'.",
+                err=True,
+            )
+            sys.exit(1)
+        if not identity.config_json:
+            _refuse_name_only_teardown()
+        recorded_target = _development_identity.owner_retirement_snapshot(
+            identity.project_name
+        )
+        current = resolve_compose_identity(
+            Path.cwd(),
+            environment=environment,
+        )
+        if (
+            current is None
+            or fingerprint is None
+            or current.config_digest != fingerprint
+        ):
+            click.secho(
+                "❌ Error: Compose inputs changed before volume teardown.",
+                fg="red",
+                err=True,
+            )
+            click.echo(
+                "💡 Re-run 'quickscale down --volumes' so the inspected "
+                "model is the one removed.",
+                err=True,
+            )
+            sys.exit(1)
+        try:
+            with _development_identity.volume_teardown_mutation(identity.project_name):
+                click.echo("🛑 Stopping Docker services...")
+                subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+                    cmd,
+                    check=True,
+                    text=True,
+                    env=down_environment,
+                    input=identity.config_json,
+                )  # noqa: S603 - fixed argv list, shell disabled
+                removed, failed = remove_volumes(identity.project_name, inspected)
+                for volume in removed:
+                    click.secho(f"🗑️  Removed volume: {volume}", fg="green")
+                _development_identity.retire_removed_owner_target(
+                    identity.project_name,
+                    Path.cwd(),
+                    removed,
+                    recorded_target,
+                )
+        except VolumeRemovalUncertain as error:
+            _report_uncertain_volume_removal(identity.project_name, error)
+            sys.exit(1)
+        if failed:
+            click.secho(
+                "❌ Error: Could not remove: " + ", ".join(failed),
+                fg="red",
+                err=True,
+            )
+            click.echo(
+                "💡 A volume still in use, or one no longer labelled for this "
+                "Compose project, cannot be removed.",
+                err=True,
+            )
+            sys.exit(1)
 
 
 @click.command(cls=QuickScaleCommand)
@@ -557,26 +455,55 @@ def down(volumes: bool) -> None:
 
     try:
         compose_cmd = _require_docker_compose_command()
-        cmd = compose_cmd + ["down", "--remove-orphans"]
-
-        if volumes:
-            cmd.append("--volumes")
-
-        click.echo("🛑 Stopping Docker services...")
-        subprocess.run(cmd, check=True)  # noqa: S603 - fixed argv list, shell disabled
-
-        # Wait for Docker's proxy process to fully release ports
-        # docker-proxy can take a few seconds to release ports after containers stop
-        port = get_port_from_env()
-        click.echo(f"⏳ Waiting for port {port} to be released...")
-        if not wait_for_port_release(port, timeout=5.0):
-            click.echo(
-                f"⚠️  Warning: Port {port} still in use after 5 seconds. "
-                f"Wait a moment before running 'quickscale up'.",
+        environment = _backend_compose_environment(require_image_inputs=False)
+        identity = resolve_compose_identity(
+            Path.cwd(),
+            environment=environment,
+        )
+        _prove_compose_identity(
+            identity,
+            Path.cwd(),
+            environment,
+            resolver=resolve_compose_identity,
+            require_volumes=volumes,
+            require_teardown=True,
+        )
+        fingerprint = identity.config_digest if identity is not None else None
+        if volumes and identity is None:
+            click.secho(
+                "❌ Error: Could not resolve this project's effective Compose "
+                "configuration; refusing to remove volumes.",
+                fg="red",
                 err=True,
             )
+            sys.exit(1)
+        port = backend_host_port(identity)
+        _run_teardown(
+            identity,
+            volumes=volumes,
+            environment=environment,
+            fingerprint=fingerprint,
+            compose_cmd=compose_cmd,
+        )
+
+        # Wait for the same port the resolved stack published.  The identity
+        # is carried from before teardown so a concurrent `.env` edit cannot
+        # switch the wait to another stack.  A stack with no fixed backend
+        # host publication has no port to wait for.
+        if port is not None:
+            click.echo(f"⏳ Waiting for port {port} to be released...")
+            if not wait_for_port_release(port, timeout=5.0):
+                click.echo(
+                    f"⚠️  Warning: Port {port} still in use after 5 seconds. "
+                    f"Wait a moment before running 'quickscale up'.",
+                    err=True,
+                )
+            else:
+                click.echo(f"✅ Port {port} released")
         else:
-            click.echo(f"✅ Port {port} released")
+            click.echo(
+                "ℹ️  No fixed backend host port is published; skipping the port wait."
+            )
 
         click.secho("✅ Services stopped successfully!", fg="green")
 
@@ -592,52 +519,6 @@ def down(volumes: bool) -> None:
         sys.exit(130)
 
 
-def _run_docker_exec_command(
-    container_name: str,
-    cmd_args: list[str],
-    capture: bool = False,
-    privileged_command: str | None = None,
-) -> None:
-    """Run a command in a docker container with appropriate TTY handling.
-
-    Args:
-        container_name: Name of the target container.
-        cmd_args: Command and arguments to execute inside the container.
-        capture: When True, capture and echo output instead of streaming.
-        privileged_command: A sanctioned privileged Django command (one of
-            ``_PRIVILEGED_DJANGO_COMMANDS``).  Only then is
-            ``RUNTIME_DATABASE_URL`` cleared, so the command runs under the
-            superuser ``DATABASE_URL`` with the matching
-            ``QUICKSCALE_PRIVILEGED_COMMAND`` exemption.  Every other command
-            keeps the restricted runtime role: the orgs BYPASSRLS boot guard
-            rejects a superuser connection for anything outside that set.
-    """
-    docker_cmd = ["docker", "exec"]
-    if privileged_command is not None:
-        if privileged_command not in _PRIVILEGED_DJANGO_COMMANDS:
-            raise ValueError(f"Not a privileged Django command: {privileged_command!r}")
-        docker_cmd.extend(
-            [
-                "-e",
-                "RUNTIME_DATABASE_URL=",
-                "-e",
-                f"QUICKSCALE_PRIVILEGED_COMMAND={privileged_command}",
-            ]
-        )
-    if is_interactive():
-        docker_cmd.append("-it")
-    docker_cmd.extend([container_name] + cmd_args)
-
-    if is_interactive() or not capture:
-        subprocess.run(docker_cmd, check=True)  # noqa: S603 - fixed argv list, shell disabled
-    else:
-        result = subprocess.run(docker_cmd, capture_output=True, text=True, check=True)  # noqa: S603 - fixed argv list, shell disabled
-        if result.stdout:
-            click.echo(result.stdout, nl=False)
-        if result.stderr:
-            click.echo(result.stderr, nl=False, err=True)
-
-
 @click.command(cls=QuickScaleCommand)
 @click.option(
     "-c", "--command", "cmd", help="Run a single command instead of interactive shell"
@@ -647,7 +528,12 @@ def shell(cmd: str | None) -> None:
     _validate_project_and_docker()
 
     try:
-        container_name = get_backend_container_name()
+        try:
+            container_name = get_backend_container_name()
+        except ProjectContainerNotFoundError as error:
+            click.secho(f"❌ Error: {error}", fg="red", err=True)
+            click.echo("💡 Tip: Start services with 'quickscale up' first", err=True)
+            sys.exit(1)
 
         if cmd:
             # Run single command (non-interactive)
@@ -681,6 +567,41 @@ def shell(cmd: str | None) -> None:
         sys.exit(0)
 
 
+def _resolve_manage_identity() -> ComposeIdentity | None:
+    """Resolve the Compose identity an apply child must validate first.
+
+    An ordinary interactive ``manage`` keeps its existing lookup; a migration
+    child started by ``apply`` inherits the digest and evidence and refuses
+    before addressing a container when either no longer matches.
+    """
+    return _development_identity.resolve_manage_identity(
+        Path.cwd(),
+        environment=dict(os.environ),
+        resolver=resolve_compose_identity,
+        verifier=_docker_evidence.verify_evidence,
+        expected_digest=expected_compose_config_digest,
+        require_digest=require_expected_compose_config_digest,
+        reader=_docker_evidence.evidence_from_environment,
+        guidance=DOCKER_RECOVERY_GUIDANCE,
+    )
+
+
+def _manage_backend_container() -> str:
+    """Return the verified backend container, honoring an inherited apply census."""
+    identity = _resolve_manage_identity()
+    try:
+        evidence = _docker_evidence.evidence_from_environment()
+    except ValueError:
+        evidence = None
+    if evidence is not None and isinstance(evidence.get("database"), dict):
+        backend_id = evidence["database"].get("backend_container_id")
+        if isinstance(backend_id, str) and backend_id:
+            return backend_id
+    if identity is None:
+        return get_backend_container_name()
+    return get_backend_container_name(identity=identity)
+
+
 @click.command(
     cls=PassThroughCommand,
     context_settings={"ignore_unknown_options": True},
@@ -702,30 +623,35 @@ def manage(args: tuple) -> None:
     _validate_project_and_docker()
 
     if wants_help:
-        list_django_commands(_run_docker_exec_command, get_backend_container_name())
+        try:
+            container_name = _manage_backend_container()
+        except ProjectContainerNotFoundError as error:
+            click.secho(f"❌ Error: {error}", fg="red", err=True)
+            click.echo("💡 Tip: Start services with 'quickscale up' first", err=True)
+            sys.exit(1)
+        list_django_commands(_run_docker_exec_command, container_name)
         return
 
     try:
-        container_name = get_backend_container_name()
+        try:
+            container_name = _manage_backend_container()
+        except ProjectContainerNotFoundError as error:
+            click.secho(f"❌ Error: {error}", fg="red", err=True)
+            _show_manage_recovery_hint()
+            sys.exit(1)
         cmd_args = ["python", "manage.py"] + list(args)
         _run_docker_exec_command(
             container_name,
             cmd_args,
             capture=True,
-            privileged_command=args[0]
-            if args[0] in _PRIVILEGED_DJANGO_COMMANDS
-            else None,
+            privileged_command=args[0] if args[0] in PRIVILEGED_COMMANDS else None,
         )
 
     except subprocess.CalledProcessError as e:
-        if e.returncode == 1:
-            click.secho(
-                "❌ Error: Container not running or command failed", fg="red", err=True
-            )
-            click.echo("💡 Tip: Start services with 'quickscale up' first", err=True)
+        _report_manage_failure(e)
         sys.exit(e.returncode)
     except KeyboardInterrupt:
-        click.echo("\n⚠️  Interrupted by user")
+        _report_manage_interruption()
         sys.exit(130)
 
 
@@ -742,11 +668,51 @@ def manage(args: tuple) -> None:
 def logs(service: str | None, follow: bool, tail: str | None, timestamps: bool) -> None:
     """View Docker service logs."""
     _validate_project_and_docker()
-    validate_compose_service(service)
 
     try:
         compose_cmd = _require_docker_compose_command()
-        cmd = compose_cmd + ["logs"]
+        environment = _backend_compose_environment(require_image_inputs=False)
+        identity = resolve_compose_identity(
+            Path.cwd(),
+            environment=environment,
+        )
+        _prove_compose_identity(
+            identity,
+            Path.cwd(),
+            environment,
+            resolver=resolve_compose_identity,
+        )
+        if service is not None:
+            raw_file = Path("docker-compose.yml").exists()
+            try:
+                validate_compose_service(service)
+                raw_declared = raw_file
+            except click.BadParameter:
+                raw_declared = False
+            if identity is not None:
+                accepted = service in identity.services
+            else:
+                accepted = raw_declared or not raw_file
+            if not accepted:
+                choices = (
+                    ", ".join(sorted(identity.services))
+                    if identity is not None
+                    else "the project's Compose services"
+                )
+                raise click.BadParameter(
+                    f"{service!r} is not declared by the effective Compose "
+                    f"configuration; choose one of: {choices}",
+                    param_hint="SERVICE",
+                )
+        cmd = list(compose_cmd)
+        compose_project = (
+            identity.project_name
+            if identity is not None
+            else _validated_verifier_compose_project()
+        )
+        if compose_project:
+            cmd.extend(["--project-name", compose_project])
+        cmd.append("logs")
 
         if follow:
             cmd.append("--follow")
@@ -760,7 +726,11 @@ def logs(service: str | None, follow: bool, tail: str | None, timestamps: bool) 
         if service:
             cmd.append(service)
 
-        subprocess.run(cmd, check=True)  # noqa: S603 - fixed argv list, shell disabled
+        subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            cmd,
+            check=True,
+            env=environment,
+        )  # noqa: S603 - fixed argv list, shell disabled
 
     except subprocess.CalledProcessError as e:
         click.secho(
@@ -781,8 +751,31 @@ def ps() -> None:
 
     try:
         compose_cmd = _require_docker_compose_command()
-        cmd = compose_cmd + ["ps"]
-        subprocess.run(cmd, check=True)  # noqa: S603 - fixed argv list, shell disabled
+        environment = _backend_compose_environment(require_image_inputs=False)
+        identity = resolve_compose_identity(
+            Path.cwd(),
+            environment=environment,
+        )
+        _prove_compose_identity(
+            identity,
+            Path.cwd(),
+            environment,
+            resolver=resolve_compose_identity,
+        )
+        cmd = list(compose_cmd)
+        compose_project = (
+            identity.project_name
+            if identity is not None
+            else _validated_verifier_compose_project()
+        )
+        if compose_project:
+            cmd.extend(["--project-name", compose_project])
+        cmd.append("ps")
+        subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            cmd,
+            check=True,
+            env=environment,
+        )  # noqa: S603 - fixed argv list, shell disabled
 
     except subprocess.CalledProcessError as e:
         click.secho(

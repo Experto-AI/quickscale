@@ -5,16 +5,16 @@ BYPASSRLS/SUPERUSER boot guard: raises
 with the BYPASSRLS privilege and/or the SUPERUSER attribute.  The guard
 has two narrow exemptions:
 
-1. ``QUICKSCALE_PRIVILEGED_COMMAND`` set to a sanctioned privileged
+1. ``QS_PRIVILEGED_COMMAND`` set to a sanctioned privileged
    DB command (``migrate`` or ``createcachetable``) — launchers set
-   this env var alongside ``RUNTIME_DATABASE_URL=""`` so DDL runs under
+   this env var alongside ``QS_RUNTIME_DB_URL=""`` so DDL runs under
    the superuser ``DATABASE_URL`` with BYPASSRLS.
-2. ``QUICKSCALE_ALLOW_BYPASSRLS=1`` env-var escape hatch — for
+2. ``QS_ALLOW_BYPASSRLS=1`` env-var escape hatch — for
    intentional single-tenant/development use, never runtime serving.
 
 All other startup paths (including ``manage.py runserver``,
 gunicorn, and WSGI) remain fail-closed regardless of
-``QUICKSCALE_ORGS_MODE`` or ``DEBUG``.
+``QS_ORGS_MODE`` or ``DEBUG``.
 
 The priming seam installs the connection-layer GUC priming execute wrapper
 on every Django ``DatabaseWrapper`` so that ``SET LOCAL app.current_org_id``
@@ -25,7 +25,9 @@ alone; the priming install, the last-owner ``pre_delete`` backstop,
 and the check registration run on every startup path.
 """
 
-from collections.abc import Callable, Iterable
+import contextlib
+
+from collections.abc import Callable, Iterable, Iterator
 from typing import Any, cast
 
 from django.apps import AppConfig
@@ -252,13 +254,46 @@ class QuickscaleOrgsConfig(AppConfig):
         """
         return (self,)
 
+    def operator_read_scope_providers(self) -> tuple[Any, ...]:
+        """Declare orgs' audited cross-tenant read scope (rule 4).
+
+        A management command that must read every tenant's rows collects this
+        capability and enters the scope its provider supplies.  Orgs always
+        declares itself, so an installed but switched-off module is refused by
+        the hook instead of being read as a project with nothing hidden.
+        """
+        return (self,)
+
+    @contextlib.contextmanager
+    def command_operator_read_scope(
+        self, *, command: str, reason: str
+    ) -> Iterator[None]:
+        """Enter orgs' audited cross-tenant SELECT scope for a command caller.
+
+        The capability hook such a command enters.  A switched-off orgs module
+        refuses the scope with a ``CommandError`` instead of letting the caller
+        report RLS-hidden rows as if they did not exist.
+        """
+        from django.core.management.base import CommandError
+
+        from quickscale_modules_orgs import services
+        from quickscale_modules_orgs.current_org import _command_audited_read_scope
+
+        if not services.is_enabled():
+            raise CommandError(
+                "The QuickScale orgs module is switched off, so the audited "
+                "cross-tenant read scope is unavailable. Switch orgs on and retry."
+            )
+        with _command_audited_read_scope(command=command, reason=reason):
+            yield
+
     def ready(self) -> None:
         # ---- Rule 10 — startup checks through the shared helper --------
         # The helper runs every check eagerly, so runserver, migrate, and a
         # WSGI server all refuse to start on an error-level failure, and it
         # registers the same callables as ``quickscale_orgs`` system checks
         # for ``manage.py check``.  Order matters: rule 3's generic check
-        # validates QUICKSCALE_ORGS_MODE before the BYPASSRLS/SUPERUSER role guard.
+        # validates QS_ORGS_MODE before the BYPASSRLS/SUPERUSER role guard.
         #
         # a privileged command exempts *only* the role check, inside
         # check_rls_role.  The installations below stay unconditional, so a
@@ -268,11 +303,14 @@ class QuickscaleOrgsConfig(AppConfig):
         #
         # Late import: checks.py reads models through tenancy, so it must load
         # after the app registry is ready.  Importing the module also
-        # registers the four warning-only checks (tenant isolation, model
-        # classification, personal-data declarations, and tenant-reference
-        # equality) as ``quickscale_orgs`` system checks; they are not passed
-        # to the eager runner because two of them read live database catalog
-        # state and none of them may block startup.
+        # registers the checks that stay off the eager runner as
+        # ``quickscale_orgs`` system checks: the four warning-only checks
+        # (tenant isolation, model classification, personal-data
+        # declarations, and tenant-reference equality), the purge-history
+        # check, and the error-level SaaS staff-implies-superuser check.  They
+        # are not passed to the eager runner because they read live database or
+        # catalog state and none of them may block startup before the database
+        # is ready.
         from quickscale_modules_orgs.checks import (
             check_provider_id_conformance,
             check_removal_obligation_discharge,
@@ -293,6 +331,59 @@ class QuickscaleOrgsConfig(AppConfig):
                 check_removal_obligation_discharge,
             ],
         )
+
+        # Declare the database purge-history table to the DR engine, so every
+        # dump excludes it and a restore of an older recovery point cannot
+        # overwrite the live history.  The same registration carries orgs' own
+        # reader, re-applier and replay-pending marker hooks, so an in-place
+        # restore replays the recorded purges after pg_restore and leaves an
+        # interrupted replay detectable without the core naming this module's
+        # table or its purge command.
+        from quickscale_core.runtime import (
+            register_dump_excluded_table,
+            register_purge_history_table,
+            register_recorded_purge_table,
+        )
+        from quickscale_modules_orgs._purge_history import (
+            clear_organization_purge_replay_pending,
+            mark_organization_purge_replay_pending,
+            prepare_organization_purge_history_restore,
+            read_organization_purge_history,
+            reapply_organization_purges,
+        )
+        from quickscale_modules_orgs._restore_lease import (
+            clear_organization_replay_on_lease,
+            mark_organization_replay_on_lease,
+        )
+        from quickscale_modules_orgs._restore_evidence import (
+            begin_restore_attempt,
+            complete_restore_attempt,
+            finish_restore_attempt,
+        )
+        from quickscale_modules_orgs.models import (
+            OrganizationPurgeHistory,
+            OrganizationRestoreAttempt,
+            OrganizationTombstone,
+        )
+
+        register_purge_history_table(
+            OrganizationPurgeHistory._meta.db_table,
+            read=read_organization_purge_history,
+            reapply=reapply_organization_purges,
+            prepare_restore=prepare_organization_purge_history_restore,
+            mark_replay_pending=mark_organization_purge_replay_pending,
+            clear_replay_pending=clear_organization_purge_replay_pending,
+            begin_restore_attempt=begin_restore_attempt,
+            finish_restore_attempt=finish_restore_attempt,
+            complete_restore_attempt=complete_restore_attempt,
+            clear_on_lease=clear_organization_replay_on_lease,
+            mark_on_lease=mark_organization_replay_on_lease,
+        )
+        register_recorded_purge_table(OrganizationTombstone._meta.db_table)
+        # The attempt table is additive evidence, not purge authority: exclude
+        # it from every dump so a restore never replaces the chain it is
+        # reconciling, without requiring purge read/reapply hooks.
+        register_dump_excluded_table(OrganizationRestoreAttempt._meta.db_table)
 
         # ---- GUC priming execute wrapper ------------------
         # Install on any connections already created (defensive — at

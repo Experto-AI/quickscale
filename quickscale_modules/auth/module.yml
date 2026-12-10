@@ -3,8 +3,12 @@
 # See docs/technical/module_architecture.md §Module Manifest Architecture for schema specification
 
 name: auth
-version: "0.89.0"
+version: "0.90.0"
+ui_contract: v1
 description: "Production-ready authentication module using django-allauth"
+extension_surfaces:
+  - settings
+  - templates
 
 config:
   # Mutable options - can be changed after embed via quickscale apply
@@ -13,7 +17,7 @@ config:
     enabled:
       type: boolean
       default: true
-      django_setting: QUICKSCALE_AUTH_ENABLED
+      django_setting: QS_AUTH_ENABLED
       description: "Enable the auth module. Off keeps the module installed with its data intact and mounts none of its public account URLs."
       validation: {}
 
@@ -54,6 +58,7 @@ dependencies:
   - django-allauth
   - sqlparse
   - quickscale-core
+  - quickscale-ui
 
 # Retired option keys are refused by name with the message declared here.
 retired_options:
@@ -63,6 +68,13 @@ retired_options:
   social_providers: >-
     Legacy config key 'social_providers' is no longer supported. Remove it
     from the auth module options.
+
+# Retired Django setting names are refused at startup with the message
+# declared here; the generic settings check reads this section.
+retired_settings:
+  QUICKSCALE_AUTH_ENABLED: >-
+    Legacy setting 'QUICKSCALE_AUTH_ENABLED' is no longer supported. Use
+    'QS_AUTH_ENABLED' instead.
 
 # Required first-party modules (bare names; rule 39)
 required_modules:

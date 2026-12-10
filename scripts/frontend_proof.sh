@@ -53,16 +53,17 @@ cleanup() {
 trap cleanup EXIT
 
 echo "📦 Rendering showcase_react starter..."
-QUICKSCALE_FRONTEND_PROOF_DIR="$PROJECT_DIR" \
-QUICKSCALE_FRONTEND_PROOF_NAME="$PROJECT_NAME" \
+_QS_FRONTEND_PROOF_DIR="$PROJECT_DIR" \
+_QS_FRONTEND_PROOF_NAME="$PROJECT_NAME" \
+QS_SKIP_POETRY_LOCK=1 \
 	poetry run python - <<'PY'
 import os
 from pathlib import Path
 
 from quickscale_core.generator import ProjectGenerator
 
-project_name = os.environ["QUICKSCALE_FRONTEND_PROOF_NAME"]
-project_dir = Path(os.environ["QUICKSCALE_FRONTEND_PROOF_DIR"])
+project_name = os.environ["_QS_FRONTEND_PROOF_NAME"]
+project_dir = Path(os.environ["_QS_FRONTEND_PROOF_DIR"])
 
 ProjectGenerator(theme="showcase_react").generate(project_name, project_dir)
 PY

@@ -1,4 +1,4 @@
-"""End-to-end coverage for the embedded-module hand-edit guard (SA305)."""
+"""End-to-end coverage for the embedded-module hand-edit guard."""
 
 from __future__ import annotations
 
@@ -204,7 +204,7 @@ def _patched_update(
         )
         stack.enter_context(
             patch(
-                "quickscale_cli.commands.contract_vintage.enforce_shipped_contract_vintage"
+                "quickscale_cli.commands._module_update_flow.enforce_shipped_contract_vintage"
             )
         )
         stack.enter_context(

@@ -14,10 +14,10 @@ SHARED_TEST_TEMPLATES = (
 )
 
 # BYPASSRLS escape hatch removed from settings.py AND conftest.py.
-# No module test code automatically primes QUICKSCALE_ALLOW_BYPASSRLS.
+# No module test code automatically primes QS_ALLOW_BYPASSRLS.
 # NOBYPASSRLS is the default for module test suites. Mark individual
 # tests that need BYPASSRLS with @pytest.mark.bypass_rls.
-# Set QUICKSCALE_ALLOW_BYPASSRLS=1 in the shell to include bypass_rls tests.
+# Set QS_ALLOW_BYPASSRLS=1 in the shell to include bypass_rls tests.
 
 SECRET_KEY = suite_secret_key("listings")
 
@@ -36,7 +36,11 @@ INSTALLED_APPS = [
     "django_filters",
     "markdownx",
     "quickscale_modules_orgs",
+    "quickscale_modules_storage",
     "quickscale_modules_listings",
+    # Listings page templates render through the kit's ``qs_ui`` tags, so the
+    # kit app (its tag library and partials) must be installed in the suite.
+    "quickscale_ui",
     "tests.listing_app.apps.ListingAppConfig",  # ConcreteListing fixture app
 ]
 
@@ -47,15 +51,21 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
+    # The listings views serve htmx filter fragments through the kit helpers,
+    # which read ``request.htmx``; the kit middleware attaches messages and
+    # turns login redirects and 403s into htmx answers.
+    "django_htmx.middleware.HtmxMiddleware",
+    "quickscale_ui.middleware.QuickScaleHtmxMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "quickscale_modules_orgs.middleware.TenantMiddleware",
 ]
 
 # SaaS mode for org-scoped route testing
-QUICKSCALE_ORGS_ENABLED = True
-QUICKSCALE_ORGS_INVITE_RATE_LIMIT = "20/day"
-QUICKSCALE_ORGS_PENDING_INVITATION_LIMIT = 50
-QUICKSCALE_ORGS_MODE = "saas"
+QS_ORGS_ENABLED = True
+QS_ORGS_INVITE_RATE_LIMIT = "20/day"
+QS_ORGS_PENDING_INVITATION_LIMIT = 50
+QS_ORGS_ORGANIZATIONS_PER_PAGE = 50
+QS_ORGS_MODE = "saas"
 
 ROOT_URLCONF = "tests.urls"
 
@@ -86,6 +96,7 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 
 # Media files
 MEDIA_URL = "/media/"
+MEDIA_URL_SUFFIX = ""
 MEDIA_ROOT = BASE_DIR / "tests" / "media"
 
 # Default primary key field type
@@ -98,15 +109,32 @@ LOGGING_CONFIG = None
 LOGGING: dict[str, object] = {}
 
 # Listings module settings
-QUICKSCALE_LISTINGS_ENABLED = True
-QUICKSCALE_LISTINGS_PER_PAGE = 12
-QUICKSCALE_LISTINGS_API_RATE_LIMIT = "5/hour"
+QS_LISTINGS_ENABLED = True
+QS_LISTINGS_PER_PAGE = 12
+QS_LISTINGS_API_RATE_LIMIT = "5/hour"
+
+# Rule 3: storage's declared settings, so installing it here satisfies both
+# its generic settings check and the rule 35 vendor check.
+QS_STORAGE_ENABLED = True
+QS_STORAGE_BACKEND = "local"
+QS_STORAGE_PUBLIC_BASE_URL = ""
+AWS_STORAGE_BUCKET_NAME = ""
+AWS_S3_ENDPOINT_URL = ""
+AWS_S3_REGION_NAME = ""
+QS_STORAGE_ACCESS_KEY_ID_ENV_VAR = "AWS_ACCESS_KEY_ID"
+QS_STORAGE_SECRET_ACCESS_KEY_ENV_VAR = "AWS_SECRET_ACCESS_KEY"
+AWS_DEFAULT_ACL = ""
+AWS_QUERYSTRING_AUTH = False
+AWS_ACCESS_KEY_ID = ""
+AWS_SECRET_ACCESS_KEY = ""
 
 # Rule 3: the compiled option schema the generic startup check reads.  The
 # test settings generate it from the module's own manifest, the form rule 3
 # allows, so it can never drift from the declared options.
 _MODULES_ROOT = Path(__file__).resolve().parents[3] / "quickscale_modules"
-MODULE_SETTINGS_SCHEMA = module_settings_schema(_MODULES_ROOT, "listings", "orgs")
+MODULE_SETTINGS_SCHEMA = module_settings_schema(
+    _MODULES_ROOT, "listings", "orgs", "storage"
+)
 
 # DRF configuration mirroring the generated settings: session authentication
 # only, the composed JSON renderer and parser defaults (rule 9), the one

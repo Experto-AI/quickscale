@@ -12,7 +12,6 @@ from typing import Any
 
 from django.core.exceptions import ValidationError
 from django.http import Http404
-from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import (
     NotAuthenticated,
     NotFound,
@@ -38,14 +37,21 @@ from quickscale_modules_orgs._view_serialization import (
     _serialize_role_choices,
     _validation_error_data,
 )
-from quickscale_modules_orgs.forms import OrgSettingsForm, RoleChangeForm
-from quickscale_modules_orgs.models import (
-    OrganizationMembership,
-    OrgRole,
+from quickscale_modules_orgs.exceptions import (
+    InvitationNotFoundError,
+    MembershipNotFoundError,
+    OrgsValidationError,
 )
+from quickscale_modules_orgs.forms import OrgSettingsForm, RoleChangeForm
+from quickscale_modules_orgs.models import OrgRole
 from quickscale_modules_orgs.permissions import (
     is_platform_operator,
     user_has_org_role,
+)
+from quickscale_modules_orgs.services import (
+    organization_member_count,
+    remove_member,
+    revoke_invitation,
 )
 
 
@@ -127,9 +133,9 @@ class OrgApiDetailView(OrgApiBaseView):
                     role=(
                         None if acting_membership is None else acting_membership.role
                     ),
-                    member_count=OrganizationMembership.objects.filter(
+                    member_count=organization_member_count(
                         organization=organization,
-                    ).count(),
+                    ),
                 ),
                 "actor": {
                     "role": (
@@ -227,7 +233,7 @@ class OrgApiMemberRemoveView(OrgApiBaseView, MemberManagementContextMixin):
         *args: Any,
         **kwargs: Any,
     ) -> Response:
-        del request, args
+        del args
         try:
             membership = self.get_membership_for_action(kwargs["membership_id"])
         except ValidationError as error:
@@ -235,24 +241,21 @@ class OrgApiMemberRemoveView(OrgApiBaseView, MemberManagementContextMixin):
         except Http404 as error:
             raise NotFound("Member not found") from error
 
-        if not self.acting_user_can_manage_role(membership.role):
-            raise DRFValidationError(
-                {"non_field_errors": [OrganizationMembership.OWNER_MUTATION_MESSAGE]}
-            )
-
-        if OrganizationMembership.is_last_owner_with_members(
-            user=membership.user,
-            organization=self.get_organization(),
-        ):
-            raise DRFValidationError(
-                {"non_field_errors": ["You cannot remove the last owner."]}
-            )
-
+        acting_membership = self.get_acting_membership()
         removed_member_id = membership.pk
         try:
-            membership.delete()
-        except ValidationError as error:
-            raise DRFValidationError(_validation_error_data(error)) from error
+            remove_member(
+                organization=self.get_organization(),
+                membership=membership,
+                actor_role=(
+                    acting_membership.role if acting_membership is not None else None
+                ),
+                actor_is_operator=is_platform_operator(request.user),
+            )
+        except MembershipNotFoundError as error:
+            raise NotFound("Member not found") from error
+        except OrgsValidationError as error:
+            raise DRFValidationError(error.errors) from error
         return Response({"status": "removed", "member_id": removed_member_id})
 
 
@@ -268,14 +271,14 @@ class OrgApiRevokeInvitationView(OrgApiBaseView, MemberManagementContextMixin):
         **kwargs: Any,
     ) -> Response:
         del request, args
-        invitation = get_object_or_404(
-            self.get_pending_invitations(),
-            pk=kwargs["invitation_id"],
-            organization=self.get_organization(),
-        )
-        invitation_id = str(invitation.pk)
-        invitation.delete()
-        return Response({"status": "revoked", "invitation_id": invitation_id})
+        try:
+            revoked_id = revoke_invitation(
+                organization=self.get_organization(),
+                invitation_id=kwargs["invitation_id"],
+            )
+        except InvitationNotFoundError as error:
+            raise NotFound("Not found.") from error
+        return Response({"status": "revoked", "invitation_id": revoked_id})
 
 
 class OrgApiSettingsView(OrgApiBaseView):

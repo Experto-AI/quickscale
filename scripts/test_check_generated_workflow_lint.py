@@ -9,13 +9,11 @@ the real tool on a fixture workflow and skipped only when it is absent.
 
 from __future__ import annotations
 
-import io
 import json
 import os
 import shutil
 import subprocess
 import sys
-import tarfile
 from pathlib import Path
 
 import pytest
@@ -26,6 +24,12 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 CHECKER = REPO_ROOT / "scripts" / "check_generated_workflow_lint.py"
 REAL_ACTIONLINT = shutil.which("actionlint")
 PINNED_CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1"
+
+
+@pytest.fixture(autouse=True)
+def _isolated_cache(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Keep every scanner-cache write inside the test's temporary directory."""
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
 
 
 def _run(
@@ -128,23 +132,49 @@ def test_acquisition_checksum_mismatch_fails_closed(monkeypatch: pytest.MonkeyPa
         lambda: ("actionlint_1.7.12_linux_amd64.tar.gz", "0" * 64),
     )
     monkeypatch.setattr(
-        lint_gate, "_download", lambda url, destination: destination.write_bytes(b"x")
+        lint_gate._support,
+        "_download",
+        lambda url, destination, **_kwargs: destination.write_bytes(b"x"),
     )
     with pytest.raises(lint_gate.GateError, match="checksum mismatch"):
         lint_gate.acquire_actionlint()
 
 
-def test_acquisition_archive_traversal_is_rejected(tmp_path: Path) -> None:
-    """The archive may not write outside its extraction directory."""
-    archive = tarfile.open(fileobj=io.BytesIO(), mode="w")
-    member = tarfile.TarInfo("../../outside")
-    member.size = 1
-    archive.addfile(member, io.BytesIO(b"x"))
-    try:
-        with pytest.raises(lint_gate.GateError, match="escapes extraction directory"):
-            lint_gate._safe_archive_members(archive, tmp_path)
-    finally:
-        archive.close()
+def test_acquisition_uses_the_verified_archive_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The gate requests its pinned archive from the shared verified cache."""
+    archive_name, digest = lint_gate._asset()
+    requested: dict[str, object] = {}
+
+    def _acquire(**kwargs: object) -> Path:
+        requested.update(kwargs)
+        return Path("/cache/archive")
+
+    monkeypatch.setattr(lint_gate._support, "acquire_verified_archive", _acquire)
+    monkeypatch.setattr(
+        lint_gate._support,
+        "extract_archive_executable",
+        lambda _archive, _destination, _name, **_kwargs: Path("/cache/actionlint"),
+    )
+    monkeypatch.setattr(lint_gate, "_require_version", lambda _executable: None)
+    assert lint_gate.acquire_actionlint() == "/cache/actionlint"
+    assert requested["program"] == "actionlint"
+    assert requested["version"] == lint_gate.ACTIONLINT_VERSION
+    assert requested["archive_name"] == archive_name
+    assert requested["expected_sha256"] == digest
+    assert requested["url"] == f"{lint_gate.ACTIONLINT_DOWNLOAD_URL}/{archive_name}"
+
+
+def test_shared_cache_failure_translates_to_the_gate_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A shared-helper failure is reported through this gate's own error type."""
+
+    def _fail(**_kwargs: object) -> Path:
+        raise lint_gate._support.GateError("scanner download failed: timed out")
+
+    monkeypatch.setattr(lint_gate._support, "acquire_verified_archive", _fail)
+    with pytest.raises(lint_gate.GateError, match="scanner download failed: timed out"):
+        lint_gate.acquire_actionlint()
 
 
 def test_version_mismatch_fails_closed(tmp_path: Path) -> None:

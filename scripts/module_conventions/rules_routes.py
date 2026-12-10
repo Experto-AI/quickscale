@@ -1,11 +1,11 @@
 """
-Route, template, API, authorization, theme-seam, and throttle rules.
+Route, template, API, authorization, and throttle rules.
 
 The mechanics live in private sibling modules grouped by rule theme
 (``_routes_urls``, ``_routes_templates``, ``_routes_http_apis``,
-``_routes_view_index``, ``_routes_authorization``, ``_routes_theme_seam``,
-``_routes_throttles``); this module keeps rule 37's module-name exception
-tables (rule 37's allowlist exempts only ``rules_routes.py``), orchestrates
+``_routes_view_index``, ``_routes_authorization``, ``_routes_throttles``);
+this module keeps rule 37's module-name exception tables (rule 37's allowlist
+exempts only ``rules_routes.py``), orchestrates
 rule 7's and rule 19's ordered finding groups, and re-exports every moved name
 so existing import paths and test patch targets keep working.
 """
@@ -63,12 +63,6 @@ from scripts.module_conventions._routes_templates import (
     _is_admin_model_override,
     rule_8_templates,
 )
-from scripts.module_conventions._routes_theme_seam import (
-    SEAM_LIBRARY_LOAD,
-    THEME_SEAM_TEMPLATE,
-    THEME_SEAM_TEMPLATES,
-    rule_31_theme_seam,
-)
 from scripts.module_conventions._routes_throttles import (
     RATE_LITERAL,
     _throttle_registration_violations,
@@ -76,11 +70,13 @@ from scripts.module_conventions._routes_throttles import (
     rule_32_throttles,
 )
 from scripts.module_conventions._routes_urls import (
+    THEME_DEV_PROXY_CONFIG,
     THEME_TS_ROOT,
     THEME_TS_TEST_MARKER,
     WIRING_LITERAL_FIELDS,
     _adapter_literal_wiring_violations,
     _declares_literal_wiring,
+    _dev_proxy_mount_literal_violations,
     _module_url_violations,
     _route_name_violations,
     _theme_api_literal_violations,
@@ -126,9 +122,7 @@ __all__ = (
     "RATE_LITERAL",
     "ROLE_ENFORCING_BASE_NAMES",
     "RULE_7_ALLOWED_TEMPLATE_MOUNTS",
-    "SEAM_LIBRARY_LOAD",
-    "THEME_SEAM_TEMPLATE",
-    "THEME_SEAM_TEMPLATES",
+    "THEME_DEV_PROXY_CONFIG",
     "THEME_TS_ROOT",
     "THEME_TS_TEST_MARKER",
     "TRAFFIC_FILTER_TOKENS",
@@ -145,6 +139,7 @@ __all__ = (
     "_declares_permission_classes",
     "_defines_view_class",
     "_defines_view_code",
+    "_dev_proxy_mount_literal_violations",
     "_dotted_name",
     "_effective_methods",
     "_effective_permission_names",
@@ -183,7 +178,6 @@ __all__ = (
     "_view_token",
     "_webhook_view_names",
     "rule_19_authorization",
-    "rule_31_theme_seam",
     "rule_32_throttles",
     "rule_7_urls",
     "rule_8_templates",
@@ -221,6 +215,67 @@ RULE_7_ALLOWED_TEMPLATE_MOUNTS: dict[tuple[str, str], str] = {
     ("generator/templates/templates/404.html.j2", "billing"): (
         "the 404 hint tests the requested path against the module's mount; it declares no route"
     ),
+    ("generator/templates/tests/test_performance_budgets.py.j2", "auth"): (
+        "the generated performance-budget suite requests the documented "
+        "public page; it declares no route"
+    ),
+    ("generator/templates/tests/test_performance_budgets.py.j2", "billing"): (
+        "the generated performance-budget suite requests the documented "
+        "public page; it declares no route"
+    ),
+    ("generator/templates/tests/test_performance_budgets.py.j2", "blog"): (
+        "the generated performance-budget suite requests the documented "
+        "public page; it declares no route"
+    ),
+    ("generator/templates/tests/test_performance_budgets.py.j2", "listings"): (
+        "the generated performance-budget suite requests the documented "
+        "public page; it declares no route"
+    ),
+    ("generator/templates/tests/test_public_caching.py.j2", "auth"): (
+        "the generated public-caching suite requests the documented public "
+        "page; it declares no route"
+    ),
+    ("generator/templates/tests/test_public_caching.py.j2", "billing"): (
+        "the generated public-caching suite requests the documented public "
+        "page; it declares no route"
+    ),
+    ("generator/templates/tests/test_public_caching.py.j2", "blog"): (
+        "the generated public-caching suite requests the documented public "
+        "page; it declares no route"
+    ),
+    ("generator/templates/tests/test_public_caching.py.j2", "listings"): (
+        "the generated public-caching suite requests the documented public "
+        "page; it declares no route"
+    ),
+    ("generator/templates/tests/test_public_caching.py.j2", "social"): (
+        "the generated public-caching suite requests the documented public "
+        "page; it declares no route"
+    ),
+    ("generator/templates/themes/showcase_react/e2e/lighthouse-pages.mjs", "auth"): (
+        "the generated Lighthouse page list filters the documented public "
+        "pages; it declares no route"
+    ),
+    (
+        "generator/templates/themes/showcase_react/e2e/lighthouse-pages.mjs",
+        "billing",
+    ): (
+        "the generated Lighthouse page list filters the documented public "
+        "pages; it declares no route"
+    ),
+    (
+        "generator/templates/themes/showcase_react/e2e/lighthouse-pages.mjs",
+        "blog",
+    ): (
+        "the generated Lighthouse page list filters the documented public "
+        "pages; it declares no route"
+    ),
+    (
+        "generator/templates/themes/showcase_react/e2e/lighthouse-pages.mjs",
+        "listings",
+    ): (
+        "the generated Lighthouse page list filters the documented public "
+        "pages; it declares no route"
+    ),
 }
 
 # Rule 19's listed operator path where a superuser check is sanctioned
@@ -248,6 +303,7 @@ def rule_7_urls(corpus: Corpus) -> list[str]:
     violations.extend(_template_mount_literal_violations(corpus))
     violations.extend(_url_prefix_collision_violations(corpus))
     violations.extend(_theme_api_literal_violations(corpus))
+    violations.extend(_dev_proxy_mount_literal_violations(corpus))
     return violations
 
 

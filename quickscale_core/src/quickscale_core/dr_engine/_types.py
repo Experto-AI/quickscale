@@ -4,7 +4,7 @@ from __future__ import annotations
 
 
 from pathlib import Path
-from quickscale_core.dr_engine.primitives import BackupPolicySnapshot
+from quickscale_core.dr_engine._primitives import BackupPolicySnapshot
 from typing import Any
 from typing import Protocol
 

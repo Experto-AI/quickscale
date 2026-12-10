@@ -10,7 +10,7 @@ def check_dependencies():
     """Check if required dependencies are installed and provide helpful error messages."""
     # Allow tests to simulate missing dependencies
     if (
-        os.environ.get("QUICKSCALE_SIMULATE_MISSING_DEPS") == "1"
+        os.environ.get("QS_SIMULATE_MISSING_DEPS") == "1"
         or os.path.basename(Path.cwd()) == "nodepstest"
     ):
         missing_deps = ["python-decouple", "Django"]

@@ -4,16 +4,20 @@ T1.15 — social admin uses a per-org contract (fail-closed) via
 ``ACTIVE_ORG_SESSION_KEY`` with both ContextVar and DB-level
 ``app.current_org_id`` propagation.
 
-Org selection follows a three-priority source order (via ``TenantModelAdmin``):
+Org selection follows a four-priority source order (via ``TenantModelAdmin``):
   1. VIEW-AS debug session.
   2. Explicit request selection (GET list-filter / POST form field).
   3. Session persistence.
+  4. Platform-operator default (System, else the sole non-personal org), with
+     an "organization not selected" notice; non-operators stay fail-closed.
+  In SaaS mode only the platform operator may resolve a scope; outside SaaS a
+  non-operator must hold a membership in the selected organization.
 
 On PostgreSQL the ``_org_db_context`` context manager wraps every admin
 view in a ``transaction.atomic()`` block that also runs
-``SET LOCAL app.current_org_id`` so that FORCE RLS permits the query.
-On SQLite (test suite) the DB-level steps are no-ops, and the Django-level
-``TenantManager`` scoping via ContextVar is the operative protection.
+``SET LOCAL app.current_org_id`` so that FORCE RLS permits the query.  The
+Django-level ``TenantManager`` scoping via the ContextVar is the parallel
+application-layer protection.
 """
 
 from __future__ import annotations
@@ -24,7 +28,8 @@ from unittest.mock import patch
 import pytest
 from django.contrib import admin
 from django.contrib.admin.sites import AdminSite
-from django.db import connection
+from django.core.cache import cache
+from django.db import connection, transaction
 from django.test import Client, RequestFactory
 from django.test.client import WSGIRequest
 from django.urls import reverse
@@ -45,8 +50,16 @@ from quickscale_modules_orgs.admin import (
     _resolve_active_org_id,
 )
 
-from quickscale_modules_social._contracts import SocialEmbedResolution
+from quickscale_modules_social._contracts import (
+    SOCIAL_EMBEDS_CACHE_KEY,
+    SOCIAL_LINKS_CACHE_KEY,
+    SocialEmbedResolution,
+)
 from quickscale_modules_social.models import SocialEmbed, SocialLink
+from quickscale_modules_social.services import (
+    list_published_social_embeds,
+    list_published_social_links,
+)
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -77,6 +90,34 @@ def _request_with_session(
     for key, value in session_data.items():
         request.session[key] = value  # type: ignore[index]
     return request
+
+
+def _superuser_actor() -> object:
+    """Return a platform-operator actor for the authorized selector."""
+    return type(
+        "FakeUser",
+        (),
+        {
+            "is_superuser": True,
+            "is_authenticated": True,
+            "pk": 1,
+        },
+    )()
+
+
+def _org_cache_key(base_key: str, org_id: object) -> str:
+    """Return the org-partitioned cache key for a social payload."""
+    return f"{base_key}:org:{org_id}"
+
+
+def _bulk_delete_payload(pk: int) -> dict[str, str]:
+    """Return the selected rows and action for Django's bulk-delete form."""
+    return {
+        "action": "delete_selected",
+        "_selected_action": str(pk),
+        "select_across": "0",
+        "index": "0",
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -314,6 +355,7 @@ class TestPerOrgHelpers:
             {"organization": str(org_a.pk)},
         )
         request.session = {ACTIVE_ORG_SESSION_KEY: str(org_b.pk)}  # type: ignore[assignment]
+        request.user = _superuser_actor()
         result = _resolve_active_org_id(request)
         assert result == org_a.pk
 
@@ -326,12 +368,14 @@ class TestPerOrgHelpers:
             {"organization__id__exact": str(org_a.pk)},
         )
         request.session = {ACTIVE_ORG_SESSION_KEY: str(org_b.pk)}  # type: ignore[assignment]
+        request.user = _superuser_actor()
         result = _resolve_active_org_id(request)
         assert result == org_a.pk
 
     def test_resolve_falls_back_to_session(self, rf: RequestFactory, org) -> None:
         """Session value is used when no explicit selection is present."""
         request = _request_with_session(rf, **{ACTIVE_ORG_SESSION_KEY: str(org.pk)})
+        request.user = _superuser_actor()
         result = _resolve_active_org_id(request)
         assert result == org.pk
 
@@ -356,6 +400,7 @@ class TestPerOrgHelpers:
             {"organization": str(org.pk)},
         )
         request.session = {}  # type: ignore[assignment]
+        request.user = _superuser_actor()
         _resolve_active_org_id(request)
         assert request.session.get(ACTIVE_ORG_SESSION_KEY) == str(org.pk)
 
@@ -366,6 +411,7 @@ class TestPerOrgHelpers:
     def test_org_db_context_sets_contextvar(self, rf: RequestFactory, org) -> None:
         """Inside the context manager, the ContextVar should be set."""
         request = _request_with_session(rf, **{ACTIVE_ORG_SESSION_KEY: str(org.id)})
+        request.user = _superuser_actor()
         with _org_db_context(request):
             assert get_current_org_id() == org.id
 
@@ -377,6 +423,7 @@ class TestPerOrgHelpers:
         prior = uuid.uuid4()
         set_current_org_id(prior)
         request = _request_with_session(rf, **{ACTIVE_ORG_SESSION_KEY: str(org.id)})
+        request.user = _superuser_actor()
         with _org_db_context(request):
             assert get_current_org_id() == org.id
         assert get_current_org_id() == prior
@@ -407,6 +454,7 @@ class TestPerOrgHelpers:
         finally:
             set_current_org_id(None)
         request = _request_with_session(rf, **{ACTIVE_ORG_SESSION_KEY: str(org.id)})
+        request.user = _superuser_actor()
         with _org_db_context(request):
             titles = list(SocialLink.objects.all().values_list("title", flat=True))
             assert titles == ["Test Link"]
@@ -419,6 +467,7 @@ class TestPerOrgHelpers:
         prior = uuid.uuid4()
         set_current_org_id(prior)
         request = _request_with_session(rf, **{ACTIVE_ORG_SESSION_KEY: str(org.id)})
+        request.user = _superuser_actor()
         with pytest.raises(RuntimeError):
             with _org_db_context(request):
                 raise RuntimeError("simulated error")
@@ -445,6 +494,7 @@ class TestPerOrgHelpers:
         mock_request = _request_with_session(
             rf, **{ACTIVE_ORG_SESSION_KEY: str(org.id)}
         )
+        mock_request.user = _superuser_actor()
 
         with patch(
             "quickscale_modules_orgs.current_org.set_db_current_org_id"
@@ -762,26 +812,32 @@ class TestSocialAdminEndToEnd:
         assert "Org A Embed" in content
         assert "Org B Embed" not in content
 
-    def test_changelist_shows_empty_when_no_session_org(
-        self, admin_client: Client, org
+    def test_changelist_shows_empty_when_no_default_org(
+        self, admin_client: Client, org_a, org_b
     ) -> None:
-        """The changelist should be empty (fail-closed) when no session org
-        is set."""
-        set_current_org_id(org.id)
-        try:
-            SocialLink.objects.create(
-                title="Some Link",
-                url="https://www.linkedin.com/company/test/",
-                organization=org,
-            )
-        finally:
-            set_current_org_id(None)
+        """Two non-personal orgs without System leave no operator default,
+        so the changelist stays empty and shows the selection notice."""
+        for organization, title in (
+            (org_a, "Org A Link"),
+            (org_b, "Org B Link"),
+        ):
+            set_current_org_id(organization.id)
+            try:
+                SocialLink.objects.create(
+                    title=title,
+                    url=f"https://www.linkedin.com/company/{organization.slug}/",
+                    organization=organization,
+                )
+            finally:
+                set_current_org_id(None)
         _clear_session_org(admin_client)
         response = admin_client.get(
             reverse("admin:quickscale_social_sociallink_changelist")
         )
         content = response.content.decode("utf-8")
-        assert "Some Link" not in content
+        assert "Org A Link" not in content
+        assert "Org B Link" not in content
+        assert "Organization not selected" in content
 
     # ------------------------------------------------------------------
     # Change / delete / history views
@@ -905,6 +961,174 @@ class TestSocialAdminEndToEnd:
 
 
 # ---------------------------------------------------------------------------
+# Bulk-delete cache invalidation
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+class TestSocialAdminBulkDeleteCacheInvalidation:
+    """The real admin bulk action clears only the affected org's cache."""
+
+    def test_link_bulk_delete_invalidates_org_cache_on_commit(
+        self,
+        admin_client: Client,
+        org_a,
+        org_b,
+        django_capture_on_commit_callbacks,
+    ) -> None:
+        """Deleting a link through ``delete_selected`` drops its public payload."""
+        set_current_org_id(org_a.id)
+        try:
+            link_a = SocialLink.objects.create(
+                title="Org A Link",
+                url="https://www.linkedin.com/company/org-a/",
+                organization=org_a,
+            )
+            assert [record.title for record in list_published_social_links()] == [
+                "Org A Link"
+            ]
+        finally:
+            set_current_org_id(None)
+
+        set_current_org_id(org_b.id)
+        try:
+            SocialLink.objects.create(
+                title="Org B Link",
+                url="https://www.linkedin.com/company/org-b/",
+                organization=org_b,
+            )
+            assert [record.title for record in list_published_social_links()] == [
+                "Org B Link"
+            ]
+        finally:
+            set_current_org_id(None)
+
+        org_a_key = _org_cache_key(SOCIAL_LINKS_CACHE_KEY, org_a.id)
+        org_b_key = _org_cache_key(SOCIAL_LINKS_CACHE_KEY, org_b.id)
+        org_b_cached = cache.get(org_b_key)
+        assert cache.get(org_a_key) is not None
+        assert org_b_cached is not None
+
+        _set_session_org(admin_client, org_a.id)
+        changelist_url = reverse("admin:quickscale_social_sociallink_changelist")
+        payload = _bulk_delete_payload(link_a.pk)
+        assert admin_client.post(changelist_url, payload).status_code == 200
+        with django_capture_on_commit_callbacks(execute=True):
+            response = admin_client.post(changelist_url, {**payload, "post": "yes"})
+
+        assert response.status_code == 302
+        assert cache.get(org_a_key) is None
+        assert cache.get(org_b_key) == org_b_cached
+
+        set_current_org_id(org_a.id)
+        try:
+            assert not SocialLink.objects.filter(pk=link_a.pk).exists()
+            assert list_published_social_links() == ()
+        finally:
+            set_current_org_id(None)
+
+        set_current_org_id(org_b.id)
+        try:
+            assert [record.title for record in list_published_social_links()] == [
+                "Org B Link"
+            ]
+        finally:
+            set_current_org_id(None)
+
+    def test_embed_bulk_delete_invalidates_org_cache_on_commit(
+        self,
+        admin_client: Client,
+        org,
+        django_capture_on_commit_callbacks,
+    ) -> None:
+        """Deleting an embed through ``delete_selected`` drops its public payload."""
+        set_current_org_id(org.id)
+        try:
+            embed = SocialEmbed.objects.create(
+                title="Embed to remove",
+                url="https://www.youtube.com/shorts/abc123",
+                organization=org,
+            )
+            assert [record.title for record in list_published_social_embeds()] == [
+                "Embed to remove"
+            ]
+        finally:
+            set_current_org_id(None)
+
+        cache_key = _org_cache_key(SOCIAL_EMBEDS_CACHE_KEY, org.id)
+        assert cache.get(cache_key) is not None
+
+        _set_session_org(admin_client, org.id)
+        changelist_url = reverse("admin:quickscale_social_socialembed_changelist")
+        payload = _bulk_delete_payload(embed.pk)
+        assert admin_client.post(changelist_url, payload).status_code == 200
+        with django_capture_on_commit_callbacks(execute=True):
+            response = admin_client.post(changelist_url, {**payload, "post": "yes"})
+
+        assert response.status_code == 302
+        assert cache.get(cache_key) is None
+
+        set_current_org_id(org.id)
+        try:
+            assert not SocialEmbed.objects.filter(pk=embed.pk).exists()
+            assert list_published_social_embeds() == ()
+        finally:
+            set_current_org_id(None)
+
+
+@pytest.mark.django_db(transaction=True)
+class TestSocialAdminBulkDeleteRollback:
+    """A rolled-back bulk delete leaves the warm cache and rows untouched."""
+
+    def test_rolled_back_bulk_delete_keeps_cache_and_rows(self, rf, org_a) -> None:
+        """The purge is commit-aware, not an immediate write-time effect."""
+        from quickscale_modules_social.admin import SocialLinkAdmin
+
+        set_current_org_id(org_a.id)
+        try:
+            link = SocialLink.objects.create(
+                title="Rolled Back Link",
+                url="https://www.linkedin.com/company/rolled-back/",
+                organization=org_a,
+            )
+            assert [record.title for record in list_published_social_links()] == [
+                "Rolled Back Link"
+            ]
+        finally:
+            set_current_org_id(None)
+
+        cache_key = _org_cache_key(SOCIAL_LINKS_CACHE_KEY, org_a.id)
+        assert cache.get(cache_key) is not None
+
+        admin_instance = SocialLinkAdmin(SocialLink, AdminSite())
+        request = _request_with_session(rf)
+        request._validated_org_id = org_a.id  # type: ignore[attr-defined]
+
+        class _Rollback(Exception):
+            pass
+
+        set_current_org_id(org_a.id)
+        try:
+            queryset = admin_instance.get_queryset(request)
+            with pytest.raises(_Rollback):
+                with transaction.atomic():
+                    admin_instance.delete_queryset(request, queryset)
+                    raise _Rollback
+        finally:
+            set_current_org_id(None)
+
+        assert cache.get(cache_key) is not None
+        set_current_org_id(org_a.id)
+        try:
+            assert SocialLink.objects.filter(pk=link.pk).exists()
+            assert [record.title for record in list_published_social_links()] == [
+                "Rolled Back Link"
+            ]
+        finally:
+            set_current_org_id(None)
+
+
+# ---------------------------------------------------------------------------
 # regression: unknown-org fail-closed with context re-priming
 # ---------------------------------------------------------------------------
 
@@ -986,12 +1210,10 @@ class TestSocialAdminNonexistentOrg:
             "resolve to a real Organization"
         )
 
-    def test_session_with_nonexistent_org_does_not_scrub_session_value(
+    def test_session_with_nonexistent_org_is_cleared(
         self, admin_client: Client, org
     ) -> None:
-        """After viewing the changelist with a nonexistent org UUID, the
-        session value should remain unchanged (the fix ignores but does
-        not clear it)."""
+        """A nonexistent retained organization is stale and is cleared."""
         set_current_org_id(org.id)
         try:
             SocialLink.objects.create(
@@ -1008,12 +1230,8 @@ class TestSocialAdminNonexistentOrg:
 
         admin_client.get(reverse("admin:quickscale_social_sociallink_changelist"))
 
-        # The session should still contain the bogus UUID.
-        session_after = admin_client.session.get(ACTIVE_ORG_SESSION_KEY)
-        assert session_after == str(bogus), (
-            "The session org value should not be scrubbed — the fix "
-            "safely ignores nonexistent orgs instead of clearing them"
-        )
+        # The stale UUID is removed; the request stays unscoped.
+        assert ACTIVE_ORG_SESSION_KEY not in admin_client.session
 
     def test_nonexistent_org_does_not_reprime_contextvar_inside_view(
         self, rf: RequestFactory
@@ -1030,6 +1248,7 @@ class TestSocialAdminNonexistentOrg:
 
         bogus = uuid.uuid4()
         request = _request_with_session(rf, **{ACTIVE_ORG_SESSION_KEY: str(bogus)})
+        request.user = _superuser_actor()
 
         site = AdminSite()
         admin_instance = SocialLinkAdmin(SocialLink, site)
@@ -1091,13 +1310,17 @@ class TestSocialAdminViewAsPriority:
         }  # type: ignore[assignment]
         request.user = type("FakeUser", (), {"is_superuser": False})()
         result = _resolve_active_org_id(request)
-        # Should fall through to session persistence.
-        assert result == org_b.pk
+        # VIEW-AS is ignored, and the SaaS owner-only selector refuses the
+        # admin scope.  The session key is the tenant workspace selection, so
+        # the admin denial leaves it for the tenant middleware.
+        assert result is None
+        assert request.session[ACTIVE_ORG_SESSION_KEY] == str(org_b.pk)
 
     def test_view_as_ignored_when_not_set(self, rf: RequestFactory, org) -> None:
         """When VIEW-AS is not active, falls through to other sources."""
         request = rf.get("/admin/")
         request.session = {ACTIVE_ORG_SESSION_KEY: str(org.pk)}  # type: ignore[assignment]
+        request.user = _superuser_actor()
         result = _resolve_active_org_id(request)
         assert result == org.pk
 

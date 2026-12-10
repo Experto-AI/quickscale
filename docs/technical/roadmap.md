@@ -1,356 +1,498 @@
 # QuickScale Development Roadmap
 
-> **Related docs**: [Decisions](decisions.md) | [Validation policy](validation_policy.md) | [Changelog](../../CHANGELOG.md)
+> Related docs: [v0.91 backlog](roadmap-v91.md) | [Architecture audit](../others/arch-audit.md) | [Technical audit](../others/tech-audit.md) | [Coherence audit](../others/coherence-audit.md) | [Architecture](module_architecture.md) | [Technical guide](development.md) | [Decisions](decisions.md) | [Validation policy](validation_policy.md) | [Changelog](../../CHANGELOG.md)
+>
+> Findings basis: the audits of `90fb85ef` (2026-11-20) — deep-architectural-audit v12
+> (`arch-audit/v12`, run: complete), deep-technical-audit v9 (`tech-audit/v7`, run: complete),
+> deep-coherence-audit v4 (`coherence-audit/v3`, run: partial). The schedule applies the D1 update cutoff.
+>
+> Open work only. This file is the v0.90 release plan; post-release work is the
+> [v0.91 backlog](roadmap-v91.md). Closed work is one line in the CHANGELOG; evidence for each
+> finding lives in the audits.
 
 ## Goal and finish line
 
-Ship 0.89.0 to production. The re-cut 0.89.0 is proven on `bap-web` `develop` (SA191d), the
-orgs pins are fixed (SA328), the cutover plan is approved (SA329), and production runs it
-(SA330) at `SHIP_SHA` `86ba951b`; 0.89.0 is published to PyPI (SA331, 2026-11-01), and the old
-database is retired (SA332). A live 0.88.0 install moves to 0.89.0 on a fresh database. The next
-release clears the open Dependabot advisories (SA333) and lands the post-cutover QuickScale fixes
-(SA334). The property portal (SA153, SA154) can now be re-scheduled (see
-[Deferred — property portal](#deferred-property-portal)).
+1. The env-var rename ships; naming slices N2+ stay out of scope.
+2. Complete the migration-bound work, its verification and both site migrations. The release-only
+   lane can proceed in parallel and joins at SA397. Update-deliverable work follows v0.90.
+3. SA339 stays on the watchlist until a real upload, erasure obligation or MIG move by restore
+   requires a recovery decision.
+4. Every open audit finding is a Tier 1/2 task below or a retained watch with a trigger.
 
-The scheduling table owns track, dependencies, and release requirement. Ticket bodies own
-context, scope, acceptance, and each slice's tier; [CHANGELOG.md](../../CHANGELOG.md) preserves
-history.
+**Invariants kept:** frozen module migration history (schema changes append migrations); immutable
+backups; the server's string form-payload contract; the recorded one-organization/no-ordinary-switcher
+SaaS policy; existing operator gates; user-owned theme edits preserved through adoption guidance.
 
-**Sizing.** Every slice carries an Adaptive tier
-(Adaptive `docs/guides/operator-guide.md` § Planning and implementation):
-Tier 1 is one bounded low-risk concern within direct context fit; Tier 2-fast is a specified
-change with known targets, acceptance, and checks; Tier 2-full is one whose callers, mechanism,
-or environment still need discovery, or that carries an open strategic choice. Audit work is
-sliced to Tier 2, preferably Tier 2-full. SA330 (production, done) and SA332 (retire) are the only
-Tier 3 slices with plan review: their risk is the irreversible operation itself.
+**Not implied:** no release date, new schema conversion, live purge authority cutover or supported scale
+commitment. Earlier verification (0.89.0 closeout) is history, not evidence for these fixes. Audit
+references identify source findings, not evidence that their proposed checks have passed.
+
+## Rules
+
+These rules, Decisions locked, ownership and resuming a track apply to both this plan and the
+[v0.91 backlog](roadmap-v91.md).
+
+- **Sizing.** Apply the Adaptive [operator guide](../../../adaptive/docs/guides/operator-guide.md#planning-and-implementation)
+  and its [canonical task classification](../../../adaptive/agents/Adaptive.agent.md#task-classification).
+  - **Tier 1:** one low-risk concern within context fit (~10,000 lines read, ~2,000 lines changed /
+    20 edit sites, five coupled elements). Medium risk excludes Tier 1.
+  - **Tier 2-fast:** known targets, settled choices, explicit acceptance and credible checks with no
+    environment-sensitive prerequisites.
+  - **Tier 2-full:** bounded discovery and planning are needed (callers, failure paths,
+    PostgreSQL/browser/Docker integration). Most queued work is here. This is not permission for an
+    incompatible transition.
+  - **Agent.** Deliver every task, Tier 2-full included, with Adaptive-mini: its scouts cover the
+    discovery and its plan covers the planning. Do not route a task to the full Adaptive root. The
+    dispatch prompt makes the task's **Gate** line Adaptive-mini's full gate, so the tier checks
+    still run. A delivery merges back only after a clean review. A blocked cycle leaves its delta
+    unmerged in the track worktree and records each open blocking finding (see **Review
+    convergence**) in the task body as a closure criterion.
+  - **No Tier 3 is queued.** Tier 3 is the only tier that would need the full Adaptive root; a task
+    that discovery pushes there is split under the risk stop rule, not escalated or abandoned.
+    Ticket umbrellas with multiple slices are not executable tasks; dispatch
+    one listed slice at a time. Tests, docs and generated output belong to the behavior they deliver.
+- **Plan first.** A task marked **Plan first** must settle a design, contract or placement before
+  code. It runs as two Adaptive-mini cycles. The first is read-only: scouts gather the evidence and
+  the session writes a **Plan** block into the ticket (files, steps, tests and stop conditions),
+  then stops for review. The second implements from that plan. A choice that belongs to
+  the user is never settled inside a plan; it goes to its own decision ticket.
+- **Risk stop rule.** If discovery finds a serious data-loss, authorization or irreversible-transition
+  risk, leave that mutation undone: deliver the bounded evidence or compatible part as this
+  dispatch's slice and queue the rest as its own task. More files than the ticket names is not such
+  a risk; deliver, or split under **Slice size**. A dispatch never stops empty-handed on discovery
+  alone. Never relabel a high-risk change to fit this roadmap.
+- **Never authorized by a ticket:** blind destructive conversion, rewriting frozen migration history,
+  live purge/replay cutover, automatic history backfill, generic orphan deletion, or deletion of the
+  only recoverable copy of data. Cleanup may delete only what it can prove it owns.
+- **Slice size.** About 5 production files / 2 large modules. Each task names its files. Two tasks
+  that share a production file run one after the other, even on different tracks. Exception:
+  append-only step additions to `project_contract.yml` are serialized at merge (rebase on `v90`
+  first), not by dependency edges.
+- **Remove a copy, never only add a station.** A fix removes a duplicate or moves the fact to its
+  owner. A new gate or parity test must retire or derive an existing copy, or name why generation is
+  impossible. Ticket-scoped tooling carries an expiry and is deleted with its ticket.
+- **Execution model.** Each task goes to an Adaptive-mini session that starts from a cold context. Sessions
+  measure state instead of trusting this file. The human approves operator gates only: every push,
+  tag push, Railway change, restore, deletion and PyPI upload, and triages a ticket that stops under
+  **Review convergence**.
+- **Closeout.** Each task closes at the gate its **Gate** line names, from the `change`/`task` tiers
+  in [validation policy](validation_policy.md#validation-tiers); a generator-template change adds a
+  generated-project lane, not the release tier. The release gate (`make ci` or `make ci-e2e`, then
+  `make release-gate`) runs only in SA448 and SA397, and on a task that touches shared build,
+  CI or test infrastructure. A task's tests, docs, operator/user guidance, guard updates, audit
+  reconciliation and one CHANGELOG line are part of that task.
+  A delivery's closure, leads and board sync go in its own merge commit; do not add standalone
+  sync-board commits.
+- **Ticket IDs.** Ticket IDs stay allowed only in the two roadmaps, the audits, `docs/planning/`, commit
+  messages and branch names. Tool self-tests may carry explicit detection examples. Preserve immutable
+  contract IDs and their identity-bearing references, including fixtures that exercise those IDs.
+  Other code, test data and shipped prose use behavior names or a version/date. The sweep checks
+  uppercase, lowercase and IDs inside names with underscore or hyphen separators. List any identity exception by exact
+  location and value, with its compatibility reason, in [ticket-ID exceptions](../planning/ticket-id-exceptions.md).
+- **Threat model.** A task whose code must survive interruption or concurrent use states one
+  **Threat model** line in its scope: interruption at any step then a re-run, the other actors in
+  scope (or none) and what is out of scope. Name every actor the ticket's acceptance or closure
+  criteria already require. Adaptive-mini's review treats a scenario whose actor neither the ticket
+  nor the repository's callers, configuration or supported platforms name as a known limit to
+  document, not a blocker. Without the line, the task runs **Plan first**. Delivery never widens
+  the line; adding an actor is a user decision recorded in the ticket.
+- **Review convergence.** A review finding blocks only when it is a scenario inside the ticket's
+  scope and **Threat model** and comes with a control that fails on the delivered tree. A finding
+  about code the delivery added to answer an earlier finding blocks only on the same terms. Every
+  other finding is a pending lead or a new deferred task, never a closure criterion. A ticket that
+  ends two Adaptive-mini cycles without a clean round, counted across dispatches, salvages and
+  resumes, stops: the next dispatch is the user's triage of each open finding (keep, defer or
+  drop), never another review cycle before that triage. After the triage is recorded in the ticket, the ticket gets
+  one more cycle for the kept findings; if that cycle also ends unclean, it stops for triage again.
+  Merge each slice when it reviews clean instead of holding it for a later cumulative review.
+- **Pending leads.** A non-blocking issue a task discovers is recorded under Deferred and monitored
+  in the roadmap that holds the task, as `- <lead> (found in <ID>)`; it does not grow the task's scope.
+
+## Decisions locked
+
+| Topic | Source | Choice |
+|---|---|---|
+| SaaS organization cardinality and selection | coherence `saas-organization-creation-cardinality`, `saas-workspace-selection-policy` | Follow the existing one-organization/no-ordinary-switcher decision. Storage stays future-capable; existing memberships are preserved. |
+| Apply resume intent | arch `apply-resume-unbound-intent` | Bounded immutable-intent option, not a per-step workflow engine. Changed/unidentified intent refuses; never auto-reset uncertain effects. |
+| Purge authority | arch `media-ownership-unmodeled` | Additive preparation and isolated validation only. Production replay/cutover is unscheduled; see the SA339 activation watch. |
+| Terminal outcomes | coherence `deploy-cancellation-exit-code`, `command-failure-exit-contract` | Terminal declines and operational errors exit nonzero; completed/no-op exits 0; usage errors 2. |
+| v0.90 contents | user decision | One release: env-var rename, M2, M4 and M5. SA397 publishes it after the site migrations pass. |
+| bap-web properties (2026-11-12) | design-system § 7 Open | Stays a project-owned app on the kit partials, not moved into `listings`. |
+| Naming scope this release | [naming plan](../planning/naming-conventions.md), user decision | Package and label slices N2–N13 wait for the migration release after M5 and block nothing; the two sites get a second, mechanical pass for them (N15). |
+| Migration freeze (MIG) | naming plan § migration freeze | Re-freeze at the migration release: one new `0001_initial` per module under its `qs_` label; downstream sites move by a tested operator script or backup and restore. No edits to frozen files. |
+| Module extension model (2026-11-14) | [extension standardization](../planning/module-extension-standardization.md), user decision | Four surfaces: settings, templates, base classes, one behavior mechanism. Behavior goes through a per-module `<Module>Extension` class selected by `QS_<MODULE>_EXTENSION`; events go through post-commit signals; provider swaps are a `get_backend()` method. Each `module.yml` declares `extension_surfaces`. Only notifications migrates now; other modules migrate when a real project needs the extension point. No hook registry. |
+| Kit shell ownership (2026-11-15) | arch `kit-runtime-in-user-owned-files`, coherence `view-as-banner-coverage` | The kit owns the page-shell wiring through `{% qs_shell_head %}` / `{% qs_shell_scripts %}` and a `quickscale_ui.settings` import; user files keep one-line references. The shell renders the VIEW-AS banner once (guarded so it is inert without orgs); module bases stop including it. |
+| Contract step identity (2026-11-15) | arch `contract-step-identity-unbound` | A semantic change to an adopted step's check, targets or class needs a new ID; prose-only edits carry an explicit reviewed marker. Existing IDs stay stable; reissue only where a replay proves a silent rewrite. |
+| Logging and report redaction (2026-11-15) | arch `log-redaction-absent`, tech `kit-report-sink-unthrottled-unredacted` | One policy: a report-field allowlist plus a shared redaction filter at the formatter boundary; no full URL, query token or email address in logs. |
+| Tenant M2M through tables (2026-11-15) | arch `tenant-m2m-through-unprotected` | Derive the classification from relation endpoints now (SA421). The database protection is a one-way schema change and waits for the migration release (MIG) so the tables migrate once; see Deferred and monitored. |
+| Module names in core and kit (2026-11-17) | coherence `core-module-name-references`, arch `core-holds-module-vocabulary` | Audit option (c), hybrid: the restore gate becomes an explicit restore-request parameter (as `decisions.md` already says) and `module_architecture.md` is amended to agree; the purge-journal predicate becomes a capability its consumers declare through the existing registrar; storage imports and the backup-connection env names stay as listed rule 37 exceptions until storage exposes a capability. Env-var names are unchanged; the remainder is tracked under Deferred and monitored. |
+| Recovery authority (2026-11-17, user decision) | arch `media-ownership-unmodeled` option 1, tech watch `lifecycle-lease-host-local` | Restore in Railway and locally and copy production to staging or local. Apply the union of the verified target, artifact, retained-report and reachable source histories so restores preserve known purges. The target lifecycle lease is a PostgreSQL advisory lock. SA339 still covers media identity and retention authority. |
+| Database-loss recovery | [Disaster recovery policy](decisions.md#backup-artifact-format-f5--m10), arch `purge-history-shares-database-fate` | Restore takes priority. The explicit, typed lost-source acknowledgement permits restore with the purge history that survives. After total loss, data purged after the available recovery point may return. Per-purge storage is optional. Recovery plans use frequent backups plus captures after completed organization purges. |
+| Interrupted restore | [Interrupted restore recovery](decisions.md#backup-artifact-format-f5--m10), tech `restore-marker-wedges-deploy-after-failed-pg-restore` | Operator-run diagnostics reconcile proved-safe outcomes. Unresolved outcomes keep deployment blocked. |
+| Public forms notifications | [Notifications Contract](decisions.md#notifications-contract), coherence `post-commit-send-failure-status` | Keep best-effort delivery and the API status behavior. The page says the submission was saved and whether the submitter needs to act. |
+| Restore retry discharge (2026-11-19, team answer) | tech `restore-retry-cannot-clear-after-unresolved-attempt` | A fully successful restore under the lease discharges earlier unresolved attempts: it records them `superseded`, bound to an earlier `started_at` and the held lease generation. `quickscale_orgs_reconcile_restore --clear` keeps refusing them. |
+| Restore-attempt outcome vocabulary (2026-11-19, user decision) | arch watch `restore-attempt-outcome-untyped`, arch hand-off | One outcome constant in code; the column stays a plain `CharField` with no migration. Typed choices wait for MIG. |
+| Public list tie-break (2026-11-19, user decision) | tech `public-list-pagination-non-unique-order`, tech hand-off | Not fixed: publish timestamps carry sub-second precision. Revisit if a seed or bulk import writes equal timestamps; then add `-pk` in the two page views (no migration). |
+| Rule 17 preview (2026-11-19, user decision) | coherence gap 60, question 12 | A read-only default run that reports what the write flag would remove satisfies rule 17; the checker flags a flag-selected write mode with neither a read-only default nor `--dry-run`. The report keeps exit 0. |
+| DR state directory name (2026-11-19, user decision) | coherence `core-module-name-references`, gap 61 | Now: rule 37 reads path-segment literals and lists the three `.quickscale/backups/` sites as exceptions. Later: move DR state to a core-owned directory (SA478, Out of scope). |
+| Recovery lifecycle (2026-11-19, user decision) | arch `recovery-lifecycle-protocol-unowned` option 3 + first step | No erasure obligation is recorded. Delete the legacy lease branches and retired journal write API and freeze the hook set by guard. D10 settles the account case: restores use the backup’s account data and keep organization-purge replay. SA575 documents that boundary and tests it; the former SA483 per-account report returns only on a concrete requirement. |
+| Operator access (2026-11-19, user decision) | arch `operator-authority-multi-path` option 2 + option 3 | Only the platform owner uses `/admin`. Scope activation requires the existing owner authorization in SaaS; outside that owner-only mode, any existing permitted staff path also requires membership. Each switch is audited; the SaaS staff check fails on non-superuser staff. D10 confirms owner-only access for both sites. The `operator_scope` seam is a watch. |
+| Background work (2026-11-19, user decision) | arch `async-work-has-no-owner` option 3 | Accept the single service. Serve a maintenance 503 while the replay marker is set. D4 uses exclusive CLI or one-off-job restores with traffic drained for M5. The application maintenance response lands after release. Django 6 Tasks (DB backend) is the watch's promotion path. |
+| Privilege mode (2026-11-19, user decision) | arch `privilege-mode-multi-decider` option 1 | One `runtime` decider and one privileged-command set; role sync moves to predeploy; the web launcher strips `DATABASE_URL` before starting the server. |
+| Generated-project upgrades (2026-11-19, user decision) | arch `upgrade-path-manual-ledger` option 1 + retirement | DB URL/role selection, launcher env checks, dev-proxy routes and env-name reads move behind package calls (one line in the user file). Under D14, retire eligible checks older than the migrated v0.90 baseline after proving that baseline’s direct upgrade. A merge updater is a watch. |
+| Parity gates (2026-11-19, user decision) | arch `parity-gates-instead-of-single-source` options 1 + 2 | Derive instead of pin wherever wave F touches a copy; one cleanup task (SA490); the "remove a copy" rule in Rules. |
+| Media privacy (2026-11-19, user decision) | arch red flag (public media URLs) | D10 confirms both sites use public assets only for this rollout. Revisit signed URLs or a public/private storage split when a site plans its first private upload. The required generated lockfile closes the separate lockfile red flag. |
+| Env-var naming (ENV) | naming plan G3, G4 | (1) Every QuickScale-defined variable uses `QS_`; `QUICKSCALE_*` is retired. (2) Database names use `_DB_`, never `_DATABASE_` (URLs are `*_DB_URL`). (3) Module variables are `QS_<MODULE>_*`, module name as in its package. (4) Only platform-provided names are exempt; today only `DATABASE_URL`. No fallback reads of old names. Repo-internal names (tooling env vars, shell and private constants) use `_QS_*` (2026-11-07). |
+| Migration hazard placement (2026-11-29, user decision) | [project migration procedure](project_migration_procedure.md) | Keep all seven deferred slices after release; no slice moves before migration. Each hazard keeps its recorded avoiding workflow: (1) reconcile experto's desired state and regenerate wiring first, verify the new modules' routes and migrations, and preserve the pending recovery; (2) verify effective Auth routes and rendered metadata on the migrated fixture, keep both sites' direct allauth mounts, and escalate any alias the canonical resolver cannot support; (3) drain traffic and use exclusive maintenance for restore drills, with no live restore without a supported route and proved artifact and target; (4) use apply or update on a clean committed checkout, avoid removal, settle a pending journal or recovery instead of discarding it, and check apply/deploy admission or the recovery record rather than `quickscale status` for a pending apply recovery; (5) inspect effective forms field definitions and reserved names after seeding, adopt `/forms/api/contact/submit/`, and exercise the contact POST; (6) verify adoption witnesses and package proof at the owning seam and record any stale witness; (7) treat any restore as an operator-gated step with a chosen supported route and a proved artifact and target, and do not use the routed command as a fixture shortcut. |
+| Migration recipient and swap (2026-12-05, user decision) | [project migration procedure](project_migration_procedure.md#1-binding-rules) | Every migration builds a fresh recipient from the candidate in `~/code/<site>-v<release>`; the donor stays read-only. After the maintainer approves Phase 4 the agent swaps: donor renamed to `~/code/<site>-pre-v<release>` as an untouched backup, recipient renamed to `~/code/<site>`, the donor's history fetched from the backup and merged into the recipient's own repository (`-s ours --allow-unrelated-histories`, never a moved `.git`, so `quickscale update` keeps its subtree evidence), and `quickscale update` proven on the result. Module-only upkeep afterwards stays the in-place Maintenance route. experto-ai-web moves into a recipient inside SA599. |
+
+**Global constraints:** every changed emitted or runtime contract is assessed against the vintage gate,
+with required adoption steps in its owning task, preserving user edits and lockstep consumers. Do not
+infer that every module-only change needs an emitted-file step. Close a linked coherence gap with both
+rejecting and accepting controls; do not mark historical unverified items resolved because these pass.
+
+**Seams kept:** `OrgCreateForm.save` as the shared creation boundary; the existing session-writing view
+for organization selection; `dr_engine` internals behind a module-neutral port; module-owned idempotent
+purge executors; Compose as the owner of its project's containers.
+
+### Audit decisions confirmed
+
+| Decision | Selected policy |
+|---|---|
+| D1 (A) · Migration cutoff | A supported QuickScale package upgrade, sealed `quickscale update`, and normal redeploy count as downstream delivery when both sites can adopt the change without editing their own files. This supersedes the blanket wave-F migration order. |
+| D2 (A) · Project recovery | Apply, update, remove and deploy share locked admission against unfinished work. Each operation keeps its own recovery record and continuation rules. |
+| D3 (A) · Forward restore | Use an empty replacement or prove the existing target compatible before any destructive step. Refuse incompatible targets before replacing data. |
+| D4 (A) · Restore execution | Drain ordinary traffic for M5. An operator runs the restore through the CLI or a scoped one-off job. Confirm previous writers have terminated before retrying. Prove automatic writer fencing separately after release. |
+| D5 (B) · Backup retention | Serialize prune, rollback-pin changes and restore source use under exclusive maintenance. Suspend competing retention jobs for M5, preserve pins, and refuse overlapping operations. Concurrent per-artifact claims are outside the adopted design. |
+| D6 (A) · Release promotion | Build once, install and verify the exact distribution files, confirm those files on TestPyPI, then promote them to PyPI. Preserve the documented manual production-only path with exact-file verification and its existing approval. |
+| D7 (A) · Anonymous Auth metadata | Serve titles and explicit noindex for anonymous sign-in, sign-up and account recovery. |
+| D8 (A) · Readiness | Check the prerequisites for the configured service, including the database cache table when that backend is selected. Process liveness remains independent. |
+| D9 (A) · Billing dashboard | Wire both existing controls. Open the Stripe portal for management and allow direct cancellation in QuickScale with the existing permission and confirmation rules. |
+| D10 · Site policy | Both sites use owner-only admin and public assets only. Expiring links and separate private storage are future options if a private-media use case appears. Restore account data as held in the available backup, with no maximum data-loss window required and no account-erasure replay requirement. Continue replaying verified organization-purge history under the existing policy. |
+| D11 (A) · Notifications disable | Preserve configured provider settings while disabling QuickScale sends. |
+| D12 (A) · Bodyless JSON actions | Accept an absent body and validate supplied content through the shared JSON policy before mutation. |
+| D13 (A) · CLI exit codes | Return 1 for underlying command failure and preserve the original status in redacted diagnostics. Reserve 2 for QuickScale usage errors. |
+| D14 (C) · Direct upgrade floor | Support direct upgrades from the migrated v0.90 baseline only. Document the intermediate migration or adoption path for older projects, including v0.89. Keep historical adoption evidence and retire only obsolete active checks after proving the supported path. |
+| D15 (A) · Apply checkpoints | Keep existing persisted IDs. The operator-run CLI's named stages re-observe their prerequisites when resumed, with no second workflow ledger. |
 
 ## Schedule and parallel execution
+
+The schedule reflects the confirmed audit decisions. Required **Before migration** and **Before
+publication** work join at SA397. **After release** work lives in the
+[v0.91 backlog](roadmap-v91.md), targets `v91` and can merge before SA397 only under the early
+lane rule.
+
+**Early post-release lane (`v91`).** An After release task with all prerequisites satisfied and no
+dependency on SA397 can be delivered before publication. It merges into the `v91` integration
+branch, never into `v90`, so the release candidate and SA448's verification stay unchanged. Merge
+`v90` into `v91` after every `v90` merge and resolve conflicts there. After SA397 closes
+publication and merges the release into `main`, merge `main` into `v91`.
+
+**Two boards.** This file is the v0.90 board, edited on `v90` only; a `v90` → `v91` merge takes
+`v90`'s side of it. `roadmap-v91.md` is the post-release board, edited on `v91` only (its copy on
+`v90` is the split-time snapshot). A `v91` delivery records its closure, leads and board sync in
+`roadmap-v91.md` on `v91`, with no commit on `v90`. Check the backlog with
+`--roadmap docs/technical/roadmap-v91.md --upstream docs/technical/roadmap.md` so its edges to
+SA397 and other release tickets resolve. A task with an SA397 prerequisite waits for
+publication closeout. Track 1 runs its chain to SA397 before any early work.
+
+Use the installed [update contract](user_manual.md#what-quickscale-update-changes-and-what-stays-yours)
+to place work. A compatible sealed module, package runtime called by the migrated site, or managed
+output goes after release under D1, with the two migrated v0.90 site shapes covered by SA573. User-owned launchers, Dockerfile,
+starter pages, settings, Vite entrypoints and site-owned overrides need a migration-time change
+when they are affected. A separate tool release cannot fix an already-run migration, build or
+publication. Upstream-only improvements that do not affect those operations go after release.
 
 <a id="scheduling-table"></a>
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA332 | Retire the old production database and exposed credentials | 2 | — | Required |
-| SA333 | Clear the open Dependabot advisories in the generated React theme lock | 2 | — | Required |
-| SA334 | Land the post-cutover QuickScale fixes (tenant admin, notifications, React shell route) | 2 | SA333 | Required |
-| SA277 | Define the upgrade path for newer projects as `website_migration` code plus a maintained prompt | 3 | — | Optional |
+| SA397 | Release v0.90 | 1 | — | Required |
 
-Track numbers map to worktrees: **1 = wt-track1**, **2 = wt-track2**, **3 = wt-track3**.
+A dash means the task consumes no other open task. Table order adds no edges. SA619, SA620 and
+SA621 merged into `v90` on their own on 2026-12-09 after clean reviews and their focused gates;
+the SA620 tree passed the unmodified `make check` before its merge
+([validation policy](validation_policy.md#candidate-review-and-integration)). Track N uses
+`../quickscale-wt-trackN`. Integrate migration and publication work into `v90` and post-release
+work into `v91`. The readiness tool reports the written queue head and its open dependencies.
+If an idle track's head is blocked, move an eligible task to the queue head and sync the board
+before starting it. Use an earlier eligible phase first. When an earlier phase has only blocked
+work, temporarily move its blocked entries behind the selected task in the board while keeping
+their delivery phase in their task bodies. Check the task's integration branch and release
+eligibility before starting. Leave an in-progress track and its queue head in place. Validate
+publication work against a stable fixture revision while migration work changes product files. Prepare
+separate databases, Compose projects, ports and build output paths. Shared validation runs after
+a join and reads the merged files.
+
+### Track board
+
+| Track | Before migration | Before publication | After release |
+|---|---|---|---|
+| 1 | — | SA397 | — |
+| 2 | — | — | — |
+| 3 | — | — | — |
+| 4 | — | — | — |
 
 ```text
-Track 1: — (portal deferred)
-Track 2: SA331 (publish) done ─► SA332 (retire) ─► SA333 (advisories) ─► SA334 (post-cutover fixes)
-Track 3: SA277 (a) done ─► SA277 (b)
-     portal (deferred): publication ─► SA153 ─► SA154
+         Before migration                Before publication     After release
+Track 1: — ► SA397 ► —
+Track 2: — ► — ► —
+Track 3: — ► — ► —
+Track 4: — ► — ► —
+Next ready work: none ready
 ```
 
-Arrows are queue order; table dependencies gate ticket completion. SA277 (a) is complete; only
-(b) remains, unblocked by SA330 acceptance. SA330 shipped exactly `SHIP_SHA` `86ba951b`, the
-tree § S3b proved on `develop` (including the SA328 pin refresh and the listings-off gate); a
-defect found there follows the release re-entry loop (fix, re-cut, re-proof). Module migration
-history is frozen: a module schema change ships as a new migration, and SA153's tables live in
-the project-owned extension as `0002+` migrations.
+| Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
+|---|---|---|---|---|---|---|
+| 1 | SA397 | in progress; SA397 candidate restamped and orgs resealed 2026-12-09 — release tier, site binding, publication and Phase 7 closeout remain with the operator | yes: SA397 (candidate restamped and seals refreshed 2026-12-09; publication, site binding and Phase 7 closeout await the operator) | release tier on the final tagged tree: installed and generated behavior; TestPyPI promotion and Phase 7 live closeout | into `v90`, then the tagged history into `main`; tag push, site binding and upload are operator-gated | — |
+| 2 | — | no queued work | — | — | — | — |
+| 3 | — | no queued work | — | — | — | — |
+| 4 | — | no queued work | — | — | — | — |
 
-### Track states
+### Audit integration and sizing
 
-| Track | Next ticket / slice | Can start | Can finish | Can merge |
-|---|---|---|---|---|
-| 1 | — (portal deferred) | no: nothing queued | no: nothing queued | yes |
-| 2 | SA332, then SA333 | yes: 0.89.0 published | SA332: operator gates; SA333: yes | yes |
-| 3 | SA277 (b) | yes: SA330 accepted | yes: cutover evidence available | yes |
+| Architecture finding | Root change and delivery boundary |
+|---|---|
+| `privilege-mode-multi-decider` · Privileged database roles | Only the per-site serving recheck remains, as a watch under Deferred and monitored. |
+| `independently-rebuilt-release-candidates` · Release artifacts | SA397's closeout check re-attests the released bytes on the tag. |
+
+The other architecture findings map to post-release tasks in the
+[v0.91 backlog](roadmap-v91.md#audit-integration-and-sizing).
+
+Tier 2-full covers bounded caller discovery, integration or state planning inside one
+Adaptive-mini delivery. Tier 2-fast
+entries have known targets and focused acceptance. Each task owns tests and contract/adoption
+evidence with its change. Shared CI, test infrastructure and release-build tasks use the
+release-tier checks in Rules. Generated output also takes the generated-project lane.
+Production database or storage risk is bounded by read-only checks, preflight refusal,
+compatible behavior or scratch rehearsals. Archive, schema migration and replay fencing are
+separate proofs. Artifact deletion claims and delegation changes require further review before
+production activation. An implementation task whose deployment would still have high-risk
+failure modes must return to the sizing and risk rules before any live transition.
 
 ### Ownership and merge coordination
 
-- Track 1: generated-project templates, the theme and managed hooks, release workflows, and
-  the deferred portal.
-- Track 2: `bap-web` cutover and 0.89.0 publication (SA328–SA332), with joint publication and deployment; dependency
-  manifests, locks and advisory disposition; module runtime code and tests in billing, CRM, orgs,
-  auth, storage, forms, listings and notifications.
-- Track 3: `website_migration/`, apply/update state and CLI commands, the contract-vintage gate,
-  backups and `dr_engine`, module manifests/READMEs, repository gates, supported-version
-  fixtures, versioned upgrade prompt, and upgrade decision/operator guidance.
-- One delivery candidate per track; serialize merges into `v89`.
-- **Conflict surface:** this roadmap, CHANGELOG, the three audits, `project_contract.yml`,
-  `decisions.md`, and `bap-web`'s dependency lock.
-  Reconcile after each merge and run the consistency test.
-- Docker-heavy work follows the [execution policy](validation_policy.md#candidate-review-and-integration).
+- Track 1 owns generated templates, runtime launch and vintage contracts, kit internals, migration
+  tooling, the runtime credential boundary and milestone/roadmap closeout. Track 2 owns orgs and auth
+  module behavior, conventions and release/CI proof. Track 3 owns project operation admission, CLI
+  apply and deploy workflow, and DR internals after release. Track 4 owns Forms, CRM, Billing, Blog,
+  Social and Notifications module behavior.
+- Before concurrent dispatch, record concrete repo-relative write paths in the task or its Plan,
+  including tests, templates, generated inputs, and shared configuration. Treat unproven overlap
+  as discovery work until both owners can establish disjoint scopes or add a dependency.
+- Cross-track files follow explicit edges.
+- Queue one active delivery per track and serialize shared policy docs, CHANGELOG, audit reports,
+  gate files and `project_contract.yml` appends during merge. If a task discovers a shared production
+  file or reads a file another task is changing, add a dependency before running them concurrently.
+  Run shared checks against the joined revision. See the
+  [execution policy](validation_policy.md#candidate-review-and-integration).
 
 ### Resuming a track
 
-Measure state; do not read it from this planner. Check the branch, divergence from `v89`, staged
-and untracked changes, and any merge in progress. Preserve work before reconciling: commit an
-explicit reviewed file list as a labeled WIP checkpoint; never `git add .`, auto-drop a stash, or
-reset/checkout destructively. Merge `v89` into the worktree, resolve there, run the consistency
-suite, and merge only the reviewed delivery through the serialized queue.
+Before using this file's next-task state, check the branch, its divergence from `v90`, staged and
+untracked changes and any merge in progress. Preserve work: checkpoint an explicit file list; never
+`git add .`, drop a stash or reset destructively. When a ticket retires a slice, its commits stay on
+an `archive/<id>-<slice>` branch, and only then may the track checkout move to the integration branch. Merge the task's integration branch (`v90`, or
+`v91` for an early post-release task) into the track checkout and resolve there. Recheck prerequisites and write ownership, run
+the roadmap consistency suite and the task's focused checks. Merge only the reviewed delivery through
+the serialized queue, then update the track states.
 
 ## Work
 
-### Track 2 — cutover
+Paths are starting points, not permission for unbounded changes. Every task includes its regression
+tests, relevant guards, user/operator guidance, audit reconciliation and one CHANGELOG line on delivery.
+Close a task with `[x]`, collapse it to its title; a finding closes after its last slice, not its first.
 
-**Cutover context (SA328–SA332).** The old `bap-web` (`~/code/bap-web-old`) served production on
-Railway project `bap-web` with no users and no production submissions until the 2026-10-31 switch.
-The regenerated `bap-web` (`~/code/bap-web`) declares `auth`, `listings`, `forms`, `analytics`,
-`notifications`, `orgs`, and `storage`, the `properties` app, and the six BAP forms. The cutover
-ran **in place**: per environment, a new PostgreSQL 18 service restored from
-`~/bap-cutover/new-2026-10-22.dump`, new variables, and a force-push over the unrelated history
-(kept as `legacy-main`, `legacy-develop`, `v-legacy`); the old PostgreSQL 17 service stays as the
-rollback until SA332 retirement, and DNS is never touched. `develop` runs `86ba951b` with public
-listings off (rehearsed 2026-10-23; re-proved 2026-10-31). The procedure is
-`bap-web/CUTOVER.md`; the switch record is `bap-web/docs/sa330-cutover.md`. Secrets
-live in `~/bap-cutover/` (mode 600), never printed or committed. After Railway's 2026-10-21
-incident every old variable is exposed: none is carried, and the old PostgreSQL 17 credentials
-are retired after the cutover. A QuickScale defect follows the release re-entry loop; a project
-defect is fixed in `bap-web`. `bap-web` keeps SA153 (h) (public property head, crawler summary,
-sitemap, robots). **Operator decisions (2026-10-30, extended 2026-10-31):** production stores
-media on local disk (`QUICKSCALE_ALLOW_LOCAL_MEDIA=1`, ephemeral across redeploys; revisit when
-real uploads start); acceptance proves anonymous submissions only (public requests resolve the
-System organization regardless of session state; use a private window); public listings stay off
-(`PUBLIC_LISTINGS_ENABLED=False`, variable only; the static `/properties/` sitemap entry is an
-accepted exception); F-004 is fixed before publication.
+**Reading a task (cold-start guide).**
 
-**Execution model.** Each ticket is handed to an AI session from a cold context; the human only
-approves operator gates (every push, tag push, Railway change, restore, deletion, and PyPI
-upload). Each session starts by measuring state (branches, tags, `origin/develop`,
-`origin/main`, Railway deployment) rather than trusting this text, and ends with a handoff
-note in `bap-web/docs/` and an update to its ticket here.
+- **Finding slugs.** A finding such as `contract-step-identity-unbound` is a heading in the named audit
+  (`arch` → [arch-audit.md](../others/arch-audit.md), `tech` → [tech-audit.md](../others/tech-audit.md),
+  `coherence` → [coherence-audit.md](../others/coherence-audit.md)). Read that finding's evidence,
+  options and acceptance check before planning. "Option N" means the numbered option in that finding.
+- **Rule numbers.** "Rule 37" and "rule 5" are rows in
+  [module_conventions.md](module_conventions.md). They are enforced by
+  `scripts/check_module_conventions.py` and `scripts/module_conventions/`.
+- **Gates.** "Task tier" and "release tier" are the tiers in
+  [validation policy](validation_policy.md#validation-tiers). The vintage gate is
+  `scripts/check_project_contract_vintage.py` (`make check-project-contract-vintage`). The
+  generated-project lane renders a fresh project and runs its checks. To probe one offline, see
+  `QS_SKIP_POETRY_LOCK=1` in [development.md](development.md).
+- **Compact entries.** **Ownership** names the Files and **Audit** is the `why →` line. With no
+  **Gate** line, the gate is task tier plus the generated-project lane for templates, the vintage
+  gate for contract steps, and release tier for shared CI/build/test infrastructure. `why →` is
+  the reason a task is scheduled, not extra scope.
+- **Paths.** From the repo root; recheck them with `git ls-files` before editing.
 
-- [x] **SA191d — Prove 0.89.0 on `bap-web` `develop` (re-proof).**
+### Track 1 — Release gate and publication
 
-  `bap-web` adopted the re-cut splits and pushed `main` `34551d4f`
-  to `develop` (operator gate); CI `41103839564` passed the test, frontend-lint and
-  tenant-isolation jobs, and the develop acceptance passed. The 2026-10-30 advisory
-  refresh required `89da9a17` (`zod` 4.6.7, dev `undici` and
-  `postcss-selector-parser` patched); CI `41108598169` passed, the audits are clean
-  (the hosted CI has no audit jobs), and the acceptance re-passed with no W007.
-  `develop` runs `89da9a17` (Tier 2-full).
+- [x] **SA476 — Verify the migration-bound audit fixes and place the findings. Tier 2-full, Track 1.**
 
-- [x] **SA328 — Fix the stale orgs-module action pins (F-004) before publication.**
+- [x] **SA619 — Release-gate: split the core runtime settings module below the quality cap. Tier 2-fast, Track 1.**
 
-- [x] **SA329 — Prepare and review the production cutover plan.**
+- [x] **SA620 — Release-gate: split the orgs admin module below the quality cap. Tier 2-full, Track 1.**
 
-  Operator-approved 2026-10-31 at `SHIP_SHA` `86ba951b`. Handoff:
-  `bap-web/docs/sa329-cutover-plan.md`.
+- [ ] **SA397 — Release v0.90. Tier 2-full, Track 1.**
+  **Scope:** consume the final site evidence and the SA547/SA577 publication proof. Follow
+  [publish Phases 6–7](publish_procedure.md#phase-6--publish) on `v90` using the stamped,
+  sealed candidate recorded below. Bind both site handoffs to it and re-prove any affected
+  behavior before publishing if its tracked tree or split refs change. Run the
+  release-tier commands on the final tagged tree, verify the installed candidate and promote the
+  retained bytes. After publication, run the Phase 7 closeout on the exact released files and
+  merge the tagged history into `main` by merge or fast-forward. Merge `main` into `v91` and run
+  its task-tier checks. Carry this file's open pending leads into the backlog's Deferred and
+  monitored list, then replace `roadmap.md` on `v91` with `roadmap-v91.md`, renamed, so the
+  backlog becomes the next release plan. Tag push, any reseal push, and package upload are operator-gated.
+  <a id="v090-candidate-identity"></a>
+  **Candidate identity (retired v0.90 record).** Restamped 2026-12-07 so bap-web migrates on the
+  post-stamp fixes: `0.90.0` = `4e54bdc6e0669502e85f01b24c21d83bbc166144` on `v90` (the orgs
+  rejoin merge on top of the SA608 merge `56232315b`), local annotated tag (not pushed). `make check`
+  passed on `dd3f37a28`; the SA608 merge after it changed tooling and docs only (no package source
+  outside the `adaptive.rules.md` files). The release tier has **not** run on this stamp; it reruns
+  here on the final tagged tree. Two `make build` runs from a clean checkout of the tag gave the same
+  hashes: `quickscale` `a2993396266c5b478ef77c28f8a25dba0cfc2ce5536d8efcc105df60de2c9a41`
+  (unchanged), `quickscale_cli` `3a5108f92a14b699896f1dbec13a8b4ec6ebba8856c032eecc79228896bef381`,
+  `quickscale_core` `4f1edd7fae565f712021dc1d5e1f6308857b70da99fd2047cf502ce4eb92a70c` and
+  `quickscale_ui` `930f00b88090a259cf8d4b8f0756234cc711b953c5783da6d743b75fad379691` (unchanged).
+  The core wheel ships `quickscale_core.runtime.preflight` (`abf9556a7`) and the CLI the pre-upload
+  vendor-credential refusal. The twelve seals `splits/<module>-module/0.90.0` resolve to analytics
+  `265904c953ebf35dd94343f0f96d4c2a9ede37bf`, auth `f2a9796f602eb6f3e7e47dd6cbb9c43165dc6fb2`,
+  backups `75943d83780be9790da93a8d1c054bb4b566433e`, billing
+  `73690598fad6d8e6050ec41989320208cfcf9a08`, blog `853b0d630f2081547be12d0f732a714e1b8ec79c`,
+  crm `22e328aeb5e50ad0520f7470dedacac84aa7d247`, forms `f4e8b4e93184f279d8392b71dcfb903b55881b4b`,
+  listings `77a3cd2a5f400799602be43eb909f5ff09505bdc`, notifications
+  `1974c79f2d62f8ebff09d4b2200eb179a6725748`, orgs `afa467973fb496140de1b7aadaccc1bcdf04f50b`
+  (resealed 2026-12-07 for `84b6931e4`; the stale `7f6d23533` seal was deleted locally and on the
+  remote), social `e65356cca8080c8dc0ff242602d3bc4260f9909e` and storage
+  `553622115530fe5bae809ff99a3b5d696abc74a0`; `make check-module-seals VERSION=0.90.0` passed
+  twelve of twelve after the reseal.
+  **Previous stamp:** `ed98fbd28025593f3e78c5df25b752d79eae0010`, with `quickscale_cli`
+  `97b72951aa7d1e1271c2d33f1611ad6e15e09727edb49a4102a07c33a3267d31`, `quickscale_core`
+  `e1d3fe2deaf75fbb12b9e23fafe0c04aa3c0d77372636ad46eb642f09f4d996a` and the orgs seal
+  `7f6d23533ba6789db7e65de23fb5cbbd890684af`. experto-ai-web is live on that
+  stamp plus a core wheel rebuilt from `v90` and the fixed CLI; before publication it pins the
+  restamped wheel set and CLI and re-proves the affected checks.
+  **Site evidence:** experto-ai-web's `CUTOVER.md` (`45017b3`, site `41d6e3a`) and bap-web's
+  (`8cafc93`, site `d0b63f0`, built on `4e54bdc6e`). bap-web's (a2) accepted a CLI wheel that is
+  content-identical to the tag but not byte-identical to the recorded digest; recheck the CLI
+  byte digest here. Bind both site handoffs to the
+  final stamp before publication, and restamp again (moving the local tag, republishing and
+  resealing any changed module) if `v90` changes a package or module first.
+  **Progress 2026-12-09 — candidate restamped and orgs resealed; publication remains.** The
+  maintainer approved the orgs re-entry and the action-pin refresh. The generated CI pins moved to
+  `actions/setup-node` v7.2.0 under a new `release-2026-12-09-action-pins` informational step, and
+  the local `0.90.0` tag was restamped to the orgs rejoin merge `508990380` (not pushed). The orgs
+  `0.90.0` seal was deleted locally and remotely, the split branch republished to `2f753465442a`,
+  and the orgs seal recreated; `make release-check-module-seals` passes twelve of twelve. Phase 4a
+  passed on the split branches (all-module apply, migrations, health/ready 200, public routes, the
+  orgs admin index/add 200) and the override-free candidate applied from the sealed tags; Phase 4b
+  was deferred by maintainer decision on the recorded experto-ai-web and bap-web handoffs. The
+  release tier ran on this tree: the CLI E2E lane flaked under the concurrent `make ci-e2e`
+  (`Failed to start services`) and passed alone and serially; the other ci-e2e lanes and
+  `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1` are green. Tag push, site binding,
+  TestPyPI/PyPI promotion and the Phase 7 closeout remain the operator's. The tree with SA620
+  passed the unmodified `make check` before its merge-back; the per-task gates are focused
+  evidence, not waivers.
+  **Files** `CHANGELOG.md`, `docs/releases/`, version pins. **Acceptance:** the actual tag candidate
+  passes installed and generated behavior, the normal promotion verifies TestPyPI, and the Phase 7
+  live closeout matches every expected release file on both indexes (PyPI alone only on the
+  documented production-only route).
+  **Dependencies:** none (SA620 landed). **Sizing:** release mechanics only. **Gate:** release tier.
+  **Audit** `independently-rebuilt-release-candidates`. why → finish-line goal 2
 
-- [x] **SA330 — Cut over production to the regenerated `bap-web` in place.**
+### Track 2 — Release-gate docs split
 
-- [x] **SA331 — Publish 0.89.0 to PyPI.**
+- [x] **SA621 — Release-gate: split the authoritative decisions document below its cap. Tier 2-full, Track 2.**
 
-  After production acceptance, publish 0.89.0 per
-  [publish_procedure.md](publish_procedure.md) Phases 6–7 from the sealed state production
-  runs: confirm the `0.89.0` tag is at `HEAD` and matches the shipped wheel, finalize the
-  CHANGELOG line, push the tag (operator gate; this triggers PyPI), verify the PyPI release
-  and a clean install, then close out (merge `v89` to `main`). PyPI publication is
-  irreversible (Tier 2-full).
+## Out of scope for this release
 
-  Progress (2026-11-01): the sealed state matches the shipped core and the recorded module
-  identities. The shipped core wheel (`sha256 952c6460…`) contains 286 files byte-identical
-  to `HEAD`; the 12 remote split branches equal their local branches and `0.89.0` seal tags,
-  and `bap-web`'s recorded module commits match those tips. The project-local notifications
-  hot-patch (`b3d45589`, recorded under *Deferred — notifications webhook, admin and generated
-  email defaults*) is not part of the seal and is excluded from this comparison. The
-  CHANGELOG line already reads as a published release; the release note stays "Prepared"
-  until the push. The local `0.89.0` tag is at `294ce230`, 11 commits behind `HEAD`; the
-  intervening commits change only this roadmap and its consistency test, so the product tree
-  matches. Remaining operator gates: finalize the release note, re-point the tag to `HEAD`,
-  push it (triggers PyPI), verify the release and a clean install, then merge `v89` to
-  `main`.
-
-  Done (2026-11-01): the first tag push failed the tag E2E and publish runs; the fixes landed on
-  `develop` first (generated tenant-isolation suite skips via `unittest.SkipTest`, E2E Node/pnpm
-  and local core wheelhouse for the Docker job, two order/timing-dependent tests, and
-  `quickscale manage --help` outside a project), then `main` and the re-pointed `0.89.0` tag at
-  `e6e82153` ("v0.89.0: QuickScale 0.89.0"). CI, E2E and Publish to PyPI passed;
-  `quickscale`, `quickscale-core` and `quickscale-cli` 0.89.0 are on PyPI, the GitHub release is
-  published, and a clean `pip install quickscale==0.89.0` reports 0.89.0.
-
-- [ ] **SA332 — Retire the old production database and exposed credentials.**
-
-  After SA330 acceptance and a separate operator gate, execute § S4 step 6:
-  delete the develop Resend webhook and old PostgreSQL 17 service, retire exposed credentials,
-  then rename the new service/volume after 48 hours; verify health and the retained dump/refs.
-  **Tier 3: plan review required** — deleting the old database irreversibly removes live rollback.
-
-  Progress (2026-10-31, operator-requested): production's old PostgreSQL 17 service `Postgres`
-  (`39a653de`) and its volume `postgres-volume` (`734689eb`) are deleted, after confirming
-  `bap-web` only points at `postgres-wzz.railway.internal` and that
-  `~/bap-cutover/old-2026-10-31.dump` is readable (23 tables of data). `/ready/` stayed 200.
-  Still to do: the develop Resend webhook, retiring the exposed credentials, any old
-  database on `develop`, and the 48-hour rename.
-
-### Track 2 — next release
-
-- [ ] **SA333 — Clear the open Dependabot advisories in the generated React theme lock.**
-
-  GitHub reports 8 open alerts (5 high, 3 moderate on 2026-11-01), all in
-  `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/pnpm-lock.yaml`:
-  `undici` 8.11.2 (GHSA-4w7w-5xrc-9h26, GHSA-2m5v-pch6-74hx, GHSA-qrxm-fqhp-jwvm,
-  GHSA-xjj6-f33q-929c, GHSA-9fm3-97px-rjf6; patched 8.12.2), `zod` 3.25.76 (GHSA-mrhx-c7xc-m3w5;
-  patched 4.6.6), `postcss-selector-parser` 6.1.4 (GHSA-rj75-hqrm-r3gf; patched 6.1.5) and
-  `minimatch` 10.2.6 (GHSA-g3hv-75wg-m249; patched 11.0.1). `zod` is a runtime dependency
-  (`package.json.j2` `^3.25.0`), so its fix is a major upgrade to 4.x and must port the theme's
-  schemas; the others are transitive and move through lock refreshes or `pnpm.overrides`.
-  `bap-web` already carries `zod` 4.6.7 and the patched `undici`/`postcss-selector-parser`
-  (SA191d). Template changes need a `project_contract.yml` adoption step and the SA90 emission
-  manifest refresh.
-
-  **Acceptance:** the Dependabot alert list for the repository is empty (or each remaining alert
-  is dismissed with a recorded reason); `pnpm audit` on a freshly generated `showcase_react`
-  project is clean; the theme's lint, type-check, vitest and E2E checks pass; the contract
-  adoption step names the upgraded packages (Tier 2-fast; Tier 2-full if the `zod` 4 port
-  reaches generated module hooks).
-
-- [ ] **SA334 — Land the post-cutover QuickScale fixes (tenant admin, notifications, React shell route).**
-
-  Deliver, as upstream module and core changes, the three items recorded after SA330:
-  [tenant admin default organization](#deferred--tenant-admin-default-organization-quickscale-orgs-module),
-  [notifications webhook, admin and generated email defaults](#deferred--notifications-webhook-admin-and-generated-email-defaults-quickscale)
-  and [React shell route positional argument](#deferred--react-shell-route-passes-a-positional-argument-quickscale-core-runtime).
-  Each section's acceptance applies; `bap-web` then drops its local notifications hot-patch
-  (`b3d45589`) by updating QuickScale (Tier 2-fast per item).
-
-### Track 3 — upgrade path
-
-- [ ] **SA277 — Define the upgrade path for newer projects as `website_migration` code plus a maintained prompt.**
-
-  One upgrade path in two stages:
-  `website_migration` does what it can mechanically; the prompt-driven port (`MIGRATION_PROMPT.md`,
-  `CUTOVER.md`) handles what it reports it could not.
-
-  **Acceptance:** decisions record the two-stage path (the gap ledger is the prompt's input, so
-  neither stage repeats the other), the boundary rule (a gap that recurs across releases moves
-  into code; a one-off stays in the prompt), the revocation trigger (a second long-lived project
-  or a template security fix), and the steps-per-release count to watch, trending toward zero
-  (58 declared steps on 2026-10-23). Operator docs do not duplicate steps either stage covers.
-  Decisions say that supporting further projects meets the "second long-lived project"
-  revocation trigger. "Website migration" is the name throughout (the `website_migration`
-  package, CLI commands, docs and tests).
-
-  **Slices:**
-  - [x] (a) Renamed "beta migration" to "website migration" (`website_migration` in code, CLI,
-    docs and tests); recorded the two-stage path, boundary rule and revocation triggers in
-    decisions; removed operator steps either stage covers (Tier 2-fast).
-  - [ ] (b) After SA330, confirm them and the steps count against the cutover
-    evidence; validate links and smoke instructions (Tier 1).
-
-## Deferred constraints and references
-
-The [architecture audit](../others/arch-audit.md) and [technical audit](../others/tech-audit.md) own
-deferred findings, watch notes, and their growth triggers; items stay there until a trigger fires.
-Standing scope rules, presence contracts, and resource safeguards live in [decisions](decisions.md)
-and [validation policy](validation_policy.md#candidate-review-and-integration).
-
-### Deferred — bap-web post-cutover follow-ups
-
-Project-owned follow-ups after SA330 acceptance; they are not QuickScale tickets.
-
-- Omit the static `/properties/` sitemap entry while public listings are disabled; it currently
-  serves a not-found page with HTTP 200.
-- Delete the 12 demo listings from the production database (operator-gated).
-
-### Deferred — tenant admin default organization (QuickScale, orgs module)
-
-Found after SA330 (2026-10-31): production `/admin/` shows empty Forms and Form submissions
-changelists although the submission exists (`__system__`). Not a data defect: `TenantModelAdmin`
-(`quickscale_modules_orgs/admin.py`) resolves the organization from VIEW-AS, then the
-`organization__id__exact` filter, then the session, and otherwise fails closed (empty list,
-HTTP 200). `develop` showed rows only because that admin session had already picked an
-organization; a fresh production session had none. Workaround: choose **System** in the
-changelist's "organization" filter, or use VIEW-AS on System in Organizations.
-
-Fix (Tier 2-fast; a module change, so after SA331 per the frozen-release rule, or through the
-re-entry loop if the operator deems it blocking): when a platform operator has no resolved
-organization and exactly one non-personal organization exists, or the System organization
-exists, default to it, and show an "organization not selected" notice instead of a silent empty
-list. **Acceptance:** a fresh superuser session lists System forms and submissions under the
-restricted runtime role; non-operators still fail closed; tests cover both.
-
-### Deferred — notifications webhook, admin and generated email defaults (QuickScale)
-
-Found after SA330 (2026-11-01) on production `bap-web`; hot-patched in `bap-web`'s copy of
-the notifications module (`b3d45589`), which the next module update overwrites, so the same fix
-must land upstream. Module changes, so after SA331 per the frozen-release rule. Three defects:
-
-1. **Admin 500.** `/admin/quickscale_notifications/notificationmessage/<id>/change/` raises
-   `FieldError: Unknown field(s) (recipient_count)`. `ReadOnlyAdminMixin.get_readonly_fields`
-   (`quickscale_core/runtime/admin.py`) returns model fields plus `_extra_readonly_fields` and
-   ignores `readonly_fields`, so the computed `recipient_count` in `NotificationMessageAdmin`'s
-   fieldsets is treated as an editable form field. Fix: declare it in `_extra_readonly_fields`
-   (and consider making the mixin honor `readonly_fields`, auditing every module admin that
-   uses it).
-2. **Webhook rejects mail it did not send.** Resend posts events for every email on the
-   account (Django error mail, auth mail) and any subscribed `contact.*` events.
-   `_resolve_webhook_delivery` raises `NotificationWebhookError` (400 `webhook_payload_invalid`)
-   when no `NotificationDelivery` matches, and non-email events fail field extraction, so
-   Resend retries and can eventually disable the endpoint. Fix: acknowledge correctly signed
-   unmatched or non-`email.*` events with 200 `{"status": "ignored"}`; keep 400 for signature
-   and malformed-payload errors.
-3. **Invented email domains in generated projects.**
-   `generator/templates/project_name/settings/production.py.j2` falls back to
-   `noreply@`/`server@`/`admin@{{ project_name }}.com`. On `bap-web` `ADMINS` went to
-   `admin@bap-web.com` (no DNS), so production error mail bounced unseen. Fix: derive the
-   fallbacks from the notifications sender when the module is present, otherwise require
-   `ADMIN_EMAIL` (or leave `ADMINS` empty) instead of inventing a domain.
-
-**Acceptance:** the message change view renders under test; signed unmatched and `contact.*`
-events return 200 `ignored` while bad signatures and malformed payloads still return 400; a
-generated project contains no `{{ project_name }}.com` address; `bap-web`'s local patch is
-replaced by the upstream module on its next update (Tier 2-fast).
-
-### Deferred — React shell route passes a positional argument (QuickScale, core runtime)
-
-Found after SA330 (2026-11-01): production `bap-web` `/settings` and `/profile` return 500
-`TypeError: react_shell_view() takes 1 positional argument but 2 were given`.
-`compose_managed_urlpatterns` (`quickscale_core/runtime/urls.py`) registers
-`re_path(r"^(profile|settings)/?$", react_shell_view)`; the capturing group passes the matched
-segment positionally. The generated `TemplateView.as_view()` shell tolerates it, but a project
-that owns a function view `def react_shell_view(request)` (as `bap-web` does) crashes. Core change,
-so after SA331 per the frozen-release rule.
-
-Fix (Tier 1): use a non-capturing group `r"^(?:profile|settings)/?$"` and audit the other shell
-`re_path` routes (core and manifest `spa_routes` emitted by `module_wiring.py`) for capturing
-groups. **Acceptance:** a test resolves `/settings` and `/profile` against a request-only function
-view and gets 200; no shell route passes positional arguments; `bap-web` picks up the fix by
-updating QuickScale, with no project-side change.
-
+<a id="out-of-scope"></a>
 <a id="deferred-property-portal"></a>
 
-### Deferred — property portal (Track 1)
+Deferred scope (the property portal, the module-name remainders, SA587, SA588 and the naming
+migration slices N2–N15) is listed in the [v0.91 backlog](roadmap-v91.md#out-of-scope).
 
-Not scheduled. Resumes only when SA330 has passed and 0.89.0 is published; it is then re-added to the
-scheduling table on top of the deployed `bap-web`.
+<a id="deferred-constraints-and-references"></a>
 
-**SA153 — Deliver the first property portal using project-owned extensions.**
+## Deferred and monitored
 
-Target `buenosairesproperties.com` with one React public property surface over a project-owned
-JSON read API under the [extension contract](module-extension.md), building on the React pages
-and `/api/properties/` the port carried over. No public API in `listings`, no generic property
-behavior in generated projects. Module-coupled data on new pages comes through the generated managed
-hooks, and project-owned tenant views
-run in the generated isolation lane.
+Post-release watches are in the [v0.91 backlog](roadmap-v91.md#deferred-and-monitored).
 
-**Acceptance:** the served documents (per-request head and crawler summary), the sitemap and
-robots views, and the search → detail → inquiry journey with organization isolation pass on the
-deployed site, and the extension/tenant declarations pass in `manage.py check`.
+| Watch item | Track on promotion | Trigger and disposition |
+|---|---|---|
+| Delivered on `v91` only (tech/coherence `extension-example-registration-idempotence`, coherence `generated-lockstep-floor-release-patch`, `release-wheel-dependency-rewrite-parity`, `starter-rendering-guides-current`, tech `e2e-wheel-transitive-input-trigger-gap`, `global-install-activation-loses-previous`, `secret-scan-acquisition-temp-leak`, `plan-custom-config-next-command`, coherence `forms-admin-anonymous-status-documentation`, `module-json-action-input-policy`, `cli-development-child-exit-contract`, `cli-container-failure-diagnostics`) | 1 | SA550, SA549, SA548, SA560, SA562, SA563, SA561, SA556, SA566, SA558, SA589 and SA586 landed on `v91`; the `v90` code and audit entries stay open until the release branches join. No `v90` dispatch or backport. Copied extension receivers require owner adoption. |
+| Privilege-mode serving boundary residual (arch `privilege-mode-multi-decider`) | 1 | SA485 removes the inherited superuser URLs from the serving process and moves role provisioning to predeploy; recheck each migrated site's image and environment so no superuser URL remains in a serving-visible file or on the serving service, and keep maintenance work in a separate operator job. Promote to a task if a site cannot. |
+| SA339 production activation and database-loss recovery (arch `purge-history-shares-database-fate`) | 3 | First real upload or erasure, an established erasure obligation, or a MIG move by restore. Confirm retention authority, media identity, backup cadence, post-purge captures and the tested recovery procedure. D10 accepts the available recovery point for both sites and confirms verified organization-purge replay. |
+| Production local media (arch `production-local-media-flag`) | 1 | D10 confirms both sites serve public assets only. Revisit the local-media exception when a site plans uploads that change its deployment assumptions. A private upload triggers the signed-link or separate-storage decision before it ships. |
+| Saved-report restore source (arch `restore-source-evidence-unbound`) | 3 | A replacement restore from a saved report/archive pair that was not exported together from one catalog capture. M5 drills use catalog-backed artifacts or a pair exported together. On promotion: pass the report fingerprint through both adapters to the archive materializer and refuse a mismatch before target effects (option 1, Tier 2-full). |
+| Coherence policy questions and companion leads | 1–3 | Escalate the blog missing-org fallback and orgs confirmation policy before changing those user-visible behaviors (Track 2). Use SA557 for the scoped snapshot casts. Revisit contract `minimum` semantics before any historical pin sweep that would change compatibility (Track 1), and template translation scope when a localization consumer exists (Track 1). Validate remaining hand-offs at their owning seam before promotion, including first observed stuck backup dispatch or lost delivery (Tracks 3 and 2), a measured SDK latency breach (Track 2), and a site-owned override preventing the Billing and Forms fixes from reaching the site (the site ports; the procedure's [port and configuration](project_migration_procedure.md#port-and-configuration) edge cases name the masking surfaces). The `http-api-shape` coverage watch stays. |
+| Unresolved restore attempts block recovery entries (tech `restore-retry-cannot-clear-after-unresolved-attempt`) | 3 | A real recovery needs to clear an attempt after the writer is proved stopped, or the writer authority fencing watch in the v0.91 backlog is promoted and its isolated proofs land. Until then the M5 runbook keeps deployment blocked and escalates. |
 
-**Slices:**
-- (j) Close search → detail → inquiry gaps; test organization isolation
-  under the restricted role and the extension declarations, with module data accessed through
-  the managed hooks (Tier 2-full).
-- (f) After (j), deploy and re-prove that journey on the live site
-  with operator approval and a tested deploy-revert path (Tier 2-full).
+- `quickscale status` reports a project with a pending apply recovery as clean applied state; `quickscale apply` and `quickscale deploy railway` are the detecting boundaries. (found in SA579)
+- The backups adapter reads its retained-report catalog before the engine's empty-target preflight, so a genuinely schema-empty replacement target fails closed; successful schema-empty support is a Track 3 follow-up deferred to the v91 owner. (found in SA448)
+- The hashed media owner is not bound to the exact backend image reference through Apply's census handoff and dispatch; the child recomputes the owner and can differ after `QS_RESOURCE_PREFIX` injection. A CLI package fix, so D1 places it after release; deferred to v91 by the 2026-11-30 triage. (found in SA448)
+- The media-volume adoption guidance does not prove the recreation selects the inspected physical volume before removal; the step tells the operator to use the inspected volume and forbids `down -v`. Once released, a prose-only edit to that step carries the reviewed marker (Contract step identity); deferred to v91 by the 2026-11-30 triage. (found in SA448)
+- `test_immediate_children_preserve_status_and_cleanup[success]` in `scripts/test_provision_ci_postgres.py` can fail under the aggregate's load (`cannot verify the process group of a live child`, `~/qs-evidence/sa597/ci-e2e-4.log`) and passes alone; the fake `ps` window races `/bin/true`'s exit. (found in SA597)
+- On a host without an IPv6 default route, Docker Hub pulls of `docker/dockerfile:1` can pick an IPv6 address and fail `network is unreachable`, reddening the CLI E2E lane (`ci-e2e-6.log`). (found in SA597)
+- A first `quickscale apply` whose Docker startup fails (here while the frontend container was still installing npm packages) leaves a stale `.quickscale/state.lock` and Compose `.pending` marker, and the retry then refuses re-attachment for lack of saved target evidence; the startup failure reason was also not kept in the captured log. (found in SA448)
+- The orgs admin add form refuses an unselected Organization (`---------`) with a 403 "You cannot add records for the selected organization." instead of a field error; `_explicit_org_selection` treats an empty POST value as a malformed selection, contrary to `_explicit_org_from_request`'s docstring ("empty sources are skipped"). (found in SA448)
+- `quickscale_backups_restore --snapshot-id` cannot restore into a different database whose catalog lacks the snapshot row, and `--file` is always refused; a cross-database restore today runs only through the DR adapter (`quickscale dr execute --database`). A fresh target also needs `QS_RUNTIME_DB_PASSWORD` for `predeploy.sh` to grant the runtime role. Document both in the restore runbook. (found in SA448)
+- `quickscale manage <command>` reported "Container not running" against a healthy local stack, while `docker compose exec backend python manage.py …` worked. (found in SA448)
+- Orgs' four-worker integration run can leave a worker database behind when a threaded test still holds a session at teardown; pytest-django reports the failed `DROP DATABASE` as a warning and the run passes. (found in SA614)
+- `quickscale_cli/tests/utils/test_compose_namespace_recovery.py::test_startup_binding_survives_parent_exit_under_a_changed_namespace` assumes port 8000 is free and fails while another project publishes it; make the fixture pick a free port or document the requirement. (found in SA615a)
+- `scripts/test_ci_local_parallel.py::test_signals_in_serial_foreground_mode_do_not_use_worker_trap[TERM]` is flaky under load: it reported the lint worker alive after SIGTERM in the aggregate run and passed alone on retry; harden the death wait or mark it load-sensitive. (found in SA615a)
+- The Apply `.railway` auto-deploy path still keys on a `.railway` directory the Railway CLI no longer writes; align it with the deploy's link and recovery flow as a v0.91 task. (found in SA596)
+- The `quickscale apply --split-ref` override resolves remote branches only: a sealed `splits/<module>-module/<version>` tag passed to it is refused before embedding, so sealed tags must use the default version-tag path. Document the distinction between pre-seal branch overrides and sealed tags. (found in SA395)
+- experto-ai-web's host make targets source `.env` with `set -a` after inheriting the shell, while Docker Compose gives the shell precedence, so a shell-exported `QS_DB_HOST_PORT` that differs from `.env` can publish one port while the fixture phases use another; the site's `.env` sets no port today. Deferred by the 2026-12-04 triage. (found in SA395)
+- A project data migration that writes FORCE-RLS tenant rows must run inside `org_scope(...)`: the generated tenant-isolation lane builds its test database as the NOBYPASSRLS runtime role and refuses an unscoped insert, while privileged deploy migrations hide it (experto's `case_studies` seed, fixed in the site). Add the rule to organizations.md's non-request paths and the migration procedure's Phase 3 carry notes. (found in SA395)
+- A hosted CI lane that loads experto-ai-web's built-asset pages and contact submit and fails on uncaught exceptions, console errors, CSP violations or non-200 scripts/stylesheets would catch production-policy breakage the local gates miss; queue it as its own site task after SA599. (found in SA599)
+- The kit's vendored icon set has no `map-pin` or `clock`; the contact info cards use the closest `compass` and `bell` icons until the kit grows the two. (found in SA599)
+- The deployed live build omits the design layer's Playfair `font-accent` value and the home hero's dark overlay gradient (its classes do not render); the migrated marketing pages match the live computed look (body font, raw hero image). Revisit when the site adopts those design-layer values. (found in SA599)
+- `quickscale deploy railway` uploads a project whose target database records migrations under the pre-0.88 module labels (`quickscale_modules_<name>`), and the pre-deploy then fails with `InconsistentMigrationHistory`; a read of the target's `django_migrations` before upload could refuse and name the route (data carry or fresh schema). experto's production took a fresh schema. (found in SA395)
+- On a Railway service that serves only a custom domain, the deploy cannot generate a `*.up.railway.app` domain, warns, leaves `ALLOWED_HOSTS` unchanged, and its summary still lists "Public domain generated". (found in SA395)
+- A generated project's fresh database keeps Django's `example.com` Site, which the sitemap and allauth mail use; seeding the Site from `SITE_BASE_URL` would remove the manual Phase 5 step. (found in SA395)
+- The website-migration tool refuses a project-owned app whose migration depends on another app or that declares no models; the experto `case_studies` app was carried by hand. Design that shape into the tool or keep it a recorded prompt step. (found in SA599)
+- The fresh scaffold's generated backend tests absent from the pre-recipient site branch (performance budgets and public caching) are not carried, so the site suite keeps the branch's counts; reconcile them with slice (5)'s retirement work. (found in SA599)
+- The generated-Dockerfile security gate still renders a full showcase_react project because `ProjectGenerator` assembles its template context inside `_generate_project`; a single-template render needs that context extracted first. (found in SA605)
+- `quickscale_core/tests/test_e2e_full_workflow.py::TestDockerIntegration::test_backend_image_reuse_and_warm_build` can fail when a generated frontend container exits during `quickscale up --no-cache` under concurrent load; it passed alone in 387 s on the same tree. (found in SA611)
+- `make check-fast` selects only the local check gates, so a UI-only change selects no gate even though the release-only `ui-snapshots` gate names `quickscale_ui/src/**`; work that needs that gate still runs `make ui-snapshots` or the release tier. (found in SA608)
+- The bap-web donor carries the 0.90 package-owned production settings while it still pins quickscale-core 0.89.0, so its production-settings image build (the Dockerfile's `collectstatic` step) fails until the recipient pins the candidate in (a2); keep the donor read-only and do not build or run its production image before the swap. (found in SA396)
+- The website-migration iterate run executes its blocking `makemigrations` step with the `.env.example` runtime-role URL, so a host without the declared `quickscale_runtime` role fails password authentication; create the role or export a working `QS_RUNTIME_DB_URL` before the run. (found in SA396)
+- The website-migration handoff prompt lists a copy-into-the-existing-repository cutover instead of the procedure's folder swap; follow the procedure's swap and never the generated copy step. (found in SA396)
+- The bap-web recipient's bare `poetry run pytest` fails before the suite at `CREATE DATABASE test_bap_web` because the host runtime role lacks CREATEDB; run the queued Phase 4 backend checks through the recipient's `make test-backend`/`QS_TEST_ENV` together with a database-creating test connection (the procedure's local-only setup or a dedicated role with CREATEDB). (found in SA396)
+- `quickscale apply` run from a recipient folder whose name differs from the project slug generates a nested `<slug>/` project instead of applying in place; the migration relies on the iterate regeneration, and a desired-state change in the recipient needs the project-folder-name path or a supported in-place route. (found in SA396)
+- Hosted CI still duplicates harness suites: `ci.yml` runs `make test-integration-worker-pool` and `make test-ci-local-parallel` in its `test` job, which depends on the separate `check-gate-suites` job, and `publish.yml` runs `make test-integration-worker-pool` after `make check-gate-suites` in the same job. (found in SA609)
+- A relative `scripts/test_e2e.sh` invocation fails before sourcing the lane helpers when `CDPATH` contains the repo root, because the script-directory lookup runs `cd` before `pwd`; the lookup predates SA612 and the retained lock path no longer depends on it. (found in SA612)
+- When an interrupted overlapped `make ci` stage's leader exits first, the cleanup tracks only the leader, so its descendant test processes can outlive the handler and lose their handoff and stage logs; track each stage's process group (`kill -- -PGID`, `pgrep -g`) and add an after-leader-exit control. Deferred by the 2026-12-08 triage. (found in SA615)
+- A paired retry does not record a coverage failure discovered during its replay; the next full stage run records it. (found in SA615)
+- An interrupted paired retry restores the pre-retry record; a concurrent writer during the retry is outside its supported actors. (found in SA615)
+- `scripts/test_e2e_parallel.py::test_memory_guard_can_be_disabled` observed one active E2E lane instead of two under the full `make ci` static aggregate; it passed alone on the task tree and on `v90`. Harden the overlap wait or mark it load-sensitive. (found in SA615)
+- The `sa391b-island-review` contract content check still names the retired SPA entry `frontend/src/main.tsx`; the migrated project resolves module-island dependencies through the surviving `frontend/src/alpine.ts` entry, so `quickscale status` keeps reporting the recorded step. (found in SA396)
+- The failed-Alpine fallback detects a missing Alpine bundle, not a failed boot of a loaded bundle, so a failed boot script leaves the contact form cloaked and the mobile menu inert; a failed bundle load recovers. (found in SA396)
 
-**SA154 — Property-portal capabilities to promote when a project needs them (after SA153).**
+**Audit-side watches.** The [architecture](../others/arch-audit.md),
+[technical](../others/tech-audit.md) and [coherence](../others/coherence-audit.md) audits retain
+watchlist entries and their promotion triggers. The module-name remainder maps to SA445–SA447 and
+SA457 in the [v0.91 backlog](roadmap-v91.md#out-of-scope).
 
-Tier 1 inventory review only: promote reusable property/React pages, translations, maps,
-saved searches, profiles, syndication, media, paid placement, cross-links or full-text search
-only for a concrete consumer, with bounded acceptance, dependencies and a track. Otherwise
-drop the item. Tenant schema changes use incremental migrations on the frozen history.
+**Coverage limits.** Units not `complete`: arch `operability-cost-and-capacity`,
+`frontend-interaction-a11y` (sampled); tech III, V, VII, X (sampled); coherence modules
+B C D G M O R S(pending) T V, cli D E J K O R T, django-commands J, http E F H I K S T V, ui A M O P
+Q R, generated L O R, deployment B, validation M N, release U, adoption R. Continuation run: none
+scheduled; the merged-candidate verification covers the changed migration seams; release/U remote approval and provenance remain.
+Hosted behavior and both site configurations need same-basis evidence.
 
-**Unscheduled — React-theme browser coverage (Track 1, Tier 2-full per ordered slice).**
-When activated: (A) wire `pnpm test:e2e` into generated CI and prove the existing smoke;
-(B) add named journeys with passing browser checks; (C) add a depth-capped link crawler with
-bounded traversal tests; (D) run the journeys on Docker within the E2E budget. Each consumes
-its predecessor; no open-ended full-site crawl.
+## References
+
+- Audits: [architecture](../others/arch-audit.md), [technical](../others/tech-audit.md), [coherence](../others/coherence-audit.md)
+- [Adaptive operator guide](../../../adaptive/docs/guides/operator-guide.md)
+- [Decisions](decisions.md), [Validation policy](validation_policy.md), [Module extension](module-extension.md)
+- [v0.91 backlog](roadmap-v91.md), [Ticket-ID exceptions](../planning/ticket-id-exceptions.md)
 
 Changes to this schedule must pass
-`poetry run pytest quickscale_core/tests/test_roadmap_consistency.py -q -o addopts= --no-cov`.
+`poetry run python scripts/roadmap_tool.py check` and
+`poetry run python scripts/roadmap_tool.py sync --check`; audit links are checked with
+`poetry run python scripts/roadmap_tool.py check-audits --upstream docs/technical/roadmap-v91.md`;
+the controls run as `poetry run pytest scripts/test_roadmap_tool.py -q -o addopts= --no-cov`.
+Roadmap tool: `ready [--json]` reports track readiness; a track is in progress while its worktree has
+uncommitted changes or commits the base branch lacks, or its state row records progress;
+`check-audits` checks audit and roadmap finding links; `sync` writes the board.

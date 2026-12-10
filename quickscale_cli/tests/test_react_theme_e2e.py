@@ -125,7 +125,7 @@ def _scoped_react_docker_image(repo_root: Path, resource_scope: str) -> Iterator
         yield
     finally:
         cleanup_environment = os.environ.copy()
-        cleanup_environment.pop("QUICKSCALE_BACKEND_IMAGE_DIGEST", None)
+        cleanup_environment.pop("QS_BACKEND_IMAGE_DIGEST", None)
         cleanup_result = subprocess.run(
             [
                 str(repo_root / "scripts" / "test_e2e.sh"),
@@ -195,8 +195,10 @@ class TestReactThemeUserWorkflow:
             assert os.path.exists("frontend/package.json")
             assert os.path.exists("frontend/vite.config.ts")
             assert os.path.exists("frontend/tsconfig.json")
-            assert os.path.exists("frontend/src/App.tsx")
-            assert os.path.exists("frontend/src/main.tsx")
+            assert os.path.exists("frontend/src/index.css")
+            assert os.path.exists("frontend/src/alpine.ts")
+            assert os.path.exists("frontend/src/analytics.ts")
+            assert os.path.exists("templates/dashboard.html")
 
     def test_generated_react_project_structure_complete(self, tmp_path):
         """
@@ -244,40 +246,38 @@ class TestReactThemeUserWorkflow:
         # TypeScript configuration
         assert (frontend / "tsconfig.json").exists()
 
-        # Styling
-        assert (frontend / "tailwind.config.js").exists()
-        assert (frontend / "postcss.config.js").exists()
+        # Styling: Tailwind 4 compiles through the Vite plugin
+        assert not (frontend / "tailwind.config.js").exists()
+        assert not (frontend / "postcss.config.js").exists()
+        assert (frontend / "design" / "tokens.css").exists()
+        assert (frontend / "src" / "quickscaleSources.css").exists()
 
         # shadcn/ui configuration
         assert (frontend / "components.json").exists()
 
-        # Source files
+        # Build-time source files (the SPA is retired)
         src = frontend / "src"
         assert src.is_dir()
-        assert (src / "main.tsx").exists()
-        assert (src / "App.tsx").exists()
         assert (src / "index.css").exists()
+        assert (src / "alpine.ts").exists()
+        assert (src / "analytics.ts").exists()
+        assert not (src / "App.tsx").exists()
+        assert not (src / "main.tsx").exists()
 
-        # Component utilities (shadcn/ui)
-        assert (src / "lib" / "utils.ts").exists()
+        # The Django-rendered theme pages
+        for template_name in (
+            "base.html",
+            "dashboard.html",
+            "profile.html",
+            "settings.html",
+        ):
+            assert (project_path / "templates" / template_name).exists(), template_name
 
-        # Components directory
-        assert (src / "components").is_dir()
+    def test_generated_theme_branding_uses_project_name(self, tmp_path):
+        """Generated Django pages carry the requested project name.
 
-    def test_generated_react_branding_uses_project_name(self, tmp_path):
-        """Generated React UI branding should use the requested project name.
-
-        Post-SA113: project branding is supplied by the generated Django
-        template (templates/index.html) which injects
-        window.__QUICKSCALE__ with the projectName at runtime.
-        useModules.ts consumes validated runtime config rather than
-        embedding the project name directly.
-
-        SA114-REV-004: Strengthened assertions:
-          - Exact projectName binding in the Django template
-          - Recursive scan of ALL frontend/src/ files for forbidden
-            project-name literal leakage
-          - Additional QuickScale forbidden-branding scan
+        The theme's pages render the name server-side; the build-time
+        frontend source stays project-agnostic and never embeds it.
         """
         generator = ProjectGenerator(theme="showcase_react")
         project_name = "my_real_project_name"
@@ -285,91 +285,27 @@ class TestReactThemeUserWorkflow:
 
         generator.generate(project_name, project_path)
 
-        # ── Runtime config consumption proof ────────────────────────
-        # useModules.ts must consume validated runtime config via
-        # validateQuickScaleConfig() and reference the QuickScaleConfig
-        # interface — not embed the project name as a literal.
-        use_modules_content = (
-            project_path / "frontend" / "src" / "hooks" / "useModules.ts"
-        ).read_text()
-        assert "validateQuickScaleConfig" in use_modules_content
-        assert "projectName" in use_modules_content
-        assert "QuickScaleConfig" in use_modules_content
-
-        # Dashboard.tsx and Sidebar.tsx read projectName from
-        # useProjectConfig() runtime config rather than embedding the name
-        dashboard_content = (
-            project_path / "frontend" / "src" / "pages" / "Dashboard.tsx"
-        ).read_text()
-        sidebar_content = (
-            project_path / "frontend" / "src" / "components" / "layout" / "Sidebar.tsx"
-        ).read_text()
-        assert "useProjectConfig" in dashboard_content
-        assert "projectName" in dashboard_content
-        assert "useProjectConfig" in sidebar_content
-        assert "projectName" in sidebar_content
-
-        # ── Exact projectName binding proof in the Django template ──
-        # The template (templates/index.html.j2 → templates/index.html)
-        # injects projectName: "{{ project_name }}" into the
-        # window.__QUICKSCALE__ runtime config.  After generation, the
-        # rendered template must contain the exact binding pattern.
-        index_template = (project_path / "templates" / "index.html").read_text()
-        assert project_name in index_template
-        assert "window.__QUICKSCALE__" in index_template
-        # Exact binding: projectName: "my_real_project_name"
-        exact_binding = f'projectName: "{project_name}"'
-        assert exact_binding in index_template, (
-            f"Expected exact projectName binding {exact_binding!r} not found "
-            "in generated templates/index.html — the project name may appear "
-            "elsewhere in the template but not as the window.__QUICKSCALE__ "
-            "projectName injection"
-        )
-        # Prove the binding is inside the window.__QUICKSCALE__ config object
-        qs_start = index_template.find("window.__QUICKSCALE__")
-        qs_context_window = index_template[qs_start : qs_start + 500]
-        assert exact_binding in qs_context_window, (
-            f"projectName binding {exact_binding!r} not found inside the "
-            "window.__QUICKSCALE__ runtime config context — name may "
-            "appear elsewhere in the template but not as the intended injection"
-        )
+        dashboard = (project_path / "templates" / "dashboard.html").read_text()
+        assert f"Welcome to {project_name}" in dashboard
+        base = (project_path / "templates" / "base.html").read_text()
+        assert project_name in base
 
         # ── Recursive scan: project_name literal forbidden in frontend source ──
-        # Every generated frontend/src/ file must NOT contain the project
-        # name as a literal string — it must flow through the runtime
-        # window.__QUICKSCALE__ seam only.
         frontend_src = project_path / "frontend" / "src"
         leaked_files: list[str] = []
         for src_path in sorted(frontend_src.rglob("*")):
             if not src_path.is_file():
                 continue
-            # Skip vite-env.d.ts (type declaration, no branding concern)
             if src_path.name == "vite-env.d.ts":
                 continue
             content = src_path.read_text()
             if project_name in content:
                 leaked_files.append(str(src_path.relative_to(project_path)))
-        assert not leaked_files, (
-            f"Project name {project_name!r} leaked into the following frontend "
-            f"source files as a hardcoded literal ({len(leaked_files)} files): "
-            f"{', '.join(leaked_files)}"
-        )
 
-        # ── Forbidden QuickScale branding scan ──────────────────────
-        # Verify that stale QuickScale-internal placeholder text does not
-        # leak into generated frontend source files.
-        stale_placeholders = ["qs_fmt_test", "QsFmtTest"]
-        for src_path in sorted(frontend_src.rglob("*")):
-            if not src_path.is_file():
-                continue
-            if src_path.name == "vite-env.d.ts":
-                continue
-            content = src_path.read_text()
-            for placeholder in stale_placeholders:
-                assert placeholder not in content, (
-                    f"Stale placeholder {placeholder!r} found in "
-                    f"{src_path.relative_to(project_path)}"
-                )
+        assert not leaked_files, (
+            "Project name literal leaked into frontend source: "
+            + ", ".join(leaked_files)
+        )
 
     def test_package_json_valid_and_complete(self, tmp_path):
         """
@@ -407,7 +343,9 @@ class TestReactThemeUserWorkflow:
         deps = package["dependencies"]
         assert "react" in deps
         assert "react-dom" in deps
-        assert "react-router-dom" in deps
+        assert "react-router-dom" not in deps
+        assert "@alpinejs/csp" in deps
+        assert "posthog-js" in deps
 
         # Essential devDependencies
         dev_deps = package["devDependencies"]
@@ -691,7 +629,7 @@ class TestReactThemePnpmIntegration:
         """
         Verify TypeScript type-check and build succeed with selected_modules=[].
 
-        SA93 Phase 3A: Generated output with no modules selected must pass
+        Generated output with no modules selected must pass
         strict TypeScript compilation. This covers QuickScaleModules.auth
         always being typed with noUnusedLocals/noUnusedParameters flags.
         """
@@ -769,10 +707,10 @@ class TestReactThemeDockerIntegration:
         generator = ProjectGenerator(theme="showcase_react")
         project_name = "docker_build_test"
         project_path = tmp_path / project_name
-        resource_scope = os.environ.get("QS_E2E_RESOURCE_SCOPE", "")
+        resource_scope = os.environ.get("_QS_E2E_RESOURCE_SCOPE", "")
         if not _is_docker_safe_scope(resource_scope):
             pytest.fail(
-                "QS_E2E_RESOURCE_SCOPE must be a frozen Docker-safe scope "
+                "_QS_E2E_RESOURCE_SCOPE must be a frozen Docker-safe scope "
                 "for the React image build"
             )
         image_ref = f"quickscale-react-e2e:{resource_scope}"
@@ -836,7 +774,7 @@ class TestReactThemeDockerIntegration:
         self, tmp_path, monkeypatch, capsys
     ):
         """A long successful build has no embedded correctness timeout budget."""
-        resource_scope = "sa170-timeout-20260901"
+        resource_scope = "react-e2e-timeout"
         image_ref = f"quickscale-react-e2e:{resource_scope}"
         calls = []
 
@@ -872,7 +810,7 @@ class TestReactThemeDockerIntegration:
 
     def test_postgresql_client_mismatch_rejects_pg_dump(self, monkeypatch):
         """A PostgreSQL 17 pg_dump cannot hide behind a PostgreSQL 18 pg_restore."""
-        image_ref = "quickscale-react-e2e:sa170-postgresql-mismatch"
+        image_ref = "quickscale-react-e2e:react-e2e-postgresql-mismatch"
 
         def fake_run(command, **_kwargs):
             client = command[-2]
@@ -893,7 +831,7 @@ class TestReactThemeDockerIntegration:
         self, tmp_path, monkeypatch
     ):
         """Cleanup failure remains visible when the build path already failed."""
-        resource_scope = "sa170-timeout-cleanup-20260901"
+        resource_scope = "react-e2e-timeout-cleanup"
         repo_root = tmp_path / "repo"
         cleanup = subprocess.CompletedProcess(
             ["test_e2e.sh", "--cleanup-scope", resource_scope],

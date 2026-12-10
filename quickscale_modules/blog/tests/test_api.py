@@ -747,6 +747,161 @@ class TestPublishPostApi:
             "tags": ["Must be a list of non-empty strings"]
         }
 
+    def test_publish_post_api_title_at_model_bound_creates_published_post(
+        self,
+        client,
+        staff_user,
+    ):
+        """A title exactly at the model bound is published."""
+        _login_with_org(client, staff_user)
+
+        response = client.post(
+            reverse("quickscale_blog:api_publish_post"),
+            data=json.dumps({"title": "a" * 200, "content": "Body"}),
+            content_type="application/json",
+        )
+
+        assert response.status_code == 201
+        assert response.json()["slug"] == "a" * 200
+
+    def test_publish_post_api_title_over_model_bound_returns_400(
+        self,
+        client,
+        staff_user,
+        staff_org,
+        blog_org_scope,
+    ):
+        """A title above the model bound is a shaped field error, not a 500."""
+        _login_with_org(client, staff_user)
+
+        response = client.post(
+            reverse("quickscale_blog:api_publish_post"),
+            data=json.dumps({"title": "a" * 201, "content": "Body"}),
+            content_type="application/json",
+        )
+
+        assert response.status_code == 400
+        assert _error(response)["fields"] == {
+            "title": ["Must be 200 characters or fewer"]
+        }
+        with blog_org_scope(staff_org):
+            assert not Post.all_objects.exists()
+
+    def test_publish_post_api_tag_at_model_bound_creates_published_tag(
+        self,
+        client,
+        staff_user,
+        staff_org,
+        blog_org_scope,
+    ):
+        """A tag name exactly at the model bound is published."""
+        _login_with_org(client, staff_user)
+
+        response = client.post(
+            reverse("quickscale_blog:api_publish_post"),
+            data=json.dumps(
+                {"title": "Bounded Tag Post", "content": "Body", "tags": ["a" * 50]}
+            ),
+            content_type="application/json",
+        )
+
+        assert response.status_code == 201
+        with blog_org_scope(staff_org):
+            assert Tag.all_objects.filter(name="a" * 50).exists()
+
+    def test_publish_post_api_tag_over_model_bound_returns_400(
+        self,
+        client,
+        staff_user,
+    ):
+        """A tag name above the model bound is a shaped field error."""
+        _login_with_org(client, staff_user)
+
+        response = client.post(
+            reverse("quickscale_blog:api_publish_post"),
+            data=json.dumps(
+                {"title": "Bounded Tag Post", "content": "Body", "tags": ["a" * 51]}
+            ),
+            content_type="application/json",
+        )
+
+        assert response.status_code == 400
+        assert _error(response)["fields"] == {
+            "tags": ["Each tag must be 50 characters or fewer"]
+        }
+
+    def test_publish_post_api_featured_image_alt_at_model_bound_creates_post(
+        self,
+        client,
+        staff_user,
+        staff_org,
+        blog_org_scope,
+    ):
+        """A featured-image alt exactly at the model bound is published."""
+        _login_with_org(client, staff_user)
+        with blog_org_scope(staff_org):
+            asset = BlogMediaAsset.objects.create(
+                file="blog/uploads/bounded-alt.png",
+                alt="Cover",
+                original_filename="bounded-alt.png",
+                uploaded_by=staff_user,
+                organization=staff_org,
+            )
+
+        response = client.post(
+            reverse("quickscale_blog:api_publish_post"),
+            data=json.dumps(
+                {
+                    "title": "Bounded Alt Post",
+                    "content": "Body",
+                    "featured_image_id": asset.pk,
+                    "featured_image_alt": "a" * 200,
+                }
+            ),
+            content_type="application/json",
+        )
+
+        assert response.status_code == 201
+        with blog_org_scope(staff_org):
+            post = Post.all_objects.get(slug="bounded-alt-post")
+            assert post.featured_image_alt == "a" * 200
+
+    def test_publish_post_api_featured_image_alt_over_model_bound_returns_400(
+        self,
+        client,
+        staff_user,
+        staff_org,
+        blog_org_scope,
+    ):
+        """A featured-image alt above the model bound is a shaped field error."""
+        _login_with_org(client, staff_user)
+        with blog_org_scope(staff_org):
+            asset = BlogMediaAsset.objects.create(
+                file="blog/uploads/bounded-alt.png",
+                alt="Cover",
+                original_filename="bounded-alt.png",
+                uploaded_by=staff_user,
+                organization=staff_org,
+            )
+
+        response = client.post(
+            reverse("quickscale_blog:api_publish_post"),
+            data=json.dumps(
+                {
+                    "title": "Bounded Alt Post",
+                    "content": "Body",
+                    "featured_image_id": asset.pk,
+                    "featured_image_alt": "a" * 201,
+                }
+            ),
+            content_type="application/json",
+        )
+
+        assert response.status_code == 400
+        assert _error(response)["fields"] == {
+            "featured_image_alt": ["Must be 200 characters or fewer"]
+        }
+
     def test_publish_post_api_unexpected_integrity_error_returns_500(
         self,
         client,
@@ -1141,7 +1296,7 @@ class TestUploadMediaApi:
         settings,
     ):
         """Without storage, the fallback uses MEDIA_URL and reads no storage setting."""
-        settings.QUICKSCALE_STORAGE_PUBLIC_BASE_URL = "https://cdn.example.com/media"
+        settings.QS_STORAGE_PUBLIC_BASE_URL = "https://cdn.example.com/media"
         settings.MEDIA_URL = "/media/"
 
         request = rf.get(reverse("quickscale_blog:api_upload_media"))
@@ -1242,8 +1397,8 @@ class TestUploadMediaApi:
     ):
         """Test upload API stores the file and returns stable metadata."""
         settings.MEDIA_ROOT = str(tmp_path)
-        settings.QUICKSCALE_BLOG_API_UPLOAD_MAX_WIDTH = 1600
-        settings.QUICKSCALE_BLOG_API_UPLOAD_MAX_HEIGHT = 900
+        settings.QS_BLOG_API_UPLOAD_MAX_WIDTH = 1600
+        settings.QS_BLOG_API_UPLOAD_MAX_HEIGHT = 900
         _login_with_org(client, staff_user)
 
         with without_storage_services(storage_missing):
@@ -1262,7 +1417,9 @@ class TestUploadMediaApi:
         assert payload["kind"] == BlogMediaAsset.Kind.INLINE
         assert payload["width"] == 1600
         assert payload["height"] == 900
-        assert payload["url"].startswith("http://testserver/media/blog/uploads/")
+        assert payload["url"].startswith(
+            f"http://testserver/media/org/{staff_org.id.hex}/blog/uploads/"
+        )
         with blog_org_scope(staff_org):
             asset = BlogMediaAsset.all_objects.get(pk=payload["id"])
             # Media asset should be stamped with the user's personal org
@@ -1306,8 +1463,8 @@ class TestUploadMediaApi:
         storage_missing,
     ):
         """Upload API should apply the same width ceiling in both validation paths."""
-        settings.QUICKSCALE_BLOG_API_UPLOAD_MAX_WIDTH = 1600
-        settings.QUICKSCALE_BLOG_API_UPLOAD_MAX_HEIGHT = 900
+        settings.QS_BLOG_API_UPLOAD_MAX_WIDTH = 1600
+        settings.QS_BLOG_API_UPLOAD_MAX_HEIGHT = 900
         _login_with_org(client, staff_user)
 
         with without_storage_services(storage_missing):
@@ -1330,8 +1487,8 @@ class TestUploadMediaApi:
         storage_missing,
     ):
         """Upload API should apply the same height ceiling in both validation paths."""
-        settings.QUICKSCALE_BLOG_API_UPLOAD_MAX_WIDTH = 1600
-        settings.QUICKSCALE_BLOG_API_UPLOAD_MAX_HEIGHT = 900
+        settings.QS_BLOG_API_UPLOAD_MAX_WIDTH = 1600
+        settings.QS_BLOG_API_UPLOAD_MAX_HEIGHT = 900
         _login_with_org(client, staff_user)
 
         with without_storage_services(storage_missing):
@@ -1354,7 +1511,7 @@ class TestUploadMediaApi:
     ):
         """Test upload API returns CDN/public base URL when configured."""
         settings.MEDIA_ROOT = str(tmp_path)
-        settings.QUICKSCALE_STORAGE_PUBLIC_BASE_URL = "https://cdn.example.com/media"
+        settings.QS_STORAGE_PUBLIC_BASE_URL = "https://cdn.example.com/media"
         _login_with_org(client, staff_user)
 
         response = client.post(
@@ -1379,7 +1536,7 @@ class TestUploadMediaApi:
         settings,
     ):
         """Upload API should build canonical CDN URLs from the stored key."""
-        settings.QUICKSCALE_STORAGE_PUBLIC_BASE_URL = "https://cdn.example.com/media"
+        settings.QS_STORAGE_PUBLIC_BASE_URL = "https://cdn.example.com/media"
         _login_with_org(client, staff_user)
 
         file_mock = MagicMock()
@@ -1419,7 +1576,7 @@ class TestUploadMediaApi:
         settings,
     ):
         """Upload API should build local media URLs from the stored key."""
-        settings.QUICKSCALE_STORAGE_PUBLIC_BASE_URL = ""
+        settings.QS_STORAGE_PUBLIC_BASE_URL = ""
         _login_with_org(client, staff_user)
 
         file_mock = MagicMock()
@@ -1456,7 +1613,7 @@ class TestUploadMediaApi:
         settings,
     ):
         """Media response helper should fall back to local media paths without a canonical base URL."""
-        settings.QUICKSCALE_STORAGE_PUBLIC_BASE_URL = ""
+        settings.QS_STORAGE_PUBLIC_BASE_URL = ""
 
         request = rf.get(reverse("quickscale_blog:api_upload_media"))
 

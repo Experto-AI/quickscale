@@ -4,7 +4,7 @@ services:
     labels:
       com.quickscale.owner: "quickscale"
       com.quickscale.lifecycle: "e2e"
-      com.quickscale.scope: "${QS_E2E_RESOURCE_SCOPE:-qscaletest}"
+      com.quickscale.scope: "${_QS_E2E_RESOURCE_SCOPE:-qscaletest}"
     environment:
       POSTGRES_DB: test_db
       POSTGRES_USER: test_user
@@ -24,11 +24,11 @@ volumes:
     labels:
       com.quickscale.owner: "quickscale"
       com.quickscale.lifecycle: "e2e"
-      com.quickscale.scope: "${QS_E2E_RESOURCE_SCOPE:-qscaletest}"
+      com.quickscale.scope: "${_QS_E2E_RESOURCE_SCOPE:-qscaletest}"
 
 networks:
   default:
     labels:
       com.quickscale.owner: "quickscale"
       com.quickscale.lifecycle: "e2e"
-      com.quickscale.scope: "${QS_E2E_RESOURCE_SCOPE:-qscaletest}"
+      com.quickscale.scope: "${_QS_E2E_RESOURCE_SCOPE:-qscaletest}"

@@ -7,6 +7,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
+from scripts.module_conventions._env_names import env_name_violations
 from scripts.module_conventions.core import (
     CONVENTIONS_DOC_RELATIVE_PATH,
     Corpus,
@@ -21,7 +22,11 @@ from scripts.module_conventions.rules_dependencies import (
     rule_36_typecheck_config,
     rule_39_module_dependencies,
 )
-from scripts.module_conventions.rules_docs import rule_38_readme_content
+from scripts.module_conventions.rules_docs import (
+    docs_reference_violations,
+    rule_38_readme_content,
+)
+from scripts.module_conventions.rules_extensions import rule_52_extension_surfaces
 from scripts.module_conventions.rules_identity import (
     rule_2_identity_names,
     rule_24_small_conventions,
@@ -61,7 +66,6 @@ from scripts.module_conventions.rules_routes import (
     rule_8_templates,
     rule_9_http_apis,
     rule_19_authorization,
-    rule_31_theme_seam,
     rule_32_throttles,
 )
 from scripts.module_conventions.rules_settings import (
@@ -72,6 +76,7 @@ from scripts.module_conventions.rules_settings import (
     rule_42_settings_snapshots,
     rule_43_optional_senders,
 )
+from scripts.module_conventions.rules_ui import rule_51_module_ui
 from scripts.module_conventions.rules_webhooks import rule_26_webhooks
 
 
@@ -119,7 +124,6 @@ RULES: tuple[Rule, ...] = (
         "settings written by module wiring",
         rule_30_settings_composition,
     ),
-    Rule(31, "the theme seam", rule_31_theme_seam),
     Rule(32, "throttles", rule_32_throttles),
     Rule(
         33,
@@ -139,6 +143,8 @@ RULES: tuple[Rule, ...] = (
     Rule(47, "redaction", rule_47_redaction),
     Rule(48, "replacement values and entry-point name", rule_48_replacement_values),
     Rule(50, "notification person links", rule_50_notification_links),
+    Rule(51, "module UI contract and kit-class drift", rule_51_module_ui),
+    Rule(52, "extension surfaces", rule_52_extension_surfaces),
 )
 
 
@@ -153,14 +159,16 @@ OPEN_RULES: tuple[tuple[int, str], ...] = (
 
 
 # Rules with no detector of their own, listed with the carrier that enforces
-# them: rule 40 is the conformance-test rule this harness and its control cases
-# are; 41's and 46's clauses ride the covered rules named; 49's gate is the
-# closed-world inventory test and orgs' W006 check.  The partition test keeps
-# covered, open, and delegated a partition of the rule headings module_conventions.md
-# declares, so no rule can be silently omitted.
+# them or the recorded retirement that removed their obligation: rule 31 is
+# retired; rule 40 is the conformance-test rule this harness and its control
+# cases are; 41's and 46's clauses ride the covered rules named; 49's gate is
+# the closed-world inventory test and orgs' W006 check.  The partition test
+# keeps covered, open, and delegated a partition of the rule headings
+# module_conventions.md declares, so no rule can be silently omitted.
 DELEGATED_RULES: tuple[tuple[int, str], ...] = (
+    (31, "retired by SA390 (the React client seam); rule 41 carries module UI paths"),
     (40, "this harness"),
-    (41, "rules 7, 31 and 37"),
+    (41, "rules 7 and 37"),
     (46, "rules 19 and 28"),
     (49, "the inventory test and orgs' W006 check"),
 )
@@ -215,12 +223,20 @@ def partition_violations(recorded: Iterable[int]) -> list[str]:
 
 
 def check_conventions(repo_root: Path) -> list[str]:
-    """Return sorted violations for every covered rule."""
+    """Return sorted violations for every covered rule and the ENV-naming guard."""
     corpus = load_corpus(repo_root)
     # Rule 5's layer table is a repository-wide clause, not a per-module
     # source scan: every shipped module has a layer and module_conventions.md declares
     # the same table (SA296 (c)).
     violations = layer_table_findings(corpus)
+    # The ENV-naming guard is a repository-population rule (SA372 (c)), not a
+    # Module Conventions rule number: module_conventions.md declares no ENV
+    # rule heading, so it runs beside the numbered rules.
+    violations.extend(env_name_violations(corpus))
+    # The retired-reference guard reads the authoritative documents the docs
+    # index marks **A**; like the ENV guard it is repository-population code,
+    # not a numbered Module Conventions rule.
+    violations.extend(docs_reference_violations(repo_root))
     for rule in RULES:
         try:
             violations.extend(rule.detector(corpus))

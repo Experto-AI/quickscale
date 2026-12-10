@@ -20,6 +20,7 @@ from scripts.module_conventions.core import (
     _literal,
     _parse,
     _uses_name,
+    module_stems,
 )
 
 RATE_LITERAL = re.compile(r"\d+/(?:second|minute|hour|day)")
@@ -181,10 +182,11 @@ def _throttle_class_violations(
     module_name: str,
     rel: str,
     tree: ast.Module,
-    stem: str,
+    stems: tuple[str, str],
 ) -> list[str]:
     """Return rule 32's Throttle-class rate/scope and ``throttle_scope`` violations."""
     violations: list[str] = []
+    prefixes = tuple(f"{stem}_" for stem in stems)
     for node in ast.walk(tree):
         if isinstance(node, ast.ClassDef) and node.name.endswith("Throttle"):
             for stmt in node.body:
@@ -197,10 +199,10 @@ def _throttle_class_violations(
                     if target.id == "rate":
                         violations.append(f"rule 32: {module_name}: {node.name} hard-codes a rate")
                     if target.id == "scope" and isinstance(value, str):
-                        if not value.startswith(f"{stem}_"):
+                        if not value.startswith(prefixes):
                             violations.append(
                                 f"rule 32: {module_name}: {node.name} scope {value!r} "
-                                f"lacks the {stem}_ stem"
+                                f"lacks the {stems[0]}_ stem"
                             )
         if isinstance(node, ast.Assign):
             for target in node.targets:
@@ -209,11 +211,11 @@ def _throttle_class_violations(
                     and target.id == "throttle_scope"
                     and isinstance(node.value, ast.Constant)
                     and isinstance(node.value.value, str)
-                    and not node.value.value.startswith(f"{stem}_")
+                    and not node.value.value.startswith(prefixes)
                 ):
                     violations.append(
                         f"rule 32: {module_name}: {rel} throttle scope "
-                        f"{node.value.value!r} lacks the {stem}_ stem"
+                        f"{node.value.value!r} lacks the {stems[0]}_ stem"
                     )
     return violations
 
@@ -239,7 +241,7 @@ def _rate_literal_violations(module_name: str, rel: str, tree: ast.Module) -> li
 def rule_32_throttles(corpus: Corpus) -> list[str]:
     violations: list[str] = []
     for module in corpus.modules:
-        stem = f"quickscale_{module.name}"
+        stems = module_stems(module.name)
         webhook_views = _webhook_view_names(module)
         for rel, text in module.files.items():
             if not rel.endswith(".py") or rel.startswith("migrations/"):
@@ -248,7 +250,7 @@ def rule_32_throttles(corpus: Corpus) -> list[str]:
             violations.extend(
                 _throttle_registration_violations(module.name, rel, tree, webhook_views)
             )
-            violations.extend(_throttle_class_violations(module.name, rel, tree, stem))
+            violations.extend(_throttle_class_violations(module.name, rel, tree, stems))
             violations.extend(_rate_literal_violations(module.name, rel, tree))
             if _uses_name(tree, "RunSQL"):
                 violations.append(f"rule 32: {module.name}: {rel} creates raw SQL objects")

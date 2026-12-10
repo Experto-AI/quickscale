@@ -1,4 +1,4 @@
-"""Manifest parsing for a module's frontend resource contract (SA320).
+"""Manifest parsing for a module's frontend resource contract.
 
 Split out of :mod:`quickscale_core.manifest.loader_sections` so the section's
 closed validation stays in a focused sibling while the loader facade re-exports
@@ -16,12 +16,12 @@ from quickscale_core.manifest.schema import FrontendResources
 #: The keys a top-level ``frontend_resources`` section may declare.
 _FRONTEND_RESOURCES_KEYS = frozenset({"paths", "payload_types"})
 
-#: A resource name the managed hook exports a constant or builder for.
+#: A resource name the retired managed hook exported a constant or builder for.
 _FRONTEND_RESOURCE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 
 #: One segment of a resource path: a literal segment or a ``{parameter}``
-#: placeholder.  A placeholder is a whole segment, so the generated builder can
-#: type it as one runtime value.
+#: placeholder.  A placeholder is a whole segment, so the retired generated
+#: builder typed it as one runtime value.
 _FRONTEND_RESOURCE_SEGMENT = re.compile(
     r"(?:[A-Za-z0-9_.-]+|\{[A-Za-z_][A-Za-z0-9_]*\})\Z"
 )
@@ -29,7 +29,7 @@ _FRONTEND_RESOURCE_SEGMENT = re.compile(
 #: A ``{parameter}`` placeholder inside a resource path.
 _FRONTEND_RESOURCE_PLACEHOLDER = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
 
-#: A payload type name the managed hook declares.
+#: A payload type name the retired managed hook declared.
 _FRONTEND_PAYLOAD_TYPE_NAME = re.compile(r"[A-Z][A-Za-z0-9]*\Z")
 
 #: A payload field name; a trailing ``?`` marks the field optional.
@@ -113,9 +113,8 @@ def _parse_frontend_resource_path(
 
     A path is a module-relative API subpath: no leading slash, scheme, query
     string, or template placeholder, and at most one trailing slash.  A segment
-    may be a ``{parameter}`` placeholder; the managed hook then renders a
-    builder function instead of a string, so the path keeps one generated
-    home even when it carries a runtime identifier.
+    may be a ``{parameter}`` placeholder, a form the retired SPA's managed hook
+    rendered as a typed builder; the section is retained for compatibility.
     """
     if not isinstance(raw_path, str) or not raw_path:
         raise ManifestError(
@@ -265,9 +264,9 @@ def _validate_frontend_type_references(
 ) -> None:
     """Refuse a payload type that references a type the module does not declare.
 
-    The managed hook is one TypeScript namespace, but a module owns its own
-    contract: a reference to another module's type would make that module's
-    release a hidden dependency of this one.
+    The retired managed hook was one TypeScript namespace, but a module owns
+    its own contract: a reference to another module's type would make that
+    module's release a hidden dependency of this one.
     """
     declared = set(payload_types)
     for type_name, declaration in payload_types.items():
@@ -286,12 +285,12 @@ def _parse_frontend_resources(
 ) -> FrontendResources | None:
     """Parse and validate the optional top-level ``frontend_resources`` section.
 
-    The section declares the module's frontend resource contract: the API
+    The section declares the retired SPA's frontend resource contract: the API
     subpaths a user-owned page may fetch (relative to the module's
-    ``moduleApiPaths`` base) and the payload types those responses carry.
-    The generated project's managed ``quickscaleSeam.hooks.ts`` renders these
-    declarations, so a module release that changes a subpath or a payload
-    shape changes only that managed file, never a user-owned theme file.
+    ``moduleApiPaths`` base) and the payload types those responses carry.  The
+    retired SPA's managed ``quickscaleSeam.hooks.ts`` rendered these
+    declarations; the file is no longer emitted and the section is retained for
+    compatibility until the naming release removes it.
 
     An empty section, an unknown key, a malformed subpath, a payload field
     outside the supported TypeScript forms, or a reference to an undeclared

@@ -1,14 +1,21 @@
 {% extends "quickscale_auth/base.html" %}
+{% load qs_ui %}
+
 {% block title %}Sign Out - QuickScale{% endblock %}
-{% block header %}Sign Out{% endblock %}
+
 {% block auth_content %}
-<div class="auth-form-container">
-    <h2>Sign Out</h2>
-    <p>Are you sure you want to sign out?</p>
-    <form method="post">
-        {% csrf_token %}
-        <button type="submit" class="btn btn-primary">Sign Out</button>
-        <a href="{% url 'quickscale_auth:profile' %}" class="btn btn-secondary">Cancel</a>
-    </form>
-</div>
+{% qs_card %}
+    {% qs_card_header %}
+        <h1 class="text-2xl font-semibold tracking-tight">Sign Out</h1>
+        {% qs_card_description %}Are you sure you want to sign out?{% endqs_card_description %}
+    {% endqs_card_header %}
+    {% qs_card_content %}
+        <form method="post" class="flex flex-wrap gap-2">
+            {% csrf_token %}
+            {% qs_button type="submit" %}Sign Out{% endqs_button %}
+            {% url 'quickscale_auth:profile' as profile_url %}
+            {% qs_button variant="secondary" href=profile_url %}Cancel{% endqs_button %}
+        </form>
+    {% endqs_card_content %}
+{% endqs_card %}
 {% endblock %}

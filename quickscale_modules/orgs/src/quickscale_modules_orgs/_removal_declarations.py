@@ -138,6 +138,22 @@ def _validate_obligation_actions(
                 f"{INVALIDATION_HOOKS_ATTRIBUTE!r} capability the purge "
                 "collects; the purge runs only declared hooks."
             )
+    if obligation.purge_executor is not None and obligation.purge_action is not (
+        RemovalAction.DELETE_FILE
+    ):
+        raise ValueError(
+            f"{owner} declares a purge_executor on {obligation.name!r} with "
+            "an action other than 'delete-file'; only a file-delete stage "
+            "carries its executor on the obligation."
+        )
+    if obligation.purge_action is RemovalAction.DELETE_FILE and not callable(
+        obligation.purge_executor
+    ):
+        raise ValueError(
+            f"{owner} declares {obligation.name!r} with the 'delete-file' "
+            "action for the 'purge' boundary but exposes no purge_executor "
+            "to run it."
+        )
 
 
 def _validate_boundary_guarded_fields(

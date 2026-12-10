@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 import hashlib
+import json
 import os
 import re
 import socket
@@ -13,9 +14,36 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Literal
 
-
-class DockerComposePluginRequiredError(RuntimeError):
-    """Raised when the Docker Compose v2 plugin is unavailable."""
+from . import _compose_volumes
+from ._compose_identity import (
+    COMPOSE_CONFIG_DIGEST_ENV_VAR as COMPOSE_CONFIG_DIGEST_ENV_VAR,
+    COMPOSE_IDENTITY_REFUSAL as COMPOSE_IDENTITY_REFUSAL,
+    COMPOSE_PROJECT_ENV_VAR as COMPOSE_PROJECT_ENV_VAR,
+    VERIFY_COMPOSE_PROJECT_ENV_VAR as VERIFY_COMPOSE_PROJECT_ENV_VAR,
+    ComposeIdentity as ComposeIdentity,
+    ComposeIdentityUnavailableError as ComposeIdentityUnavailableError,
+    ComposeServiceIdentity as ComposeServiceIdentity,
+    ComposeVolumeIdentity as ComposeVolumeIdentity,
+    DockerComposePluginRequiredError as DockerComposePluginRequiredError,
+    backend_host_port as backend_host_port,
+    effective_backend_port as effective_backend_port,
+    expected_compose_config_digest as expected_compose_config_digest,
+    compose_project_name as compose_project_name,
+    compose_project_present as compose_project_present,
+    get_compose_project_name as get_compose_project_name,
+    get_docker_compose_command as get_docker_compose_command,
+    get_port_from_env as get_port_from_env,
+    require_expected_compose_config_digest as require_expected_compose_config_digest,
+    resolve_compose_identity as resolve_compose_identity,
+    teardown_compose_environment as teardown_compose_environment,
+    verifier_compose_project_name as verifier_compose_project_name,
+)
+from ._compose_media_owner import resolve_launch_media_owner
+from ._compose_volumes import (
+    VolumeRemovalUncertain as VolumeRemovalUncertain,
+    compose_down as compose_down,
+    list_project_volumes as list_project_volumes,
+)
 
 
 class BackendImageIdentityError(ValueError):
@@ -62,9 +90,10 @@ class BackendImageIdentity:
         return self.reference
 
 
-IMAGE_REFERENCE_ENV_VAR = "QUICKSCALE_BACKEND_IMAGE"
-IMAGE_DIGEST_ENV_VAR = "QUICKSCALE_BACKEND_IMAGE_DIGEST"
-RESOURCE_PREFIX_ENV_VAR = "QUICKSCALE_RESOURCE_PREFIX"
+IMAGE_REFERENCE_ENV_VAR = "QS_BACKEND_IMAGE"
+IMAGE_DIGEST_ENV_VAR = "QS_BACKEND_IMAGE_DIGEST"
+RESOURCE_PREFIX_ENV_VAR = "QS_RESOURCE_PREFIX"
+GENERATED_RESOURCE_PREFIX_ENV_VAR = "_QS_GENERATED_RESOURCE_PREFIX"
 _IMAGE_CONTRACT_VERSION = b"quickscale-backend-image-v1"
 _MISSING_LOCK_MARKER = b"<missing-poetry-lock>"
 _DEFAULT_BUILD_ARGS = {"INSTALL_DEV": "true"}
@@ -164,7 +193,7 @@ def validate_resource_prefix(prefix: str) -> str:
         or _RESOURCE_PREFIX_PATTERN.fullmatch(prefix) is None
     ):
         raise ValueError(
-            "QUICKSCALE_RESOURCE_PREFIX must start with a lowercase ASCII letter or "
+            "QS_RESOURCE_PREFIX must start with a lowercase ASCII letter or "
             "digit and contain only lowercase letters, digits, '_' or '-'"
         )
     return prefix
@@ -247,6 +276,7 @@ def build_backend_image_identity(
     dockerfile_path = root / "Dockerfile"
     pyproject_path = root / "pyproject.toml"
     dockerfile = _read_required_bytes(dockerfile_path, "Dockerfile")
+    pyproject_content = _read_required_bytes(pyproject_path, "generated pyproject.toml")
     pyproject = _read_project_metadata(pyproject_path, "generated pyproject.toml")
     python_constraint = _python_constraint(pyproject, pyproject_path)
 
@@ -263,6 +293,7 @@ def build_backend_image_identity(
     fields = [
         ("contract", _IMAGE_CONTRACT_VERSION),
         ("dockerfile", dockerfile),
+        ("pyproject", pyproject_content),
         ("python-constraint", python_constraint.encode("utf-8")),
         ("poetry-lock", lock),
         (
@@ -293,7 +324,13 @@ def build_backend_child_environment(
     base_environment: Mapping[str, str] | None = None,
     project_path: Path | None = None,
 ) -> dict[str, str]:
-    """Return a copied child environment containing P1 Compose values."""
+    """Return a copied child environment containing P1 Compose values.
+
+    The CLI injects the checkout-derived resource prefix unless the caller
+    supplied an explicit one.  The same environment is used for the volume
+    census, the child ``up`` invocation and teardown, so the effective physical
+    volume and container names are identical across those consumers.
+    """
     environment = dict(os.environ if base_environment is None else base_environment)
     environment[IMAGE_REFERENCE_ENV_VAR] = identity.reference
     environment[IMAGE_DIGEST_ENV_VAR] = identity.digest
@@ -302,6 +339,61 @@ def build_backend_child_environment(
         environment=environment,
     )
     return environment
+
+
+def build_backend_compose_environment(
+    project_path: Path | None = None,
+    *,
+    base_environment: Mapping[str, str] | None = None,
+    require_image_identity: bool = True,
+) -> dict[str, str]:
+    """Return the Compose environment the CLI will use for this project.
+
+    The apply preflight, the child ``up`` invocation, teardown and the
+    post-start commands all consume this one environment so they resolve the
+    same project, containers, ports and volumes.  Raises
+    ``BackendImageIdentityError`` or ``ValueError`` when an identity input is
+    invalid; callers report those before any Docker mutation.
+
+    ``require_image_identity=False`` supplies only the values that address the
+    effective Compose project.  Teardown and inspection commands (``down``,
+    ``logs`` and ``ps``) use it so an unreadable Dockerfile, lockfile or
+    embedded module manifest cannot block them; they never build an image.
+    """
+    root = project_path or Path.cwd()
+    environment = dict(os.environ if base_environment is None else base_environment)
+    if not ((root / "Dockerfile").exists() or (root / "docker-compose.yml").exists()):
+        return environment
+    if not require_image_identity:
+        environment[RESOURCE_PREFIX_ENV_VAR] = get_resource_prefix(
+            root,
+            environment=environment,
+        )
+        return environment
+    # Validate the image inputs before asking Compose for a model: callers
+    # with unreadable inputs must refuse before any subprocess runs.
+    build_backend_image_identity(root, build_args=_DEFAULT_BUILD_ARGS)
+    try:
+        docker_uid, docker_gid = resolve_launch_media_owner(
+            root,
+            environment=environment,
+        )
+    except ValueError as error:
+        raise BackendImageIdentityError(str(error)) from error
+    environment["_QS_BACKEND_MEDIA_OWNER"] = f"{docker_uid}:{docker_gid}"
+    identity = build_backend_image_identity(
+        root,
+        build_args={
+            **_DEFAULT_BUILD_ARGS,
+            "DOCKER_UID": docker_uid,
+            "DOCKER_GID": docker_gid,
+        },
+    )
+    return build_backend_child_environment(
+        identity,
+        base_environment=environment,
+        project_path=root,
+    )
 
 
 def is_interactive() -> bool:
@@ -326,28 +418,6 @@ def find_docker_compose() -> Path | None:
     """Locate docker-compose.yml in current directory."""
     compose_file = Path("docker-compose.yml")
     return compose_file if compose_file.exists() else None
-
-
-def get_docker_compose_command() -> list[str]:
-    """Get the Docker Compose v2 command."""
-    try:
-        subprocess.run(
-            ["docker", "compose", "version"],  # noqa: S607 - PATH-resolved executable by design
-            capture_output=True,
-            check=True,
-            timeout=2,
-        )
-    except (
-        subprocess.SubprocessError,
-        FileNotFoundError,
-        subprocess.TimeoutExpired,
-    ) as error:
-        raise DockerComposePluginRequiredError(
-            "Docker Compose v2 is required. Install or update Docker so the "
-            "'docker compose' command is available."
-        ) from error
-
-    return ["docker", "compose"]
 
 
 def _parse_container_status(container_name: str, output: str) -> ContainerStatus:
@@ -456,6 +526,106 @@ def get_running_containers() -> list[str]:
         return []
 
 
+def running_compose_service_containers(
+    project_name: str,
+    service: str,
+) -> list[str] | None:
+    """Return running container names for exactly one Compose project service.
+
+    The Compose project and service labels are the ownership proof.  A
+    same-named container from another checkout's project, a container for
+    another service, and a one-off ``compose run`` container are never
+    returned.  ``None`` means Docker could not answer, which callers must
+    treat as an unproven lookup rather than an empty result.
+    """
+    if not project_name or not service:
+        return []
+    try:
+        result = subprocess.run(  # noqa: S603 - fixed argv list, shell never enabled
+            [  # noqa: S607 - PATH-resolved executable by design
+                "docker",
+                "ps",
+                "--filter",
+                f"label=com.docker.compose.project={project_name}",
+                "--filter",
+                f"label=com.docker.compose.service={service}",
+                "--filter",
+                "label=com.docker.compose.oneoff=False",
+                "--format",
+                "{{.Names}}",
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=5,
+        )
+    except (
+        subprocess.SubprocessError,
+        FileNotFoundError,
+        subprocess.TimeoutExpired,
+    ):
+        return None
+    return [line.strip() for line in result.stdout.splitlines() if line.strip()]
+
+
+def container_compose_ownership(
+    container_name: str,
+) -> tuple[str, str] | None:
+    """Return one exact container's Compose project and service labels.
+
+    One-off ``compose run`` containers are excluded, so they can never stand
+    in for a persistent service.  ``None`` means the container is absent,
+    ambiguous, unlabelled, a one-off, or Docker could not answer.  A caller
+    must not treat a name-only match as ownership.  JSON inspection keeps
+    label values exact, including surrounding whitespace.
+    """
+    try:
+        result = subprocess.run(  # noqa: S603 - fixed argv list, shell never enabled
+            [  # noqa: S607 - PATH-resolved executable by design
+                "docker",
+                "inspect",
+                "--type",
+                "container",
+                container_name,
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5,
+        )
+    except (
+        subprocess.SubprocessError,
+        FileNotFoundError,
+        subprocess.TimeoutExpired,
+    ):
+        return None
+    if result.returncode != 0:
+        return None
+    try:
+        payload = json.loads(result.stdout)
+    except TypeError, json.JSONDecodeError:
+        return None
+    if not isinstance(payload, list) or len(payload) != 1:
+        return None
+    entry = payload[0]
+    if not isinstance(entry, dict):
+        return None
+    config = entry.get("Config")
+    labels = config.get("Labels") if isinstance(config, dict) else None
+    if not isinstance(labels, dict):
+        return None
+    project = labels.get("com.docker.compose.project")
+    service = labels.get("com.docker.compose.service")
+    oneoff = labels.get("com.docker.compose.oneoff")
+    if oneoff != "False":
+        return None
+    if not isinstance(project, str) or not project:
+        return None
+    if not isinstance(service, str) or not service:
+        return None
+    return project, service
+
+
 def is_port_available(port: int, host: str = "0.0.0.0") -> bool:  # noqa: S104 - default host for a local port probe
     """Check if a port is available for binding.
 
@@ -480,6 +650,65 @@ def is_port_available(port: int, host: str = "0.0.0.0") -> bool:  # noqa: S104 -
         # Port is already in use
         sock.close()
         return False
+
+
+def _publishes_host_port(ports: str, port: int) -> bool:
+    """Return whether one ``docker ps`` Ports cell publishes *port* on the host."""
+    for binding in ports.split(", "):
+        if "->" not in binding:
+            continue
+        host_side = binding.split("->", 1)[0]
+        if host_side.rpartition(":")[2] == str(port):
+            return True
+    return False
+
+
+def port_published_by_compose_project(
+    port: int,
+    project_name: str,
+    *,
+    timeout: float = 5.0,
+) -> bool:
+    """Return whether *project_name*'s running container publishes *port*.
+
+    Only a running container whose Compose project label equals
+    *project_name* proves that the upcoming Compose invocation owns the port.
+    A QuickScale resource-scope label is not Compose ownership and never
+    authorizes a different project's container.  Invocation failures,
+    timeouts, malformed output and every other project's containers report
+    ``False``, so the caller keeps its explicit conflict refusal instead of
+    silently starting a duplicate.
+    """
+    try:
+        result = subprocess.run(  # noqa: S603 - fixed argv list, shell never enabled
+            [  # noqa: S607 - PATH-resolved executable by design
+                "docker",
+                "ps",
+                "--filter",
+                f"publish={port}",
+                "--format",
+                ('{{.Names}}\t{{.Label "com.docker.compose.project"}}\t{{.Ports}}'),
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=timeout,
+        )
+    except subprocess.SubprocessError, FileNotFoundError:
+        return False
+
+    rows = result.stdout.splitlines()
+    if not rows:
+        return False
+    owned = False
+    for row in rows:
+        fields = row.split("\t")
+        if len(fields) != 3 or not fields[0]:
+            return False
+        _name, compose_project, ports = fields
+        if compose_project == project_name and _publishes_host_port(ports, port):
+            owned = True
+    return owned
 
 
 def wait_for_port_release(
@@ -507,185 +736,62 @@ def wait_for_port_release(
     return False
 
 
-def get_port_from_env() -> int:
-    """Get the Docker port from the environment.
-
-    Returns the docker-compose-aligned default (8000) only when ``PORT`` is
-    unset. A present but non-numeric ``PORT`` is treated as a configuration
-    error and raises ``ValueError``.
-    """
-    import os
-
-    # Check PORT environment variable (matches docker-compose.yml)
-    port_str = os.environ.get("PORT", "8000")
-    try:
-        return int(port_str)
-    except ValueError as error:
-        raise ValueError(
-            f"PORT environment variable must be an integer, got {port_str!r}"
-        ) from error
-
-
 # ---------------------------------------------------------------------------
 # Stale Compose volume detection
 # ---------------------------------------------------------------------------
-# Compose derives its project name from the project directory and prefixes
-# every named volume with it.  A freshly generated project whose slug matches
-# a previously-used one therefore silently reattaches to the old database,
-# and Django then fails with an opaque ``InconsistentMigrationHistory``
-# because the leftover schema predates the modules embedded this time.
+# Compose prefixes every named volume with its effective project name.  A
+# freshly generated project that resolves to a previously-used project name
+# therefore silently reattaches to the old database, and Django then fails
+# with an opaque ``InconsistentMigrationHistory`` because the leftover schema
+# predates the modules embedded this time.  The effective name may come from
+# ``-p``, ``COMPOSE_PROJECT_NAME``, the project ``.env``, a top-level
+# ``name:`` or the directory, so cleanup always asks Compose and never
+# guesses from the directory alone.
 
 
-def compose_project_name(project_path: Path) -> str:
-    """Return the Compose project name derived from *project_path*.
+def find_stale_project_volumes(
+    project_path: Path,
+    *,
+    identity: ComposeIdentity | None = None,
+) -> list[tuple[str, str]] | None:
+    """Return pre-existing volumes owned by this project's Compose namespace.
 
-    Mirrors Compose's normalization: lowercase, with every character outside
-    ``[a-z0-9_-]`` replaced by an underscore and leading separators dropped.
+    Each result is an exact ``(logical key, physical name)`` pair from the
+    effective model.  A physical name declared ``external`` by any entry is
+    never eligible, and an unreadable identity or Docker query returns
+    ``None`` so cleanup refuses instead of treating a failed census as empty.
+    An explicit identity stands on its own, including a ``COMPOSE_FILE``
+    project without a local ``docker-compose.yml``.  The effective model
+    covers Compose's active profile set; an external alias declared only by
+    a disabled profile is outside this census.
     """
-    resolved_name: object = project_path.resolve().name
-    # Keep this helper friendly to callers that provide a lightweight Path
-    # double; real Path objects always take the resolved branch.
-    if not isinstance(resolved_name, str):
-        resolved_name = project_path.name
-    normalized = "".join(
-        char if char.isalnum() or char in "_-" else "_"
-        for char in resolved_name.lower()
-    )
-    return normalized.lstrip("_-")
+    if identity is None:
+        if not compose_project_present(project_path):
+            return []
+        resolved = resolve_compose_identity(project_path)
+    else:
+        resolved = identity
+    if resolved is None:
+        return None
+
+    external_names = {
+        volume.name for volume in resolved.volumes.values() if volume.external
+    }
+    eligible = {
+        logical_key: volume.name
+        for logical_key, volume in resolved.volumes.items()
+        if not volume.external and volume.name not in external_names
+    }
+    return _compose_volumes.list_project_volumes(resolved.project_name, eligible)
 
 
-def compose_declared_volume_names(compose_file: Path) -> list[str]:
-    """Return the top-level named volumes declared in a Compose file.
+def remove_volumes(
+    project_name: str,
+    pairs: list[tuple[str, str]],
+) -> tuple[list[str], list[str]]:
+    """Remove volumes whose exact project, key and physical name still match.
 
-    Parsed with a minimal line reader rather than a YAML dependency so the
-    helper stays usable wherever the CLI runs.  Returns an empty list when the
-    file is unreadable or declares no top-level ``volumes:`` block.
+    Raises :class:`VolumeRemovalUncertain` when Docker did not confirm a
+    removal outcome, so the caller keeps its settlement evidence.
     """
-    try:
-        lines = compose_file.read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return []
-
-    volumes: list[str] = []
-    in_volumes_block = False
-    for line in lines:
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-        if not line[:1].isspace():
-            # A new top-level key ends any volumes block we were reading.
-            in_volumes_block = stripped.rstrip(":") == "volumes"
-            continue
-        if not in_volumes_block:
-            continue
-        # Only first-level entries under `volumes:` name a volume; deeper
-        # indentation carries that volume's own options.
-        indent = len(line) - len(line.lstrip())
-        if indent > 2:
-            continue
-        name = stripped.split(":", 1)[0].strip()
-        if name and name not in volumes:
-            volumes.append(name)
-    return volumes
-
-
-def list_existing_volumes(names: list[str]) -> list[str]:
-    """Return the subset of *names* that currently exist as Docker volumes."""
-    if not names:
-        return []
-    try:
-        result = subprocess.run(
-            ["docker", "volume", "ls", "--format", "{{.Name}}"],  # noqa: S607 - PATH-resolved executable by design
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=10,
-        )
-    except (
-        subprocess.SubprocessError,
-        FileNotFoundError,
-        subprocess.TimeoutExpired,
-    ):
-        return []
-
-    existing = {line.strip() for line in result.stdout.splitlines() if line.strip()}
-    return [name for name in names if name in existing]
-
-
-def find_stale_project_volumes(project_path: Path) -> list[str]:
-    """Return pre-existing Compose volumes belonging to *project_path*.
-
-    Meaningful only for a project whose database has never been provisioned
-    by this checkout: any hit is a leftover from an earlier project that
-    happened to use the same directory name.
-    """
-    compose_file = project_path / "docker-compose.yml"
-    if not compose_file.exists():
-        return []
-
-    project_name = compose_project_name(project_path)
-    if not project_name:
-        return []
-
-    candidates = [
-        f"{project_name}_{volume}"
-        for volume in compose_declared_volume_names(compose_file)
-    ]
-    return list_existing_volumes(candidates)
-
-
-def remove_volumes(names: list[str]) -> tuple[list[str], list[str]]:
-    """Remove Docker volumes, returning ``(removed, failed)`` name lists."""
-    removed: list[str] = []
-    failed: list[str] = []
-    for name in names:
-        try:
-            result = subprocess.run(  # noqa: S603 - caller-supplied argv, shell never enabled
-                ["docker", "volume", "rm", name],  # noqa: S607 - PATH-resolved executable by design
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=30,
-            )
-        except (
-            subprocess.SubprocessError,
-            FileNotFoundError,
-            subprocess.TimeoutExpired,
-        ):
-            failed.append(name)
-            continue
-        if result.returncode == 0:
-            removed.append(name)
-        else:
-            failed.append(name)
-    return removed, failed
-
-
-def compose_down(project_path: Path) -> bool:
-    """Stop and remove this project's Compose containers (volumes untouched).
-
-    Containers left behind by an earlier project of the same name keep its
-    volumes attached, so they must be released before the volumes can be
-    removed.  Returns True when Compose reports success.
-    """
-    try:
-        compose_cmd = get_docker_compose_command()
-    except DockerComposePluginRequiredError:
-        return False
-
-    try:
-        result = subprocess.run(  # noqa: S603 - caller-supplied argv, shell never enabled
-            compose_cmd + ["down", "--remove-orphans"],
-            cwd=project_path,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=120,
-        )
-    except (
-        subprocess.SubprocessError,
-        FileNotFoundError,
-        subprocess.TimeoutExpired,
-    ):
-        return False
-    return result.returncode == 0
+    return _compose_volumes.remove_volumes(project_name, pairs)

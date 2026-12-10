@@ -5,51 +5,41 @@
 <!--
 frontend.md - Frontend Architecture Reference
 
-PURPOSE: Define the Django/React boundary in generated projects: what crosses it,
-who owns which surface, and how the static pipeline is wired.
+PURPOSE: Define the Django/frontend boundary in generated projects: what is
+rendered server-side, what the build-time asset layer produces, and who owns
+each surface.
 
 CONTENT GUIDELINES:
-- Describe the seam and the contracts, not component-level implementation detail
+- Describe the contracts, not component-level implementation detail
 - Every claim should be traceable to a file in the generator templates or a module
-- Record current state honestly, including surfaces that are inconsistent
-- decisions.md stays authoritative for technical rules; this document is the
-  frontend-specific expansion of them
-
-TARGET AUDIENCE: Contributors changing the theme, the generator's frontend
-emission, or a module's user-facing surface
+- Record current state honestly
+- decisions.md stays authoritative for technical rules
 -->
 
 ## Scope
 
-This document covers the **frontend of a generated project**: the `showcase_react` theme, the Django templates that host it, module-owned server-rendered surfaces, and the static-asset pipeline that joins them.
+This document covers the **frontend of a generated project**: the `showcase_react` theme's
+Django templates, the module-owned server-rendered surfaces, and the build-time asset pipeline
+that serves both. It does not cover the QuickScale CLI or the generator internals except where
+they determine emitted frontend paths.
 
-It does not cover the QuickScale CLI or the generator's internals except where they determine emitted frontend paths.
+**Shipped state.** The React single-page application is retired. Every page, public and
+logged-in, is a Django template on the QuickScale UI kit; React remains only for declared
+islands, loaded per page through django-vite. There is no client-side router and no SPA
+catch-all.
 
 ---
 
 ## The one-sentence architecture
 
-**A generated QuickScale project is a Django application that serves one React SPA at the site root, plus a set of module-owned server-rendered Django surfaces at fixed URL prefixes. The only channel from Django to React is a single injected configuration object.**
-
-Everything below is an expansion of that sentence.
-
-**Which pages are React.** React is the standard frontend for new application
-and public pages. `auth` and `billing`, and the module-shipped blog, listings,
-and CRM pages, stay Django-rendered on the shared design until an SA154 item
-promotes a React replacement; a module's shipped Django page is not rewritten as
-React outside such a promotion. Django admin stays as shipped. Public catalog
-and detail pages stay the React surface: Django serves their SPA document with
-the page's head (title, description, canonical link, and Open Graph tags) and a
-plain-HTML crawler summary filled per request from published listings, and a
-browser mounts React as usual (see § Public non-SPA React surfaces). Both
-decisions are owned by
-[decisions.md § Frontend Rendering Decisions](decisions.md#frontend-rendering-decisions-sa241).
-
----
+**A generated QuickScale project is a Django application that renders every page as a template
+on the `quickscale_ui` kit, builds the shared stylesheet, Alpine runtime and dormant analytics
+module with Vite, and mounts declared React islands only on the pages that request them.**
 
 ## Where the frontend lives
 
-Frontend source lives in the generator as a **theme** and is emitted into the generated project. There is currently exactly one theme, `showcase_react`.
+Frontend source lives in the generator as a **theme** and is emitted into the generated project.
+There is currently exactly one theme, `showcase_react`.
 
 | Repository path | Emitted project path |
 | --- | --- |
@@ -60,229 +50,163 @@ Frontend source lives in the generator as a **theme** and is emitted into the ge
 | `themes/showcase_react/static/` | `static/` |
 | `themes/showcase_react/<root files>` | `frontend/` |
 
-This routing is authoritative in `_THEME_DEST_MAP` and `_THEME_SUBDIR_MAP` (`quickscale_core/src/quickscale_core/generator/generator.py`), and is consumed by the SA66 conformance gate. **The theme's `templates/` subdirectory is deliberately re-homed to the project template root** — the Django template loader must find `index.html` and `base.html` as top-level templates, so they cannot sit under `frontend/`.
+This routing is authoritative in `_THEME_DEST_MAP` and `_THEME_SUBDIR_MAP`
+(`quickscale_core/src/quickscale_core/generator/emission_mapping.py`) and is consumed by the
+conformance gate. The theme's `templates/` subdirectory is deliberately re-homed to the
+project template root — the Django template loader must find `base.html`, `dashboard.html`,
+`profile.html` and `settings.html` as top-level templates.
 
-Theme files are emitted whether or not the theme is "selected"; frontend source emission is no longer gated by theme selection (SA105).
-
----
-
-## The Django → React seam
-
-### `window.__QUICKSCALE__`
-
-**`window.__QUICKSCALE__` is the only sanctioned channel from Django to React.** React must not learn about server state any other way — no data attributes on `#root`, no additional inline `<script>` payloads, no second global.
-
-This rule is owned by [decisions.md § Frontend Theme Source De-Specialization](decisions.md#frontend-theme-despecialization-dormant-files), which is authoritative: `frontend/src` stays project-agnostic and byte-identical across projects on a theme version, and there is **no second injection mechanism**. The sections below describe how that rule is implemented, not a separate policy.
-
-It is written by `templates/index.html.j2` and carries:
-
-| Field | Meaning |
-| --- | --- |
-| `projectName` | Display name |
-| `modules` | Boolean flag per module: `true` only when the module is installed and its `QUICKSCALE_<MODULE>_ENABLED` is on |
-| `modulePaths` | Server-resolved base paths for `blog`, `listings`, `crm`, `social`, `analytics` |
-| `moduleApiPaths` | Server-resolved module API bases for `orgs`, `billing`, `crm`, `forms`; the theme's API clients read these instead of writing `/<mount>/api` (rule 41) |
-| `moduleDocumentPaths` | Server-resolved module document paths for `blogIndex`, `blogFeed`, `listingsIndex`, and `crmDashboard`; the theme's launcher pages read these instead of writing the module's document paths (rule 31) |
-
-[module_conventions.md](module_conventions.md#module-conventions) rule 31 (SA219) fixes how the
-producer fills `modules` and `modulePaths`: the `quickscale_seam` runtime template tag that ships
-in `quickscale_core.runtime` renders them from the shipped module inventory and the live settings,
-so `modules` carries a key for every shipped module — `true` only
-while the module is installed and its `QUICKSCALE_<MODULE>_ENABLED` is on, `false` when the module
-is absent — and every `modulePaths` entry reverses a named route (`blog` and `listings` through
-their manifest-declared `quickscale_blog_shell`/`quickscale_listings_shell` routes rendered in
-`<package>/urls_modules.py`, `crm` through
-the manifest-declared `quickscale_crm_shell` route rendered in `<package>/urls_modules.py`,
-`social` through `social-link-tree`/`social-embeds`, `analytics` through
-`quickscale_analytics:dashboard`), never a
-literal. The theme's SPA routes and navigation read those paths instead of writing them. The
-same three-place rule covers `moduleDocumentPaths` (blog's index and feed, listings' index, and
-the CRM dashboard), each resolved from the document's named route through
-`quickscale_seam`'s sibling tag, so the document links follow a module's own URL names. `moduleApiPaths` resolves the same way (rule 41): each entry reverses a named route inside
-the module's `<mount>api/` subtree and is cut at that `api/` boundary, and a module that is absent
-or switched off resolves the always-present `home` route, so every field stays a non-empty string
-for the validator. The public social producers (`templates/social/link_tree.html.j2`,
-`templates/social/embeds.html.j2`) load and call the same tags, and
-the shared navigation applies the same installed-and-enabled
-social condition before hydrating or linking. The three-place rule below is unchanged.
-| `owner.mode` | `"solo"` or `"saas"` — see [organizations.md](organizations.md) |
-| `owner.currentOrgSlug` | Current org slug, or `null` |
-| `publicPage` | Optional; present only on public non-SPA social surfaces |
-
-### The validator is the contract
-
-`frontend/src/lib/validateQuickScaleSeam.ts` validates the seam and **throws on anything missing or malformed** rather than defaulting. Every load-bearing read goes through it, so a broken seam produces one diagnostic error instead of a silently blank or half-disabled UI.
-
-**Rules for changing the seam:**
-
-1. A new field is added in **three** places together: the seam tables in `quickscale_core.runtime.seam` and their `index.html.j2` producer (producer), the generated `frontend/src/quickscaleSeam.d.ts` (type) and `frontend/src/quickscaleSeam.keys.ts` (runtime key manifest), and `lib/validateQuickScaleSeam.ts` (validator). A field added to fewer than all three is a defect. The generated files render from the same seam tables (SA276), so the type place is generated, never hand-typed in a user-owned file.
-2. Required fields fail hard. The validator requires every key of the generated key manifest: an own boolean per module flag, a non-empty string per path and API base. Optional fields are validated strictly *when present* (see `publicPage`).
-3. `modules` must carry each required flag as an **own** boolean property, so a prototype-inherited or string-typed value is rejected, not coerced.
-4. Do not read `window.__QUICKSCALE__` directly. Go through `useProjectConfig()` / `useModules()` / `useOwnerMode()` / `useCurrentOrgSlug()`.
-5. A module's API resource subpaths and payload types are not seam fields and are generated separately: the module declares them in its manifest's `frontend_resources` section, the managed `frontend/src/quickscaleSeam.hooks.ts` renders each module's declaration, and a page imports the generated constant, builder, or type instead of restating a subpath or response interface (SA320). A path with a `{parameter}` segment renders a typed builder; a payload type may declare optional (`?`) fields, arrays, declared-type references, `| null`, or a union alias. The closed-world emission test rejects a user-owned file that names a declared resource subpath or builder path, or declares a declared payload type; the managed hook is the passing control.
-
-### React → Django
-
-The return path is same-origin DRF endpoints through one client, `apiRequest` in `hooks/useApi.ts` (TanStack Query for caching, `ApiError` for typed failures, `getApiFieldErrors` for DRF validation payloads); every hook request goes through it — the theme's ESLint configuration fails a raw `fetch(` in `src/hooks` outside that one file — so transport, CSRF, and error handling have one owner. CSRF is read from the `<meta name="csrf-token">` tag emitted by `index.html.j2` and attached as `X-CSRFToken` on every non-GET/HEAD request (`lib/csrf.ts`).
-
-There is no token auth and no separate API origin. Session cookies plus CSRF is the whole authentication story for the SPA.
+Theme files are emitted whether or not the theme is "selected"; frontend-source emission is not
+gated by theme selection.
 
 ---
+
+## Server-rendered pages
+
+The generated project's own pages are Django views rendering theme templates:
+
+| Route | View | Template |
+| --- | --- | --- |
+| `/` | `views.home_view` | `dashboard.html` |
+| `/profile/` | `views.profile_view` | `profile.html` |
+| `/settings/` | `views.settings_view` | `settings.html` |
+| `/orgs*` | the orgs module's views | `quickscale_orgs/*.html` |
+| `/forms*` | the forms module's `FormPageView` | `quickscale_forms/form_page.html` |
+| module pages | each module's own views | module templates |
+
+`base.html` is the shared shell: it applies the page metadata classification policy, renders the
+project-owned navigation, the `qs_ui` header, the main region, flash messages, the footer, the
+kit's widget runtime, the static analytics module and the enabled-module list as a `qs-modules`
+meta value. The landing page is classified public and builds its `seo` object with `build_seo`;
+the profile and settings pages are explicitly noindex. A module page without usable metadata
+remains noindex until its own adoption; Blog and Listings already supply indexable SEO. Modules
+extend `base.html` through a flat module base and fill their own content block; there are no
+module slots.
 
 ## URL ownership
 
-URL inclusion runs through managed URLconfs only. The user-owned `<package>/urls.py` holds the
-fixed project routes, one `include()` line, and the SPA catch-all; the managed
-`<package>/urls_modules.py` that `quickscale apply` regenerates carries the module-derived
-includes and composes every module-facing route through
-`quickscale_core.runtime.urls.compose_managed_urlpatterns`. Order matters and is the actual
-specification of who owns what:
+The user-owned `<package>/urls.py` declares `healthcheck/`, `ready/`, the kit's report view,
+`admin/`, the theme's home/profile/settings routes, and one `include()` line pointing at the
+managed `<package>/urls_modules.py`. The managed URLconf composes, in order:
 
-1. `healthcheck/`, `admin/` — user-owned `urls.py`
-2. **Managed URLconf** — `path("", include("<package>.urls_modules"))`, composed in the runtime's fixed order:
-   1. **Shell reservations** — `/`, the reserved `^orgs...` routes (served by `orgs_react_shell_view`, `@login_required`), `^(profile|settings)/?$`, and `^forms/?$` / `^forms/<slug>/?$`
-   2. `PRE_HOME_MODULE_URLPATTERNS`
-   3. Public social surfaces — `^social/?$`, `^social/embeds/?$`
-   4. `POST_HOME_MODULE_URLPATTERNS`
-   5. **Module React shell routes** (`SPA_MODULE_URLPATTERNS`) — each installed and enabled module's manifest-declared `spa_routes`, rendered after the module's own includes
-3. **React SPA catch-all** — `re_path(r".*", react_shell_view)` — user-owned `urls.py`
+1. `PRE_HOME_MODULE_URLPATTERNS` — orgs' solo-mode `/orgs*` mount and social's server-rendered
+   page mount while installed and enabled
+2. Public social fallbacks — the theme's inactive `social/` and `social/embeds/` templates
+3. `POST_HOME_MODULE_URLPATTERNS` — every other installed and enabled module include
 
-Consequences worth internalising:
-
-- A module's server-rendered index keeps its path: `^blog/?$` and `^listings/?$` are no longer reserved ahead of the module mounts, so `/blog/` resolves to `post_list` and `/listings/` to `listing_list`. The `^crm/?$` React shell route is CRM's manifest-declared `spa_routes` entry, rendered after the CRM include at step 2.5, and reverses as `quickscale_crm_shell`.
-- The React pages and the server-rendered indexes can coexist: `/blog` (no trailing slash) falls through to the React shell route or the catch-all, while `/blog/` serves the module index. They are different URLs, by design.
-- The catch-all at step 3 means **404s from unmatched paths render the SPA**, not `handler404`. `custom_404_view` fires only for explicit `Http404` raises inside a matched view.
-- **`PRE_HOME` vs `POST_HOME` is how a module takes a URL away from the shell.** Modules declare this through `pre_home_url_includes` / `url_includes` on their wiring spec (`quickscale_core/src/quickscale_core/module_wiring.py`). The only current user is `orgs`: in **solo** mode it registers pre-home so Django owns `/orgs*`; in **saas** mode it registers post-home so the React org pages win (`quickscale_modules/orgs/module.yml`).
-- The `^orgs*` shell reservations stay host-rendered because the tenancy mode decides which side owns the path (Module Conventions rule 41's stated exception). Forms' shallow reservations stay host-rendered for the same rule because the module's server entrypoint (`FormPageView`) renders only a mount-point div with no bundle or seam; `/blog/`, `/listings/`, and `/crm/` do not need that protection. Both ship in the versioned runtime URLconf, so a reservation change reaches a project without a hand edit.
-- `/orgs*` shell routes are served by `orgs_react_shell_view`, which is `@login_required`. Anonymous users are redirected by Django rather than hydrating an SPA that would immediately fail.
-- `SPA_MODULE_URLPATTERNS` is regenerated by `quickscale apply` from the embedded modules' manifests; a module that is absent or switched off contributes no shell route. Existing projects adopt the managed URLconf by replacing their project-owned `<package>/urls.py` route block with the one `include()` line, as the release notes describe.
+There are no host-rendered shell reservations and no manifest-declared SPA routes. A module's
+server-rendered index keeps its own path; an undelivered path reaches Django's real 404
+(`handler404` in production). The Vite dev proxy follows the same manifest: the managed
+`frontend/src/quickscaleRoutes.ts` lists every installed module's declared mount, so a new
+server-rendered module prefix works under `pnpm dev` without a proxy edit.
 
 ---
 
 ## The static pipeline
 
-This chain is load-bearing and is currently held together by convention:
-
 ```
 development: frontend/src/index.css ──Vite :5173──▶ /static/frontend/src/index.css
 
-production:  frontend/ ──vite build──▶ static/frontend/assets/{index.js,index.css}
-                                           │
+production:  frontend/ ──vite build──▶ static/frontend/assets/{index.css,alpine.js,analytics.js,island-<tag>.js}
+                                           │  + static/frontend/.vite/manifest.json
                                  STATICFILES_DIRS = [BASE_DIR / "static"]
                                            │
                                     collectstatic ──▶ staticfiles/
                                            │
-                      {% static 'frontend/assets/index.{js,css}' %} in templates
+                      {% static 'frontend/assets/...' %} in templates
+                      {% vite_asset "src/islands/quickscale/<tag>.ts" %} on an island page
 ```
 
 Contract points, all of which must move together:
 
-- `vite.config.ts` sets `base: '/static/frontend/'` and `outDir: '../static/frontend'` — matching `STATIC_URL = "/static/"` and `STATICFILES_DIRS = [BASE_DIR / "static"]` in the generated `settings/base.py`.
-- `entryFileNames` / `chunkFileNames` / `assetFileNames` are pinned to **unhashed, stable names** (`assets/[name].js`) specifically so Django templates can hard-reference them. In non-DEBUG deployments, the React host and `base.html` load compiled `index.css`; in DEBUG both load `/static/frontend/src/index.css` directly from Vite so one token edit reaches both rendering systems. `index.html` continues to load the compiled JavaScript entry in both modes. `manifest: true` is emitted but **not currently consumed by Django**; the production templates reference filenames directly.
-- **Therefore: do not enable content hashing in the Vite output without first switching the templates to a manifest-driven tag.** Hashed filenames silently break `{% static %}` references.
-- `manualChunks` splits vendor code into `analytics` / `router` / `ui` / `data` / `react-vendor` / `vendor`. Chunks are lazily fetched by the browser; only the entry names are referenced from Django.
+- `vite.config.ts` sets `base: '/static/frontend/'` and `outDir: '../static/frontend'` — matching
+  `STATIC_URL = "/static/"` and `STATICFILES_DIRS = [BASE_DIR / "static"]` in the generated
+  `settings/base.py`.
+- `entryFileNames` / `chunkFileNames` / `assetFileNames` are pinned to **unhashed, stable names**,
+  so Django templates can hard-reference them. Do not enable content hashing without first
+  switching the templates to a manifest-driven tag.
+- Vite inputs are the stylesheet (`src/index.css` → `assets/index.css`), the Alpine runtime
+  (`src/alpine.ts` → `assets/alpine.js`), the dormant analytics module
+  (`src/analytics.ts` → `assets/analytics.js`), and one entry per declared module or project
+  island. There is no `index.html` input.
+- `manifest: true` is consumed by django-vite for island entries: a page's `{% vite_asset %}`
+  resolves its built filename, and the production Dockerfile copies
+  `static/frontend/.vite/manifest.json` beside the assets.
+- There is no Node runtime in production. Only the Docker build stage runs pnpm.
 
-In development, Vite listens on `:5173`, serves the stylesheet entry at `/static/frontend/src/index.css` (which imports the design layer's `tokens.css`) under its configured base path, and proxies the Django-owned prefixes (`/admin`, `/accounts`, `/blog`, `/listings`, `/crm`, `/social`, Django-owned `/static` paths outside `/static/frontend/`, `/healthcheck`, `/markdownx`, `/_quickscale`) to `:8000`. Native Vite startup uses `strictPort`, so an occupied port 5173 fails explicitly rather than silently moving away from Django's stylesheet URL. Compose can publish that internal Vite port on a different browser-facing port through `QUICKSCALE_FRONTEND_HOST_PORT`, which must be a canonical decimal from 1 through 65535; `QUICKSCALE_FRONTEND_ORIGIN` supplies a canonical full browser-visible origin for remote hosts or HTTPS tunnels. When the full origin is blank, Django and Vite both derive `http://localhost:<QUICKSCALE_FRONTEND_HOST_PORT>`. The server always rejects a missing Host, and a pre-internal Vite guard rejects HTTP and WebSocket requests whose Host differs from that effective origin's exact host, including localhost and IP values that Vite otherwise permits automatically. Compose passes both values to Vite and Django and sends the effective Host in its health check so every DEBUG host renders and accepts the same URL. Run `pnpm dev` alongside the DEBUG Django server; open the application through Django because the standalone Vite HTML does not carry the Django-injected runtime seam. A built stylesheet is not used in DEBUG. **This proxy list is a duplicate of the URL-ownership table above** — a new server-rendered module prefix must be added here too, or it will 404 under `pnpm dev` while working in production.
+In development, Vite listens on `:5173`, serves the stylesheet entry at
+`/static/frontend/src/index.css` under its configured base path, and proxies the Django-owned
+prefixes to `:8000`: the generated `frontend/src/quickscaleRoutes.ts` names every installed
+module's manifest-declared mount, and `vite.config.ts` adds the project-owned core prefixes
+(`/admin`, `/healthcheck`, `/_quickscale`, Django-owned `/static` paths outside
+`/static/frontend/`). `QS_FRONTEND_HOST_PORT` and `QS_FRONTEND_ORIGIN` follow the same rules Vite
+and Django use; `strictPort` is on, and the exact-Host guard rejects a mismatched Host.
 
 ---
 
 ## Templates: four distinct jobs
 
-`templates/` in a generated project is not one thing. Four populations coexist, and conflating them is the most common source of confusion:
-
 | # | Job | Source | Notes |
 | --- | --- | --- | --- |
-| 1 | **SPA host** | theme `templates/index.html.j2` → `templates/index.html` | Injects the seam; serves `#root`. Contains no application markup. |
-| 2 | **Server-rendered shell** | theme `templates/base.html.j2` → `templates/base.html` | A full standalone page shell whose `.qs-*` CSS consumes the Vite-served token source in DEBUG and compiled React tokens otherwise. Used by modules that extend it. Not used by the SPA. |
-| 3 | **Project chrome** | generator `templates/`, `common/templates/` | `404.html`, `500.html`, Django admin overrides. |
+| 1 | **Server shell** | theme `templates/base.html.j2` → `templates/base.html` | The full standalone page shell; applies the page metadata classification through the kit's `{% qs_page_metadata %}` policy hook, then renders the header, main region, flash messages and footer through the `qs_ui` kit tags. |
+| 2 | **Theme pages** | theme `templates/{dashboard,profile,settings}.html.j2` | The logged-in launcher pages on the kit; the profile page renders an account card only while the Auth module is enabled and its named account route resolves. |
+| 3 | **Project chrome** | generator `templates/`, `common/templates/` | `404.html` and `500.html` render through the `qs_ui` kit partials; Django admin overrides. |
 | 4 | **Module surfaces** | `quickscale_modules/<name>/.../templates/` | Server-rendered module UI and notification email bodies. Found via `APP_DIRS: True`. |
 
-Populations 1 and 2 are **generated project files the user owns** and may edit freely ([generated_file_ownership.md](generated_file_ownership.md)). Population 4 is module-owned and updateable; users customise it by template override, which means the override stops receiving upstream fixes ([module-extension.md](module-extension.md)).
+Populations 1 and 2 are **generated project files the user owns** and may edit freely.
+Population 4 is module-owned and updateable; users customise it by template override, which
+means the override stops receiving upstream fixes.
 
-Context processors `project_settings` and `installed_modules` expose `settings` and a resolved `modules.billing.url` to every template; `base.html.j2` uses `settings` to conditionally render social nav links. The `window.__QUICKSCALE__` module flags and paths resolve at request time through the `quickscale_seam` runtime template tag that `TEMPLATES` options register, not from generated per-module lines in the user-owned templates.
+Context processors `project_settings` and `installed_modules` expose `settings`, the resolved
+`modules.billing.url`, the resolved `modules.auth` account destinations (null while Auth is
+absent, switched off or a named route does not resolve), and the enabled module name list every
+page reads. The list is server-rendered data, not a generated client bundle.
 
 ---
 
 ## Styling ownership
 
-There is one project-owned token source with two rendering systems. Tailwind plus shadcn/ui conventions define HSL custom properties on `:root` in the project-owned design layer at `frontend/design/tokens.css` (`--background`, `--primary`, `--border`, `--radius`, chart and sidebar ramps); the React entry `frontend/src/index.css` imports that file, and `frontend/design/tailwind.preset.js` carries the Tailwind `darkMode`, `theme`, and `plugins` values that `frontend/tailwind.config.js` consumes through `presets`. The layer also holds `fonts/` and `brand/` for project-owned webfonts and brand assets, and no upgrade or `quickscale apply` run overwrites it. The generated React host and `base.html` both load the entry (and so the same tokens) from Vite while DEBUG is enabled and load compiled `static/frontend/assets/index.css` otherwise. React consumes the properties through the preset; shell CSS plus module styles consume them through `hsl(var(--token))`. Dark mode remains class-based, with `base.html` restoring React's persisted light/dark class before either stylesheet loads. React primitives live in `src/components/ui/`; Django modules provide ordinary CSS components without assuming Tailwind utility classes are emitted for module templates.
+There is one project-owned token source. The project-owned design layer at
+`frontend/design/tokens.css` is the Tailwind 4 entry: it holds `oklch()` custom properties on
+`:root` and `.dark`, maps them to utilities through `@theme inline`, and carries the
+class-based dark variant. The stylesheet entry `frontend/src/index.css` imports that file, the
+managed `frontend/src/quickscaleSources.css` `@source` list, and the managed
+`frontend/src/quickscaleUi.css` kit component classes; `@tailwindcss/vite` compiles them.
 
-Current server-rendered surfaces:
-
-| Surface | Styling |
-| --- | --- |
-| `auth` | Extends `base.html` through `quickscale_auth/base.html`, adds token-based `quickscale_auth/css/auth.css` via `{{ block.super }}` — **the reference pattern** |
-| `billing` | Extends `base.html` through `quickscale_billing/base.html`; all pricing, dashboard, checkout-return, and portal-return pages use token-based `quickscale_billing/css/billing.css` |
-| `blog` | Extends `base.html` through `quickscale_blog/base.html`; content-only `quickscale_blog/css/blog.css`; children fill `{% block blog_content %}` |
-| `listings` | Extends `base.html` through `quickscale_listings/base.html`; content-only `quickscale_listings/css/listings.css`; children fill `{% block listings_content %}` |
-| `crm` | Extends `base.html` through `quickscale_crm/base.html`; content-only `quickscale_crm/css/crm.css`; children fill `{% block crm_content %}` |
-| `orgs` | Extends `base.html` through `quickscale_orgs/base.html`; children fill `{% block orgs_content %}` |
-| `analytics` | Extends `base.html` through `quickscale_analytics/base.html`; children fill `{% block analytics_content %}` |
-| `forms` | Extends `base.html` through `quickscale_forms/base.html`; children fill `{% block forms_content %}` |
-| `backups` | Operator pages use the Django admin shell and the `admin/` template exception; outside the module page contract |
-| `notifications` | Email bodies under `templates/quickscale_notifications/email/` — intentionally self-contained; email clients require inlined styles |
-
-**Every module page — auth, billing, blog, listings, CRM, orgs, analytics, and forms — extends
-`base.html` through one flat module base.** The shell — reset, `body`, topbar, `<main>`, messages,
-footer, link colour — is defined once for those surfaces and never restated by them. Admin-owned
-backups pages follow the Django admin shell and the `admin/` template exception instead.
-
-The pattern, established by `auth` and now used by `billing`, `blog`, `listings`, and `crm`:
-
-```django
-{% extends "base.html" %}
-{% load static %}
-
-{% block extra_css %}
-{{ block.super }}
-<link rel="stylesheet" href="{% static 'quickscale_<name>/css/<name>.css' %}">
-{% endblock %}
-
-{% block content %}
-{% include "quickscale_orgs/_debug_banner.html" %}
-<nav class="<name>-nav">…</nav>
-
-<div class="<name>-content">
-{% block <name>_content %}{% endblock %}
-</div>
-{% endblock %}
-```
-
-Two constraints make this work:
-
-1. **The module base occupies `{% block content %}`, so child templates fill a module-specific block** (`auth_content`, `billing_content`, `blog_content`, `listings_content`, `crm_content`, `orgs_content`, `analytics_content`, `forms_content`) rather than `content`.
-2. **Only blocks that `base.html` already defines may be used** — `title`, `extra_css`, `content`, `extra_js`. `templates/base.html` is user-owned **category U3** ([generated_file_ownership.md](generated_file_ownership.md)) and is never rewritten by `quickscale update` ([user_manual.md](user_manual.md#what-quickscale-update-changes-and-what-stays-yours)), so a module template that depends on a *new* block would silently render nothing on any already-generated project — Django ignores a child block the parent does not define. The generated-file ownership rules therefore require the existing block contract rather than a new frozen project-file dependency.
-3. **The module base wraps the child block in a `<div class="<name>-content">`.** `base.html` applies a `*, *::before, *::after { margin: 0; padding: 0 }` reset, so module content written as plain semantic HTML (`<article>`, `<h1>`, `<p>`) has **no default spacing**. The wrapper gives the module stylesheet a scope to restore its own vertical rhythm without leaking rules into the shell or other modules. `auth` uses `.auth-container` / `.auth-main` for the same purpose.
-
-A module stylesheet therefore contains **content styling only** and reads the project tokens instead of declaring colors or radii. If a rule would style the page shell, it belongs in `base.html`, not in the module. This is the split [user_manual.md](user_manual.md#what-quickscale-update-changes-and-what-stays-yours) already promises project owners: *change the look — colors, fonts, header — through the project token source and `base.html`, and leave each page's own styling to the module so updates keep delivering it.*
-
-The authoritative statement of both rules is [module_architecture.md §Module Implementation Requirements](module_architecture.md#module-implementation-checklist).
+The generated shell renders through the `qs_ui` partials on those classes, the generated 404
+and 500 pages render through the kit's card, alert and button partials, and every migrated
+module surface — auth, billing, CRM, listings, forms, the blog and orgs — renders through them
+too. The layer also holds `fonts/` and `brand/` for project-owned webfonts and brand assets,
+and no upgrade or `quickscale apply` run overwrites it.
 
 ---
 
 ## Module frontend surfaces
 
-Modules are pluggable on the backend and **hard-wired on the frontend**. No module ships TSX. All SPA pages for module surfaces live in the theme (`src/pages/BlogPage.tsx`, `CrmPage.tsx`, `ListingsPage.tsx`, `FormsPage.tsx`, `src/pages/orgs/*`), and the module name list lives in the generated managed `frontend/src/quickscaleSeam.d.ts`, whose types the theme's hooks import (SA276); the validator requires its keys from the generated `frontend/src/quickscaleSeam.keys.ts`. The producer reuses the same seam tables: `templates/index.html.j2` renders the runtime seam tag (rule 31), which carries a key for every shipped module. A module page's API resource subpaths (with a typed builder for a `{parameter}` segment) and response types come from the managed `frontend/src/quickscaleSeam.hooks.ts`, rendered from the manifest's `frontend_resources` section (SA320).
+Modules are server-rendered first. A module page is its own Django template extending
+`base.html` through one flat module base; it owns its view, URL include and template. The
+retired React page set (`src/pages/`) and the client seam are gone, so a module adds no theme
+source file to ship a page.
 
-Adding a module with a React surface therefore touches the theme. That is the current design, consistent with [module-extension.md](module-extension.md)'s "Theme/frontend → user-owned generated code" classification: modules own backend contracts, the theme owns presentation.
+The module-specific states and exceptions:
 
-SPA module pages are marked `// DORMANT:` at the top of the file and are inert unless their `modules.<name>` flag is true. They are `React.lazy`-loaded and tree-shaken when unused, so a dormant page costs nothing in a project that does not install that module. Keep the marker comment when adding one.
+| Module | Surface |
+| --- | --- |
+| `auth` | allauth and its account pages, server-rendered on the kit |
+| `billing` | Django dashboard, pricing, checkout-result and portal-return pages |
+| `blog` | Django index, detail, category, tag, sitemap and feed |
+| `listings` | Django index and detail, htmx filters, gallery dialog |
+| `crm` | Django dashboard plus the optional JSON API |
+| `orgs` | Django list/create/dashboard/members/settings pages on the kit |
+| `forms` | Django `FormPageView` validates through the module service, re-renders invalid submissions with 422, and redirects after success; the JSON API stays a thin adapter |
+| `social` | Django `/social/` and `/social/embeds/` pages with the inactive fallback |
+| `analytics` | Django dashboard |
+| islands | Declared per module or project page; the entry loads only on that page and the kit React components live in `frontend/src/components/kit/` |
 
-Each module surface is in one of three states, and **this is the most important thing to know before working on a module's UI**:
-
-| State | Meaning | Examples |
-| --- | --- | --- |
-| **API-backed SPA** | React page reads the module's DRF endpoints and renders the real UI | `crm` (`/crm/api/` via `useApiData`), `forms` (`/forms/api/<slug>/`), `orgs` (saas mode) |
-| **Launcher** | React page is a description and a set of links out to the server-rendered surface and Django admin | `blog`, `listings` |
-| **Server-only** | No SPA page; Django templates are the whole UI | `billing`, `auth`, `orgs` (solo mode), `backups` |
-
-`blog` and `listings` consequently have two user-facing presentations for different jobs, while both now read the same project design tokens.
-
-### Public non-SPA React surfaces
-
-`social` is the one surface where React is mounted **outside** the SPA router. `templates/social/link_tree.html.j2` and `templates/social/embeds.html.j2` are separate Django-rendered pages that mount React via `renderQuickScaleRoot(surface)`. Given a `surface` argument and `modules.social`, the root renderer bypasses `BrowserRouter` entirely and lazy-renders a single public page. This is the mechanism to reuse for any future publicly-addressable, server-routed React surface.
-
-Public pages that must reach crawlers running no JavaScript stay the React surface: SA153's property catalog and detail pages are served by Django, which fills the SPA document's title, description, canonical link, Open Graph tags, and a plain-HTML summary of the content per request from the same published, organization-scoped listing data the JSON read API serves. A client that runs no JavaScript receives that content; a browser mounts React as usual — `createRoot`, with no hydration and no dehydrated state — which replaces the summary and fetches from the API. The mechanism adds no build step, no new frontend dependency, and no seam change ([decisions.md § Frontend Rendering Decisions](decisions.md#frontend-rendering-decisions-sa241), Decision 2).
+The module JSON APIs the SPA used stay thin adapters over services. CRM and forms expose an
+`api_enabled` manifest option that now defaults off, so a standard project opts in before those
+endpoints mount; the orgs and billing APIs that also serve operator and webhook flows remain
+mounted. The API is never a page's rendering path.
 
 ---
 
@@ -290,33 +214,48 @@ Public pages that must reach crawlers running no JavaScript stay the React surfa
 
 | Layer | Tool | Location |
 | --- | --- | --- |
-| Unit / component | Vitest + Testing Library | `frontend/src/test/` |
-| Seam contract | Vitest | `src/test/validateQuickScaleSeam.test.ts` |
-| Root dispatch | Vitest | `src/test/RootDispatch.test.tsx` |
-| Browser E2E | Playwright | `frontend/e2e/` |
-| Lint / types | ESLint + `tsc --noEmit` | `pnpm lint:all` |
+| Django view and service behavior | pytest + pytest-django | package and module `tests/` |
+| Browser behavior | Playwright | `frontend/e2e/` |
+| Island unit/component | Vitest + Testing Library | `frontend/src/islands/`, `frontend/src/test/` |
 
-`scripts/lint_frontend.sh` and `scripts/frontend_proof.sh` drive the repository-side checks against rendered theme output. The open browser-coverage gap is tracked in [roadmap.md § Deferred](roadmap.md#deferred-constraints-and-references).
+The generated Playwright suite covers the server-rendered pages: JS-off public content and
+links, JS-on errors/CSP/assets/readiness, the listings htmx Back path and gallery keyboard/axe
+checks, and both JavaScript modes for the allauth flows. The generated workflow also audits the
+same public pages with Lighthouse CI, three runs per URL, reporting LCP, CLS, total blocking time
+and TTFB as warnings and uploading the reports as an artifact. `scripts/lint_frontend.sh` and
+`scripts/frontend_proof.sh` drive the repository-side checks against rendered theme output.
+`make frontend-proof` runs the rendered lint proof used by branch CI before the generated
+project's install, type-check and build, and the tag gate invokes the same target.
 
 ---
 
 ## Rules of thumb
 
-1. **Django owns data and authorization. React owns presentation and navigation within the SPA.** No business rule lives only in TypeScript.
-2. **One seam.** New server state reaches React through `window.__QUICKSCALE__`, validated, or through a DRF endpoint. Nothing else.
-3. **A new URL prefix is a four-place change**: the module's URL wiring, the Vite dev proxy, the shell-pattern list if the SPA should own it, and this document.
-4. **A new server-rendered module surface extends `base.html` through one flat `templates/quickscale_<module>/base.html`.** Do not emit a standalone document or fill the project's `content` block directly.
-5. **New SPA UI uses `src/components/ui/` primitives and the `index.css` tokens.** Do not add ad-hoc CSS to the SPA.
-6. **Do not hash Vite output filenames** unless the Django templates are switched to the manifest first.
-7. **Module frontend pages live in the theme, not in the module**, and are marked `DORMANT` with a lazy import.
+1. **Django owns data and authorization.** A new page is a Django template view calling module
+   services; no business rule lives in JavaScript.
+2. **The server is the page.** Public content, links and filter/pagination URLs render in the
+   first response; JavaScript failure is detected, not papered over with a fallback.
+3. **A new URL prefix is a three-place change**: the module URL wiring (the manifest), the
+   template or view, and this document. The Vite dev proxy reads the manifest-derived
+   `frontend/src/quickscaleRoutes.ts`, so it needs no edit.
+4. **A new server-rendered module surface extends `base.html` through one flat
+   `templates/quickscale_<module>/base.html`.**
+5. **New UI is a template on `quickscale_ui`.** No new SPA pages, no ad-hoc CSS.
+6. **Do not hash Vite output filenames** unless templates switch to the manifest first.
+7. **React only inside islands.** An island gets its props from `data-qs-props` or a JSON child
+   and declares its entry in the module manifest's `islands:` field; the page opts in with
+   `{% vite_asset %}`.
 
 ---
 
 ## Known gaps
 
-Recorded so they are not rediscovered as surprises. None of these are settled decisions; they are the current state.
-
-- **Two presentations for one module.** `blog` and `listings` have both a React launcher page and a server-rendered UI, even though they now share design tokens.
-- **Vite dev proxy duplicates the URL-ownership table** with no gate binding them together.
-- **`manifest: true` is emitted but unused**, leaving the unhashed-filename convention as the only thing keeping `{% static %}` references valid.
-- **Theme frontend internals are explicitly out of scope** for [arch-audit.md](../others/arch-audit.md), so none of the above appears in the structural findings.
+- **Islands ship with a per-page manifest.** A module declares `{tag, entry}` in `module.yml`,
+  the generator writes `src/quickscaleIslands.ts` and one shim under `src/islands/quickscale/`,
+  and the page loads its entry through django-vite. The embedded blog module's
+  `qs-blog-reading-progress` is the documented example.
+- **Website migration still carries legacy donor SPA pages.** The migration tool copies a legacy
+  donor's `App.tsx` and custom pages when it finds them, because there is no automatic React-to-
+  template conversion. The site migrations must move those pages onto templates.
+- **`manifest: true` is emitted but unused**, leaving the unhashed-filename convention as the
+  only thing keeping `{% static %}` references valid.

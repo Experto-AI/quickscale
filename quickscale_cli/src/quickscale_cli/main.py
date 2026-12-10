@@ -6,6 +6,7 @@ import quickscale_cli
 import quickscale_core
 from quickscale_cli.cli_help import QuickScaleGroup
 from quickscale_cli.commands.apply_command import apply
+from quickscale_cli.commands.check_command import check
 from quickscale_cli.commands.dr_commands import dr
 from quickscale_cli.commands.deployment_commands import deploy
 from quickscale_cli.commands.development_commands import (
@@ -56,6 +57,7 @@ cli.add_command(push)
 cli.add_command(plan)
 cli.add_command(apply)
 cli.add_command(status)
+cli.add_command(check)
 
 # Register remove command
 cli.add_command(remove)

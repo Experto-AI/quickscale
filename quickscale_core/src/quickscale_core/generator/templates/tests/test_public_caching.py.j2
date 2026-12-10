@@ -1,0 +1,128 @@
+"""Acceptance checks for the generated project's public caching headers.
+
+With ``QS_PUBLIC_CACHING`` on, a cache-safe page marked by the kit's helper
+sends ``Cache-Control: public, max-age=300, stale-while-revalidate=86400`` to
+an anonymous visitor and sets no cookie.  An authenticated visitor, a request
+carrying the session cookie, a CSRF-form page and an unmarked view never get
+the public header.  With the setting off, no marked page gets it either.
+
+A page is checked only while its route resolves to a view carrying the kit's
+public marker.  The theme's inactive social fallback resolves without the
+module, so it is skipped rather than treated as a marked module page.
+"""
+
+import pytest
+from django.conf import settings
+from django.test import override_settings
+from django.urls import Resolver404, resolve
+from quickscale_ui.cache import PublicCacheMixin
+
+#: Cache-safe public pages, in the theme's step-5 order.  A page whose module
+#: is not installed or whose view is not marked is skipped.
+PUBLIC_PATHS = (
+    "/social/",
+    "/social/embeds/",
+    "/billing/pricing/",
+    "/blog/",
+    "/listings/",
+    "/listings/?status=published",
+)
+
+#: A theme-owned page that never carries the public marker.
+UNMARKED_PATH = "/profile/"
+#: A form page that renders a CSRF token, so it is never public.
+CSRF_FORM_PATH = "/accounts/login/"
+
+PUBLIC_CACHE_CONTROL = "public, max-age=300, stale-while-revalidate=86400"
+PRIVATE_CACHE_CONTROL = "private, no-store"
+
+
+def _is_routed(path):
+    """Return whether the project routes this page."""
+    try:
+        resolve(path.split("?", 1)[0])
+    except Resolver404:
+        return False
+    return True
+
+
+def _is_marked(path):
+    """Return whether the route resolves to a view carrying the public marker."""
+    try:
+        match = resolve(path.split("?", 1)[0])
+    except Resolver404:
+        return False
+    view_class = getattr(match.func, "view_class", None)
+    return view_class is not None and issubclass(view_class, PublicCacheMixin)
+
+
+def _cache_control(response):
+    """Return the response's Cache-Control header, or an empty string."""
+    return response.get("Cache-Control", "")
+
+
+@pytest.mark.django_db
+@override_settings(QS_PUBLIC_CACHING=True)
+@pytest.mark.parametrize("path", PUBLIC_PATHS)
+def test_marked_public_page_is_public_for_anonymous(client, path):
+    """A marked cache-safe page sends the public header and sets no cookie."""
+    if not _is_marked(path):
+        pytest.skip(f"{path} belongs to an uninstalled or unmarked module")
+    response = client.get(path)
+    assert response.status_code == 200
+    assert _cache_control(response) == PUBLIC_CACHE_CONTROL
+    assert "Set-Cookie" not in response
+    assert not response.cookies
+
+
+@pytest.mark.django_db
+@override_settings(QS_PUBLIC_CACHING=True)
+def test_authenticated_visitor_never_gets_public_headers(client, user):
+    """A logged-in visitor gets the private header on a marked page."""
+    if not _is_marked("/blog/"):
+        pytest.skip("/blog/ belongs to an uninstalled or unmarked module")
+    client.force_login(user)
+    response = client.get("/blog/")
+    assert _cache_control(response) == PRIVATE_CACHE_CONTROL
+
+
+@pytest.mark.django_db
+@override_settings(QS_PUBLIC_CACHING=True)
+def test_session_cookie_never_gets_public_headers(client):
+    """A request carrying the session cookie gets the private header."""
+    if not _is_marked("/blog/"):
+        pytest.skip("/blog/ belongs to an uninstalled or unmarked module")
+    client.cookies[settings.SESSION_COOKIE_NAME] = "seeded-session-cookie"
+    response = client.get("/blog/")
+    assert "public" not in _cache_control(response)
+
+
+@pytest.mark.django_db
+@override_settings(QS_PUBLIC_CACHING=True)
+def test_unmarked_view_never_gets_public_headers(client):
+    """A theme page without the public marker never gets the public header."""
+    response = client.get(UNMARKED_PATH)
+    assert response.status_code == 200
+    assert "public" not in _cache_control(response)
+
+
+@pytest.mark.django_db
+@override_settings(QS_PUBLIC_CACHING=True)
+def test_csrf_form_page_never_gets_public_headers(client):
+    """A page that renders a CSRF token is never public."""
+    if not _is_routed(CSRF_FORM_PATH):
+        pytest.skip(f"{CSRF_FORM_PATH} belongs to a module that is not installed")
+    response = client.get(CSRF_FORM_PATH)
+    assert "public" not in _cache_control(response)
+
+
+@pytest.mark.django_db
+@override_settings(QS_PUBLIC_CACHING=False)
+@pytest.mark.parametrize("path", PUBLIC_PATHS)
+def test_caching_off_never_gets_public_headers(client, path):
+    """With the setting off, a marked page sends no public header."""
+    if not _is_marked(path):
+        pytest.skip(f"{path} belongs to an uninstalled or unmarked module")
+    response = client.get(path)
+    assert response.status_code == 200
+    assert "public" not in _cache_control(response)

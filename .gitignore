@@ -39,7 +39,7 @@ quickscale_core/poetry.lock
 quickscale_cli/poetry.lock
 quickscale_modules/*/poetry.lock
 
-# SA280 (b): the bundled module manifests are materialized from the module
+# The bundled module manifests are materialized from the module
 # manifests at build time by scripts/sync_module_manifests.py.  Only the
 # package marker (manifests/__init__.py) stays tracked.
 quickscale_core/src/quickscale_core/data/manifests/*/
@@ -235,6 +235,10 @@ quickscale_modules/*/tests/media/
 # Build state tracking files (used by build scripts)
 .quickscale/
 **/.quickscale/
+
+# Release-candidate manifest and checksum file written beside the aggregate dist directory
+/release-candidate.json
+/release-candidate.sha256
 
 # Code quality reports (generated, not tracked)
 quality_report.json

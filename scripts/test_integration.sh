@@ -8,6 +8,9 @@
 # Unit tests (core + CLI) are run via scripts/test_unit.sh.
 # E2E tests are run via scripts/test_e2e.sh.
 #
+# Per-module pytest-xdist worker counts are declared in
+# scripts/integration_workers.toml; a module not listed there runs one worker.
+#
 # Prerequisites:
 #   - provision_ci_postgres.sh has supplied a validated lifecycle lease
 #   - Poetry installed, dependencies installed
@@ -29,6 +32,17 @@ SHOW_FULL_OUTPUT=false
 # enforcing a 90% overall mean across the maintained test matrix.
 COVERAGE_MEAN_THRESHOLD=90
 FILE_COVERAGE_THRESHOLD=80
+
+# Local-CI overlap handoff.  When check_ci_locally.sh overlaps the coverage and
+# integration stages, the coverage stage's Phase 2 runs the backups suite once
+# and leaves its coverage data behind; this runner skips its own backups worker
+# and evaluates that single run for the module mean and the per-file floor.
+BACKUPS_COVERAGE_HANDOFF_DIR="${_QS_BACKUPS_COVERAGE_DIR:-}"
+BACKUPS_COVERAGE_HANDOFF=false
+BACKUPS_COVERAGE_HANDOFF_TIMEOUT="${_QS_BACKUPS_COVERAGE_HANDOFF_TIMEOUT:-1800}"
+if [ -n "$BACKUPS_COVERAGE_HANDOFF_DIR" ]; then
+  BACKUPS_COVERAGE_HANDOFF=true
+fi
 
 # ---------------------------------------------------------------------------
 # SA76 — Ticketed quarantine for known integration-gate failures
@@ -109,6 +123,17 @@ run_repo_tool() {
   "$venv_python" -m "$tool_name" "$@"
 }
 
+run_repo_python() {
+  if [ "$POETRY_AVAILABLE" = true ]; then
+    poetry run python "$@"
+    return
+  fi
+
+  local venv_python
+  venv_python="$(get_repo_venv_python)" || return 1
+  "$venv_python" "$@"
+}
+
 run_with_pythonpath() {
   local pythonpath="$1"
   shift
@@ -129,12 +154,12 @@ run_with_pythonpath() {
 
 cd "$REPO_ROOT"
 
-# SA-track3-ergonomics — QS_TEST_MODULE scopes the run to one module suite.
+# SA-track3-ergonomics — _QS_TEST_MODULE scopes the run to one module suite.
 # Validated the same way the `test`/`lint`/`typecheck` Make targets validate
 # MODULE: an unknown module fails fast instead of silently running nothing
 # (or, before this fix, silently running every module).
-if [ -n "${QS_TEST_MODULE:-}" ] && [ ! -d "quickscale_modules/${QS_TEST_MODULE}" ]; then
-  echo "Error: MODULE=${QS_TEST_MODULE} does not exist." >&2
+if [ -n "${_QS_TEST_MODULE:-}" ] && [ ! -d "quickscale_modules/${_QS_TEST_MODULE}" ]; then
+  echo "Error: MODULE=${_QS_TEST_MODULE} does not exist." >&2
   exit 1
 fi
 
@@ -167,16 +192,19 @@ show_help() {
   echo "  --help, -h        Show this help message"
   echo ""
   echo "Environment:"
-  echo "  QS_TEST_MODULE        Limit the run to quickscale_modules/<name>. Skips the"
+  echo "  _QS_TEST_MODULE        Limit the run to quickscale_modules/<name>. Skips the"
   echo "                        cross-module coverage-mean gate (a single module's"
   echo "                        coverage is not representative of the repo mean);"
   echo "                        the per-file 80% floor still applies."
-  echo "  QS_INTEGRATION_JOBS   Concurrency limit for module test workers."
+  echo "  _QS_INTEGRATION_JOBS   Concurrency limit for module test workers."
   echo "                        0 or unset = unlimited (all eligible modules run concurrently)."
   echo "                        1 = serial (one module at a time)."
   echo "                        Positive N = at most N workers at once."
   echo "                        Must be a non-negative decimal integer with no leading zeros."
   echo "                        Values exceeding the number of eligible test modules are capped."
+  echo "  Worker counts          An unfocused run uses a module's declared pytest-xdist"
+  echo "                        count from scripts/integration_workers.toml; every other"
+  echo "                        module, and every focused run, defaults to one worker."
   echo ""
   echo "Required environment (PostgreSQL 18):"
   echo "  - A validated lease from provision_ci_postgres.sh"
@@ -211,18 +239,18 @@ done
 # an inherited validation marker is revalidated against the live lease instead
 # of being trusted as a standalone credential.
 if [[ "${GITHUB_ACTIONS:-}" != true ]]; then
-  lease_profile="${QUICKSCALE_POSTGRES_PROFILE:-restricted}"
+  lease_profile="${_QS_POSTGRES_PROFILE:-restricted}"
   [[ "$lease_profile" == restricted || "$lease_profile" == bypassrls ]] || {
     echo "ERROR: unsupported integration PostgreSQL profile: $lease_profile" >&2
     exit 1
   }
-  if [[ -z "${QUICKSCALE_POSTGRES_LEASE_TOKEN:-}" || "${QUICKSCALE_POSTGRES_LEASE_VALIDATED:-}" != "$QUICKSCALE_POSTGRES_LEASE_TOKEN" ]]; then
-    if [[ "${QUICKSCALE_ALLOW_BYPASSRLS:-0}" == 1 ]]; then
+  if [[ -z "${_QS_POSTGRES_LEASE_TOKEN:-}" || "${_QS_POSTGRES_LEASE_VALIDATED:-}" != "$_QS_POSTGRES_LEASE_TOKEN" ]]; then
+    if [[ "${QS_ALLOW_BYPASSRLS:-0}" == 1 ]]; then
       echo "ERROR: direct BYPASSRLS execution is not allowed; use make test-bypassrls" >&2
       exit 1
     fi
     exec "$REPO_ROOT/scripts/provision_ci_postgres.sh" run \
-      --profile restricted -- "$REPO_ROOT/scripts/test_integration.sh" "${PYTEST_EXTRA_ARGS[@]}"
+      --profile restricted -- "$REPO_ROOT/scripts/test_integration.sh" -- "${PYTEST_EXTRA_ARGS[@]}"
   fi
   "$REPO_ROOT/scripts/provision_ci_postgres.sh" validate --profile "$lease_profile"
 fi
@@ -250,7 +278,7 @@ extract_low_coverage_lines() {
   local coverage_report="$1"
 
   # Subset runs cover only part of each file — suppress the per-file gate too.
-  if [ "${QS_SKIP_COVERAGE_GATE:-}" = "1" ]; then
+  if [ "${_QS_SKIP_COVERAGE_GATE:-}" = "1" ]; then
     return 0
   fi
 
@@ -299,16 +327,16 @@ build_module_pythonpath() {
 check_overall_mean_coverage() {
   # Subset runs (e.g. `make test-bypassrls`, which runs only `-m bypass_rls`
   # tests) legitimately cover a fraction of each module, so the mean-coverage
-  # gate does not apply. Opt out explicitly via QS_SKIP_COVERAGE_GATE=1.
-  if [ "${QS_SKIP_COVERAGE_GATE:-}" = "1" ]; then
-    echo "📊 Coverage gate skipped (QS_SKIP_COVERAGE_GATE=1 — subset run)."
+  # gate does not apply. Opt out explicitly via _QS_SKIP_COVERAGE_GATE=1.
+  if [ "${_QS_SKIP_COVERAGE_GATE:-}" = "1" ]; then
+    echo "📊 Coverage gate skipped (_QS_SKIP_COVERAGE_GATE=1 — subset run)."
     return 0
   fi
-  # A single-module run (QS_TEST_MODULE) is one module's coverage, not a
+  # A single-module run (_QS_TEST_MODULE) is one module's coverage, not a
   # cross-module mean — the equal-weight package-mean gate does not apply.
   # The per-file 80% floor (extract_low_coverage_lines) still runs normally.
-  if [ -n "${QS_TEST_MODULE:-}" ]; then
-    echo "📊 Coverage-mean gate skipped (QS_TEST_MODULE=${QS_TEST_MODULE} — single-module run)."
+  if [ -n "${_QS_TEST_MODULE:-}" ]; then
+    echo "📊 Coverage-mean gate skipped (_QS_TEST_MODULE=${_QS_TEST_MODULE} — single-module run)."
     return 0
   fi
   if [ ! -s "$COVERAGE_RESULTS_FILE" ]; then
@@ -383,10 +411,10 @@ run_pytest_stage() {
     set -e
   fi
 
-  # Subset runs (QS_SKIP_COVERAGE_GATE=1, e.g. `make test-bypassrls -- -m bypass_rls`)
+  # Subset runs (_QS_SKIP_COVERAGE_GATE=1, e.g. `make test-bypassrls -- -m bypass_rls`)
   # legitimately match zero tests in modules that have none of the selected marker.
   # pytest exits 5 ("no tests collected") there; treat that as success, not failure.
-  if [ "${QS_SKIP_COVERAGE_GATE:-}" = "1" ] && [ "$stage_exit" -eq 5 ]; then
+  if [ "${_QS_SKIP_COVERAGE_GATE:-}" = "1" ] && [ "$stage_exit" -eq 5 ]; then
     stage_exit=0
   fi
 
@@ -431,6 +459,89 @@ run_pytest_stage() {
   return 0
 }
 
+wait_for_backups_coverage_handoff() {
+  local marker="$BACKUPS_COVERAGE_HANDOFF_DIR/coverage-stage.done"
+  local deadline=$((SECONDS + BACKUPS_COVERAGE_HANDOFF_TIMEOUT))
+  while [ ! -f "$marker" ]; do
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      echo "  → backups coverage handoff did not arrive within ${BACKUPS_COVERAGE_HANDOFF_TIMEOUT}s"
+      return 1
+    fi
+    sleep 2
+  done
+}
+
+evaluate_backups_coverage_handoff() {
+  # The coverage stage's Phase 2 measured quickscale_core and the backups
+  # module in one run.  Rebuild the module-only XML/mean and per-file floor
+  # from that data file, so the integration mean is the same value the module
+  # worker would have produced without running the suite a second time.
+  local handoff_dir="$1"
+  local data_file=""
+  local coverage_xml
+  local coverage_report
+  local handoff_pct
+  local low_coverage_lines
+  local coverage_policy_exit=0
+  local quarantine_ticket=""
+
+  wait_for_backups_coverage_handoff || return 1
+  if [ ! -f "$handoff_dir/phase2-data-file" ]; then
+    echo "  → backups coverage handoff is missing its data-file declaration"
+    return 1
+  fi
+  IFS= read -r data_file < "$handoff_dir/phase2-data-file" || true
+  if [ -z "$data_file" ] || [ ! -f "$data_file" ]; then
+    echo "  → backups coverage handoff data file is missing: ${data_file:-<unset>}"
+    return 1
+  fi
+
+  coverage_xml="$(mktemp)"
+  coverage_report="$(mktemp)"
+  if ! run_repo_tool coverage xml \
+    --data-file="$data_file" \
+    --include='quickscale_modules/backups/*' \
+    --fail-under=0 \
+    -o "$coverage_xml"; then
+    echo "  → backups coverage handoff has no measurable module data"
+    rm -f "$coverage_xml" "$coverage_report"
+    return 1
+  fi
+  handoff_pct="$(extract_coverage_percent "$coverage_xml" || true)"
+  if [ -z "$handoff_pct" ]; then
+    echo "  → backups coverage handoff produced no readable coverage percentage"
+    rm -f "$coverage_xml" "$coverage_report"
+    return 1
+  fi
+  persist_module_coverage_xml "module backups" "$coverage_xml"
+
+  if is_quarantined backups; then
+    quarantine_ticket="$(get_quarantine_ticket backups)"
+    echo "  → module backups coverage recorded: ${handoff_pct}% (quarantined — ${quarantine_ticket})"
+  else
+    printf 'module backups|%s\n' "$handoff_pct" >> "$COVERAGE_RESULTS_FILE"
+    echo "  → module backups coverage recorded: ${handoff_pct}%"
+    if [ "${_QS_SKIP_COVERAGE_GATE:-}" != "1" ]; then
+      if run_repo_tool coverage report \
+        --data-file="$data_file" \
+        --include='quickscale_modules/backups/*' \
+        -m --fail-under=0 > "$coverage_report"; then
+        low_coverage_lines="$(extract_low_coverage_lines "$coverage_report")"
+        if [ -n "$low_coverage_lines" ]; then
+          coverage_policy_exit=1
+          echo "  → Files below ${FILE_COVERAGE_THRESHOLD}% coverage:"
+          printf '%s\n' "$low_coverage_lines"
+        fi
+      else
+        coverage_policy_exit=1
+        echo "  → backups coverage report failed for the handoff data"
+      fi
+    fi
+  fi
+  rm -f "$coverage_xml" "$coverage_report"
+  return "$coverage_policy_exit"
+}
+
 echo "🧪 Running integration tests (module suites requiring PostgreSQL)..."
 echo "  Required role attributes: LOGIN CREATEDB NOINHERIT NOBYPASSRLS NOSUPERUSER"
 echo "  (see scripts/test_isolation_conformance.sh for role-creation pattern)"
@@ -462,19 +573,19 @@ echo "📦 Testing quickscale_modules..."
 # PYTHONPATH keeps the current module root first and adds sibling module src dirs
 # so cross-module imports like notifications -> forms resolve during bootstrap.
 #
-# NOTE: No blanket QUICKSCALE_ALLOW_BYPASSRLS=1 here — the SA58 boot guard
+# NOTE: No blanket QS_ALLOW_BYPASSRLS=1 here — the SA58 boot guard
 # stays active against the NOBYPASSRLS role.  Set the SA14.4 hatch explicitly
 # per-suite when BYPASSRLS-dependent tests need to run.
 if [ -d "quickscale_modules" ]; then
-  # Parse QS_INTEGRATION_JOBS concurrency setting (SA91).
+  # Parse _QS_INTEGRATION_JOBS concurrency setting (SA91).
   #   0 or unset = unlimited (all eligible modules run concurrently)
   #   positive N = bound to N concurrent workers
   #   1 = effectively serial, still through the same worker subshell path
   # Validation rejects non-decimal, leading-zero, and overflowing values.
   # Capping to eligible worker count happens after WORKER_ORDER is built.
-  QS_JOBS="$(qs_validate_jobs "${QS_INTEGRATION_JOBS:-}" 2>/dev/null)" || {
+  _QS_JOBS="$(qs_validate_jobs "${_QS_INTEGRATION_JOBS:-}" 2>/dev/null)" || {
     # Re-run without suppressing stderr for the user-facing error message
-    qs_validate_jobs "${QS_INTEGRATION_JOBS:-}" >/dev/null
+    qs_validate_jobs "${_QS_INTEGRATION_JOBS:-}" >/dev/null
     exit 1
   }
 
@@ -485,32 +596,61 @@ if [ -d "quickscale_modules" ]; then
   declare -a WORKER_ORDER=()
 
   # First pass: build WORKER_ORDER so we know the eligible worker count
-  # before launching any workers.  Positive QS_JOBS values that exceed the
+  # before launching any workers.  Positive _QS_JOBS values that exceed the
   # eligible count are capped so a request for 100 workers on 12 modules
   # does not leave leftover slots idle.
-  _qs_build_worker_order "$REPO_ROOT/quickscale_modules" "${QS_TEST_MODULE:-}"
+  _qs_build_worker_order "$REPO_ROOT/quickscale_modules" "${_QS_TEST_MODULE:-}"
 
-  # A QS_TEST_MODULE that names a directory (satisfying the earlier -d check)
+  # A _QS_TEST_MODULE that names a directory (satisfying the earlier -d check)
   # but no eligible suite -- e.g. a module with no tests/, or a value like
   # "blog/" or "." that passes -d but matches no worker's basename -- would
   # otherwise silently run zero tests and still report success.
-  if [ -n "${QS_TEST_MODULE:-}" ] && [ "${#WORKER_ORDER[@]}" -eq 0 ]; then
-    echo "Error: MODULE=${QS_TEST_MODULE} has no quickscale_modules/${QS_TEST_MODULE}/tests directory." >&2
+  if [ -n "${_QS_TEST_MODULE:-}" ] && [ "${#WORKER_ORDER[@]}" -eq 0 ]; then
+    echo "Error: MODULE=${_QS_TEST_MODULE} has no quickscale_modules/${_QS_TEST_MODULE}/tests directory." >&2
     exit 1
   fi
 
-  # Cap QS_JOBS at the eligible worker count for positive values.
+  # Cap _QS_JOBS at the eligible worker count for positive values.
   _qs_cap_at_eligible "${#WORKER_ORDER[@]}"
+
+  # Load the per-module pytest-xdist counts.  The declaration is repository
+  # tooling data (scripts/integration_workers.toml), not a module-tree file:
+  # the release seals and candidate wheel identity bind each module tree, so a
+  # test-runner setting must not stale a sealed module.
+  module_worker_counts_file="$WORKER_TEMP_DIR/module_worker_counts"
+  if ! run_repo_python "$REPO_ROOT/scripts/_integration_worker_counts.py" > "$module_worker_counts_file"; then
+    echo "Error: could not read per-module integration worker counts." >&2
+    exit 1
+  fi
+  _qs_load_module_worker_counts "$module_worker_counts_file" || exit 1
+
+  # A focused run (K=/ARGS= or a direct `-- <args>`) keeps the runner's serial
+  # default, so xdist does not reject flags such as `-x` or `--pdb`; an
+  # explicit `-n` in the forwarded arguments still applies.  Worker output is
+  # still captured, so interactive debugging is not supported.
+  focused_run=0
+  if [ "${#PYTEST_EXTRA_ARGS[@]}" -gt 0 ] || [ "${_QS_SKIP_COVERAGE_GATE:-}" = "1" ]; then
+    focused_run=1
+  fi
 
   for mod in quickscale_modules/*; do
     if [ -d "$mod" ]; then
       mod_name=$(basename "$mod")
-      if [ -n "${QS_TEST_MODULE:-}" ] && [ "$mod_name" != "$QS_TEST_MODULE" ]; then
+      if [ -n "${_QS_TEST_MODULE:-}" ] && [ "$mod_name" != "$_QS_TEST_MODULE" ]; then
         continue
       fi
       if [ -d "$mod/tests" ]; then
         # WORKER_ORDER already populated in first pass; second pass launches
-        # workers with the (possibly capped) QS_JOBS bound.
+        # workers with the (possibly capped) _QS_JOBS bound.
+
+        # In the local-CI overlap the coverage stage already ran this suite and
+        # left its data behind; evaluate it after the other workers join
+        # instead of dropping the shared database a second time.
+        if [ "$mod_name" = "backups" ] && [ "$BACKUPS_COVERAGE_HANDOFF" = true ]; then
+          if [ -z "${_QS_TEST_MODULE:-}" ] || [ "$_QS_TEST_MODULE" = "backups" ]; then
+            continue
+          fi
+        fi
 
         quarantine_flag=""
         if is_quarantined "$mod_name"; then
@@ -523,13 +663,17 @@ if [ -d "quickscale_modules" ]; then
         worker_log="$WORKER_TEMP_DIR/log_${mod_name}"
 
         # Launch worker in a background subshell — same path for all
-        # concurrency levels (QS_INTEGRATION_JOBS=1 runs one at a time
+        # concurrency levels (_QS_INTEGRATION_JOBS=1 runs one at a time
         # through the wait/remove loop below; 0 runs all concurrently).
         (
           if [ -n "$quarantine_flag" ]; then
             echo "  → Testing module: $mod_name [quarantined: ${quarantine_flag}]"
           else
             echo "  → Testing module: $mod_name"
+          fi
+          _qs_module_xdist_args "$mod_name" "$focused_run"
+          if [ "${#XDIST_ARGS[@]}" -gt 0 ]; then
+            echo "  → ${mod_name}: pytest ${XDIST_ARGS[*]}"
           fi
 
           # Each worker uses its own COVERAGE_RESULTS_FILE and COVERAGE_FILE
@@ -540,14 +684,20 @@ if [ -d "quickscale_modules" ]; then
           # subprocess via pytest-cov and the `coverage report` command)
           # reads it from os.environ rather than defaulting to the shared
           # `.coverage` path, which would race across parallel workers.
+          # pytest-cov combines the module's xdist worker data into this one
+          # file before the XML report and the per-file floor read it.
           export COVERAGE_FILE="$WORKER_TEMP_DIR/.coverage.${mod_name}"
+          stage_command=(
+            run_with_pythonpath "$(build_module_pythonpath "$mod")${PYTHONPATH:+:$PYTHONPATH}" run_repo_tool pytest "$mod/tests/" \
+              -m "not e2e" -p pytest_django --ds=tests.settings
+          )
+          stage_command+=("${XDIST_ARGS[@]}")
           run_pytest_stage \
             "module ${mod_name}" \
             "$pkg_name" \
             false \
             "$quarantine_flag" \
-            run_with_pythonpath "$(build_module_pythonpath "$mod")${PYTHONPATH:+:$PYTHONPATH}" run_repo_tool pytest "$mod/tests/" \
-              -m "not e2e" -p pytest_django --ds=tests.settings
+            "${stage_command[@]}"
         ) > "$worker_log" 2>&1 &
 
         WORKER_NAMES+=("$mod_name")
@@ -555,7 +705,7 @@ if [ -d "quickscale_modules" ]; then
 
         # Enforce concurrency bound: when at the limit, wait for the
         # oldest running worker to free a slot before launching more.
-        _qs_enforce_worker_bound "$QS_JOBS" || EXIT_CODE=1
+        _qs_enforce_worker_bound "$_QS_JOBS" || EXIT_CODE=1
       else
         echo "  → Skipping $mod_name (no tests/ directory)"
       fi
@@ -564,6 +714,16 @@ if [ -d "quickscale_modules" ]; then
 
   # Wait for remaining workers and capture exit codes
   _qs_join_workers || EXIT_CODE=1
+
+  # The coverage stage's single backups run feeds this stage's mean and floor.
+  if [ "$BACKUPS_COVERAGE_HANDOFF" = true ]; then
+    if [ -z "${_QS_TEST_MODULE:-}" ] || [ "$_QS_TEST_MODULE" = "backups" ]; then
+      (
+        COVERAGE_RESULTS_FILE="$WORKER_TEMP_DIR/results_backups"
+        evaluate_backups_coverage_handoff "$BACKUPS_COVERAGE_HANDOFF_DIR"
+      ) > "$WORKER_TEMP_DIR/log_backups" 2>&1 || EXIT_CODE=1
+    fi
+  fi
 
   # Replay captured worker output in original module order so the
   # deterministic summary structure is preserved.

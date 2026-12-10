@@ -64,9 +64,7 @@ def test_capture_requires_source_service_for_railway_source_route() -> None:
     runner = CliRunner()
 
     with (
-        patch(
-            "quickscale_cli.commands.development_commands._validate_project_and_docker"
-        ),
+        patch("quickscale_cli.commands._dr_context._validate_project_and_docker"),
         patch(
             "quickscale_core.utils.project_identity.resolve_project_identity",
             return_value=ProjectIdentity(slug="myapp", package="myapp"),
@@ -88,9 +86,7 @@ def test_capture_requires_source_service_for_railway_source_route() -> None:
 def test_plan_requires_target_service_for_railway_target_route() -> None:
     runner = CliRunner()
 
-    with patch(
-        "quickscale_cli.commands.development_commands._validate_project_and_docker"
-    ):
+    with patch("quickscale_cli.commands._dr_context._validate_project_and_docker"):
         result = runner.invoke(
             dr,
             [
@@ -467,7 +463,7 @@ def test_execute_records_partial_result_when_surface_fails() -> None:
             ],
         )
 
-    assert result.exit_code == 0
+    assert result.exit_code == 1
     assert "Execution status: partial" in result.output
     mocked_env.assert_called_once()
     mocked_db.assert_called_once()
@@ -485,6 +481,407 @@ def test_execute_records_partial_result_when_surface_fails() -> None:
         "status": "incomplete",
         "reason": "not attempted because an earlier selected surface failed",
     }
+
+
+def test_execute_json_failure_returns_nonzero_and_persists_the_printed_payload() -> (
+    None
+):
+    runner = CliRunner()
+    context = _context()
+    snapshot_report = {"snapshot_id": "snap-123", "sidecar_payloads": {}}
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value=snapshot_report,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value={
+                "portable_candidates": ["DEBUG"],
+                "manual_requirements": [],
+                "portable_conflicts": [],
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._execute_portable_env_sync",
+            return_value={"status": "completed", "copied": ["DEBUG"], "failed": []},
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._execute_database_restore",
+            side_effect=click.ClickException("restore exploded"),
+        ),
+        patch("quickscale_cli.commands._dr_adapter._run_media_sync") as mocked_media,
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification"
+        ) as mocked_record,
+    ):
+        result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-develop",
+                "--env-vars",
+                "--database",
+                "--media",
+                "--json",
+            ],
+        )
+
+    assert result.exit_code == 1
+    printed_payload = json.loads(result.output)
+    assert printed_payload == mocked_record.call_args.kwargs["payload"]
+    assert printed_payload["status"] == "partial"
+    assert printed_payload["database"] == {
+        "status": "failed",
+        "error": "restore exploded",
+        "error_type": "ClickException",
+    }
+    assert printed_payload["media"] == {
+        "status": "incomplete",
+        "reason": "not attempted because an earlier selected surface failed",
+    }
+    mocked_media.assert_not_called()
+
+
+def test_execute_partial_surface_result_returns_failure() -> None:
+    runner = CliRunner()
+    context = _context()
+    snapshot_report = {"snapshot_id": "snap-123", "sidecar_payloads": {}}
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value=snapshot_report,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value={
+                "portable_candidates": ["DEBUG"],
+                "manual_requirements": [],
+                "portable_conflicts": [],
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._execute_portable_env_sync",
+            return_value={
+                "status": "partial",
+                "copied": ["DEBUG"],
+                "failed": ["BLOG_THEME"],
+                "manual_requirements": [],
+                "portable_conflicts": [],
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._execute_database_restore",
+            return_value={
+                "status": "completed",
+                "restore_message": "Restore executed.",
+            },
+        ) as mocked_db,
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification"
+        ) as mocked_record,
+    ):
+        result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-develop",
+                "--env-vars",
+                "--database",
+            ],
+        )
+
+    assert result.exit_code == 1
+    assert "Execution status: partial" in result.output
+    payload = mocked_record.call_args.kwargs["payload"]
+    assert payload["status"] == "partial"
+    assert payload["env_vars"]["status"] == "partial"
+    assert payload["database"]["status"] == "completed"
+    assert payload["media"] == {"status": "skipped"}
+    mocked_db.assert_called_once()
+
+
+def test_execute_unavailable_env_surface_returns_failure() -> None:
+    runner = CliRunner()
+    context = _context()
+    snapshot_report = {"snapshot_id": "snap-123", "sidecar_payloads": {}}
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value=snapshot_report,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value={
+                "status": "unavailable",
+                "reason": "env-var sidecar payload was not requested or could not be parsed",
+                "portable_candidates": [],
+                "portable_conflicts": [],
+                "portable_existing": [],
+                "manual_requirements": [],
+                "ignored_count": 0,
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._load_source_live_variables"
+        ) as mocked_live,
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification"
+        ) as mocked_record,
+    ):
+        result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-develop",
+                "--env-vars",
+            ],
+        )
+
+    assert result.exit_code == 1
+    assert "Execution status: partial" in result.output
+    payload = mocked_record.call_args.kwargs["payload"]
+    assert payload["status"] == "partial"
+    assert payload["env_vars"]["status"] == "failed"
+    assert (
+        payload["env_vars"]["error"]
+        == "env-var sidecar payload was not requested or could not be parsed"
+    )
+    mocked_live.assert_not_called()
+
+
+def test_execute_empty_env_surface_remains_successful() -> None:
+    runner = CliRunner()
+    context = _context()
+    snapshot_report = {"snapshot_id": "snap-123", "sidecar_payloads": {}}
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value=snapshot_report,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value={
+                "status": "ready",
+                "portable_candidates": [],
+                "portable_conflicts": [],
+                "portable_existing": [],
+                "manual_requirements": [],
+                "ignored_count": 0,
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._load_source_live_variables",
+            return_value={},
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification"
+        ) as mocked_record,
+    ):
+        result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-develop",
+                "--env-vars",
+            ],
+        )
+
+    assert result.exit_code == 0
+    payload = mocked_record.call_args.kwargs["payload"]
+    assert payload["status"] == "completed"
+    assert payload["env_vars"]["status"] == "skipped"
+
+
+def test_execute_resume_preserves_a_completed_surface_after_an_earlier_failure() -> (
+    None
+):
+    runner = CliRunner()
+    context = _context()
+    snapshot_report = {
+        "snapshot_id": "snap-123",
+        "sidecar_payloads": {
+            "promotion-verification.json": {
+                "reports": [
+                    {
+                        "route": "local-to-railway-develop",
+                        "phase": "execute",
+                        "status": "partial",
+                        "recorded_at": "2026-04-06T12:30:00+00:00",
+                        "payload": {
+                            "env_vars": {
+                                "status": "partial",
+                                "copied": [],
+                                "failed": ["DEBUG"],
+                                "manual_requirements": [],
+                                "portable_conflicts": [],
+                            },
+                            "database": {
+                                "status": "completed",
+                                "restore_message": "Restore executed.",
+                            },
+                            "media": {"status": "completed", "copied_count": 3},
+                        },
+                    }
+                ]
+            }
+        },
+    }
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value=snapshot_report,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value={
+                "portable_candidates": ["DEBUG"],
+                "manual_requirements": [],
+                "portable_conflicts": [],
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._execute_portable_env_sync",
+            side_effect=click.ClickException("env exploded"),
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._execute_database_restore"
+        ) as mocked_db,
+        patch("quickscale_cli.commands._dr_adapter._run_media_sync") as mocked_media,
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification"
+        ) as mocked_record,
+    ):
+        result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-develop",
+                "--resume",
+                "--env-vars",
+                "--database",
+            ],
+        )
+
+    assert result.exit_code == 1
+    payload = mocked_record.call_args.kwargs["payload"]
+    assert payload["env_vars"]["status"] == "failed"
+    assert payload["database"] == {
+        "status": "skipped",
+        "reason": "already completed in the latest execute record",
+    }
+    assert payload["media"] == {"status": "completed", "copied_count": 3}
+    mocked_db.assert_not_called()
+    mocked_media.assert_not_called()
+    assert _dr_report._resolve_execute_surface_selection(
+        latest_execute_record={"payload": payload},
+        database=False,
+        media=False,
+        env_vars=False,
+        resume=True,
+    ) == ("env_vars",)
+
+
+def test_execute_receipt_failure_returns_failure() -> None:
+    runner = CliRunner()
+    context = _context()
+    snapshot_report = {"snapshot_id": "snap-123", "sidecar_payloads": {}}
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value=snapshot_report,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value={
+                "portable_candidates": [],
+                "manual_requirements": [],
+                "portable_conflicts": [],
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._execute_database_restore",
+            return_value={
+                "status": "completed",
+                "restore_message": "Restore executed.",
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification",
+            side_effect=click.ClickException("receipt unavailable"),
+        ),
+    ):
+        result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-develop",
+                "--database",
+            ],
+        )
+
+    assert result.exit_code == 1
+    assert "receipt unavailable" in result.output
 
 
 def test_execute_resume_skips_completed_surfaces_and_retries_remaining() -> None:
@@ -800,6 +1197,92 @@ def test_execute_resume_subset_retry_preserves_omitted_open_surfaces() -> None:
     }
 
 
+def test_execute_forwards_the_source_lost_acknowledgement() -> None:
+    runner = CliRunner()
+    context = _context()
+    snapshot_report = {"snapshot_id": "snap-123", "sidecar_payloads": {}}
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value=snapshot_report,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value={
+                "portable_candidates": [],
+                "manual_requirements": [],
+                "portable_conflicts": [],
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._execute_database_restore",
+            return_value={"status": "completed"},
+        ) as mocked_db,
+        patch("quickscale_cli.commands._dr_adapter._record_verification"),
+    ):
+        result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-develop",
+                "--database",
+                "--source-lost",
+                "production_db",
+            ],
+        )
+
+    assert result.exit_code == 0
+    mocked_db.assert_called_once_with(
+        context,
+        snapshot_report,
+        source_lost_confirmation="production_db",
+    )
+
+
+def test_execute_source_lost_requires_the_database_surface() -> None:
+    runner = CliRunner()
+    context = _context()
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value={"snapshot_id": "snap-123", "sidecar_payloads": {}},
+        ),
+    ):
+        result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-develop",
+                "--media",
+                "--source-lost",
+                "production_db",
+            ],
+        )
+
+    assert result.exit_code == 1
+    assert "--source-lost requires the --database surface" in result.output
+
+
 def test_execute_requires_at_least_one_selected_surface() -> None:
     runner = CliRunner()
 
@@ -1039,9 +1522,7 @@ def test_build_context_fetches_source_and_target_runtime_variables_for_railway_r
     None
 ):
     with (
-        patch(
-            "quickscale_cli.commands.development_commands._validate_project_and_docker"
-        ),
+        patch("quickscale_cli.commands._dr_context._validate_project_and_docker"),
         patch(
             "quickscale_cli.commands._dr_context._resolve_project_identity",
             return_value=ProjectIdentity(slug="myapp", package="myapp"),
@@ -1374,7 +1855,7 @@ def test_build_env_sync_plan_keeps_destructive_restore_gate_manual_only() -> Non
     with patch.object(
         _dr_adapter,
         "_load_source_live_variables",
-        return_value={"QUICKSCALE_BACKUPS_ALLOW_RESTORE": "true"},
+        return_value={"QS_BACKUPS_ALLOW_RESTORE": "true"},
     ):
         env_sync_plan = _dr_env_sync._build_env_sync_plan(
             context,
@@ -1382,7 +1863,7 @@ def test_build_env_sync_plan_keeps_destructive_restore_gate_manual_only() -> Non
                 "sidecar_payloads": {
                     "env-var-manifest.json": {
                         "status": "ready",
-                        "names": ["QUICKSCALE_BACKUPS_ALLOW_RESTORE"],
+                        "names": ["QS_BACKUPS_ALLOW_RESTORE"],
                     }
                 }
             },
@@ -1395,7 +1876,7 @@ def test_build_env_sync_plan_keeps_destructive_restore_gate_manual_only() -> Non
         "portable_conflicts": [],
         "manual_requirements": [
             {
-                "name": "QUICKSCALE_BACKUPS_ALLOW_RESTORE",
+                "name": "QS_BACKUPS_ALLOW_RESTORE",
                 "reason": "destructive restore gate must be set manually",
                 "target_has_value": False,
             }
@@ -1533,6 +2014,7 @@ def test_execute_database_restore_runs_production_flow_and_missing_metadata_rais
         "execute_database_restore",
         snapshot_report=snapshot_report,
         allow_production=True,
+        source_lost_confirmation=None,
     )
 
     with patch.object(
@@ -1712,7 +2194,7 @@ def test_fetch_railway_runtime_variables_format_drift_converts_to_click_exceptio
 
 
 def test_call_adapter_pipes_json_via_stdin_not_argv() -> None:
-    """SA31: _call_adapter pipes JSON via stdin, not --args-json on argv.
+    """_call_adapter pipes JSON via stdin, not --args-json on argv.
 
     Regression: the docker exec command must NOT contain --args-json,
     and the JSON payload must be passed as ``input`` to subprocess.run.
@@ -1757,12 +2239,42 @@ def test_call_adapter_pipes_json_via_stdin_not_argv() -> None:
     assert payload["db_url"] == "postgres://user:pass@host/db"
 
 
+def test_call_adapter_withholds_database_urls_from_unclassified_failure_output() -> (
+    None
+):
+    """An unclassified failing adapter output is withheld whole."""
+    with (
+        patch(
+            "quickscale_cli.utils.project_manager.get_backend_container_name",
+            return_value="backend",
+        ),
+        patch("subprocess.run") as mock_run,
+    ):
+        mock_run.return_value = Mock(
+            returncode=1,
+            stdout="",
+            stderr=(
+                "CommandError: DR adapter 'capture_snapshot' failed: "
+                "QS_BACKUPS_DB_URL is not a valid PostgreSQL connection URL: "
+                "postgresql://backup:s3cr3t-cli@db/app"
+            ),
+        )
+
+        with pytest.raises(click.ClickException) as failure:
+            _dr_adapter._call_adapter("capture_snapshot")
+
+    message = str(failure.value)
+    assert "s3cr3t-cli" not in message
+    assert "postgresql://" not in message
+    assert "raw diagnostics are withheld" in message
+
+
 def test_fetch_railway_runtime_variables_unparsable_text_becomes_click_exception() -> (
     None
 ):
     """Test that text-fallback ValueError (non-empty unparsable output) becomes ClickException.
 
-    CR-SA18.7-002: Non-empty unparsable text output surfaces as a hard failure
+    Non-empty unparsable text output surfaces as a hard failure
     at the DR caller seam, not silent collapse to {}.
     """
     with patch(

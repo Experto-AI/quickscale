@@ -1,4 +1,4 @@
-"""Installed-wheel ``plan -> apply -> up`` lifecycle acceptance (SA112d)."""
+"""Installed-wheel ``plan -> apply -> up`` lifecycle acceptance."""
 
 from __future__ import annotations
 
@@ -57,7 +57,7 @@ class LifecycleCleanupError(RuntimeError):
 
 def _diagnostic_retention_enabled() -> bool:
     """Return whether fixture teardown must retain resources for diagnosis."""
-    return os.environ.get("QS_E2E_NO_CLEANUP", "0") == "1"
+    return os.environ.get("_QS_E2E_NO_CLEANUP", "0") == "1"
 
 
 def _reap_process_group(process: subprocess.Popen[str]) -> None:
@@ -123,7 +123,7 @@ def _require_success(result: subprocess.CompletedProcess[str], phase: str) -> No
         output=result.stdout,
         stderr=result.stderr,
     )
-    error.add_note(f"SA112d phase failed: {phase}")
+    error.add_note(f"Installed-wheel lifecycle phase failed: {phase}")
     if result.stdout:
         error.add_note(f"stdout:\n{result.stdout[-20_000:]}")
     if result.stderr:
@@ -146,7 +146,7 @@ def _run_with_teardown(operation: Callable[[], _T], teardown: Callable[[], None]
         if primary_error is None:
             raise
         primary_error.add_note(
-            "SA112d teardown also failed without replacing the primary failure: "
+            "Teardown also failed without replacing the primary failure: "
             f"{cleanup_error!r}"
         )
 
@@ -157,11 +157,11 @@ def _run_with_teardown(operation: Callable[[], _T], teardown: Callable[[], None]
 
 def _scoped_name() -> str:
     """Return stable project inputs; resources carry worker isolation separately."""
-    lane = os.environ.get("QS_E2E_LANE", "cli")
+    lane = os.environ.get("_QS_E2E_LANE", "cli")
     assert lane == "cli", (
         f"installed-wheel lifecycle belongs to the CLI lane, got {lane!r}"
     )
-    return "sa112d_cli"
+    return "installed_wheel_cli"
 
 
 def _free_port() -> int:
@@ -186,34 +186,34 @@ def _installed_environment(
     env["PATH"] = os.pathsep.join((str(venv_dir / "bin"), env.get("PATH", "")))
     env["VIRTUAL_ENV"] = str(venv_dir)
     env["PYTHONNOUSERSITE"] = "1"
-    env["QUICKSCALE_SKIP_DEPENDENCY_CHECKS"] = "1"
-    env["QUICKSCALE_LOCAL_WHEELHOUSE"] = str(wheelhouse)
+    env["QS_SKIP_DEPENDENCY_CHECKS"] = "1"
+    env["QS_LOCAL_WHEELHOUSE"] = str(wheelhouse)
     env["GIT_AUTHOR_NAME"] = "QuickScale E2E"
     env["GIT_AUTHOR_EMAIL"] = "quickscale-e2e@example.invalid"
     env["GIT_COMMITTER_NAME"] = "QuickScale E2E"
     env["GIT_COMMITTER_EMAIL"] = "quickscale-e2e@example.invalid"
     env["PORT"] = str(port)
     resource_prefix = resource_prefix or os.environ.get(
-        "QS_E2E_RESOURCE_SCOPE", project_slug
+        "_QS_E2E_RESOURCE_SCOPE", project_slug
     )
     worker = os.environ.get("PYTEST_XDIST_WORKER")
     if worker:
         normalized_worker = re.sub(r"[^a-z0-9]+", "_", worker.lower()).strip("_")
         resource_prefix = f"{resource_prefix}-{normalized_worker}"[:63]
     env["COMPOSE_PROJECT_NAME"] = resource_prefix
-    env["QS_E2E_CONTAINER_PREFIX"] = resource_prefix
-    env["QUICKSCALE_RESOURCE_PREFIX"] = resource_prefix
-    env["QS_E2E_PROJECT_SLUG"] = project_slug
-    env["QS_E2E_NO_CLEANUP"] = os.environ.get("QS_E2E_NO_CLEANUP", "0")
+    env["_QS_E2E_CONTAINER_PREFIX"] = resource_prefix
+    env["QS_RESOURCE_PREFIX"] = resource_prefix
+    env["_QS_E2E_PROJECT_SLUG"] = project_slug
+    env["_QS_E2E_NO_CLEANUP"] = os.environ.get("_QS_E2E_NO_CLEANUP", "0")
     # Test-only vendor credentials: the all-module lifecycle enables billing
     # and notifications, whose startup checks refuse an empty or unusable
     # secret, and Compose substitutes these into the backend container
     # environment.
     env["STRIPE_PUBLISHABLE_KEY"] = "pk_test_installed_wheel"
     env["STRIPE_SECRET_KEY"] = "sk_test_installed_wheel"
-    env["QUICKSCALE_BILLING_WEBHOOK_SECRET"] = "whsec_test_installed_wheel"
+    env["QS_BILLING_WEBHOOK_SECRET"] = "whsec_test_installed_wheel"
     env["RESEND_API_KEY"] = "re_test_installed_wheel"
-    env["QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET"] = "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
+    env["QS_NOTIFICATIONS_WEBHOOK_SECRET"] = "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
     env["POSTHOG_API_KEY"] = "ph_test_installed_wheel"
     return env
 
@@ -445,15 +445,16 @@ def _exact_docker_cleanup(scope: str, cwd: Path, env: dict[str, str]) -> None:
 def _assert_installed_imports(
     venv_dir: Path, work_dir: Path, env: dict[str, str]
 ) -> None:
-    """Prove CLI/core resolve from the disposable venv rather than workspace source."""
+    """Prove CLI/core/kit resolve from the disposable venv rather than workspace source."""
     probe = _run_bounded(
         [
             str(venv_dir / "bin" / "python"),
             "-c",
             (
-                "import pathlib, quickscale_cli, quickscale_core; "
+                "import pathlib, quickscale_cli, quickscale_core, quickscale_ui; "
                 "print(pathlib.Path(quickscale_cli.__file__).resolve()); "
-                "print(pathlib.Path(quickscale_core.__file__).resolve())"
+                "print(pathlib.Path(quickscale_core.__file__).resolve()); "
+                "print(pathlib.Path(quickscale_ui.__file__).resolve())"
             ),
         ],
         cwd=work_dir,
@@ -462,7 +463,7 @@ def _assert_installed_imports(
     )
     _require_success(probe, "installed import probe")
     resolved_paths = [Path(line) for line in probe.stdout.splitlines() if line.strip()]
-    assert len(resolved_paths) == 2
+    assert len(resolved_paths) == 3
     assert all(path.is_relative_to(venv_dir) for path in resolved_paths)
     assert all(not path.is_relative_to(REPO_ROOT) for path in resolved_paths)
 
@@ -490,7 +491,7 @@ def test_installed_wheel_plan_apply_up_all_modules(tmp_path: Path) -> None:
         wheelhouse = output_dir / "wheels"
         work_dir = output_dir / "work"
         assert not work_dir.is_relative_to(REPO_ROOT)
-        assert len(tuple(wheelhouse.glob("*.whl"))) == 3
+        assert len(tuple(wheelhouse.glob("*.whl"))) == 4
         artifact_repo, split_refs = _stage_current_module_artifacts(output_dir)
         env = _redirect_quickscale_remote(
             _installed_environment(venv_dir, wheelhouse, project_slug, port),
@@ -538,7 +539,7 @@ def test_installed_wheel_plan_apply_up_all_modules(tmp_path: Path) -> None:
 
         ps = _run_bounded([quickscale, "ps"], cwd=project_dir, env=env, timeout=120)
         _require_success(ps, "installed external-cwd ps")
-        resource_prefix = str(env["QUICKSCALE_RESOURCE_PREFIX"])
+        resource_prefix = str(env["QS_RESOURCE_PREFIX"])
         assert f"{resource_prefix}_backend" in ps.stdout
 
         migrate = _run_bounded(
@@ -577,7 +578,7 @@ def test_installed_wheel_plan_apply_up_all_modules(tmp_path: Path) -> None:
             and isinstance(env, dict)
             and isinstance(work_dir, Path)
         ):
-            resource_scope = str(env["QUICKSCALE_RESOURCE_PREFIX"])
+            resource_scope = str(env["QS_RESOURCE_PREFIX"])
             _exact_docker_cleanup(resource_scope, work_dir, env)
         if teardown_error is not None:
             raise teardown_error
@@ -585,30 +586,28 @@ def test_installed_wheel_plan_apply_up_all_modules(tmp_path: Path) -> None:
     _run_with_teardown(lifecycle, teardown)
 
 
-def test_sa142_installed_fixture_retention_toggle(
+def test_installed_fixture_retention_toggle(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """No-cleanup skips both fixture down and exact final destruction."""
-    monkeypatch.setenv("QS_E2E_NO_CLEANUP", "1")
+    monkeypatch.setenv("_QS_E2E_NO_CLEANUP", "1")
     assert _diagnostic_retention_enabled()
-    monkeypatch.setenv("QS_E2E_NO_CLEANUP", "0")
+    monkeypatch.setenv("_QS_E2E_NO_CLEANUP", "0")
     assert not _diagnostic_retention_enabled()
 
 
-def test_sa142_worker_resources_do_not_change_project_inputs(
+def test_worker_resources_do_not_change_project_inputs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Worker resource suffixes isolate Docker without changing the slug."""
     monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw0")
-    monkeypatch.setenv("QS_E2E_RESOURCE_SCOPE", "run-scope")
-    assert _scoped_name() == "sa112d_cli"
+    monkeypatch.setenv("_QS_E2E_RESOURCE_SCOPE", "run-scope")
+    assert _scoped_name() == "installed_wheel_cli"
     environment = _installed_environment(
         Path("/venv"), Path("/wheels"), _scoped_name(), 8123
     )
-    assert environment["QUICKSCALE_RESOURCE_PREFIX"] == "run-scope-gw0"
-    assert f"{environment['QUICKSCALE_RESOURCE_PREFIX']}_backend" == (
-        "run-scope-gw0_backend"
-    )
+    assert environment["QS_RESOURCE_PREFIX"] == "run-scope-gw0"
+    assert f"{environment['QS_RESOURCE_PREFIX']}_backend" == ("run-scope-gw0_backend")
 
 
 class _SetupFailure(RuntimeError):
@@ -647,7 +646,7 @@ def test_cleanup_failure_does_not_mask_primary_error(
         type(primary_error), match=re.escape(str(primary_error))
     ) as caught:
         _run_with_teardown(fail_operation, fail_teardown)
-    assert any("teardown also failed" in note for note in caught.value.__notes__)
+    assert any("Teardown also failed" in note for note in caught.value.__notes__)
 
 
 def test_nonzero_teardown_is_reported_after_successful_operation() -> None:
@@ -702,7 +701,7 @@ def test_exact_cleanup_includes_compose_network(
     labels = {
         OWNER_LABEL: "quickscale",
         LIFECYCLE_LABEL: "e2e",
-        SCOPE_LABEL: "sa112d_scope",
+        SCOPE_LABEL: "installed_wheel_scope",
     }
 
     def fake_run_bounded(
@@ -742,14 +741,14 @@ def test_exact_cleanup_includes_compose_network(
 
     monkeypatch.setattr(sys.modules[__name__], "_run_bounded", fake_run_bounded)
 
-    _exact_docker_cleanup("sa112d_scope", tmp_path, os.environ.copy())
+    _exact_docker_cleanup("installed_wheel_scope", tmp_path, os.environ.copy())
 
     assert ["docker", "rm", "-f", "c1"] in calls
     assert ["docker", "volume", "rm", "-f", "v1"] in calls
     assert ["docker", "network", "rm", "n1"] in calls
 
 
-def test_sa142_label_cleanup_collision_survives(
+def test_label_cleanup_collision_survives(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A same-name/unlabelled collision is never selected for removal."""

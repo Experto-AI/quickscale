@@ -447,6 +447,93 @@ class TestArtifactProviderRestoreMetadata:
         assert snapshot.status == BackupSnapshot.Status.READY
         assert snapshot.child_descriptors_json == snapshot_descriptors
 
+    def test_updates_a_matching_capture_at_the_same_key(
+        self,
+        artifact_provider: _BackupArtifactPersistenceProvider,
+        postgresql_backup_artifact: BackupArtifact,
+    ) -> None:
+        """The identity guard still updates a row it can prove is the capture."""
+        artifact_id = postgresql_backup_artifact.pk
+        restored_at = datetime.now(timezone.utc)
+
+        warnings = artifact_provider.update_artifact_after_restore(
+            postgresql_backup_artifact,
+            restored_at=restored_at,
+        )
+
+        assert warnings == ()
+        restored = BackupArtifact.objects.get(pk=artifact_id)
+        assert restored.status == BackupArtifact.Status.RESTORED
+        assert restored.restored_at == restored_at
+        assert BackupArtifact.objects.count() == 1
+
+    def test_refuses_to_overwrite_a_different_capture_at_the_same_key(
+        self,
+        artifact_provider: _BackupArtifactPersistenceProvider,
+        postgresql_backup_artifact: BackupArtifact,
+    ) -> None:
+        """A divergent catalog row at the restored key is never overwritten."""
+        original_filename = postgresql_backup_artifact.filename
+        original_checksum = postgresql_backup_artifact.checksum_sha256
+        divergent = BackupArtifact(
+            pk=postgresql_backup_artifact.pk,
+            filename="different-capture.dump",
+            local_path="/tmp/different-capture.dump",
+            checksum_sha256="f" * 64,
+            size_bytes=postgresql_backup_artifact.size_bytes,
+            backup_format=postgresql_backup_artifact.backup_format,
+            restore_scope=postgresql_backup_artifact.restore_scope,
+            database_engine=postgresql_backup_artifact.database_engine,
+            database_name=postgresql_backup_artifact.database_name,
+            database_server_major=postgresql_backup_artifact.database_server_major,
+            dump_client_major=postgresql_backup_artifact.dump_client_major,
+            metadata_json={},
+            trigger="manual",
+        )
+
+        with pytest.raises(BackupError, match="different capture"):
+            artifact_provider.update_artifact_after_restore(
+                divergent,
+                restored_at=datetime.now(timezone.utc),
+            )
+
+        postgresql_backup_artifact.refresh_from_db()
+        assert postgresql_backup_artifact.filename == original_filename
+        assert postgresql_backup_artifact.checksum_sha256 == original_checksum
+        assert postgresql_backup_artifact.status != BackupArtifact.Status.RESTORED
+
+    def test_records_the_restore_decision_metadata_on_the_recreated_row(
+        self,
+        artifact_provider: _BackupArtifactPersistenceProvider,
+        postgresql_backup_artifact: BackupArtifact,
+    ) -> None:
+        """A request-specific restore decision is durably recorded."""
+        artifact_id = postgresql_backup_artifact.pk
+        existing_metadata = dict(postgresql_backup_artifact.metadata_json)
+        BackupArtifact.objects.filter(pk=artifact_id).delete()
+        record = {
+            "source_lost_acknowledgement": {
+                "source_database": "production_db",
+                "warning_code": "source_lost_purges_not_reapplied",
+            }
+        }
+
+        artifact_provider.update_artifact_after_restore(
+            postgresql_backup_artifact,
+            restored_at=datetime.now(timezone.utc),
+            metadata_updates=record,
+        )
+
+        restored = BackupArtifact.objects.get(
+            filename=postgresql_backup_artifact.filename
+        )
+        assert (
+            restored.metadata_json["source_lost_acknowledgement"]
+            == record["source_lost_acknowledgement"]
+        )
+        for key, value in existing_metadata.items():
+            assert restored.metadata_json[key] == value
+
     def test_raises_when_the_restored_snapshot_row_is_missing(
         self,
         artifact_provider: _BackupArtifactPersistenceProvider,
@@ -669,10 +756,10 @@ class TestPolicyProviderLoadDefault:
         assert snapshot.local_directory == backup_policy.local_directory
 
     @override_settings(
-        QUICKSCALE_BACKUPS_RETENTION_DAYS=30,
-        QUICKSCALE_BACKUPS_TARGET_MODE="private_remote",
-        QUICKSCALE_BACKUPS_LOCAL_DIRECTORY=".managed/backups",
-        QUICKSCALE_BACKUPS_REMOTE_BUCKET_NAME="managed-bucket",
+        QS_BACKUPS_RETENTION_DAYS=30,
+        QS_BACKUPS_TARGET_MODE="private_remote",
+        QS_BACKUPS_LOCAL_DIRECTORY=".managed/backups",
+        QS_BACKUPS_REMOTE_BUCKET_NAME="managed-bucket",
     )
     def test_load_from_model_prefers_row_over_settings(
         self,
@@ -692,18 +779,18 @@ class TestPolicyProviderSettingsSnapshot:
     """settings_policy_snapshot behavior — the engine's settings-derived snapshot."""
 
     @override_settings(
-        QUICKSCALE_BACKUPS_RETENTION_DAYS="7",
-        QUICKSCALE_BACKUPS_NAMING_PREFIX=" app ",
-        QUICKSCALE_BACKUPS_TARGET_MODE="private_remote",
-        QUICKSCALE_BACKUPS_LOCAL_DIRECTORY="backups",
-        QUICKSCALE_BACKUPS_REMOTE_BUCKET_NAME="bucket",
-        QUICKSCALE_BACKUPS_REMOTE_PREFIX="prefix",
-        QUICKSCALE_BACKUPS_REMOTE_ENDPOINT_URL="endpoint",
-        QUICKSCALE_BACKUPS_REMOTE_REGION_NAME="",
-        QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID_ENV_VAR="ACCESS",
-        QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY_ENV_VAR="SECRET",
-        QUICKSCALE_BACKUPS_AUTOMATION_ENABLED=True,
-        QUICKSCALE_BACKUPS_SCHEDULE="schedule",
+        QS_BACKUPS_RETENTION_DAYS="7",
+        QS_BACKUPS_NAMING_PREFIX=" app ",
+        QS_BACKUPS_TARGET_MODE="private_remote",
+        QS_BACKUPS_LOCAL_DIRECTORY="backups",
+        QS_BACKUPS_REMOTE_BUCKET_NAME="bucket",
+        QS_BACKUPS_REMOTE_PREFIX="prefix",
+        QS_BACKUPS_REMOTE_ENDPOINT_URL="endpoint",
+        QS_BACKUPS_REMOTE_REGION_NAME="",
+        QS_BACKUPS_REMOTE_ACCESS_KEY_ID_ENV_VAR="ACCESS",
+        QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY_ENV_VAR="SECRET",
+        QS_BACKUPS_AUTOMATION_ENABLED=True,
+        QS_BACKUPS_SCHEDULE="schedule",
     )
     def test_settings_snapshot_applies_module_settings_and_coercion(
         self,
@@ -725,7 +812,7 @@ class TestPolicyProviderSettingsSnapshot:
         assert result.automation_enabled is True
         assert result.schedule == "schedule"
 
-    @override_settings(QUICKSCALE_BACKUPS_RETENTION_DAYS=45)
+    @override_settings(QS_BACKUPS_RETENTION_DAYS=45)
     def test_settings_snapshot_prefers_settings_over_persisted_row(
         self,
         policy_provider: _BackupPolicyPersistenceProvider,
@@ -866,3 +953,68 @@ class TestPolicyProviderSaveDefault:
         assert backup_policy.automation_enabled is True
         assert backup_policy.schedule == "0 6 * * *"
         assert BackupPolicy.objects.count() == 1
+
+
+@pytest.mark.django_db
+def test_iter_retained_snapshots_keeps_reports_and_skips_absent_captures(
+    artifact_provider: _BackupArtifactPersistenceProvider,
+    postgresql_backup_artifact: BackupArtifact,
+    tmp_path: Path,
+) -> None:
+    """Deleted rows are excluded; a ready orphan is kept so the reader refuses."""
+    retained = BackupSnapshot.objects.create(
+        snapshot_id="retained-ready",
+        authoritative_dump=postgresql_backup_artifact,
+        status=BackupSnapshot.Status.READY,
+        local_root_path=str(tmp_path),
+    )
+    deleted_snapshot_artifact = BackupArtifact.objects.create(
+        filename="retained-deleted-snapshot.dump",
+        checksum_sha256="1" * 64,
+        size_bytes=1,
+        backup_format="pg_dump_custom",
+        database_engine="django.db.backends.postgresql",
+        database_name="quickscale_test",
+        status=BackupArtifact.Status.READY,
+    )
+    BackupSnapshot.objects.create(
+        snapshot_id="retained-deleted",
+        authoritative_dump=deleted_snapshot_artifact,
+        status=BackupSnapshot.Status.DELETED,
+        local_root_path=str(tmp_path),
+    )
+    BackupSnapshot.objects.create(
+        snapshot_id="retained-pending-no-dump",
+        authoritative_dump=None,
+        status=BackupSnapshot.Status.PENDING,
+        local_root_path=str(tmp_path),
+    )
+    ready_orphan = BackupSnapshot.objects.create(
+        snapshot_id="retained-ready-no-dump",
+        authoritative_dump=None,
+        status=BackupSnapshot.Status.READY,
+        local_root_path=str(tmp_path),
+    )
+    deleted_artifact = BackupArtifact.objects.create(
+        filename="retained-deleted.dump",
+        checksum_sha256="0" * 64,
+        size_bytes=1,
+        backup_format="pg_dump_custom",
+        database_engine="django.db.backends.postgresql",
+        database_name="quickscale_test",
+        status=BackupArtifact.Status.DELETED,
+        deleted_at=datetime.now(timezone.utc),
+    )
+    BackupSnapshot.objects.create(
+        snapshot_id="retained-deleted-dump",
+        authoritative_dump=deleted_artifact,
+        status=BackupSnapshot.Status.READY,
+        local_root_path=str(tmp_path),
+    )
+
+    retained_snapshots = list(artifact_provider.iter_retained_snapshots())
+
+    assert [snapshot.snapshot_id for snapshot in retained_snapshots] == [
+        retained.snapshot_id,
+        ready_orphan.snapshot_id,
+    ]

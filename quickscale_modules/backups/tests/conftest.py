@@ -22,7 +22,7 @@ from quickscale_core.testing.pytest_plugin import (  # noqa: F401
 # NOBYPASSRLS is the default. Tests that need BYPASSRLS privilege
 # (migration DDL) must be explicitly marked with @pytest.mark.bypass_rls.
 # The shared collection hook deselects those tests unless the env var is exactly 1.
-# Set QUICKSCALE_ALLOW_BYPASSRLS=1 in the shell to run bypass_rls tests.
+# Set QS_ALLOW_BYPASSRLS=1 in the shell to run bypass_rls tests.
 # This runs before django.setup() and on SQLite the boot guard is a no-op.
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "tests.settings")
@@ -172,7 +172,7 @@ def local_backup_settings(tmp_path: Path):
     backup_dir = tmp_path / "private-backups"
     with override_settings(
         BASE_DIR=tmp_path,
-        QUICKSCALE_BACKUPS_LOCAL_DIRECTORY=str(backup_dir),
-        QUICKSCALE_BACKUPS_TARGET_MODE="local",
+        QS_BACKUPS_LOCAL_DIRECTORY=str(backup_dir),
+        QS_BACKUPS_TARGET_MODE="local",
     ):
         yield backup_dir

@@ -1,37 +1,72 @@
 {% extends "quickscale_orgs/base.html" %}
+{% load qs_ui %}
 
 {% block title %}{{ organization.name }}{% endblock %}
 
 {% block orgs_content %}
-{% include "quickscale_orgs/_debug_banner.html" %}
-<h1>{{ organization.name }}</h1>
-<p>Organization dashboard</p>
+<section class="space-y-3">
+    <h1 class="text-4xl font-bold tracking-tight">{{ organization.name }}</h1>
+    <p class="text-muted-foreground">Organization dashboard</p>
+</section>
 
-<dl>
-    <dt>Slug</dt>
-    <dd>{{ organization.slug }}</dd>
-    <dt>Members</dt>
-    <dd>{{ member_count }}</dd>
-    <dt>Plan</dt>
-    <dd>{% if active_plan %}{{ active_plan }}{% else %}Billing integration pending{% endif %}</dd>
-    <dt>Credits</dt>
-    <dd>{% if credit_balance is not None %}{{ credit_balance }}{% else %}Pending billing bridge{% endif %}</dd>
-</dl>
+<div class="grid gap-4 md:grid-cols-2">
+    {% qs_card %}
+        {% qs_card_header %}
+            {% qs_card_title %}<h2>Organization details</h2>{% endqs_card_title %}
+        {% endqs_card_header %}
+        {% qs_card_content %}
+            <dl class="grid gap-3 sm:grid-cols-2">
+                <div class="space-y-1">
+                    <dt class="text-xs font-bold tracking-wide text-muted-foreground uppercase">Slug</dt>
+                    <dd class="text-lg font-semibold">{{ organization.slug }}</dd>
+                </div>
+                <div class="space-y-1">
+                    <dt class="text-xs font-bold tracking-wide text-muted-foreground uppercase">Members</dt>
+                    <dd class="text-lg font-semibold">{{ member_count }}</dd>
+                </div>
+                <div class="space-y-1">
+                    <dt class="text-xs font-bold tracking-wide text-muted-foreground uppercase">Plan</dt>
+                    <dd class="text-lg font-semibold">{% if active_plan %}{{ active_plan }}{% else %}Billing integration pending{% endif %}</dd>
+                </div>
+                <div class="space-y-1">
+                    <dt class="text-xs font-bold tracking-wide text-muted-foreground uppercase">Credits</dt>
+                    <dd class="text-lg font-semibold">{% if credit_balance is not None %}{{ credit_balance }}{% else %}Pending billing bridge{% endif %}</dd>
+                </div>
+            </dl>
+        {% endqs_card_content %}
+    {% endqs_card %}
 
-{% if saas_mode %}
-<nav>
-    <a href="/orgs/{{ organization.slug }}/members/">Members</a>
-    <a href="/orgs/{{ organization.slug }}/settings/">Settings</a>
-</nav>
-{% endif %}
+    {% if saas_mode %}
+    {% qs_card %}
+        {% qs_card_header %}
+            {% qs_card_title %}<h2>Manage</h2>{% endqs_card_title %}
+        {% endqs_card_header %}
+        {% qs_card_content %}
+            {% url 'quickscale_orgs:members' org_slug=organization.slug as members_url %}
+            {% url 'quickscale_orgs:settings' org_slug=organization.slug as settings_url %}
+            <div class="flex flex-wrap gap-3">
+                {% qs_button variant="outline" href=members_url %}Members{% endqs_button %}
+                {% qs_button variant="outline" href=settings_url %}Settings{% endqs_button %}
+            </div>
+        {% endqs_card_content %}
+    {% endqs_card %}
+    {% endif %}
+</div>
 
-{% if recent_activity %}
-<ul>
-    {% for event in recent_activity %}
-    <li>{{ event }}</li>
-    {% endfor %}
-</ul>
-{% else %}
-<p>No recent activity is available yet.</p>
-{% endif %}
+{% qs_card %}
+    {% qs_card_header %}
+        {% qs_card_title %}<h2>Recent activity</h2>{% endqs_card_title %}
+    {% endqs_card_header %}
+    {% qs_card_content %}
+        {% if recent_activity %}
+        <ul class="space-y-2">
+            {% for event in recent_activity %}
+            <li class="text-sm text-muted-foreground">{{ event }}</li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <p class="text-sm text-muted-foreground">No recent activity is available yet.</p>
+        {% endif %}
+    {% endqs_card_content %}
+{% endqs_card %}
 {% endblock %}

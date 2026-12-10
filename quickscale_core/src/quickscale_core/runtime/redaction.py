@@ -4,7 +4,8 @@ The account-anonymization handlers rewrite a person's identity inside stored
 text and provider payloads.  They all need the same complete-address matcher,
 the same word-bounded name matcher, and the same replacement sentinels, so
 those live here and are re-exported through the ``quickscale_core.runtime``
-facade (Module Conventions rules 47 and 48).
+facade (Module Conventions rules 47 and 48), together with the address matcher
+and the safe stored-detail marker used by restore output.
 
 The helpers are pure string functions with no Django dependency: a module that
 only scrubs text does not need the ORM to import them.
@@ -14,7 +15,16 @@ from __future__ import annotations
 
 import re
 
-__all__ = ["DELETED_ADDRESS", "REDACTED", "redact_names", "replace_address"]
+__all__ = [
+    "DELETED_ADDRESS",
+    "REDACTED",
+    "SAFE_RESTORE_DETAIL_PREFIX",
+    "mark_safe_restore_detail",
+    "redact_addresses",
+    "redact_names",
+    "replace_address",
+    "safe_restore_detail",
+]
 
 #: Replaces one name or username inside stored text or a provider payload.
 REDACTED = "[redacted]"
@@ -63,6 +73,32 @@ def replace_address(value: str, *, address: str, replacement: str) -> str:
         return f"{prefix}{replacement}"
 
     return _ADDRESS_PATTERN.sub(replace, value)
+
+
+def redact_addresses(value: str) -> str:
+    """Replace every complete email address in *value* with ``REDACTED``."""
+    return _ADDRESS_PATTERN.sub(REDACTED, value)
+
+
+#: Marks a stored restore-attempt detail written by the current safe contract.
+SAFE_RESTORE_DETAIL_PREFIX = "safe-restore-failure/v1: "
+
+
+def mark_safe_restore_detail(value: str) -> str:
+    """Prefix a trusted restore-failure detail with its safe-format marker."""
+    return f"{SAFE_RESTORE_DETAIL_PREFIX}{value}"
+
+
+def safe_restore_detail(value: str) -> str | None:
+    """Return a stored detail only when the current code marked it safe.
+
+    An unmarked detail comes from an earlier build or another writer, so its
+    form is unknown and it is withheld rather than filtered.  Addresses in a
+    marked detail are redacted again as a defence-in-depth pass.
+    """
+    if not value.startswith(SAFE_RESTORE_DETAIL_PREFIX):
+        return None
+    return redact_addresses(value[len(SAFE_RESTORE_DETAIL_PREFIX) :])
 
 
 def redact_names(value: str, *, name: str = "", username: str = "") -> str:

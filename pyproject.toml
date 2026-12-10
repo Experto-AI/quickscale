@@ -17,6 +17,7 @@ quickscale = {path = "./quickscale", develop = true}
 quickscale-core = {path = "./quickscale_core", develop = true}
 quickscale-cli = {path = "./quickscale_cli", develop = true}
 quickscale-devtools = {path = "./quickscale_devtools", develop = true}
+quickscale-ui = {path = "./quickscale_ui", develop = true}
 # All modules installed in editable mode for centralized testing
 quickscale-module-auth = {path = "./quickscale_modules/auth", develop = true}
 quickscale-module-orgs = {path = "./quickscale_modules/orgs", develop = true}
@@ -69,6 +70,8 @@ whitenoise = "^6.12.0"
 gunicorn = "^26.0.0"
 bandit = "1.9.4"
 zizmor = "1.30.1"
+django-htmx = "^1.29.0"
+django-vite = "^3.2.0"
 
 [build-system]
 requires = ["poetry-core>=2.0,<3.0"]

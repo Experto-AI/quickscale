@@ -9,6 +9,7 @@ import quickscale_cli.commands._module_update_guard as _module_update_guard
 import quickscale_cli.commands._module_update_io as _module_update_io
 import quickscale_cli.commands._module_update_seal as _module_update_seal
 import quickscale_cli.commands._module_update_journal as _module_update_journal
+import quickscale_cli.commands.interaction as _interaction
 import quickscale_core.project_state_manager as _project_state_manager
 from unittest.mock import Mock, patch
 
@@ -82,6 +83,21 @@ class TestValidateGitEnvironment:
         assert result is True
         mock_repo.assert_called_once()
         mock_clean.assert_called_once()
+        assert mock_clean.call_args.kwargs["ignored_paths"] == (
+            ".quickscale/apply-recovery.yml",
+        )
+
+    @patch("quickscale_core.utils.git_repo.is_git_repo")
+    @patch("quickscale_core.utils.git_repo.is_working_directory_clean")
+    def test_apply_recovery_pointer_does_not_block_embed(self, mock_clean, mock_repo):
+        """QuickScale's own recovery pointer is not a user working-tree change."""
+        mock_repo.return_value = True
+        mock_clean.return_value = True
+
+        assert _validate_git_environment() is True
+        assert mock_clean.call_args.kwargs["ignored_paths"] == (
+            ".quickscale/apply-recovery.yml",
+        )
 
     @patch("quickscale_core.utils.git_repo.is_git_repo")
     def test_not_git_repo(self, mock_repo):
@@ -691,7 +707,7 @@ class TestModuleVersionMismatchEnforcement:
         assert success is True
 
     # ------------------------------------------------------------------
-    # SA117a: standalone / apply embed rejects non-canonical versions
+    # standalone / apply embed rejects non-canonical versions
     # ------------------------------------------------------------------
 
     def test_standalone_embed_rejects_noncanonical_manifest_version(
@@ -1317,6 +1333,10 @@ class TestEmbedModule:
         assert result is True
         configurator.assert_called_once_with(non_interactive=True)
 
+    @patch(
+        "quickscale_cli.commands._module_embed._module_provenance.verify_local_module_ref",
+        return_value=True,
+    )
     @patch("quickscale_core.utils.git_tags.resolve_remote_tag")
     @patch("quickscale_cli.commands._module_embed._perform_module_embed")
     @patch("quickscale_cli.commands._module_shared._check_auth_module_migrations")
@@ -1332,9 +1352,14 @@ class TestEmbedModule:
         mock_auth_check,
         mock_perform,
         mock_resolve,
+        mock_verify,
         tmp_path,
     ):
-        """Phase 1 seam: apply resolves source_ref once and forwards provenance."""
+        """Phase 1 seam: apply resolves source_ref once and forwards provenance.
+
+        The verifier is stubbed because this unit test mocks the embed itself;
+        the local-evidence acceptance and refusal are covered separately.
+        """
         mock_git_env.return_value = True
         mock_not_exists.return_value = True
         mock_remote.return_value = True
@@ -1413,7 +1438,7 @@ class TestEmbedModule:
         assert mock_perform.call_args.kwargs["source_ref"] == resolved_sha
 
 
-class TestSA136cEmbedRefSelection:
+class TestEmbedRefSelection:
     """Default immutable-tag and explicit override embed regressions."""
 
     def _patch_validations(self) -> tuple[object, ...]:
@@ -1857,11 +1882,11 @@ class TestUpdateSingleModule:
             == "modules:\n  auth:\n    installed_version: 0.71.0\n"
         )
         assert state_path.read_text() == original_state
-        # pyproject.toml should also be restored (SA9.1-REV-002)
+        # pyproject.toml should also be restored
         assert (tmp_path / "pyproject.toml").read_text() == original_pyproject
 
     # ------------------------------------------------------------------
-    # SA117a: update rolls back when the pulled manifest version is
+    # update rolls back when the pulled manifest version is
     # non-canonical.  Uses the REAL _read_embedded_module_version so
     # assert_manifest_version_matches_core sees the non-canonical
     # version and raises ModuleVersionMismatchError, triggering rollback.
@@ -2241,9 +2266,11 @@ class TestUpdateCommand:
             version="0.70.0",
             prefix="modules/billing",
             branch="splits/billing-module",
+            options={},
         )
         state = Mock(
             project=Mock(
+                package="example",
                 project_contract=CORE_VERSION,
                 adopted_contract_steps=[
                     *_ADOPTED_CONTRACT_STEPS,
@@ -2253,6 +2280,14 @@ class TestUpdateCommand:
             modules={"billing": module_state},
         )
         mock_manager_cls.return_value.load_state.return_value = state
+        package_dir = tmp_path / "example" / "settings"
+        package_dir.mkdir(parents=True)
+        (package_dir / "modules.py").write_text(
+            "QS_BILLING_SECRET_KEY = ''\n", encoding="utf-8"
+        )
+        (tmp_path / "quickscale-operations.md").write_text(
+            "checkout.session.async_payment_succeeded\n", encoding="utf-8"
+        )
 
         from click.testing import CliRunner
 
@@ -2268,7 +2303,7 @@ class TestUpdateCommand:
         ):
             result = runner.invoke(update, ["--no-preview"])
 
-        assert result.exit_code == 0
+        assert result.exit_code == 0, result.output
         assert "internal packaged Phase 1 foundation" not in result.output
         assert (
             "Billing remains excluded from public quickscale embed" not in result.output
@@ -2369,6 +2404,7 @@ class TestUpdateCommand:
         )
         state = Mock(
             project=Mock(
+                package="example",
                 project_contract=CORE_VERSION,
                 adopted_contract_steps=list(_ADOPTED_CONTRACT_STEPS),
             ),
@@ -2431,7 +2467,7 @@ class TestUpdateCommand:
         runner = CliRunner()
         result = runner.invoke(update)
 
-        assert result.exit_code == 0
+        assert result.exit_code == _interaction.EXIT_ABORTED
         assert "cancelled" in result.output or "❌" in result.output
 
 
@@ -2599,7 +2635,7 @@ class TestUpdateVersionDriftWarning:
 
 
 # ---------------------------------------------------------------------------
-# SA109 Phase 2 — LazyModuleChoice Click type
+# LazyModuleChoice Click type
 # ---------------------------------------------------------------------------
 
 
@@ -2746,12 +2782,8 @@ class TestPushCommand:
         runner = CliRunner()
         result = runner.invoke(push, ["--module", "auth"])
 
-        assert result.exit_code == 0
-        assert (
-            "cancelled" in result.output
-            or "Push cancelled" in result.output
-            or "❌" in result.output
-        )
+        assert result.exit_code == _interaction.EXIT_ABORTED
+        assert "Push cancelled" in result.output
 
     @patch("quickscale_core.utils.git_subtree.run_git_subtree_push")
     @patch("quickscale_core.project_state_manager.ProjectStateManager")
@@ -2803,7 +2835,7 @@ class TestPushCommand:
 
 
 # ---------------------------------------------------------------------------
-# Phase 2.3b / SA319 (b): update-path provenance persistence and safeguards
+# Phase 2.3b /: update-path provenance persistence and safeguards
 # ---------------------------------------------------------------------------
 
 
@@ -3097,12 +3129,12 @@ class TestUpdatePathProvenancePersistence:
 
 
 # ============================================================================
-# SA9.1-REV-002/003: update-path dependency sync — rollback and option passing
+# update-path dependency sync — rollback and option passing
 # ============================================================================
 
 
 class TestUpdatePathDependencySync:
-    """Set-level dependency sync behavior (SA9.1-REV-001/002/003)."""
+    """Set-level dependency sync behavior."""
 
     @staticmethod
     def _state(modules: dict[str, Mock]) -> Mock:
@@ -3683,7 +3715,7 @@ class TestAF5RecoveryLedgerRegression:
 
 
 # ============================================================================
-# SA117a: hermetic all-12 local-manifest apply-wrapper acceptance test.
+# hermetic all-12 local-manifest apply-wrapper acceptance test.
 # Uses the real regenerate_managed_wiring — not the CLI or apply_command —
 # so there are no network/git/Docker/database mutations.
 # All 12 module manifests in quickscale_modules/ are already canonical
@@ -3692,7 +3724,7 @@ class TestAF5RecoveryLedgerRegression:
 
 
 class TestApplyAllModulesManagedWiringAcceptance:
-    """SA117a hermetic acceptance test: all 12 local module manifests
+    """Hermetic acceptance test: all 12 local module manifests
     reach managed wiring through the real apply wrapper
     (_regenerate_managed_wiring_for_apply -> step_regenerate_wiring ->
     regenerate_managed_wiring) without KeyError or version mismatch."""
@@ -3820,7 +3852,7 @@ class TestApplyAllModulesManagedWiringAcceptance:
             # _build_step_context -> step_regenerate_wiring -> _wiring_fn ->
             # regenerate_managed_wiring.
             success = _regenerate_managed_wiring_for_apply(
-                ctx, embedded_modules=self.ALL_MODULES
+                ctx, effective_modules=self.ALL_MODULES
             )
 
             assert success, (

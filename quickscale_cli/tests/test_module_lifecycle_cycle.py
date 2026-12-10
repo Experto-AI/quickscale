@@ -181,7 +181,9 @@ def _write_project_with_modules_non_consolidated(
     project_path.mkdir()
     (project_path / "manage.py").write_text("# manage")
 
-    inventory = _write_complete_module_manifest_inventory(project_path)
+    inventory = _write_source_derived_module_manifest_inventory(
+        project_path, module_names
+    )
 
     _write_quickscale_config_with_modules(project_path, module_names)
     _write_non_consolidated_state_with_modules(project_path, module_names)
@@ -452,6 +454,7 @@ def _generate_minimal_project(
     qs_config: Any,
     output_path: Path,
     force: bool,
+    **_kwargs: Any,
 ) -> None:
     """Create the smallest generated-project layout needed for apply tests."""
     del force
@@ -460,6 +463,10 @@ def _generate_minimal_project(
     (package_dir / "settings").mkdir(parents=True, exist_ok=True)
     (package_dir / "__init__.py").write_text("")
     (package_dir / "urls.py").write_text("urlpatterns = []\n")
+    if "backups" in qs_config.modules:
+        (package_dir / "settings" / "modules.py").write_text(
+            "MODULE_SETTINGS = {'QS_BACKUPS_ENABLED': True}\n"
+        )
     (output_path / "manage.py").write_text("# manage\n")
 
 
@@ -472,6 +479,26 @@ def _embed_modules_into_project(
     """Create valid embedded modules without touching git subtrees."""
     del no_modules, existing_state
     _write_source_derived_module_manifest_inventory(output_path, modules_to_embed)
+    if "backups" in modules_to_embed:
+        # The apply contract adoption checks read the module's shipped source
+        # tree (its services, persistence and management commands).  A real
+        # embed carries that tree; this fixture must carry the same checked
+        # targets so the drill exercises the recorded steps, not a
+        # missing-file failure.
+        source = (
+            Path(__file__).resolve().parents[2]
+            / "quickscale_modules"
+            / "backups"
+            / "src"
+        )
+        target = output_path / "modules" / "backups" / "src"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(
+            source,
+            target,
+            dirs_exist_ok=True,
+            ignore=shutil.ignore_patterns("__pycache__"),
+        )
     return EmbedModulesResult(success=True, embedded_modules=modules_to_embed)
 
 
@@ -658,7 +685,15 @@ def test_remove_with_pending_recovery_then_apply_does_not_resurrect_removed_modu
     ):
         apply_result = runner.invoke(
             apply,
-            ["quickscale.yml", "--no-docker", "--acknowledge-contract-vintage"],
+            [
+                "quickscale.yml",
+                "--no-docker",
+                "--acknowledge-contract-vintage",
+                # The seeded ledger is a pre-change cursor: it has no canonical
+                # intent, so the operator must explicitly discard the recovery
+                # before QuickScale migrates its snapshot and resumes.
+                "--discard-recovery",
+            ],
             input="y\n",
             catch_exceptions=False,
         )
@@ -880,7 +915,10 @@ def test_apply_updates_blog_enable_rss_for_existing_embedded_project() -> None:
             'python = "^3.12"\n'
         )
 
-        inventory = _write_complete_module_manifest_inventory(project_path)
+        inventory = _write_source_derived_module_manifest_inventory(
+            project_path,
+            ["auth", "orgs", "notifications", "storage", "blog"],
+        )
         _assert_physical_module_manifest_names(project_path, inventory)
 
         # quickscale.yml: blog with rss_enabled=False; auth and orgs are
@@ -1070,7 +1108,7 @@ def test_apply_updates_blog_enable_rss_for_existing_embedded_project() -> None:
         )
 
         settings_modules = (package_dir / "settings" / "modules.py").read_text()
-        assert "'QUICKSCALE_BLOG_RSS_ENABLED': False" in settings_modules
+        assert "'QS_BLOG_RSS_ENABLED': False" in settings_modules
 
         state = yaml.safe_load((project_path / ".quickscale" / "state.yml").read_text())
         assert state["modules"]["blog"]["options"]["rss_enabled"] is False
@@ -1488,7 +1526,7 @@ def test_update_auto_commits_each_module_e2e(tmp_path: Path) -> None:
         (module_dir / "module.yml").write_text(
             (manifest_root / module_name / "module.yml").read_text()
         )
-        # SA204 (j): from the freeze vintage on, the update flow must establish an
+        # from the freeze vintage on, the update flow must establish an
         # applied module's migration content identity and import its adapter, so
         # each embedded module carries the shipped source tree; the pull below
         # leaves every file of it byte-identical.

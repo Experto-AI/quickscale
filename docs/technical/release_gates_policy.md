@@ -100,7 +100,9 @@ it to be deliberate — the tooling never moves a tag on its own.
 
 **Rule:** The publish path is a **full-coverage** gate context. Every
 repository conformance gate required in local and hosted contexts is also required in
-`.github/workflows/publish.yml`. Publish is not a narrower context.
+`.github/workflows/publish.yml`. Publish is not a narrower context. The gate registry schema
+enforces this implication directly: a gate declaring both local and hosted contexts without
+`publish` fails validation even when its generated projections agree with the omission.
 
 **Why:** publish is the only irreversible step, so it re-verifies instead of trusting upstream runs.
 
@@ -141,7 +143,7 @@ membership, including the local-only quality thresholds gate and the hosted-only
 partial run announces itself as `PARTIAL CI — NOT a full pass` and does not count.
 
 **Where coverage is mandatory rather than discretionary.** The publish quality check requires
-`QS_E2E_INTEGRATION_REF=<integration-branch> make ci-e2e` on the exact bytes being published
+`_QS_E2E_INTEGRATION_REF=<integration-branch> make ci-e2e` on the exact bytes being published
 ([publish_procedure.md §1.2](publish_procedure.md#12-release-tier-validation)), and the tag push
 re-runs the full set hosted under the
 [publish-path full-coverage rule](#publish-path-gate-coverage). Merging the integration branch

@@ -1,4 +1,4 @@
-"""SA280 (b): a built quickscale-core wheel carries the bundled manifests.
+"""a built quickscale-core wheel carries the bundled manifests.
 
 The bundled manifests under ``quickscale_core/data/manifests/`` are not
 tracked sources; the wheel build materializes them from

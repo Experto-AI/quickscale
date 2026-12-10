@@ -1,6 +1,6 @@
 # Railway Troubleshooting
 
-> Railway guides: [deploy](railway.md) · [operations](railway-operations.md) · [config as code](railway-config-as-code.md) · [troubleshooting](railway-troubleshooting.md)
+> Railway guides: [deploy](railway.md) · [operations](railway-operations.md) · [service settings](railway-config-as-code.md) · [troubleshooting](railway-troubleshooting.md)
 
 ## Troubleshooting
 
@@ -30,13 +30,13 @@ scoop install railway
 ```
 
 **Railway CLI Outdated**:
-✅ **This is now automated!** QuickScale automatically upgrades Railway CLI to v4+ if your version is older.
+✅ **This is now automated!** QuickScale upgrades Railway CLI when it is older than 5.77.1, rechecks the version, and refuses an unverifiable or still-older CLI before remote setup.
 
 You'll see output like:
 ```
-⚠️  Railway CLI version 3.x.x is outdated (need 4.0.0+)
+⚠️  Railway CLI version 5.76.0 is unsupported (need 5.77.1+)
 📦 Upgrading Railway CLI via npm...
-✅ Railway CLI upgraded to 4.x.x
+✅ Railway CLI upgraded to 5.77.1
 ```
 
 **Not Authenticated**:
@@ -75,11 +75,14 @@ Replace ``primary-db`` with the exact PostgreSQL service name shown by
 
 **Pre-flight Check Failures**:
 
-**Missing railway.json**:
+**Legacy railway.json or railway.toml refused**:
 ```
-❌ Error: railway.json not found in project root
+❌ Error: railway.json is present in the project root, but Railway no longer
+reads Config as Code. Delete the root railway.json and railway.toml, then
+re-run 'quickscale deploy railway' so it applies the project contract's
+service settings through the API.
 ```
-**Solution**: Regenerate your project with `quickscale plan` + `quickscale apply` or create railway.json manually.
+**Solution**: Delete the root `railway.json` and `railway.toml`. The deploy applies the contract's settings through Railway's public API; it does not need a Config File, and a legacy file would override the stored settings.
 
 **Missing Dockerfile**:
 ```
@@ -111,7 +114,7 @@ Problem processing request
 - Large projects may take longer than expected (first deploy: 5-10 minutes)
 - Check deployment status: `railway status`
 - View build logs: `railway logs --service <app-name>`
-- Migrations run automatically through railway.json's `deploy.preDeployCommand` (`./predeploy.sh`)
+- Migrations run automatically through the API-applied pre-deploy command (`./predeploy.sh`)
 
 **Migration Failures**:
 
@@ -189,15 +192,15 @@ Railway requires DATABASE_URL to connect to PostgreSQL.
 **Solution**: Follow the steps above to link PostgreSQL service to your app service.
 
 **Note**: ``collectstatic`` during Docker build doesn't need ``DATABASE_URL``. The
-Dockerfile invokes it with ``QUICKSCALE_NON_DB_COMMAND=collectstatic`` (a one-shot
+Dockerfile invokes it with ``QS_NON_DB_COMMAND=collectstatic`` (a one-shot
 inline prefix — never persistent environment configuration), and the production
 settings seam supplies a dummy ``postgresql://`` connection when the real
 ``DATABASE_URL`` is absent. The ``DATABASE_URL``-required error only occurs when
 running migrations or serving requests.
 
 **Error: `ImproperlyConfigured: The connected PostgreSQL role has BYPASSRLS...`**:
-This error from the RLS boot guard means ``RUNTIME_DATABASE_URL`` is either unset
-or points to a superuser role. The production settings select ``RUNTIME_DATABASE_URL``
+This error from the RLS boot guard means ``QS_RUNTIME_DB_URL`` is either unset
+or points to a superuser role. The production settings select ``QS_RUNTIME_DB_URL``
 when serving requests; if it is missing or points to the superuser role, the boot
 guard in the orgs module raises ``ImproperlyConfigured``.
 
@@ -205,9 +208,9 @@ guard in the orgs module raises ``ImproperlyConfigured``.
 [Runtime Role Setup — Manual](railway.md#manual) for a hand-managed role. If the log shows the runtime role
 step failing, check that ``DATABASE_URL`` is linked to the superuser PostgreSQL service. The guard has two narrow
 exemptions:
-1. ``QUICKSCALE_PRIVILEGED_COMMAND`` set to a sanctioned DB command (``migrate``,
+1. ``QS_PRIVILEGED_COMMAND`` set to a sanctioned DB command (``migrate``,
    ``createcachetable``) — used by ``predeploy.sh`` for one-shot privileged operations.
-2. ``QUICKSCALE_ALLOW_BYPASSRLS=1`` — non-serving escape hatch for development/test only. It must
+2. ``QS_ALLOW_BYPASSRLS=1`` — non-serving escape hatch for development/test only. It must
    never be set persistently or used while serving production requests.
 
 **Other database issues**:
@@ -269,7 +272,7 @@ You may need to add 'myapp-production-abc123.up.railway.app' to ALLOWED_HOSTS.
 **Multi-Service Issues**:
 
 If you see "Multiple services found" errors:
-- Railway CLI v4+ uses `--service` flag for multi-service projects
+- Railway CLI 5.77.1+ uses the `--service`, `--environment` and `--project` flags for multi-service projects
 - Update Railway CLI: `npm update -g @railway/cli`
 - Specify service explicitly: `railway logs --service myapp`
 - The QuickScale CLI automatically handles service selection

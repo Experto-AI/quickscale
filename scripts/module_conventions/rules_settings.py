@@ -2,8 +2,9 @@
 Settings rules: names, reads, manifest options, snapshots, and optional senders.
 
 The mechanics live in private sibling modules (``_settings_names``,
-``_settings_reads``, ``_settings_manifest``, ``_settings_snapshots``,
-``_settings_senders``); this module orchestrates rules 1, 3, 12, 42, and 43,
+``_settings_reads``, ``_settings_defaults``, ``_settings_manifest``,
+``_settings_snapshots``, ``_settings_senders``); this module orchestrates
+rules 1, 3, 12, 42, and 43,
 and re-exports every moved name so existing import paths and the rule registry
 keep working.
 """
@@ -20,6 +21,9 @@ from typing import Any as Any
 
 from scripts.module_conventions._settings_core_templates import (
     rule_30_settings_composition,
+)
+from scripts.module_conventions._settings_defaults import (
+    _duplicated_default_violations,
 )
 from scripts.module_conventions._settings_manifest import (
     OPTION_TYPES,
@@ -42,7 +46,6 @@ from scripts.module_conventions._settings_names import (
 )
 from scripts.module_conventions._settings_reads import (
     _declared_settings,
-    _duplicated_default_violations,
     _manifest_declared_settings,
     _module_level_targets,
     _option_settings,
@@ -86,13 +89,14 @@ from scripts.module_conventions.core import (
     MODULE_LAYERS as MODULE_LAYERS,
 )
 from scripts.module_conventions.core import (
-    QUICKSCALE_ENV_VAR_DEFAULT_EXCEPTIONS,
+    QS_ENV_VAR_DEFAULT_EXCEPTIONS,
     Corpus,
     _credential_reference_options,
     _parse,
     _required_modules,
     _service_module_bindings,
     _string_assignments,
+    module_setting_prefixes,
 )
 from scripts.module_conventions.core import (
     SETTING_NAME_EXCEPTIONS as SETTING_NAME_EXCEPTIONS,
@@ -204,11 +208,12 @@ def rule_1_settings_names(corpus: Corpus) -> list[str]:
     Rule 1: the setting family, the enabled switch, and env-var options.
 
     The statically checkable clauses: every module declares its enabled switch
-    as ``QUICKSCALE_<MODULE>_ENABLED`` (boolean); every first-party setting
-    carries the ``QUICKSCALE_<MODULE>_`` stem, the listed third-party
-    exceptions excepted; every standard suffix keeps its fixed type; an
-    ``_env_var`` option's default is an environment-variable name, and a
-    QuickScale-defined one carries the module stem (rule 35's projection).
+    as ``QUICKSCALE_<MODULE>_ENABLED`` (boolean) or its ``QS_<MODULE>_ENABLED``
+    target; every first-party setting carries one of the module's accepted
+    stems, the listed third-party exceptions excepted; every standard suffix
+    keeps its fixed type; an ``_env_var`` option's default is an
+    environment-variable name, and a QuickScale-defined one carries the module
+    stem (rule 35's projection).
 
     SA263 adds the credential-default clauses: a credential reference option's
     default is either the controlled vocabulary's vendor name or one of the
@@ -218,16 +223,16 @@ def rule_1_settings_names(corpus: Corpus) -> list[str]:
     violations: list[str] = []
     for module in corpus.modules:
         options = _settings_options(module)
-        prefix = f"QUICKSCALE_{module.name.upper()}_"
-        approved = QUICKSCALE_ENV_VAR_DEFAULT_EXCEPTIONS.get(module.name, {})
+        prefixes = module_setting_prefixes(module.name)
+        approved = QS_ENV_VAR_DEFAULT_EXCEPTIONS.get(module.name, {})
         credential_options = _credential_reference_options(module)
-        violations.extend(_enabled_switch_violations(module.name, prefix, options))
+        violations.extend(_enabled_switch_violations(module.name, prefixes, options))
         for key, option in options.items():
             if not isinstance(key, str) or not isinstance(option, Mapping):
                 continue
             violations.extend(
                 _option_name_violations(
-                    module.name, key, option, prefix, approved, credential_options
+                    module.name, key, option, prefixes, approved, credential_options
                 )
             )
     return violations
@@ -240,10 +245,14 @@ def rule_3_settings_reads(corpus: Corpus) -> list[str]:
     The statically checkable clauses: module code reads only settings its
     manifest (or its own adapter) declares, never another module's setting,
     and reads no setting through ``getattr(settings, ...)``; the module's
-    ``tests/settings.py`` defines every manifest option's setting.  An
+    ``tests/settings.py`` defines every manifest option's setting.  A reader
+    never re-inspects a declared setting's type at runtime (an ``isinstance``
+    branch over the read or a local alias of it is a coercion surface).  An
     option's default lives only in the manifest, so a module-source
-    ``*DEFAULT*`` constant, function default, or ``or`` fallback that repeats
-    one is a second home (coherence proposal 12).
+    ``*DEFAULT*`` constant, function default, ``or`` fallback, or
+    ``x if configured is not None else <literal>`` fallback that repeats one
+    is a second home (coherence proposals 12 and
+    ``settings-reader-coercion-defaults``).
     """
     violations: list[str] = []
     for module in corpus.modules:

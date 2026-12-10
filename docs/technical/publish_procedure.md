@@ -48,35 +48,49 @@ lives in the module `pyproject.toml` — so `make check-core-compat` covers that
 `contract_vintage.minimum` is **not** a lockstep field. It is the adoption boundary for
 module-specific contracts; leave it alone, and give a genuinely new manual adoption step its own
 id instead. Contract changes are declared once in
-`quickscale_core/src/quickscale_core/data/project_contract.yml` (SA207, SA316): every change to a
+`quickscale_core/src/quickscale_core/data/project_contract.yml`: every change to a
 template the generator emits, every generator change that alters the emitted file set — the gate
 derives its watched set from the generator's emission mapping and evaluates a generator-touching
-revision with its own code — and every change to a public module of `quickscale_core.runtime` must
-add its adoption step there under a new step id in the same commit; a private runtime module is an
-internal refactor and stays outside the rule. The runtime watch applies from the commit that
-introduces the declaration's `runtime_watch_since` boundary onward, so historical runtime changes
-in a release range stay exempt. A module manifest's `contract_vintage` step whose
-text changes needs a new id in the same manifest. A new id must be unused by every other
+revision with its own code — every change to a public module of `quickscale_core.runtime`, and,
+from the `runtime_adoption_since` boundary, every change under a shipped module's `src/` runtime
+tree must add its adoption step there under a new step id in the same commit; a private runtime
+module is an internal refactor and stays outside the rule. The runtime watch applies from the
+commit that introduces the declaration's `runtime_watch_since` boundary onward, so historical
+runtime changes in a release range stay exempt. A comment- or docstring-only Python edit changes no
+behavior and may carry an `informational` step; the gate filters it from the runtime watch. Any other
+new step for a runtime change cannot be `informational`: a core runtime change is `package` with its
+`package_minimum` or `manual`, while a shipped module runtime change is `manual` and its content
+check carries a target under `modules/<name>/` for every changed module, because the core pin does
+not prove the embedded copy.
+A module manifest's `contract_vintage` step whose
+text changes needs a new id in the same manifest. An existing project step's class, content/hash
+check (including every target and its optionality), or package minimum is its evidence: changing
+one under the same id must reissue the step, while a prose-only edit keeps its id only with an
+explicit `prose_only: true` marker. That identity rule applies from the declaration's
+`step_identity_since` boundary onward. A new id must be unused by every other
 declaration; adopted ids share one namespace in applied state. `make check-project-contract-vintage`
 fails when any does not. A changed contract gets a new id so already-adopted projects are flagged again. Existing-project `update`, `apply`, and Railway deploy enforce the project-level steps
-and the module declarations before mutation; `--confirm-contract-adoption` records the adopted
-vintage in `.quickscale/state.yml`, and `--acknowledge-contract-vintage` is a one-invocation
-assertion that the operator completed the steps, not permission to omit the declaration.
+and the module declarations before mutation; `apply` and `update` record every step they can prove
+(verified manual targets, informational steps, pin-proven package steps, and the managed/region
+steps they write) in `.quickscale/state.yml` with no flag, and `--confirm-contract-adoption`
+proceeds for one invocation while recording only the steps whose check passes and naming each
+failing target. `--acknowledge-contract-vintage` is a one-invocation assertion that the operator
+completed the steps, not permission to omit the declaration.
 
 ### 1.2 Release-tier validation
 
 ```bash
-QS_E2E_INTEGRATION_REF=<integration-branch> make ci-e2e
+_QS_E2E_INTEGRATION_REF=<integration-branch> make ci-e2e
 ```
 
-Pass `QS_E2E_INTEGRATION_REF` explicitly — the default is a previous release branch and the
+Pass `_QS_E2E_INTEGRATION_REF` explicitly — the default is a previous release branch and the
 provenance banner will otherwise compare against the wrong ref. **A partial run never satisfies this
 gate**; it announces itself as `PARTIAL CI — NOT a full pass`. The unscoped target follows its
 restricted aggregate with the dedicated `make test-bypassrls` lane exactly once; partial stage
 reruns do not acquire the privileged profile.
 
 Then the closeout lanes from
-[validation_policy.md §Clean-Initial Migration Acceptance](validation_policy.md#clean-initial-migration-acceptance-sa151):
+[validation_policy.md §Clean-Initial Migration Acceptance](validation_policy.md#clean-initial-migration-acceptance):
 
 ```bash
 make release-gate
@@ -84,6 +98,16 @@ make release-gate
 
 The target owns the lane list and the exact pytest invocations, so this document does not
 restate them and there is no second copy to drift. It aborts at the first failing lane.
+
+When the unscoped `make ci-e2e` above passed on the exact bytes being published, skip the
+lanes it already ran (integration, typecheck, E2E, quality):
+
+```bash
+make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1
+```
+
+Seal freshness, the migration topology guard, the generated-project proof and UI snapshots
+still run. Any edit after that `ci-e2e` run voids the shortcut; run the full `make release-gate`.
 
 The generated-project proof is non-skippable: acceptance is **one pass, zero skips**.
 
@@ -97,6 +121,50 @@ The generated-project proof is non-skippable: acceptance is **one pass, zero ski
 - [ ] `CHANGELOG.md` carries a version-ordered `- vX.Y.Z` entry. **The publish workflow greps
       `^- v?X.Y.Z\b` and uses that single line as the GitHub Release body**, so it must read as a
       published release before the tag is pushed (see [Phase 6](#phase-6--publish)).
+
+Both the hosted publish workflow and the manual `scripts/publish.sh` path use one release-candidate
+contract. Dependency metadata is staged through `scripts/prepare_publish.py`, which derives every
+coordinated-sibling rewrite from `scripts/gate_registry.json`. The hosted workflow builds one
+candidate in an unprivileged job: one wheel and one sdist per coordinated release distribution, then
+`scripts/release_candidate.py write` records each file's name, size and SHA-256 digest in
+`release-candidate.json` beside a `sha256sum -c` compatible `release-candidate.sha256`. An isolated
+install job verifies that manifest, builds a wheel from each archived sdist, installs exactly the
+wheels the manifest lists, and runs the installed-artifact smoke probes; the publish jobs verify the
+checksum file and consume only that verified artifact. Before production promotion, another
+unprivileged job confirms the same candidate's filenames and SHA-256 on TestPyPI, so a failed
+staging upload, a missing file or a different digest stops the normal publisher. After PyPI accepts
+the upload, the release gate compares every candidate filename, version and SHA-256 with the index
+and fails before the GitHub Release is created when an already-present file carries different bytes.
+
+The manual path follows the same rule. `scripts/publish.sh build` writes a fresh candidate in `dist/`
+with `release-candidate.json` and `release-candidate.sha256`. `scripts/publish.sh test|prod|full`
+either builds that fresh candidate or consumes an explicitly supplied verified candidate
+(`--manifest PATH --dist-dir PATH`); in both cases it verifies the manifest and its checksum
+companion, runs the same candidate-mode installed smoke, and publishes only the manifest-listed
+wheel and sdist for each distribution. It never reuses leftover per-package `dist/` contents as
+publication evidence. The smoke runs from an invocation-private snapshot of the candidate, so a
+concurrent rebuild cannot change what either index receives, and the candidate is verified again
+immediately before upload. The smoke interpreter is the caller's `PYTHON` when set, otherwise the
+project environment, Poetry's own interpreter, or `python3`; if none imports `packaging` and
+`poetry-core` within the project's Python range, the path provisions a temporary smoke venv with
+those packages and fails closed only when no compatible provisioning route is available. A retry
+reuses the same retained candidate with `--manifest`/`--dist-dir`; Poetry skips files already
+present, and `prod`/`full` reconcile every already-present file's indexed PyPI SHA-256 against the
+candidate, so a retry that skipped a file built with different bytes fails the run instead of
+reporting success. A `test`-only run publishes to TestPyPI and does not establish PyPI byte
+equality. A locally built candidate can be checked with
+`poetry run python scripts/release_candidate.py verify --repo-root . --dist-dir <dir> --manifest
+<manifest>`: it rejects a missing, extra or mutated artifact, verifies every wheel's and sdist's
+coordinated dependency ranges against the source declaration, and refuses a coordinated sibling
+path or direct reference. With `--build-sdists` it also builds a wheel from each archived sdist
+with its supported backend and checks that rebuilt wheel's dependency ranges and console/GUI entry
+points against the source package. The same verification plus the installed probes is available through
+`PYTHON=python _QS_CANDIDATE_DIST_DIR="$PWD/dist"
+_QS_CANDIDATE_MANIFEST="$PWD/release-candidate.json" make smoke-install` in a Poetry-free shell
+(candidate mode requires absolute paths plus `packaging` and `poetry-core` for that interpreter;
+`PYTHON` must be one executable name or an absolute path without spaces — for a venv under a spaced
+path, put it on `PATH` and use its command name). The wheel half is the same policy as
+`poetry run python scripts/check_release_wheel_metadata.py --dist-dir <dir>`.
 
 #### 1.3.1 Release-note format
 
@@ -129,14 +197,23 @@ the roadmap.
 `publish.yml` re-runs the full gate set on the tagged commit by the
 [publish-path full-coverage decision](release_gates_policy.md#publish-path-gate-coverage) — publish does not
 trust upstream. A gate failing there is a real defect; close it by fixing the cause, never by
-declaring an exclusion. The SA202 supply-chain gates join that set: `check-workflow-security` fails
+declaring an exclusion. The workflow's build job applies the canonical metadata preparation, builds
+the candidate and writes its file/SHA-256 manifest; a separate unprivileged job verifies that
+manifest and installs its exact wheels before either index publisher runs. Each index publisher
+also checks the extracted files and their exact inventory against the checksum list. TestPyPI is a
+blocking staging station, not an advisory one: its upload failure fails the workflow, and a
+dedicated unprivileged job reconciles every candidate filename and SHA-256 against TestPyPI before
+the PyPI job may start. The PyPI job requires both that verification and the isolated install
+smoke. The release job verifies the same artifact before attaching it, and the post-publish job
+reconciles every candidate filename, version and SHA-256 with the index before that attachment.
+The supply-chain gates join that set: `check-workflow-security` fails
 on an unpinned `uses:` ref or a workflow missing a top-level `permissions:` block, and
 `check-secret-scanning` fails on any secret in the working tree or reachable history that the
 expiring, justified entries in `scripts/secret_scan_suppressions.json` and the structural
 exclusions in `scripts/gitleaks.toml` do not cover. The set also runs the publish-bound
-`check-module-seals` freshness check together with `check-generated-workflow-lint`,
-`check-migration-hashes`, and `check-security-negative-probes`. None of these gates may be waived
-to publish.
+`check-module-seals` freshness check together with `check-generated-project-automation`,
+`check-generated-workflow-lint`, `check-migration-hashes`, and `check-security-negative-probes`.
+None of these gates may be waived to publish.
 
 ---
 
@@ -275,8 +352,8 @@ make install            # builds the wheels and stages <venv>/quickscale_wheels
 quickscale --version    # expect X.Y.Z
 ```
 
-Without that staged wheelhouse every generated project pins a `quickscale-core` version PyPI does
-not have yet and `quickscale apply` fails at `poetry lock`. `QUICKSCALE_LOCAL_WHEELHOUSE` overrides
+Without that staged wheelhouse every generated project pins `quickscale-core` and `quickscale-ui`
+versions PyPI does not have yet and `quickscale apply` fails at `poetry lock`. `QS_LOCAL_WHEELHOUSE` overrides
 the location with an absolute directory.
 
 ```bash
@@ -295,9 +372,9 @@ Compose forwards them into the backend container:
 ```bash
 export STRIPE_PUBLISHABLE_KEY=pk_test_installed_wheel
 export STRIPE_SECRET_KEY=sk_test_installed_wheel
-export QUICKSCALE_BILLING_WEBHOOK_SECRET=whsec_test_installed_wheel
+export QS_BILLING_WEBHOOK_SECRET=whsec_test_installed_wheel
 export RESEND_API_KEY=re_test_installed_wheel
-export QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET=whsec_YWFhYWFhYWFhYWFhYWFhYQ==
+export QS_NOTIFICATIONS_WEBHOOK_SECRET=whsec_YWFhYWFhYWFhYWFhYWFhYQ==
 export POSTHOG_API_KEY=ph_test_installed_wheel
 ```
 
@@ -328,6 +405,14 @@ want the same site shape next release.
 Deploy the same generated project from Phase 4a. Replace `myapp` with your project slug; it is also
 the Railway app service name.
 
+**Step 0 — Rehearse the image locally.** From the Phase 4a project, create `.env.prod.local` as
+described in [railway.md § Test locally before deploying](../deployment/railway.md#test-locally-before-deploying)
+and run `make prod-local` until it reaches `/ready/` 200. The rehearsal builds the production image,
+runs the pre-deploy and serving steps against a disposable database on the Compose server, and names
+every missing module credential at the serving preflight. It reads `.env` and `.env.prod.local`,
+so put the Phase 4a test-only module credentials in one of those files; the target does not forward
+a shell export. It MUST pass before Step 1: a failure fixed here costs no Railway deployment.
+
 **Step 1 — Deploy.** From the project directory, choosing *create a new project* when prompted:
 
 ```bash
@@ -336,17 +421,19 @@ quickscale deploy railway
 ```
 
 It must finish with `✅ Deployment process completed successfully!` and no `⚠️ Warning` lines. The
-deploy also provisions the restricted runtime database role: it sets `RUNTIME_DB_ROLE`,
-`RUNTIME_DB_PASSWORD`, and `RUNTIME_DATABASE_URL`. The generated `railway.json` runs
-`./predeploy.sh` (migrations and the cache table) before the new deployment starts, and the
-generated `start.sh` creates or updates the role at boot
+deploy also provisions the restricted runtime database role: it sets `QS_RUNTIME_DB_ROLE`,
+`QS_RUNTIME_DB_PASSWORD`, and `QS_RUNTIME_DB_URL`. It applies the project contract's service
+settings through the Railway API, reads them back, and refuses a mismatch before deploying; the
+applied pre-deploy command runs `./predeploy.sh` (runtime-role provisioning, migrations and the
+cache table) before the new deployment starts, and the generated `start.sh` strips the superuser and dedicated backup URLs before serving under the
+restricted role
 ([railway.md §Runtime Role Setup](../deployment/railway.md#runtime-role-setup)).
 There is no manual database step.
 
 The verification deployment must also satisfy the production media contract: a project whose
 `storage` module still uses its default `local` backend refuses to serve, because container-local
 media is lost on redeploy. Configure S3-compatible object storage for this deployment, or set
-`QUICKSCALE_ALLOW_LOCAL_MEDIA=1` on this test service only; a production service uses external
+`QS_ALLOW_LOCAL_MEDIA=1` on this test service only; a production service uses external
 storage and never sets that flag.
 
 The deploy's variable batch covers the core variables only. For a selection with vendor-backed
@@ -364,9 +451,9 @@ names it automatically; record the created project for cleanup. A directory alre
 railway logs --service myapp
 ```
 
-Pass: pre-deploy migrations complete, then `✅ Runtime role 'quickscale_runtime' created`, then
-`Booting worker` with no traceback, and `/healthcheck/` plus `/ready/` green in the dashboard. The
-first deploy takes 5–10 minutes.
+Pass: `✅ Runtime role 'quickscale_runtime' created`, then pre-deploy migrations and the cache table
+complete, then `Booting worker` with no traceback, and `/healthcheck/` plus `/ready/` green in the
+dashboard. The first deploy takes 5–10 minutes.
 
 **Step 3 — Create a superuser.**
 
@@ -439,6 +526,20 @@ This loop runs **before** any tag is sealed. The superficially similar loop for 
 sealing is narrower and is described in [Phase 5](#phase-5--seal-the-split-tags) and the
 [re-entrancy summary](#re-entrancy-summary); it additionally requires deleting the affected split tags.
 
+<a id="downstream-site-re-entry"></a>
+
+#### Downstream-site re-entry after a fix
+
+An existing or migrated site that must carry a fix before publication re-enters here. A module fix
+is republished through [Phase 3](#phase-3--publish-the-split-branches-re-enterable) and, when its
+immutable tag already exists but the version is unpublished, the affected
+`splits/<module>-module/X.Y.Z` tags are deleted and recreated through
+[Phase 5](#phase-5--seal-the-split-tags); `quickscale update` refuses a split branch that moved
+past its seal. A core fix rebuilds the core wheel with `make build-core`; a UI fix builds the UI package wheel
+(`make build`, or `cd quickscale_ui && poetry build`). Replace the changed wheel under
+`.quickscale/wheels/` and re-lock. A generated-file fix is adopted by the site by hand and
+recorded with `quickscale apply --confirm-contract-adoption` (or `quickscale update`).
+
 ### Phase 5 — Seal the split tags
 
 ```bash
@@ -471,13 +572,27 @@ git push origin X.Y.Z
 ```
 
 **This is the irreversible step.** The tag push triggers `publish.yml`, which verifies the tag
-against `VERSION`, re-runs the full gate set, builds with path dependencies rewritten to `^X.Y.Z`,
-publishes to TestPyPI then PyPI via Trusted Publishing, verifies every pinned distribution is
-actually published, and creates the GitHub Release with the built artifacts attached.
+against `VERSION`, re-runs the full gate set, builds one candidate with path dependencies rewritten
+to `^X.Y.Z`, verifies its file/SHA-256 manifest and installs its exact wheels in an isolated job,
+publishes that verified artifact to TestPyPI, confirms every candidate filename and SHA-256 there,
+and only then promotes it to PyPI via Trusted Publishing, reconciles every pinned distribution's
+indexed filenames and SHA-256 against the verified candidate, and creates the GitHub Release with
+those artifacts attached. The TestPyPI upload is a blocking staging step: a failed upload, a
+missing file or a different digest stops the workflow before the PyPI job starts.
 
 Do **not** also run `make publish-prod` / `scripts/publish.sh prod`. That is a separate manual
 upload path for out-of-band situations; running both double-publishes the same version. Pick the tag
-push.
+push. The manual path now builds or consumes one verified candidate and smokes that exact bundle
+before uploading; pass `--manifest PATH --dist-dir PATH` to use a candidate produced and verified
+elsewhere. It still must not be combined with the tag push for the same version, and production-only
+manual publication keeps its verified-candidate exact-file check and operator approval without
+requiring a TestPyPI round.
+
+If the manual `scripts/publish.sh` path is interrupted or fails during a fresh build, it restores
+every prepared `pyproject.toml` from its `.backup` sibling before exiting. When that restore fails,
+the backup remains in place as recovery evidence; `scripts/prepare_publish.py restore` is the
+explicit recovery step, and a later prepare refuses to overwrite a backup that matches neither the
+original file nor its prepared form.
 
 After this point the version is spent: a published release can be yanked, never recalled, and a
 defect costs a new version.
@@ -485,7 +600,40 @@ defect costs a new version.
 ### Phase 7 — Close out
 
 - [ ] Open the release PR from the integration branch into `main`.
-- [ ] Confirm PyPI has all three distributions and the GitHub Release links the public note.
+- [ ] Run the closeout check from the tagged, clean checkout, using the publish run's
+      `release-candidate` artifact unpacked outside the tree:
+
+      ```bash
+      CANDIDATE=/path/to/unpacked/release-candidate  # replace with the unpacked artifact path
+      poetry run python scripts/check_release_closeout.py \
+          --repo-root . \
+          --manifest "$CANDIDATE/release-candidate.json" \
+          --dist-dir "$CANDIDATE/dist" \
+          --output "$CANDIDATE/release-closeout.json" \
+          --retries 5 --retry-delay 30
+      ```
+
+      It must exit 0 and the attached record must say `"mode": "live"`. It verifies the candidate
+      and its checksum companion again, re-runs the installed-artifact smoke on the exact wheels,
+      requires the checked-out revision to be tagged with the release version on a clean tree, and
+      records the release source revision, the candidate manifest, the install result and each
+      index's observed filename, version and SHA-256. A missing, changed or additional file blocks
+      closeout. Attach `release-closeout.json` to the release PR. The check re-runs the
+      installed-artifact smoke, whose interpreter must import `packaging` and `poetry-core` and
+      whose path must contain no whitespace; the hosted candidate-smoke job installs both. In a
+      fresh project environment install them first:
+      `poetry run pip install packaging poetry-core`. Name `--output` outside the candidate's
+      `dist/` and, for a live run, outside the tagged checkout, distinct from its manifest,
+      checksum companion and evidence inputs. Use the immutable candidate artifact from the
+      publish run; do not rebuild or edit it while the check runs. A manual
+      `publish.sh prod|full` run reuses the manifest, checksum companion and distribution
+      directory that run produced or was supplied; retain that exact set and do not rebuild it.
+      `--index-fixture <file>` replaces only the index reads with fixture payloads, and
+      `--install-evidence <file>` consumes a recorded result for the same manifest; together they
+      form an offline rehearsal whose `"mode": "dry-run"` record is not release evidence. A live
+      closeout uses `--dist-dir`. `--production-only` attests PyPI alone for the documented manual
+      production-only path.
+- [ ] Confirm the GitHub Release links the public note.
 - [ ] Update the `CHANGELOG.md` entry to published wording if anything still reads as prepared.
 - [ ] The sealed split tags and the published release now correspond exactly. **Leave them alone** —
       they are the released identity and are never re-pointed.

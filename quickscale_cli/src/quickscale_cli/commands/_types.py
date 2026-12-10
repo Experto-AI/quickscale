@@ -9,9 +9,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 
 from quickscale_cli.commands._module_shared import ModuleEmbedProvenance
+from quickscale_cli.utils.module_checkpoints import FirstProvisionVerification
 from quickscale_core.schema.config_schema import (
     QuickScaleConfig,
 )
@@ -41,6 +43,31 @@ class ApplyContext:
     has_pending_post_embed_recovery: bool = False
     had_existing_state: bool = False
     confirm_contract_adoption: bool = False
+    acknowledge_contract_vintage: bool = False
+    discard_recovery: bool = False
+    original_config_text: str | None = None
+    original_config_identity: tuple[int, int] | None = None
+    # Captured before the operator confirmation: an absent or publishable-empty
+    # destination keeps that publication mode under the later project lock.
+    expected_publishable_empty: bool = False
+    # The apply lock acquired during publication of a fresh target.  The step
+    # runner adopts this one acquisition instead of taking a second lock, so
+    # publication, Git initialization and every step share one ownership scope.
+    late_apply_lock: Any = None
+    first_provision: bool | None = None
+    docker_namespace: str | None = None
+    # Local evidence that admits a first-provision retry whose state.yml is
+    # missing: the pending ledger carries an intent and every present module
+    # prefix is a completed embed.  Recomputed under the project lock.
+    first_provision_retry: FirstProvisionVerification | None = None
+    # Completed embeds this run will carry into state without re-adding:
+    # the verified first-provision map, or an existing project's scheduled
+    # modules classified under the lock.  None means not computed yet.
+    scheduled_embed_carries: dict[str, str] | None = None
+    # Whether a generated stateless scaffold or any scheduled module prefix
+    # exists.  A changed-intent discard must not replace the recovery pointer
+    # while this evidence would otherwise be reused or refused.
+    scheduled_embed_has_prefixes: bool = False
 
 
 @dataclass
@@ -51,6 +78,11 @@ class EmbedModulesResult:
     embedded_modules: list[str]
     failed_module: str | None = None
     provenance_payloads: dict[str, ModuleEmbedProvenance] | None = None
+    # Split refs proved completed by local checkpoint evidence on this run.
+    # A retry carries these into state.yml without re-adding the module.
+    verified_commit_shas: dict[str, str] | None = None
+    commit_failure: bool = False
+    failure_message: str | None = None
 
 
 @dataclass(frozen=True)
@@ -113,3 +145,14 @@ def _get_pre_embed_checkpoint_paths(paths: list[str]) -> list[str]:
     """Return authoritative paths that belong in the synthetic pre-embed commit."""
     path_set = set(paths)
     return [path for path in _PRE_EMBED_AUTHORITATIVE_GIT_PATHS if path in path_set]
+
+
+def _get_module_checkpoint_paths(module_name: str) -> list[str]:
+    """Return the owned paths for one module's embed checkpoint commit.
+
+    The set is the authoritative QuickScale files plus that module's subtree.
+    Transient apply-recovery files and every unrelated staged edit stay out of
+    the commit, so a recovery ledger that existed before the embed cannot enter
+    project history.
+    """
+    return [*_PRE_EMBED_AUTHORITATIVE_GIT_PATHS, f"modules/{module_name}"]

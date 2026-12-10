@@ -1,5 +1,4 @@
 <!-- Authoritative. Rules 1-N are parsed by scripts/module_conventions/registry.py: keep the H1 heading and the `**N. ` rule form; add no other heading in this file. -->
-
 # Module Conventions {#module-conventions}
 
 **Rule:** Every first-party module follows one convention for its settings, its identity names,
@@ -9,20 +8,21 @@ model basics, signals, and management commands, and how it authorizes, sends ema
 effects, names analytics events, declares its service surface, names constraints, receives
 webhooks, deletes related rows, and names its files and tests, and how its wiring shares settings,
 how the theme sees it, how it throttles, stems shared names, refers to other modules, receives
-secrets, is type-checked, is listed outside itself, documents its options, and declares its
-dependencies. A conformance test enforces each rule.
+secrets, is type-checked, is listed outside itself, documents its options, declares its
+dependencies, and defines its read-only admin surface. A conformance test enforces each rule.
 
 **Why:** without module ↔ module rules each module invented its own naming, settings reader and coupling (an `auth ↔ orgs` cycle, cross-module settings reads, undeclared settings, duplicated defaults).
 
+**Migration note.** The naming migration release renames every `quickscale_<module>` form in these rules to `qs_<module>`, the Python package `quickscale_modules_<module>` (and package-qualified tooling such as mypy sections) to `qs_<module>`, and `QUICKSCALE_` to `QS_`. The environment-variable rename is complete: the checker rejects a `QUICKSCALE_*` read or `_ENV_VAR` default. The package and label slices are unscheduled, so the conformance check still accepts both spellings for those stems. The forms below are the current tree's.
+
 **1. Settings names.**
-- ✅ Every first-party setting is `QUICKSCALE_<MODULE>_<NAME>`, `<MODULE>` being the module name in
-  upper case (`QUICKSCALE_BLOG_POSTS_PER_PAGE`, `QUICKSCALE_ORGS_MODE`).
+- ✅ Every first-party setting is `QS_<MODULE>_<NAME>`, `<MODULE>` being the module name in upper case (`QS_BLOG_POSTS_PER_PAGE`, `QS_ORGS_MODE`). The conformance check still accepts the pre-rename `QUICKSCALE_<MODULE>_<NAME>` setting spelling; environment variables and `_ENV_VAR` defaults are enforced.
 - ✅ A setting read by Django or a third-party library keeps the name that library reads; the
   exceptions are listed, not implied: auth's `ACCOUNT_ALLOW_REGISTRATION`,
   `ACCOUNT_EMAIL_VERIFICATION`, `SESSION_COOKIE_AGE`; storage's `MEDIA_URL` and django-storages
   `AWS_*`. Adding one needs a decision edit.
 - ✅ The manifest option key equals the setting suffix in lower case and never repeats the module
-  name (`QUICKSCALE_CRM_API_ENABLED` ↔ `api_enabled`).
+  name (`QS_CRM_API_ENABLED` ↔ `api_enabled`).
 - ✅ Standard suffixes, each with a fixed type:
 
   | Suffix | Meaning | Type |
@@ -33,13 +33,13 @@ dependencies. A conformance test enforces each rule.
   | `_RATE_LIMIT` | throttle, `"<count>/<period>"`, parsed by DRF's throttle (rule 9) | string |
   | `_RETENTION_DAYS` | days before deletion or anonymization; `0` keeps forever | integer |
   | `_TTL_SECONDS` | lifetime of a cache entry or signed token | integer |
-  | `_ENV_VAR` | the *name* of an environment variable holding a secret, never the secret (rule 35); the mapped option also projects the suffix-stripped secret setting through the generic `__QS_ENV__` boundary | string |
+  | `_ENV_VAR` | the *name* of an environment variable holding a secret, never the secret (rule 35); the mapped option also projects the suffix-stripped secret setting through the generic `__QS_ENV__` boundary. A QuickScale-defined default is `QS_<MODULE>_<NAME>`; a `QUICKSCALE_*` default is refused | string |
 
   Booleans that describe behavior rather than switch a feature keep a descriptive name
-  (`QUICKSCALE_ANALYTICS_EXCLUDE_DEBUG`).
-- ✅ Every module has `QUICKSCALE_<MODULE>_ENABLED`. Off keeps the module's apps, middleware,
-  settings, admin, and template tags installed; the adapter drops only its public `url_includes`
-  and `spa_routes`, and a webhook endpoint stays mounted and answers 404 (rule 26). The module's
+  (`QS_ANALYTICS_EXCLUDE_DEBUG`).
+- ✅ Every module has `QS_<MODULE>_ENABLED`. Off keeps the module's apps, middleware,
+  settings, admin, and template tags installed; the adapter drops only its public `url_includes`,
+  and a webhook endpoint stays mounted and answers 404 (rule 26). The module's
   `.env.example` block is kept while off. A scheduled command refuses only a run marked
   `--trigger scheduled`, and no command defaults to the scheduled trigger. `apply` refuses to
   switch a module off while an installed module lists it in `required_modules`.
@@ -48,9 +48,9 @@ dependencies. A conformance test enforces each rule.
   adapter off and on, with a control case proving it rejects a dropping adapter.
 - ✅ Vendor credentials default to the vendor's variable name (`STRIPE_SECRET_KEY`,
   `RESEND_API_KEY`, `AWS_ACCESS_KEY_ID`); secrets QuickScale itself defines use
-  `QUICKSCALE_<MODULE>_<NAME>`. Listed exception: backups' private-remote credentials default
-  to `QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID` and
-  `QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY`, because that remote is backups' own private
+  `QS_<MODULE>_<NAME>`. Listed exception: backups' private-remote credentials default
+  to `QS_BACKUPS_REMOTE_ACCESS_KEY_ID` and
+  `QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY`, because that remote is backups' own private
   artifact store and its credentials stay distinct from storage's media credentials and from
   the ambient `AWS_*` provider chain.
   Enforcement binds each known vendor default to its owning module and option;
@@ -88,8 +88,9 @@ dependencies. A conformance test enforces each rule.
   setting (the operator's value, else the manifest default) into the managed `settings/modules.py`,
   together with a `MODULE_SETTINGS_SCHEMA` holding each setting's type and the manifest's
   validation rules.
-- ✅ Module code reads `settings.QUICKSCALE_<MODULE>_<NAME>` directly, with no default. The
-  manifest default is the only default and is applied by `apply`, never at runtime.
+- ✅ Module code reads its manifest-declared setting — `settings.QS_<MODULE>_<NAME>` — directly,
+  with no default. The manifest default is the only default and is applied by `apply`, never at
+  runtime.
 - ✅ Each module calls the generic startup check from `quickscale_core.runtime` for its own
   label in `AppConfig.ready()` (rule 10). The check validates every declared setting against the schema,
   with the same validation vocabulary `plan`/`apply` use (the option's `validation` block), without coercion, and
@@ -125,7 +126,7 @@ Each interaction uses the mechanism that fits it:
 | A module asks one it may depend on (rule 5) to do something or answer something | call the lower module's `services.py`, guarded by `apps.is_installed(...)` and that module's `services.is_enabled()` when it is optional |
 | A module builds on a foundation (tenant models, admin, org context) | import the foundation's published extension bases |
 | A module announces an event and does not care who reacts | a Django signal defined in the sender |
-| A module needs every installed module that depends on it to act | a capability declared on the dependent module's `AppConfig` and collected by one core helper (generalizing the SA213 removal obligations) |
+| A module needs every installed module that depends on it to act | a capability declared on the dependent module's `AppConfig` and collected by one core helper (generalizing the module removal obligations) |
 
 - ❌ Importing anything of another module outside its public surface (migrations referencing
   another module's models excepted), including importing a `_`-prefixed name from another module
@@ -137,24 +138,22 @@ Each interaction uses the mechanism that fits it:
 - ❌ A capability collector other than `collect_capabilities`, or a `collect_capabilities`
   call naming a capability outside `CAPABILITIES`.
 - ✅ Every cross-app hook lookup goes through `collect_capabilities`: a module that needs a hook
-  from every installed app declares it as a listed capability on the providing app's `AppConfig`
-  and collects it, so no module walks the installed app configs reading a hook with
-  `getattr(app_config, ...)`. Core is the one place that reads an app config's attribute by name.
+  declares it as a listed capability on the providing app's `AppConfig` and collects it, so no module
+  walks the installed app configs reading a hook with `getattr(...)`. Core alone reads an app config attribute by name.
+- ✅ An installed app that hides tenant rows behind row-level security declares the
+  `operator_read_scope_providers` capability: its `AppConfig` supplies `command_operator_read_scope(command=…, reason=…)`; no provider reads directly, and a provider that cannot enter its scope fails the consumer closed.
 - ❌ `getattr(app_config, ...)` over `apps.get_app_configs()` (or a direct `apps.get_app_config`)
-  outside `quickscale_core`. The one recorded seam is auth's undeclared-reconcile fallback
-  (technical audit `account-deletion-hook-exception-text`), which retires when that watch item's
-  trigger fires.
+  outside `quickscale_core`, except auth's recorded undeclared-reconcile fallback (technical audit
+  `account-deletion-hook-exception-text`), which retires when that watch item's trigger fires.
 - This narrows the "no service registries" prohibition: `AppConfig`-declared capabilities collected
-  by one helper, and the listed core ports (rule 10), are allowed; a general registry,
-  lookup-by-name, or DI container stays forbidden.
-- How a *project* extends a module is unchanged and stays governed by
-  [module-extension.md](module-extension.md); this rule covers module-to-module use only.
+  by one helper and the listed core ports (rule 10) are allowed; a general registry stays forbidden.
+- Project extension stays governed by [module-extension.md](module-extension.md); this rule covers module-to-module use only.
 
 **5. Dependency direction.** A module may import only from its own layer or lower ones, and its
 `required_modules` includes every module it imports (it may list more, such as a module whose
 models it references only by string, like orgs relying on auth's user model). The layers are fixed by the table below,
-not by a manifest key: a `module.yml` key read only by a test would break the "no parsed but
-unprojected manifest keys" prohibition. Moving a module between layers is a decision edit.
+not by a manifest key: a layer-defining key would have no runtime consumer and would break the
+"no inert manifest keys" prohibition. Moving a module between layers is a decision edit.
 
 | Layer | Modules |
 |---|---|
@@ -173,7 +172,7 @@ unprojected manifest keys" prohibition. Moving a module between layers is a deci
 
 **6. No legacy names.** Renames land in one release, in modules, core, CLI, generator templates,
 tests, fixtures, and docs together — including names quoted elsewhere in this file, which now
-carry their renamed forms (`QUICKSCALE_ORGS_MODE`, `quickscale_backups_create`,
+carry their renamed forms (`QS_ORGS_MODE`, `quickscale_backups_create`,
 `quickscale_<module>` app labels).
 - ❌ Aliases, `LegacyKeyAlias` entries, or fallback reads for a renamed option or setting.
 - ✅ `apply` refuses a retired option key — in `quickscale.yml` and in `.quickscale/state.yml` — and
@@ -186,14 +185,16 @@ carry their renamed forms (`QUICKSCALE_ORGS_MODE`, `quickscale_backups_create`,
   only in `module.yml` — the secret and derived settings `apply` writes beyond the declared
   options included — and the generic settings check validates them against the managed wiring
   (rule 10).
-- ❌ A module check naming its own setting names (`QUICKSCALE_<MODULE>_*`), or calling
+- ❌ A module check naming its own setting names (`QS_<MODULE>_*` or the retired
+  `QUICKSCALE_<MODULE>_*`), or calling
   `projected_setting_names` in `checks.py` (harness rule 6).
 
 **7. URLs.**
-- ✅ The manifest's `url_includes` sets a module's mount (`blog/`, `accounts/` for auth, `orgs/`
-  for orgs) and is the only place; a module's `urls.py` holds no prefix and `adapter.py` declares
-  no URL include. The site root belongs to the project; no module mounts at `""`. A module's React
-  shell routes are declared by rule 41.
+- ✅ The manifest's `url_includes` — or `pre_home_url_includes` when the module's page must win
+  ahead of the home page or fallback — sets a module's mount (`blog/`, `accounts/`, `orgs/`,
+  `social/`) and is the only place; a module's `urls.py` holds no prefix and `adapter.py` declares
+  no URL include. The site root belongs to the project; no module mounts at `""`; a module's UI
+  path is rule 41.
 - ✅ Moving a public URL is a breaking change recorded in the release notes, with the operator
   step it needs (webhook endpoints registered with Stripe and Resend move with their module).
 - ✅ APIs at `<mount>api/<resource>/`; webhooks at `<mount>webhooks/<vendor>/`.
@@ -245,12 +246,18 @@ carry their renamed forms (`QUICKSCALE_ORGS_MODE`, `quickscale_backups_create`,
   setting in `page_size_setting`, so every list has one page-size source and the response stays
   the bare list; a page past the end answers the empty list, so following pages terminates any
   list. Generated project code that serves JSON follows this rule like module code.
+  A mounted JSON API route is a first-class collection when it is a DRF list view/viewset list route, or when its GET answers a bare list or a one-list-key document; it must declare its paginator, and a detail route, a composite document, a POST-only action or an upload endpoint is not a collection. A collection that omits its paginator fails even when it defines no declaration to validate (gap 37).
+  Every paged collection's effective ordering ends on a key unique in its result scope: a view that
+  accepts `?ordering=` uses core's `StableOrderingFilter` (it reuses DRF's `ordering_fields`
+  validation and appends `pk`), a direct `paginate_queryset` call passes an explicit `order_by`,
+  and a default ordering ends on `pk` or on a key a constraint makes unique in that scope.
   Throttles are DRF throttles fed by the module's `_RATE_LIMIT` setting (rule 32).
 - ❌ `JsonResponse` APIs, error bodies built in module code, a third-party error-format library, hand-written rate
-  parsers, per-module token schemes (blog's `BLOG_API_TOKENS` is removed; a shared token scheme is
-  SA154 inventory), a module-defined `SessionAuthentication` subclass,
+  parsers, per-module token schemes (blog's `BLOG_API_TOKENS` is removed; a shared token scheme
+  needs its own inventory), a module-defined `SessionAuthentication` subclass,
   `authentication_classes` naming DRF's class directly on a non-webhook view, a
-  `PageNumberPagination` subclass outside core, a literal `page_size`, or a per-view
+  `PageNumberPagination` subclass outside core, a raw `OrderingFilter` on a paged collection, a
+  literal `page_size`, or a per-view
   `renderer_classes`/`parser_classes` pin other than a webhook's raw-body parser and a file
   upload's multipart parser.
 
@@ -284,7 +291,7 @@ carry their renamed forms (`QUICKSCALE_ORGS_MODE`, `quickscale_backups_create`,
   or missing registration fails hard. The allowed ports are listed here:
   `register_backup_persistence` (backups). Adding one needs a decision edit.
 - ✅ **Build-time check skip:** the generated image build may set the one-shot
-  `QUICKSCALE_SKIP_MODULE_CHECKS=all` (comma-separated labels, or `all`) so its credential-free
+  `QS_SKIP_MODULE_CHECKS=all` (comma-separated labels, or `all`) so its credential-free
   `collectstatic` step does not run the eager checks — a configured credential name cannot be known
   statically at build. The skip is effective only in a genuine Django management invocation of
   `collectstatic` (`sys.argv[0]` basenamed to `manage.py`/`django-admin` and `sys.argv[1]` equal to
@@ -360,16 +367,16 @@ carry their renamed forms (`QUICKSCALE_ORGS_MODE`, `quickscale_backups_create`,
   repeated dashes, trims leading/trailing dashes, and takes an optional `max_length` and an
   optional `replace` mapping applied first. `list` comma-splits a string or wraps a scalar,
   applies its nested `item_rules` to each item, drops empties, and dedupes preserving order; a
-  provider alias table is a `choice_map` item rule. `url` canonicalizes an absolute URL by
-  prepending `https://` to a scheme-less value and stripping a trailing slash;
-  `path_or_absolute_url` is the parameter-free relative-or-absolute kind of §[Module Derivation
-  Schema](module_architecture.md#module-derivation-schema): it prepends `/` to a non-rooted value that does not
-  literally start with `http`, appends `/` when absent, preserves every other byte, and resolves
-  a blank value through the owning option's declared default. An option that may hold a
-  relative path MUST NOT declare `url`, and a `pattern` declared for a `path_or_absolute_url`
-  option must admit every canonical output the kind produces — a root-leading string ending in
-  `/` with repeated slashes, query/fragment text, or embedded newlines included, or the
-  case-sensitive literal `http`-prefixed form — never an absolute-host constraint.
+  provider alias table is a `choice_map` item rule. `url` prepends `https://` to a scheme-less
+  value and strips the path's trailing slash before any query or fragment; `path_or_absolute_url`
+  is the parameter-free relative-or-absolute kind of §[Module Derivation Schema](module_architecture.md#module-derivation-schema):
+  it prepends `/` to a non-rooted value that does not literally start with `http`, appends `/` to the path
+  when absent (before any query or fragment), preserves every other byte, and resolves a blank
+  value through the owning option's declared default. An option that may hold a relative path
+  MUST NOT declare `url`, and a `pattern` declared for a `path_or_absolute_url` option must
+  admit every canonical output the kind produces — a root-leading path ending in `/` that may
+  be followed by a query and fragment, with repeated slashes or embedded newlines included, or
+  the case-sensitive literal `http`-prefixed form — never an absolute-host constraint.
 - ✅ A mutable option's `django_setting` is its only projection when the setting equals the option
   value; `derivation.option_derivations.<option>.derived_settings` is only for a setting computed
   from several options or transformed, and never repeats a setting name or a default. The
@@ -407,7 +414,7 @@ carry their renamed forms (`QUICKSCALE_ORGS_MODE`, `quickscale_backups_create`,
   is a one-per-organization model (billing's `CreditBalance`), which redeclares `organization` as a
   `PROTECT` `OneToOneField` and keeps everything else.
 - ✅ Tenant models are registered on `TenantModelAdmin`, other models on `admin.ModelAdmin`, both
-  with `@admin.register`. A tenant-model admin exposes the `organization` column in `list_display` and an organization filter in `list_filter` (the plain field or a module's organization-selector class), even when read-only.
+  with `@admin.register`. A tenant-model admin exposes the `organization` column in `list_display` and an organization filter in `list_filter` (the plain field or a module's organization-selector class), even when read-only; a `ReadOnlyAdminMixin` admin returns model fields, declared `readonly_fields`, and `_extra_readonly_fields` as read-only. `TenantModelAdmin` resolves scope through one authorized selector: in SaaS mode only the platform operator may select or retain an organization, and outside SaaS a non-operator needs membership in the selected organization. A platform operator with no resolved organization defaults to the System organization, or the only non-personal organization, and sees an "organization not selected" notice; a denied or stale selection stays fail-closed.
 - ❌ `tenant_org_fk(...)` or `TenantManager()` in a model outside `TenantModel`; a retyped
   `base_manager_name`; the manager-only ("dual-manager") tenant form.
 
@@ -462,8 +469,8 @@ public surface is `services.py` (rule 4).
   beside it, and an invocation passes either the selector or the slug, never both.
 - ❌ `--organization`, `--org`, a slug spelling of the organization selector, or a `--slug`
   lookup without `--organization-id`; the module-conventions gate refuses these spellings.
-- ✅ A command that deletes, anonymizes, or overwrites data takes `--dry-run`, which reports what would change and writes nothing; database-only work runs in `transaction.atomic()` in the
-  service or command-support module the command calls, never in the command module itself.
+- ✅ A command that deletes, anonymizes, or overwrites data previews what would change, writes nothing, and exits successfully with `--dry-run` or by default when an explicit flag selects writes.
+  Database-only work runs in `transaction.atomic()` in the service or command-support module, never in the command module itself.
 - ✅ An operation selected from a computed name — `ADAPTER_FUNCTIONS[operation]` or
   `func = ADAPTER_FUNCTIONS.get(name)` followed by `func(...)` — is destructive by construction and requires `--dry-run`; the gate cannot name the operation, so it fails closed.
 - ✅ Modules ship no scheduler. A command meant to run periodically is listed under the README's Operations heading with a suggested interval; the operator's cron or platform scheduler
@@ -506,6 +513,9 @@ public surface is `services.py` (rule 4).
   base (`OrgApiBaseView` for an API view); a page declares it with `LoginRequiredMixin`, orgs'
   `OrgRoleMixin` (which reads `min_org_role`), or a named public-read mixin
   (`PublicSystemOrgReadMixin`, or a module-owned `*PublicReadMixin` that inherits it or declares `PublicReadPresentationMixin` for a page that reads no tenant-scoped row).
+- ✅ A module public page that is cache-safe carries the kit's public-cache marker
+  (`quickscale_ui.cache.public_cache` or `PublicCacheMixin`) beside its public-read declaration;
+  the marker changes response cache headers only and never replaces the authorization guard.
 - ✅ A view or API that manages a tenant model's data authorizes by org role through orgs'
   published `permissions` (`require_org_role`, `OrgRoleMixin`, and the DRF permission class
   `HasOrgRole(min_role)` beside them, delegating to the same `user_has_org_role` that
@@ -527,7 +537,7 @@ public surface is `services.py` (rule 4).
 - ✅ Every email a module sends goes through notifications' `send_notification`; a module that
   emails lists `notifications` in `required_modules` (orgs' `implies: notifications` becomes a
   requirement). Listed exception: auth's django-allauth mail.
-- ✅ Notifications can still be off at runtime; `QUICKSCALE_NOTIFICATIONS_ENABLED` is the only
+- ✅ Notifications can still be off at runtime; `QS_NOTIFICATIONS_ENABLED` is the only
   switch (its `NotificationSettings` row is a read-only mirror, not a switch). `send_notification`
   then raises `NotificationDisabledError` (rule 23), and a sender for which email is optional checks
   `is_enabled()` first instead of catching it (rule 43).
@@ -575,9 +585,7 @@ public surface is `services.py` (rule 4).
   classification is not statically checkable, so the clause stays a review rule.
 
 **25. Constraint and index names.**
-- ✅ Every `UniqueConstraint`, `CheckConstraint`, and `Index` sets `name`. A constraint is
-  `quickscale_<module>_<lowercased model class name>_<purpose>` (at most 63 characters), where the
-  purpose names the constrained fields (`organization`, never `org`) and a uniqueness constraint
+- ✅ Every `UniqueConstraint`, `CheckConstraint`, and `Index` sets `name`. A constraint is `qs_<module>_<lowercased model class name>_<purpose>` (at most 63 characters; the current `quickscale_<module>_…` spelling is accepted until that rename lands), where the purpose names the constrained fields (`organization`, never `org`) and a uniqueness constraint
   ends `_unique`; an index is
   `qs_<module>_<model>_<field>_idx`, abbreviated to fit Django's 30-character limit. PostgreSQL
   index and unique-constraint names are one namespace per schema, shared with the project.
@@ -588,18 +596,18 @@ public surface is `services.py` (rule 4).
 - ❌ `unique_together`, `index_together`, an unnamed `Index`, or a name without the prefix.
 
 **26. Inbound webhooks.**
-- ✅ A webhook is a DRF `APIView` with empty `authentication_classes`, `permission_classes`, and
-  `throttle_classes` (the generated settings set default throttles; a provider's retry burst must
-  not be refused), mounted at `<mount>webhooks/<vendor>/` (rule 7), that passes `request.body` and the signature
-  headers to one `services.py` function. The signature is its authentication; this narrows the
-  §[JSON API Endpoint Base Contract](decisions.md#json-api-endpoint-base-contract) exemption to that.
-- ✅ The service verifies the signature before parsing (the vendor SDK, else `hmac.compare_digest`
-  with a timestamp window) and records each provider event under a unique database key, so a
-  replay is a no-op.
-- ✅ Responses: `200` `{"status": "accepted", "duplicate": <bool>}`; `400` with rule 9's error shape
-  (`webhook_signature_invalid`, `webhook_payload_invalid`); `404` when the module is off (rule 1).
-  A missing webhook secret fails startup in `checks.py` (rule 10). Write effects follow rule 21.
-- ❌ Error bodies built from `str(exc)`, `403` for a bad signature, logic in the view.
+- ✅ A webhook is a DRF `APIView` with empty `authentication_classes`, `permission_classes`, and `throttle_classes`
+  (default throttles must not refuse a provider's retry burst), mounted at `<mount>webhooks/<vendor>/` (rule 7),
+  passing `request.body` and signature headers to one `services.py` function; the signature is its authentication, narrowing the §[JSON API Endpoint Base Contract](decisions.md#json-api-endpoint-base-contract) exemption to it.
+- ✅ The service verifies the signature before parsing (the vendor SDK, else `hmac.compare_digest` with a timestamp window) and records each tracked provider event under a unique database key, so a replay is a no-op; write effects follow rule 21.
+- ✅ Responses: `200` `{"status": "accepted", "duplicate": <bool>}` for a tracked event; `400` with rule 9's
+  error shape (`webhook_signature_invalid`, `webhook_payload_invalid`) for a bad signature, malformed payload, or required field missing from a tracked event; `404` when off (rule 1); a missing secret fails startup in `checks.py` (rule 10).
+- ✅ A verified event the module does not track — an unmatched delivery or a non-`email.*` type — is acknowledged
+  with `2xx` and a stable ignored/accepted body; it must not answer `400` merely because no local record matches,
+  and must not invent a delivery or other business state (it may record the ignored receipt; coherence proposal 16,
+  2026-11-02). Notifications answers `200 {"status": "ignored"}` with no event row; billing keeps its
+  accepted/duplicate body and persists its ignored `WebhookEvent`.
+- ❌ Error bodies built from `str(exc)`, `403` for a bad signature, logic in the view, or a `400` merely because a verified event has no local record.
 
 **27. `on_delete` on `User`.**
 - ✅ A relation to `User`, in a module or a project's own app, is `SET_NULL`
@@ -609,13 +617,14 @@ public surface is `services.py` (rule 4).
   § [Multi-tenant SaaS Architecture](decisions.md#multitenant-saas-architecture)), and blog's `AuthorProfile.user`;
   adding one is a decision edit and an edit of the gate's allowlist.
 - ❌ `PROTECT` on `User`: it makes account deletion fail because of one module. A module that must
-  keep a record past its user handles it in its SA213 removal obligation, visibly.
+  keep a record past its user handles it in its module removal obligation, visibly.
 - The user-FK conformance gate (`orgs/tests/test_user_fk_conformance.py`) enforces this; rule 40 does not repeat it.
   It runs in orgs' test suite, so it sees the modules installed there and orgs' project-style test
   apps; nothing checks a generated project's own apps, where the rule is a review rule.
 
 **28. Module file names.** A package holds only: rule 11's files; `checks.py`, `exceptions.py`
-(rule 10); `signals.py`, `receivers.py` (rule 16); the Django and DRF names (`models`, `views`,
+(rule 10); `signals.py`, `receivers.py` (rule 16); `extension.py` (rule 52's behavior extension
+class); the Django and DRF names (`models`, `views`,
 `urls`, `admin`, `forms`, `serializers`, `managers`, `filters`, `feeds`, `middleware`, `validators`,
 `throttles`, `permissions`, `templatetags/`, `management/`, `migrations/`); `templates/` and
 `static/` (rule 8); rule 4's listed
@@ -648,49 +657,13 @@ also carry no release stamp (`v0.80.0` or `0.80.0`); `__version__` is an identit
   `INSTALLED_APPS` and `MIDDLEWARE` in sorted module-name order (`_sort_module_items`), because
   that order is fixed by the module set and no module selects it; the composition offers no
   `before`/`after` override.
-- ✅ Core generator templates carry no module's setting (the theme is rule 31's surface): a template that reads `QUICKSCALE_<MODULE>_*` fails the harness, and the generic `MODULE_SETTINGS` application is its passing control.
-**31. The theme seam.**
-- ✅ The seam's producer is the versioned runtime library: the theme's `index.html.j2` and its two
-  public social pages render `window.__QUICKSCALE__.modules`, `modulePaths`,
-  `moduleDocumentPaths` (the module-owned server-rendered documents the launcher pages link to),
-  and — for the theme's API clients — `moduleApiPaths` (rule 41) through
-  `quickscale_core.runtime`'s `quickscale_seam` template tag, resolved at request time from the
-  discovered module set (rule 37) and the live settings, so `modules` carries a key for every
-  shipped module, as the seam validator requires through the generated key manifest
-  (`frontend/src/quickscaleSeam.keys.ts`, SA276). A key is `true` only when the module is installed
-  and its `QUICKSCALE_<MODULE>_ENABLED` is on (rule 1). A `modulePaths` entry is resolved from the
-  module's URL names when it is installed, never written as a literal (rule 7), and no
-  hand-written per-module line or `INSTALLED_APPS` test lives in `index.html.j2` (the two public
-  social pages keep their installed-and-enabled hydration guards). The seam itself is unchanged
-  (§[Frontend Theme Source De-Specialization](decisions.md#frontend-theme-despecialization-dormant-files)).
-- ✅ The theme's requests go through one client (`apiRequest`), which owns transport, CSRF, and
-  the one QuickScale error shape — nothing else is parsed: the retired pre-convention
-  `{"error": "<message>"}` and `{"errors": {...}}` bodies are treated as unshaped. ✅ The theme's
-  module paths come from the seam: the SPA's page routes and navigation read `modulePaths`, and
-  the launcher pages' links to a module's server-rendered documents read `moduleDocumentPaths`
-  (each entry resolved from the document's named route, the blog feed falling back to the
-  module's index while its rss setting is off) — never a module mount path written as a literal.
-- ✅ The theme's module-set type and validator key list are generated: the managed
-  `frontend/src/quickscaleSeam.d.ts` renders the `QuickScaleModules`/`QuickScaleModulePaths`/
-  `QuickScaleModuleApiPaths`/`QuickScaleModuleDocumentPaths` interfaces and the managed
-  `frontend/src/quickscaleSeam.keys.ts`
-  renders the validator's required key manifest, both from the shipped set (SA276), so a module
-  that joins the set changes no user-owned theme file. A module's API resource subpaths and
-  payload types are generated too: the module declares them in its manifest's
-  `frontend_resources` section (a resource name to a module-relative API subpath, a `{parameter}`
-  segment rendering a typed builder; a payload type name to its field/type pairs — optional `?`
-  fields, arrays, references and `| null` accepted — or to a union expression), with the managed
-  `frontend/src/quickscaleSeam.hooks.ts` rendering it (SA320). A user-owned page imports the
-  generated declaration, not restating it, so a module release changes no user-owned file; the
-  closed-world check rejects a named declared subpath, builder path, or payload type.
-  The theme's SPA pages and presentation tables still name the modules that have React surfaces,
-  as [frontend.md](frontend.md) § Module frontend surfaces records; a module with a React surface
-  adds itself there.
-- ✅ The generated `templates/index.html` is user-owned (U3), so the change reaches new projects and
-  the release notes carry the step for existing ones.
-- ❌ Hand-written per-module lines or `INSTALLED_APPS` tests in `index.html.j2`, mount paths
-  written as literals, a raw `fetch(` in the theme's hooks (`src/hooks`), or parsing a retired
-  error shape the one client no longer answers.
+- ✅ Core generator templates carry no module's setting: a template that reads `QS_<MODULE>_*` or the retired `QUICKSCALE_<MODULE>_*` fails the harness, and the generic `MODULE_SETTINGS` application is its passing control.
+
+**31. Retired: the React client seam.**
+Rule 31 is retired and its number stays reserved, so existing rule IDs and references remain
+stable. The retired SPA's client seam, its seam tables, and the managed hooks file no longer
+exist; a module's UI path is an ordinary server-rendered route under rule 41, and no such
+obligation remains.
 
 **32. Throttles.**
 - ✅ A DRF throttle scope is `quickscale_<module>_<purpose>` (rule 2); its rate is the module's
@@ -713,17 +686,17 @@ also carry no release stamp (`v0.80.0` or `0.80.0`); `__version__` is an identit
   `adapter.py` fails harness rule 12); a table created by `RunSQL` (blog's
   throttle-counter table goes with its hand-written limiter, rule 9).
 
-**33. Shared-namespace stems.**
+**33. Shared-namespace stems.** (Target: `qs_<module>` / `QS_<MODULE>_`, per [naming-conventions.md](../planning/naming-conventions.md); the env-var half is enforced and the package/label slices are unscheduled, so the conformance check still accepts the current `quickscale_<module>` spelling for those.)
 - ✅ Every name a module places in a namespace shared with the project or other modules carries the
-  `quickscale_<module>` stem, and rule 2's table lists the namespace: labels, URL namespaces,
+  `qs_<module>` stem, and rule 2's table lists the namespace: labels, URL namespaces,
   template folders, commands, cache keys, session keys, constraints, reverse accessors on
   another module's models (rule 14), analytics events (rule 22), throttle scopes (rule 32),
   removal-obligation names, database functions, and advisory-lock keys. Settings and
   QuickScale-defined environment variables take rule 1's
-  upper-case form, `QUICKSCALE_<MODULE>_`. Exceptions: names another program fixes (PostHog's
+  upper-case form, `QS_<MODULE>_`. Exceptions: names another program fixes (PostHog's
   `$pageview`, the `account/` and `admin/` template folders), index names, which Django limits to
   30 characters (`qs_<module>_…`, rule 25), and names core owns (its runtime-role variables
-  `QUICKSCALE_ALLOW_BYPASSRLS` and `QUICKSCALE_PRIVILEGED_COMMAND`).
+  `QS_ALLOW_BYPASSRLS` and `QS_PRIVILEGED_COMMAND`).
 - ✅ A new shared namespace joins rule 2's table by a decision edit.
 
 **34. References by name.**
@@ -733,7 +706,7 @@ also carry no release stamp (`v0.80.0` or `0.80.0`); `__version__` is an identit
   (rule 4). Migrations referencing another module's models are excepted.
 - ✅ Applied: orgs' `require_org_feature` (it reads billing's plan features) moves to billing's
   published surface; the purge command's billing steps become billing's `removal_obligations`
-  declaration with its boundary-guarded fields and hooks (the SA213 pattern), and its blog and crm
+  declaration with its boundary-guarded fields and hooks (the module-obligation pattern), and its blog and crm
    label prefixes come from those modules' own declarations; orgs'
    `checks.py` boundary table is declared by each boundary's owner (auth declares
    the anonymize boundary); `TENANT_TABLE_REGISTRY`, a CI parity oracle only
@@ -755,9 +728,11 @@ also carry no release stamp (`v0.80.0` or `0.80.0`); `__version__` is an identit
   Storage is the one carve-out: an `s3`/`r2` backend may take credentials from the environment's
   default provider chain (instance role, shared config), which the storage helper already supports
   by omitting empty static keys, so only a half-configured static pair fails startup.
-- ❌ `os.getenv` / `os.environ` in module code (listed exception: orgs' RLS boot guard reads core's
-  runtime-role variables `QUICKSCALE_ALLOW_BYPASSRLS` and `QUICKSCALE_PRIVILEGED_COMMAND`, which
-  start before settings load), or a default variable name written in code.
+- ✅ The orgs RLS boot guard reads core's runtime-role selectors through
+  `quickscale_core.runtime.privilege`, which owns their classification before settings load.
+- ❌ `os.getenv` / `os.environ` in module code (listed exception: backups' `_restore_gate.py` reads
+  `QS_BACKUPS_ALLOW_RESTORE`, the one-shot destructive-restore gate the DR engine must not read and
+  `apply` does not project as a setting), or a default variable name written in code.
 
 **36. Type checking.**
 - ✅ Every module is type-checked through the root `mypy.ini`, where it has one
@@ -769,7 +744,7 @@ also carry no release stamp (`v0.80.0` or `0.80.0`); `__version__` is an identit
 
 **37. Module lists.**
 - ✅ Code outside `quickscale_modules/` that needs the set of modules (the CLI,
-  scripts and CI gates, generator templates including the seam producer of rule 31) computes it
+  scripts and CI gates, generator templates) computes it
   from discovery
   (`quickscale_modules/*/module.yml`) plus what each module states about itself: a tenant model is
   a `TenantModel` subclass (rule 13), a description is `module.yml`'s. A list that must exclude a
@@ -789,8 +764,20 @@ also carry no release stamp (`v0.80.0` or `0.80.0`); `__version__` is an identit
   auth migration gate, which runs before the module is importable; the CLI's apply next-steps
   text (`commands/_finalize.py`) and backups `.gitignore` adoption (`commands/_runtime.py`),
   which read the configured module set for operator output and an apply-side effect the
-  manifests do not declare; and `dr_engine/_media.py`'s media-runtime descriptor field, whose
+  manifests do not declare; and `dr_engine/_media_transfer.py`'s media-runtime descriptor field, whose
   `storage` key carries the resolved storage handle and not the module.
+- ✅ Core and the kit are scanned for a module's identity in string form: a non-docstring string
+  constant spelling the module's package (`quickscale_modules_<m>`, `qs_<m>`), app label
+  (`quickscale_<m>`, `qs_<m>`), stem path (`quickscale_<m>/`, `qs_<m>/`), bare filesystem path segment, or setting/environment
+  prefix (`QS_<MODULE>_`); the literal arguments of `getattr`, `os.getenv`/`os.environ.get`,
+  `import_module` and `is_installed` are such constants. Discovery supplies the module set, so a
+  new module joins the scan without an edit. The remaining sites are recorded with their reason,
+  revisit trigger and conforming fix: storage's `dr_engine` imports; backups' connection
+  environment names (`dr_engine/_connection.py` and `dr_engine/_cross_database.py`), its ENV
+  rename-map replacement (`runtime/_env_retirement.py`) and its restore-gate classifier;
+  the orgs tombstone probe (`dr_engine/_purge_barrier.py`); social's generated views
+  (`manifest/social_manifest.py`, pending `core-holds-module-vocabulary`); and the kit shell's
+  orgs banner (`quickscale_ui`); and three core `.quickscale/backups/` sites (`dr_engine/_lock.py`, `_purge_authority_journal.py`, `purge_records.py`) that preserve the existing layout until a compatible adoption step moves it. The harness fails an entry missing its reason, trigger, or fix.
 - ✅ The CLI reaches module-specific behaviour through a manifest field or a generic adapter
   hook: option values are judged by each module's manifest-declared checks, and a module's
   adapter may implement the generic `option_validation_guidance` hook to carry its own
@@ -798,12 +785,10 @@ also carry no release stamp (`v0.80.0` or `0.80.0`); `__version__` is an identit
 - ✅ `module-extension.md`'s authoring checklist states each core edit a new module needs.
 - ❌ A per-module constant, default, equality, membership, or `.get()`/subscript branch on a
   module name in core or the CLI outside the listed exceptions.
-- ❌ A single-name module branch or module-prefixed constant in a generator template; the module declares it in `project_blocks`, its own template, or a managed region, except rule 31's theme surface and the generated isolation test gate.
+- ❌ A single-name module branch or module-prefixed constant in a generator template; the module declares it in `project_blocks`, its own template, or a managed region, except the generated isolation test gate.
 - ❌ A literal list of module names outside a module. Allowed: rule 5's layer table, rule 40's
-  test-owned mapping, the theme's module surfaces (rule 31), its server-side seam producers
-  (`runtime/seam._SEAM_MODULE_PATHS` and `runtime/seam._SEAM_MODULE_API_PATHS`, and the runtime
-  URLconf's host route and template-URL tables,
-  `runtime/urls.py`) included, core's declared release inventory above, and the
+  test-owned mapping, the runtime URLconf's template-URL table
+  (`runtime/urls.py`) included, core's declared release inventory above, and the
   `.env.example` managed-block catalog (`apply/steps/env_sync.ENV_EXAMPLE_MODULE_SPECS`), whose
   per-module prose and block order are presentation data pinned by the env-example conformance
   suite.
@@ -822,13 +807,15 @@ action in its README's Public surface (rule 19).
   module together with its dependant. Lockstep versions
   (§[Module Version Lockstep](release_gates_policy.md#module-version-lockstep)) make version floors meaningless.
 - ✅ `dependencies` lists bare package names only — one per runtime package of the module's
-  `pyproject.toml`, which carries the Poetry specs — and every module declares `quickscale-core`.
+  `pyproject.toml`, which carries the Poetry specs; every module declares `quickscale-core`, and a
+  `qs_ui` consumer — a module whose templates load the `qs_ui` tag library, even when the
+  generated project also installs the kit — declares `quickscale-ui`.
 - ❌ A version specifier in `required_modules` or `dependencies`; the `implies` key (orgs'
   `implies: notifications` is a requirement under rule 20); a declared dependency name with no
   package spec in the module `pyproject.toml`.
 
 **40. Enforcement.** A conformance test over every `module.yml`, every module's source, and core's
-and the CLI's option handling fails on each of rules 1–39, 42–48, and 50 (rule 21 stays a review rule
+and the CLI's option handling fails on each of rules 1–30, 32–39, 42–48, and 50–52 (rule 21 stays a review rule
 with each module's write-effect rollback test; rule 27 through the user-FK conformance gate; rule 30
 in `apply` itself; rules 41 and 46 through the covered rules that carry their clauses; rule 49
 through the closed-world inventory test and orgs' `W006` check): names, suffixes and types, `_ENABLED`
@@ -841,32 +828,29 @@ in core or the CLI, duplicated setting names or defaults in a manifest,
 tenant-model base,
 `Meta` inheritance, and admin, primary keys, `related_name`, `__str__` and ordering, `gettext`,
 `__init__.py` content, receivers outside `receivers.py`, command output, `CommandError`,
-`--dry-run` (including a computed destructive dispatch), `pyproject.toml` sections, a module directory without `module.yml`, `is_staff`,
+`--dry-run` or read-only default previews (`--dry-run` remains mandatory for computed destructive dispatch), `pyproject.toml` sections, a module directory without `module.yml`, `is_staff`,
 hand-written login checks, and unguarded or `AllowAny`+hand-checked views, email sent outside notifications, per-event analytics helpers,
 event names, and `session_key` reads, `services.py` `__all__` and keyword-only signatures, `py.typed`, `datetime.now`, and
 cache-key prefixes, constraint and index names and `unique_together`, webhook view bases, empty
 authentication and throttle classes, a signature-verifying service call in every such view (taking
 over from the CSRF pairing gate for webhooks), and response bodies, unlisted package file names, and ticket numbers in test file names, docstrings, comments, identifiers, and string literals,
-hand-written module lines and literal mount paths in the seam producer, throttle scopes and rates
+throttle scopes and rates
 and `RunSQL` tables, database function and advisory-lock names,
 stems in shared namespaces, references by name against the layers, `os.getenv` in module code, the
 root `mypy.ini` module sections and any per-module `[tool.mypy]` table, literal module lists
-outside the modules, option keys and command names in READMEs, and `required_modules` specifiers
+outside the modules, string-form module names in core and the kit, option keys and command names
+in READMEs, and `required_modules` specifiers
 and `implies`, settings snapshots outside `_settings.py` or in `__all__` and cross-module settings
 objects, `OrganizationMembership` queries outside orgs that filter by a string `role=`, and
-`except Exception` around another module's service call, identity redaction matchers and
-replacement-value sentinels, and a hand-stamped notification person-link key — with a control case proving
-each rule rejects a violation. The layer table, each
-foundation's published extension bases, and every listed exception live in one test-owned
-mapping that mirrors this section.
+`except Exception` around another module's service call, identity redaction matchers and replacement-value sentinels, a hand-stamped notification person-link key, a missing or unsupported `ui_contract`, a kit class in a module template, and an unlisted module stylesheet — with a control case proving each rule rejects a violation. The layer table,
+each foundation's published extension bases, and every listed exception live in one test-owned mapping that mirrors this section.
 
 **41. Module UI paths.**
-- ✅ A path that serves a module's UI, React shell routes included, is declared by that module's
-  manifest (`spa_routes`) and rendered by `apply` from the discovered, installed, and enabled set,
-  after the module's own URL includes; a module that is installed but switched off contributes
-  none.
+- ✅ A module's UI path is an ordinary server-rendered route owned by that module's own URLconf;
+  the retired React shell routes are gone, and a manifest that declares the retired wiring field
+  is refused at load by name.
 - ✅ URL inclusion happens only through managed URLconfs: the module-derived includes and the
-  theme's shell route table compose through
+  public social fallbacks compose through
   `quickscale_core.runtime.urls.compose_managed_urlpatterns` into the managed
   `<package>/urls_modules.py` that `apply` regenerates, and the user-owned `<package>/urls.py`
   holds one `include()` line and names no module. A generated-project contract step declares the
@@ -879,29 +863,23 @@ mapping that mirrors this section.
   layer every editor-owning consumer depends on — and its global settings are written by that
   module only.
 - ✅ Project-namespace route names for module pages served by the module's own URLconf are
-  `quickscale_<module>:<name>` (rule 2). A host-rendered shell route carries the module stem in a
-  flat project route name (`quickscale_crm_shell`): Django resolves one resolver per namespace, so
-  a second include cannot share the module's `quickscale_<module>` namespace and a colon form
-  cannot reverse.
-- ✅ The theme seam carries each API-bearing module's API base (`moduleApiPaths`), resolved from
-  the module's URL names at rule 7's `<mount>api/` boundary and rendered by the `quickscale_seam`
-  library like `modulePaths` (rule 31), and the theme's API clients read it.
+  `quickscale_<module>:<name>` (rule 2).
 - ✅ `TenantMiddleware`'s orgs path guards read their prefixes from orgs' URL names rather than
   literals.
 - ❌ A module path written as a literal in generator or theme templates, or in another module's
   code. ❌ Two routes that resolve the same path. ❌ Two modules mounting one prefix. ❌ A
   `/<mount>/api` literal in the theme's source, its test files excepted.
-- **Exceptions.** orgs' `/orgs*` React shell reservations stay host-rendered because the
-  tenancy mode decides which side owns the path (solo mounts orgs before home, saas after);
-  forms' shallow reservations (`/forms`, `/forms/<slug>/`) stay host-rendered until its module
-  entrypoint hydrates, because that entrypoint currently renders only a mount-point div;
-  social's public `/social` and `/social/embeds` pages are the theme's host-rendered pages
-  (flat route names `social-link-tree` and `social-embeds`), not a module mount: the manifest
-  declares social's `_quickscale/social/` transport include. The three reservations ship in the
-  versioned runtime URLconf (`quickscale_core.runtime.urls`), composed into the managed
-  `<package>/urls_modules.py`; `TenantMiddleware`'s exempt prefixes (`/accounts/`, `/admin/`,
-  `/healthcheck/`, `/ready/`) are not orgs paths; and the generated 404 hint's path tests are
-  diagnostics against a requested path, not route declarations.
+- **Exceptions.** orgs mounts `/orgs*` before the post-home modules in solo mode and after them
+  in saas mode, because the tenancy mode decides which side owns the path; its Django pages are
+  the whole UI. Forms serves its own server-rendered page at `/forms/` and `/forms/<slug>/`.
+  Social's public pages are the theme's host templates, served by the module's page views through
+  its `pre_home_url_includes` mount while installed and enabled; the inactive fallback stays for
+  an absent or switched-off module, and the flat `social-link-tree`/`social-embeds` names remain
+  the fallback routes; the manifest also declares the `_quickscale/social/` transport.
+  `TenantMiddleware`'s exempt prefixes (`/accounts/`, `/admin/`, `/healthcheck/`, `/ready/`) are
+  not orgs paths; the 404 hint's path tests are diagnostics, not route declarations; and the
+  generated performance-budget suite's and Lighthouse page list's step-5 public-page requests are
+  test targets, not route declarations.
 **42. Settings snapshots.**
 - ✅ A module that needs one consistent view of several of its own settings builds it in its private
   `_settings.py` as a frozen dataclass with a `from_settings()` classmethod, reading each setting
@@ -913,13 +891,13 @@ mapping that mirrors this section.
 **43. Senders guard per `required_modules`.**
 - ✅ A module in `required_modules` is imported directly and asked only that module's
   `services.is_enabled()`.
+- ✅ Listed exception: the required storage module's `delete_organization_media()` runs without
+  `is_enabled()` because the owner-scoped objects exist either way; cleanup is not a URL question.
 - ✅ A module not in `required_modules` is guarded with `apps.is_installed(...)` and that
   module's `services.is_enabled()`.
 - ✅ A sender catches only that module's `<Module>Error` where its failure is tolerable.
-- ❌ `getattr(<module services>, <name>, <default>)`; an `apps.is_installed` guard on a module
-  the manifest requires.
-- ❌ Reading another module's settings object; `except Exception` around another module's service
-  call (rule 23's listed analytics best-effort exception aside).
+- ❌ `getattr(<module services>, <name>, <default>)`; an `apps.is_installed` guard on a module the manifest requires.
+- ❌ Reading another module's settings object; `except Exception` around another module's service call (rule 23's listed analytics best-effort exception aside).
 
 **44. One role check.**
 - ✅ Every org-role decision, in a view or a service, calls orgs' `user_has_org_role` (or a helper
@@ -930,8 +908,9 @@ mapping that mirrors this section.
   calls it instead of reading `is_superuser`.
 - ✅ Cross-tenant elevation enters through orgs' `operator_access(user=…, reason=…)`, which
   verifies the operator itself and refuses a non-operator (audit-logged, before the elevation),
-  or — for management commands, which have no request user — through its command-only
-  `operator_access_for_command(command=…, reason=…)`, which records the command in the audit log.
+  or — for management commands — through its command-only `operator_access_for_command(...)`,
+  which records the command in the audit log; a consumer module enters the same scope through the
+  `operator_read_scope_providers` capability's `command_operator_read_scope` hook.
 - ❌ An `OrganizationMembership` query outside orgs whose `role=` keyword spells the role as a
   string literal. The query spelling stays open-world beyond that and is a review rule.
 - ❌ A module-private superuser predicate, or any raw `is_superuser` read in module source outside
@@ -997,3 +976,24 @@ mapping that mirrors this section.
   already-stored messages: a context built in a helper cannot be told apart statically from an
   unrelated use, so the harness rejects the spelling itself. A key assembled from variables, or
   written through `setdefault`/`setattr`, is outside the detector and stays a review rule.
+
+**51. Module UI contract.** Every shipped manifest declares a supported `ui_contract`; a module template renders components only through the `qs_<component>` tags, and a module ships only the listed content stylesheets ([design system](design_system.md#templates)).
+
+**52. Extension surfaces.** Every manifest declares `extension_surfaces`, the closed list of
+extension mechanisms the module supports:
+- ✅ The vocabulary is exactly `settings`, `templates`, `base_classes`, `extension_class`, and
+  `signals`; `settings` is always present. Omitting a surface the module does not support is the
+  explicit statement that it supports none.
+- ✅ `templates` is declared exactly when the module ships `templates/<app label>/`; the check
+  reads the module's own template tree, not the rule 8 `admin/` exception.
+- ✅ `base_classes` covers an abstract model or an admin/API base class the README documents for
+  subclassing; it has no file check because the subclass may live anywhere in the package.
+- ✅ `extension_class` is declared exactly when `extension.py` exists and defines
+  `<Module>Extension`; `signals` is declared exactly when `signals.py` exists and defines at
+  least one `Signal`.
+- ✅ Each declared value is named in the README's `### Structured extension points` answer
+  (`base_classes` by its `base class` or `subclass` prose; `templates` by the project override
+  path `templates/<app label>/` or an explicit template-override/presentation-surface phrase);
+  rule 38's five `## Extending` headings stay fixed, so no subsection is added.
+- ❌ An unknown value, a missing `settings`, a declaration that disagrees with the README, or a
+  shipped `extension.py`, `signals.py`, or module template folder that is not declared.

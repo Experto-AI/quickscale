@@ -1,20 +1,14 @@
 {% extends "base.html" %}
-{% load static %}
+{% load qs_ui %}
 
 {% block title %}CRM{% endblock %}
 
-{% block extra_css %}
-{{ block.super }}
-<link rel="stylesheet" href="{% static 'quickscale_crm/css/crm.css' %}">
-{% endblock %}
-
 {% block content %}
-{% include "quickscale_orgs/_debug_banner.html" %}
-<nav class="crm-nav">
-    <a href="{{ crm_dashboard_url }}">CRM Dashboard</a>
-</nav>
+<div class="mx-auto w-full max-w-6xl space-y-6">
+    <nav aria-label="CRM">
+        {% qs_button variant="secondary" href=crm_dashboard_url %}CRM Dashboard{% endqs_button %}
+    </nav>
 
-<div class="crm-content">
 {% block crm_content %}{% endblock %}
 </div>
 {% endblock %}

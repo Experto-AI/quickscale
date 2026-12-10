@@ -1,28 +1,30 @@
 {% extends "quickscale_auth/base.html" %}
+{% load qs_ui %}
+
 {% block title %}Delete Account - QuickScale{% endblock %}
-{% block header %}Delete Your Account{% endblock %}
+
 {% block auth_content %}
-<div class="auth-form-container">
-    <h2>Delete Account</h2>
-    <p class="auth-subtitle">Deactivate your account and remove your personal data</p>
-
-    <div class="warning">
-        ⚠️ <strong>Warning:</strong> This action cannot be undone. Your account will be deactivated and your personal data removed; some records may remain, attributed to "Deleted user".
-    </div>
-
-    <form method="post">
-        {% csrf_token %}
-        <p class="account-delete-confirmation">
-            Are you absolutely sure you want to delete your account?
-        </p>
-        <div class="form-actions">
-            <button type="submit" class="btn btn-danger">
-                🗑️ Yes, Delete My Account
-            </button>
-            <a href="{% url 'quickscale_auth:profile' %}" class="btn btn-secondary">
-                ❌ Cancel
-            </a>
+{% qs_card %}
+    {% qs_card_header %}
+        <h1 class="text-2xl font-semibold tracking-tight">Delete Account</h1>
+        {% qs_card_description %}Deactivate your account and remove your personal data.{% endqs_card_description %}
+    {% endqs_card_header %}
+    {% qs_card_content %}
+        <div class="space-y-4">
+            {% qs_alert variant="destructive" %}
+                {% qs_alert_title %}This action cannot be undone{% endqs_alert_title %}
+                {% qs_alert_description %}Your account will be deactivated and your personal data removed; some records may remain, attributed to "Deleted user".{% endqs_alert_description %}
+            {% endqs_alert %}
+            <p class="text-sm text-muted-foreground">
+                Are you absolutely sure you want to delete your account?
+            </p>
+            <form method="post" action="{% url 'quickscale_auth:account_delete' %}" class="flex flex-wrap gap-2">
+                {% csrf_token %}
+                {% qs_button variant="destructive" type="submit" %}Yes, Delete My Account{% endqs_button %}
+                {% url 'quickscale_auth:profile' as profile_url %}
+                {% qs_button variant="secondary" href=profile_url %}Cancel{% endqs_button %}
+            </form>
         </div>
-    </form>
-</div>
+    {% endqs_card_content %}
+{% endqs_card %}
 {% endblock %}

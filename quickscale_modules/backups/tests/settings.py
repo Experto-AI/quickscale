@@ -10,10 +10,10 @@ from quickscale_core.testing.settings import (
 )
 
 # BYPASSRLS escape hatch removed from settings.py AND conftest.py.
-# No module test code automatically primes QUICKSCALE_ALLOW_BYPASSRLS.
+# No module test code automatically primes QS_ALLOW_BYPASSRLS.
 # NOBYPASSRLS is the default for module test suites. Mark individual
 # tests that need BYPASSRLS with @pytest.mark.bypass_rls.
-# Set QUICKSCALE_ALLOW_BYPASSRLS=1 in the shell to include bypass_rls tests.
+# Set QS_ALLOW_BYPASSRLS=1 in the shell to include bypass_rls tests.
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -67,6 +67,12 @@ WSGI_APPLICATION = "tests._wsgi.application"
 DATABASES = {
     "default": suite_database("backups"),
 }
+# The capture preflight compares the privileged backup URL with the default
+# connection by database name. Keep the test database name the configured
+# name so the suite's QS_BACKUPS_DB_URL names the database Django actually
+# creates; otherwise the prefix Django adds would look like a different
+# database to the engine.
+DATABASES["default"]["TEST"] = {"NAME": DATABASES["default"]["NAME"]}
 
 # The DR engine never runs a dump or restore under the restricted runtime role.
 # The integration harness connects this suite as that role, so point the
@@ -76,34 +82,34 @@ DATABASES = {
 _backup_database = DATABASES["default"]
 if os.environ.get("QS_BACKUPS_DB_USER", "postgres") != "postgres":
     os.environ.setdefault(
-        "QUICKSCALE_BACKUP_DATABASE_URL",
+        "QS_BACKUPS_DB_URL",
         "postgresql://postgres@{HOST}:{PORT}/{NAME}".format(**_backup_database),
     )
+# The retired backup URL is refused, not read; keep a developer's shell from
+# failing the suite through the fail-hard legacy check.
+os.environ.pop("QUICKSCALE_BACKUP_DATABASE_URL", None)
+os.environ.pop("QS_BACKUP_DATABASE_URL", None)
 
 USE_TZ = True
 TIME_ZONE = "UTC"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 STATIC_URL = "/static/"
 
-QUICKSCALE_BACKUPS_ENABLED = True
-QUICKSCALE_BACKUPS_RETENTION_DAYS = 14
-QUICKSCALE_BACKUPS_NAMING_PREFIX = "db"
-QUICKSCALE_BACKUPS_TARGET_MODE = "local"
-QUICKSCALE_BACKUPS_LOCAL_DIRECTORY = ".quickscale/backups"
-QUICKSCALE_BACKUPS_REMOTE_BUCKET_NAME = ""
-QUICKSCALE_BACKUPS_REMOTE_PREFIX = "backups/private"
-QUICKSCALE_BACKUPS_REMOTE_ENDPOINT_URL = ""
-QUICKSCALE_BACKUPS_REMOTE_REGION_NAME = ""
-QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID_ENV_VAR = (
-    "QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID"
-)
-QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY_ENV_VAR = (
-    "QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY"
-)
-QUICKSCALE_BACKUPS_AUTOMATION_ENABLED = False
-QUICKSCALE_BACKUPS_SCHEDULE = "0 2 * * *"
-QUICKSCALE_APP_VERSION = "test-app"
-QUICKSCALE_STORAGE_BACKEND = "local"
+QS_BACKUPS_ENABLED = True
+QS_BACKUPS_RETENTION_DAYS = 14
+QS_BACKUPS_NAMING_PREFIX = "db"
+QS_BACKUPS_TARGET_MODE = "local"
+QS_BACKUPS_LOCAL_DIRECTORY = ".quickscale/backups"
+QS_BACKUPS_REMOTE_BUCKET_NAME = ""
+QS_BACKUPS_REMOTE_PREFIX = "backups/private"
+QS_BACKUPS_REMOTE_ENDPOINT_URL = ""
+QS_BACKUPS_REMOTE_REGION_NAME = ""
+QS_BACKUPS_REMOTE_ACCESS_KEY_ID_ENV_VAR = "QS_BACKUPS_REMOTE_ACCESS_KEY_ID"
+QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY_ENV_VAR = "QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY"
+QS_BACKUPS_AUTOMATION_ENABLED = False
+QS_BACKUPS_SCHEDULE = "0 2 * * *"
+QS_APP_VERSION = "test-app"
+QS_STORAGE_BACKEND = "local"
 
 _MODULES_ROOT = Path(__file__).resolve().parents[3] / "quickscale_modules"
 MODULE_SETTINGS_SCHEMA = module_settings_schema(_MODULES_ROOT, "backups")

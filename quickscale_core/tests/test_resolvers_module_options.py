@@ -1,6 +1,6 @@
 """Tests for the shared manifest resolution surface and its module consumers.
 
-SA217 removed the per-module ``resolve_*``/``default_*``/``validate_*`` option
+removed the per-module ``resolve_*``/``default_*``/``validate_*`` option
 functions.  These tests pin the same behavior through the one generic resolver
 (``resolve_manifest_module_options``), the option-validation engine, and the
 module-owned code that remains (the notifications adapter's runtime backend
@@ -48,13 +48,14 @@ def _make_mock_manifest(
 ) -> MagicMock:
     manifest = MagicMock(spec=ModuleManifest)
     manifest.name = name
+    manifest.ui_contract = "v1"
     manifest.get_defaults.return_value = defaults or {}
     manifest.managed_files = {}
     manifest.retired_options = {}
     # The declared DRF throttle scopes are part of the loaded manifest contract
-    # (SA291); a manifest with no declaration carries an empty mapping.
+    # A manifest with no declaration carries an empty mapping.
     manifest.throttle_scopes = {}
-    # SA5.1: manifest bridge reads derivation attributes from the manifest.
+    # manifest bridge reads derivation attributes from the manifest.
     manifest.wiring_projections = None
     manifest.derived_settings = None
     manifest.option_derivations = None
@@ -195,9 +196,7 @@ class TestNotificationsManifest:
         assert resolved["reply_to_email"] == ""
         assert resolved["resend_domain"] == ""
         assert resolved["resend_api_key_env_var"] == "RESEND_API_KEY"
-        assert resolved["webhook_secret_env_var"] == (
-            "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET"
-        )
+        assert resolved["webhook_secret_env_var"] == ("QS_NOTIFICATIONS_WEBHOOK_SECRET")
         assert resolved["default_tags"] == ["quickscale", "transactional"]
         assert resolved["webhook_ttl_seconds"] == 300
 
@@ -292,9 +291,7 @@ class TestNotificationsAdapterPredicates:
         """A null option value is refused as the wrong raw type, never coerced."""
         from quickscale_core.manifest import ManifestError
 
-        with pytest.raises(
-            ManifestError, match="QUICKSCALE_NOTIFICATIONS_REPLY_TO_EMAIL"
-        ):
+        with pytest.raises(ManifestError, match="QS_NOTIFICATIONS_REPLY_TO_EMAIL"):
             get_notifications_adapter()({"reply_to_email": None})
 
     def test_adapter_refuses_a_retired_key(self) -> None:
@@ -351,7 +348,7 @@ class TestSocialManifest:
     def test_invalid_layout_names_the_setting(self) -> None:
         manifest = load_module_manifest_with_fallback("social")
         issues = validate_module_options(manifest, {"layout_variant": "mosaic"})
-        assert any("QUICKSCALE_SOCIAL_LAYOUT_VARIANT" in issue for issue in issues)
+        assert any("QS_SOCIAL_LAYOUT_VARIANT" in issue for issue in issues)
 
     def test_unknown_provider_is_refused(self) -> None:
         manifest = load_module_manifest_with_fallback("social")
@@ -392,8 +389,8 @@ class TestSocialManifest:
     def test_adapter_spec_comes_from_the_manifest(self) -> None:
         spec = get_manifest_adapter()({}, project_package="myapp")
         assert spec.apps == ("quickscale_modules_social",)
-        assert spec.settings["QUICKSCALE_SOCIAL_LAYOUT_VARIANT"] == "list"
-        assert spec.settings["QUICKSCALE_SOCIAL_LINK_TREE_ENABLED"] is True
+        assert spec.settings["QS_SOCIAL_LAYOUT_VARIANT"] == "list"
+        assert spec.settings["QS_SOCIAL_LINK_TREE_ENABLED"] is True
 
 
 # ===================================================================
@@ -449,24 +446,24 @@ class TestProjectedSettingNames:
             (
                 "analytics",
                 (
-                    "QUICKSCALE_ANALYTICS_POSTHOG_API_KEY",
-                    "QUICKSCALE_ANALYTICS_POSTHOG_HOST_OVERRIDE",
+                    "QS_ANALYTICS_POSTHOG_API_KEY",
+                    "QS_ANALYTICS_POSTHOG_HOST_OVERRIDE",
                 ),
             ),
             (
                 "billing",
                 (
-                    "QUICKSCALE_BILLING_PUBLISHABLE_KEY",
-                    "QUICKSCALE_BILLING_SECRET_KEY",
-                    "QUICKSCALE_BILLING_WEBHOOK_SECRET",
+                    "QS_BILLING_PUBLISHABLE_KEY",
+                    "QS_BILLING_SECRET_KEY",
+                    "QS_BILLING_WEBHOOK_SECRET",
                 ),
             ),
             (
                 "notifications",
                 (
                     "DEFAULT_FROM_EMAIL",
-                    "QUICKSCALE_NOTIFICATIONS_RESEND_API_KEY",
-                    "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET",
+                    "QS_NOTIFICATIONS_RESEND_API_KEY",
+                    "QS_NOTIFICATIONS_WEBHOOK_SECRET",
                     "SERVER_EMAIL",
                 ),
             ),
@@ -479,9 +476,7 @@ class TestProjectedSettingNames:
 
     def test_declared_option_setting_is_owned_by_the_generic_check(self) -> None:
         """A stripped name a declared option's setting already covers stays out."""
-        assert "QUICKSCALE_ANALYTICS_POSTHOG_HOST" not in (
-            projected_setting_names("analytics")
-        )
+        assert "QS_ANALYTICS_POSTHOG_HOST" not in (projected_setting_names("analytics"))
 
     def test_control_conditional_derivation_is_not_projected(self) -> None:
         with patch(

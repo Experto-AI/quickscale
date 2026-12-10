@@ -8,8 +8,12 @@ them (decisions.md, Split-Facade Seams).
 from __future__ import annotations
 
 import copy
+import os
+import stat
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import click
 import yaml
@@ -34,6 +38,7 @@ from quickscale_core.project_state import (
 from quickscale_core.apply.steps.types import StepOutcome
 from quickscale_cli.commands._types import _APPLY_RECOVERY_FILENAME
 
+import quickscale_cli.utils.module_checkpoints as _module_checkpoints
 import quickscale_core.project_state_manager as _project_state_manager
 import quickscale_core.project_state_drift as _project_state_drift
 import quickscale_core.apply.steps.types as _types
@@ -46,7 +51,7 @@ import quickscale_core.config as _config_2
 import quickscale_core.manifest.loader as _loader
 import quickscale_core.contracts.module_options as _module_options
 import quickscale_core as _quickscale_core
-import quickscale_cli.commands.contract_vintage as _contract_vintage
+from quickscale_cli.commands.contract_vintage import declared_adoption_step_ids
 
 
 def _resolve_managed_wiring_paths(
@@ -158,6 +163,10 @@ def _capture_managed_file_hashes_after_apply(
         _project_state_hashes.prune_stale_managed_output_records(
             state.managed_files, project_path, qs_config.project.package
         )
+        _project_state_hashes.prune_retired_managed_records(state.managed_files)
+        _project_state_hashes.record_managed_region_hashes(
+            state.managed_regions, project_path
+        )
     return outcome
 
 
@@ -207,8 +216,14 @@ def _build_project_state_snapshot(
     delta: ConfigDelta,
     *,
     provenance_payloads: dict[str, ModuleEmbedProvenance] | None = None,
+    verified_commit_shas: dict[str, str] | None = None,
 ) -> QuickScaleState:
-    """Build the state snapshot used for success or retry recovery."""
+    """Build the state snapshot used for success or retry recovery.
+
+    *verified_commit_shas* supplies refs proved from local checkpoint evidence
+    for a module a retry carried instead of re-adding; a provenance payload
+    still takes precedence because it records the same resolved ref.
+    """
     timestamp = datetime.now().isoformat()
 
     if existing_state is None:
@@ -221,9 +236,7 @@ def _build_project_state_snapshot(
                 project_contract=_quickscale_core.__version__,
                 # A fresh generation carries the current templates, so it has
                 # adopted every declared step (SA207).
-                adopted_contract_steps=_contract_vintage.declared_adoption_step_ids(
-                    embedded_modules
-                ),
+                adopted_contract_steps=declared_adoption_step_ids(embedded_modules),
                 created_at=timestamp,
                 last_applied=timestamp,
             ),
@@ -248,11 +261,13 @@ def _build_project_state_snapshot(
         # available.  The provenance source_ref is the exact commit SHA
         # resolved once during apply embed (Phase 1 seam).
         provenance = (provenance_payloads or {}).get(module_name)
-        commit_sha = (
-            provenance.source_ref
-            if provenance is not None
-            else (existing_module_state.commit_sha if existing_module_state else None)
-        )
+        commit_sha: str | None = None
+        if provenance is not None:
+            commit_sha = provenance.source_ref
+        elif verified_commit_shas:
+            commit_sha = verified_commit_shas.get(module_name)
+        if commit_sha is None and existing_module_state is not None:
+            commit_sha = existing_module_state.commit_sha
         new_state.modules[module_name] = _state_schema.ModuleState(
             name=module_name,
             version=existing_module_state.version if existing_module_state else None,
@@ -305,26 +320,142 @@ def _load_apply_recovery_ledger(project_path: Path) -> _apply.RecoveryLedger | N
     return _get_apply_recovery_manager(project_path).load()
 
 
+def _refresh_regeneration_snapshot(ctx: Any) -> None:
+    """Re-read state and recovery presence under the apply lock.
+
+    The pre-lock guard cannot see a state file or recovery record another
+    process created while apply waited for the lock.  Refresh both before
+    deciding whether regeneration may replace the target, and refuse a record
+    that exists but cannot be read rather than treating it as absent.
+
+    Raises:
+        click.ClickException: When state or the recovery ledger exists but
+            cannot be read.
+    """
+    try:
+        loaded_state = _project_state_manager.ProjectStateManager(
+            ctx.output_path
+        ).load_state()
+    except _state_schema.StateError as error:
+        raise click.ClickException(
+            f"Failed to load .quickscale/state.yml: {error}. Fix or restore "
+            "it and re-run 'quickscale apply'."
+        ) from error
+    try:
+        recovery_ledger = _load_apply_recovery_ledger(ctx.output_path)
+    except (_apply.LedgerError, OSError, UnicodeError) as error:
+        raise click.ClickException(
+            f"Failed to load .quickscale/{_APPLY_RECOVERY_FILENAME}: {error}. "
+            "Fix or clear the recovery ledger and re-run 'quickscale apply'."
+        ) from error
+    had_pending = getattr(ctx, "has_pending_post_embed_recovery", False) is True
+    if (
+        had_pending
+        and recovery_ledger is None
+        and loaded_state is None
+        and getattr(ctx, "discard_recovery", False) is not True
+    ):
+        # The pre-lock context saw a recovery record.  If that record vanished
+        # before the lock and no authoritative state.yml is available under
+        # the lock, the preflight state came only from the ledger; continuing
+        # would resume from a snapshot that no longer exists.  A concurrent
+        # completion that wrote state.yml before clearing the ledger is valid.
+        raise click.ClickException(
+            "The apply recovery ledger .quickscale/"
+            f"{_APPLY_RECOVERY_FILENAME} disappeared while apply waited for "
+            "the lock, and no authoritative .quickscale/state.yml exists. "
+            "Restore the ledger and re-run 'quickscale apply'."
+        )
+    if loaded_state is not None:
+        ctx.existing_state = loaded_state
+    ctx.has_pending_post_embed_recovery = recovery_ledger is not None
+    ctx.first_provision_retry = None
+    if (
+        loaded_state is None
+        and recovery_ledger is not None
+        and recovery_ledger.intent is not None
+        and isinstance(getattr(ctx, "qs_config", None), QuickScaleConfig)
+        and isinstance(getattr(ctx, "output_path", None), Path)
+    ):
+        # Re-prove the admission under the project lock: the preflight ran
+        # before the lock, and the module prefixes must still be the ones it
+        # classified before generation can be skipped.
+        ctx.first_provision_retry = _module_checkpoints.verify_first_provision_embeds(
+            ctx.output_path, list(ctx.qs_config.modules)
+        )
+
+
 def _load_legacy_ledger_state(project_path: Path) -> QuickScaleState | None:
     """Read a pre-SA317 ledger's embedded applied-state section, if present.
 
     New ledgers carry no state.  This compatibility read exists once to
     migrate an apply that was interrupted by a previous release into
     ``state.yml``; the snapshot is never written back to the ledger.
+
+    Raises:
+        LedgerError: When the ledger path is unreadable or not a regular file
+            (the compatibility reader must not block on a special file).
     """
     mgr = _get_apply_recovery_manager(project_path)
-    if not mgr.ledger_file.exists():
-        return None
     try:
-        raw = yaml.safe_load(mgr.ledger_file.read_text())
+        mode = mgr.ledger_file.lstat().st_mode
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        raise _apply.LedgerError(
+            f"Failed to inspect legacy apply recovery ledger {mgr.ledger_file}: {error}"
+        ) from error
+    if not stat.S_ISREG(mode):
+        raise _apply.LedgerError(
+            f"The apply recovery ledger {mgr.ledger_file} is not a regular "
+            "file. Fix or clear it before running 'quickscale apply'."
+        )
+    # Open non-blocking so a path swapped after the lstat cannot hang the
+    # reader, then validate the opened file and parse that one read.  Handing
+    # the path back to StateManager.load would reopen it.
+    try:
+        descriptor = os.open(
+            mgr.ledger_file,
+            os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW,
+        )
+    except OSError as error:
+        # The lstat already observed a present record, so a failed open
+        # (including a swapped symlink or a vanished path) is a refusal.
+        raise _apply.LedgerError(
+            f"Failed to read legacy apply recovery ledger {mgr.ledger_file}: {error}"
+        ) from error
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise _apply.LedgerError(
+                f"The apply recovery ledger {mgr.ledger_file} changed to a "
+                "non-regular file. Fix or clear it before running "
+                "'quickscale apply'."
+            )
+        with os.fdopen(descriptor, "r", encoding="utf-8") as handle:
+            descriptor = -1
+            raw = yaml.safe_load(handle)
+    except _apply.LedgerError:
+        raise
+    except (OSError, UnicodeError) as error:
+        raise _apply.LedgerError(
+            f"Failed to read legacy apply recovery ledger {mgr.ledger_file}: {error}"
+        ) from error
     except yaml.YAMLError:
         return None
+    finally:
+        if descriptor != -1:
+            os.close(descriptor)
+
     if not isinstance(raw, dict) or "project" not in raw:
         return None
-
-    manager = _state_schema.StateManager(project_path)
-    manager.state_file = mgr.ledger_file
-    return manager.load()
+    try:
+        return _state_schema.parse_state_document(raw)
+    except Exception as error:
+        # The direct parser bypasses StateManager.load's translation; keep
+        # the same typed boundary and name the record for the operator.
+        raise _apply.LedgerError(
+            f"Failed to load legacy apply recovery ledger {mgr.ledger_file}: {error}"
+        ) from error
 
 
 def _merge_legacy_recovery_state(
@@ -366,7 +497,48 @@ def _merge_legacy_recovery_state(
         current = merged_state.managed_files.get(path)
         if current is None or record.applied_at >= current.applied_at:
             merged_state.managed_files[path] = copy.deepcopy(record)
+    for key, region_record in legacy_state.managed_regions.items():
+        current_region = merged_state.managed_regions.get(key)
+        if (
+            current_region is None
+            or region_record.applied_at >= current_region.applied_at
+        ):
+            merged_state.managed_regions[key] = copy.deepcopy(region_record)
     return merged_state
+
+
+def _bind_apply_intent(
+    output_path: Path,
+    intent: _apply.ApplyIntentRecord,
+    *,
+    first_provision: bool = False,
+) -> bool:
+    """Write a fresh recovery ledger bound to *intent*.
+
+    Called before step 1 so a crash at any later boundary keeps the completed
+    prefix bound to the desired inputs and execution choices that produced it.
+    The ledger carries no resume checkpoint or progress; a stop immediately
+    after this write re-runs the workflow from the first step under the same
+    intent.  *first_provision* records that this run started without
+    authoritative state, so a later resume keeps the first-start volume guard
+    even after the post-embed snapshot writes ``state.yml``.
+    """
+    try:
+        mgr = _get_apply_recovery_manager(output_path)
+        mgr.save(
+            _apply.RecoveryLedger(
+                git_index_checkpoint="pending",
+                intent=intent,
+                first_provision=first_provision,
+            )
+        )
+        return True
+    except (_apply.LedgerError, OSError) as e:
+        click.secho(f"❌ Failed to record the apply intent: {e}", fg="red", err=True)
+        return False
+    except Exception as e:
+        click.secho(f"❌ Failed to record the apply intent: {e}", fg="red", err=True)
+        return False
 
 
 def _save_apply_recovery_state(
@@ -382,26 +554,18 @@ def _save_apply_recovery_state(
     the F12.1e contract fails hard when the checkpoint reference is unavailable.
 
     The ledger never carries applied state; ``state.yml`` is the single owner.
-    Existing resume-checkpoint and step-progress metadata are carried forward
-    so a recovery rewrite does not discard where execution stopped.
+    Existing resume-checkpoint, step-progress and apply-intent metadata are
+    carried forward so a recovery rewrite does not discard where execution
+    stopped or the desired configuration it was applying.
     """
     try:
         mgr = _get_apply_recovery_manager(output_path)
 
         # Carry forward the on-disk pointer/progress so AF5 metadata is
         # preserved across recovery rewrites.
-        existing_ledger = mgr.load()
         normalized_tree_id = checkpoint_tree_id or "pending"
-
-        ledger = _apply.RecoveryLedger(
-            resume_checkpoint=(
-                existing_ledger.resume_checkpoint
-                if existing_ledger is not None
-                else None
-            ),
-            step_progress=(
-                existing_ledger.step_progress if existing_ledger is not None else None
-            ),
+        ledger = replace(
+            mgr.load() or _apply.RecoveryLedger(git_index_checkpoint="pending"),
             git_index_checkpoint=normalized_tree_id,
         )
         mgr.save(ledger)
@@ -440,15 +604,12 @@ def _mark_apply_in_progress(
     """
     try:
         mgr = _get_apply_recovery_manager(output_path)
-        existing_ledger = mgr.load()
         normalized_tree_id = checkpoint_tree_id or "pending"
-        ledger = _apply.RecoveryLedger(
+        ledger = replace(
+            mgr.load() or _apply.RecoveryLedger(git_index_checkpoint="pending"),
             resume_checkpoint=_apply.ResumeCheckpoint(
                 resume_step_id=resume_step_id,
                 checkpoint_tree_id=normalized_tree_id,
-            ),
-            step_progress=(
-                existing_ledger.step_progress if existing_ledger is not None else None
             ),
             git_index_checkpoint=normalized_tree_id,
         )
@@ -498,6 +659,18 @@ def _clear_apply_recovery_state(output_path: Path) -> None:
         click.secho(f"⚠️  Failed to clear apply recovery state: {e}", fg="yellow")
 
 
+def _finish_partial_embed_recovery(output_path: Path, config: QuickScaleConfig) -> None:
+    """Clear a failed embed's cursor only if first provisioning is not pending."""
+    # Like the intent binder, this distinguishes real applies from loose mocks.
+    ledger = (
+        _load_apply_recovery_ledger(output_path)
+        if isinstance(config, QuickScaleConfig)
+        else None
+    )
+    if ledger is None or ledger.first_provision is False:
+        _clear_apply_recovery_state(output_path)
+
+
 def _save_project_state(
     output_path: Path,
     qs_config: QuickScaleConfig,
@@ -507,6 +680,7 @@ def _save_project_state(
     *,
     state_snapshot: QuickScaleState | None = None,
     provenance_payloads: dict[str, ModuleEmbedProvenance] | None = None,
+    verified_commit_shas: dict[str, str] | None = None,
 ) -> bool:
     """Save project state to .quickscale/state.yml.
 
@@ -525,6 +699,7 @@ def _save_project_state(
             embedded_modules,
             delta,
             provenance_payloads=provenance_payloads,
+            verified_commit_shas=verified_commit_shas,
         )
 
         state_manager.save(new_state)

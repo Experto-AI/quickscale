@@ -41,7 +41,7 @@ This module is the one implementation of the cross-module conventions:
   refusal (its implementation lives in the private ``_scheduled_off`` sibling,
   re-exported here).  A command whose ``--trigger`` option exists calls it
   before any other work; the helper refuses a ``scheduled`` run while the
-  module's ``QUICKSCALE_<MODULE>_ENABLED`` setting is false, so every module
+  module's manifest-declared enabled setting is false, so every module
   spells the refusal once and the refusal is testable where it lives.
 
 The module also defines the records a module declares through the
@@ -65,6 +65,8 @@ import os
 import sys
 
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, cast
@@ -132,7 +134,7 @@ _RegisteredCheck = Callable[..., Sequence[CheckMessage]]
 #: happens, and it is effective only in a ``collectstatic`` invocation, so a
 #: value left in a serving environment (a Compose ``.env``, a platform
 #: variable) never bypasses the checks.  The launcher never sets it.
-_SKIP_EAGER_CHECKS_ENV_VAR = "QUICKSCALE_SKIP_MODULE_CHECKS"
+_SKIP_EAGER_CHECKS_ENV_VAR = "QS_SKIP_MODULE_CHECKS"
 
 #: The one Django command the skip is effective for.
 _SKIP_EAGER_CHECKS_COMMAND = "collectstatic"
@@ -207,6 +209,7 @@ CAPABILITIES: Mapping[str, CapabilityShape] = MappingProxyType(
         "account_deletion_handlers": CapabilityShape.ITERABLE,
         "anonymize_handlers": CapabilityShape.ITERABLE,
         "notification_templates": CapabilityShape.MAPPING,
+        "operator_read_scope_providers": CapabilityShape.ITERABLE,
         "organization_cache_invalidation_hooks": CapabilityShape.ITERABLE,
         "organization_cache_keys": CapabilityShape.ITERABLE,
         "organization_pricing_url_hooks": CapabilityShape.ITERABLE,
@@ -406,6 +409,33 @@ def _eager_run_is_skipped(label: str) -> bool:
     return "all" in entries or label in entries
 
 
+#: The active startup-failure collector, or ``None`` outside one.  Only
+#: :func:`collect_startup_failures` sets it, in-process: no environment value
+#: can switch a serving process into collecting instead of refusing.
+_STARTUP_FAILURE_COLLECTOR: ContextVar[list[tuple[str, tuple[str, ...]]] | None] = (
+    ContextVar("quickscale_startup_failure_collector", default=None)
+)
+
+
+@contextmanager
+def collect_startup_failures() -> Iterator[list[tuple[str, tuple[str, ...]]]]:
+    """Collect every module's startup-check failures instead of raising.
+
+    Inside this context :func:`register_module_checks` records a failing
+    module's ``(label, failures)`` and returns, so one ``django.setup()``
+    reports every misconfigured module at once rather than stopping at the
+    first.  The deploy preflight (``python -m quickscale_core.runtime.preflight``)
+    is the one caller; it exits non-zero on any collected failure and never
+    serves requests, so the fail-closed startup contract is unchanged.
+    """
+    collected: list[tuple[str, tuple[str, ...]]] = []
+    token = _STARTUP_FAILURE_COLLECTOR.set(collected)
+    try:
+        yield collected
+    finally:
+        _STARTUP_FAILURE_COLLECTOR.reset(token)
+
+
 def register_module_checks(
     app_config: AppConfig,
     checks: Iterable[CheckCallable],
@@ -425,7 +455,7 @@ def register_module_checks(
     checks tagged with ``app_config.label``, so ``manage.py check`` reports
     them (including warning-level messages, which do not block startup).
 
-    A one-shot ``QUICKSCALE_SKIP_MODULE_CHECKS`` naming this label (or
+    A one-shot ``QS_SKIP_MODULE_CHECKS`` naming this label (or
     ``all``) skips the eager run and only registers the callables, and only
     while the invoked command is ``collectstatic``.  The generated image build
     uses it for its credential-free ``collectstatic`` step; a skip value that
@@ -481,6 +511,10 @@ def register_module_checks(
                 identifier = f"{message.id}: " if message.id else ""
                 failures.append(f"{identifier}{message.msg}")
     if failures:
+        collector = _STARTUP_FAILURE_COLLECTOR.get()
+        if collector is not None:
+            collector.append((label, tuple(failures)))
+            return
         details = "\n".join(f"  - {failure}" for failure in failures)
         raise ImproperlyConfigured(
             f"QuickScale startup checks failed for {label!r}:\n{details}"

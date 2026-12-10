@@ -26,6 +26,7 @@ from quickscale_modules_social._contracts import (
     SOCIAL_STATUS_DISABLED,
     SOCIAL_STATUS_EMPTY,
     SOCIAL_STATUS_ENABLED,
+    SOCIAL_STATUS_ERROR,
     normalize_social_provider_allowlist,
     normalize_social_url,
     resolve_social_embed_metadata,
@@ -71,8 +72,8 @@ def test_get_social_runtime_settings_reads_declared_values_directly() -> None:
     validates them; the runtime snapshot neither defaults nor coerces.
     """
     with override_settings(
-        QUICKSCALE_SOCIAL_PROVIDER_ALLOWLIST=["youtube", "x"],
-        QUICKSCALE_SOCIAL_LAYOUT_VARIANT="cards",
+        QS_SOCIAL_PROVIDER_ALLOWLIST=["youtube", "x"],
+        QS_SOCIAL_LAYOUT_VARIANT="cards",
     ):
         snapshot = get_social_runtime_settings()
 
@@ -122,8 +123,8 @@ def test_list_published_social_links_uses_canonical_urls_and_invalidates_cache(
         assert refreshed_records[0].url == "https://www.youtube.com/watch?v=abc123"
 
         with override_settings(
-            QUICKSCALE_SOCIAL_PROVIDER_ALLOWLIST=["youtube"],
-            QUICKSCALE_SOCIAL_LINKS_PER_PAGE=1,
+            QS_SOCIAL_PROVIDER_ALLOWLIST=["youtube"],
+            QS_SOCIAL_LINKS_PER_PAGE=1,
         ):
             filtered_records = list_published_social_links()
 
@@ -251,8 +252,8 @@ def test_list_published_social_embeds_honors_runtime_toggle_and_filtering(
         )
 
         with override_settings(
-            QUICKSCALE_SOCIAL_PROVIDER_ALLOWLIST=["youtube"],
-            QUICKSCALE_SOCIAL_EMBEDS_PER_PAGE=1,
+            QS_SOCIAL_PROVIDER_ALLOWLIST=["youtube"],
+            QS_SOCIAL_EMBEDS_PER_PAGE=1,
         ):
             filtered_records = list_published_social_embeds()
 
@@ -263,7 +264,7 @@ def test_list_published_social_embeds_honors_runtime_toggle_and_filtering(
             == "https://www.youtube.com/embed/alpha123?rel=0"
         )
 
-        with override_settings(QUICKSCALE_SOCIAL_EMBEDS_ENABLED=False):
+        with override_settings(QS_SOCIAL_EMBEDS_ENABLED=False):
             disabled_records = list_published_social_embeds()
 
         assert disabled_records == ()
@@ -502,7 +503,7 @@ def test_social_models_enforce_guardrails_and_invalidate_cache(
     finally:
         _reset_org_context()
 
-    with override_settings(QUICKSCALE_SOCIAL_PROVIDER_ALLOWLIST=["youtube"]):
+    with override_settings(QS_SOCIAL_PROVIDER_ALLOWLIST=["youtube"]):
         invalid_link = SocialLink(
             title="QuickScale on LinkedIn",
             provider_name="",
@@ -514,12 +515,10 @@ def test_social_models_enforce_guardrails_and_invalidate_cache(
             invalid_link.full_clean()
 
     assert exc_info.value.message_dict["provider_name"] == [
-        "This provider is not allowlisted by QUICKSCALE_SOCIAL_PROVIDER_ALLOWLIST."
+        "This provider is not allowlisted by QS_SOCIAL_PROVIDER_ALLOWLIST."
     ]
 
-    with override_settings(
-        QUICKSCALE_SOCIAL_PROVIDER_ALLOWLIST=["linkedin", "youtube"]
-    ):
+    with override_settings(QS_SOCIAL_PROVIDER_ALLOWLIST=["linkedin", "youtube"]):
         invalid_embed = SocialEmbed(
             title="QuickScale on LinkedIn",
             provider_name="",
@@ -584,8 +583,8 @@ def test_rolled_back_save_keeps_the_cache_entry(org) -> None:
 def test_build_social_link_tree_payload_freezes_disabled_semantics() -> None:
     """Managed link-tree payloads should distinguish disabled surfaces from errors."""
     with override_settings(
-        QUICKSCALE_SOCIAL_LINK_TREE_ENABLED=False,
-        QUICKSCALE_SOCIAL_EMBEDS_ENABLED=True,
+        QS_SOCIAL_LINK_TREE_ENABLED=False,
+        QS_SOCIAL_EMBEDS_ENABLED=True,
     ):
         disabled_payload = build_social_link_tree_payload()
 
@@ -657,9 +656,9 @@ def test_build_social_embeds_payload_freezes_enabled_and_disabled_semantics(
         )
 
         with override_settings(
-            QUICKSCALE_SOCIAL_PROVIDER_ALLOWLIST=["youtube"],
-            QUICKSCALE_SOCIAL_EMBEDS_PER_PAGE=1,
-            QUICKSCALE_SOCIAL_CACHE_TTL_SECONDS=600,
+            QS_SOCIAL_PROVIDER_ALLOWLIST=["youtube"],
+            QS_SOCIAL_EMBEDS_PER_PAGE=1,
+            QS_SOCIAL_CACHE_TTL_SECONDS=600,
         ):
             enabled_payload = build_social_embeds_payload()
         embeds = cast(list[dict[str, object]], enabled_payload["embeds"])
@@ -705,7 +704,7 @@ def test_build_social_embeds_payload_freezes_enabled_and_disabled_semantics(
         assert embeds[0]["last_resolved_at"] == embeds[0]["last_resolution_attempt_at"]
         assert social_payload_status_code(enabled_payload["status"]) == 200
 
-        with override_settings(QUICKSCALE_SOCIAL_EMBEDS_ENABLED=False):
+        with override_settings(QS_SOCIAL_EMBEDS_ENABLED=False):
             disabled_payload = build_social_embeds_payload()
 
         assert disabled_payload["status"] == SOCIAL_STATUS_DISABLED
@@ -740,6 +739,50 @@ def test_build_social_embeds_payload_uses_empty_state_for_missing_table(
     assert payload["total_embeds"] == 0
     assert payload["error"] is None
     assert cache.get(SOCIAL_EMBEDS_CACHE_KEY) is None
+
+
+def test_build_social_payloads_report_missing_configuration_explicitly(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Rule 3: an error payload has no code-side copy of a manifest default."""
+
+    def raise_configuration_error() -> object:
+        raise social_services.SocialConfigurationError(
+            "QS_SOCIAL_LAYOUT_VARIANT is not a valid configuration."
+        )
+
+    monkeypatch.setattr(
+        social_services,
+        "get_social_runtime_settings",
+        raise_configuration_error,
+    )
+
+    with override_settings(QS_SOCIAL_PROVIDER_ALLOWLIST=["youtube"]):
+        link_payload = build_social_link_tree_payload()
+
+        assert link_payload["status"] == SOCIAL_STATUS_ERROR
+        assert link_payload["enabled"] is False
+        assert (
+            link_payload["error"]
+            == "QS_SOCIAL_LAYOUT_VARIANT is not a valid configuration."
+        )
+        assert link_payload["provider_allowlist"] is None
+        assert link_payload["embed_provider_allowlist"] is None
+        assert link_payload["layout_variant"] is None
+        assert link_payload["links_per_page"] is None
+
+        embed_payload = build_social_embeds_payload()
+
+        assert embed_payload["status"] == SOCIAL_STATUS_ERROR
+        assert embed_payload["enabled"] is False
+        assert (
+            embed_payload["error"]
+            == "QS_SOCIAL_LAYOUT_VARIANT is not a valid configuration."
+        )
+        assert embed_payload["provider_allowlist"] is None
+        assert embed_payload["embed_provider_allowlist"] is None
+        assert embed_payload["cache_ttl_seconds"] is None
+        assert embed_payload["embeds_per_page"] is None
 
 
 # ---------------------------------------------------------------------------
@@ -1121,8 +1164,8 @@ def test_service_surface_re_exports_the_module_exceptions() -> None:
 
 
 def test_is_enabled_reads_the_module_enabled_setting() -> None:
-    """Rule 1: ``is_enabled()`` reports ``QUICKSCALE_SOCIAL_ENABLED`` both ways."""
-    with override_settings(QUICKSCALE_SOCIAL_ENABLED=True):
+    """Rule 1: ``is_enabled()`` reports ``QS_SOCIAL_ENABLED`` both ways."""
+    with override_settings(QS_SOCIAL_ENABLED=True):
         assert social_services.is_enabled() is True
-    with override_settings(QUICKSCALE_SOCIAL_ENABLED=False):
+    with override_settings(QS_SOCIAL_ENABLED=False):
         assert social_services.is_enabled() is False

@@ -24,8 +24,9 @@ from quickscale_core.manifest import (
 )
 from quickscale_core.manifest.loader import load_manifest_from_path
 from quickscale_core.module_wiring import ModuleWiringSpec, collect_wiring
+from quickscale_core.runtime.seam import module_enabled_setting
 
-# SA44 Phase 1: managed adapters require explicit
+# managed adapters require explicit
 # refresh_managed_adapters() before use.
 refresh_managed_adapters()
 
@@ -129,12 +130,12 @@ class TestAnalyticsManifestEntryPoint:
     def test_provider_setting_in_spec(self) -> None:
         """Analytics spec includes the provider derived setting."""
         spec = build_manifest_wiring_spec("analytics", self._ANALYTICS_OPTIONS)
-        assert spec.settings.get("QUICKSCALE_ANALYTICS_PROVIDER") == "posthog"
+        assert spec.settings.get("QS_ANALYTICS_PROVIDER") == "posthog"
 
     def test_enabled_setting_in_spec(self) -> None:
         """Analytics spec includes the enabled derived setting."""
         spec = build_manifest_wiring_spec("analytics", self._ANALYTICS_OPTIONS)
-        assert spec.settings.get("QUICKSCALE_ANALYTICS_ENABLED") is True
+        assert spec.settings.get("QS_ANALYTICS_ENABLED") is True
 
     def test_none_options_uses_defaults(self) -> None:
         """options=None falls back to manifest defaults.
@@ -167,9 +168,9 @@ class TestAnalyticsManifestEntryPoint:
         enabled_options["enabled"] = True
 
         enabled_spec = build_manifest_wiring_spec("analytics", enabled_options)
-        assert enabled_spec.settings.get("QUICKSCALE_ANALYTICS_ENABLED") is True
+        assert enabled_spec.settings.get("QS_ANALYTICS_ENABLED") is True
         assert (
-            enabled_spec.settings.get("QUICKSCALE_ANALYTICS_POSTHOG_API_KEY_ENV_VAR")
+            enabled_spec.settings.get("QS_ANALYTICS_POSTHOG_API_KEY_ENV_VAR")
             == "MY_CUSTOM_KEY"
         )
 
@@ -181,18 +182,18 @@ class TestAnalyticsManifestEntryPoint:
         disabled_spec = build_manifest_wiring_spec("analytics", disabled_options)
         assert disabled_spec.apps == enabled_spec.apps
         assert disabled_spec.url_includes == ()
-        assert disabled_spec.settings["QUICKSCALE_ANALYTICS_ENABLED"] is False
-        assert "QUICKSCALE_ANALYTICS_PROVIDER" in disabled_spec.settings
+        assert disabled_spec.settings["QS_ANALYTICS_ENABLED"] is False
+        assert "QS_ANALYTICS_PROVIDER" in disabled_spec.settings
 
     def test_all_expected_settings_present(self) -> None:
         """All expected analytics settings are present in the spec."""
         spec = build_manifest_wiring_spec("analytics", self._ANALYTICS_OPTIONS)
         expected_keys = {
-            "QUICKSCALE_ANALYTICS_PROVIDER",
-            "QUICKSCALE_ANALYTICS_ENABLED",
-            "QUICKSCALE_ANALYTICS_POSTHOG_API_KEY_ENV_VAR",
-            "QUICKSCALE_ANALYTICS_POSTHOG_HOST_ENV_VAR",
-            "QUICKSCALE_ANALYTICS_POSTHOG_HOST",
+            "QS_ANALYTICS_PROVIDER",
+            "QS_ANALYTICS_ENABLED",
+            "QS_ANALYTICS_POSTHOG_API_KEY_ENV_VAR",
+            "QS_ANALYTICS_POSTHOG_HOST_ENV_VAR",
+            "QS_ANALYTICS_POSTHOG_HOST",
         }
         for key in expected_keys:
             assert key in spec.settings, f"Missing expected setting: {key}"
@@ -249,24 +250,24 @@ class TestSocialManifestEntryPoint:
         assert module_path == f"{self._PROJECT_PACKAGE}.quickscale_managed.social_urls"
 
     def test_social_settings_contain_all_expected_keys(self) -> None:
-        """Social spec contains all expected QUICKSCALE_SOCIAL_* settings."""
+        """Social spec contains all expected QS_SOCIAL_* settings."""
         spec = build_manifest_wiring_spec(
             "social", {}, project_package=self._PROJECT_PACKAGE
         )
         expected_keys = {
-            "QUICKSCALE_SOCIAL_ENABLED",
-            "QUICKSCALE_SOCIAL_LINK_TREE_ENABLED",
-            "QUICKSCALE_SOCIAL_LAYOUT_VARIANT",
-            "QUICKSCALE_SOCIAL_EMBEDS_ENABLED",
-            "QUICKSCALE_SOCIAL_PROVIDER_ALLOWLIST",
-            "QUICKSCALE_SOCIAL_EMBED_PROVIDER_ALLOWLIST",
-            "QUICKSCALE_SOCIAL_CACHE_TTL_SECONDS",
-            "QUICKSCALE_SOCIAL_LINKS_PER_PAGE",
-            "QUICKSCALE_SOCIAL_EMBEDS_PER_PAGE",
-            "QUICKSCALE_SOCIAL_LINK_TREE_PATH",
-            "QUICKSCALE_SOCIAL_EMBEDS_PATH",
-            "QUICKSCALE_SOCIAL_INTEGRATION_BASE_PATH",
-            "QUICKSCALE_SOCIAL_INTEGRATION_EMBEDS_PATH",
+            "QS_SOCIAL_ENABLED",
+            "QS_SOCIAL_LINK_TREE_ENABLED",
+            "QS_SOCIAL_LAYOUT_VARIANT",
+            "QS_SOCIAL_EMBEDS_ENABLED",
+            "QS_SOCIAL_PROVIDER_ALLOWLIST",
+            "QS_SOCIAL_EMBED_PROVIDER_ALLOWLIST",
+            "QS_SOCIAL_CACHE_TTL_SECONDS",
+            "QS_SOCIAL_LINKS_PER_PAGE",
+            "QS_SOCIAL_EMBEDS_PER_PAGE",
+            "QS_SOCIAL_LINK_TREE_PATH",
+            "QS_SOCIAL_EMBEDS_PATH",
+            "QS_SOCIAL_INTEGRATION_BASE_PATH",
+            "QS_SOCIAL_INTEGRATION_EMBEDS_PATH",
         }
         assert expected_keys == set(spec.settings.keys())
 
@@ -275,14 +276,13 @@ class TestSocialManifestEntryPoint:
         spec = build_manifest_wiring_spec(
             "social", {}, project_package=self._PROJECT_PACKAGE
         )
-        assert spec.settings["QUICKSCALE_SOCIAL_LINK_TREE_PATH"] == "/social"
-        assert spec.settings["QUICKSCALE_SOCIAL_EMBEDS_PATH"] == "/social/embeds"
+        assert spec.settings["QS_SOCIAL_LINK_TREE_PATH"] == "/social"
+        assert spec.settings["QS_SOCIAL_EMBEDS_PATH"] == "/social/embeds"
         assert (
-            spec.settings["QUICKSCALE_SOCIAL_INTEGRATION_BASE_PATH"]
-            == "/_quickscale/social/"
+            spec.settings["QS_SOCIAL_INTEGRATION_BASE_PATH"] == "/_quickscale/social/"
         )
         assert (
-            spec.settings["QUICKSCALE_SOCIAL_INTEGRATION_EMBEDS_PATH"]
+            spec.settings["QS_SOCIAL_INTEGRATION_EMBEDS_PATH"]
             == "/_quickscale/social/embeds/"
         )
 
@@ -293,9 +293,9 @@ class TestSocialManifestEntryPoint:
             {"provider_allowlist": ["Twitter", "YouTube", "FB"]},
             project_package=self._PROJECT_PACKAGE,
         )
-        allowlist = spec.settings["QUICKSCALE_SOCIAL_PROVIDER_ALLOWLIST"]
+        allowlist = spec.settings["QS_SOCIAL_PROVIDER_ALLOWLIST"]
         assert allowlist == ["x", "youtube", "facebook"]
-        embed_allowlist = spec.settings["QUICKSCALE_SOCIAL_EMBED_PROVIDER_ALLOWLIST"]
+        embed_allowlist = spec.settings["QS_SOCIAL_EMBED_PROVIDER_ALLOWLIST"]
         assert embed_allowlist == ["youtube"]
 
     def test_social_managed_files_contain_real_content(self) -> None:
@@ -382,7 +382,7 @@ class TestBillingManifestEntryPoint:
         "enabled": True,
         "publishable_key_env_var": "STRIPE_PUBLISHABLE_KEY",
         "secret_key_env_var": "STRIPE_SECRET_KEY",
-        "webhook_secret_env_var": "QUICKSCALE_BILLING_WEBHOOK_SECRET",
+        "webhook_secret_env_var": "QS_BILLING_WEBHOOK_SECRET",
         "currency": "usd",
     }
 
@@ -409,39 +409,39 @@ class TestBillingManifestEntryPoint:
 
     def test_currency_setting(self) -> None:
         spec = build_manifest_wiring_spec("billing", self._BILLING_OPTIONS)
-        assert spec.settings.get("QUICKSCALE_BILLING_CURRENCY") == "usd"
+        assert spec.settings.get("QS_BILLING_CURRENCY") == "usd"
 
     def test_enabled_setting(self) -> None:
         spec = build_manifest_wiring_spec("billing", self._BILLING_OPTIONS)
-        assert spec.settings.get("QUICKSCALE_BILLING_ENABLED") is True
+        assert spec.settings.get("QS_BILLING_ENABLED") is True
 
     def test_none_options_uses_defaults(self) -> None:
         spec = build_manifest_wiring_spec("billing", None)
         assert isinstance(spec, ModuleWiringSpec)
         assert "quickscale_modules_billing" in spec.apps
         # Default currency should be usd
-        assert spec.settings.get("QUICKSCALE_BILLING_CURRENCY") == "usd"
+        assert spec.settings.get("QS_BILLING_CURRENCY") == "usd"
 
     def test_all_expected_settings_present(self) -> None:
         spec = build_manifest_wiring_spec("billing", self._BILLING_OPTIONS)
         expected_keys = {
-            "QUICKSCALE_BILLING_ENABLED",
-            "QUICKSCALE_BILLING_PUBLISHABLE_KEY_ENV_VAR",
-            "QUICKSCALE_BILLING_SECRET_KEY_ENV_VAR",
-            "QUICKSCALE_BILLING_WEBHOOK_SECRET_ENV_VAR",
-            "QUICKSCALE_BILLING_CURRENCY",
+            "QS_BILLING_ENABLED",
+            "QS_BILLING_PUBLISHABLE_KEY_ENV_VAR",
+            "QS_BILLING_SECRET_KEY_ENV_VAR",
+            "QS_BILLING_WEBHOOK_SECRET_ENV_VAR",
+            "QS_BILLING_CURRENCY",
         }
         for key in expected_keys:
             assert key in spec.settings, f"Missing expected setting: {key}"
         # Rule 35: each Stripe secret is projected from its `_ENV_VAR` option.
-        assert spec.settings["QUICKSCALE_BILLING_PUBLISHABLE_KEY"] == (
+        assert spec.settings["QS_BILLING_PUBLISHABLE_KEY"] == (
             "__QS_ENV__:STRIPE_PUBLISHABLE_KEY"
         )
-        assert spec.settings["QUICKSCALE_BILLING_SECRET_KEY"] == (
+        assert spec.settings["QS_BILLING_SECRET_KEY"] == (
             "__QS_ENV__:STRIPE_SECRET_KEY"
         )
-        assert spec.settings["QUICKSCALE_BILLING_WEBHOOK_SECRET"] == (
-            "__QS_ENV__:QUICKSCALE_BILLING_WEBHOOK_SECRET"
+        assert spec.settings["QS_BILLING_WEBHOOK_SECRET"] == (
+            "__QS_ENV__:QS_BILLING_WEBHOOK_SECRET"
         )
 
     def test_disabled_returns_empty_spec(self) -> None:
@@ -487,11 +487,11 @@ class TestBlogManifestEntryPoint:
 
     def test_posts_per_page_setting(self) -> None:
         spec = build_manifest_wiring_spec("blog", self._BLOG_OPTIONS)
-        assert spec.settings.get("QUICKSCALE_BLOG_POSTS_PER_PAGE") == 10
+        assert spec.settings.get("QS_BLOG_POSTS_PER_PAGE") == 10
 
     def test_enable_rss_setting(self) -> None:
         spec = build_manifest_wiring_spec("blog", self._BLOG_OPTIONS)
-        assert spec.settings.get("QUICKSCALE_BLOG_RSS_ENABLED") is True
+        assert spec.settings.get("QS_BLOG_RSS_ENABLED") is True
 
     def test_markdownx_settings_live_in_storage(self) -> None:
         """Rule 41: blog writes none of the shared editor's global settings."""
@@ -507,9 +507,9 @@ class TestBlogManifestEntryPoint:
     def test_all_expected_settings_present(self) -> None:
         spec = build_manifest_wiring_spec("blog", self._BLOG_OPTIONS)
         expected_keys = {
-            "QUICKSCALE_BLOG_POSTS_PER_PAGE",
-            "QUICKSCALE_BLOG_RSS_ENABLED",
-            "QUICKSCALE_BLOG_API_RATE_LIMIT",
+            "QS_BLOG_POSTS_PER_PAGE",
+            "QS_BLOG_RSS_ENABLED",
+            "QS_BLOG_API_RATE_LIMIT",
         }
         for key in expected_keys:
             assert key in spec.settings, f"Missing expected setting: {key}"
@@ -547,7 +547,7 @@ class TestListingsManifestEntryPoint:
 
     def test_listings_per_page_default(self) -> None:
         spec = build_manifest_wiring_spec("listings", None)
-        assert spec.settings.get("QUICKSCALE_LISTINGS_PER_PAGE") == 12
+        assert spec.settings.get("QS_LISTINGS_PER_PAGE") == 12
 
     def test_markdownx_settings_live_in_storage(self) -> None:
         """Rule 41: listings writes none of the shared editor's global settings."""
@@ -557,7 +557,7 @@ class TestListingsManifestEntryPoint:
 
     def test_custom_listings_per_page(self) -> None:
         spec = build_manifest_wiring_spec("listings", {"per_page": 24})
-        assert spec.settings.get("QUICKSCALE_LISTINGS_PER_PAGE") == 24
+        assert spec.settings.get("QS_LISTINGS_PER_PAGE") == 24
 
     def test_retired_listings_per_page_key_is_refused(self) -> None:
         from quickscale_core.contracts.module_options import sanitize_module_options
@@ -605,28 +605,28 @@ class TestCrmManifestEntryPoint:
 
     def test_deals_per_page_setting(self) -> None:
         spec = build_manifest_wiring_spec("crm", self._CRM_OPTIONS)
-        assert spec.settings.get("QUICKSCALE_CRM_DEALS_PER_PAGE") == 25
+        assert spec.settings.get("QS_CRM_DEALS_PER_PAGE") == 25
 
     def test_contacts_per_page_setting(self) -> None:
         spec = build_manifest_wiring_spec("crm", self._CRM_OPTIONS)
-        assert spec.settings.get("QUICKSCALE_CRM_CONTACTS_PER_PAGE") == 50
+        assert spec.settings.get("QS_CRM_CONTACTS_PER_PAGE") == 50
 
     def test_enable_api_setting(self) -> None:
         spec = build_manifest_wiring_spec("crm", self._CRM_OPTIONS)
-        assert spec.settings.get("QUICKSCALE_CRM_API_ENABLED") is True
+        assert spec.settings.get("QS_CRM_API_ENABLED") is True
 
     def test_none_options_uses_defaults(self) -> None:
         spec = build_manifest_wiring_spec("crm", None)
         assert isinstance(spec, ModuleWiringSpec)
-        assert spec.settings.get("QUICKSCALE_CRM_DEALS_PER_PAGE") == 25
-        assert spec.settings.get("QUICKSCALE_CRM_API_ENABLED") is True
+        assert spec.settings.get("QS_CRM_DEALS_PER_PAGE") == 25
+        assert spec.settings.get("QS_CRM_API_ENABLED") is False
 
     def test_all_expected_settings_present(self) -> None:
         spec = build_manifest_wiring_spec("crm", self._CRM_OPTIONS)
         expected_keys = {
-            "QUICKSCALE_CRM_DEALS_PER_PAGE",
-            "QUICKSCALE_CRM_CONTACTS_PER_PAGE",
-            "QUICKSCALE_CRM_API_ENABLED",
+            "QS_CRM_DEALS_PER_PAGE",
+            "QS_CRM_CONTACTS_PER_PAGE",
+            "QS_CRM_API_ENABLED",
         }
         for key in expected_keys:
             assert key in spec.settings, f"Missing expected setting: {key}"
@@ -669,45 +669,45 @@ class TestFormsManifestEntryPoint:
 
     def test_forms_per_page_setting(self) -> None:
         spec = build_manifest_wiring_spec("forms", self._FORMS_OPTIONS)
-        assert spec.settings.get("QUICKSCALE_FORMS_SUBMISSIONS_PER_PAGE") == 25
+        assert spec.settings.get("QS_FORMS_SUBMISSIONS_PER_PAGE") == 25
 
     def test_spam_protection_setting(self) -> None:
         spec = build_manifest_wiring_spec("forms", self._FORMS_OPTIONS)
-        assert spec.settings.get("QUICKSCALE_FORMS_SPAM_PROTECTION_ENABLED") is True
+        assert spec.settings.get("QS_FORMS_SPAM_PROTECTION_ENABLED") is True
 
     def test_rate_limit_setting(self) -> None:
         spec = build_manifest_wiring_spec("forms", self._FORMS_OPTIONS)
-        assert spec.settings.get("QUICKSCALE_FORMS_RATE_LIMIT") == "5/hour"
+        assert spec.settings.get("QS_FORMS_RATE_LIMIT") == "5/hour"
 
     def test_retention_days_setting(self) -> None:
         spec = build_manifest_wiring_spec("forms", self._FORMS_OPTIONS)
-        assert spec.settings.get("QUICKSCALE_FORMS_RETENTION_DAYS") == 365
+        assert spec.settings.get("QS_FORMS_RETENTION_DAYS") == 365
 
     def test_submissions_api_setting(self) -> None:
         spec = build_manifest_wiring_spec("forms", self._FORMS_OPTIONS)
-        assert spec.settings.get("QUICKSCALE_FORMS_API_ENABLED") is True
+        assert spec.settings.get("QS_FORMS_API_ENABLED") is True
 
     def test_none_options_uses_defaults(self) -> None:
         spec = build_manifest_wiring_spec("forms", None)
         assert isinstance(spec, ModuleWiringSpec)
-        assert spec.settings.get("QUICKSCALE_FORMS_SUBMISSIONS_PER_PAGE") == 25
-        assert spec.settings.get("QUICKSCALE_FORMS_SPAM_PROTECTION_ENABLED") is True
+        assert spec.settings.get("QS_FORMS_SUBMISSIONS_PER_PAGE") == 25
+        assert spec.settings.get("QS_FORMS_SPAM_PROTECTION_ENABLED") is True
 
     def test_all_expected_settings_present(self) -> None:
         spec = build_manifest_wiring_spec("forms", self._FORMS_OPTIONS)
         expected_keys = {
-            "QUICKSCALE_FORMS_SUBMISSIONS_PER_PAGE",
-            "QUICKSCALE_FORMS_SPAM_PROTECTION_ENABLED",
-            "QUICKSCALE_FORMS_RATE_LIMIT",
-            "QUICKSCALE_FORMS_RETENTION_DAYS",
-            "QUICKSCALE_FORMS_API_ENABLED",
+            "QS_FORMS_SUBMISSIONS_PER_PAGE",
+            "QS_FORMS_SPAM_PROTECTION_ENABLED",
+            "QS_FORMS_RATE_LIMIT",
+            "QS_FORMS_RETENTION_DAYS",
+            "QS_FORMS_API_ENABLED",
         }
         for key in expected_keys:
             assert key in spec.settings, f"Missing expected setting: {key}"
 
 
 # ---------------------------------------------------------------------------
-# SA44 Phase 1: lazy-init caller-parity tests have been removed.
+# lazy-init caller-parity tests have been removed.
 # ``build_manifest_wiring_spec`` no longer calls ``_ensure_adapters_initialized``
 # or references ``_ADAPTERS_INITIALIZED``.  Managed adapters must be explicitly
 # registered via ``refresh_managed_adapters()`` before use.  The module-level
@@ -847,7 +847,7 @@ class TestModuleDisabledSwitch:
         spec = build_manifest_wiring_spec(
             module_name, _DISABLED_MODULE_OPTIONS[module_name], **extra_kwargs
         )
-        assert spec.settings[f"QUICKSCALE_{module_name.upper()}_ENABLED"] is False
+        assert spec.settings[module_enabled_setting(module_name)] is False
         assert f"quickscale_modules_{module_name}" in spec.apps
         assert spec.url_includes == _DISABLED_EDITOR_INCLUDES[module_name]
         assert (f"{module_name}/", f"quickscale_modules_{module_name}.urls") not in (

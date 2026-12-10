@@ -10,21 +10,18 @@ from .constants import (
     FRESH_FIRST_REPLACED_ROOT_FILES,
     FRESH_FIRST_UTILITY_DIRS,
     MANUAL_HANDOFF_REASON,
-    VERIFICATION_COMMAND_TIMEOUT_SECONDS,
 )
 from .design_layer import _execute_port_donor_design
 from .identity import _build_identity_reconciliation_plan
 from .model import (
     WebsiteMigrationInput,
     WebsiteMigrationReport,
-    CheckStatus,
     ProjectSnapshot,
-    VerificationCommandResult,
-    VerificationCommandSpec,
     _append_blocker,
     _append_check,
     _append_completed_step,
     _append_skipped_step,
+    _make_report,
     _record_changed_file,
     _remove_path,
 )
@@ -38,12 +35,13 @@ from .package_json_editing import (
     _insert_frontend_dependencies,
 )
 from .preflight import (
+    _existing_recipient_clean_tree_check,
     _protected_recipient_paths,
-    _verification_command_specs_for,
+    _validate_distinct_paths,
+    _validate_project_root,
 )
 from .project_apps import (
     _copy_project_app,
-    _execute_carry_project_app_migrations,
     _mount_project_app_urls,
     _register_project_apps,
 )
@@ -51,15 +49,12 @@ from .settings_facade import (
     _plan_pre_facade_settings_rewrite,
     _write_rewritten_settings,
 )
-from .services import (
-    _recipient_database_url,
-    _spec_needs_recipient_services,
-    _start_recipient_services,
-    _stop_recipient_services,
-)
+from .promotion_paths import ReportPathOperationalError, _validate_report_path
+from .recipient_promotion import PromotionLockError, _promotion_lock
 from .regeneration import (
     _execute_regenerate_recipient,
     _plan_website_migration_iterate,
+    _preflight_iterate_paths,
 )
 from .snapshots import _load_project_snapshot
 from .symbol_merge import append_missing_generated_symbols
@@ -67,21 +62,20 @@ from .toml_editing import (
     _collect_missing_path_dependency_values,
     _insert_missing_path_dependencies,
 )
-from .verification_environment import merge_project_verification_environment
 import shutil
-import subprocess
 from ..handoff_prompt import HANDOFF_PROMPT_FILENAME, write_handoff_prompt
 from pathlib import Path
 from quickscale_core.advisory_lock import AdvisoryLock
 from quickscale_core.project_state import ProjectStateManager
 from quickscale_core.schema.state_schema import StateManager
-from quickscale_core.utils.git_errors import GitError
-from quickscale_core.utils.git_repo import (
-    has_git_repository,
-    is_working_directory_clean,
-)
-from quickscale_core.utils.poetry_env import build_isolated_poetry_env
 from typing import Any
+from .execution_verification import (
+    _append_verification_result as _append_verification_result,
+    _build_verification_subprocess_context as _build_verification_subprocess_context,
+    _execute_verification_stack as _execute_verification_stack,
+    _run_verification_command as _run_verification_command,
+    _verification_command_specs as _verification_command_specs,
+)
 
 
 def _copy_path(source: Path, destination: Path) -> None:
@@ -91,91 +85,6 @@ def _copy_path(source: Path, destination: Path) -> None:
         shutil.copytree(source, destination)
         return
     shutil.copy2(source, destination)
-
-
-def _existing_recipient_clean_tree_check(report: WebsiteMigrationReport) -> bool:
-    """Refuse an in-place run when tracked recipient files are uncommitted.
-
-    ``--existing-recipient`` preserves the baseline ``.git`` so the migration
-    lands as a reviewable diff.  A tracked working tree with uncommitted
-    changes cannot keep that promise, so the run blocks before any mutation.
-    Untracked, non-ignored files are allowed: they are not part of the
-    baseline the migration is layered on.
-    """
-    if report.recipient is None:
-        raise ValueError("Recipient snapshot is unavailable.")
-
-    recipient_path = report.recipient.path
-    try:
-        in_git_repository = has_git_repository(recipient_path)
-    except GitError as exc:
-        detail = (
-            "Could not verify whether the existing RECIPIENT is a git "
-            f"repository: {exc}. Install git or repair the repository before "
-            "using --existing-recipient."
-        )
-        _append_check(
-            report,
-            name="existing-recipient-clean-tree",
-            status="failed",
-            detail=detail,
-        )
-        _append_blocker(report, detail)
-        return False
-
-    if not in_git_repository:
-        _append_check(
-            report,
-            name="existing-recipient-clean-tree",
-            status="passed",
-            detail=(
-                "Recipient is not a git repository; there is no tracked "
-                "baseline to protect."
-            ),
-        )
-        return True
-
-    try:
-        clean = is_working_directory_clean(
-            recipient_path,
-            include_untracked=False,
-        )
-    except GitError as exc:
-        detail = (
-            "Could not verify the existing RECIPIENT tracked working tree: "
-            f"{exc}. Commit or discard tracked changes and retry."
-        )
-        _append_check(
-            report,
-            name="existing-recipient-clean-tree",
-            status="failed",
-            detail=detail,
-        )
-        _append_blocker(report, detail)
-        return False
-
-    if clean:
-        _append_check(
-            report,
-            name="existing-recipient-clean-tree",
-            status="passed",
-            detail="Recipient tracked working tree is clean.",
-        )
-        return True
-
-    detail = (
-        "Existing RECIPIENT has uncommitted tracked changes. Commit or discard "
-        "them before running with --existing-recipient so the migration stays a "
-        "reviewable diff on the baseline commit."
-    )
-    _append_check(
-        report,
-        name="existing-recipient-clean-tree",
-        status="failed",
-        detail=detail,
-    )
-    _append_blocker(report, detail)
-    return False
 
 
 def _refresh_recipient_snapshot(report: WebsiteMigrationReport) -> ProjectSnapshot:
@@ -251,35 +160,50 @@ def _execute_identity_reconciliation(report: WebsiteMigrationReport) -> None:
 
 
 def _execute_copy_custom_router_and_pages(report: WebsiteMigrationReport) -> None:
-    """Copy App.tsx and donor-only pages into the recipient."""
+    """Copy donor-only SPA pages into the recipient when the donor carries them.
+
+    The templates-first starter has no SPA router or page directory, so a
+    donor generated from the current theme has nothing to copy.  A legacy
+    donor that still carries the retired shell keeps its custom pages until
+    the site migration moves them onto Django templates.
+    """
     if report.donor is None or report.recipient is None:
         raise ValueError("Donor and recipient snapshots are required before execution.")
 
-    app_relative_path = FRESH_FIRST_REPLACED_ROOT_FILES[0]
-    donor_app = report.donor.path / app_relative_path
-    recipient_app = report.recipient.path / app_relative_path
-    shutil.copy2(donor_app, recipient_app)
-    _record_changed_file(report, recipient_app)
+    copied_app = False
+    if FRESH_FIRST_REPLACED_ROOT_FILES:
+        app_relative_path = FRESH_FIRST_REPLACED_ROOT_FILES[0]
+        donor_app = report.donor.path / app_relative_path
+        if donor_app.is_file():
+            recipient_app = report.recipient.path / app_relative_path
+            shutil.copy2(donor_app, recipient_app)
+            _record_changed_file(report, recipient_app)
+            copied_app = True
 
-    pages_relative_path = FRESH_FIRST_COPY_MISSING_DIRS[0]
-    donor_pages_dir = report.donor.path / pages_relative_path
-    recipient_pages_dir = report.recipient.path / pages_relative_path
-    recipient_names = {path.name for path in recipient_pages_dir.iterdir()}
     copied_pages: list[str] = []
-    for source_path in sorted(donor_pages_dir.iterdir(), key=lambda item: item.name):
-        if source_path.name in recipient_names:
-            continue
-        destination_path = recipient_pages_dir / source_path.name
-        _copy_path(source_path, destination_path)
-        _record_changed_file(report, destination_path)
-        copied_pages.append(source_path.name)
+    if FRESH_FIRST_COPY_MISSING_DIRS:
+        pages_relative_path = FRESH_FIRST_COPY_MISSING_DIRS[0]
+        donor_pages_dir = report.donor.path / pages_relative_path
+        if donor_pages_dir.is_dir():
+            recipient_pages_dir = report.recipient.path / pages_relative_path
+            recipient_pages_dir.mkdir(parents=True, exist_ok=True)
+            recipient_names = {path.name for path in recipient_pages_dir.iterdir()}
+            for source_path in sorted(
+                donor_pages_dir.iterdir(), key=lambda item: item.name
+            ):
+                if source_path.name in recipient_names:
+                    continue
+                destination_path = recipient_pages_dir / source_path.name
+                _copy_path(source_path, destination_path)
+                _record_changed_file(report, destination_path)
+                copied_pages.append(source_path.name)
 
     _append_completed_step(
         report,
         step="copy-custom-router-and-pages",
         detail=(
-            "Copied donor App.tsx and donor-only pages: "
-            f"{', '.join(copied_pages) or '(none)'}"
+            f"Copied donor App.tsx: {'yes' if copied_app else 'no'}; "
+            f"donor-only pages: {', '.join(copied_pages) or '(none)'}."
         ),
     )
 
@@ -295,9 +219,12 @@ def _execute_copy_custom_components_and_utilities(
     recipient_components_dir = report.recipient.path / "frontend" / "src" / "components"
 
     copied_component_dirs: list[str] = []
-    for source_dir in sorted(
-        donor_components_dir.iterdir(), key=lambda item: item.name
-    ):
+    component_sources = (
+        sorted(donor_components_dir.iterdir(), key=lambda item: item.name)
+        if donor_components_dir.is_dir()
+        else ()
+    )
+    for source_dir in component_sources:
         if not source_dir.is_dir() or source_dir.name in FRESH_FIRST_COMPONENT_DIR_SKIP:
             continue
         destination_dir = recipient_components_dir / source_dir.name
@@ -539,222 +466,6 @@ def _execute_preserve_managed_recipient_files(report: WebsiteMigrationReport) ->
     )
 
 
-def _build_verification_subprocess_context(
-    report: WebsiteMigrationReport, spec: VerificationCommandSpec
-) -> tuple[Path, dict[str, Any]]:
-    """Build the working directory and subprocess kwargs for one command."""
-    if report.recipient is None:
-        raise ValueError("Recipient snapshot is unavailable.")
-
-    working_dir = (
-        report.recipient.path
-        if spec.cwd_suffix == "."
-        else report.recipient.path / spec.cwd_suffix
-    )
-    subprocess_kwargs: dict[str, Any] = {
-        "cwd": working_dir,
-        "capture_output": True,
-        "text": True,
-        "check": False,
-        "timeout": VERIFICATION_COMMAND_TIMEOUT_SECONDS,
-    }
-    if spec.requires_recipient_database:
-        # The migration runs against the running Compose database service as
-        # the sanctioned privileged command, so DDL runs through the superuser
-        # DATABASE_URL while the runtime-role URL is blanked.
-        environment = merge_project_verification_environment(
-            build_isolated_poetry_env(), report.recipient.path
-        )
-        environment["DATABASE_URL"] = _recipient_database_url(report.recipient.path)
-        environment["RUNTIME_DATABASE_URL"] = ""
-        environment["QUICKSCALE_PRIVILEGED_COMMAND"] = "migrate"
-        subprocess_kwargs["env"] = environment
-    elif (
-        len(spec.argv) >= 2
-        and spec.argv[0] == "poetry"
-        and spec.argv[1] in {"lock", "install", "run"}
-    ):
-        environment = merge_project_verification_environment(
-            build_isolated_poetry_env(), report.recipient.path
-        )
-        if spec.argv == ("poetry", "run", "pytest"):
-            # The generated project's `make test-backend` grants this allowance
-            # for the suite's privileged test connection; the tool's host-run
-            # suite matches that entrypoint.
-            environment["QUICKSCALE_ALLOW_BYPASSRLS"] = "1"
-        subprocess_kwargs["env"] = environment
-    return working_dir, subprocess_kwargs
-
-
-def _append_verification_result(
-    report: WebsiteMigrationReport,
-    spec: VerificationCommandSpec,
-    working_dir: Path,
-    *,
-    status: CheckStatus,
-    return_code: int | None,
-    stdout: str,
-    stderr: str,
-) -> None:
-    """Append one captured verification result to the report."""
-    report.verification_results.append(
-        VerificationCommandResult(
-            command=spec.display_command,
-            cwd=str(working_dir),
-            status=status,
-            return_code=return_code,
-            stdout=stdout,
-            stderr=stderr,
-            pre_port_surface=spec.pre_port_surface,
-        )
-    )
-
-
-def _run_verification_command(
-    report: WebsiteMigrationReport, spec: VerificationCommandSpec
-) -> None:
-    """Run one verification command and record its success or failure."""
-    working_dir, subprocess_kwargs = _build_verification_subprocess_context(
-        report, spec
-    )
-    try:
-        result = subprocess.run(list(spec.argv), **subprocess_kwargs)  # noqa: S603 - fixed argv list, shell disabled
-    except subprocess.TimeoutExpired as exc:
-        _append_verification_result(
-            report,
-            spec,
-            working_dir,
-            status="failed",
-            return_code=None,
-            stdout="",
-            stderr=(
-                f"Verification command timed out after "
-                f"{VERIFICATION_COMMAND_TIMEOUT_SECONDS}s: {spec.display_command}"
-            ),
-        )
-        raise ValueError(
-            f"Verification command timed out after "
-            f"{VERIFICATION_COMMAND_TIMEOUT_SECONDS}s: {spec.display_command} "
-            f"in {working_dir}. "
-            "Re-run the migration or increase VERIFICATION_COMMAND_TIMEOUT_SECONDS "
-            "if the command is legitimately slow."
-        ) from exc
-    except OSError as exc:
-        _append_verification_result(
-            report,
-            spec,
-            working_dir,
-            status="failed",
-            return_code=None,
-            stdout="",
-            stderr=str(exc),
-        )
-        raise ValueError(
-            f"Verification command failed to start: {spec.display_command}: {exc}"
-        ) from exc
-
-    verification_status: CheckStatus = "passed" if result.returncode == 0 else "failed"
-    _append_verification_result(
-        report,
-        spec,
-        working_dir,
-        status=verification_status,
-        return_code=result.returncode,
-        stdout=result.stdout or "",
-        stderr=result.stderr or "",
-    )
-    if result.returncode != 0:
-        if spec.pre_port_surface:
-            # The failure belongs to a donor application surface the migration
-            # prompt assigns to the manual port; the report records it and the
-            # handoff prompt names it instead of blocking the run. Timeouts and
-            # launch failures above still block.
-            return
-        raise ValueError(
-            f"Verification command failed with exit code {result.returncode}: {spec.display_command}"
-        )
-
-
-def _verification_command_specs(
-    report: WebsiteMigrationReport,
-) -> tuple[VerificationCommandSpec, ...]:
-    """Return the app-aware verification stack for the report's donor.
-
-    Planning renders its command list from the same builder, so the plan and
-    the executed stack agree on the app migration regeneration command.
-    """
-    return _verification_command_specs_for(report.donor)
-
-
-def _execute_verification_stack(report: WebsiteMigrationReport) -> None:
-    """Execute the shared verification stack and capture subprocess output.
-
-    The recipient's Compose database service is started lazily before the first
-    database-backed command and stopped after the stack (with the throwaway
-    volumes) even when a command fails, so a blocked run leaves no containers or
-    volumes behind. A command marked ``pre_port_surface`` records its non-zero
-    exit as a remaining manual action and the stack continues with the next
-    command; a non-zero exit from any other command still blocks.
-    """
-    if report.recipient is None:
-        raise ValueError("Recipient snapshot is unavailable.")
-
-    services_started = False
-    try:
-        for spec in _verification_command_specs(report):
-            if not services_started and _spec_needs_recipient_services(spec):
-                # Flag before starting so a partially started stack is still
-                # cleaned up by the finally block.
-                services_started = True
-                _append_completed_step(
-                    report,
-                    step="start-recipient-services",
-                    detail=_start_recipient_services(report),
-                )
-            _run_verification_command(report, spec)
-            if "makemigrations" in spec.argv:
-                # The regenerated initial migration exists now; append the carried
-                # donor operations before the stack's migrate command runs.
-                _execute_carry_project_app_migrations(report)
-    finally:
-        if services_started:
-            stop_failure = _stop_recipient_services(report)
-            if stop_failure is None:
-                _append_completed_step(
-                    report,
-                    step="stop-recipient-services",
-                    detail=(
-                        "Stopped the recipient Docker Compose stack and removed its "
-                        "throwaway volumes."
-                    ),
-                )
-            else:
-                _append_skipped_step(
-                    report,
-                    step="stop-recipient-services",
-                    detail=(
-                        "Recipient Docker Compose cleanup did not complete: "
-                        f"{stop_failure}"
-                    ),
-                )
-
-    failed_pre_port = [
-        result
-        for result in report.verification_results
-        if result.status == "failed" and result.pre_port_surface
-    ]
-    detail = f"Executed {len(report.verification_results)} verification commands."
-    if failed_pre_port:
-        detail += (
-            " Recorded pre-port surface failures as remaining manual actions: "
-            + ", ".join(result.command for result in failed_pre_port)
-            + "."
-        )
-    else:
-        detail += " Every command passed."
-    _append_completed_step(report, step="run-verification-stack", detail=detail)
-
-
 def _execute_write_handoff_prompt(report: WebsiteMigrationReport) -> None:
     """Write the report-derived handoff prompt into the recipient."""
     if report.recipient is None:
@@ -842,6 +553,8 @@ def _execute_fresh_first(report: WebsiteMigrationReport) -> WebsiteMigrationRepo
 
 def _run_website_migration_iterate(
     inputs: WebsiteMigrationInput,
+    *,
+    lock_fd: int | None = None,
 ) -> WebsiteMigrationReport:
     """Regenerate the throwaway recipient, then run the fresh-first workflow."""
     report = _plan_website_migration_iterate(inputs, execution_intent="run")
@@ -866,7 +579,7 @@ def _run_website_migration_iterate(
         return report
 
     try:
-        _execute_regenerate_recipient(report, inputs)
+        _execute_regenerate_recipient(report, inputs, lock_fd=lock_fd)
     except Exception as exc:
         report.phase = "iterate-regeneration-failed"
         report.status = "blocked"
@@ -885,16 +598,156 @@ def _run_website_migration_iterate(
     return report
 
 
-def run_website_migration(inputs: WebsiteMigrationInput) -> WebsiteMigrationReport:
-    """Run the requested website migration workflow."""
+def _report_path_failure(
+    inputs: WebsiteMigrationInput, exc: Exception
+) -> WebsiteMigrationReport:
+    """Build the structured blocked report for an unverifiable destination."""
+    report = _make_report(inputs, phase="admission")
+    detail = f"Could not verify the report destination: {exc}"
+    _append_check(report, name="report-path", status="failed", detail=detail)
+    _append_blocker(report, detail)
+    report.pending_manual_actions = _build_pending_manual_actions(report)
+    return report
+
+
+def _admit_journal_dependent_report_path(
+    inputs: WebsiteMigrationInput,
+) -> tuple[Path | None, WebsiteMigrationReport | None]:
+    """Re-check the journal-dependent report reservation, reporting I/O failures."""
+    if inputs.report_path is None:
+        return None, None
+    try:
+        return _validate_report_path(inputs), None
+    except (ReportPathOperationalError, OSError) as exc:
+        return None, _report_path_failure(inputs, exc)
+
+
+def _run_website_migration_without_lock(
+    inputs: WebsiteMigrationInput,
+) -> WebsiteMigrationReport:
+    """Run a read-only planning pass without creating the admission lock."""
+    if inputs.dry_run and inputs.report_path is not None:
+        # A dry run never takes the admission lock, so its journal-dependent
+        # report reservation is checked here; the mutating path re-checks it
+        # under the lock instead.
+        _destination, failure = _admit_journal_dependent_report_path(inputs)
+        if failure is not None:
+            return failure
     if inputs.mode == "iterate":
         return _run_website_migration_iterate(inputs)
+    report = _prepare_website_migration_report(inputs, execution_intent="run")
+    report.pending_manual_actions = _build_pending_manual_actions(report)
+    return report
+
+
+def _run_website_migration_locked(
+    inputs: WebsiteMigrationInput,
+    *,
+    lock_fd: int | None = None,
+) -> WebsiteMigrationReport:
+    """Run the mutating workflow under the recipient admission lock."""
+    if inputs.mode == "iterate":
+        return _run_website_migration_iterate(inputs, lock_fd=lock_fd)
 
     report = _prepare_website_migration_report(inputs, execution_intent="run")
-    if report.blockers or inputs.dry_run:
+    if report.blockers:
         report.pending_manual_actions = _build_pending_manual_actions(report)
         return report
 
     report = _execute_fresh_first(report)
     report.pending_manual_actions = _build_pending_manual_actions(report)
     return report
+
+
+def _preflight_shared_paths(
+    inputs: WebsiteMigrationInput,
+) -> WebsiteMigrationReport | None:
+    """Refuse invalid or overlapping donor/recipient roots before the lock."""
+    report = _make_report(inputs, phase="admission")
+    donor_ok = _validate_project_root(report, label="DONOR", path=inputs.donor)
+    recipient_ok = _validate_project_root(
+        report, label="RECIPIENT", path=inputs.recipient
+    )
+    if donor_ok and recipient_ok:
+        _validate_distinct_paths(report, inputs.donor, inputs.recipient)
+    if not report.blockers:
+        return None
+    report.pending_manual_actions = _build_pending_manual_actions(report)
+    return report
+
+
+def run_website_migration(inputs: WebsiteMigrationInput) -> WebsiteMigrationReport:
+    """Run the requested website migration workflow.
+
+    The report destination is admitted before any mutation and recorded on the
+    report, so the CLI publishes to the same external destination the run
+    admitted instead of re-resolving a path that may have moved. Invalid iterate
+    paths are refused before the admission lock exists, and the same checks run
+    again under the lock before recovery or mutation.
+    """
+    try:
+        admitted_report_path = _validate_report_path(inputs, include_journal=False)
+    except (ReportPathOperationalError, OSError) as exc:
+        return _report_path_failure(inputs, exc)
+    if inputs.mode == "iterate" and not inputs.dry_run:
+        preflight = _preflight_iterate_paths(inputs)
+        if preflight is not None:
+            preflight.admitted_report_path = (
+                None if admitted_report_path is None else str(admitted_report_path)
+            )
+            preflight.pending_manual_actions = _build_pending_manual_actions(preflight)
+            return preflight
+    elif not inputs.dry_run:
+        shared_preflight = _preflight_shared_paths(inputs)
+        if shared_preflight is not None:
+            shared_preflight.admitted_report_path = (
+                None if admitted_report_path is None else str(admitted_report_path)
+            )
+            return shared_preflight
+    if not inputs.recipient.parent.is_dir():
+        # The admission lock lives beside the recipient. A missing or invalid
+        # parent is a preflight blocker, so render it through the structured
+        # report instead of failing while opening the lock.
+        report = _run_website_migration_without_lock(inputs)
+    else:
+        report = _run_website_migration_admitted(inputs, admitted_report_path)
+    if not any(
+        check.name == "report-path" and check.status == "failed"
+        for check in report.preflight_checks
+    ):
+        report.admitted_report_path = (
+            None if admitted_report_path is None else str(admitted_report_path)
+        )
+    return report
+
+
+def _run_website_migration_admitted(
+    inputs: WebsiteMigrationInput,
+    admitted_report_path: Path | None,
+) -> WebsiteMigrationReport:
+    """Run the workflow after the report destination has been admitted."""
+    if inputs.dry_run:
+        return _run_website_migration_without_lock(inputs)
+    try:
+        with _promotion_lock(inputs.recipient) as lock_fd:
+            # Re-check the journal-dependent reservation under the lock so the
+            # answer is bound to the state the mutation will observe.
+            locked_destination, failure = _admit_journal_dependent_report_path(inputs)
+            if failure is not None:
+                return failure
+            if (
+                inputs.report_path is not None
+                and locked_destination != admitted_report_path
+            ):
+                raise ValueError(
+                    "REPORT_PATH changed after admission: "
+                    f"admitted {admitted_report_path}, now {locked_destination}"
+                )
+            return _run_website_migration_locked(inputs, lock_fd=lock_fd)
+    except PromotionLockError as exc:
+        report = _make_report(inputs, phase="admission")
+        detail = str(exc)
+        _append_check(report, name="promotion-lock", status="failed", detail=detail)
+        _append_blocker(report, detail)
+        report.pending_manual_actions = _build_pending_manual_actions(report)
+        return report
