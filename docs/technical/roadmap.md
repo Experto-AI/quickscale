@@ -386,9 +386,12 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   passed on the split branches (all-module apply, migrations, health/ready 200, public routes, the
   orgs admin index/add 200) and the override-free candidate applied from the sealed tags; Phase 4b
   was deferred by maintainer decision on the recorded experto-ai-web and bap-web handoffs. The
-  release tier remains the final gate on this tree; tag push, site binding, TestPyPI/PyPI promotion
-  and the Phase 7 closeout remain the operator's. The tree with SA620 passed the unmodified `make
-  check` before its merge-back; the per-task gates are focused evidence, not waivers.
+  release tier ran on this tree: the CLI E2E lane flaked under the concurrent `make ci-e2e`
+  (`Failed to start services`) and passed alone and serially; the other ci-e2e lanes and
+  `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1` are green. Tag push, site binding,
+  TestPyPI/PyPI promotion and the Phase 7 closeout remain the operator's. The tree with SA620
+  passed the unmodified `make check` before its merge-back; the per-task gates are focused
+  evidence, not waivers.
   **Files** `CHANGELOG.md`, `docs/releases/`, version pins. **Acceptance:** the actual tag candidate
   passes installed and generated behavior, the normal promotion verifies TestPyPI, and the Phase 7
   live closeout matches every expected release file on both indexes (PyPI alone only on the
