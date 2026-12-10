@@ -1,6 +1,6 @@
 # Release v0.90.0 — Post-Cutover Maintenance
 
-**Date:** 2026-11-11 · **Status:** Prepared release artifact
+**Date:** 2026-12-10 · **Status:** Released
 
 ## Summary
 
