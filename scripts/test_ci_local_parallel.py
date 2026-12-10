@@ -125,7 +125,10 @@ FRONTEND_WORKFLOWS = (".github/workflows/ci.yml", ".github/workflows/publish.yml
 MAINTAINED_NODE_SETUP_USE = (
     "uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0"
 )
-MAINTAINED_NODE_VERSION = 'node-version: "24.22.1"'
+MAINTAINED_NODE_VERSION = "24.22.1"
+MAINTAINED_PNPM_SETUP_USE = (
+    "uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1"
+)
 
 
 def _make_lint_typecheck_commands(path: Path) -> list[str]:
@@ -515,8 +518,13 @@ def _maintained_node_step_index(content: str) -> int:
         step_end = index + 1
         while step_end < len(lines) and not lines[step_end].lstrip().startswith("- "):
             step_end += 1
-        assert any(MAINTAINED_NODE_VERSION in line for line in lines[index:step_end]), (
-            "the setup-node step does not carry the maintained node version"
+        node_versions = [
+            line.split("node-version:", 1)[1].split("#", 1)[0].strip().strip("'\"")
+            for line in lines[index:step_end]
+            if not line.lstrip().startswith("#") and "node-version:" in line
+        ]
+        assert node_versions == [MAINTAINED_NODE_VERSION], (
+            "the setup-node step does not carry exactly the maintained node version"
         )
         return index
     raise AssertionError("no actions/setup-node step found")
@@ -529,8 +537,10 @@ def test_frontend_workflows_match_maintained_toolchain_pattern() -> None:
     for relative_path in FRONTEND_WORKFLOWS:
         content = (repository_root / relative_path).read_text(encoding="utf-8")
         node_setup = _maintained_node_step_index(content)
-        pnpm_setup = content.index(
-            "uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1"
+        pnpm_setup = next(
+            index
+            for index, line in enumerate(content.splitlines())
+            if line.strip() == MAINTAINED_PNPM_SETUP_USE
         )
 
         assert node_setup < pnpm_setup
