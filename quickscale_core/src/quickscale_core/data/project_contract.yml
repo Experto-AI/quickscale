@@ -834,6 +834,13 @@ steps:
     adoption_steps:
       - "Compare and manually adopt the current .github/workflows/ci.yml pnpm/action-setup pin: v6.1.1 at commit 73e46992e05b19abd31f2f3c20e0e7370d762115, pinned to its commit SHA with the version comment. This supersedes the pnpm/action-setup v6.1.0 instruction in `release-2026-10-29-action-pins`; update the `frontend-lint` and `e2e` jobs. The job structure, inputs, and generated-project behavior are unchanged; this is a supply-chain pin refresh."
 
+  - id: release-2026-12-09-action-pins
+    class: informational
+    minimum: "0.90.0"
+    title: "Adopt the refreshed generated CI action pins"
+    adoption_steps:
+      - "Compare and manually adopt the current .github/workflows/ci.yml Set up Node.js steps: actions/setup-node v7.2.0 at commit 8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce, pinned to its commit SHA with the version comment, in the `frontend-lint` and `e2e` jobs. This supersedes the actions/setup-node v7.1.0 instruction in `release-2026-10-29-action-pins`. The job structure, inputs, and generated-project behavior are unchanged; this is a supply-chain pin refresh."
+
   - id: release-2026-11-30-compose-media-ownership-v3
     class: manual
     content_check:

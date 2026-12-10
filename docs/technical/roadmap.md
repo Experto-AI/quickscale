@@ -239,12 +239,12 @@ Track 1: — ► SA397 ► —
 Track 2: — ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: SA397 (Track 1)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA397 | yes: no open dependency | yes: SA397 (scope, files, acceptance and Tier set; restamp and reseal await maintainer approval) | release tier on the final tagged tree: installed and generated behavior, TestPyPI promotion, Phase 7 live closeout; unmodified `make check` before the restamp | into `v90`, then the tagged history into `main`; tag push, reseal and upload are operator-gated | — |
+| 1 | SA397 | in progress; SA397 candidate restamped and orgs resealed 2026-12-09 — release tier, site binding, publication and Phase 7 closeout remain with the operator | yes: SA397 (candidate restamped and seals refreshed 2026-12-09; publication, site binding and Phase 7 closeout await the operator) | release tier on the final tagged tree: installed and generated behavior; TestPyPI promotion and Phase 7 live closeout | into `v90`, then the tagged history into `main`; tag push, site binding and upload are operator-gated | — |
 | 2 | — | no queued work | — | — | — | — |
 | 3 | — | no queued work | — | — | — | — |
 | 4 | — | no queued work | — | — | — | — |
@@ -377,19 +377,21 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   byte digest here. Bind both site handoffs to the
   final stamp before publication, and restamp again (moving the local tag, republishing and
   resealing any changed module) if `v90` changes a package or module first.
-  **Progress 2026-12-09 — SA620 landed; the candidate restamp and reseal remain.** The local `0.90.0`
-  tag still resolves to `4e54bdc6e` while `v90` has advanced past that stamp with SA619, SA620 and
-  SA621, so the candidate is restamped before publication. The orgs admin is back below the
-  800-line quality cap. The twelve `0.90.0` seals predate SA620; its orgs change makes the orgs
-  seal stale by design, so follow the publish procedure's re-entry order: restamp the core tag; under the maintainer's
-  approval, delete the stale local and remote `splits/orgs-module/0.90.0` seal tags (the seal tool
-  refuses a moved tag); republish the orgs split branch and re-point the core tag after the rejoin;
-  pass Phase 4a/4b against the branches before resealing; reseal the republished orgs split; verify
-  the seals and the override-free candidate; run the release tier and the installed-candidate
-  verification on the final tagged tree; then publish. The orgs deletion, republish and reseal are
-  the maintainer's operator gate. The tree with SA620 passed the unmodified `make check` before its
-  merge-back; the per-task gates are focused evidence,
-  not waivers.
+  **Progress 2026-12-09 — candidate restamped and orgs resealed; publication remains.** The
+  maintainer approved the orgs re-entry and the action-pin refresh. The generated CI pins moved to
+  `actions/setup-node` v7.2.0 under a new `release-2026-12-09-action-pins` informational step, and
+  the local `0.90.0` tag was restamped to the orgs rejoin merge `508990380` (not pushed). The orgs
+  `0.90.0` seal was deleted locally and remotely, the split branch republished to `2f753465442a`,
+  and the orgs seal recreated; `make release-check-module-seals` passes twelve of twelve. Phase 4a
+  passed on the split branches (all-module apply, migrations, health/ready 200, public routes, the
+  orgs admin index/add 200) and the override-free candidate applied from the sealed tags; Phase 4b
+  was deferred by maintainer decision on the recorded experto-ai-web and bap-web handoffs. The
+  release tier ran on this tree: the CLI E2E lane flaked under the concurrent `make ci-e2e`
+  (`Failed to start services`) and passed alone and serially; the other ci-e2e lanes and
+  `make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1` are green. Tag push, site binding,
+  TestPyPI/PyPI promotion and the Phase 7 closeout remain the operator's. The tree with SA620
+  passed the unmodified `make check` before its merge-back; the per-task gates are focused
+  evidence, not waivers.
   **Files** `CHANGELOG.md`, `docs/releases/`, version pins. **Acceptance:** the actual tag candidate
   passes installed and generated behavior, the normal promotion verifies TestPyPI, and the Phase 7
   live closeout matches every expected release file on both indexes (PyPI alone only on the
