@@ -207,44 +207,49 @@ publication. Upstream-only improvements that do not affect those operations go a
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA397 | Release v0.90 | 1 | — | Required |
+| SA622 | Release-gate: hook-proof closeout git fixtures | 1 | — | Required |
+| SA623 | Release-gate: one shared verification workflow | 1 | SA622 | Required |
+| SA624 | Release-gate: rewrite the delivery procedure | 1 | SA623 | Required |
+| SA397 | Release v0.90 | 1 | SA622, SA623, SA624 | Required |
 
-A dash means the task consumes no other open task. Table order adds no edges. SA619, SA620 and
-SA621 merged into `v90` on their own on 2026-12-09 after clean reviews and their focused gates;
-the SA620 tree passed the unmodified `make check` before its merge
-([validation policy](validation_policy.md#candidate-review-and-integration)). Track N uses
-`../quickscale-wt-trackN`. Integrate migration and publication work into `v90` and post-release
-work into `v91`. The readiness tool reports the written queue head and its open dependencies.
-If an idle track's head is blocked, move an eligible task to the queue head and sync the board
-before starting it. Use an earlier eligible phase first. When an earlier phase has only blocked
-work, temporarily move its blocked entries behind the selected task in the board while keeping
-their delivery phase in their task bodies. Check the task's integration branch and release
-eligibility before starting. Leave an in-progress track and its queue head in place. Validate
-publication work against a stable fixture revision while migration work changes product files. Prepare
-separate databases, Compose projects, ports and build output paths. Shared validation runs after
-a join and reads the merged files.
+A dash means the task consumes no other open task. Table order adds no edges. SA622–SA624 touch
+release/CI proof, which is Track 2's area, but sit on Track 1 because they gate SA397: they run in
+the main checkout on `v90`, since both track worktrees hold `v91` deliveries. SA619, SA620 and SA621
+merged into `v90` on their own on 2026-12-09 after clean reviews and their focused gates; the SA620
+tree passed the unmodified `make check` before its merge ([validation
+policy](validation_policy.md#candidate-review-and-integration)). Track N uses
+`../quickscale-wt-trackN`. Integrate migration and publication work into `v90` and post-release work
+into `v91`. The readiness tool reports the written queue head and its open dependencies. If an idle
+track's head is blocked, move an eligible task to the queue head and sync the board before starting
+it. Use an earlier eligible phase first. When an earlier phase has only blocked work, temporarily
+move its blocked entries behind the selected task in the board while keeping their delivery phase in
+their task bodies. Check the task's integration branch and release eligibility before starting.
+Leave an in-progress track and its queue head in place. Validate publication work against a stable
+fixture revision while migration work changes product files. Prepare separate databases, Compose
+projects, ports and build output paths. Shared validation runs after a join and reads the merged
+files.
 
 ### Track board
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | SA397 | — |
+| 1 | — | SA622 → SA623 → SA624 → SA397 | — |
 | 2 | — | — | — |
 | 3 | — | — | — |
 | 4 | — | — | — |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► SA397 ► —
+Track 1: — ► SA622 → SA623 … SA397 ► —
 Track 2: — ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: none ready
+Next ready work: SA622 (Track 1)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA397 | in progress; SA397 candidate restamped and orgs resealed 2026-12-09 — release tier, site binding, publication and Phase 7 closeout remain with the operator | yes: SA397 (candidate restamped and seals refreshed 2026-12-09; publication, site binding and Phase 7 closeout await the operator) | release tier on the final tagged tree: installed and generated behavior; TestPyPI promotion and Phase 7 live closeout | into `v90`, then the tagged history into `main`; tag push, site binding and upload are operator-gated | — |
+| 1 | SA622 | yes: no open dependency | yes: SA622 (scope, files, acceptance and Tier set; SA397 paused after the develop CI failure, resumes after SA624) | focused pytest + `make check-gate-suites`; hosted run on the pushed `v90` | into `v90`, serialized queue; the `v90` push is operator-gated | — |
 | 2 | — | no queued work | — | — | — | — |
 | 3 | — | no queued work | — | — | — | — |
 | 4 | — | no queued work | — | — | — | — |
@@ -331,6 +336,78 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 - [x] **SA620 — Release-gate: split the orgs admin module below the quality cap. Tier 2-full, Track 1.**
 
+- [ ] **SA622 — Release-gate: make the closeout git fixtures immune to ambient hooks on current Git. Tier 2-fast, Track 1.**
+  **Scope:** every git call in the `scripts/test_check_release_closeout.py` fixture helpers
+  (`_run_git`, `_commit_and_tag`, including `init` and `add`) runs with an isolated configuration
+  (an empty hooks directory that exists before `init`, signing off, a fixed identity), so an
+  ambient `core.hooksPath`, signing or identity cannot affect it on any supported Git. Sweep the
+  other `scripts/test_*.py` git fixtures for the same pattern and fix only real instances.
+  Evidence: the first `develop` push of the candidate (GitHub run 48623419981, `f45faded8`) failed
+  only `test_git_fixtures_ignore_ambient_signing`: the runner's git 2.56.1 runs the ambient
+  `reference-transaction` hook during `git init`; local git 2.43 does not, so `v90` was green locally.
+  **Files** `scripts/test_check_release_closeout.py`, plus any swept test fixture found.
+  **Acceptance:** the test passes locally and `make check-gate-suites` passes; where Docker is
+  available, the failure reproduces under a current Git (git 2.56 or later in a container) before
+  the fix and passes after it. That reproduction is evidence, not a prerequisite.
+  **Dependencies:** none. **Sizing:** Tier 2-fast: one known test fixture, focused checks; no
+  CHANGELOG line (test-only).
+  **Gate:** the focused pytest and `make check-gate-suites`; the final proof is the hosted run on
+  the pushed `v90` (operator push).
+  why → v0.90 release gate (develop CI run 48623419981)
+
+- [ ] **SA623 — Release-gate: one shared verification workflow for release branches, develop, main and the tag. Tier 2-full, Track 1.**
+  **Scope:** a reusable `.github/workflows/verify.yml` (`workflow_call`) holds every non-publishing
+  check: today's `ci.yml` jobs (already including the PostgreSQL integration suite and the combined
+  coverage with backups), the gates only the tag runs today (`frontend-proof`, module-seal
+  freshness, and `ui-snapshots`, which otherwise runs only in E2E), the E2E jobs, one
+  release-candidate build with its manifest and core-manifest checks, and `smoke-install` on that
+  candidate. The plan settles how seal freshness and the candidate checks behave on a branch that is
+  not stamped yet (`develop`, `v91` before its stamp) without weakening them on a stamped one.
+  `ci.yml` calls it on push to `main`, `develop` and release branches (`v[0-9]*`) and on pull
+  requests into `develop` and `main`, with concurrency cancelling superseded runs. `publish.yml`
+  becomes tag/`VERSION` verification, then `uses: verify.yml` (the tag reruns the same checks, user
+  decision 2026-12-10), then TestPyPI, PyPI, index verification and the GitHub Release, publishing
+  the candidate artifact that `verify.yml` built (one build, no second copy). `e2e.yml` keeps only
+  `workflow_dispatch` or is retired into `verify.yml`. One vintage-gate base-ref rule serves every
+  context. The jobs stay generated from `scripts/gate_registry.json` through `sync_ci_gate_jobs.py`,
+  and `check_gate_parity.py` fails when `publish.yml` carries a gate step outside `verify.yml` and
+  the publication allowlist. This removes the second gate list instead of adding a station.
+  **Threat model:** interruption at any job, then a re-run of the workflow; actors: GitHub-hosted
+  runners and the maintainer pushing branches and tags; out of scope: self-hosted runners and forks.
+  **Files** `.github/workflows/verify.yml` (new), `ci.yml`, `publish.yml`, `e2e.yml`,
+  `scripts/gate_registry.json`, `scripts/_sync_ci_gate_publish.py`, `_sync_ci_gate_regions.py`,
+  `_sync_ci_gate_e2e.py`, `_sync_ci_gate_core.py`, `scripts/check_gate_parity.py` and their tests;
+  split under **Slice size** if discovery exceeds it, generator first.
+  **Acceptance:** `make check-gate-parity`, `make check-workflow-security` and
+  `make check-gate-suites` pass; `publish.yml` has no non-publication gate of its own; a `v90` push
+  (operator) runs `verify.yml` green on GitHub, E2E and the candidate smoke included.
+  **Dependencies:** SA622 (the branch run must be green to accept). **Sizing:** Tier 2-full: shared
+  CI infrastructure and its generator; no CHANGELOG line (process only, as SA621).
+  **Gate:** release tier, plus the green hosted `v90` run.
+  why → user decision 2026-12-10: catch every issue on the release branch, tag adds only publication
+
+- [ ] **SA624 — Release-gate: rewrite the delivery procedure around branch-first verification. Tier 2-fast, Track 1.**
+  **Scope:** `publish_procedure.md` becomes step by step: (1) task branches merge into the release
+  branch after their local gates; (2) push the release branch and fix there until `verify.yml` is
+  green on GitHub; (3) stamp and seal, push, green on the stamped tree (restamp on any package or
+  module change); (4) `git merge --no-ff <release> -m "vX.Y.Z: QuickScale X.Y.Z"` into `develop` and
+  push, as confirmation only; (5) `git tag -a X.Y.Z -m "vX.Y.Z: QuickScale X.Y.Z"` on that merge and
+  `git push origin X.Y.Z`, the irreversible publish (this replaces Phase 2's lightweight local tag);
+  (6) bring `main` to the tagged merge through the Phase 7 release pull request from `develop`, with
+  the closeout record attached. Failure loop: fix on the release branch, re-merge with the same
+  message and move the local tag with `git tag -f -a`; never move a pushed tag and never `git push
+  --tags`. `validation_policy.md` names the hosted `verify.yml` run on the release branch as the
+  authoritative release evidence and local `make check` and the release tier as the pre-push filter;
+  this file's Rules (**Closeout**, **Execution model**) point to it, and SA397's scope follows the
+  new steps (publication runs from the `develop` merge, not from `v90`).
+  **Files** `docs/technical/publish_procedure.md`, `docs/technical/validation_policy.md`,
+  `docs/technical/roadmap.md` (Rules wording and SA397 scope). No CHANGELOG line (process only,
+  as SA621).
+  **Acceptance:** the procedure matches the delivered workflows and every command in it runs as
+  written; doc checks pass. **Dependencies:** SA623. **Sizing:** Tier 2-fast: docs that describe
+  delivered behavior. **Gate:** task tier.
+  why → user decision 2026-12-10
+
 - [ ] **SA397 — Release v0.90. Tier 2-full, Track 1.**
   **Scope:** consume the final site evidence and the SA547/SA577 publication proof. Follow
   [publish Phases 6–7](publish_procedure.md#phase-6--publish) on `v90` using the stamped,
@@ -392,11 +469,23 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   TestPyPI/PyPI promotion and the Phase 7 closeout remain the operator's. The tree with SA620
   passed the unmodified `make check` before its merge-back; the per-task gates are focused
   evidence, not waivers.
+  **Progress 2026-12-10 — develop merge failed hosted CI; branch-first verification first.** The
+  release wording was restamped as `c746037ed` and `v90` merged into `develop` as `f45faded8`
+  ("v0.90.0: QuickScale 0.90.0", pushed), with a local annotated `0.90.0` tag on it (not pushed).
+  The develop CI run (48623419981) failed `test_git_fixtures_ignore_ambient_signing`, which passes
+  on local git 2.43 but not on the runner's git 2.56 (SA622). The CHANGELOG and release note say
+  "released 2026-12-10"; change the date if publication falls on another day. Both site
+  bindings are prepared on local `bind/0.90.0-final` branches (orgs moved to the `2f7534654` seal,
+  core wheel `27c2daf03004290eb276f4d98cb585a1c0204535dc61761963b2a85c6cfe3abe`, `make check` and
+  `make prod-local` green; not pushed or deployed; experto-ai-web's hand-patched orgs `admin.py`
+  was restored from the seal). After SA622–SA624 land, merge `v90` into `develop` again with the
+  same message and move the local tag; with no package change there is no reseal and the site
+  wheels stay valid (recheck the core wheel digest).
   **Files** `CHANGELOG.md`, `docs/releases/`, version pins. **Acceptance:** the actual tag candidate
   passes installed and generated behavior, the normal promotion verifies TestPyPI, and the Phase 7
   live closeout matches every expected release file on both indexes (PyPI alone only on the
   documented production-only route).
-  **Dependencies:** none (SA620 landed). **Sizing:** release mechanics only. **Gate:** release tier.
+  **Dependencies:** SA622, SA623, SA624. **Sizing:** release mechanics only. **Gate:** release tier.
   **Audit** `independently-rebuilt-release-candidates`. why → finish-line goal 2
 
 ### Track 2 — Release-gate docs split
@@ -427,6 +516,18 @@ Post-release watches are in the [v0.91 backlog](roadmap-v91.md#deferred-and-moni
 | Coherence policy questions and companion leads | 1–3 | Escalate the blog missing-org fallback and orgs confirmation policy before changing those user-visible behaviors (Track 2). Use SA557 for the scoped snapshot casts. Revisit contract `minimum` semantics before any historical pin sweep that would change compatibility (Track 1), and template translation scope when a localization consumer exists (Track 1). Validate remaining hand-offs at their owning seam before promotion, including first observed stuck backup dispatch or lost delivery (Tracks 3 and 2), a measured SDK latency breach (Track 2), and a site-owned override preventing the Billing and Forms fixes from reaching the site (the site ports; the procedure's [port and configuration](project_migration_procedure.md#port-and-configuration) edge cases name the masking surfaces). The `http-api-shape` coverage watch stays. |
 | Unresolved restore attempts block recovery entries (tech `restore-retry-cannot-clear-after-unresolved-attempt`) | 3 | A real recovery needs to clear an attempt after the writer is proved stopped, or the writer authority fencing watch in the v0.91 backlog is promoted and its isolated proofs land. Until then the M5 runbook keeps deployment blocked and escalates. |
 
+- `quickscale update` records `informational` contract steps (here the 2026-12-09 CI action pins and
+  the React lockfile advisories) as adopted without any site file changing; both sites still had the
+  old pins and lock until adopted by hand. Recording should say "acknowledged", or the step should
+  carry a content check. (found in SA397)
+- `make build` writes the build directory's absolute path into the `quickscale_cli` wheel's
+  `quickscale-core` requirement, so a locally built CLI wheel's digest depends on where it was built
+  and its bundle cannot be installed without `--no-deps`; the publish build rewrites the requirement.
+  This likely explains the content-identical, byte-different CLI wheel in SA396 (a2). (found in SA397)
+- `quickscale update --allow-local-changes` over an embedded module whose local edit equals an
+  upstream change merged by subtree kept both copies: experto-ai-web's orgs `admin.py` gained a
+  duplicate `_render_in_scope` definition with lint and tests still green; it was restored from
+  the seal by hand. (found in SA397)
 - `quickscale status` reports a project with a pending apply recovery as clean applied state; `quickscale apply` and `quickscale deploy railway` are the detecting boundaries. (found in SA579)
 - The backups adapter reads its retained-report catalog before the engine's empty-target preflight, so a genuinely schema-empty replacement target fails closed; successful schema-empty support is a Track 3 follow-up deferred to the v91 owner. (found in SA448)
 - The hashed media owner is not bound to the exact backend image reference through Apply's census handoff and dispatch; the child recomputes the owner and can differ after `QS_RESOURCE_PREFIX` injection. A CLI package fix, so D1 places it after release; deferred to v91 by the 2026-11-30 triage. (found in SA448)
