@@ -101,8 +101,19 @@ def frozen_manifest(modules_fixture: Path, manifest_path: Path) -> Path:
 
 def _git(repo: Path, *args: str) -> str:
     """Run one Git command in *repo* and return its stdout."""
+    hooks = repo.parent / f"{repo.name}-empty-hooks"
+    hooks.mkdir(parents=True, exist_ok=True)
     result = subprocess.run(
-        ["git", *args],
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={hooks}",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "tag.gpgsign=false",
+            *args,
+        ],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -180,6 +191,11 @@ def _shallow_clone_of(
     """Clone *origin* at depth 1 with no tags and install it as the gate's Git root."""
     clone = tmp_path / name
     _git(tmp_path, "clone", "--depth=1", "--no-tags", "-q", origin.as_uri(), str(clone))
+    # The gate's own fetch in this clone is not a fixture-helper call, so the
+    # empty hooks dir must be the clone's local config, not only a -c flag.
+    hooks = tmp_path.parent / f"{tmp_path.name}-empty-hooks"
+    hooks.mkdir(parents=True, exist_ok=True)
+    _git(clone, "config", "core.hooksPath", str(hooks))
     monkeypatch.setattr(check_migration_freeze, "REPO_ROOT", clone)
     return clone
 

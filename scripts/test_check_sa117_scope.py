@@ -138,13 +138,34 @@ def _write_inventory(
     (root / "poetry.lock").write_text(_lock(version, content_hash=lock_hash), encoding="utf-8")
 
 
+def _git(root: pathlib.Path, *args: str) -> subprocess.CompletedProcess[str]:
+    hooks = root.parent / f"{root.name}-empty-hooks"
+    hooks.mkdir(parents=True, exist_ok=True)
+    return subprocess.run(
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={hooks}",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "tag.gpgsign=false",
+            *args,
+        ],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+
 def _git_init_commit(root: pathlib.Path, message: str = "baseline") -> None:
     """Initialize *root* and commit its current tree."""
-    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
-    subprocess.run(["git", "config", "user.email", "test@example.invalid"], cwd=root, check=True)
-    subprocess.run(["git", "config", "user.name", "SA117 tests"], cwd=root, check=True)
-    subprocess.run(["git", "add", "."], cwd=root, check=True)
-    subprocess.run(["git", "commit", "-qm", message], cwd=root, check=True)
+    _git(root, "init", "-q")
+    _git(root, "config", "user.email", "test@example.invalid")
+    _git(root, "config", "user.name", "SA117 tests")
+    _git(root, "add", ".")
+    _git(root, "commit", "-qm", message)
 
 
 @pytest.fixture
@@ -592,13 +613,11 @@ class TestInventoryContract:
         root.mkdir()
         _write_inventory(root, "1.2.3")
         (root / "quickscale_modules/auth/module.yml").unlink()
-        subprocess.run(["git", "init", "-q"], cwd=root, check=True)
-        subprocess.run(
-            ["git", "config", "user.email", "test@example.invalid"], cwd=root, check=True
-        )
-        subprocess.run(["git", "config", "user.name", "SA117 tests"], cwd=root, check=True)
-        subprocess.run(["git", "add", "."], cwd=root, check=True)
-        subprocess.run(["git", "commit", "-qm", "partial baseline"], cwd=root, check=True)
+        _git(root, "init", "-q")
+        _git(root, "config", "user.email", "test@example.invalid")
+        _git(root, "config", "user.name", "SA117 tests")
+        _git(root, "add", ".")
+        _git(root, "commit", "-qm", "partial baseline")
         _write_inventory(root, "2.3.4")
 
         output = tmp_path / "evidence.json"
@@ -781,13 +800,11 @@ class TestStrictParsers:
         _write_inventory(root, "1.2.3")
         (root / "quickscale_modules/auth/module.yml").unlink()
         (root / "quickscale_modules/auth/module.yml").symlink_to("../blog/module.yml")
-        subprocess.run(["git", "init", "-q"], cwd=root, check=True)
-        subprocess.run(
-            ["git", "config", "user.email", "test@example.invalid"], cwd=root, check=True
-        )
-        subprocess.run(["git", "config", "user.name", "SA117 tests"], cwd=root, check=True)
-        subprocess.run(["git", "add", "."], cwd=root, check=True)
-        subprocess.run(["git", "commit", "-qm", "bad baseline"], cwd=root, check=True)
+        _git(root, "init", "-q")
+        _git(root, "config", "user.email", "test@example.invalid")
+        _git(root, "config", "user.name", "SA117 tests")
+        _git(root, "add", ".")
+        _git(root, "commit", "-qm", "bad baseline")
         (root / "quickscale_modules/auth/module.yml").unlink()
         (root / "quickscale_modules/auth/module.yml").write_text(
             'name: auth\nversion: "2.3.4"\n', encoding="utf-8"
@@ -1121,30 +1138,20 @@ class TestBundledSnapshotDerivation:
         assert snapshots
         for snapshot in snapshots:
             (root / snapshot).unlink()
-        subprocess.run(["git", "init", "-q"], cwd=root, check=True)
-        subprocess.run(["git", "add", "-A"], cwd=root, check=True)
-        subprocess.run(
-            [
-                "git",
-                "-c",
-                "user.name=fixture",
-                "-c",
-                "user.email=fixture@example.com",
-                "commit",
-                "-q",
-                "-m",
-                "fixture",
-            ],
-            cwd=root,
-            check=True,
+        _git(root, "init", "-q")
+        _git(root, "add", "-A")
+        _git(
+            root,
+            "-c",
+            "user.name=fixture",
+            "-c",
+            "user.email=fixture@example.com",
+            "commit",
+            "-q",
+            "-m",
+            "fixture",
         )
-        sha = subprocess.run(
-            ["git", "rev-parse", "HEAD"],
-            cwd=root,
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout.strip()
+        sha = _git(root, "rev-parse", "HEAD").stdout.strip()
 
         contents = sa117_scope._git_baseline_contents(root, sha, paths)
 

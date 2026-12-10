@@ -20,8 +20,19 @@ REGISTRY = REPO_ROOT / "scripts" / "gate_registry.json"
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    hooks = repo.parent / f"{repo.name}-empty-hooks"
+    hooks.mkdir(parents=True, exist_ok=True)
     return subprocess.run(
-        ["git", *args],
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={hooks}",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "tag.gpgsign=false",
+            *args,
+        ],
         cwd=repo,
         capture_output=True,
         text=True,

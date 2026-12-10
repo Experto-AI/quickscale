@@ -59,8 +59,37 @@ def _digest(path: Path) -> str:
 
 
 def _run_git(repo: Path, *arguments: str) -> str:
+    # The empty hooks directory must exist before `init`: on current Git the
+    # init ref transaction runs a reference-transaction hook, and an ambient
+    # core.hooksPath would otherwise run (and fail) it. Every call carries
+    # the same isolated config so ambient signing or identity cannot leak in.
+    hooks = repo.parent / f"{repo.name}-empty-hooks"
+    hooks.mkdir(parents=True, exist_ok=True)
     completed = subprocess.run(
-        ["git", "-C", str(repo), *arguments],
+        [
+            "git",
+            "-C",
+            str(repo),
+            "-c",
+            f"core.hooksPath={hooks}",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "tag.gpgsign=false",
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "author.name=Test",
+            "-c",
+            "author.email=test@example.com",
+            "-c",
+            "committer.name=Test",
+            "-c",
+            "committer.email=test@example.com",
+            *arguments,
+        ],
         check=True,
         capture_output=True,
         text=True,
@@ -71,35 +100,10 @@ def _run_git(repo: Path, *arguments: str) -> str:
 def _commit_and_tag(repo: Path, tag: str | None) -> str:
     """Commit the fixture repo and return its HEAD revision."""
     _run_git(repo, "init")
-    hooks = repo / ".git" / "empty-hooks"
-    hooks.mkdir(exist_ok=True)
     _run_git(repo, "add", ".")
-    _run_git(
-        repo,
-        "-c",
-        "commit.gpgsign=false",
-        "-c",
-        "tag.gpgsign=false",
-        "-c",
-        f"core.hooksPath={hooks}",
-        "-c",
-        "user.name=Test",
-        "-c",
-        "user.email=test@example.com",
-        "commit",
-        "-m",
-        "fixture",
-    )
+    _run_git(repo, "commit", "-m", "fixture")
     if tag is not None:
-        _run_git(
-            repo,
-            "-c",
-            "tag.gpgsign=false",
-            "-c",
-            f"core.hooksPath={hooks}",
-            "tag",
-            tag,
-        )
+        _run_git(repo, "tag", tag)
     return _run_git(repo, "rev-parse", "HEAD")
 
 
@@ -1061,6 +1065,8 @@ def test_git_fixtures_ignore_ambient_signing(tmp_path: Path, monkeypatch) -> Non
         f"[core]\n\thooksPath = {hooks}\n"
         "[commit]\n\tgpgsign = true\n[tag]\n\tgpgsign = true\n"
         "[user]\n\tname = Ambient\n\temail = ambient@example.com\n"
+        "[author]\n\tname = Ambient Author\n\temail = ambient-author@example.com\n"
+        "[committer]\n\tname = Ambient Committer\n\temail = ambient-committer@example.com\n"
         "[gpg]\n\tprogram = false\n",
         encoding="utf-8",
     )
@@ -1068,6 +1074,9 @@ def test_git_fixtures_ignore_ambient_signing(tmp_path: Path, monkeypatch) -> Non
     tagged = _make_repo(tmp_path / "tagged")
     _commit_and_tag(tagged, RELEASE_VERSION)
     assert _run_git(tagged, "tag", "--points-at", "HEAD").strip() == RELEASE_VERSION
+    assert _run_git(tagged, "log", "-1", "--format=%an <%ae>|%cn <%ce>") == (
+        "Test <test@example.com>|Test <test@example.com>"
+    )
     untagged = _make_repo(tmp_path / "untagged")
     _commit_and_tag(untagged, None)
     assert _run_git(untagged, "tag", "--points-at", "HEAD").strip() == ""

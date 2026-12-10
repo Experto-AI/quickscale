@@ -170,11 +170,26 @@ _RUNTIME_WATCH_FIELD = "runtime_watch_since: '0.89.0'\n"
 _DECLARATION_WITH_RUNTIME_WATCH = _RUNTIME_WATCH_FIELD + "steps: []\n"
 
 
+def _empty_hooks(repo: Path) -> Path:
+    hooks = repo.parent / f"{repo.name}-empty-hooks"
+    hooks.mkdir(parents=True, exist_ok=True)
+    return hooks
+
+
 def _git(
     repo: Path, *args: str, env: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["git", *args],
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={_empty_hooks(repo)}",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "tag.gpgsign=false",
+            *args,
+        ],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -659,7 +674,15 @@ def test_pre_boundary_runtime_merge_resolution_passes(
     _git(repo, "checkout", "-q", "-")
     _commit(repo, "main rewrites the defaults", {RUNTIME_SETTINGS: _RUNTIME_DEFAULTS_MAIN})
     conflict = subprocess.run(
-        ["git", "merge", "feature"],
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={_empty_hooks(repo)}",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "feature",
+        ],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -801,7 +824,15 @@ def test_merge_resolution_runtime_change_without_step_fails(
     _git(repo, "checkout", "-q", "-")
     _commit(repo, "main rewrites the defaults", {RUNTIME_SETTINGS: _RUNTIME_DEFAULTS_MAIN})
     conflict = subprocess.run(
-        ["git", "merge", "feature"],
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={_empty_hooks(repo)}",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "feature",
+        ],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -895,7 +926,15 @@ def test_merge_resolution_reworded_manifest_step_fails(
     _commit(repo, "feature manifest step", {manifest_path: _MANIFEST_REWORDED})
     _git(repo, "checkout", "-q", "-")
     subprocess.run(
-        ["git", "merge", "feature"],
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={_empty_hooks(repo)}",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "feature",
+        ],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -922,7 +961,17 @@ def test_clean_merge_combining_one_id_across_branches_fails(
     _git(repo, "checkout", "-q", "-")
     _commit(repo, "main declares a project step", {DECLARATION: _CLEAN_MERGE_DECLARATION})
     subprocess.run(
-        ["git", "merge", "feature", "-m", "merge feature"],
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={_empty_hooks(repo)}",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "feature",
+            "-m",
+            "merge feature",
+        ],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -950,7 +999,17 @@ def test_clean_merge_with_distinct_ids_passes(
     _git(repo, "checkout", "-q", "-")
     _commit(repo, "main declares a project step", {DECLARATION: _CLEAN_MERGE_DECLARATION})
     subprocess.run(
-        ["git", "merge", "feature", "-m", "merge feature"],
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={_empty_hooks(repo)}",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "feature",
+            "-m",
+            "merge feature",
+        ],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -973,7 +1032,15 @@ def test_merge_resolution_simultaneous_id_collision_fails(
     _commit(repo, "feature manifest step", {SOURCE_MANIFEST: _MANIFEST_REWORDED})
     _git(repo, "checkout", "-q", "-")
     subprocess.run(
-        ["git", "merge", "feature"],
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={_empty_hooks(repo)}",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "feature",
+        ],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -1021,7 +1088,17 @@ def test_merge_resolution_inheriting_a_renewed_step_passes(
     _git(repo, "checkout", "-q", "-")
     _commit(repo, "main docs tweak", {"docs/readme.md": "hello\n"})
     subprocess.run(
-        ["git", "merge", "feature", "-m", "merge feature"],
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={_empty_hooks(repo)}",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "feature",
+            "-m",
+            "merge feature",
+        ],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -1053,7 +1130,15 @@ def test_merge_resolution_keeping_an_inherited_step_passes(
     )
     _git(repo, "checkout", "-q", "-")
     subprocess.run(
-        ["git", "merge", "feature"],
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={_empty_hooks(repo)}",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "feature",
+        ],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -1384,7 +1469,15 @@ def _conflicted_merge(repo: Path, base: str) -> None:
     _commit(repo, "feature template change", {SETTINGS_TEMPLATE: "feature\n"})
     _git(repo, "checkout", "-q", "-")
     subprocess.run(
-        ["git", "merge", "feature"],
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={_empty_hooks(repo)}",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "feature",
+        ],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -2444,7 +2537,15 @@ def test_merge_delete_modify_region_resolution_does_not_crash(
         },
     )
     conflict = subprocess.run(
-        ["git", "merge", "feature"],
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={_empty_hooks(repo)}",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "feature",
+        ],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -2990,7 +3091,15 @@ def test_staged_merge_checks_the_boundary_from_the_other_parent(
         {DECLARATION: ("runtime_watch_since: '0.90.0'\nstep_classes_since: '0.90.0'\nsteps: []\n")},
     )
     conflict = subprocess.run(
-        ["git", "merge", "feature"],
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={_empty_hooks(repo)}",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "feature",
+        ],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -3746,7 +3855,15 @@ def test_staged_merge_identity_boundary_from_merge_head_fails(
         },
     )
     conflict = subprocess.run(
-        ["git", "merge", "feature"],
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={_empty_hooks(repo)}",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "feature",
+        ],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -3799,7 +3916,15 @@ def test_merge_resolution_semantic_rewrite_fails(
         },
     )
     conflict = subprocess.run(
-        ["git", "merge", "feature"],
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={_empty_hooks(repo)}",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "feature",
+        ],
         cwd=repo,
         capture_output=True,
         text=True,

@@ -429,58 +429,64 @@ def test_accepts_checked_ticket_outside_open_schedule() -> None:
     state.validate(closed)
 
 
+def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    hooks = repo.parent / f"{repo.name}-empty-hooks"
+    hooks.mkdir(parents=True, exist_ok=True)
+    return subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo),
+            "-c",
+            f"core.hooksPath={hooks}",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "tag.gpgsign=false",
+            *args,
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+
 def _git_worktree_with_roadmap(tmp_path: Path, track: str = "1") -> tool.Worktree:
     worktree = _git_worktree(tmp_path, track)
     path = worktree.path / "docs/technical/roadmap.md"
     path.parent.mkdir(parents=True)
     path.write_text(ROADMAP_TEXT)
-    subprocess.run(
-        ["git", "-C", str(worktree.path), "add", str(path)],
-        check=True,
-        capture_output=True,
+    _git(worktree.path, "add", str(path))
+    _git(
+        worktree.path,
+        "-c",
+        "user.email=tests@example.com",
+        "-c",
+        "user.name=Tests",
+        "commit",
+        "-m",
+        "roadmap",
     )
-    subprocess.run(
-        [
-            "git",
-            "-C",
-            str(worktree.path),
-            "-c",
-            "user.email=tests@example.com",
-            "-c",
-            "user.name=Tests",
-            "commit",
-            "-m",
-            "roadmap",
-        ],
-        check=True,
-        capture_output=True,
-    )
-    subprocess.run(["git", "-C", str(worktree.path), "branch", "-f", "v90", "HEAD"], check=True)
+    _git(worktree.path, "branch", "-f", "v90", "HEAD")
     return worktree
 
 
 def _git_worktree(tmp_path: Path, track: str = "1") -> tool.Worktree:
     repo = tmp_path / f"quickscale-wt-track{track}"
     repo.mkdir()
-    subprocess.run(["git", "init", "-q", str(repo)], check=True)
-    subprocess.run(
-        [
-            "git",
-            "-C",
-            str(repo),
-            "-c",
-            "user.email=tests@example.com",
-            "-c",
-            "user.name=Tests",
-            "commit",
-            "--allow-empty",
-            "-m",
-            "base",
-        ],
-        check=True,
-        capture_output=True,
+    _git(repo, "init", "-q")
+    _git(
+        repo,
+        "-c",
+        "user.email=tests@example.com",
+        "-c",
+        "user.name=Tests",
+        "commit",
+        "--allow-empty",
+        "-m",
+        "base",
     )
-    subprocess.run(["git", "-C", str(repo), "branch", "v90"], check=True)
+    _git(repo, "branch", "v90")
     return tool.Worktree(repo, repo / ".git", "v90")
 
 
@@ -564,11 +570,7 @@ def test_ready_ignores_generated_roadmap_dirt_but_not_body_edits(
         "Before publication. **Files** `shared.py`. staged",
     )
     path.write_text(body)
-    subprocess.run(
-        ["git", "-C", str(worktree.path), "add", str(path)],
-        check=True,
-        capture_output=True,
-    )
+    _git(worktree.path, "add", str(path))
     path.write_text(generated)
     report = tool.ready_report(
         state.parse(ROADMAP_TEXT),
@@ -577,11 +579,7 @@ def test_ready_ignores_generated_roadmap_dirt_but_not_body_edits(
     )
     assert report["tracks"][0]["status"] == "RUNNING"
     path.write_text(generated)
-    subprocess.run(
-        ["git", "-C", str(worktree.path), "reset", "-q", "HEAD", str(path)],
-        check=True,
-        capture_output=True,
-    )
+    _git(worktree.path, "reset", "-q", "HEAD", str(path))
     (worktree.path / "scripts").mkdir()
     (worktree.path / "scripts/x.py").write_text("x")
     report = tool.ready_report(
@@ -596,28 +594,18 @@ def test_ready_ignores_a_generated_post_closure_successor(tmp_path: Path) -> Non
     worktree = _git_worktree_with_roadmap(tmp_path)
     path = worktree.path / "docs/technical/roadmap.md"
     path.write_text(CLOSED_TEXT)
-    subprocess.run(
-        ["git", "-C", str(worktree.path), "add", str(path)],
-        check=True,
-        capture_output=True,
+    _git(worktree.path, "add", str(path))
+    _git(
+        worktree.path,
+        "-c",
+        "user.email=tests@example.com",
+        "-c",
+        "user.name=Tests",
+        "commit",
+        "-m",
+        "closed",
     )
-    subprocess.run(
-        [
-            "git",
-            "-C",
-            str(worktree.path),
-            "-c",
-            "user.email=tests@example.com",
-            "-c",
-            "user.name=Tests",
-            "commit",
-            "-m",
-            "closed",
-        ],
-        check=True,
-        capture_output=True,
-    )
-    subprocess.run(["git", "-C", str(worktree.path), "branch", "-f", "v90", "HEAD"], check=True)
+    _git(worktree.path, "branch", "-f", "v90", "HEAD")
     synced = state.sync_text(CLOSED_TEXT, running={})
     assert tool._diff_confined_to_generated(CLOSED_TEXT, synced) is True
     path.write_text(synced)
@@ -1057,24 +1045,18 @@ def test_cli_reads_a_named_roadmap_and_upstream(
 
 def test_ready_base_option_changes_running_evidence(tmp_path: Path) -> None:
     worktree = _git_worktree(tmp_path)
-    subprocess.run(
-        [
-            "git",
-            "-C",
-            str(worktree.path),
-            "-c",
-            "user.email=tests@example.com",
-            "-c",
-            "user.name=Tests",
-            "commit",
-            "--allow-empty",
-            "-m",
-            "delivery",
-        ],
-        check=True,
-        capture_output=True,
+    _git(
+        worktree.path,
+        "-c",
+        "user.email=tests@example.com",
+        "-c",
+        "user.name=Tests",
+        "commit",
+        "--allow-empty",
+        "-m",
+        "delivery",
     )
-    subprocess.run(["git", "-C", str(worktree.path), "branch", "v91"], check=True)
+    _git(worktree.path, "branch", "v91")
     roadmap = state.parse(ROADMAP_TEXT)
     default = tool.ready_report(roadmap, tracked=set(), worktrees=[worktree])
     assert default["tracks"][0]["status"] == "RUNNING"

@@ -17,8 +17,23 @@ VERSION = "0.89.0"
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    # Isolate ambient hooks/signing: the empty hooks dir exists before any
+    # ref-mutating command, so a hostile global config cannot fail a fixture.
+    hooks = repo.parent / f"{repo.name}-empty-hooks"
+    hooks.mkdir(parents=True, exist_ok=True)
     return subprocess.run(
-        ["git", "-C", str(repo), *args],
+        [
+            "git",
+            "-C",
+            str(repo),
+            "-c",
+            f"core.hooksPath={hooks}",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "tag.gpgsign=false",
+            *args,
+        ],
         capture_output=True,
         text=True,
         check=True,
@@ -29,15 +44,32 @@ def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
 def repository(tmp_path: Path) -> Path:
     """Build a repository with one module, one commit, and a local bare origin."""
     remote = tmp_path / "remote.git"
+    hooks = tmp_path / "empty-hooks"
+    hooks.mkdir(exist_ok=True)
     subprocess.run(
-        ["git", "init", "--bare", str(remote)],
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={hooks}",
+            "init",
+            "--bare",
+            str(remote),
+        ],
         capture_output=True,
         text=True,
         check=True,
     )
     repo = tmp_path / "repo"
     subprocess.run(
-        ["git", "init", "-b", "main", str(repo)],
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={hooks}",
+            "init",
+            "-b",
+            "main",
+            str(repo),
+        ],
         capture_output=True,
         text=True,
         check=True,

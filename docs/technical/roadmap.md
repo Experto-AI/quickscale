@@ -207,12 +207,11 @@ publication. Upstream-only improvements that do not affect those operations go a
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA622 | Release-gate: hook-proof closeout git fixtures | 1 | — | Required |
-| SA623 | Release-gate: one shared verification workflow | 1 | SA622 | Required |
+| SA623 | Release-gate: one shared verification workflow | 1 | — | Required |
 | SA624 | Release-gate: rewrite the delivery procedure | 1 | SA623 | Required |
-| SA397 | Release v0.90 | 1 | SA622, SA623, SA624 | Required |
+| SA397 | Release v0.90 | 1 | SA623, SA624 | Required |
 
-A dash means the task consumes no other open task. Table order adds no edges. SA622–SA624 touch
+A dash means the task consumes no other open task. Table order adds no edges. SA623–SA624 touch
 release/CI proof, which is Track 2's area, but sit on Track 1 because they gate SA397: they run in
 the main checkout on `v90`, since both track worktrees hold `v91` deliveries. SA619, SA620 and SA621
 merged into `v90` on their own on 2026-12-09 after clean reviews and their focused gates; the SA620
@@ -233,23 +232,23 @@ files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | SA622 → SA623 → SA624 → SA397 | — |
+| 1 | — | SA623 → SA624 → SA397 | — |
 | 2 | — | — | — |
 | 3 | — | — | — |
 | 4 | — | — | — |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► SA622 → SA623 … SA397 ► —
+Track 1: — ► SA623 → SA624 … SA397 ► —
 Track 2: — ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: SA622 (Track 1)
+Next ready work: SA623 (Track 1)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA622 | yes: no open dependency | yes: SA622 (scope, files, acceptance and Tier set; SA397 paused after the develop CI failure, resumes after SA624) | focused pytest + `make check-gate-suites`; hosted run on the pushed `v90` | into `v90`, serialized queue; the `v90` push is operator-gated | — |
+| 1 | SA623 | yes: no open dependency | yes: SA623 (scope, files, acceptance and Tier set; SA397 paused after the develop CI failure, resumes after SA624) | release tier plus the green hosted `v90` run | into `v90`, serialized queue; the `v90` push is operator-gated | — |
 | 2 | — | no queued work | — | — | — | — |
 | 3 | — | no queued work | — | — | — | — |
 | 4 | — | no queued work | — | — | — | — |
@@ -336,24 +335,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 - [x] **SA620 — Release-gate: split the orgs admin module below the quality cap. Tier 2-full, Track 1.**
 
-- [ ] **SA622 — Release-gate: make the closeout git fixtures immune to ambient hooks on current Git. Tier 2-fast, Track 1.**
-  **Scope:** every git call in the `scripts/test_check_release_closeout.py` fixture helpers
-  (`_run_git`, `_commit_and_tag`, including `init` and `add`) runs with an isolated configuration
-  (an empty hooks directory that exists before `init`, signing off, a fixed identity), so an
-  ambient `core.hooksPath`, signing or identity cannot affect it on any supported Git. Sweep the
-  other `scripts/test_*.py` git fixtures for the same pattern and fix only real instances.
-  Evidence: the first `develop` push of the candidate (GitHub run 48623419981, `f45faded8`) failed
-  only `test_git_fixtures_ignore_ambient_signing`: the runner's git 2.56.1 runs the ambient
-  `reference-transaction` hook during `git init`; local git 2.43 does not, so `v90` was green locally.
-  **Files** `scripts/test_check_release_closeout.py`, plus any swept test fixture found.
-  **Acceptance:** the test passes locally and `make check-gate-suites` passes; where Docker is
-  available, the failure reproduces under a current Git (git 2.56 or later in a container) before
-  the fix and passes after it. That reproduction is evidence, not a prerequisite.
-  **Dependencies:** none. **Sizing:** Tier 2-fast: one known test fixture, focused checks; no
-  CHANGELOG line (test-only).
-  **Gate:** the focused pytest and `make check-gate-suites`; the final proof is the hosted run on
-  the pushed `v90` (operator push).
-  why → v0.90 release gate (develop CI run 48623419981)
+- [x] **SA622 — Release-gate: make the closeout git fixtures immune to ambient hooks on current Git. Tier 2-fast, Track 1.**
 
 - [ ] **SA623 — Release-gate: one shared verification workflow for release branches, develop, main and the tag. Tier 2-full, Track 1.**
   **Scope:** a reusable `.github/workflows/verify.yml` (`workflow_call`) holds every non-publishing
@@ -381,7 +363,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   **Acceptance:** `make check-gate-parity`, `make check-workflow-security` and
   `make check-gate-suites` pass; `publish.yml` has no non-publication gate of its own; a `v90` push
   (operator) runs `verify.yml` green on GitHub, E2E and the candidate smoke included.
-  **Dependencies:** SA622 (the branch run must be green to accept). **Sizing:** Tier 2-full: shared
+  **Dependencies:** none. **Sizing:** Tier 2-full: shared
   CI infrastructure and its generator; no CHANGELOG line (process only, as SA621).
   **Gate:** release tier, plus the green hosted `v90` run.
   why → user decision 2026-12-10: catch every issue on the release branch, tag adds only publication
@@ -485,7 +467,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   passes installed and generated behavior, the normal promotion verifies TestPyPI, and the Phase 7
   live closeout matches every expected release file on both indexes (PyPI alone only on the
   documented production-only route).
-  **Dependencies:** SA622, SA623, SA624. **Sizing:** release mechanics only. **Gate:** release tier.
+  **Dependencies:** SA623, SA624. **Sizing:** release mechanics only. **Gate:** release tier.
   **Audit** `independently-rebuilt-release-candidates`. why → finish-line goal 2
 
 ### Track 2 — Release-gate docs split
