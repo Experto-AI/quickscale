@@ -31,7 +31,6 @@ from _sync_ci_gate_catalog import (
     E2E_PATHS_END,
     JOB_BEGIN,
     JOB_END,
-    PUBLISH_END,
 )
 
 #: ``(module, facade module name)`` for every private sibling; a sibling must
@@ -618,13 +617,13 @@ def test_e2e_paths_and_make_targets_are_exact() -> None:
 def test_generator_diagnostics_are_exact() -> None:
     """Generator fail-closed diagnostics match the pre-split captures exactly."""
     registry = sync_ci_gate_jobs._parse_registry(sync_ci_gate_jobs.DEFAULT_REGISTRY)
-    workflow = sync_ci_gate_jobs.DEFAULT_WORKFLOW.read_text(encoding="utf-8")
+    workflow = sync_ci_gate_jobs.DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8")
     e2e = sync_ci_gate_jobs.DEFAULT_E2E_WORKFLOW.read_text(encoding="utf-8")
     publish = sync_ci_gate_jobs.DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8")
 
     with pytest.raises(sync_ci_gate_jobs.GeneratorError) as error:
         sync_ci_gate_jobs.expected_workflow_text(workflow.replace(f"{JOB_END}\n", "", 1), registry)
-    assert str(error.value) == "ci.yml: generated marker pairs are incomplete or duplicated"
+    assert str(error.value) == "verify.yml: generated marker pairs are incomplete or duplicated"
 
     marker = workflow.index(JOB_BEGIN)
     wrong_action = workflow[:marker] + workflow[marker:].replace(
@@ -632,12 +631,14 @@ def test_generator_diagnostics_are_exact() -> None:
     )
     with pytest.raises(sync_ci_gate_jobs.GeneratorError) as error:
         sync_ci_gate_jobs.expected_workflow_text(wrong_action, registry)
-    assert str(error.value) == "ci.yml: jobs.module-core-compat action versions/ordering drifted"
+    assert (
+        str(error.value) == "verify.yml: jobs.module-core-compat action versions/ordering drifted"
+    )
 
     changed = workflow.replace("        fetch-depth: 0\n", "", 1)
     with pytest.raises(sync_ci_gate_jobs.GeneratorError) as error:
         sync_ci_gate_jobs.expected_workflow_text(changed, registry)
-    assert str(error.value) == "ci.yml: jobs.commit-testimony-gate checkout step drifted"
+    assert str(error.value) == "verify.yml: jobs.commit-testimony-gate checkout step drifted"
 
     stale = workflow[:marker] + workflow[marker:].replace(
         sync_ci_gate_jobs.CHECKOUT_REF, f"actions/checkout@{'0' * 40}", 1
@@ -653,9 +654,17 @@ def test_generator_diagnostics_are_exact() -> None:
 
     with pytest.raises(sync_ci_gate_jobs.GeneratorError) as error:
         sync_ci_gate_jobs.expected_publish_workflow_text(
-            publish.replace(f"{PUBLISH_END}\n", "", 1), registry
+            publish.replace(
+                "      - name: Publish to PyPI\n", "      - name: Publish to PyPI Renamed\n", 1
+            ),
+            registry,
         )
-    assert str(error.value) == "publish.yml: generated marker pair is incomplete or duplicated"
+    assert str(error.value) == (
+        "publish.yml: jobs.publish-pypi steps are not the publication allowlist: "
+        "expected ['Download release candidate', 'Verify candidate checksums and inventory', "
+        "'Publish to PyPI'], got ['Download release candidate', "
+        "'Verify candidate checksums and inventory', 'Publish to PyPI Renamed']"
+    )
 
     with pytest.raises(sync_ci_gate_jobs.GeneratorError) as error:
         sync_ci_gate_jobs._generated_make_targets(
@@ -746,8 +755,8 @@ def test_parse_diagnostics_are_exact(tmp_path: Path) -> None:
         f"cannot read registry {missing}: [Errno 2] No such file or directory: '{missing}'"
     )
 
-    duplicate = sync_ci_gate_jobs.DEFAULT_WORKFLOW.read_text(encoding="utf-8").replace(
-        "name: CI\n", "name: CI\nname: Duplicate\n", 1
+    duplicate = sync_ci_gate_jobs.DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8").replace(
+        "name: Verify\n", "name: Verify\nname: Duplicate\n", 1
     )
     with pytest.raises(sync_ci_gate_jobs.GeneratorError) as error:
         sync_ci_gate_jobs._parse_workflow(duplicate, "fixture ci.yml")

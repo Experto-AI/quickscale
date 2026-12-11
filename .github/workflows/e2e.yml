@@ -57,6 +57,7 @@ on:
       - 'scripts/provision_installed_venv.sh'
       - 'scripts/_python_requirement.sh'
       - '.github/workflows/ci.yml'
+      - '.github/workflows/verify.yml'
       - '.github/workflows/e2e.yml'
       - 'VERSION'
       - 'README.md'

@@ -3,9 +3,9 @@
 SA259 — Gate wiring currency checker.
 
 ``gate_registry.json`` is the only gate list.  The generated Make include
-(``scripts/gates.mk``), the hosted-job regions and consumer ``needs`` lists in
-``ci.yml``, the E2E allowlist in ``e2e.yml``, the publish workflow's
-gate-step region, the gate-roster table in
+(``scripts/gates.mk``), the hosted-job regions, consumer ``needs`` lists and
+publish-only gate-step regions in ``verify.yml``, the E2E allowlist in
+``e2e.yml``, the publication allowlist on ``publish.yml``, the gate-roster table in
 ``docs/technical/validation_policy.md``, ``scripts/check_ci_locally.sh``'s
 display arms, and the ``Makefile`` gate-help region are all rendered from it by
 ``sync_ci_gate_jobs.py``.  This checker loads the registry through the
@@ -126,7 +126,7 @@ def _generated_drift(registry_path: Path) -> list[tuple[str, str, str]]:
     import sync_ci_gate_jobs as generator
 
     surfaces: tuple[tuple[str, Path, Any], ...] = (
-        ("ci.yml", generator.DEFAULT_WORKFLOW, generator.sync_workflow),
+        ("verify.yml", generator.DEFAULT_VERIFY_WORKFLOW, generator.sync_verify_workflow),
         ("e2e.yml", generator.DEFAULT_E2E_WORKFLOW, generator.sync_e2e_workflow),
         ("publish.yml", generator.DEFAULT_PUBLISH_WORKFLOW, generator.sync_publish_workflow),
         ("scripts/gates.mk", generator.DEFAULT_MAKE_INCLUDE, generator.sync_make_include),

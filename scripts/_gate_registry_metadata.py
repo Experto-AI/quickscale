@@ -26,7 +26,9 @@ _HOSTED_METADATA_KEYS: frozenset[str] = frozenset(
     {"order", "display_name", "check_step_name", "full_history", "postgres_profile"}
 )
 
-_PUBLISH_METADATA_KEYS: frozenset[str] = frozenset({"order", "step_name", "command_prefix", "job"})
+_PUBLISH_METADATA_KEYS: frozenset[str] = frozenset(
+    {"order", "step_name", "command_prefix", "job", "condition"}
+)
 _PUBLISH_JOB_RE = re.compile(r"^[a-z][a-z0-9-]*$")
 
 _LOCAL_METADATA_KEYS: frozenset[str] = frozenset(
@@ -234,6 +236,10 @@ def _validate_publish_metadata(
     if "command_prefix" in metadata:
         _require_single_line_text(
             metadata["command_prefix"], i, gid, "publish.command_prefix", "publish.command_prefix"
+        )
+    if "condition" in metadata:
+        _require_single_line_text(
+            metadata["condition"], i, gid, "publish.condition", "publish.condition"
         )
     if "job" in metadata:
         job = metadata["job"]

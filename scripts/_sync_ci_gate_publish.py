@@ -1,26 +1,28 @@
 #!/usr/bin/env python3
 """
-Private sibling: the publish workflow projection for ``sync_ci_gate_jobs``.
+Private sibling: the verify publish-step projection for ``sync_ci_gate_jobs``.
 
-The publish gate-step regions are rendered from the registry's ``publish``
-context membership and each gate's registry-owned ``publish`` metadata (order,
-step label, optional command prefix, and optional ``job`` placement defaults to
-``test``).  A gate that declares another job gets its own generated region in
-that job, so the hosted release path can run a gate where its proof lives
-without hand-maintained duplication.  The facade re-exports this module's
-names.
+Publish-only gates render as steps in ``verify.yml`` from registry ``publish``
+metadata (order, label, optional command prefix, condition, job placement);
+hosted publish gates run as hosted jobs.  ``publish.yml`` is allowlist-only.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
-from _sync_ci_gate_catalog import publish_markers
+from _sync_ci_gate_catalog import (
+    NON_PUBLICATION_MAKE_TARGETS,
+    PUBLICATION_ALLOWLIST,
+    publish_markers,
+)
 from _sync_ci_gate_core import (
     DEFAULT_PUBLISH_WORKFLOW,
     DEFAULT_REGISTRY,
+    DEFAULT_VERIFY_WORKFLOW,
     GeneratorError,
     _job_steps,
     _line_index,
@@ -76,6 +78,41 @@ def _publish_entries_for_job(
     return [entry for entry in _publish_entries(gates) if _publish_job(entry[0]) == job]
 
 
+def _verify_entries(gates: list[dict[str, Any]]) -> list[tuple[dict[str, Any], str]]:
+    """
+    Return publish-context gates that run as steps in ``verify.yml``.
+
+    A publish-context gate that also declares the hosted context already runs
+    as a hosted job in the same workflow, so only publish-only gates project
+    as steps; rendering both would run the gate twice in one verification.
+    """
+    return [
+        entry for entry in _publish_entries(gates) if "hosted" not in entry[0]["required_contexts"]
+    ]
+
+
+def _verify_jobs(gates: list[dict[str, Any]]) -> list[str]:
+    """Return the verify jobs in the order their first publish-only gate appears."""
+    return list(dict.fromkeys(_publish_job(gate) for gate, _target in _verify_entries(gates)))
+
+
+def _verify_entries_for_job(
+    gates: list[dict[str, Any]], job: str
+) -> list[tuple[dict[str, Any], str]]:
+    """Return the publish-only gates whose generated step belongs to *job*."""
+    return [entry for entry in _verify_entries(gates) if _publish_job(entry[0]) == job]
+
+
+def _publish_condition(gate: dict[str, Any]) -> str | None:
+    """Return one gate's registry-owned step condition, if it declares one."""
+    condition = gate["publish"].get("condition")
+    if condition is None:
+        return None
+    if not isinstance(condition, str) or not condition.strip():
+        raise GeneratorError(f"publish gate {gate['id']!r} has an invalid condition")
+    return condition
+
+
 def _publish_step_name(gate: dict[str, Any]) -> str:
     """Return one gate's registry-owned publish step label."""
     name = gate["publish"]["step_name"]
@@ -99,31 +136,36 @@ def _publish_expected_run(gate: dict[str, Any], make_target: str) -> str:
 
 
 def _render_publish_steps(gates: list[dict[str, Any]], job: str) -> list[str]:
-    """Render the owned publish gate-step lines for *job* in declared order."""
+    """Render the owned publish-only gate-step lines for *job* in declared order."""
     rendered: list[str] = []
-    for index, (gate, make_target) in enumerate(_publish_entries_for_job(gates, job)):
+    for index, (gate, make_target) in enumerate(_verify_entries_for_job(gates, job)):
         if index:
             rendered.append("\n")
         rendered.append(f"      - name: {_publish_step_name(gate)}\n")
+        condition = _publish_condition(gate)
+        if condition is not None:
+            rendered.append(f"        if: {condition}\n")
         rendered.append("        run: |\n")
         for line in _publish_run_lines(gate, make_target):
             rendered.append(f"          {line}\n")
     return rendered
 
 
-def _publish_job_steps_span(lines: list[str], job: str) -> tuple[int, int]:
+def _publish_job_steps_span(
+    lines: list[str], job: str, label: str = "verify.yml"
+) -> tuple[int, int]:
     """Return the ``steps:`` line index and job end of one top-level job."""
-    headers = _top_level_job_headers(lines)
+    headers = _top_level_job_headers(lines, label)
     starts = [index for index, job_id in headers if job_id == job]
     if len(starts) != 1:
-        raise GeneratorError(f"publish.yml: expected exactly one top-level {job} job")
+        raise GeneratorError(f"{label}: expected exactly one top-level {job} job")
     start = starts[0]
     end = next((index for index, _ in headers if index > start), len(lines))
     steps_lines = [
         index for index in range(start + 1, end) if lines[index].rstrip("\n") == "    steps:"
     ]
     if len(steps_lines) != 1:
-        raise GeneratorError(f"publish.yml: {job} job must declare exactly one steps list")
+        raise GeneratorError(f"{label}: {job} job must declare exactly one steps list")
     return steps_lines[0], end
 
 
@@ -153,6 +195,7 @@ def _match_publish_entries(
     lines: list[str],
     entries: list[tuple[int, int]],
     publish_entries: list[tuple[dict[str, Any], str]],
+    label: str = "verify.yml",
 ) -> dict[str, tuple[int, int]]:
     """Locate registry-owned step entries by their exact registry step-name line."""
     located: dict[str, tuple[int, int]] = {}
@@ -161,14 +204,14 @@ def _match_publish_entries(
         needle = f"      - name: {name}\n"
         matches = [entry for entry in entries if needle in "".join(lines[entry[0] : entry[1]])]
         if len(matches) > 1:
-            raise GeneratorError(f"publish.yml: duplicate gate step named {name!r}")
+            raise GeneratorError(f"{label}: duplicate gate step named {name!r}")
         if matches:
             located[gate["id"]] = matches[0]
     return located
 
 
 def _publish_marker_bounds(
-    lines: list[str], gates: list[dict[str, Any]], job: str
+    lines: list[str], gates: list[dict[str, Any]], job: str, label: str = "verify.yml"
 ) -> tuple[int, int, int, int]:
     """Return the validated marker bounds and the enclosing job span."""
     begin_marker, end_marker = publish_markers(job)
@@ -176,22 +219,24 @@ def _publish_marker_bounds(
     ends = _line_index(lines, end_marker)
     if len(begins) != 1 or len(ends) != 1:
         if job == "test":
-            raise GeneratorError("publish.yml: generated marker pair is incomplete or duplicated")
+            raise GeneratorError(f"{label}: generated marker pair is incomplete or duplicated")
         raise GeneratorError(
-            f"publish.yml: generated marker pair for job {job!r} is incomplete or duplicated"
+            f"{label}: generated marker pair for job {job!r} is incomplete or duplicated"
         )
     begin, end = begins[0], ends[0]
     if begin >= end:
-        raise GeneratorError(f"publish.yml: generated marker order for job {job!r} is invalid")
-    steps_line, span_end = _publish_job_steps_span(lines, job)
+        raise GeneratorError(f"{label}: generated marker order for job {job!r} is invalid")
+    steps_line, span_end = _publish_job_steps_span(lines, job, label)
     if not steps_line < begin < end < span_end:
         raise GeneratorError(
-            f"publish.yml: generated markers for job {job!r} are outside the {job} job's steps"
+            f"{label}: generated markers for job {job!r} are outside the {job} job's steps"
         )
     return begin, end, steps_line, span_end
 
 
-def _validate_publish_markers(lines: list[str], gates: list[dict[str, Any]], job: str) -> None:
+def _validate_publish_markers(
+    lines: list[str], gates: list[dict[str, Any]], job: str, label: str = "verify.yml"
+) -> None:
     """
     Prove one job's marker pair owns exactly its registry-owned gate steps.
 
@@ -202,36 +247,34 @@ def _validate_publish_markers(lines: list[str], gates: list[dict[str, Any]], job
     registry gate (a removed gate's leftover step included) still fails closed
     through the exact inside-region comparison.
     """
-    begin, end, steps_line, span_end = _publish_marker_bounds(lines, gates, job)
+    begin, end, steps_line, span_end = _publish_marker_bounds(lines, gates, job, label)
     if not lines[begin + 1].startswith("      - "):
-        raise GeneratorError(f"publish.yml: begin marker for job {job!r} is not adjacent to a step")
-    publish_entries = _publish_entries_for_job(gates, job)
+        raise GeneratorError(f"{label}: begin marker for job {job!r} is not adjacent to a step")
+    publish_entries = _verify_entries_for_job(gates, job)
     if not publish_entries:
-        raise GeneratorError(f"publish.yml: job {job!r} has a generated region but no gates")
+        raise GeneratorError(f"{label}: job {job!r} has a generated region but no gates")
     entries = _publish_step_entries(lines, steps_line, span_end)
-    located = _match_publish_entries(lines, entries, publish_entries)
+    located = _match_publish_entries(lines, entries, publish_entries, label)
     located_entries = [entry for entry in publish_entries if entry[0]["id"] in located]
     if not located_entries:
         raise GeneratorError(
-            f"publish.yml: generated region for job {job!r} holds no registry-owned gate step"
+            f"{label}: generated region for job {job!r} holds no registry-owned gate step"
         )
     starts = [located[gate["id"]][0] for gate, _make_target in located_entries]
     if begin + 1 != starts[0]:
         raise GeneratorError(
-            f"publish.yml: begin marker for job {job!r} is not adjacent to the first gate step"
+            f"{label}: begin marker for job {job!r} is not adjacent to the first gate step"
         )
     last_start, last_end = located[located_entries[-1][0]["id"]]
     if not last_start < end < last_end:
         raise GeneratorError(
-            f"publish.yml: end marker for job {job!r} is not at the gate-step region boundary"
+            f"{label}: end marker for job {job!r} is not at the gate-step region boundary"
         )
     inside = [start for start, _ in entries if begin < start < end]
     if inside != starts:
-        raise GeneratorError(f"publish.yml: marker region for job {job!r} contains non-gate steps")
+        raise GeneratorError(f"{label}: marker region for job {job!r} contains non-gate steps")
     if any("GENERATED:" in line for line in lines[begin + 1 : end]):
-        raise GeneratorError(
-            f"publish.yml: generated region for job {job!r} contains nested markers"
-        )
+        raise GeneratorError(f"{label}: generated region for job {job!r} contains nested markers")
     # A comment line does not end the last step's YAML mapping: step-level
     # content after the end marker still attaches to the final gate step, so
     # it must fail closed instead of riding along unchecked.
@@ -241,28 +284,28 @@ def _validate_publish_markers(lines: list[str], gates: list[dict[str, Any]], job
         for line in trailing
     ):
         raise GeneratorError(
-            f"publish.yml: content after the end marker belongs to the last gate step in {job!r}"
+            f"{label}: content after the end marker belongs to the last gate step in {job!r}"
         )
 
 
 def _bootstrap_publish_markers(
-    lines: list[str], gates: list[dict[str, Any]], job: str
+    lines: list[str], gates: list[dict[str, Any]], job: str, label: str = "verify.yml"
 ) -> list[str]:
     """Wrap the existing registry-owned gate steps for *job* in a marker pair."""
-    publish_entries = _publish_entries_for_job(gates, job)
+    publish_entries = _verify_entries_for_job(gates, job)
     if not publish_entries:
-        raise GeneratorError(f"publish.yml: job {job!r} has no registry-owned gate steps")
-    steps_line, span_end = _publish_job_steps_span(lines, job)
+        raise GeneratorError(f"{label}: job {job!r} has no registry-owned gate steps")
+    steps_line, span_end = _publish_job_steps_span(lines, job, label)
     entries = _publish_step_entries(lines, steps_line, span_end)
-    located = _match_publish_entries(lines, entries, publish_entries)
+    located = _match_publish_entries(lines, entries, publish_entries, label)
     if not located:
-        raise GeneratorError(f"publish.yml: no registry-owned gate steps were found in job {job!r}")
+        raise GeneratorError(f"{label}: no registry-owned gate steps were found in job {job!r}")
     order = [gate["id"] for gate, _make_target in publish_entries if gate["id"] in located]
     entry_index = {entry: index for index, entry in enumerate(entries)}
     indices = [entry_index[located[gate_id]] for gate_id in order]
     if indices != list(range(indices[0], indices[0] + len(indices))):
         raise GeneratorError(
-            f"publish.yml: registry-owned gate steps in job {job!r} are not one contiguous region"
+            f"{label}: registry-owned gate steps in job {job!r} are not one contiguous region"
         )
     region_start = located[order[0]][0]
     region_end = _publish_entry_content_end(lines, *located[order[-1]])
@@ -294,6 +337,7 @@ def _validate_publish_steps(
     publish_entries: list[tuple[dict[str, Any], str]],
     *,
     strict: bool,
+    label: str = "verify.yml",
 ) -> list[tuple[str, int, str]]:
     """Validate every registry-owned step and return its ``(job, index, gate_id)`` rows."""
     located: list[tuple[str, int, str]] = []
@@ -301,34 +345,33 @@ def _validate_publish_steps(
         step_name = _publish_step_name(gate)
         matches = occurrences[step_name]
         if len(matches) > 1:
-            raise GeneratorError(f"publish.yml: duplicate gate step named {step_name!r}")
+            raise GeneratorError(f"{label}: duplicate gate step named {step_name!r}")
         if not matches:
             if strict:
-                raise GeneratorError(f"publish.yml: gate step named {step_name!r} is missing")
+                raise GeneratorError(f"{label}: gate step named {step_name!r} is missing")
             continue
         job_id, index = matches[0]
         expected_job = _publish_job(gate)
         if job_id != expected_job:
             raise GeneratorError(
-                f"publish.yml: gate step {step_name!r} is in job {job_id!r}, "
-                f"expected {expected_job!r}"
+                f"{label}: gate step {step_name!r} is in job {job_id!r}, expected {expected_job!r}"
             )
         job = jobs.get(job_id)
         if not isinstance(job, dict):
-            raise GeneratorError(f"publish.yml: jobs.{job_id} must be a mapping")
+            raise GeneratorError(f"{label}: jobs.{job_id} must be a mapping")
         steps = _job_steps(job, job_id)
         run = steps[index].get("run")
         if not isinstance(run, str):
-            raise GeneratorError(f"publish.yml: gate step {step_name!r} has no run block")
+            raise GeneratorError(f"{label}: gate step {step_name!r} has no run block")
         if strict and run != _publish_expected_run(gate, make_target):
-            raise GeneratorError(f"publish.yml: gate step {step_name!r} run drifted")
+            raise GeneratorError(f"{label}: gate step {step_name!r} run drifted")
+        if strict and steps[index].get("if") != _publish_condition(gate):
+            raise GeneratorError(f"{label}: gate step {step_name!r} condition drifted")
         located.append((job_id, index, gate["id"]))
     for job in dict.fromkeys(_publish_job(gate) for gate, _target in publish_entries):
         indices = [index for job_id, index, _gate_id in located if job_id == job]
         if indices != sorted(indices):
-            raise GeneratorError(
-                f"publish.yml: registry-owned gate steps in {job!r} are out of order"
-            )
+            raise GeneratorError(f"{label}: registry-owned gate steps in {job!r} are out of order")
     return located
 
 
@@ -395,7 +438,8 @@ def _consume_backslashes(text: str, index: int, result: list[str]) -> int:
         count += 1
     if index + count < len(text) and text[index + count] in "\r\n":
         if count % 2 == 1:
-            result.append("\\" * (count - 1))
+            if count > 1:
+                result.append("\\" * (count - 1))
             index += count
             if index < len(text) and text[index] == "\r":
                 index += 1
@@ -472,7 +516,7 @@ def _invocation_pattern(target: str) -> str:
 
 
 def _collect_publish_invocations(
-    jobs: dict[str, Any], targets: set[str]
+    jobs: dict[str, Any], targets: Iterable[str]
 ) -> dict[str, list[tuple[str, int, str]]]:
     """Return every step that directly invokes one of *targets*."""
     invocations: dict[str, list[tuple[str, int, str]]] = {target: [] for target in targets}
@@ -495,70 +539,162 @@ def _collect_publish_invocations(
     return invocations
 
 
-def _reject_retired_invocations(jobs: dict[str, Any], targets: set[str]) -> None:
-    """Reject a non-publish gate invoked anywhere in the publish workflow."""
-    invocations = _collect_publish_invocations(jobs, targets)
-    for target, matches in invocations.items():
-        if matches:
-            job_id = matches[0][0]
-            raise GeneratorError(
-                f"publish.yml: make {target} in job {job_id!r} is not a publish gate"
-            )
-
-
-def _validate_publish_invocations(jobs: dict[str, Any], gates: list[dict[str, Any]]) -> None:
-    """Require one invocation of each publish gate and no retired-gate invocation."""
-    publish_entries = _publish_entries(gates)
-    publish_targets = {target for _gate, target in publish_entries}
-    retired_targets = {
-        gate["bindings"]["make_target"]
-        for gate in gates
-        if "publish" not in gate["required_contexts"]
-        and isinstance(gate.get("bindings"), dict)
-        and isinstance(gate["bindings"].get("make_target"), str)
-    } - publish_targets
-    _reject_retired_invocations(jobs, retired_targets)
-    invocations = _collect_publish_invocations(jobs, publish_targets)
-    for gate, target in publish_entries:
+def _validate_verify_invocations(jobs: dict[str, Any], gates: list[dict[str, Any]]) -> None:
+    """Require one invocation of each publish-only gate, in its generated step."""
+    verify_entries = _verify_entries(gates)
+    verify_targets = {target for _gate, target in verify_entries}
+    invocations = _collect_publish_invocations(jobs, verify_targets)
+    for gate, target in verify_entries:
         expected_job = _publish_job(gate)
         expected_name = _publish_step_name(gate)
         matches = invocations[target]
         if len(matches) != 1:
             raise GeneratorError(
-                f"publish.yml: make {target} must run exactly once, found {len(matches)}"
+                f"verify.yml: make {target} must run exactly once, found {len(matches)}"
             )
         job_id, _index, name = matches[0]
         if job_id != expected_job or name != expected_name:
             raise GeneratorError(
-                f"publish.yml: make {target} runs outside its generated step in {expected_job!r}"
+                f"verify.yml: make {target} runs outside its generated step in {expected_job!r}"
             )
 
 
-def _validate_publish_projection(text: str, gates: list[dict[str, Any]], *, strict: bool) -> None:
+def _validate_verify_gate_invocations(jobs: dict[str, Any], gates: list[dict[str, Any]]) -> None:
+    """Require each hosted/publish gate to run exactly once in verify.yml."""
+    targets = sorted(
+        {
+            gate["bindings"]["make_target"]
+            for gate in gates
+            if isinstance(gate.get("bindings"), dict)
+            and isinstance(gate["bindings"].get("make_target"), str)
+        }
+    )
+    invocations = _collect_publish_invocations(jobs, targets)
+    for gate in gates:
+        bindings = gate.get("bindings")
+        if not isinstance(bindings, dict) or not isinstance(bindings.get("make_target"), str):
+            continue
+        target = bindings["make_target"]
+        contexts = gate["required_contexts"]
+        expected = 1 if ("hosted" in contexts or "publish" in contexts) else 0
+        found = len(invocations.get(target, []))
+        if found == expected:
+            continue
+        if expected == 0:
+            raise GeneratorError(
+                f"verify.yml: make {target} is not a hosted or publish gate but runs in verify.yml"
+            )
+        raise GeneratorError(f"verify.yml: make {target} must run exactly once, found {found}")
+
+
+def _validate_publication_payloads(jobs: dict[str, Any]) -> None:
+    """Reject verification entrypoints hidden inside publication step payloads."""
+    for job_id, job in jobs.items():
+        if not isinstance(job, dict):
+            continue
+        steps = job.get("steps")
+        if not isinstance(steps, list):
+            continue
+        for step in steps:
+            if not isinstance(step, dict) or not isinstance(step.get("run"), str):
+                continue
+            matched = re.search(
+                r"scripts/(test_integration|test_e2e)\.sh", _executable_text(step["run"])
+            )
+            if matched:
+                raise GeneratorError(
+                    f"publish.yml: scripts/{matched.group(1)}.sh in job {job_id!r} "
+                    f"step {step.get('name')!r} is not in the publication allowlist; "
+                    "verification gates run in verify.yml"
+                )
+
+
+def _validate_publication_workflow(jobs: dict[str, Any], gates: list[dict[str, Any]]) -> None:
     """
-    Validate the publish gate-step projection across every publish job.
+    Prove ``publish.yml`` carries publication steps only.
+
+    Exact allowlist sets, a real ``verify.yml`` call, no verification invocation.
+    """
+    expected_jobs = frozenset(PUBLICATION_ALLOWLIST)
+    actual_jobs = frozenset(jobs)
+    if actual_jobs != expected_jobs:
+        raise GeneratorError(
+            "publish.yml: unsupported publication job set: "
+            f"expected {sorted(expected_jobs)!r}, got {sorted(actual_jobs)!r}"
+        )
+    for job_id, expected_steps in PUBLICATION_ALLOWLIST.items():
+        job = jobs.get(job_id)
+        if not isinstance(job, dict):
+            raise GeneratorError(f"publish.yml: jobs.{job_id} must be a mapping")
+        if not expected_steps:
+            if job.get("uses") != "./.github/workflows/verify.yml":
+                raise GeneratorError(
+                    f"publish.yml: jobs.{job_id} must call ./.github/workflows/verify.yml"
+                )
+            if "steps" in job:
+                raise GeneratorError(f"publish.yml: jobs.{job_id} steps are not allowlisted")
+            continue
+        if "uses" in job:
+            raise GeneratorError(f"publish.yml: jobs.{job_id} calls a workflow but allows steps")
+        steps = _job_steps(job, job_id)
+        names = tuple(step.get("name") for step in steps)
+        if names != expected_steps:
+            raise GeneratorError(
+                f"publish.yml: jobs.{job_id} steps are not the publication allowlist: "
+                f"expected {list(expected_steps)!r}, got {list(names)!r}"
+            )
+    targets = sorted(
+        {
+            gate["bindings"]["make_target"]
+            for gate in gates
+            if isinstance(gate.get("bindings"), dict)
+            and isinstance(gate["bindings"].get("make_target"), str)
+        }
+        | NON_PUBLICATION_MAKE_TARGETS
+    )
+    invocations = _collect_publish_invocations(jobs, targets)
+    for target, matches in invocations.items():
+        if matches:
+            job_id, _index, name = matches[0]
+            raise GeneratorError(
+                f"publish.yml: make {target} in job {job_id!r} step {name!r} is not in "
+                "the publication allowlist; verification gates run in verify.yml"
+            )
+    _validate_publication_payloads(jobs)
+
+
+def _validate_publish_projection(
+    text: str,
+    gates: list[dict[str, Any]],
+    *,
+    strict: bool,
+    label: str = "verify.yml",
+) -> None:
+    """
+    Validate the publish-only gate-step projection across every verify job.
 
     ``strict=True`` (post-generation) requires every registry-owned step, its
     exact job, its exact order within that job, and its exact registry-derived
-    run value.  ``strict=False`` (pre-edit) locates the steps by their
-    registry-owned names so a stale owned run value can be projected by
+    run value and condition.  ``strict=False`` (pre-edit) locates the steps by
+    their registry-owned names so a stale owned run value can be projected by
     ``--write``, exactly like the hosted region.
     """
-    workflow = _parse_workflow(text, "publish.yml")
+    workflow = _parse_workflow(text, label)
     jobs = workflow.get("jobs")
     if not isinstance(jobs, dict):
-        raise GeneratorError("publish.yml: jobs must be a mapping")
-    publish_entries = _publish_entries(gates)
-    step_names = {_publish_step_name(gate) for gate, _make_target in publish_entries}
+        raise GeneratorError(f"{label}: jobs must be a mapping")
+    verify_entries = _verify_entries(gates)
+    step_names = {_publish_step_name(gate) for gate, _make_target in verify_entries}
     occurrences = _collect_publish_occurrences(jobs, step_names)
-    _validate_publish_steps(jobs, occurrences, publish_entries, strict=strict)
+    _validate_publish_steps(jobs, occurrences, verify_entries, strict=strict, label=label)
     if strict:
-        _validate_publish_invocations(jobs, gates)
+        _validate_verify_invocations(jobs, gates)
+        _validate_verify_gate_invocations(jobs, gates)
 
 
 def _orphaned_publish_jobs(lines: list[str], gates: list[dict[str, Any]]) -> list[str]:
     """Return generated publish regions whose job no longer owns a gate."""
-    active = set(_publish_jobs(gates))
+    active = set(_verify_jobs(gates))
     orphaned: list[str] = []
     markers = (
         "# BEGIN GENERATED: publish-gate-steps",
@@ -583,12 +719,28 @@ def _orphaned_publish_jobs(lines: list[str], gates: list[dict[str, Any]]) -> lis
 
 
 def expected_publish_workflow_text(text: str, gates: list[dict[str, Any]]) -> str:
-    """Return publish workflow text with every owned gate-step region projected."""
+    """
+    Validate the publication workflow and return its text unchanged.
+
+    ``publish.yml`` has no generated region: the projection is the
+    publication allowlist, so a valid file is already current and an invalid
+    one fails closed instead of being rewritten.
+    """
+    workflow = _parse_workflow(text, "publish.yml")
+    jobs = workflow.get("jobs")
+    if not isinstance(jobs, dict):
+        raise GeneratorError("publish.yml: jobs must be a mapping")
+    _validate_publication_workflow(jobs, gates)
+    return text
+
+
+def expected_verify_publish_workflow_text(text: str, gates: list[dict[str, Any]]) -> str:
+    """Return verify workflow text with every owned gate-step region projected."""
     _validate_publish_projection(text, gates, strict=False)
     lines = text.splitlines(keepends=True)
     for job in _orphaned_publish_jobs(lines, gates):
-        raise GeneratorError(f"publish.yml: generated region for job {job!r} has no registry gate")
-    for job in _publish_jobs(gates):
+        raise GeneratorError(f"verify.yml: generated region for job {job!r} has no registry gate")
+    for job in _verify_jobs(gates):
         begin_marker, end_marker = publish_markers(job)
         has_begin = bool(_line_index(lines, begin_marker))
         has_end = bool(_line_index(lines, end_marker))
@@ -596,10 +748,10 @@ def expected_publish_workflow_text(text: str, gates: list[dict[str, Any]]) -> st
             if not (has_begin and has_end):
                 if job == "test":
                     raise GeneratorError(
-                        "publish.yml: generated marker pair is incomplete or duplicated"
+                        "verify.yml: generated marker pair is incomplete or duplicated"
                     )
                 raise GeneratorError(
-                    f"publish.yml: generated marker pair for job {job!r} is incomplete"
+                    f"verify.yml: generated marker pair for job {job!r} is incomplete"
                 )
             _validate_publish_markers(lines, gates, job)
             lines = _replace_marked_region(
@@ -613,7 +765,7 @@ def expected_publish_workflow_text(text: str, gates: list[dict[str, Any]]) -> st
             lines = _bootstrap_publish_markers(lines, gates, job)
     result = "".join(lines)
     _validate_publish_projection(result, gates, strict=True)
-    for job in _publish_jobs(gates):
+    for job in _verify_jobs(gates):
         _validate_publish_markers(result.splitlines(keepends=True), gates, job)
     return result
 
@@ -621,11 +773,24 @@ def expected_publish_workflow_text(text: str, gates: list[dict[str, Any]]) -> st
 def sync_publish_workflow(
     path: Path = DEFAULT_PUBLISH_WORKFLOW, registry_path: Path = DEFAULT_REGISTRY
 ) -> tuple[bool, str]:
-    """Compute expected publish content and return ``(drift, expected_text)``."""
+    """Validate the publication workflow and return ``(drift, expected_text)``."""
     try:
         current = path.read_text(encoding="utf-8")
     except OSError as exc:
         raise GeneratorError(f"cannot read workflow {path}: {exc}") from None
     gates = _parse_registry(registry_path)
     expected = expected_publish_workflow_text(current, gates)
+    return current != expected, expected
+
+
+def sync_verify_publish_workflow(
+    path: Path = DEFAULT_VERIFY_WORKFLOW, registry_path: Path = DEFAULT_REGISTRY
+) -> tuple[bool, str]:
+    """Compute expected verify publish-step regions and return ``(drift, text)``."""
+    try:
+        current = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise GeneratorError(f"cannot read workflow {path}: {exc}") from None
+    gates = _parse_registry(registry_path)
+    expected = expected_verify_publish_workflow_text(current, gates)
     return current != expected, expected

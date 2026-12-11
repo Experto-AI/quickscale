@@ -19,7 +19,7 @@ from scripts._gate_registry_schema import SchemaValidationError, _validate_regis
 
 # Every publish/release station that reads the coordinated-release roster.
 RELEASE_STATIONS: tuple[str, ...] = (
-    ".github/workflows/publish.yml",
+    ".github/workflows/verify.yml",
     "scripts/check_release_published.py",
     "scripts/check_release_wheel_metadata.py",
     "scripts/release_candidate.py",
@@ -28,7 +28,6 @@ RELEASE_STATIONS: tuple[str, ...] = (
     "scripts/prepare_publish.py",
     "scripts/publish.sh",
     "scripts/_installed_wheel_venv.sh",
-    ".github/workflows/ci.yml",
     ".github/workflows/e2e.yml",
     "scripts/install_global.sh",
 )
@@ -553,17 +552,17 @@ def test_no_release_station_is_left_pending() -> None:
         assert (roster.ROOT / station).is_file(), station
 
 
-def test_ci_coverage_upload_reads_the_roster() -> None:
+def test_verify_coverage_upload_reads_the_roster() -> None:
     """The hosted coverage list derives from the roster plus the module glob."""
-    workflow = (roster.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    workflow = (roster.ROOT / ".github/workflows/verify.yml").read_text(encoding="utf-8")
     assert "workspace_packages.py --format=shell --field=coverage_file" in workflow
     assert "files: ${{ env.COVERAGE_FILES }}" in workflow
     assert "./quickscale_modules/*/coverage.xml" in workflow
 
 
-def test_ci_full_lanes_use_the_roster_default_sections() -> None:
-    """Full CI lanes pass no section list; the generated Make include supplies it."""
-    workflow = (roster.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+def test_verify_full_lanes_use_the_roster_default_sections() -> None:
+    """Full verify lanes pass no section list; the generated Make include supplies it."""
+    workflow = (roster.ROOT / ".github/workflows/verify.yml").read_text(encoding="utf-8")
     for command in ("make lint", "make typecheck", "make test-unit"):
         assert re.search(rf"^\s*{re.escape(command)}$", workflow, re.MULTILINE), command
     include = (roster.ROOT / "scripts/workspace_packages.mk").read_text(encoding="utf-8")
@@ -686,7 +685,7 @@ def test_guard_rejects_each_reintroduced_literal_shape(tmp_path: Path) -> None:
 
 def test_guard_rejects_the_original_publish_build_list(tmp_path: Path) -> None:
     """Restoring the former workflow array is rejected by the station guard."""
-    workflow_path = roster.ROOT / ".github/workflows/publish.yml"
+    workflow_path = roster.ROOT / ".github/workflows/verify.yml"
     workflow = workflow_path.read_text(encoding="utf-8")
     current = (
         '          read -r -a PACKAGES <<< "$(python3 '
@@ -698,7 +697,7 @@ def test_guard_rejects_the_original_publish_build_list(tmp_path: Path) -> None:
     assert current in workflow
     mutated = workflow.replace(current, original, 1)
     assert mutated != workflow
-    station = tmp_path / "publish.yml"
+    station = tmp_path / "verify.yml"
     station.write_text(mutated, encoding="utf-8")
     assert _literal_distribution_lists(station)
 

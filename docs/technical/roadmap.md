@@ -208,7 +208,8 @@ publication. Upstream-only improvements that do not affect those operations go a
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | SA623 | Release-gate: one shared verification workflow | 1 | — | Required |
-| SA624 | Release-gate: rewrite the delivery procedure | 1 | SA623 | Required |
+| SA625 | Release-gate: retire e2e.yml into verify.yml; one vintage base-ref rule | 1 | SA623 | Required |
+| SA624 | Release-gate: rewrite the delivery procedure | 1 | SA625 | Required |
 | SA397 | Release v0.90 | 1 | SA623, SA624 | Required |
 
 A dash means the task consumes no other open task. Table order adds no edges. SA623–SA624 touch
@@ -232,14 +233,14 @@ files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | SA623 → SA624 → SA397 | — |
+| 1 | — | SA623 → SA625 → SA624 → SA397 | — |
 | 2 | — | — | — |
 | 3 | — | — | — |
 | 4 | — | — | — |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► SA623 → SA624 … SA397 ► —
+Track 1: — ► SA623 → SA625 … SA397 ► —
 Track 2: — ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
@@ -248,7 +249,7 @@ Next ready work: SA623 (Track 1)
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA623 | yes: no open dependency | yes: SA623 (scope, files, acceptance and Tier set; SA397 paused after the develop CI failure, resumes after SA624) | release tier plus the green hosted `v90` run | into `v90`, serialized queue; the `v90` push is operator-gated | — |
+| 1 | SA623 | yes: no open dependency | yes: SA623 (scope, files, acceptance and Tier set; SA397 paused after the develop CI failure, resumes after SA624) | release tier (the hosted run closes SA625) | into `v90`, serialized queue; the `v90` push is operator-gated | — |
 | 2 | — | no queued work | — | — | — | — |
 | 3 | — | no queued work | — | — | — | — |
 | 4 | — | no queued work | — | — | — | — |
@@ -361,12 +362,24 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   `_sync_ci_gate_e2e.py`, `_sync_ci_gate_core.py`, `scripts/check_gate_parity.py` and their tests;
   split under **Slice size** if discovery exceeds it, generator first.
   **Acceptance:** `make check-gate-parity`, `make check-workflow-security` and
-  `make check-gate-suites` pass; `publish.yml` has no non-publication gate of its own; a `v90` push
-  (operator) runs `verify.yml` green on GitHub, E2E and the candidate smoke included.
+  `make check-gate-suites` pass; `publish.yml` has no non-publication gate of its own. (The
+  operator-pushed hosted `v90` run is SA625's acceptance, not this slice's gate.)
   **Dependencies:** none. **Sizing:** Tier 2-full: shared
   CI infrastructure and its generator; no CHANGELOG line (process only, as SA621).
-  **Gate:** release tier, plus the green hosted `v90` run.
+  **Gate:** release tier; the green hosted `v90` run closes SA625, not this slice.
+  **Progress 2026-12-10 — generator-first slice landed; remainder is SA625.** `verify.yml`
+  (`workflow_call`) holds hosted jobs/needs, publish-only steps (tag-only seals), candidate
+  build+smoke and E2E jobs; `ci.yml`/`publish.yml` are thin callers, parity enforces the
+  publication allowlist on publish.yml.
   why → user decision 2026-12-10: catch every issue on the release branch, tag adds only publication
+
+- [ ] **SA625 — Release-gate: retire e2e.yml into verify.yml and unify the vintage base-ref rule. Tier 2-fast, Track 1.**
+  **Scope:** retire `e2e.yml` to dispatch-only or delete it (jobs already in `verify.yml`),
+  remove the E2E generator target, and make the vintage gate's last-resort base the last
+  release tag in its resolver, deleting the registry `publish.command_prefix`.
+  **Files** `.github/workflows/e2e.yml`, `scripts/_sync_ci_gate_e2e.py`, `scripts/_vintage_git.py`, `scripts/_git_refs.py`, `scripts/gate_registry.json`, `scripts/sync_ci_gate_jobs.py`, `scripts/check_gate_parity.py` and their tests.
+  **Dependencies:** SA623. **Sizing:** Tier 2-fast. **Gate:** release tier, plus the green hosted `v90` run.
+  why → SA623 split under **Slice size** (generator first); the hosted `v90` acceptance run rides here
 
 - [ ] **SA624 — Release-gate: rewrite the delivery procedure around branch-first verification. Tier 2-fast, Track 1.**
   **Scope:** `publish_procedure.md` becomes step by step: (1) task branches merge into the release
@@ -386,7 +399,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   `docs/technical/roadmap.md` (Rules wording and SA397 scope). No CHANGELOG line (process only,
   as SA621).
   **Acceptance:** the procedure matches the delivered workflows and every command in it runs as
-  written; doc checks pass. **Dependencies:** SA623. **Sizing:** Tier 2-fast: docs that describe
+  written; doc checks pass. **Dependencies:** SA625. **Sizing:** Tier 2-fast: docs that describe
   delivered behavior. **Gate:** task tier.
   why → user decision 2026-12-10
 

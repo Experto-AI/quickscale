@@ -4,8 +4,8 @@
     "contexts": {
         "local-serial": "scripts/check_ci_locally.sh serial mode (make ci CI_PARALLEL=0)",
         "local-parallel": "scripts/check_ci_locally.sh parallel mode (default)",
-        "hosted": ".github/workflows/ci.yml hosted CI",
-        "publish": ".github/workflows/publish.yml release workflow",
+        "hosted": ".github/workflows/verify.yml hosted CI",
+        "publish": ".github/workflows/verify.yml release (tag) verification called by publish.yml",
         "e2e-trigger": ".github/workflows/e2e.yml ordered path allowlist"
     },
     "packages": {
@@ -451,6 +451,7 @@
             "depends_on": [],
             "trigger_inputs": [
                 ".github/workflows/ci.yml",
+                ".github/workflows/verify.yml",
                 ".github/workflows/e2e.yml",
                 "VERSION",
                 "README.md",
@@ -1057,7 +1058,8 @@
             },
             "publish": {
                 "order": 21,
-                "step_name": "Run module seal freshness check"
+                "step_name": "Run module seal freshness check",
+                "condition": "github.ref_type == 'tag'"
             },
             "help": "Fail when a module changed after its immutable VERSION split tag was\nsealed, or when its published split branch moved from the seal. Runs in the\npublish workflow before publication; make check-module-seals remains the\nmanual release-gate entry because seals are provisional until a release is cut.",
             "makefile_help": {

@@ -3,7 +3,7 @@ Hermetic tests for the release-time action-pin refresh tool (SA212).
 
 Every network lookup is injected, so the suite needs no GitHub access.  The
 catalog-owned path is exercised against a copied generator and a copied
-``ci.yml``, including the generation gate's own ``--check`` afterwards.
+``verify.yml``, including the generation gate's own ``--check`` afterwards.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ import refresh_action_pins as refresh
 from sync_ci_gate_jobs import JOB_BEGIN, JOB_END
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-CI_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+VERIFY_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "verify.yml"
 GENERATOR = REPO_ROOT / "scripts" / "sync_ci_gate_jobs.py"
 REGISTRY = REPO_ROOT / "scripts" / "gate_registry.json"
 CHECKOUT_SHA = "d23441a48e516b6c34aea4fa41551a30e30af803"
@@ -85,9 +85,9 @@ def test_catalog_pins_move_through_the_generator(
     """A refreshed catalog pin moves every occurrence and keeps the gate green."""
     workflows = tmp_path / "workflows"
     workflows.mkdir()
-    shutil.copy2(CI_WORKFLOW, workflows / "ci.yml")
+    shutil.copy2(VERIFY_WORKFLOW, workflows / "verify.yml")
     expected_checkout_pins = (
-        (workflows / "ci.yml").read_text(encoding="utf-8").count("actions/checkout@")
+        (workflows / "verify.yml").read_text(encoding="utf-8").count("actions/checkout@")
     )
     generator = _copy_generator(tmp_path)
     monkeypatch.setattr(refresh, "_fetch_json", _fake_fetch)
@@ -104,7 +104,7 @@ def test_catalog_pins_move_through_the_generator(
     )
 
     assert exit_code == 0
-    text = (workflows / "ci.yml").read_text(encoding="utf-8")
+    text = (workflows / "verify.yml").read_text(encoding="utf-8")
     checkout = _release_for("actions/checkout")
     setup_python = _release_for("actions/setup-python")
     poetry = _release_for("snok/install-poetry")
@@ -128,7 +128,7 @@ def test_catalog_pins_move_through_the_generator(
             str(generator),
             "--check",
             "--workflow",
-            str(workflows / "ci.yml"),
+            str(workflows / "verify.yml"),
             "--registry",
             str(REGISTRY),
         ],
@@ -148,7 +148,7 @@ def test_direct_pins_are_rewritten_in_place(
     """A pin outside the generated region is rewritten with its version comment."""
     workflows = tmp_path / "workflows"
     workflows.mkdir()
-    shutil.copy2(CI_WORKFLOW, workflows / "ci.yml")
+    shutil.copy2(VERIFY_WORKFLOW, workflows / "verify.yml")
     nightly = _workflow_fixture(workflows, "nightly.yml", SIMPLE_STEP.format(sha=CACHE_SHA))
     generator = _copy_generator(tmp_path)
     monkeypatch.setattr(refresh, "_fetch_json", _fake_fetch)
@@ -211,7 +211,7 @@ def test_wrong_version_comment_is_reported_and_rewritten(
     assert refresh.main(["--check", "--workflows", str(workflows)]) == 1
     assert "actions/cache@" in capsys.readouterr().out
 
-    shutil.copy2(CI_WORKFLOW, workflows / "ci.yml")
+    shutil.copy2(VERIFY_WORKFLOW, workflows / "verify.yml")
     generator = _copy_generator(tmp_path)
     assert (
         refresh.main(
@@ -235,7 +235,7 @@ def test_quoted_pin_forms_are_discovered_and_rewritten(
     """Quoted YAML values and multi-word comments are refreshed, quoting kept."""
     workflows = tmp_path / "workflows"
     workflows.mkdir()
-    shutil.copy2(CI_WORKFLOW, workflows / "ci.yml")
+    shutil.copy2(VERIFY_WORKFLOW, workflows / "verify.yml")
     quoted = _workflow_fixture(
         workflows,
         "quoted.yml",
@@ -383,7 +383,7 @@ def test_mixed_case_sha_pin_is_discovered_and_refreshed(
     assert refresh.main(["--check", "--workflows", str(workflows)]) == 1
     assert "actions/cache@" in capsys.readouterr().out
 
-    shutil.copy2(CI_WORKFLOW, workflows / "ci.yml")
+    shutil.copy2(VERIFY_WORKFLOW, workflows / "verify.yml")
     generator = _copy_generator(tmp_path)
     assert (
         refresh.main(
@@ -427,7 +427,7 @@ def test_failed_regeneration_restores_the_catalog(
     """A generator failure leaves no updated catalog beside a stale region."""
     workflows = tmp_path / "workflows"
     workflows.mkdir()
-    shutil.copy2(CI_WORKFLOW, workflows / "ci.yml")
+    shutil.copy2(VERIFY_WORKFLOW, workflows / "verify.yml")
     generator = tmp_path / "failing_generator.py"
     generator.write_text(
         'CHECKOUT_REF = "actions/checkout@' + "1" * 40 + '"\n'
@@ -492,7 +492,7 @@ def test_generated_template_pins_are_refreshed(
     """SA253: a stale pin in the generated ci.yml.j2 source is refreshed in place."""
     workflows = tmp_path / "workflows"
     workflows.mkdir()
-    shutil.copy2(CI_WORKFLOW, workflows / "ci.yml")
+    shutil.copy2(VERIFY_WORKFLOW, workflows / "verify.yml")
     template = _workflow_fixture(tmp_path, "ci.yml.j2", SIMPLE_STEP.format(sha=CACHE_SHA))
     generator = _copy_generator(tmp_path)
     monkeypatch.setattr(refresh, "_fetch_json", _fake_fetch)
