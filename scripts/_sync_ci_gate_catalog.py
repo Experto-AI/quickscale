@@ -24,8 +24,6 @@ NEEDS_END = {
     "isolation-conformance": "    # END GENERATED: needs-isolation-conformance",
     "lint-cli": "    # END GENERATED: needs-lint-cli",
 }
-E2E_PATHS_BEGIN = "      # BEGIN GENERATED: e2e-trigger-paths"
-E2E_PATHS_END = "      # END GENERATED: e2e-trigger-paths"
 PUBLISH_BEGIN = "      # BEGIN GENERATED: publish-gate-steps"
 PUBLISH_END = "      # END GENERATED: publish-gate-steps"
 

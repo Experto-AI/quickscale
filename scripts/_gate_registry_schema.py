@@ -34,7 +34,7 @@ from _gate_registry_packages import _validate_packages
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 
 _TRIGGER_INPUTS_CONTRACT = (
-    "trigger_inputs is the ordered, bidirectional E2E allowlist partition; "
+    "trigger_inputs is each gate's declared ordered input paths; "
     "it never controls whether a gate runs in make check or CI, but make "
     "check-fast may skip a gate whose inputs did not change"
 )
@@ -45,7 +45,6 @@ _KNOWN_CONTEXTS: frozenset[str] = frozenset(
         "local-parallel",
         "hosted",
         "publish",
-        "e2e-trigger",
     }
 )
 

@@ -5,8 +5,8 @@ Synchronize registry-bound gates across every generated station.
 The registry owns gate membership, gate order, hosted, publish, and local
 display metadata, curated Make-target comments, hosted job IDs, Make targets,
 publish gate membership, and each gate's generated Make recipe (``make_recipe``).
-Only the marked hosted-job, consumer-``needs``, E2E path, and publish-only
-gate-step regions are generated in ``verify.yml``/``e2e.yml`` (``publish.yml``
+Only the marked hosted-job, consumer-``needs``, and publish-only
+gate-step regions are generated in ``verify.yml`` (``publish.yml``
 is validated against the publication allowlist, never generated), plus the fully
 generated ``scripts/gates.mk`` include, the gate-roster table in
 ``docs/technical/validation_policy.md``, ``scripts/check_ci_locally.sh``'s
@@ -14,7 +14,7 @@ display arms, and the marked gate-help region of the ``Makefile`` help block;
 all other workflow, document, script, and Makefile text remains byte-for-byte
 untouched.
 
-The catalog, shared loaders, and the E2E, publish, Make-include, docs,
+The catalog, shared loaders, and the publish, Make-include, docs,
 local-arm, Makefile-help, and marked-region projections live in private
 ``_sync_ci_gate_*`` siblings (SA267, SA275b) and are re-exported here; this
 facade keeps the action pins, the hosted-workflow projection they feed, and
@@ -59,8 +59,6 @@ except ImportError:  # pragma: no cover - direct script execution supplies scrip
 from _sync_ci_gate_catalog import (
     DOCS_TABLE_BEGIN,
     DOCS_TABLE_END,
-    E2E_PATHS_BEGIN,
-    E2E_PATHS_END,
     EXPECTED_UNOWNED_JOB_IDS,
     FIXED_NEEDS,
     HAND_OWNED_MAKE_TARGETS,
@@ -81,7 +79,6 @@ from _sync_ci_gate_catalog import (
 )
 from _sync_ci_gate_core import (
     DEFAULT_DOCS,
-    DEFAULT_E2E_WORKFLOW,
     DEFAULT_LOCAL_SCRIPT,
     DEFAULT_MAKE_INCLUDE,
     DEFAULT_MAKEFILE,
@@ -113,11 +110,6 @@ from _sync_ci_gate_core import (
     _validate_verify_unowned_job_rationales,
 )
 from _sync_ci_gate_docs import expected_docs_text, sync_docs_table
-from _sync_ci_gate_e2e import (
-    _expected_e2e_paths,
-    expected_e2e_workflow_text,
-    sync_e2e_workflow,
-)
 from _sync_ci_gate_help import (
     expected_local_arms_text,
     expected_makefile_help_text,
@@ -153,7 +145,6 @@ __all__ = [
     "CHECKOUT_COMMENT",
     "CHECKOUT_REF",
     "DEFAULT_DOCS",
-    "DEFAULT_E2E_WORKFLOW",
     "DEFAULT_LOCAL_SCRIPT",
     "DEFAULT_MAKE_INCLUDE",
     "DEFAULT_MAKEFILE",
@@ -163,8 +154,6 @@ __all__ = [
     "DEFAULT_WORKFLOW",
     "DOCS_TABLE_BEGIN",
     "DOCS_TABLE_END",
-    "E2E_PATHS_BEGIN",
-    "E2E_PATHS_END",
     "EXPECTED_UNOWNED_JOB_IDS",
     "FIXED_NEEDS",
     "GeneratorError",
@@ -192,13 +181,11 @@ __all__ = [
     "VERIFY_UNOWNED_JOB_IDS",
     "_atomic_write",
     "_bootstrap_job_markers",
-    "_expected_e2e_paths",
     "_generated_make_targets",
     "_parse_registry",
     "_parse_workflow",
     "_render_make_include",
     "expected_docs_text",
-    "expected_e2e_workflow_text",
     "expected_local_arms_text",
     "expected_makefile_help_text",
     "expected_publish_workflow_text",
@@ -206,7 +193,6 @@ __all__ = [
     "expected_workflow_text",
     "main",
     "sync_docs_table",
-    "sync_e2e_workflow",
     "sync_local_arms",
     "sync_make_include",
     "sync_makefile_help",
@@ -612,7 +598,6 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help="verify workflow (explicitly selecting this preserves verify-only behavior)",
     )
-    parser.add_argument("--e2e-workflow", type=Path, default=None)
     parser.add_argument(
         "--publish-workflow",
         type=Path,
@@ -655,10 +640,6 @@ def _selected_explicit_targets(args: argparse.Namespace) -> list[tuple[str, Path
     selected: list[tuple[str, Path, bool, str]] = []
     if args.workflow is not None:
         selected.append(("verify.yml", args.workflow, *sync_workflow(args.workflow, args.registry)))
-    if args.e2e_workflow is not None:
-        selected.append(
-            ("e2e.yml", args.e2e_workflow, *sync_e2e_workflow(args.e2e_workflow, args.registry))
-        )
     if args.publish_workflow is not None:
         selected.append(
             (
@@ -710,7 +691,6 @@ def _default_targets(args: argparse.Namespace) -> list[tuple[str, Path, bool, st
             DEFAULT_VERIFY_WORKFLOW,
             *sync_workflow(DEFAULT_VERIFY_WORKFLOW, args.registry),
         ),
-        ("e2e.yml", DEFAULT_E2E_WORKFLOW, *sync_e2e_workflow(DEFAULT_E2E_WORKFLOW, args.registry)),
         (
             "publish.yml",
             DEFAULT_PUBLISH_WORKFLOW,

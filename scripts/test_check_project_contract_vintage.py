@@ -1598,6 +1598,127 @@ def test_environment_base_ref_override_is_honoured(
     assert SETTINGS_TEMPLATE in result.stderr
 
 
+def test_last_release_tag_is_the_default_base_ref(
+    repository: tuple[Path, str],
+) -> None:
+    """With no explicit base, the range starts at the last release tag."""
+    repo, _base = repository
+    _git(repo, "tag", "0.9.0")
+    commit = _commit(repo, "tweak generated settings", {SETTINGS_TEMPLATE: "changed\n"})
+    _commit(repo, "notes", {"README.md": "notes\n"})
+
+    result = _run(repo)
+
+    assert result.returncode == 1
+    assert commit[:12] in result.stderr
+    assert SETTINGS_TEMPLATE in result.stderr
+
+
+def test_highest_release_tag_is_the_default_base_ref(
+    repository: tuple[Path, str],
+) -> None:
+    """A newer release tag supersedes an older one as the default base."""
+    repo, _base = repository
+    _git(repo, "tag", "0.9.0")
+    _commit(repo, "tweak generated settings", {SETTINGS_TEMPLATE: "changed\n"})
+    _git(repo, "tag", "0.10.0")
+    _commit(repo, "notes", {"README.md": "notes\n"})
+
+    result = _run(repo)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_release_tag_at_head_is_not_the_default_base(
+    repository: tuple[Path, str],
+) -> None:
+    """A release tag on HEAD is not its own baseline; the root commit is."""
+    repo, _base = repository
+    commit = _commit(repo, "tweak generated settings", {SETTINGS_TEMPLATE: "changed\n"})
+    _commit(repo, "notes", {"README.md": "notes\n"})
+    _git(repo, "tag", "0.9.0")
+
+    result = _run(repo)
+
+    assert result.returncode == 1
+    assert commit[:12] in result.stderr
+    assert SETTINGS_TEMPLATE in result.stderr
+
+
+def test_candidate_tag_is_the_default_base_for_later_commits(
+    repository: tuple[Path, str],
+) -> None:
+    """The range starts at the newest release tag, candidate stamp included."""
+    repo, _base = repository
+    _git(repo, "tag", "0.9.0")
+    before_stamp = _commit(repo, "tweak generated settings", {SETTINGS_TEMPLATE: "changed\n"})
+    _git(repo, "tag", "0.10.0")
+    after_stamp = _commit(repo, "tweak start script", {START_TEMPLATE: "changed\n"})
+    _commit(repo, "notes", {"README.md": "notes\n"})
+
+    result = _run(repo)
+
+    assert result.returncode == 1
+    assert after_stamp[:12] in result.stderr
+    assert START_TEMPLATE in result.stderr
+    assert before_stamp[:12] not in result.stderr
+
+
+def test_tagged_head_ref_is_not_its_own_default_base(
+    repository: tuple[Path, str],
+) -> None:
+    """A tagged ``--head-ref`` distinct from checkout HEAD cannot select itself."""
+    repo, _base = repository
+    _git(repo, "tag", "0.8.0")
+    commit = _commit(repo, "tweak generated settings", {SETTINGS_TEMPLATE: "changed\n"})
+    _git(repo, "tag", "0.9.0")
+    _commit(repo, "notes", {"README.md": "notes\n"})
+
+    result = _run(repo, "--head-ref", "0.9.0")
+
+    assert result.returncode == 1
+    assert commit[:12] in result.stderr
+    assert SETTINGS_TEMPLATE in result.stderr
+
+
+def test_newer_descendant_tag_cannot_hide_the_requested_head_range(
+    repository: tuple[Path, str],
+) -> None:
+    """A release tag after the requested head cannot empty its checked range."""
+    repo, _base = repository
+    _git(repo, "tag", "0.8.0")
+    commit = _commit(repo, "tweak generated settings", {SETTINGS_TEMPLATE: "changed\n"})
+    _git(repo, "tag", "0.9.0")
+    _commit(repo, "notes", {"README.md": "notes\n"})
+    _git(repo, "tag", "0.10.0")
+    _commit(repo, "more notes", {"README.md": "more\n"})
+
+    result = _run(repo, "--head-ref", commit)
+
+    assert result.returncode == 1
+    assert commit[:12] in result.stderr
+    assert SETTINGS_TEMPLATE in result.stderr
+
+
+def test_checkout_tag_does_not_discard_the_requested_head_baseline(
+    repository: tuple[Path, str],
+) -> None:
+    """A tag at checkout HEAD still bases a later requested head it precedes."""
+    repo, _base = repository
+    _git(repo, "tag", "0.8.0")
+    before = _commit(repo, "tweak generated settings", {SETTINGS_TEMPLATE: "changed\n"})
+    _git(repo, "tag", "0.9.0")
+    after = _commit(repo, "tweak start script", {START_TEMPLATE: "changed\n"})
+    _git(repo, "checkout", "-q", before)
+
+    result = _run(repo, "--head-ref", after)
+
+    assert result.returncode == 1
+    assert after[:12] in result.stderr
+    assert START_TEMPLATE in result.stderr
+    assert before[:12] not in result.stderr
+
+
 def test_repository_head_range_is_clean() -> None:
     """The checked-in history satisfies the gate at its own HEAD."""
     parent = subprocess.run(

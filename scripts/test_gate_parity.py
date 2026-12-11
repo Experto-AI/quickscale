@@ -7,7 +7,7 @@ Test matrix
 - Complete registry schema validation (every field constraint)
 - Malformed sources (bad JSON, missing files)
 - Generated-file drift detection (Make include and docs table)
-- The generator's hosted-job, E2E, publish, and Make-include projections
+- The generator's hosted-job, publish, and Make-include projections
 """
 
 from __future__ import annotations
@@ -34,15 +34,12 @@ from check_gate_parity import (
 from sync_ci_gate_jobs import (
     CHECKOUT_REF,
     DEFAULT_DOCS,
-    DEFAULT_E2E_WORKFLOW,
     DEFAULT_LOCAL_SCRIPT,
     DEFAULT_MAKE_INCLUDE,
     DEFAULT_MAKEFILE,
     DEFAULT_PUBLISH_WORKFLOW,
     DEFAULT_REGISTRY,
     DEFAULT_VERIFY_WORKFLOW,
-    E2E_PATHS_BEGIN,
-    E2E_PATHS_END,
     HAND_OWNED_MAKE_TARGETS,
     JOB_BEGIN,
     JOB_END,
@@ -57,11 +54,9 @@ from sync_ci_gate_jobs import (
     VERIFY_UNOWNED_JOB_IDS,
     GeneratorError,
     _atomic_write,
-    _expected_e2e_paths,
     _parse_registry,
     _parse_workflow,
     expected_docs_text,
-    expected_e2e_workflow_text,
     expected_publish_workflow_text,
     expected_verify_workflow_text,
     expected_workflow_text,
@@ -108,7 +103,6 @@ REPO_ROOT = SCRIPT.parents[1]
 CHECK_CI = REPO_ROOT / "scripts" / "check_ci_locally.sh"
 VERIFY_YML = REPO_ROOT / ".github" / "workflows" / "verify.yml"
 PUBLISH_YML = REPO_ROOT / ".github" / "workflows" / "publish.yml"
-E2E_YML = REPO_ROOT / ".github" / "workflows" / "e2e.yml"
 
 #: The one hand pin on the count (SA285 (a)): the gate oracles read their sets
 #: from ``gate_registry.json``, so a registry resize would otherwise flow
@@ -125,7 +119,6 @@ EXPECTED_HOSTED_PROFILE_BY_STATION: dict[tuple[str, str], str] = {
     (".github/workflows/verify.yml", "isolation-conformance"): "isolation",
     (".github/workflows/verify.yml", "generated-project-automation-gate"): "restricted",
     (".github/workflows/verify.yml", "e2e-tests"): "client-only",
-    (".github/workflows/e2e.yml", "e2e-tests"): "client-only",
     (".github/workflows/nightly-bypassrls.yml", "bypassrls"): "bypassrls",
 }
 
@@ -214,13 +207,12 @@ def _registry_generated_needs(
     return needs
 
 
-# All five known execution contexts
+# All four known execution contexts
 _ALL_CONTEXTS: dict[str, str] = {
     "local-serial": "serial mode",
     "local-parallel": "parallel mode",
     "hosted": "hosted CI",
     "publish": "release workflow",
-    "e2e-trigger": "ordered path allowlist",
 }
 
 # Canonical registry for hermetic-schema tests
@@ -637,8 +629,7 @@ class TestRegistrySchemaValidation:
         for description in descriptions:
             normalized = " ".join(description.split()).lower()
             assert "ordered" in normalized
-            assert "bidirectional" in normalized
-            assert "allowlist" in normalized
+            assert "declared ordered input paths" in normalized
             assert "skip" in normalized
 
     def test_trigger_inputs_validation_error_states_non_skip_contract(self) -> None:
@@ -649,7 +640,7 @@ class TestRegistrySchemaValidation:
         data["gates"] = [gate]
         with pytest.raises(SchemaValidationError) as error:
             _validate_registry(data)
-        assert "ordered, bidirectional E2E allowlist partition" in error.value.message
+        assert "each gate's declared ordered input paths" in error.value.message
         assert "never controls whether a gate runs" in error.value.message
 
 
@@ -1117,7 +1108,12 @@ class TestRegistryMetadataFields:
     def test_publish_metadata_requires_publish_context(self) -> None:
         """Publish metadata without the declared context would never be projected."""
         gate = self._publish_gate()
-        gate["required_contexts"] = ["e2e-trigger"]
+        gate["required_contexts"] = ["hosted"]
+        gate["hosted"] = {
+            "order": 1,
+            "display_name": "Test Gate",
+            "check_step_name": "Run test gate",
+        }
         with pytest.raises(SchemaValidationError, match="requires the publish context"):
             _validate_registry(self._registry_with([gate]))
 
@@ -1138,10 +1134,10 @@ class TestRegistryMetadataFields:
         with pytest.raises(SchemaValidationError, match="positive integer"):
             _validate_registry(self._registry_with([bad_order]))
 
-        null_prefix = self._publish_gate()
-        null_prefix["publish"]["command_prefix"] = None
-        with pytest.raises(SchemaValidationError, match="non-empty string"):
-            _validate_registry(self._registry_with([null_prefix]))
+        prefixed = self._publish_gate()
+        prefixed["publish"]["command_prefix"] = "PROJECT_VINTAGE_BASE_REF=staging"
+        with pytest.raises(SchemaValidationError, match="unknown key"):
+            _validate_registry(self._registry_with([prefixed]))
 
         conditioned = self._publish_gate()
         conditioned["publish"]["condition"] = "github.ref_type == 'tag'"
@@ -1276,8 +1272,6 @@ class TestPublishContextImplication:
             ["local-parallel"],
             ["hosted"],
             ["publish"],
-            ["e2e-trigger"],
-            ["publish", "e2e-trigger"],
             ["local-serial", "local-parallel", "hosted", "publish"],
         ],
         ids=lambda contexts: "+".join(contexts),
@@ -1327,7 +1321,12 @@ class TestLocalAndMakefileHelpMetadata:
         """Metadata no generated station could address fails closed."""
         for build in (self._local_gate, self._makefile_gate):
             gate = build()
-            gate["required_contexts"] = ["e2e-trigger"]
+            gate["required_contexts"] = ["hosted"]
+            gate["hosted"] = {
+                "order": 1,
+                "display_name": "Test Gate",
+                "check_step_name": "Run test gate",
+            }
             gate["bindings"] = {"make_target": None, "ci_job": None, "local_ci_stage": None}
             with pytest.raises(SchemaValidationError, match="requires a string make_target"):
                 _validate_registry(self._registry_with([gate]))
@@ -1725,28 +1724,6 @@ class TestGeneratedWiringCurrency:
         assert result.returncode == 2
         assert "SCHEMA_ERROR" in result.stderr
         assert "outside the executable stages" in result.stderr
-
-    def test_duplicate_e2e_path_ownership_is_rejected_before_projection(
-        self, tmp_path: Path
-    ) -> None:
-        """Regeneration cannot certify an ambiguous E2E allowlist partition."""
-        data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
-        owner = next(
-            gate
-            for gate in data["gates"]
-            if gate["id"] == "check-core-compat" and "e2e-trigger" in gate["required_contexts"]
-        )
-        claimant = next(
-            gate
-            for gate in data["gates"]
-            if gate["id"] == "check-module-core-imports"
-            and "e2e-trigger" in gate["required_contexts"]
-        )
-        claimant["trigger_inputs"] = [*claimant["trigger_inputs"], owner["trigger_inputs"][0]]
-        reg_path = _make_registry_json(data["gates"], tmp_path)
-        result = _run_checker(["--registry", str(reg_path)])
-        assert result.returncode == 2
-        assert "claimed by both" in result.stderr
 
 
 class TestCanonicalPathBoundary:
@@ -2254,386 +2231,81 @@ class TestHostedCiGateGeneration:
             _parse_registry(path)
 
 
-class TestE2eWorkflowGeneration:
-    """The E2E allowlist is projected from registry order and owned markers."""
+def test_generator_selector_truth_table_is_hermetic(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each explicit selector checks only its projection; no selector checks all."""
+    calls: list[tuple[str, Path]] = []
 
-    def test_duplicate_e2e_path_ownership_fails_closed(self) -> None:
-        """Two gates may not claim the same E2E trigger path."""
-        gate_a = {
-            "id": "gate-a",
-            "description": "First owner",
-            "required_contexts": ["e2e-trigger"],
-            "bindings": {"make_target": "gate-a", "ci_job": None, "local_ci_stage": None},
-            "depends_on": [],
-            "trigger_inputs": ["shared/path/**"],
-        }
-        gate_b = {
-            "id": "gate-b",
-            "description": "Second owner",
-            "required_contexts": ["e2e-trigger"],
-            "bindings": {"make_target": "gate-b", "ci_job": None, "local_ci_stage": None},
-            "depends_on": [],
-            "trigger_inputs": ["shared/path/**"],
-        }
-        with pytest.raises(GeneratorError, match="claimed by both"):
-            sync_ci_gate_jobs_module._expected_e2e_paths([gate_a, gate_b])
+    def fake_registry(_path: Path) -> list[dict[str, Any]]:
+        return []
 
-    def test_installed_wheel_trigger_slice_is_exact_and_unique(self) -> None:
-        """Generated E2E YAML retains the installed-wheel trigger slice exactly once."""
-        expected = [
-            "quickscale_cli/tests/test_e2e_installed_wheel_lifecycle.py",
-            "scripts/smoke_install.sh",
-            "scripts/_installed_wheel_venv.sh",
-            "scripts/build_core_wheel.sh",
-            "scripts/provision_installed_venv.sh",
-            "scripts/_python_requirement.sh",
-        ]
-        workflow = yaml.load(E2E_YML.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
-        paths = workflow["on"]["pull_request"]["paths"]
-        anchor = paths.index("scripts/test_e2e_parallel.py")
+    def fake_hosted(path: Path, _registry: Path) -> tuple[bool, str]:
+        calls.append(("hosted", path))
+        return False, ""
 
-        assert paths[anchor + 1 : anchor + 1 + len(expected)] == expected
-        for path in expected:
-            assert paths.count(path) == 1
+    def fake_make_include(path: Path, _registry: Path) -> tuple[bool, str]:
+        calls.append(("make", path))
+        return False, ""
 
-    def test_regenerated_region_lists_every_wheel_build_input(self) -> None:
-        """Every file the E2E wheel build reads is a trigger path."""
-        workflow = yaml.load(E2E_YML.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
-        paths = workflow["on"]["pull_request"]["paths"]
-        for path in (
-            "VERSION",
-            "README.md",
-            "scripts/workspace_packages.py",
-            "scripts/gate_registry.json",
-            "quickscale_cli/pyproject.toml",
-            "quickscale/pyproject.toml",
-        ):
-            assert paths.count(path) == 1, path
+    def fake_publish(path: Path, _registry: Path) -> tuple[bool, str]:
+        calls.append(("publish", path))
+        return False, ""
 
-    def test_allowlist_covers_every_wheel_build_input(self) -> None:
-        """Every wheel-build input is an E2E trigger path."""
-        assert (
-            check_gate_parity_module._e2e_trigger_gaps(
-                DEFAULT_REGISTRY, _parse_registry(DEFAULT_REGISTRY)
-            )
-            == []
-        )
+    def fake_docs(path: Path, _registry: Path) -> tuple[bool, str]:
+        calls.append(("docs", path))
+        return False, ""
 
-    @pytest.mark.parametrize(
-        "removed",
-        [
-            "VERSION",
-            "README.md",
-            "scripts/workspace_packages.py",
-            "scripts/gate_registry.json",
-            "quickscale_cli/pyproject.toml",
-            "quickscale/pyproject.toml",
-            "quickscale_core/pyproject.toml",
-            "quickscale_ui/pyproject.toml",
-        ],
+    def fake_local(path: Path, _registry: Path) -> tuple[bool, str]:
+        calls.append(("local", path))
+        return False, ""
+
+    def fake_makefile(path: Path, _registry: Path) -> tuple[bool, str]:
+        calls.append(("makefile", path))
+        return False, ""
+
+    monkeypatch.setattr(sync_ci_gate_jobs_module, "_parse_registry", fake_registry)
+    monkeypatch.setattr(sync_ci_gate_jobs_module, "sync_workflow", fake_hosted)
+    monkeypatch.setattr(sync_ci_gate_jobs_module, "sync_make_include", fake_make_include)
+    monkeypatch.setattr(sync_ci_gate_jobs_module, "sync_publish_workflow", fake_publish)
+    monkeypatch.setattr(sync_ci_gate_jobs_module, "sync_docs_table", fake_docs)
+    monkeypatch.setattr(sync_ci_gate_jobs_module, "sync_local_arms", fake_local)
+    monkeypatch.setattr(sync_ci_gate_jobs_module, "sync_makefile_help", fake_makefile)
+    assert sync_ci_gate_jobs_module.main(["--check", "--workflow", "custom-ci.yml"]) == 0
+    assert calls == [("hosted", Path("custom-ci.yml"))]
+    calls.clear()
+    assert sync_ci_gate_jobs_module.main(["--check", "--make-include", "custom-gates.mk"]) == 0
+    assert calls == [("make", Path("custom-gates.mk"))]
+    calls.clear()
+    assert sync_ci_gate_jobs_module.main(["--check", "--docs", "custom-policy.md"]) == 0
+    assert calls == [("docs", Path("custom-policy.md"))]
+    calls.clear()
+    assert (
+        sync_ci_gate_jobs_module.main(["--check", "--publish-workflow", "custom-publish.yml"]) == 0
     )
-    def test_removed_wheel_build_input_is_reported_after_regeneration(
-        self, removed: str, tmp_path: Path
-    ) -> None:
-        """A removed wheel-build input is reported even when the region agrees."""
-        data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
-        for gate in data["gates"]:
-            if removed in gate.get("trigger_inputs", []):
-                gate["trigger_inputs"].remove(removed)
-                break
-        else:  # pragma: no cover - the real registry carries every input
-            raise AssertionError(f"{removed} is not a registry trigger path")
-        registry_path = tmp_path / "registry.json"
-        registry_path.write_text(json.dumps(data), encoding="utf-8")
-        gates = _parse_registry(registry_path)
-
-        assert removed not in _expected_e2e_paths(gates)
-        assert check_gate_parity_module._e2e_trigger_gaps(registry_path, gates) == [removed]
-
-    def test_checker_fails_when_a_wheel_build_input_is_not_a_trigger_path(
-        self, tmp_path: Path
-    ) -> None:
-        """The parity checker exits 2 when the allowlist drops a wheel-build input."""
-        data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
-        for gate in data["gates"]:
-            if gate["id"] == "smoke-install":
-                gate["trigger_inputs"].remove("VERSION")
-                break
-        else:  # pragma: no cover - the real registry always carries this gate
-            raise AssertionError("smoke-install gate missing from the registry")
-        registry_path = _repo_fixture_file(tmp_path, "missing-wheel-trigger.json")
-        registry_path.write_text(json.dumps(data), encoding="utf-8")
-
-        result = _run_checker(["--registry", str(registry_path)])
-        assert result.returncode == 2, result.stderr
-        assert "E2E_TRIGGER_GAP" in result.stderr
-        assert "VERSION" in result.stderr
-
-    def test_markerless_exact_paths_check_write_and_clean_exit_contract(
-        self, tmp_path: Path
-    ) -> None:
-        """Marker ownership drift is reported even when the path values match."""
-        registry = _parse_registry(DEFAULT_REGISTRY)
-        markerless = DEFAULT_E2E_WORKFLOW.read_text(encoding="utf-8")
-        for marker in (E2E_PATHS_BEGIN, E2E_PATHS_END):
-            markerless = markerless.replace(marker + "\n", "", 1)
-        workflow_path = tmp_path / "e2e.yml"
-        workflow_path.write_text(markerless, encoding="utf-8")
-
-        drift, expected = sync_ci_gate_jobs_module.sync_e2e_workflow(
-            workflow_path, DEFAULT_REGISTRY
+    assert calls == [("publish", Path("custom-publish.yml"))]
+    calls.clear()
+    assert sync_ci_gate_jobs_module.main(["--check", "--local-script", "custom-ci.sh"]) == 0
+    assert calls == [("local", Path("custom-ci.sh"))]
+    calls.clear()
+    assert sync_ci_gate_jobs_module.main(["--check", "--makefile", "custom-Makefile"]) == 0
+    assert calls == [("makefile", Path("custom-Makefile"))]
+    calls.clear()
+    assert (
+        sync_ci_gate_jobs_module.main(
+            ["--check", "--workflow", "custom-ci.yml", "--publish-workflow", "custom-p.yml"]
         )
-        assert drift
-        assert expected != markerless
-
-        command = [sys.executable, str(Path(sync_ci_gate_jobs_module.__file__))]
-        args = ["--e2e-workflow", str(workflow_path), "--registry", str(DEFAULT_REGISTRY)]
-        check = subprocess.run(
-            [*command, "--check", *args],
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-        assert check.returncode == 1, check.stderr
-        assert E2E_PATHS_BEGIN in check.stdout
-        assert E2E_PATHS_END in check.stdout
-
-        write = subprocess.run(
-            [*command, "--write", *args],
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-        assert write.returncode == 0, write.stderr
-        written = workflow_path.read_text(encoding="utf-8")
-        assert written.count(E2E_PATHS_BEGIN) == 1
-        assert written.count(E2E_PATHS_END) == 1
-        assert expected_e2e_workflow_text(written, registry) == written
-
-        clean = subprocess.run(
-            [*command, "--check", *args],
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-        assert clean.returncode == 0, clean.stderr
-
-    def test_markerless_bootstrap_and_idempotence(self) -> None:
-        registry = _parse_registry(DEFAULT_REGISTRY)
-        current = DEFAULT_E2E_WORKFLOW.read_text(encoding="utf-8")
-        generated = expected_e2e_workflow_text(current, registry)
-        assert E2E_PATHS_BEGIN in generated
-        assert E2E_PATHS_END in generated
-        assert expected_e2e_workflow_text(generated, registry) == generated
-
-    def test_registry_append_is_at_declared_position(self, tmp_path: Path) -> None:
-        data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
-        data["gates"].insert(
-            1,
-            {
-                "id": "inserted-e2e-gate",
-                "description": "Inserted E2E gate",
-                "required_contexts": ["e2e-trigger"],
-                "bindings": {
-                    "make_target": "inserted-e2e-gate",
-                    "ci_job": None,
-                    "local_ci_stage": None,
-                },
-                "depends_on": [],
-                "trigger_inputs": ["inserted/path/**"],
-            },
-        )
-        path = tmp_path / "registry.json"
-        path.write_text(json.dumps(data), encoding="utf-8")
-        gates = _parse_registry(path)
-        generated = expected_e2e_workflow_text(
-            DEFAULT_E2E_WORKFLOW.read_text(encoding="utf-8"), gates
-        )
-        owned = generated.split(E2E_PATHS_BEGIN + "\n", 1)[1].split(E2E_PATHS_END + "\n", 1)[0]
-        paths = [line.strip()[3:-1] for line in owned.splitlines() if line.startswith("      - '")]
-        expected = list(_expected_e2e_paths(gates))
-        assert paths == expected
-        assert paths[1] == "inserted/path/**"
-
-    @pytest.mark.parametrize(
-        "mutation,match",
-        [
-            (lambda text: text.replace(E2E_PATHS_BEGIN + "\n", "", 1), "marker"),
-            (
-                lambda text: text.replace(
-                    E2E_PATHS_END + "\n", E2E_PATHS_END + "\n" + E2E_PATHS_END + "\n", 1
-                ),
-                "marker",
-            ),
-            (lambda text: text.replace(E2E_PATHS_BEGIN + "\n", E2E_PATHS_END + "\n", 1), "marker"),
-        ],
+        == 0
     )
-    def test_malformed_marker_ownership_fails_closed(self, mutation: Any, match: str) -> None:
-        registry = _parse_registry(DEFAULT_REGISTRY)
-        valid = expected_e2e_workflow_text(
-            DEFAULT_E2E_WORKFLOW.read_text(encoding="utf-8"), registry
-        )
-        with pytest.raises(GeneratorError, match=match):
-            expected_e2e_workflow_text(mutation(valid), registry)
-
-    @pytest.mark.parametrize(
-        "mutation",
-        [
-            lambda text: text.replace(E2E_PATHS_BEGIN + "\n", "", 1),
-            lambda text: text.replace(
-                E2E_PATHS_END + "\n", E2E_PATHS_END + "\n" + E2E_PATHS_END + "\n", 1
-            ),
-            lambda text: text.replace(
-                "      - 'quickscale_modules/backups/**'\n",
-                E2E_PATHS_BEGIN + "\n      - 'quickscale_modules/backups/**'\n",
-                1,
-            ),
-        ],
-    )
-    def test_malformed_marker_cli_exits_two(self, tmp_path: Path, mutation: Any) -> None:
-        """Partial, duplicate, and nested markers remain exit-2 input errors."""
-        registry = _parse_registry(DEFAULT_REGISTRY)
-        valid = expected_e2e_workflow_text(
-            DEFAULT_E2E_WORKFLOW.read_text(encoding="utf-8"), registry
-        )
-        workflow_path = tmp_path / "malformed-e2e.yml"
-        workflow_path.write_text(mutation(valid), encoding="utf-8")
-        result = subprocess.run(
-            [
-                sys.executable,
-                str(Path(sync_ci_gate_jobs_module.__file__)),
-                "--check",
-                "--e2e-workflow",
-                str(workflow_path),
-                "--registry",
-                str(DEFAULT_REGISTRY),
-            ],
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-        assert result.returncode == 2
-        assert "ERROR: [CI_GATE_GENERATION]" in result.stderr
-        assert not result.stdout
-
-    def test_duplicate_yaml_key_fails_closed(self) -> None:
-        registry = _parse_registry(DEFAULT_REGISTRY)
-        malformed = DEFAULT_E2E_WORKFLOW.read_text(encoding="utf-8").replace(
-            "name: E2E Tests\n", "name: E2E Tests\nname: Duplicate\n", 1
-        )
-        with pytest.raises(GeneratorError, match="Duplicate YAML key"):
-            expected_e2e_workflow_text(malformed, registry)
-
-    def test_unowned_bytes_are_preserved(self) -> None:
-        registry = _parse_registry(DEFAULT_REGISTRY)
-        current = DEFAULT_E2E_WORKFLOW.read_text(encoding="utf-8").replace(
-            "name: E2E Tests\n", "name: E2E Tests\n# unowned sentinel\n", 1
-        )
-        generated = expected_e2e_workflow_text(current, registry)
-        for marker in (E2E_PATHS_BEGIN, E2E_PATHS_END):
-            current = current.replace(marker + "\n", "", 1)
-            generated = generated.replace(marker + "\n", "", 1)
-        assert generated.split("    paths:\n", 1)[0] == current.split("    paths:\n", 1)[0]
-        assert "# unowned sentinel\n" in generated
-        assert "  e2e-tests:\n" in generated
-
-    def test_partial_and_nested_markers_fail_closed(self) -> None:
-        registry = _parse_registry(DEFAULT_REGISTRY)
-        valid = expected_e2e_workflow_text(
-            DEFAULT_E2E_WORKFLOW.read_text(encoding="utf-8"), registry
-        )
-        nested = valid.replace(
-            "      - 'quickscale_modules/backups/**'\n",
-            E2E_PATHS_BEGIN + "\n      - 'quickscale_modules/backups/**'\n",
-            1,
-        )
-        with pytest.raises(GeneratorError, match="marker"):
-            expected_e2e_workflow_text(nested, registry)
-
-    def test_selector_truth_table_is_hermetic(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        calls: list[tuple[str, Path]] = []
-
-        def fake_registry(_path: Path) -> list[dict[str, Any]]:
-            return []
-
-        def fake_hosted(path: Path, _registry: Path) -> tuple[bool, str]:
-            calls.append(("hosted", path))
-            return False, ""
-
-        def fake_e2e(path: Path, _registry: Path) -> tuple[bool, str]:
-            calls.append(("e2e", path))
-            return False, ""
-
-        def fake_make_include(path: Path, _registry: Path) -> tuple[bool, str]:
-            calls.append(("make", path))
-            return False, ""
-
-        def fake_publish(path: Path, _registry: Path) -> tuple[bool, str]:
-            calls.append(("publish", path))
-            return False, ""
-
-        def fake_docs(path: Path, _registry: Path) -> tuple[bool, str]:
-            calls.append(("docs", path))
-            return False, ""
-
-        def fake_local(path: Path, _registry: Path) -> tuple[bool, str]:
-            calls.append(("local", path))
-            return False, ""
-
-        def fake_makefile(path: Path, _registry: Path) -> tuple[bool, str]:
-            calls.append(("makefile", path))
-            return False, ""
-
-        monkeypatch.setattr(sync_ci_gate_jobs_module, "_parse_registry", fake_registry)
-        monkeypatch.setattr(sync_ci_gate_jobs_module, "sync_workflow", fake_hosted)
-        monkeypatch.setattr(sync_ci_gate_jobs_module, "sync_e2e_workflow", fake_e2e)
-        monkeypatch.setattr(sync_ci_gate_jobs_module, "sync_make_include", fake_make_include)
-        monkeypatch.setattr(sync_ci_gate_jobs_module, "sync_publish_workflow", fake_publish)
-        monkeypatch.setattr(sync_ci_gate_jobs_module, "sync_docs_table", fake_docs)
-        monkeypatch.setattr(sync_ci_gate_jobs_module, "sync_local_arms", fake_local)
-        monkeypatch.setattr(sync_ci_gate_jobs_module, "sync_makefile_help", fake_makefile)
-        assert sync_ci_gate_jobs_module.main(["--check", "--e2e-workflow", "custom-e2e.yml"]) == 0
-        assert calls == [("e2e", Path("custom-e2e.yml"))]
-        calls.clear()
-        assert sync_ci_gate_jobs_module.main(["--check", "--workflow", "custom-ci.yml"]) == 0
-        assert calls == [("hosted", Path("custom-ci.yml"))]
-        calls.clear()
-        assert sync_ci_gate_jobs_module.main(["--check", "--make-include", "custom-gates.mk"]) == 0
-        assert calls == [("make", Path("custom-gates.mk"))]
-        calls.clear()
-        assert sync_ci_gate_jobs_module.main(["--check", "--docs", "custom-policy.md"]) == 0
-        assert calls == [("docs", Path("custom-policy.md"))]
-        calls.clear()
-        assert (
-            sync_ci_gate_jobs_module.main(["--check", "--publish-workflow", "custom-publish.yml"])
-            == 0
-        )
-        assert calls == [("publish", Path("custom-publish.yml"))]
-        calls.clear()
-        assert sync_ci_gate_jobs_module.main(["--check", "--local-script", "custom-ci.sh"]) == 0
-        assert calls == [("local", Path("custom-ci.sh"))]
-        calls.clear()
-        assert sync_ci_gate_jobs_module.main(["--check", "--makefile", "custom-Makefile"]) == 0
-        assert calls == [("makefile", Path("custom-Makefile"))]
-        calls.clear()
-        assert (
-            sync_ci_gate_jobs_module.main(
-                ["--check", "--workflow", "custom-ci.yml", "--e2e-workflow", "custom-e2e.yml"]
-            )
-            == 0
-        )
-        assert calls == [("hosted", Path("custom-ci.yml")), ("e2e", Path("custom-e2e.yml"))]
-        calls.clear()
-        assert sync_ci_gate_jobs_module.main(["--check"]) == 0
-        assert calls == [
-            ("hosted", DEFAULT_VERIFY_WORKFLOW),
-            ("e2e", DEFAULT_E2E_WORKFLOW),
-            ("publish", DEFAULT_PUBLISH_WORKFLOW),
-            ("make", DEFAULT_MAKE_INCLUDE),
-            ("docs", sync_ci_gate_jobs_module.DEFAULT_DOCS),
-            ("local", sync_ci_gate_jobs_module.DEFAULT_LOCAL_SCRIPT),
-            ("makefile", sync_ci_gate_jobs_module.DEFAULT_MAKEFILE),
-        ]
+    assert calls == [("hosted", Path("custom-ci.yml")), ("publish", Path("custom-p.yml"))]
+    calls.clear()
+    assert sync_ci_gate_jobs_module.main(["--check"]) == 0
+    assert calls == [
+        ("hosted", DEFAULT_VERIFY_WORKFLOW),
+        ("publish", DEFAULT_PUBLISH_WORKFLOW),
+        ("make", DEFAULT_MAKE_INCLUDE),
+        ("docs", sync_ci_gate_jobs_module.DEFAULT_DOCS),
+        ("local", sync_ci_gate_jobs_module.DEFAULT_LOCAL_SCRIPT),
+        ("makefile", sync_ci_gate_jobs_module.DEFAULT_MAKEFILE),
+    ]
 
 
 # =========================================================================
@@ -2989,7 +2661,6 @@ class TestOneStationFixtureProjection:
                 "local-parallel",
                 "hosted",
                 "publish",
-                "e2e-trigger",
             ],
             "bindings": {
                 "make_target": "check-fixture-gate",
@@ -3025,7 +2696,7 @@ class TestOneStationFixtureProjection:
         One registry row projects into every generated station.
 
         The row is the only hand station a gate costs: the hosted job and the
-        consumer needs, the E2E allowlist, the generated Make include, the
+        consumer needs, the generated Make include, the
         docs table, the local runner's display arm, and the Makefile help
         line all render from it.  A hosted+publish gate runs as a hosted job
         in ``verify.yml`` (the tag path's station), never as a second step.
@@ -3042,9 +2713,6 @@ class TestOneStationFixtureProjection:
         parsed = _parse_workflow(workflow, "fixture ci.yml")
         assert "fixture-gate" in parsed["jobs"]["test"]["needs"]
         assert "services" not in parsed["jobs"]["fixture-gate"]
-
-        e2e = expected_e2e_workflow_text(DEFAULT_E2E_WORKFLOW.read_text(encoding="utf-8"), gates)
-        assert "      - 'scripts/check_fixture_gate.py'\n" in e2e
 
         publish = expected_publish_workflow_text(
             DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8"), gates
@@ -3119,7 +2787,6 @@ class TestOneStationFixtureProjection:
                         "local-parallel",
                         "hosted",
                         "publish",
-                        "e2e-trigger",
                     )
                 },
                 "gates": gates,
@@ -3139,7 +2806,8 @@ class TestPublishWorkflowGeneration:
     def _smoke_removed_gates() -> list[dict[str, Any]]:
         registry_data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
         smoke = next(row for row in registry_data["gates"] if row["id"] == "smoke-install")
-        smoke["required_contexts"].remove("publish")
+        smoke["required_contexts"] = ["local-serial", "local-parallel"]
+        smoke["bindings"]["local_ci_stage"] = 3
         del smoke["publish"]
         return _validate_registry(registry_data)
 
@@ -3648,9 +3316,8 @@ class TestPublishWorkflowGeneration:
         registry_data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
         for gate in registry_data["gates"]:
             if gate["id"] == "frontend-proof":
-                gate["required_contexts"] = [
-                    context for context in gate["required_contexts"] if context != "publish"
-                ]
+                gate["required_contexts"] = ["local-serial", "local-parallel"]
+                gate["bindings"]["local_ci_stage"] = 3
                 gate.pop("publish", None)
         removed_path = tmp_path / "removed.json"
         removed_path.write_text(json.dumps(registry_data), encoding="utf-8")

@@ -728,9 +728,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **CI and install follow the release roster.** The hosted lint, typecheck, unit and codecov
     stations, the E2E wheelhouse and the global install build derive their package and coverage
     lists from `scripts/gate_registry.json` through `scripts/workspace_packages.py`, and a roster
-    test refuses a literal list at every known station; the E2E path filter also runs on a change
-    to any wheel-build input — the roster, its registry, a release package's `pyproject.toml`,
-    `VERSION` or `README.md` — and the gate-parity check fails when that filter stops covering one.
+    test refuses a literal list at every known station; the hosted E2E jobs run in the shared
+    verification workflow on pushes to `main`, `develop` and release branches, on pull requests
+    targeting `main` or `develop`, and on release tags.
   - **The full local build follows the release roster.** `make build` and `make clean` read the
     coordinated-release directories in release order from `scripts/gate_registry.json`, route the
     core wheel through the shared core-build step, and exclude a maintainer-only package with no
@@ -1009,6 +1009,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **The orgs admin splits its scope resolver below the quality cap.** The organizations admin keeps
     every public class, form and helper import while its organization-scope resolution helpers move
     into a private sibling, keeping the admin module under the 800-line file cap.
+  - **Hosted E2E runs in the one shared verification workflow.** The E2E jobs run in
+    `.github/workflows/verify.yml` for branch, pull-request and tag verification, and
+    `make check-project-contract-vintage` bases its default range on the last release tag instead
+    of the previous commit.
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in
     `docs/technical/module_conventions.md` — `QUICKSCALE_<MODULE>_<NAME>` settings, one
