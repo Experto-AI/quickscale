@@ -207,12 +207,11 @@ publication. Upstream-only improvements that do not affect those operations go a
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA623 | Release-gate: one shared verification workflow | 1 | — | Required |
-| SA625 | Release-gate: retire e2e.yml into verify.yml; one vintage base-ref rule | 1 | SA623 | Required |
-| SA624 | Release-gate: rewrite the delivery procedure | 2 | SA623 | Required |
-| SA397 | Release v0.90 | 1 | SA623, SA624, SA625 | Required |
+| SA625 | Release-gate: retire e2e.yml into verify.yml; one vintage base-ref rule | 1 | — | Required |
+| SA624 | Release-gate: rewrite the delivery procedure | 2 | — | Required |
+| SA397 | Release v0.90 | 1 | SA624, SA625 | Required |
 
-A dash means the task consumes no other open task. Table order adds no edges. SA623–SA625 gate SA397 and
+A dash means the task consumes no other open task. Table order adds no edges. SA624–SA625 gate SA397 and
 merge into `v90`; no track delivers in the main checkout. SA625 (workflows and scripts) runs in
 `../quickscale-wt-track1` and SA624 (docs only) in `../quickscale-wt-track2`, in parallel, each on a
 branch from `v90`. Merge SA625 first; SA624 then reruns its "every command runs as written" check on
@@ -236,24 +235,24 @@ files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | SA623 → SA625 → SA397 | — |
+| 1 | — | SA625 → SA397 | — |
 | 2 | — | SA624 | — |
 | 3 | — | — | — |
 | 4 | — | — | — |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► SA623 → SA625 … SA397 ► —
+Track 1: — ► SA625 → SA397 ► —
 Track 2: — ► SA624 ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: SA623 (Track 1)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA623 | yes: no open dependency | yes: SA623 (scope, files, acceptance and Tier set; SA397 paused after the develop CI failure, resumes after SA624 and SA625) | release tier (the hosted run closes SA625) | into `v90`, serialized queue; the `v90` push is operator-gated | — |
-| 2 | SA624 | no: SA623 | — | — | — | SA623 |
+| 1 | SA625 | in progress in `quickscale-wt-track1` (dirty tree) | yes: SA625 (scope, files, acceptance and Tier set; SA397 paused after the develop CI failure, resumes after SA624 and SA625) | release tier (the hosted run closes SA625) | into `v90`, serialized queue; the `v90` push is operator-gated | — |
+| 2 | SA624 | in progress in `quickscale-wt-track2` (dirty tree) | yes: SA624 (scope, files, acceptance and Tier set; merges after SA625 and reruns its command check on the merged tree) | task tier | into `v90` after SA625, serialized queue; the `v90` push is operator-gated | — |
 | 3 | — | no queued work | — | — | — | — |
 | 4 | — | no queued work | — | — | — | — |
 
@@ -341,47 +340,14 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 - [x] **SA622 — Release-gate: make the closeout git fixtures immune to ambient hooks on current Git. Tier 2-fast, Track 1.**
 
-- [ ] **SA623 — Release-gate: one shared verification workflow for release branches, develop, main and the tag. Tier 2-full, Track 1.**
-  **Scope:** a reusable `.github/workflows/verify.yml` (`workflow_call`) holds every non-publishing
-  check: today's `ci.yml` jobs (already including the PostgreSQL integration suite and the combined
-  coverage with backups), the gates only the tag runs today (`frontend-proof`, module-seal
-  freshness, and `ui-snapshots`, which otherwise runs only in E2E), the E2E jobs, one
-  release-candidate build with its manifest and core-manifest checks, and `smoke-install` on that
-  candidate. The plan settles how seal freshness and the candidate checks behave on a branch that is
-  not stamped yet (`develop`, `v91` before its stamp) without weakening them on a stamped one.
-  `ci.yml` calls it on push to `main`, `develop` and release branches (`v[0-9]*`) and on pull
-  requests into `develop` and `main`, with concurrency cancelling superseded runs. `publish.yml`
-  becomes tag/`VERSION` verification, then `uses: verify.yml` (the tag reruns the same checks, user
-  decision 2026-12-10), then TestPyPI, PyPI, index verification and the GitHub Release, publishing
-  the candidate artifact that `verify.yml` built (one build, no second copy). `e2e.yml` keeps only
-  `workflow_dispatch` or is retired into `verify.yml`. One vintage-gate base-ref rule serves every
-  context. The jobs stay generated from `scripts/gate_registry.json` through `sync_ci_gate_jobs.py`,
-  and `check_gate_parity.py` fails when `publish.yml` carries a gate step outside `verify.yml` and
-  the publication allowlist. This removes the second gate list instead of adding a station.
-  **Threat model:** interruption at any job, then a re-run of the workflow; actors: GitHub-hosted
-  runners and the maintainer pushing branches and tags; out of scope: self-hosted runners and forks.
-  **Files** `.github/workflows/verify.yml` (new), `ci.yml`, `publish.yml`, `e2e.yml`,
-  `scripts/gate_registry.json`, `scripts/_sync_ci_gate_publish.py`, `_sync_ci_gate_regions.py`,
-  `_sync_ci_gate_e2e.py`, `_sync_ci_gate_core.py`, `scripts/check_gate_parity.py` and their tests;
-  split under **Slice size** if discovery exceeds it, generator first.
-  **Acceptance:** `make check-gate-parity`, `make check-workflow-security` and
-  `make check-gate-suites` pass; `publish.yml` has no non-publication gate of its own. (The
-  operator-pushed hosted `v90` run is SA625's acceptance, not this slice's gate.)
-  **Dependencies:** none. **Sizing:** Tier 2-full: shared
-  CI infrastructure and its generator; no CHANGELOG line (process only, as SA621).
-  **Gate:** release tier; the green hosted `v90` run closes SA625, not this slice.
-  **Progress 2026-12-10 — generator-first slice landed; remainder is SA625.** `verify.yml`
-  (`workflow_call`) holds hosted jobs/needs, publish-only steps (tag-only seals), candidate
-  build+smoke and E2E jobs; `ci.yml`/`publish.yml` are thin callers, parity enforces the
-  publication allowlist on publish.yml.
-  why → user decision 2026-12-10: catch every issue on the release branch, tag adds only publication
+- [x] **SA623 — Release-gate: one shared verification workflow for release branches, develop, main and the tag. Tier 2-full, Track 1.**
 
 - [ ] **SA625 — Release-gate: retire e2e.yml into verify.yml and unify the vintage base-ref rule. Tier 2-fast, Track 1.**
   **Scope:** delete `e2e.yml` (its jobs are already in `verify.yml`; user decision 2026-12-11),
   remove the E2E generator target, and make the vintage gate's last-resort base the last
   release tag in its resolver, deleting the registry `publish.command_prefix`.
   **Files** `.github/workflows/e2e.yml`, `scripts/_sync_ci_gate_e2e.py`, `scripts/_vintage_git.py`, `scripts/_git_refs.py`, `scripts/gate_registry.json`, `scripts/sync_ci_gate_jobs.py`, `scripts/check_gate_parity.py` and their tests.
-  **Dependencies:** SA623. **Sizing:** Tier 2-fast. **Gate:** release tier, plus the green hosted `v90` run.
+  **Dependencies:** none. **Sizing:** Tier 2-fast. **Gate:** release tier, plus the green hosted `v90` run.
   why → SA623 split under **Slice size** (generator first); the hosted `v90` acceptance run rides here
 
 - [ ] **SA624 — Release-gate: rewrite the delivery procedure around branch-first verification. Tier 2-fast, Track 2.**
@@ -402,7 +368,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   `docs/technical/roadmap.md` (Rules wording and SA397 scope). No CHANGELOG line (process only,
   as SA621).
   **Acceptance:** the procedure matches the delivered workflows and every command in it runs as
-  written; doc checks pass. **Dependencies:** SA623 (runs in parallel with SA625, merges after
+  written; doc checks pass. **Dependencies:** none (runs in parallel with SA625, merges after
   it and documents its end state: no `e2e.yml`, vintage base = last release tag). **Sizing:** Tier 2-fast: docs that describe
   delivered behavior. **Gate:** task tier.
   why → user decision 2026-12-10
@@ -484,7 +450,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   passes installed and generated behavior, the normal promotion verifies TestPyPI, and the Phase 7
   live closeout matches every expected release file on both indexes (PyPI alone only on the
   documented production-only route).
-  **Dependencies:** SA623, SA624, SA625. **Sizing:** release mechanics only. **Gate:** release tier.
+  **Dependencies:** SA624, SA625. **Sizing:** release mechanics only. **Gate:** release tier.
   **Audit** `independently-rebuilt-release-candidates`. why → finish-line goal 2
 
 ### Track 2 — Release-gate docs split
@@ -560,7 +526,7 @@ Post-release watches are in the [v0.91 backlog](roadmap-v91.md#deferred-and-moni
 - The website-migration handoff prompt lists a copy-into-the-existing-repository cutover instead of the procedure's folder swap; follow the procedure's swap and never the generated copy step. (found in SA396)
 - The bap-web recipient's bare `poetry run pytest` fails before the suite at `CREATE DATABASE test_bap_web` because the host runtime role lacks CREATEDB; run the queued Phase 4 backend checks through the recipient's `make test-backend`/`QS_TEST_ENV` together with a database-creating test connection (the procedure's local-only setup or a dedicated role with CREATEDB). (found in SA396)
 - `quickscale apply` run from a recipient folder whose name differs from the project slug generates a nested `<slug>/` project instead of applying in place; the migration relies on the iterate regeneration, and a desired-state change in the recipient needs the project-folder-name path or a supported in-place route. (found in SA396)
-- Hosted CI still duplicates harness suites: `ci.yml` runs `make test-integration-worker-pool` and `make test-ci-local-parallel` in its `test` job, which depends on the separate `check-gate-suites` job, and `publish.yml` runs `make test-integration-worker-pool` after `make check-gate-suites` in the same job. (found in SA609)
+- Hosted CI still duplicates harness suites: `verify.yml` runs `make test-integration-worker-pool` and `make test-ci-local-parallel` in its `test` job, which depends on the separate `check-gate-suites` job. (found in SA609)
 - A relative `scripts/test_e2e.sh` invocation fails before sourcing the lane helpers when `CDPATH` contains the repo root, because the script-directory lookup runs `cd` before `pwd`; the lookup predates SA612 and the retained lock path no longer depends on it. (found in SA612)
 - When an interrupted overlapped `make ci` stage's leader exits first, the cleanup tracks only the leader, so its descendant test processes can outlive the handler and lose their handoff and stage logs; track each stage's process group (`kill -- -PGID`, `pgrep -g`) and add an after-leader-exit control. Deferred by the 2026-12-08 triage. (found in SA615)
 - A paired retry does not record a coverage failure discovered during its replay; the next full stage run records it. (found in SA615)
