@@ -348,24 +348,11 @@
             "description": "Generated-template, runtime-public-module, shipped-module-runtime, and module-manifest contract changes declare a new step id",
             "required_contexts": [
                 "local-serial",
-                "local-parallel",
-                "hosted",
-                "publish"
+                "local-parallel"
             ],
             "bindings": {
                 "make_target": "check-project-contract-vintage",
-                "ci_job": "project-contract-vintage-gate",
                 "local_ci_stage": 6
-            },
-            "hosted": {
-                "order": 8,
-                "display_name": "Project Contract Vintage Gate (SA207)",
-                "check_step_name": "Verify generated-template, runtime-public-module, shipped-module-runtime, and module-manifest contract changes declare a new step id",
-                "full_history": true
-            },
-            "publish": {
-                "order": 6,
-                "step_name": "Run project contract vintage gate"
             },
             "help": "Inspect every non-merge commit in the selected base-to-head range.  A change\nto any template the generator emits (the watched set derives from the\ngenerator's emission mapping), a generator change that alters the emitted\nfile set, a change to a public module of quickscale_core.runtime (the runtime\nsurface every generated project imports), a change under a shipped module's\nruntime tree (quickscale_modules/<name>/src/, which reaches a project through\nthe embedded copy), or a module manifest step whose text changes without a\nnew id requires a fresh adoption step id in the same commit (the project\ndeclaration or the module manifest), so a generated-project contract change\ncannot ship without its adoption steps.  A runtime change may not declare\n`informational`: a core runtime change is `package` or `manual`, while a\nshipped module runtime change is `manual` and binds the module update through\na modules/<name>/ content target.  A private (underscore-prefixed) runtime\nmodule is an internal refactor and stays outside the rule.",
             "local": {
