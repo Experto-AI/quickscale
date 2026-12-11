@@ -483,14 +483,17 @@ integration branch and inspecting its working tree.
   `distinct_id` as missing. Decide whether the module keeps or opts out of each, and test the choice.
   (3) After SA397 merges to `main`, list the open Dependabot alerts
   (`gh api repos/Experto-AI/quickscale/dependabot/alerts?state=open`) and fix any that remain at
-  their lockfile. **Files** `quickscale_modules/analytics/pyproject.toml`,
+  their lockfile. (4) `quickscale update` moves existing projects to `posthog` 8.x through its
+  `poetry lock` refresh, but never touches the user-owned `frontend/pnpm-lock.yaml` or
+  `frontend/package.json`. Add a CHANGELOG upgrade note telling existing projects to run
+  `pnpm update posthog-js` in `frontend/` and redeploy. **Files** `quickscale_modules/analytics/pyproject.toml`,
   `quickscale_modules/analytics/src/quickscale_modules_analytics/services.py`, `poetry.lock`,
   `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/package.json.j2`,
   its `pnpm-lock.yaml` and `src/posthog-js.d.ts`. Coordinate with SA616, which owns the PostHog CSP
   origins. **Acceptance** A generated project resolves `posthog-js` ≥ the current 1.x release and
   `posthog` 8.x; the analytics module tests and the generated frontend build and tests pass; capture
   with a configured key still sends one event with the expected distinct ID and properties; no
-  Dependabot alert stays open on `main`. **Dependencies** SA397. **Gate** Task tier with the
+  Dependabot alert stays open on `main`; the CHANGELOG carries the existing-project web upgrade step. **Dependencies** SA397. **Gate** Task tier with the
   analytics module suite and the generated-frontend checks.
 
 - [ ] **SA530 — Validate Forms answers through the scalar field contract. Tier 2-full, Track 4.**
