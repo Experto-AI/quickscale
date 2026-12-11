@@ -26,7 +26,7 @@ This companion owns repository validation entrypoints, testing standards, covera
 - `make ci-handoff-retry` - Re-run the overlapped coverage/integration pair and report only the integration stage's own status. The recorded integration-stage fallback invokes `scripts/ci_handoff_retry.sh` directly, so an interrupted pair's status reaches `make retry` without passing through a nested Make; the target remains the human entry point.
 - `make test-e2e` - End-to-end validation with PostgreSQL and browser automation.
 - `make retry` - Re-run the tests and stage fallbacks recorded as failing across stages; `make retry-show` prints those commands without running them.
-- `make ci-e2e` - CI-parity release-gate validation including E2E and the dedicated BYPASSRLS lane.
+- `make ci-e2e` - Local CI-parity release-tier validation including E2E and the dedicated BYPASSRLS lane; the pre-push filter for the hosted `verify.yml` run, which is the authoritative release evidence.
 - `make version-check` - Verify `VERSION` parity across the versioned packages.
 - `make check-commit-testimony` - Require each behavioural control commit to carry a vNN roadmap reference, bare (`v88`) or dotted (`v0.88.0`). Merge commits are exempt. Authorship-time enforcement is the `commit-msg` hook from `poetry run pre-commit install`; this target re-checks a range and is a hosted gate, not part of the local static fan-out.
 - `make check-gate-suites` - Run every `scripts/test_*.py` suite with pytest's cache provider and product coverage disabled. It is the local CI fan-out's single execution of the harness suites: `make ci` runs `scripts/test_ci_local_parallel.py`, `scripts/test_ci_coverage_policy.py`, `scripts/test_integration_worker_pool.py` and `scripts/test_e2e_parallel.py` only here, while the standalone `make test-ci-local-parallel`, `make test-cov-policy` and `make test-integration-worker-pool` targets remain.
@@ -47,7 +47,7 @@ This companion owns repository validation entrypoints, testing standards, covera
 - Select the test command from the validation tier below rather than defaulting to the widest one. `make test` is a `task`/`release`-tier command and is never the per-change check.
 - Scope a run with the target's own variables rather than hand-rolling a pytest invocation: `K=<expr>` narrows by keyword, `ARGS=<flags>` forwards raw pytest flags, and both compose with `SECTIONS=`/`MODULE=`. See [Scoping and Rerun Variables](#scoping-and-rerun-variables).
 - `make ci ONLY=`/`FROM=`/`SKIP_INSTALL=` re-runs part of the local CI pipeline while iterating on a failure. **A partial run never satisfies the `release` tier** — it announces itself as `PARTIAL CI — NOT a full pass` and the tier still owes a complete `make ci`.
-- Use `make ci-e2e` for release-gate validation when the full hardening and release path needs E2E coverage.
+- Use `make ci-e2e` as the local pre-push filter for release-tier validation when the full hardening and release path needs E2E coverage; the hosted `verify.yml` run on the release branch is the authoritative release evidence.
 - Use `make version-check` when verifying repository package-version parity.
 - Use `make check-commit-testimony` to validate hosted-workflow, gate-registry, and provisioning-station commit testimony over the selected Git range.
 - Use `make check-gate-suites` when validating the registry's complete `scripts/` conformance population; it is cache-free and does not contribute product coverage.
@@ -64,7 +64,7 @@ run the tier the current work owns and stop there.
 |------|-----------|---------|
 | `change` | one implementation phase, one correction, one edit session | `make check-fast QUIET=1`, then a focused `poetry run pytest <path-or-node> --tb=short -m "not e2e" -o addopts= --no-cov` over the changed behavior |
 | `task` | a completed plan, a convergence pass, or a delta crossing a package or module boundary | the owning section suite — `make test-unit -- --core` or `-- --cli`, or `make test-integration MODULE=<name>` — or `make check QUIET=1` when repository gates sit in the delta's surface |
-| `release` | milestone or release closeout, version bump, shared build/CI/test infrastructure | `make ci`, or `make ci-e2e` when an [E2E trigger](#e2e-testing-policy) applies, followed by `make release-gate` (`make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1` after a green unscoped `make ci-e2e` on the same bytes) — the closeout lanes in [Clean-Initial Migration Acceptance](#clean-initial-migration-acceptance) |
+| `release` | milestone or release closeout, version bump, shared build/CI/test infrastructure | the hosted `verify.yml` run on the release branch is the authoritative release evidence; locally, `make ci`, or `make ci-e2e` when an [E2E trigger](#e2e-testing-policy) applies, followed by `make release-gate` (`make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1` after a green unscoped `make ci-e2e` on the same bytes) is the pre-push filter — the closeout lanes in [Clean-Initial Migration Acceptance](#clean-initial-migration-acceptance) |
 
 **Each tier's command already subsumes the narrower ones.** `make check` covers
 lint, typecheck, the unit gate, and the repository gates; `make ci` covers those
@@ -88,10 +88,12 @@ pick the tier, run its command once.
   its milestone is not a closeout: it closes at `task`, and its report names
   `release` as deferred to the milestone gate.
 - **`release` is owned by the final gate, not an implementation phase.** When it
-  applies, it runs once over the merged tree after independent review, by
-  whoever closes the work (the Adaptive orchestrator's Final gate).
-  Implementation phases and review fixes validate at `change` or `task` and
-  defer `release` to that gate by name.
+  applies, the hosted `verify.yml` run on the merged release-branch tree after
+  independent review is the authoritative release evidence, run by whoever closes
+  the work (the Adaptive orchestrator's Final gate). The local `make ci` /
+  `make ci-e2e` + `make release-gate` commands are the pre-push filter that earns
+  that push. Implementation phases and review fixes validate at `change` or
+  `task` and defer `release` to that gate by name.
 - A green `change` tier is a complete obligation at that tier. Report every check
   deferred to a wider tier by naming that tier; a deferral with no named tier is
   an omission, not a tier choice.
@@ -140,7 +142,11 @@ per worktree; grouped tickets retain their individual acceptance criteria.
    commit within the same delivery. Review and validate that documentation delta;
    recording evidence does not invalidate the unchanged product candidate.
 5. Merge the exact reviewed and validated product tip, followed by its reviewed
-   documentation closeout. If integration changes that binding, obtain the
+   documentation closeout. The order is one sequence: independent review and the owning
+   local gate come first, then integration/push puts the tip on the release branch, and only
+   then can a green hosted `verify.yml` run on the resulting release-branch commit serve as
+   the release evidence before the release advances (stamping, sealing, tagging). Local logs
+   are the pre-push filter, not the release verdict. If integration changes that binding, obtain the
    renewed evidence before completion. An explicitly authorized partial
    checkpoint remains open and clears no branch-state or release gate. Git-ref
    deliveries require a maintainer session with the necessary ref authority and
@@ -165,7 +171,9 @@ nor a product failure. Inspect logs and owned resources and complete required
 cleanup. An unchanged candidate may be retried with its reason, logs, and attempt
 recorded. Retain prior attempts as immutable evidence and give new attempts
 distinct identifiers; a red result needs diagnosis and cannot be relabeled green.
-Measured candidate bindings and run results belong in delivery and release evidence.
+Measured candidate bindings and run results belong in delivery and release evidence;
+for a release branch the hosted `verify.yml` result is that release evidence and the
+local durable logs are its pre-push filter.
 The roadmap states the required candidate and pending acceptance, without copying
 transient tips or working-tree status.
 
@@ -378,11 +386,12 @@ depth; fetch a full-history clone before running the gate locally.
 - Run-scoped container, port, volume, and network identity with exact QuickScale owner/lifecycle/scope labels; normal cleanup must remove matching disposable resources and untagged variable images without broad pruning, while `--no-cleanup` preserves diagnostic state.
 - A source-free installed-wheel lifecycle from an external working directory that applies current artifacts for all twelve shipped modules and proves collectstatic, migrations, HTTP service, and exact-label cleanup.
 - A generated artifact runs its shipped `predeploy.sh` and then boots through its shipped `start.sh` under the shipped production settings, answering `/healthcheck/` (liveness) and `/ready/` (readiness) with a plain-text `OK`, so a template regression that survives rendered-template assertions still fails the lane.
-- Excluded from fast local checks using `@pytest.mark.e2e`; hosted verification runs the lane
-  through the shared workflow below.
+- Excluded from the local fast checks using `@pytest.mark.e2e`; hosted `verify.yml` runs it
+  (see CI Strategy).
 
 **When Required:** at the `release` tier (see [Validation Tiers](#validation-tiers)),
-each trigger below selects `make ci-e2e` over `make ci`. Below `release`, a
+the hosted `verify.yml` run includes the E2E jobs, and locally each trigger below
+selects `make ci-e2e` over `make ci` as the pre-push filter. Below `release`, a
 trigger runs only the E2E specs its change touches.
 - Pre-release validation.
 - Production-readiness verification.
@@ -396,15 +405,21 @@ trigger runs only the E2E specs its change touches.
 - `docker-compose.test.yml` for PostgreSQL 18 test infrastructure.
 - Playwright Chromium for headless or headed UI checks.
 
-**Execution Time:** 5-10 minutes for the full suite. Acceptable for release gates; excluded from fast local checks.
+<**Execution Time:** 5-10 minutes for the full suite. Acceptable for release gates; excluded from the local fast checks, included in every hosted `verify.yml` run.
 
 **CI Strategy:**
-- Fast local checks exclude E2E with `pytest -m "not e2e"` (`make check-fast`).
-- Release CI includes E2E with `pytest -m e2e`.
-- Hosted verification is one shared workflow: `ci.yml` calls `verify.yml` on pushes to `main`,
-  `develop` and release branches and on pull requests targeting `main` or `develop`, and
-  `publish.yml` calls it on release tags, so the E2E jobs run alongside the fast hosted jobs
-  there while local fast checks stay E2E-free.
+- Local fast checks (`make check-fast`, the unit selection) exclude E2E with
+  `pytest -m "not e2e"`; that exclusion is local only.
+- Hosted CI has no fast E2E-free path: `ci.yml` calls `verify.yml` on pushes to
+  `main`, `develop` and `v[0-9]*` release branches and on pull requests into
+  `main` and `develop` (superseded runs cancel by concurrency), and `publish.yml`
+  calls it on release tags. That workflow schedules the E2E and Docker-build jobs
+  on every hosted run. The one tag-only part is the seal-freshness step inside
+  `verify.yml`, which runs on tag runs only.
+- Release CI includes E2E with `pytest -m e2e`, locally via `make ci-e2e` as the
+  pre-push filter and hosted through the same `verify.yml` jobs.
+- There is no separate E2E workflow; the E2E jobs live in the one shared
+  `verify.yml` that `ci.yml` and `publish.yml` call.
 
 **Usage:** See [user_manual.md](./development.md#e2e-prerequisites) for operator-facing run instructions.
 
@@ -432,8 +447,10 @@ checks `makemigrations --check --dry-run`, verifies runtime migration origins
 and recorder parity, and proves database/role cleanup. The preceding unscoped
 `make ci-e2e` owns the single dedicated `make test-bypassrls` execution. Release
 closeout then runs `make test-integration`, `make typecheck`, `make ui-snapshots`,
-the serial `make test-e2e`, and `make quality` lanes. These lanes are the canonical `release` tier for a plan
-closeout; see [Validation Tiers](#validation-tiers).
+the serial `make test-e2e`, and `make quality` lanes. Locally these lanes are the
+pre-push filter for a plan closeout; the hosted `verify.yml` run on the release
+branch is the authoritative `release`-tier evidence; see
+[Validation Tiers](#validation-tiers).
 
 **Running them:** `make release-gate` runs both commands above followed by those
 closeout lanes, aborting at the first failure. Use it instead of retyping the literals —

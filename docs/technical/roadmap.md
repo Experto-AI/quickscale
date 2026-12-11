@@ -74,12 +74,15 @@ These rules, Decisions locked, ownership and resuming a track apply to both this
 - **Execution model.** Each task goes to an Adaptive-mini session that starts from a cold context. Sessions
   measure state instead of trusting this file. The human approves operator gates only: every push,
   tag push, Railway change, restore, deletion and PyPI upload, and triages a ticket that stops under
-  **Review convergence**.
+  **Review convergence**. Release verification is branch-first: the hosted `verify.yml` run on the
+  release branch is the authoritative release evidence and the local `make check` / release-tier
+  commands are the pre-push filter ([validation policy](validation_policy.md#validation-tiers)).
 - **Closeout.** Each task closes at the gate its **Gate** line names, from the `change`/`task` tiers
   in [validation policy](validation_policy.md#validation-tiers); a generator-template change adds a
-  generated-project lane, not the release tier. The release gate (`make ci` or `make ci-e2e`, then
-  `make release-gate`) runs only in SA448 and SA397, and on a task that touches shared build,
-  CI or test infrastructure. A task's tests, docs, operator/user guidance, guard updates, audit
+  generated-project lane, not the release tier. The release gate runs hosted as the `verify.yml`
+  run on the release branch — the authoritative release evidence, with `make ci` / `make ci-e2e`
+  and `make release-gate` locally as the pre-push filter — and runs only in SA448 and SA397, and
+  on a task that touches shared build, CI or test infrastructure. A task's tests, docs, operator/user guidance, guard updates, audit
   reconciliation and one CHANGELOG line are part of that task.
   A delivery's closure, leads and board sync go in its own merge commit; do not add standalone
   sync-board commits.
@@ -207,14 +210,10 @@ publication. Upstream-only improvements that do not affect those operations go a
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA624 | Release-gate: rewrite the delivery procedure | 2 | — | Required |
-| SA397 | Release v0.90 | 1 | SA624 | Required |
+| SA397 | Release v0.90 | 1 | — | Required |
 
-A dash means the task consumes no other open task. Table order adds no edges. SA624 gates SA397 and
-merges into `v90`; no track delivers in the main checkout. SA624 (docs only) runs in
-`../quickscale-wt-track2` on a branch from `v90`. SA624 reruns its "every command runs as written" check on
-the merged tree and regenerates the `validation_policy.md` gate table with `sync_ci_gate_jobs.py`
-rather than hand-editing it. SA619, SA620 and SA621
+A dash means the task consumes no other open task. Table order adds no edges. No track delivers in
+the main checkout. SA619, SA620 and SA621
 merged into `v90` on their own on 2026-12-09 after clean reviews and their focused gates; the SA620
 tree passed the unmodified `make check` before its merge ([validation
 policy](validation_policy.md#candidate-review-and-integration)). Track N uses
@@ -234,23 +233,23 @@ files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | — | SA397 | — |
-| 2 | — | SA624 | — |
+| 2 | — | — | — |
 | 3 | — | — | — |
 | 4 | — | — | — |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► SA397 ► —
-Track 2: — ► SA624 ► —
+Track 2: — ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: none ready
+Next ready work: SA397 (Track 1)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA397 | no: SA624 | yes: SA397 (scope, files, acceptance and Tier set; SA625 delivered, so SA397 resumes after SA624; the green hosted `v90` run on the merged tree is SA625's outstanding acceptance, not an open dependency) | release tier (SA397 closeout after SA624; the hosted run on the merged `v90` push closes SA625's acceptance) | into `v90`, serialized queue; the `v90` push is operator-gated | SA624 |
-| 2 | SA624 | in progress in `quickscale-wt-track2` (2 commits ahead) | yes: resume note `cca9b197a`; triage recorded 2026-12-11 (kept criteria only) | task tier | after a clean review of `10d97f0f0..HEAD`, serialized queue; the `v90` push is operator-gated | — |
+| 1 | SA397 | yes: no open dependency | yes: SA397 (scope, files, acceptance and Tier set; SA625 delivered, so SA397 resumes after SA624; the green hosted `v90` run on the merged tree is SA625's outstanding acceptance, not an open dependency) | release tier (SA397 closeout after SA624; the hosted run on the merged `v90` push closes SA625's acceptance) | into `v90`, serialized queue; the `v90` push is operator-gated | — |
+| 2 | — | no queued work | — | — | — | — |
 | 3 | — | no queued work | — | — | — | — |
 | 4 | — | no queued work | — | — | — | — |
 
@@ -342,50 +341,19 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 - [x] **SA625 — Release-gate: retire e2e.yml into verify.yml and unify the vintage base-ref rule. Tier 2-fast, Track 1.**
 
-- [ ] **SA624 — Release-gate: rewrite the delivery procedure around branch-first verification. Tier 2-fast, Track 2.**
-  **Scope:** `publish_procedure.md` becomes step by step: (1) task branches merge into the release
-  branch after their local gates; (2) push the release branch and fix there until `verify.yml` is
-  green on GitHub; (3) stamp and seal, push, green on the stamped tree (restamp on any package or
-  module change); (4) `git merge --no-ff <release> -m "vX.Y.Z: QuickScale X.Y.Z"` into `develop` and
-  push, as confirmation only; (5) `git tag -a X.Y.Z -m "vX.Y.Z: QuickScale X.Y.Z"` on that merge and
-  `git push origin X.Y.Z`, the irreversible publish (this replaces Phase 2's lightweight local tag);
-  (6) bring `main` to the tagged merge through the Phase 7 release pull request from `develop`, with
-  the closeout record attached. Failure loop: fix on the release branch, re-merge with the same
-  message and move the local tag with `git tag -f -a`; never move a pushed tag and never `git push
-  --tags`. `validation_policy.md` names the hosted `verify.yml` run on the release branch as the
-  authoritative release evidence and local `make check` and the release tier as the pre-push filter;
-  this file's Rules (**Closeout**, **Execution model**) point to it, and SA397's scope follows the
-  new steps (publication runs from the `develop` merge, not from `v90`).
-  **Files** `docs/technical/publish_procedure.md`, `docs/technical/validation_policy.md`,
-  `docs/technical/roadmap.md` (Rules wording and SA397 scope). No CHANGELOG line (process only,
-  as SA621).
-  **Acceptance:** the procedure matches the delivered workflows and every command in it runs as
-  written; doc checks pass. **Dependencies:** none (runs in parallel with SA625, merges after
-  it and documents its end state: no `e2e.yml`, vintage base = last release tag). **Sizing:** Tier 2-fast for the remaining sequence fixes in
-  `publish_procedure.md` (checkpoint re-review included). **Gate:** task tier.
-  why → user decision 2026-12-10
-  **Progress 2026-12-11 (salvage) — checkpoint `cca9b197a79e13a5fd3cf3ae8b7fe0f3f3272ae5` on
-  `wt-track2`, not merged, green: `make check`.** Two cycles ended without a clean round.
-  **Triage 2026-12-11 (user):** one more cycle for the kept criteria (Review convergence).
-  **Closure criteria (kept):** one pre-seal filter at Phase 1 stamp/resume; equality-gated push
-  made executable (`&&`) on both paths; explicit return to the recorded repository root
-  regardless of fixture placement. Then, on the merged tree (SA625 landed): gate-table
-  regeneration, live every-command rerun, vintage wording confirmed against the resolver.
-  **Deferred** (Deferred and monitored lead, not closure criteria): daemon-verified namespace
-  vacancy; fixture refresh after split repair with owned-stack teardown; identity-bound `manage`
-  commands as optional guidance only, never enforced or blocking. **Dropped:** none.
-  **Resume:** Read `git log -1 cca9b197a79e13a5fd3cf3ae8b7fe0f3f3272ae5` first. The next
-  delivery reviews `10d97f0f003ceb75538469a980dc5fe7ae80b22b..HEAD` as one delta,
-  checkpoint included.
+- [x] **SA624 — Release-gate: rewrite the delivery procedure around branch-first verification. Tier 2-fast, Track 2.**
 
 - [ ] **SA397 — Release v0.90. Tier 2-full, Track 1.**
   **Scope:** consume the final site evidence and the SA547/SA577 publication proof. Follow
-  [publish Phases 6–7](publish_procedure.md#phase-6--publish) on `v90` using the stamped,
-  sealed candidate recorded below. Bind both site handoffs to it and re-prove any affected
+  [publish Phases 6–7](publish_procedure.md#phase-6--publish) branch-first: publication runs from
+  the `develop` merge of the stamped, sealed candidate recorded below (the annotated tag is
+  created on that merge), not from `v90` directly; enter Phase 6 only from the stamped `v90`
+  tip whose Phase 5 hosted `verify.yml` run is already green. Bind both site handoffs to it and re-prove any affected
   behavior before publishing if its tracked tree or split refs change. Run the
   release-tier commands on the final tagged tree, verify the installed candidate and promote the
   retained bytes. After publication, run the Phase 7 closeout on the exact released files and
-  merge the tagged history into `main` by merge or fast-forward. Merge `main` into `v91` and run
+  bring `main` to the tagged merge through the release pull request from `develop`, with the
+  closeout record attached. Merge `main` into `v91` and run
   its task-tier checks. Carry this file's open pending leads into the backlog's Deferred and
   monitored list, then replace `roadmap.md` on `v91` with `roadmap-v91.md`, renamed, so the
   backlog becomes the next release plan. Tag push, any reseal push, and package upload are operator-gated.
@@ -455,7 +423,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   passes installed and generated behavior, the normal promotion verifies TestPyPI, and the Phase 7
   live closeout matches every expected release file on both indexes (PyPI alone only on the
   documented production-only route).
-  **Dependencies:** SA624. **Sizing:** release mechanics only. **Gate:** release tier.
+  **Dependencies:** none. **Sizing:** release mechanics only. **Gate:** release tier.
   **Audit** `independently-rebuilt-release-candidates`. why → finish-line goal 2
 
 ### Track 2 — Release-gate docs split
