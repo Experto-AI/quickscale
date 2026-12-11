@@ -250,7 +250,7 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA397 | no: SA624 | yes: SA397 (scope, files, acceptance and Tier set; SA625 delivered, so SA397 resumes after SA624; the green hosted `v90` run on the merged tree is SA625's outstanding acceptance, not an open dependency) | release tier (SA397 closeout after SA624; the hosted run on the merged `v90` push closes SA625's acceptance) | into `v90`, serialized queue; the `v90` push is operator-gated | SA624 |
-| 2 | SA624 | in progress in `quickscale-wt-track2` (2 commits ahead) | no: user triage of the open findings | task tier | after a clean review of `10d97f0f0..HEAD`, serialized queue; the `v90` push is operator-gated | — |
+| 2 | SA624 | in progress in `quickscale-wt-track2` (2 commits ahead) | yes: resume note `cca9b197a`; triage recorded 2026-12-11 (kept criteria only) | task tier | after a clean review of `10d97f0f0..HEAD`, serialized queue; the `v90` push is operator-gated | — |
 | 3 | — | no queued work | — | — | — | — |
 | 4 | — | no queued work | — | — | — | — |
 
@@ -365,14 +365,15 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   `publish_procedure.md` (checkpoint re-review included). **Gate:** task tier.
   why → user decision 2026-12-10
   **Progress 2026-12-11 (salvage) — checkpoint `cca9b197a79e13a5fd3cf3ae8b7fe0f3f3272ae5` on
-  `wt-track2`, not merged, green: `make check`.** Two cycles ended without a clean round;
-  user triage of the closure criteria below is required before another cycle.
-  **Closure criteria:** daemon-verified namespace vacancy (labelled volumes and containers,
-  not a name filter); one pre-seal filter at Phase 1 stamp/resume; equality-gated push made
-  executable on both paths; fixture refresh after split repair with owned-stack teardown;
-  identity-bound `manage` commands; explicit return to the recorded repository root
-  regardless of fixture placement. Then, on the merged tree after SA625: gate-table
+  `wt-track2`, not merged, green: `make check`.** Two cycles ended without a clean round.
+  **Triage 2026-12-11 (user):** one more cycle for the kept criteria (Review convergence).
+  **Closure criteria (kept):** one pre-seal filter at Phase 1 stamp/resume; equality-gated push
+  made executable (`&&`) on both paths; explicit return to the recorded repository root
+  regardless of fixture placement. Then, on the merged tree (SA625 landed): gate-table
   regeneration, live every-command rerun, vintage wording confirmed against the resolver.
+  **Deferred** (Deferred and monitored lead, not closure criteria): daemon-verified namespace
+  vacancy; fixture refresh after split repair with owned-stack teardown; identity-bound `manage`
+  commands as optional guidance only, never enforced or blocking. **Dropped:** none.
   **Resume:** Read `git log -1 cca9b197a79e13a5fd3cf3ae8b7fe0f3f3272ae5` first. The next
   delivery reviews `10d97f0f003ceb75538469a980dc5fe7ae80b22b..HEAD` as one delta,
   checkpoint included.
@@ -541,6 +542,10 @@ Post-release watches are in the [v0.91 backlog](roadmap-v91.md#deferred-and-moni
 - Deleting `e2e.yml` removes the only `workflow_dispatch` entry point for a manual hosted E2E run;
   `verify.yml` is `workflow_call`-only and neither caller declares a dispatch trigger, so a manual
   rerun needs a dispatch caller or a separate small workflow. (found in SA625)
+- `publish_procedure.md` Phase 4 trial-run fixture hardening, deferred by the 2026-12-11 triage: check
+  namespace vacancy through the daemon (labelled containers and volumes, unreachable daemon fails),
+  rebuild the fixture after a split repair after stopping and verifying its owned stack, and,
+  optionally and never enforced, pin `manage` commands to the fixture's project. (found in SA624)
 
 **Audit-side watches.** The [architecture](../others/arch-audit.md),
 [technical](../others/tech-audit.md) and [coherence](../others/coherence-audit.md) audits retain
