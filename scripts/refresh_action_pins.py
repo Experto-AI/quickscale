@@ -70,7 +70,7 @@ DEFAULT_TEMPLATE = (
     / "workflows"
     / "ci.yml.j2"
 )
-GENERATED_WORKFLOW_NAME = "ci.yml"
+GENERATED_WORKFLOW_NAME = "verify.yml"
 # The generated hosted jobs' action refs, as ``(ref constant, comment constant)``
 # in scripts/sync_ci_gate_jobs.py.  The tool edits only these values.
 CATALOG_CONSTANTS: tuple[tuple[str, str], ...] = (

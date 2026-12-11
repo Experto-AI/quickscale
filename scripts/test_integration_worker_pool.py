@@ -654,8 +654,9 @@ exit 0
         assert result.returncode != 0
         assert record.is_file(), result.stderr
         payload = json.loads(record.read_text())
-        assert payload["stage"] == "integration"
-        assert payload["fallback_repro"] == "make ci ONLY=integration"
+        [stage_record] = payload["records"]
+        assert stage_record["stage"] == "integration"
+        assert stage_record["fallback_repro"] == "make ci ONLY=integration"
 
     def test_parent_does_not_overwrite_the_child_integration_record(self, tmp_path: Path) -> None:
         """A delegated module failure keeps the integration stage fallback."""
@@ -685,8 +686,9 @@ exit 0
         assert result.returncode != 0
         assert record.is_file(), result.stderr
         payload = json.loads(record.read_text())
-        assert payload["stage"] == "integration"
-        assert payload["fallback_repro"] == "make ci ONLY=integration"
+        [stage_record] = payload["records"]
+        assert stage_record["stage"] == "integration"
+        assert stage_record["fallback_repro"] == "make ci ONLY=integration"
 
     def test_malformed_module_records_integration_before_dispatch(self, tmp_path: Path) -> None:
         """A parent-side selector rejection is classified as integration."""
@@ -715,8 +717,9 @@ exit 0
         assert result.returncode != 0
         assert record.is_file(), result.stderr
         payload = json.loads(record.read_text())
-        assert payload["stage"] == "integration"
-        assert payload["fallback_repro"] == "make ci ONLY=integration"
+        [stage_record] = payload["records"]
+        assert stage_record["stage"] == "integration"
+        assert stage_record["fallback_repro"] == "make ci ONLY=integration"
 
     @pytest.mark.parametrize("selector", ["blog/", "does-not-exist"])
     def test_inherited_sections_cannot_change_a_rejection_record(
@@ -751,8 +754,9 @@ exit 0
         assert result.returncode != 0
         assert record.is_file(), result.stderr
         payload = json.loads(record.read_text())
-        assert payload["stage"] == "integration"
-        assert payload["fallback_repro"] == "make ci ONLY=integration"
+        [stage_record] = payload["records"]
+        assert stage_record["stage"] == "integration"
+        assert stage_record["fallback_repro"] == "make ci ONLY=integration"
 
     def test_focused_pytest_receives_no_cov(self, tmp_path: Path) -> None:
         """The focused runner asks pytest for no coverage collection."""
@@ -1304,8 +1308,8 @@ echo "${{XDIST_ARGS[*]}}"
         finally:
             _rmrf(tmpdir)
 
-    def test_unlisted_module_gets_no_xdist_args(self) -> None:
-        """A module with no declaration keeps the one-worker default."""
+    def test_unlisted_module_pins_serial_xdist_args(self) -> None:
+        """A module with no declaration pins serial so ambient xdist flags cannot widen it."""
         tmpdir = tempfile.mkdtemp()
         try:
             counts_file = os.path.join(tmpdir, "module_worker_counts")
@@ -1319,7 +1323,7 @@ echo "ARGS=${{XDIST_ARGS[*]}}"
 """
             )
             assert result.returncode == 0
-            assert result.stdout.strip() == "ARGS="
+            assert result.stdout.strip() == "ARGS=-n 0"
         finally:
             _rmrf(tmpdir)
 
@@ -1367,8 +1371,7 @@ printf 'BLOG=%s\\n' "${{XDIST_ARGS[*]}}"
             )
             assert result.returncode == 0
             assert "ORGS=-n 4 --dist loadfile" in result.stdout
-            assert "BLOG=" in result.stdout
-            assert "BLOG=-n" not in result.stdout
+            assert "BLOG=-n 0" in result.stdout
         finally:
             _rmrf(os.path.dirname(counts_file))
 
@@ -1572,7 +1575,7 @@ class TestIntegrationRunnerArguments:
         )
 
     def test_unfocused_run_applies_declared_count_to_orgs_only(self) -> None:
-        """The checked-in declaration reaches pytest for orgs, not for blog."""
+        """The checked-in declaration reaches pytest for orgs; blog pins serial."""
         tmpdir = tempfile.mkdtemp()
         try:
             scripts_dir, argv_dir, bin_dir = self._build_tree(tmpdir)
@@ -1584,8 +1587,42 @@ class TestIntegrationRunnerArguments:
             assert orgs_args[orgs_args.index("-n") + 1] == "4"
             assert "--dist" in orgs_args
             assert orgs_args[orgs_args.index("--dist") + 1] == "loadfile"
-            assert "-n" not in blog_args
+            assert blog_args[blog_args.index("-n") + 1] == "0"
             assert "--dist" not in blog_args
+        finally:
+            _rmrf(tmpdir)
+
+    def test_inherited_xdist_flag_cannot_widen_multi_slot_module_workers(self) -> None:
+        """An ambient PYTEST_ADDOPTS `-n` cannot widen declared or undeclared modules."""
+        tmpdir = tempfile.mkdtemp()
+        try:
+            scripts_dir, argv_dir, bin_dir = self._build_tree(tmpdir)
+            env = os.environ.copy()
+            env["PATH"] = bin_dir + os.pathsep + env["PATH"]
+            env["GITHUB_ACTIONS"] = "true"
+            env["_QS_INTEGRATION_JOBS"] = "2"
+            env["PYTEST_ADDOPTS"] = "-n 4"
+            for name in (
+                "_QS_TEST_MODULE",
+                "_QS_SKIP_COVERAGE_GATE",
+                "_QS_POSTGRES_LEASE_TOKEN",
+                "_QS_POSTGRES_LEASE_VALIDATED",
+                "_QS_POSTGRES_PROFILE",
+            ):
+                env.pop(name, None)
+            result = subprocess.run(
+                ["bash", os.path.join(scripts_dir, "test_integration.sh")],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=60,
+                cwd=tmpdir,
+            )
+            assert result.returncode == 0, result.stdout + result.stderr
+            blog_args = self._pytest_args_for(argv_dir, "blog")
+            orgs_args = self._pytest_args_for(argv_dir, "orgs")
+            assert blog_args[blog_args.index("-n") + 1] == "0"
+            assert orgs_args[orgs_args.index("-n") + 1] == "4"
         finally:
             _rmrf(tmpdir)
 
@@ -2174,6 +2211,126 @@ echo "UNEXPECTED"
             # Temp dir should be removed
             if wtd is not None:
                 assert not os.path.exists(wtd), f"Temp dir {wtd} still exists"
+        finally:
+            _rmrf(tmpdir)
+
+
+class TestEffectiveWorkerCounts:
+    """The real runner's pins survive ambient xdist flags under two module slots."""
+
+    _SCRIPT_NAMES = (
+        "test_integration.sh",
+        "_qs_jobs.sh",
+        "_integration_worker_counts.py",
+        "integration_workers.toml",
+    )
+
+    def test_multi_slot_inherited_flags_yield_effective_counts(self) -> None:
+        """Blog resolves to zero xdist workers and orgs to four, not the inherited five."""
+        tmpdir = tempfile.mkdtemp()
+        try:
+            repo = os.path.join(tmpdir, "effective-counts")
+            scripts = os.path.join(repo, "scripts")
+            os.makedirs(scripts)
+            for name in self._SCRIPT_NAMES:
+                shutil.copy2(
+                    os.path.join(os.path.dirname(__file__), name),
+                    os.path.join(scripts, name),
+                )
+            with open(os.path.join(scripts, "_python_requirement.sh"), "w") as f:
+                f.write(
+                    "quickscale_min_python_version() { printf '3.14\\n'; }\n"
+                    "quickscale_find_compatible_python() { command -v python3; }\n"
+                )
+            bin_dir = os.path.join(repo, "bin")
+            os.makedirs(bin_dir)
+            poetry_path = os.path.join(bin_dir, "poetry")
+            with open(poetry_path, "w") as f:
+                f.write(
+                    "#!/usr/bin/env bash\nset -euo pipefail\n"
+                    'if [ "$1" = "run" ] && [ "$2" = "python" ]; then\n'
+                    "  shift 2\n"
+                    '  exec "$PYTHON_BIN" "$@"\n'
+                    "fi\n"
+                    'if [ "$1" = "run" ] && [ "$2" = "pytest" ]; then\n'
+                    "  shift 2\n"
+                    '  exec "$PYTHON_BIN" -m pytest "$@"\n'
+                    "fi\n"
+                    'if [ "$1" = "run" ] && [ "$2" = "coverage" ]; then\n'
+                    "  exit 0\n"
+                    "fi\n"
+                    "exit 0\n"
+                )
+            os.chmod(poetry_path, 0o755)
+            counts_dir = os.path.join(repo, "counts")
+            os.makedirs(counts_dir)
+            for module in ("blog", "orgs"):
+                module_dir = os.path.join(repo, "quickscale_modules", module)
+                tests = os.path.join(module_dir, "tests")
+                os.makedirs(tests)
+                package = os.path.join(module_dir, "src", f"quickscale_modules_{module}")
+                os.makedirs(package)
+                with open(os.path.join(package, "__init__.py"), "w") as f:
+                    f.write("VALUE = 1\n")
+                with open(os.path.join(tests, "__init__.py"), "w") as f:
+                    f.write("")
+                with open(os.path.join(tests, "settings.py"), "w") as f:
+                    f.write(
+                        "SECRET_KEY = 'test'\nINSTALLED_APPS = []\nDATABASES = {}\nUSE_TZ = True\n"
+                    )
+                with open(os.path.join(tests, "conftest.py"), "w") as f:
+                    f.write(
+                        "import os\n"
+                        "from pathlib import Path\n\n"
+                        "def pytest_configure(config):\n"
+                        "    if getattr(config, 'workerinput', None):\n"
+                        "        return\n"
+                        "    args = [str(arg) for arg in config.args]\n"
+                        "    module = next(\n"
+                        "        (part for arg in args for part in Path(arg).parts "
+                        "if part in {'blog', 'orgs'}),\n"
+                        "        'unknown',\n"
+                        "    )\n"
+                        "    Path(\n"
+                        "        os.environ['EFFECTIVE_COUNT_DIR'], module + '.count'\n"
+                        "    ).write_text(str(config.option.numprocesses))\n"
+                    )
+                with open(os.path.join(tests, "test_ok.py"), "w") as f:
+                    f.write(
+                        f"from quickscale_modules_{module} import VALUE\n\n"
+                        "def test_ok():\n"
+                        "    assert VALUE == 1\n"
+                    )
+            with open(os.path.join(scripts, "integration_workers.toml"), "w") as f:
+                f.write("[workers]\norgs = 4\n")
+            env = os.environ.copy()
+            env["PATH"] = bin_dir + os.pathsep + env["PATH"]
+            env["GITHUB_ACTIONS"] = "true"
+            env["_QS_INTEGRATION_JOBS"] = "2"
+            env["PYTEST_ADDOPTS"] = "-n 5"
+            env["PYTHON_BIN"] = sys.executable
+            env["EFFECTIVE_COUNT_DIR"] = counts_dir
+            for name in (
+                "_QS_TEST_MODULE",
+                "_QS_SKIP_COVERAGE_GATE",
+                "_QS_POSTGRES_LEASE_TOKEN",
+                "_QS_POSTGRES_LEASE_VALIDATED",
+                "_QS_POSTGRES_PROFILE",
+            ):
+                env.pop(name, None)
+            result = subprocess.run(
+                ["bash", os.path.join(scripts, "test_integration.sh")],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=180,
+                cwd=repo,
+            )
+            assert result.returncode == 0, result.stdout + result.stderr
+            with open(os.path.join(counts_dir, "blog.count")) as f:
+                assert f.read() == "0"
+            with open(os.path.join(counts_dir, "orgs.count")) as f:
+                assert f.read() == "4"
         finally:
             _rmrf(tmpdir)
 

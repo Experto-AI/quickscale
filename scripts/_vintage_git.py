@@ -47,10 +47,29 @@ def _event_base_ref() -> str | None:
     return _git_refs.event_base_ref(VintageError)
 
 
-def _select_base_ref(explicit: str | None) -> str:
-    return _git_refs.select_base_ref(
-        explicit, env_var="PROJECT_VINTAGE_BASE_REF", error_cls=VintageError
+def _select_base_ref(explicit: str | None, head_ref: str = "HEAD") -> str:
+    selected = _git_refs.select_base_ref(
+        explicit, env_var="PROJECT_VINTAGE_BASE_REF", error_cls=VintageError, fallback=None
     )
+    if selected is not None:
+        return selected
+    # The vintage gate's last-resort base is the last release tag, so a local
+    # or publication run checks every contract change since that release --
+    # the rule the retired registry ``publish.command_prefix`` stated for the
+    # publication path, whose nearest-tag selection likewise takes the
+    # candidate stamp on a descendant checkout.  Only tags strictly ancestral
+    # to the requested head are eligible baselines.  With no eligible tag the
+    # requested head's whole history is the range, so its root commit is the
+    # base; the shared selector's ``HEAD^`` default stays with its other
+    # callers.
+    tag = _git_refs.latest_release_tag(VintageError, head_ref=head_ref)
+    if tag is not None:
+        return tag
+    roots = [line.strip() for line in _git("rev-list", "--max-parents=0", head_ref).splitlines()]
+    roots = [root for root in roots if root]
+    if not roots:
+        raise VintageError("cannot select a vintage base ref: no release tag and no root commit")
+    return roots[-1]
 
 
 def _resolve_commit(ref: str) -> str:

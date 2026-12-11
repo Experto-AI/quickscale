@@ -2,10 +2,10 @@
 """
 Parity control for the rendered frontend lint on the publish path.
 
-Publish is a full-coverage gate context, so the tag gate must run the same
+Verify is the full-coverage gate context, so the tag gate must run the same
 rendered lint proof as branch CI.  The registered ``frontend-proof`` gate owns
 that proof: this control derives the branch-CI lint script from the hand-written
-``make lint-frontend`` target and rejects a generated recipe or publish step
+``make lint-frontend`` target and rejects a generated recipe or verify step
 that drops it or the generated-project build check.
 """
 
@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MAKEFILE = ROOT / "Makefile"
 MAKE_INCLUDE = ROOT / "scripts" / "gates.mk"
 REGISTRY = ROOT / "scripts" / "gate_registry.json"
-PUBLISH_WORKFLOW = ROOT / ".github" / "workflows" / "publish.yml"
+VERIFY_WORKFLOW = ROOT / ".github" / "workflows" / "verify.yml"
 
 
 def _branch_ci_lint_script() -> str:
@@ -57,11 +57,11 @@ def test_publish_frontend_proof_runs_the_branch_ci_lint_proof() -> None:
 
 
 def test_publish_tag_gate_invokes_the_registered_frontend_proof() -> None:
-    """The registered publish gate still projects its step and Make target."""
+    """The registered publish-only gate still projects its verify step and target."""
     gate = _frontend_proof_gate()
     step_name = gate["publish"]["step_name"]
     make_target = gate["bindings"]["make_target"]
-    workflow = PUBLISH_WORKFLOW.read_text(encoding="utf-8")
+    workflow = VERIFY_WORKFLOW.read_text(encoding="utf-8")
 
     assert "publish" in gate["required_contexts"]
     assert f"      - name: {step_name}\n" in workflow

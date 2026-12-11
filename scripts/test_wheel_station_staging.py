@@ -320,7 +320,7 @@ def test_staging_recovers_an_interrupted_readme_copy(tmp_path: Path) -> None:
 def test_e2e_workflow_step_restores_real_staged_metadata(tmp_path: Path) -> None:
     """The real prepare helper stages metadata and the EXIT trap restores it."""
     workflow = yaml.safe_load(
-        (SCRIPTS.parent / ".github" / "workflows" / "e2e.yml").read_text(encoding="utf-8")
+        (SCRIPTS.parent / ".github" / "workflows" / "verify.yml").read_text(encoding="utf-8")
     )
     steps = workflow["jobs"]["docker-build-test"]["steps"]
     run = next(step["run"] for step in steps if step.get("name") == "Build local QuickScale wheels")

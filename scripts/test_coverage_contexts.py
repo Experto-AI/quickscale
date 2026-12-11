@@ -17,9 +17,9 @@ from scripts.test_provision_ci_postgres import fake_local_lifecycle_tools, invok
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.mark.parametrize("workflow", ["ci.yml", "publish.yml"])
+@pytest.mark.parametrize("workflow", ["verify.yml"])
 def test_hosted_coverage_uses_required_combined_pipeline(workflow: str) -> None:
-    """Both required hosted jobs run the combined policy with the restricted role."""
+    """The required hosted job runs the combined policy with the restricted role."""
     data = yaml.safe_load((ROOT / ".github/workflows" / workflow).read_text())
     steps = data["jobs"]["test"]["steps"]
     assert not data["jobs"]["test"].get("continue-on-error", False)
@@ -29,11 +29,23 @@ def test_hosted_coverage_uses_required_combined_pipeline(workflow: str) -> None:
     assert coverage["run"] == "make test-cov REQUIRE_BACKUPS_COVERAGE=1"
     assert not coverage.get("continue-on-error", False)
     assert "if" not in coverage
-    if workflow == "publish.yml":
-        assert "test" in data["jobs"]["build"]["needs"]
+    assert data["jobs"]["build"]["needs"] == "test"
     unit_steps = [s for s in steps if "test-unit" in (s.get("run") or "")]
     assert unit_steps
     assert all(s.get("env", {}).get("UNIT_COVERAGE_REPORT_ONLY") == "1" for s in unit_steps)
+    upload = next(s for s in steps if s.get("name") == "Upload coverage reports")
+    assert (
+        upload["if"] == "always() && (github.ref == 'refs/heads/main' || github.ref_type == 'tag')"
+    )
+    assert upload["env"]["CODECOV_TOKEN"] == "${{ secrets.CODECOV_TOKEN }}"
+    for caller_path, job_id in (("ci.yml", "verify"), ("publish.yml", "verify-workflow")):
+        caller = yaml.safe_load((ROOT / ".github/workflows" / caller_path).read_text())
+        assert caller["jobs"][job_id]["secrets"] == {
+            "CODECOV_TOKEN": "${{ secrets.CODECOV_TOKEN }}"
+        }, caller_path
+    verify = yaml.safe_load((ROOT / ".github/workflows/verify.yml").read_text())
+    call = verify.get("on") or verify.get(True)
+    assert call["workflow_call"]["secrets"] == {"CODECOV_TOKEN": {"required": False}}
     for field in ("NAME", "USER", "HOST", "PORT", "PASSWORD"):
         assert coverage["env"][f"_QS_BACKUPS_DB_{field}"] == (
             "${{ env.QS_BACKUPS_DB_" + field + " }}"
@@ -68,7 +80,7 @@ def test_passing_package_mean_does_not_hide_low_file(
     assert "equal-weight mean" not in output.lower() or "below 90" not in output.lower()
 
 
-@pytest.mark.parametrize("context", ["local-serial", "local-parallel", "ci.yml", "publish.yml"])
+@pytest.mark.parametrize("context", ["local-serial", "local-parallel", "verify.yml"])
 @pytest.mark.parametrize("low", [False, True], ids=["passing", "low-file"])
 def test_coverage_recipe_rejects_low_file(context: str, low: bool, tmp_path: Path) -> None:
     """Run the real coverage recipe against controlled producer outputs."""
@@ -175,7 +187,7 @@ def test_coverage_recipe_rejects_low_file(context: str, low: bool, tmp_path: Pat
         value = profile_env.get("QS_BACKUPS_DB_" + field, "")
         env["EXPECTED_" + field] = value
         env["_QS_BACKUPS_DB_" + field] = value
-    if context in ("ci.yml", "publish.yml"):
+    if context == "verify.yml":
         workflow = yaml.safe_load((ROOT / ".github/workflows" / context).read_text())
         step = next(
             s

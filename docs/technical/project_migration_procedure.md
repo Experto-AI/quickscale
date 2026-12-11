@@ -305,10 +305,18 @@ retained local volume. Record a command and its result in the ticket for each it
 1. `make check` (or the project's equivalent, with the [host environment](#host-environment)
    exported) and its browser checks, on local fixtures only.
 2. Migrations from empty and from the retained volume; `migrate --check`; `manage.py check`.
+   The tool regenerates each project-owned app's migrations, so the recipient's own volume cannot
+   show a history mismatch: compare every project app's `migrations/` with the donor's, restore
+   each donor file a deployed database has applied byte for byte (name and dependencies), and put
+   the model changes in a new migration (`makemigrations`).
 3. Every module endpoint a project-owned client calls (e.g. the contact form POST).
 4. Effective behavior wherever a project override, seeder or setting can mask a module: form
    definitions after seeding, Analytics eligibility with tracking off and on, effective Auth
    routes, rendered metadata.
+   For Analytics, prove the **browser** path, not only the server snapshot: a rendered page
+   carries the PostHog key and host the running server resolved (a key inlined at build time,
+   e.g. `VITE_POSTHOG_KEY`, never reaches a production image built without it), and the enforcing
+   CSP's `script-src` and `connect-src` allow that host and its `-assets` host.
 5. The launcher shape: `predeploy.sh`, then `start.sh` serving `/ready/` and `/healthcheck/`
    through the restricted runtime database URL.
 6. `make prod-local` where present: builds the production image, rehearses pre-deploy and serving
@@ -424,9 +432,11 @@ Prepare:
    [module environment variables](#module-environment-variables).
 4. Configure live email delivery. The console backend writes every notification to stdout, which
    hits Railway's log rate limit.
-5. List the production database's `django_migrations` apps and rehearse `migrate` on a copy of it.
-   A history under older labels (pre-0.88 `quickscale_modules_<name>`) needs a planned route (data
-   carry or fresh schema) before cutover; a develop database that started empty cannot reveal it.
+5. For **every** deployed database (develop too), take a `pg_dump`, list its `django_migrations`
+   apps and rehearse `predeploy.sh` on a local copy; the upgraded schema must equal a fresh
+   install's (`pg_dump -s` diff empty). A history under older labels (pre-0.88
+   `quickscale_modules_<name>`) needs a planned route (data carry or fresh schema) before cutover;
+   a develop database that started empty cannot reveal it.
 6. Adopt the serving-preflight launcher step with a wheel that ships
    `quickscale_core.runtime.preflight`; use a CLI that carries the pre-upload credential refusal.
 7. Run `make prod-local` before every deploy attempt.
@@ -445,7 +455,9 @@ Deploy:
 12. On a fresh database, set the `django_site` domain (it starts as `example.com`), then restart
     to clear the per-process Site cache.
 13. Confirm the running revision, migrations in the pre-deploy logs, served pages, login and the
-    agreed journeys.
+    agreed journeys. Where Analytics is enabled, a served page's `Content-Security-Policy` names
+    the PostHog host, the browser sends a capture request to it (`…i.posthog.com/e/`), and the
+    event appears in the PostHog project's live events.
 14. Record the tested revert and the data recovery point.
 
 **Exit:** the record is in the project's `CUTOVER.md` and the ticket.
@@ -598,6 +610,9 @@ project-owned code; **operator** = gated human action.
   redeploy.
 - New module admin section missing after deploy → migrations did not run; check pre-deploy logs.
 - Dockerfile PostgreSQL client step fails → use the explicit `-bookworm` base image.
+- Images or other `frontend/public/` files 404 in production while styles load → the generated
+  Dockerfile copies only `assets/`, `favicon.svg` and `.vite/` from the frontend stage; add a
+  `COPY --from=frontend-builder` line for `static/frontend/images` (or the missing folder).
 - `django-markdownx` import fails at startup → the blog module needs it; confirm the scaffold
   includes it, then `poetry lock && poetry install`.
 - Formatter rewrote `settings/modules.py` or `urls_modules.py` → exclude both from Ruff/format,
@@ -614,7 +629,10 @@ Set before the first migrated deploy, for the selected modules:
 - **notifications** — `RESEND_API_KEY` and `QS_NOTIFICATIONS_WEBHOOK_SECRET` (one per
   environment); delete old `EMAIL_*` and `DEFAULT_FROM_EMAIL`; remove a rehearsal environment's
   Resend endpoint once production is live.
-- **analytics** — a non-empty PostHog key wherever another enabled module requires Analytics.
+- **analytics** — a non-empty `POSTHOG_API_KEY` wherever another enabled module requires
+  Analytics, and `POSTHOG_HOST` matching the PostHog project's region (`https://eu.i.posthog.com`
+  for an EU project; unset means the US cloud). Both are runtime variables: changing them needs a
+  restart, not a rebuild.
 - **backups** — none for local backups; remote targets through the BackupPolicy admin.
 - **social** — none; configure links and embeds in the admin.
 
@@ -665,6 +683,7 @@ Phase 2–3 — Build the recipient
 
 Phase 4 — Local proof
 [ ] make check (project .env exported + QS_ALLOW_BYPASSRLS=1) + browser checks on local fixtures; migrations from empty and retained volume
+[ ] Project apps keep the donor's applied migration files byte for byte; model changes in a new migration
 [ ] Effective module behavior proven where overrides/seeders can mask it (forms, analytics on/off, auth routes, metadata)
 [ ] predeploy.sh then start.sh serve /ready/ and /healthcheck/ via the runtime URL
 [ ] make prod-local green (/ready/ 200)
@@ -688,7 +707,7 @@ Phase 5 — Deploy (operator)
 [ ] Auto-deploy disabled on every service before any push; PR reviewed and approved
 [ ] Every service (develop included) has runtime role vars, every enabled module's vendor credential (incl. required modules), storage; retired names removed
 [ ] Live email delivery configured
-[ ] Production django_migrations apps listed; migrate rehearsed on a production copy
+[ ] Every deployed database (develop too) dumped, django_migrations apps listed, predeploy.sh rehearsed on a copy; upgraded schema == fresh install's
 [ ] Serving-preflight launcher step adopted; CLI with pre-upload credential refusal
 [ ] make prod-local green before each attempt
 [ ] Railway CLI linked to the target environment; first deploy per service via quickscale deploy railway; readback environment ID checked

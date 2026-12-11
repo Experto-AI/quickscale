@@ -962,8 +962,8 @@ def test_help_output_is_byte_identical(
     assert capsys.readouterr().out == V89_HELP_TEXT
 
 
-def test_e2e_trigger_inputs_watch_every_split_sibling() -> None:
-    """A sibling-only implementation change still matches the generated E2E trigger."""
+def test_trigger_inputs_watch_every_split_sibling() -> None:
+    """A sibling-only implementation change still matches the gate's declared trigger inputs."""
     repo_root = Path(gates.__file__).resolve().parent.parent
     registry = json.loads(
         (repo_root / "scripts" / "gate_registry.json").read_text(encoding="utf-8")
@@ -985,6 +985,3 @@ def test_e2e_trigger_inputs_watch_every_split_sibling() -> None:
     assert unmatched == []
     sibling_patterns = [pattern for pattern in patterns if pattern.startswith("scripts/_")]
     assert sibling_patterns
-    workflow = (repo_root / ".github" / "workflows" / "e2e.yml").read_text(encoding="utf-8")
-    for pattern in sibling_patterns:
-        assert f"- '{pattern}'" in workflow, pattern

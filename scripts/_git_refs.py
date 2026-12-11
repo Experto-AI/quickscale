@@ -23,6 +23,11 @@ from pathlib import Path
 
 ZERO_SHA_RE = re.compile(r"^0+$")
 
+#: A published release tag: a bare dotted version (at least ``X.Y``), or the
+#: legacy ``v`` form.  The same pattern ``check_migration_freeze`` uses to
+#: select its released baseline, so both gates agree on what a release tag is.
+RELEASE_TAG_PATTERN = re.compile(r"^v?\d+(?:\.\d+)+$")
+
 
 def git(*args: str, error_cls: type[Exception], timeout: int = 60) -> str:
     """Run one Git command and raise ``error_cls`` with its failure detail."""
@@ -123,6 +128,56 @@ def select_base_ref(
             f"GITHUB_BASE_REF {github_base!r} is unavailable; use a full-history checkout"
         )
     return fallback
+
+
+def _release_tag_order(tag: str) -> tuple[tuple[int, ...], str]:
+    """Order release tags by parsed version, then name, for deterministic selection."""
+    version = tag[1:] if tag.startswith("v") else tag
+    return (tuple(int(part) for part in version.split(".")), tag)
+
+
+def latest_release_tag(
+    error_cls: type[Exception],
+    *,
+    head_ref: str = "HEAD",
+) -> str | None:
+    """
+    Return the highest-version release tag, or ``None`` when none exists.
+
+    Eligibility is keyed to the resolved requested head alone, never to the
+    checkout: a tag at the requested head is not a baseline for itself, and
+    only tags strictly ancestral to it are eligible -- a newer tag descending
+    from the requested head would merge-base back to the head itself and
+    silently empty the range.  When the requested head does not resolve,
+    nothing is excluded and no ancestry restriction applies.
+    """
+    listing = git(
+        "for-each-ref",
+        "--format=%(refname:short)\t%(objectname)\t%(*objectname)",
+        "refs/tags",
+        error_cls=error_cls,
+    )
+    try:
+        requested_head: str | None = resolve_commit(head_ref, error_cls)
+    except error_cls:
+        requested_head = None
+    candidates: list[str] = []
+    for line in listing.splitlines():
+        fields = line.split("\t")
+        if len(fields) != 3:
+            raise error_cls(f"unexpected for-each-ref record: {line!r}")
+        tag, object_sha, peeled_sha = fields
+        if not RELEASE_TAG_PATTERN.fullmatch(tag):
+            continue
+        tag_commit = peeled_sha or object_sha
+        if requested_head is not None and (
+            tag_commit == requested_head or not is_ancestor(tag_commit, requested_head, error_cls)
+        ):
+            continue
+        candidates.append(tag)
+    if not candidates:
+        return None
+    return max(candidates, key=_release_tag_order)
 
 
 def resolve_commit(ref: str, error_cls: type[Exception]) -> str:

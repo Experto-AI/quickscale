@@ -22,6 +22,7 @@ import uuid
 
 import pytest
 from django.core.exceptions import ImproperlyConfigured
+from django.utils.log import AdminEmailHandler
 
 from quickscale_core.runtime import settings as facade
 from quickscale_core.runtime.privilege import PRIVILEGED_COMMANDS
@@ -72,6 +73,11 @@ class TestFacadePublicSurface:
     def test_correlation_context_variable_is_a_contextvar(self) -> None:
         assert isinstance(facade.correlation_id_var, contextvars.ContextVar)
         assert facade.correlation_id_var.name == "correlation_id"
+
+    def test_redaction_sentinels_keep_their_facade_bindings(self) -> None:
+        """Direct importers of the module-level sentinels keep working."""
+        assert facade.REDACTED == "<redacted>"
+        assert facade.REDACTED_EMAIL == "<email>"
 
 
 class TestRedisCacheClientGuard:
@@ -892,7 +898,7 @@ class TestAdminEmailRedaction:
             captured["message"] = message
             captured["html"] = kwargs.get("html_message")
 
-        monkeypatch.setattr(facade.AdminEmailHandler, "send_mail", fake_send_mail)
+        monkeypatch.setattr(AdminEmailHandler, "send_mail", fake_send_mail)
         return object.__new__(facade.RedactingAdminEmailHandler), captured
 
     def test_send_mail_redacts_each_part(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -923,7 +929,7 @@ class TestAdminEmailRedaction:
             seen["QUERY_STRING"] = record.request.META["QUERY_STRING"]
             seen["path_info"] = record.request.path_info
 
-        monkeypatch.setattr(facade.AdminEmailHandler, "emit", fake_emit)
+        monkeypatch.setattr(AdminEmailHandler, "emit", fake_emit)
         handler = object.__new__(facade.RedactingAdminEmailHandler)
         request = types.SimpleNamespace(
             GET={"token": "shortsecret"},
@@ -1046,7 +1052,7 @@ class TestAdminEmailRedaction:
         """A console 'mail' would print the whole error report to stdout."""
         calls: list[logging.LogRecord] = []
         monkeypatch.setattr(
-            facade.AdminEmailHandler,
+            AdminEmailHandler,
             "emit",
             lambda self, record: calls.append(record),
         )

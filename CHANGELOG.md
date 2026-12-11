@@ -27,7 +27,7 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **Starter guidance describes the current rendering boundary.** The generated README and maintainer guides describe Django templates and declared islands, and distinguish older React migration instructions from fresh output.
   - **Client extension registration is idempotent.** The optional example uses a stable signal receiver identity so repeated registration handles a user creation once.
   - **Generated dependency floors include the release patch.** Fresh `pyproject.toml` files require `quickscale-core` and `quickscale-ui` at the generator's full release version or a later patch in the same minor series.
-  - **Developer wheel stations share one release preparation.** The E2E wheel build, the global install and the installed-wheel provisioner stage dependency and README metadata through `scripts/prepare_publish.py`, and the E2E trigger paths derive from the wheel-build inputs so a manifest, helper or package README change runs the E2E lane.
+  - **Developer wheel stations share one release preparation.** The E2E wheel build, the global install and the installed-wheel provisioner stage dependency and README metadata through `scripts/prepare_publish.py`.
   - **Workspace checks follow the package roster.** Lint, typing and the nested-environment scan cover every registered workspace package, so a new package joins them without a hand-written command list; the independently built devtools package keeps a named isolation exception.
   - **Global install keeps a runnable command through failed or interrupted activation.** `scripts/install_global.sh` allocates a fresh environment per install, proves the prepared entry point, publishes an upgrade's shim before the active-link rename, and once publication starts never removes the environment a rename may have activated; on an upgrade the previous command stays runnable when activation does not commit, and the completed new command stays runnable when it does.
   - **Secret scanning cleans up its download.** `make check-secret-scanning` removes its temporary Gitleaks archive and executable after the scans finish or if acquisition or scanning fails, without touching existing binaries.
@@ -56,7 +56,7 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     after its first commit when it never matched), and warns about a file or folder under a
     module's app label or package name that shadows no module template.
 
-- v0.90.0 — prepared, not published — [Post-Cutover Maintenance](docs/releases/release-v0.90.0.md). Refreshes the generated React theme dependencies, moves every QuickScale-defined environment variable to `QS_`, and consolidates the post-0.89 fixes across the design system, contract adoption, media ownership and purge authority, disaster recovery, organizations, publication, and the CLI.
+- v0.90.0 — released 2026-12-10 — [Post-Cutover Maintenance](docs/releases/release-v0.90.0.md). Refreshes the generated React theme dependencies, moves every QuickScale-defined environment variable to `QS_`, and consolidates the post-0.89 fixes across the design system, contract adoption, media ownership and purge authority, disaster recovery, organizations, publication, and the CLI.
   - **Deploys report every missing module credential up front.** `quickscale deploy railway`
     refuses before the upload while an enabled module's vendor credential (for example
     `POSTHOG_API_KEY`) is empty on the service or media would be container-local without
@@ -86,6 +86,12 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     `scripts/test_integration_worker_pool.py` and `scripts/test_e2e_parallel.py` only through
     `make check-gate-suites`; `make ci` no longer repeats them as a prerequisite or separate
     workers, and the standalone harness targets remain.
+  - **`make ci` overlaps its database stages.** The coverage and integration stages run
+    concurrently after the static fan-out; the coverage phase runs the backups suite once and hands
+    its retained data to the integration stage, which rebuilds its module mean and per-file floor
+    from it, while `CI_PARALLEL=0` keeps the serial order and `make retry` replays the pair through
+    the wrapper, leaving the saved failures untouched when either stage's result is interrupted or
+    missing.
   - **The orgs integration suite runs on four workers.** `make test-integration`
     reads a module's declared pytest-xdist worker count from
     `scripts/integration_workers.toml` and runs an unfocused module's pool with
@@ -755,9 +761,9 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
   - **CI and install follow the release roster.** The hosted lint, typecheck, unit and codecov
     stations, the E2E wheelhouse and the global install build derive their package and coverage
     lists from `scripts/gate_registry.json` through `scripts/workspace_packages.py`, and a roster
-    test refuses a literal list at every known station; the E2E path filter also runs on a change
-    to any wheel-build input — the roster, its registry, a release package's `pyproject.toml`,
-    `VERSION` or `README.md` — and the gate-parity check fails when that filter stops covering one.
+    test refuses a literal list at every known station; the hosted E2E jobs run in the shared
+    verification workflow on pushes to `main`, `develop` and release branches, on pull requests
+    targeting `main` or `develop`, and on release tags.
   - **The full local build follows the release roster.** `make build` and `make clean` read the
     coordinated-release directories in release order from `scripts/gate_registry.json`, route the
     core wheel through the shared core-build step, and exclude a maintainer-only package with no
@@ -1027,6 +1033,19 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     cases are split into three workflow classes with runner-reserved per-worker ports, so
     `--dist loadscope` spreads them across workers; `make test-e2e` forwards only `-k <expr>`,
     ignores `PYTEST_ADDOPTS`, and skips a lane with no matching test.
+  - **Test-commons ownership is a standalone policy document.** The rule that places org-context
+    runtime helpers with the orgs module and cross-module test plumbing under `tests_shared/` now
+    lives in `docs/technical/decisions-test-commons.md`, indexed with the other authoritative docs.
+  - **The runtime settings facade is split below the quality cap.** `quickscale_core.runtime.settings`
+    keeps every public name while its correlation-id and log-redaction helpers move into a private
+    runtime module, keeping the facade under the 800-line file cap.
+  - **The orgs admin splits its scope resolver below the quality cap.** The organizations admin keeps
+    every public class, form and helper import while its organization-scope resolution helpers move
+    into a private sibling, keeping the admin module under the 800-line file cap.
+  - **Hosted E2E runs in the one shared verification workflow.** The E2E jobs run in
+    `.github/workflows/verify.yml` for branch, pull-request and tag verification, and
+    `make check-project-contract-vintage` bases its default range on the last release tag instead
+    of the previous commit.
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in
     `docs/technical/module_conventions.md` — `QUICKSCALE_<MODULE>_<NAME>` settings, one

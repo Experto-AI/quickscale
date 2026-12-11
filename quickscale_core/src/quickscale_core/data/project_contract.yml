@@ -846,6 +846,13 @@ steps:
     adoption_steps:
       - "Compare and manually adopt the current .github/workflows/ci.yml pnpm/action-setup pin: v6.1.1 at commit 73e46992e05b19abd31f2f3c20e0e7370d762115, pinned to its commit SHA with the version comment. This supersedes the pnpm/action-setup v6.1.0 instruction in `release-2026-10-29-action-pins`; update the `frontend-lint` and `e2e` jobs. The job structure, inputs, and generated-project behavior are unchanged; this is a supply-chain pin refresh."
 
+  - id: release-2026-12-09-action-pins
+    class: informational
+    minimum: "0.90.0"
+    title: "Adopt the refreshed generated CI action pins"
+    adoption_steps:
+      - "Compare and manually adopt the current .github/workflows/ci.yml Set up Node.js steps: actions/setup-node v7.2.0 at commit 8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce, pinned to its commit SHA with the version comment, in the `frontend-lint` and `e2e` jobs. This supersedes the actions/setup-node v7.1.0 instruction in `release-2026-10-29-action-pins`. The job structure, inputs, and generated-project behavior are unchanged; this is a supply-chain pin refresh."
+
   - id: release-2026-11-30-compose-media-ownership-v3
     class: manual
     content_check:
@@ -2601,3 +2608,21 @@ steps:
     adoption_steps:
       - "Compare and manually adopt the current `.dockerignore`: it carries the root `node_modules/` rule, the nested `**/node_modules` exclusion, the `.quickscale/backups/` and transient `.quickscale/*.lock` rules, and the `.quickscale/remove-recovery/` exclusion. The individual rules keep their own steps (`dockerignore-nested-node-modules` and `sa507-removal-recovery-ignores-v2`); this check proves the combined file a v0.91 project needs, and `quickscale remove` still checks the removal store's exclusion at staging time. The content check proves each line is present, not that a later `!` exception is absent, and it does not prove Docker applies the rules to a directory."
       - "Update the QuickScale dependency to this release and run `quickscale apply` (or `quickscale update` when the project embeds modules) from a clean tree to record this step. The runtime redaction merge is carried by the installed `quickscale-core` pin (`runtime-request-redaction-merge`), so it needs no separate project-side edit."
+  - id: runtime-logging-redaction-split
+    class: package
+    package_minimum: "0.90.0"
+    minimum: "0.90.0"
+    title: "Carry the split runtime logging and redaction module"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release: the correlation-id context, middleware and logging filter, the JSON formatter, the shared log-redaction policy and the error-mail handler move from the public `quickscale_core.runtime.settings` module into a private sibling, while the facade re-exports every one of those names, so generated settings, `gunicorn.conf.py` and the project's logging configuration keep their existing imports and behavior. This is a package-only step: once the project's `quickscale-core` lockstep pin's floor is `>=0.90.0`, `quickscale apply`/`update` records it with no confirmation flag. No project-side file edit is needed."
+
+  - id: orgs-admin-scope-split
+    class: manual
+    minimum: "0.90.0"
+    content_check:
+      requires_modules: [orgs]
+      path: "modules/orgs/src/quickscale_modules_orgs/_admin_scope.py"
+      contains: "def _org_db_context("
+    title: "Carry the split orgs admin organization-scope resolver"
+    adoption_steps:
+      - "Update the embedded orgs module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the organization-scope resolution helpers move from the admin module into a private `_admin_scope` sibling, while `admin.py` keeps every public admin class and form and re-exports every moved helper, so existing imports and behavior are unchanged. The check reads the shipped private module, so a core pin alone does not mark a stale checkout adopted. No project-side file edit is needed."

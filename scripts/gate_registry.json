@@ -1,12 +1,11 @@
 {
     "schema_version": 1,
-    "description": "QuickScale gate registry — declares every gating checkpoint across all execution contexts (local serial/parallel, hosted CI, publish, e2e-trigger). The legacy trigger_inputs field is the ordered, hand-declared E2E allowlist partition; the generated workflow also derives the wheel-build inputs from the workspace roster and the core build declaration, and the field never controls whether a gate runs in make check or CI, but make check-fast may skip a gate whose inputs did not change. Source of truth for gate-parity diagnostics.",
+    "description": "QuickScale gate registry — declares every gating checkpoint across all execution contexts (local serial/parallel, hosted CI, publish). The legacy trigger_inputs field is each gate's declared ordered input paths; it never controls whether a gate runs in make check or CI, but make check-fast may skip a gate whose inputs did not change. Source of truth for gate-parity diagnostics.",
     "contexts": {
         "local-serial": "scripts/check_ci_locally.sh serial mode (make ci CI_PARALLEL=0)",
         "local-parallel": "scripts/check_ci_locally.sh parallel mode (default)",
-        "hosted": ".github/workflows/ci.yml hosted CI",
-        "publish": ".github/workflows/publish.yml release workflow",
-        "e2e-trigger": ".github/workflows/e2e.yml ordered path allowlist"
+        "hosted": ".github/workflows/verify.yml hosted CI",
+        "publish": ".github/workflows/verify.yml release (tag) verification called by publish.yml"
     },
     "packages": {
         "description": "One workspace-package roster. Each entry names the Make section that owns the package, its source and test roots, the file carrying its runtime __version__ (when it has one), every gate it is excluded from with the reason, and its coordinated-release order (null means the package is not published). The make lanes, Bandit, the CSRF-exempt AST gate, coverage, version_tool.sh and every publish station derive their package list from this roster; publish stations take only entries with a release_order, lowest first.",
@@ -85,8 +84,7 @@
                 "local-serial",
                 "local-parallel",
                 "hosted",
-                "publish",
-                "e2e-trigger"
+                "publish"
             ],
             "bindings": {
                 "make_target": "check-core-compat",
@@ -128,8 +126,7 @@
                 "local-serial",
                 "local-parallel",
                 "hosted",
-                "publish",
-                "e2e-trigger"
+                "publish"
             ],
             "bindings": {
                 "make_target": "check-module-core-imports",
@@ -218,8 +215,7 @@
                 "local-serial",
                 "local-parallel",
                 "hosted",
-                "publish",
-                "e2e-trigger"
+                "publish"
             ],
             "bindings": {
                 "make_target": "check-org-context-primitives",
@@ -262,8 +258,7 @@
                 "local-serial",
                 "local-parallel",
                 "hosted",
-                "publish",
-                "e2e-trigger"
+                "publish"
             ],
             "bindings": {
                 "make_target": "check-csrf-exempt",
@@ -371,8 +366,7 @@
             },
             "publish": {
                 "order": 6,
-                "step_name": "Run project contract vintage gate",
-                "command_prefix": "PROJECT_VINTAGE_BASE_REF=\"$(git describe --tags --abbrev=0 'HEAD^' 2>/dev/null || git rev-list --max-parents=0 HEAD | tail -n 1)\""
+                "step_name": "Run project contract vintage gate"
             },
             "help": "Inspect every non-merge commit in the selected base-to-head range.  A change\nto any template the generator emits (the watched set derives from the\ngenerator's emission mapping), a generator change that alters the emitted\nfile set, a change to a public module of quickscale_core.runtime (the runtime\nsurface every generated project imports), a change under a shipped module's\nruntime tree (quickscale_modules/<name>/src/, which reaches a project through\nthe embedded copy), or a module manifest step whose text changes without a\nnew id requires a fresh adoption step id in the same commit (the project\ndeclaration or the module manifest), so a generated-project contract change\ncannot ship without its adoption steps.  A runtime change may not declare\n`informational`: a core runtime change is `package` or `manual`, while a\nshipped module runtime change is `manual` and binds the module update through\na modules/<name>/ content target.  A private (underscore-prefixed) runtime\nmodule is an internal refactor and stays outside the rule.",
             "local": {
@@ -395,8 +389,7 @@
             "id": "frontend-proof",
             "description": "Render showcase_react, run the rendered lint proof, then run pnpm install/type-check/build",
             "required_contexts": [
-                "publish",
-                "e2e-trigger"
+                "publish"
             ],
             "bindings": {
                 "make_target": "frontend-proof",
@@ -423,6 +416,7 @@
                 "quickscale_cli/tests/test_e2e_installed_wheel_lifecycle.py",
                 "scripts/smoke_install.sh",
                 "scripts/_installed_wheel_venv.sh",
+                "scripts/build_core_wheel.sh",
                 "scripts/provision_installed_venv.sh",
                 "scripts/_python_requirement.sh"
             ]
@@ -431,8 +425,7 @@
             "id": "smoke-install",
             "description": "Build wheels or consume a verified release candidate, install into throwaway venv, and run non-mutating CLI smoke tests (candidate mode also verifies sdist buildability)",
             "required_contexts": [
-                "publish",
-                "e2e-trigger"
+                "publish"
             ],
             "bindings": {
                 "make_target": "smoke-install",
@@ -451,8 +444,14 @@
             "depends_on": [],
             "trigger_inputs": [
                 ".github/workflows/ci.yml",
-                ".github/workflows/e2e.yml",
-                "scripts/release_candidate.py"
+                ".github/workflows/verify.yml",
+                "VERSION",
+                "README.md",
+                "scripts/workspace_packages.py",
+                "scripts/gate_registry.json",
+                "scripts/release_candidate.py",
+                "quickscale_cli/pyproject.toml",
+                "quickscale/pyproject.toml"
             ]
         },
         {
@@ -498,8 +497,7 @@
                 "local-serial",
                 "local-parallel",
                 "hosted",
-                "publish",
-                "e2e-trigger"
+                "publish"
             ],
             "bindings": {
                 "make_target": "check-dependency-vulnerabilities",
@@ -532,7 +530,8 @@
             "depends_on": [],
             "trigger_inputs": [
                 "pyproject.toml",
-                "poetry.lock"
+                "poetry.lock",
+                "quickscale_core/pyproject.toml"
             ]
         },
         {
@@ -542,8 +541,7 @@
                 "local-serial",
                 "local-parallel",
                 "hosted",
-                "publish",
-                "e2e-trigger"
+                "publish"
             ],
             "bindings": {
                 "make_target": "check-security-static-analysis",
@@ -579,6 +577,9 @@
                 "scripts/_security_gates_*.py",
                 "scripts/security_suppressions.json",
                 "scripts/security_probe_cases.json",
+                "quickscale/src/**",
+                "quickscale_cli/src/**",
+                "quickscale_core/src/**",
                 "quickscale_devtools/src/**",
                 "quickscale_modules/*/src/**"
             ]
@@ -1047,7 +1048,8 @@
             },
             "publish": {
                 "order": 21,
-                "step_name": "Run module seal freshness check"
+                "step_name": "Run module seal freshness check",
+                "condition": "github.ref_type == 'tag'"
             },
             "help": "Fail when a module changed after its immutable VERSION split tag was\nsealed, or when its published split branch moved from the seal. Runs in the\npublish workflow before publication; make check-module-seals remains the\nmanual release-gate entry because seals are provisional until a release is cut.",
             "makefile_help": {
@@ -1064,8 +1066,7 @@
             "id": "ui-snapshots",
             "description": "Compare the UI kit and generated-page light/dark PNG references in the pinned Playwright image",
             "required_contexts": [
-                "publish",
-                "e2e-trigger"
+                "publish"
             ],
             "bindings": {
                 "make_target": "ui-snapshots",
@@ -1087,6 +1088,8 @@
             "depends_on": [],
             "trigger_inputs": [
                 "scripts/ui_snapshots.sh",
+                "quickscale_ui/pyproject.toml",
+                "quickscale_ui/src/**",
                 "quickscale_ui/spike/**",
                 "quickscale_ui/tests/**",
                 "quickscale_core/src/quickscale_core/generator/templates/themes/**"

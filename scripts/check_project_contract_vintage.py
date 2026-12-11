@@ -75,8 +75,10 @@ merged tree declares in two sources, because a clean merge can combine a
 collision that neither branch introduced on its own.
 
 The range base is selected, in order, from ``--base-ref``,
-``PROJECT_VINTAGE_BASE_REF``, the GitHub event payload, ``GITHUB_BASE_REF``, or
-``HEAD^`` for a local one-commit check.  ``--head-ref`` defaults to ``HEAD``.
+``PROJECT_VINTAGE_BASE_REF``, the GitHub event payload, ``GITHUB_BASE_REF``,
+the last release tag (the highest-version release tag strictly ancestral
+to the requested head), or that head's root commit when no release tag is
+eligible.  ``--head-ref`` defaults to ``HEAD``.
 ``--staged`` checks the index instead of a commit range, for pre-commit; it
 covers the same template, runtime, and manifest rules but does not compare the
 emission mapping (a staged tree has no revision to execute), so the range check
@@ -691,7 +693,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.staged:
             violations = _staged_violation()
         else:
-            base = _resolve_commit(_select_base_ref(args.base_ref))
+            base = _resolve_commit(_select_base_ref(args.base_ref, head_ref=args.head_ref))
             head = _resolve_commit(args.head_ref)
             violations = _violations(_range_base(base, head), head)
     except VintageError as error:

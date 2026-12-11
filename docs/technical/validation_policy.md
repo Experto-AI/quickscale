@@ -20,11 +20,13 @@ This companion owns repository validation entrypoints, testing standards, covera
 - `make test-unit` - Shared unit-only entrypoint with section and module scoping. The core, CLI and UI sections run as concurrent worker pools under the default fan-out; focused `K=`/`ARGS=`, `PYTEST_XDIST_WORKERS=0` and single-section runs stay sequential.
 - `make check` - Pre-push gate: lint, typecheck and unit tests (the three unit sections run concurrently), with every repository gate running concurrently in the background (one worker per gate, logs replayed in registry order, every failing gate reported). `CHECK_PARALLEL=0` runs the gates serially after the unit tests.
 - `make check-fast` - Change-aware inner-loop check: lint, typecheck and unit tests for the sections a changed path touches, plus the registry gates whose `trigger_inputs` match. A change to the gate registry, the `Makefile`, `scripts/gates.mk` or an unplaced path, a detached HEAD or a missing Git repository runs the full local set; `CHECK_FAST_BASE_REF=<ref>` overrides the range base. It prints every skipped gate and is never a substitute for `make check`; `QUIET=1` captures successful lint, typecheck and unit output while the plan and skipped gates stay visible.
-- `make test-integration` - Shared integration-test entrypoint for module suites through the owned PostgreSQL 18 lifecycle and its NOBYPASSRLS role.
-- `make test-cov` - Combined coverage path (core + CLI + UI kit + optional backups module) with dual-threshold enforcement; the measurement phases run concurrently with isolated coverage files.
+- `make test-integration` - Shared integration-test entrypoint for module suites through the owned PostgreSQL 18 lifecycle and its NOBYPASSRLS role. When `make ci` selects both database stages, it skips its backups worker and rebuilds that module's mean and per-file floor from the coverage stage's phase-2 data, so the backups suite runs once; a single-stage `make ci ONLY=integration` or a standalone run keeps its own backups worker.
+- `make test-cov` - Combined coverage path (core + CLI + UI kit + optional backups module) with dual-threshold enforcement; the measurement phases run concurrently with isolated coverage files. The backups phase also measures the backups module itself, and the combined report omits module paths; when `make ci` selects both database stages, the integration stage reuses that phase-2 measurement.
+- `make ci` - Local-CI parity: install, static gates, then coverage and integration. When both database stages are selected they overlap after the static stage and share the machine's worker budget; `CI_PARALLEL=0` keeps the old serial order, and a host too small for even the smallest concurrent lanes keeps that order with the same single backups handoff. The backups suite runs once, in the coverage stage.
+- `make ci-handoff-retry` - Re-run the overlapped coverage/integration pair and report only the integration stage's own status. The recorded integration-stage fallback invokes `scripts/ci_handoff_retry.sh` directly, so an interrupted pair's status reaches `make retry` without passing through a nested Make; the target remains the human entry point.
 - `make test-e2e` - End-to-end validation with PostgreSQL and browser automation.
 - `make retry` - Re-run the tests and stage fallbacks recorded as failing across stages; `make retry-show` prints those commands without running them.
-- `make ci-e2e` - CI-parity release-gate validation including E2E and the dedicated BYPASSRLS lane.
+- `make ci-e2e` - Local CI-parity release-tier validation including E2E and the dedicated BYPASSRLS lane; the pre-push filter for the hosted `verify.yml` run, which is the authoritative release evidence.
 - `make version-check` - Verify `VERSION` parity across the versioned packages.
 - `make check-commit-testimony` - Require each behavioural control commit to carry a vNN roadmap reference, bare (`v88`) or dotted (`v0.88.0`). Merge commits are exempt. Authorship-time enforcement is the `commit-msg` hook from `poetry run pre-commit install`; this target re-checks a range and is a hosted gate, not part of the local static fan-out.
 - `make check-gate-suites` - Run every `scripts/test_*.py` suite with pytest's cache provider and product coverage disabled. It is the local CI fan-out's single execution of the harness suites: `make ci` runs `scripts/test_ci_local_parallel.py`, `scripts/test_ci_coverage_policy.py`, `scripts/test_integration_worker_pool.py` and `scripts/test_e2e_parallel.py` only here, while the standalone `make test-ci-local-parallel`, `make test-cov-policy` and `make test-integration-worker-pool` targets remain.
@@ -45,7 +47,7 @@ This companion owns repository validation entrypoints, testing standards, covera
 - Select the test command from the validation tier below rather than defaulting to the widest one. `make test` is a `task`/`release`-tier command and is never the per-change check.
 - Scope a run with the target's own variables rather than hand-rolling a pytest invocation: `K=<expr>` narrows by keyword, `ARGS=<flags>` forwards raw pytest flags, and both compose with `SECTIONS=`/`MODULE=`. See [Scoping and Rerun Variables](#scoping-and-rerun-variables).
 - `make ci ONLY=`/`FROM=`/`SKIP_INSTALL=` re-runs part of the local CI pipeline while iterating on a failure. **A partial run never satisfies the `release` tier** — it announces itself as `PARTIAL CI — NOT a full pass` and the tier still owes a complete `make ci`.
-- Use `make ci-e2e` for release-gate validation when the full hardening and release path needs E2E coverage.
+- Use `make ci-e2e` as the local pre-push filter for release-tier validation when the full hardening and release path needs E2E coverage; the hosted `verify.yml` run on the release branch is the authoritative release evidence.
 - Use `make version-check` when verifying repository package-version parity.
 - Use `make check-commit-testimony` to validate hosted-workflow, gate-registry, and provisioning-station commit testimony over the selected Git range.
 - Use `make check-gate-suites` when validating the registry's complete `scripts/` conformance population; it is cache-free and does not contribute product coverage.
@@ -62,7 +64,7 @@ run the tier the current work owns and stop there.
 |------|-----------|---------|
 | `change` | one implementation phase, one correction, one edit session | `make check-fast QUIET=1`, then a focused `poetry run pytest <path-or-node> --tb=short -m "not e2e" -o addopts= --no-cov` over the changed behavior |
 | `task` | a completed plan, a convergence pass, or a delta crossing a package or module boundary | the owning section suite — `make test-unit -- --core` or `-- --cli`, or `make test-integration MODULE=<name>` — or `make check QUIET=1` when repository gates sit in the delta's surface |
-| `release` | milestone or release closeout, version bump, shared build/CI/test infrastructure | `make ci`, or `make ci-e2e` when an [E2E trigger](#e2e-testing-policy) applies, followed by `make release-gate` (`make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1` after a green unscoped `make ci-e2e` on the same bytes) — the closeout lanes in [Clean-Initial Migration Acceptance](#clean-initial-migration-acceptance) |
+| `release` | milestone or release closeout, version bump, shared build/CI/test infrastructure | the hosted `verify.yml` run on the release branch is the authoritative release evidence; locally, `make ci`, or `make ci-e2e` when an [E2E trigger](#e2e-testing-policy) applies, followed by `make release-gate` (`make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1` after a green unscoped `make ci-e2e` on the same bytes) is the pre-push filter — the closeout lanes in [Clean-Initial Migration Acceptance](#clean-initial-migration-acceptance) |
 
 **Each tier's command already subsumes the narrower ones.** `make check` covers
 lint, typecheck, the unit gate, and the repository gates; `make ci` covers those
@@ -86,10 +88,12 @@ pick the tier, run its command once.
   its milestone is not a closeout: it closes at `task`, and its report names
   `release` as deferred to the milestone gate.
 - **`release` is owned by the final gate, not an implementation phase.** When it
-  applies, it runs once over the merged tree after independent review, by
-  whoever closes the work (the Adaptive orchestrator's Final gate).
-  Implementation phases and review fixes validate at `change` or `task` and
-  defer `release` to that gate by name.
+  applies, the hosted `verify.yml` run on the merged release-branch tree after
+  independent review is the authoritative release evidence, run by whoever closes
+  the work (the Adaptive orchestrator's Final gate). The local `make ci` /
+  `make ci-e2e` + `make release-gate` commands are the pre-push filter that earns
+  that push. Implementation phases and review fixes validate at `change` or
+  `task` and defer `release` to that gate by name.
 - A green `change` tier is a complete obligation at that tier. Report every check
   deferred to a wider tier by naming that tier; a deferral with no named tier is
   an omission, not a tier choice.
@@ -138,7 +142,11 @@ per worktree; grouped tickets retain their individual acceptance criteria.
    commit within the same delivery. Review and validate that documentation delta;
    recording evidence does not invalidate the unchanged product candidate.
 5. Merge the exact reviewed and validated product tip, followed by its reviewed
-   documentation closeout. If integration changes that binding, obtain the
+   documentation closeout. The order is one sequence: independent review and the owning
+   local gate come first, then integration/push puts the tip on the release branch, and only
+   then can a green hosted `verify.yml` run on the resulting release-branch commit serve as
+   the release evidence before the release advances (stamping, sealing, tagging). Local logs
+   are the pre-push filter, not the release verdict. If integration changes that binding, obtain the
    renewed evidence before completion. An explicitly authorized partial
    checkpoint remains open and clears no branch-state or release gate. Git-ref
    deliveries require a maintainer session with the necessary ref authority and
@@ -163,7 +171,9 @@ nor a product failure. Inspect logs and owned resources and complete required
 cleanup. An unchanged candidate may be retried with its reason, logs, and attempt
 recorded. Retain prior attempts as immutable evidence and give new attempts
 distinct identifiers; a red result needs diagnosis and cannot be relabeled green.
-Measured candidate bindings and run results belong in delivery and release evidence.
+Measured candidate bindings and run results belong in delivery and release evidence;
+for a release branch the hosted `verify.yml` result is that release evidence and the
+local durable logs are its pre-push filter.
 The roadmap states the required candidate and pending acceptance, without copying
 transient tips or working-tree status.
 
@@ -218,6 +228,14 @@ module keeps one `COVERAGE_FILE`, which pytest-cov combines across the module's
 workers before the per-file floor and the module XML report read it. A module
 whose test settings pin the test database name stays serial.
 
+When `make ci` selects both database stages, the coverage stage's Phase 2 runs
+the backups suite once and the integration runner skips its own backups worker;
+it waits for that stage and rebuilds the module's mean and per-file floor from
+the phase-2 data file, so the database is not dropped a second time and the
+mean keeps the same module measurement. A single-stage `make ci
+ONLY=integration` or a standalone `make test-integration` keeps its own
+backups worker.
+
 `make test-unit` runs the core, CLI and UI sections as concurrent worker pools
 when the default xdist fan-out applies. Each section keeps its own
 `COVERAGE_FILE` in a temporary directory and writes its HTML report to
@@ -236,7 +254,7 @@ directly against a configured database can override it with
 - CI fails if the equal-weight package mean drops below 90% or any file falls below 80%.
 - Coverage reports run on every CI build.
 - Hosted CI uses `make test-unit UNIT_COVERAGE_REPORT_ONLY=1` for diagnostic reports, with the combined coverage path below owning their thresholds. Standalone `make test-unit` retains its package-level checks. `make test-integration` (via `scripts/test_integration.sh`) separately enforces module coverage. Non-quarantined integration suites enforce the normal dual overall and per-file thresholds. Quarantined suites are excluded from gate failure and from the overall mean; each quarantine entry is removed independently as its own owning ticket lands/completes — quarantine is per-entry, not held for a single simultaneous closeout across all entries.
-- **Combined coverage path**: `make test-cov` aggregates coverage from core + CLI + UI kit unit tests and (when PostgreSQL is available) the backups module's DR-engine exercise into a single combined measurement. Its three measurement phases write isolated `COVERAGE_FILE`s under one temporary directory, so `scripts/run_coverage_phases.sh` runs them concurrently: Phase 1 gets one worker fewer than `PYTEST_XDIST_WORKERS` and the UI kit phase takes that worker (a budget of 1 leaves Phase 1 serial; `auto` leaves Phase 1 at pytest's auto count and forces the UI kit serial), the backups phase stays serial (its settings pin one test database), and the combine starts only after every phase joins. The dual-threshold policy (90% equal-weight package mean, 80% per-file) is enforced via `scripts/check_coverage_policy.py`, which is invoked as Phase 4 of the `test-cov` recipe. Standalone `make test-cov` skips the backups module when PostgreSQL is unavailable.
+- **Combined coverage path**: `make test-cov` aggregates coverage from core + CLI + UI kit unit tests and (when PostgreSQL is available) core and backups-module coverage from the backups suite into a single combined measurement. Its three measurement phases write isolated `COVERAGE_FILE`s under one temporary directory, so `scripts/run_coverage_phases.sh` runs them concurrently: Phase 1 gets one worker fewer than `PYTEST_XDIST_WORKERS` and the UI kit phase takes that worker (a budget of 1 leaves Phase 1 serial; `auto` leaves Phase 1 at pytest's auto count and forces the UI kit serial), the backups phase stays serial (its settings pin one test database), and the combine starts only after every phase joins. The combined report omits `quickscale_modules/*`, so its package set stays core, CLI and UI while the backups module measurement is available to the integration stage. The dual-threshold policy (90% equal-weight package mean, 80% per-file) is enforced via `scripts/check_coverage_policy.py`, which is invoked as Phase 4 of the `test-cov` recipe. Standalone `make test-cov` skips the backups module when PostgreSQL is unavailable. When `make ci` selects both database stages, coverage and integration overlap: the coverage stage owns the single backups run and the integration stage reuses its phase-2 data; a single-stage run keeps the standalone behavior.
 - **Required-backups mode**: Set `REQUIRE_BACKUPS_COVERAGE=1` (e.g., `make test-cov REQUIRE_BACKUPS_COVERAGE=1`) to fail if PostgreSQL or the DR toolchain is not available, ensuring CI cannot silently skip backups-module coverage. This mode is used by `make ci` and `make ci-e2e` via `scripts/check_ci_locally.sh`, and by the hosted CI and publish workflows.
 - **Quiet-mode parity**: `make check QUIET=1` runs the same unit command as `make check`, and `make test-cov QUIET=1` runs the same five-phase pipeline as `make test-cov`. `QUIET` captures output; it never disables the coverage policy helper, the per-file floor, or the package mean.
 - **Unit-section isolation**: Concurrent unit sections write `COVERAGE_FILE` under a temporary directory and HTML reports to `htmlcov_<section>/`, so one section cannot erase another's data or clobber its report. The per-package thresholds, CI XML locations and `UNIT_COVERAGE_REPORT_ONLY=1` behavior are unchanged; the section logs replay in core, CLI, UI order.
@@ -265,18 +283,18 @@ Every listed gate runs in each of its declared contexts.
 <!-- BEGIN GENERATED: gate-registry-table -->
 | Gate | Make target | Contexts | Local stage | Hosted job |
 |---|---|---|---|---|
-| `check-core-compat` | `make check-core-compat` | local-serial, local-parallel, hosted, publish, e2e-trigger | 3 | `module-core-compat` |
-| `check-module-core-imports` | `make check-module-core-imports` | local-serial, local-parallel, hosted, publish, e2e-trigger | 4 | `module-core-import-linter` |
+| `check-core-compat` | `make check-core-compat` | local-serial, local-parallel, hosted, publish | 3 | `module-core-compat` |
+| `check-module-core-imports` | `make check-module-core-imports` | local-serial, local-parallel, hosted, publish | 4 | `module-core-import-linter` |
 | `check-module-app-declaration` | `make check-module-app-declaration` | local-serial, local-parallel, hosted, publish | 6 | `module-app-declaration-gate` |
-| `check-org-context-primitives` | `make check-org-context-primitives` | local-serial, local-parallel, hosted, publish, e2e-trigger | 6 | `org-context-primitives-gate` |
-| `check-csrf-exempt` | `make check-csrf-exempt` | local-serial, local-parallel, hosted, publish, e2e-trigger | 7 | `csrf-exempt-gate` |
+| `check-org-context-primitives` | `make check-org-context-primitives` | local-serial, local-parallel, hosted, publish | 6 | `org-context-primitives-gate` |
+| `check-csrf-exempt` | `make check-csrf-exempt` | local-serial, local-parallel, hosted, publish | 7 | `csrf-exempt-gate` |
 | `check-commit-testimony` | `make check-commit-testimony` | hosted | — | `commit-testimony-gate` |
 | `check-project-contract-vintage` | `make check-project-contract-vintage` | local-serial, local-parallel, hosted, publish | 6 | `project-contract-vintage-gate` |
-| `frontend-proof` | `make frontend-proof` | publish, e2e-trigger | — | — |
-| `smoke-install` | `make smoke-install` | publish, e2e-trigger | — | — |
+| `frontend-proof` | `make frontend-proof` | publish | — | — |
+| `smoke-install` | `make smoke-install` | publish | — | — |
 | `check-gate-suites` | `make check-gate-suites` | local-serial, local-parallel, hosted, publish | 7 | `check-gate-suites` |
-| `check-dependency-vulnerabilities` | `make check-dependency-vulnerabilities` | local-serial, local-parallel, hosted, publish, e2e-trigger | 7 | `dependency-vulnerabilities-gate` |
-| `check-security-static-analysis` | `make check-security-static-analysis` | local-serial, local-parallel, hosted, publish, e2e-trigger | 7 | `security-static-analysis-gate` |
+| `check-dependency-vulnerabilities` | `make check-dependency-vulnerabilities` | local-serial, local-parallel, hosted, publish | 7 | `dependency-vulnerabilities-gate` |
+| `check-security-static-analysis` | `make check-security-static-analysis` | local-serial, local-parallel, hosted, publish | 7 | `security-static-analysis-gate` |
 | `check-website-migration-smoke` | `make check-website-migration-smoke` | local-serial, local-parallel, hosted, publish | 7 | `website-migration-smoke-gate` |
 | `check-generated-deploy-posture` | `make check-generated-deploy-posture` | local-serial, local-parallel, hosted, publish | 7 | `generated-deploy-posture-gate` |
 | `check-generated-project-automation` | `make check-generated-project-automation` | local-serial, local-parallel, hosted, publish | 7 | `generated-project-automation-gate` |
@@ -290,7 +308,7 @@ Every listed gate runs in each of its declared contexts.
 | `check-generated-workflow-lint` | `make check-generated-workflow-lint` | local-serial, local-parallel, hosted, publish | 7 | `generated-workflow-lint-gate` |
 | `check-migration-hashes` | `make check-migration-hashes` | local-serial, local-parallel, hosted, publish | 7 | `migration-hashes-gate` |
 | `check-module-seals` | `make release-check-module-seals` | publish | — | — |
-| `ui-snapshots` | `make ui-snapshots` | publish, e2e-trigger | — | — |
+| `ui-snapshots` | `make ui-snapshots` | publish | — | — |
 <!-- END GENERATED: gate-registry-table -->
 
 `make check-gate-suites` is the owning execution context for all current
@@ -301,8 +319,9 @@ $(PYTHON) -m pytest scripts/ -p no:cacheprovider --no-cov -q
 ```
 
 The scripts directory remains outside `.coveragerc`; the product coverage source list
-and `fail_under = 90` are unchanged. The hosted CI job set also contains seven
-separately justified unowned jobs, for twenty-eight jobs total. Twenty-one registered gates run
+and `fail_under = 90` are unchanged. The hosted CI job set also contains eleven
+separately justified unowned jobs — the seven hosted exemptions plus the candidate build, its
+smoke job, and the two E2E jobs — for thirty-two jobs total. Twenty-one registered gates run
 locally across stages 3–7. `isolation-conformance`
 and the reusable `bypassrls` suite are hosted-unowned jobs: Make exposes both runners for local verification,
 but local execution uses the owned PostgreSQL 18 lifecycle described by
@@ -372,10 +391,12 @@ depth; fetch a full-history clone before running the gate locally.
 - Run-scoped container, port, volume, and network identity with exact QuickScale owner/lifecycle/scope labels; normal cleanup must remove matching disposable resources and untagged variable images without broad pruning, while `--no-cleanup` preserves diagnostic state.
 - A source-free installed-wheel lifecycle from an external working directory that applies current artifacts for all twelve shipped modules and proves collectstatic, migrations, HTTP service, and exact-label cleanup.
 - A generated artifact runs its shipped `predeploy.sh` and then boots through its shipped `start.sh` under the shipped production settings, answering `/healthcheck/` (liveness) and `/ready/` (readiness) with a plain-text `OK`, so a template regression that survives rendered-template assertions still fails the lane.
-- Separate from fast CI using `@pytest.mark.e2e`.
+- Excluded from the local fast checks using `@pytest.mark.e2e`; hosted `verify.yml` runs it
+  (see CI Strategy).
 
 **When Required:** at the `release` tier (see [Validation Tiers](#validation-tiers)),
-each trigger below selects `make ci-e2e` over `make ci`. Below `release`, a
+the hosted `verify.yml` run includes the E2E jobs, and locally each trigger below
+selects `make ci-e2e` over `make ci` as the pre-push filter. Below `release`, a
 trigger runs only the E2E specs its change touches.
 - Pre-release validation.
 - Production-readiness verification.
@@ -389,12 +410,21 @@ trigger runs only the E2E specs its change touches.
 - `docker-compose.test.yml` for PostgreSQL 18 test infrastructure.
 - Playwright Chromium for headless or headed UI checks.
 
-**Execution Time:** 5-10 minutes for the full suite. Acceptable for release gates; excluded from fast daily CI.
+<**Execution Time:** 5-10 minutes for the full suite. Acceptable for release gates; excluded from the local fast checks, included in every hosted `verify.yml` run.
 
 **CI Strategy:**
-- Fast CI excludes E2E with `pytest -m "not e2e"`.
-- Release CI includes E2E with `pytest -m e2e`.
-- Separate workflows preserve fast feedback for daily development.
+- Local fast checks (`make check-fast`, the unit selection) exclude E2E with
+  `pytest -m "not e2e"`; that exclusion is local only.
+- Hosted CI has no fast E2E-free path: `ci.yml` calls `verify.yml` on pushes to
+  `main`, `develop` and `v[0-9]*` release branches and on pull requests into
+  `main` and `develop` (superseded runs cancel by concurrency), and `publish.yml`
+  calls it on release tags. That workflow schedules the E2E and Docker-build jobs
+  on every hosted run. The one tag-only part is the seal-freshness step inside
+  `verify.yml`, which runs on tag runs only.
+- Release CI includes E2E with `pytest -m e2e`, locally via `make ci-e2e` as the
+  pre-push filter and hosted through the same `verify.yml` jobs.
+- There is no separate E2E workflow; the E2E jobs live in the one shared
+  `verify.yml` that `ci.yml` and `publish.yml` call.
 
 **Usage:** See [user_manual.md](./development.md#e2e-prerequisites) for operator-facing run instructions.
 
@@ -422,8 +452,10 @@ checks `makemigrations --check --dry-run`, verifies runtime migration origins
 and recorder parity, and proves database/role cleanup. The preceding unscoped
 `make ci-e2e` owns the single dedicated `make test-bypassrls` execution. Release
 closeout then runs `make test-integration`, `make typecheck`, `make ui-snapshots`,
-the serial `make test-e2e`, and `make quality` lanes. These lanes are the canonical `release` tier for a plan
-closeout; see [Validation Tiers](#validation-tiers).
+the serial `make test-e2e`, and `make quality` lanes. Locally these lanes are the
+pre-push filter for a plan closeout; the hosted `verify.yml` run on the release
+branch is the authoritative `release`-tier evidence; see
+[Validation Tiers](#validation-tiers).
 
 **Running them:** `make release-gate` runs both commands above followed by those
 closeout lanes, aborting at the first failure. Use it instead of retyping the literals —
@@ -491,7 +523,16 @@ under xdist; an explicit `PYTEST_XDIST_WORKERS=` still wins.
 node ids to `.quickscale/last-failures.json`; `make retry` re-runs exactly those
 and `make retry-show` prints the commands without running them. The file keeps
 one record per stage, so a coverage failure and an integration failure stay
-replayable together and one retry re-runs both. A concurrent unit run records
+replayable together and one retry re-runs both. In an overlapped `make ci`, a
+backups failure is recorded under the coverage stage, which owns the single
+suite run, while the integration stage records its own module failures; an
+integration failure also keeps the paired retry script
+(`scripts/ci_handoff_retry.sh`, also exposed as `make ci-handoff-retry`) as its
+stage fallback. That script re-runs the paired path and reports only the
+integration stage's own 0/1 result; a signal-derived or missing stage result is
+reported as an interruption, so the retry target restores the saved record
+instead of reconciling it. A
+concurrent unit run records
 every failing section's cache, so `make retry` replays each failed section. A
 section or stage that fails only its coverage threshold has no failing node id,
 so its record keeps a section- or stage-level rerun (`make test-unit
@@ -499,11 +540,22 @@ SECTIONS=<section>`, `make ci ONLY=<stage>`) for it. A selector, empty-match or
 pre-dispatch validation failure also records no failing node ids, so `make
 retry` replays that stage's nearest command (for example `make ci
 ONLY=integration`) instead of the focused selection; `make retry-show` previews
-the stage command. A failed retry keeps the
-entries and stage fallbacks whose replay still failed and drops the ones that
-passed; a retry keeps any record written while it ran whole, and a green retry
-clears the records it replayed, so the next `make retry` is a no-op when no
-record remains instead of widening to the full stage. Stages that run pytest with `-p no:cacheprovider`
+the stage command. A retry's replay commands
+run with recording suppressed, so the outer reconciliation owns the record; it
+keeps the entries and stage fallbacks whose replay still failed, drops the ones
+that passed, keeps the newer records present when its reconciliation reads the
+saved record, and a green retry clears the records it replayed, so the next
+`make retry` is a no-op when no record remains instead of widening to the full
+stage.
+
+The paired retry owns the integration stage's record. Its replay commands run
+with recording suppressed, so a coverage failure discovered during a paired
+retry is reported by that run and recorded by the next full stage run, not by
+the retry itself. An interrupted retry restores the pre-retry record; a record
+written by a concurrent run during the retry is outside the retry's supported
+actors and is not preserved. A completed retry keeps the newer records present
+at its reconciliation read; a concurrent writer that publishes after that read
+is not protected. Stages that run pytest with `-p no:cacheprovider`
 (`check-gate-suites`, `test-postgres-provisioning`) write no cache, so those
 record a stage-level command instead of individual tests. If `make retry` cannot
 read back the selector bookkeeping it wrote, it prints a diagnostic, exits
@@ -524,7 +576,7 @@ only when diagnosing a run or working under constrained resources. See
 
 | Variable | Default | Effect |
 | --- | --- | --- |
-| `CI_PARALLEL` (make) | `1` | `0` runs `make ci` static stages serially instead of concurrent fan-out. |
+| `CI_PARALLEL` (make) | `1` | `0` runs `make ci` static stages serially and keeps the coverage and integration stages in the old serial order. The default overlaps those two database stages after the static stage; when they overlap, the integration stage's module slots are capped so that its largest declared per-module xdist fan-out plus coverage's workers, UI kit and backups processes fit the host (worker slots; xdist controller processes are not counted), and the host keeps the serial order when even the smallest concurrent lanes cannot fit. |
 | `_QS_E2E_PARALLEL` | `1` | `0` runs the Core and CLI E2E lanes serially instead of concurrently. |
 | `JOBS` (make) | `0` | Caps concurrent module workers for `make test-integration`. `0` or unset = unlimited; `1` = one module at a time; positive `N` = at most `N` modules. A module's declared pytest worker count (`scripts/integration_workers.toml`) is separate and unchanged by `JOBS`. |
 | `PYTEST_XDIST_WORKERS` | `auto` | Pins the total xdist worker budget for unit tests. Under `make test-unit` the budget is split across the concurrent core/CLI/UI sections (UI 1, CLI at least 3, core the rest) when at least eight workers are available; `0` = true serial run, and focused runs stay serial. Under `make test-cov`, Phase 1 gets one worker fewer and the UI kit phase takes that worker; a budget of 1 leaves Phase 1 serial, `auto` forces the UI kit serial, and the backups phase stays serial. Positive integers cap workers. |

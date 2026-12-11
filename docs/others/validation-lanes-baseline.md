@@ -154,6 +154,11 @@ unit and e2e worker defaults follow available memory.
 2. Run one full `make ci-e2e`.
 3. Prefix every output line with an epoch timestamp so stage boundaries can be read from the log.
    With mawk the filter must be unbuffered: `mawk -W interactive '{ print strftime("%s"), $0; fflush() }'`.
+   The overlapped coverage and integration stages print both stage headings before either worker
+   starts and replay both owned logs after both joins, so the heading and replayed-log order is not
+   an execution order. Time the pair from the first DB-stage heading to the post-join summary;
+   individual stage durations come from step 1's standalone runs, because the overlapped run keeps
+   only the pair's wall time and status artifacts.
 4. Sum durations per file and compare each file's sum with its lane's wall time (script below).
    The E2E runner reports only the slowest 30 tests at 5 s and up, so treat its list as the lane's
    slow-test ranking rather than a complete per-file sum.
@@ -258,3 +263,43 @@ E2E green before the same quality gate. The coverage policy measured 93.91% (all
 `bap-web-parity` container in the untouched
 `quickscale_cli/tests/utils/test_compose_namespace_recovery.py::test_startup_binding_survives_parent_exit_under_a_changed_namespace`;
 the policy check itself passed.
+
+## 11. SA615 re-measurement (2026-12-09)
+
+Measured on the SA615 tree (`v90` tip `cad4d274b` plus the overlap delta; 24 cores, about 31 GB RAM,
+12–13 GB available, end-of-run load 10.0/9.9/7.0 for the overlapped pair and 7.3/9.3/7.4 for the
+serial pair). Other worktrees ran suites and a bap-web stack served during the runs, so the absolute
+times are directional, as §2's comparison is load-sensitive.
+
+The overlapped pair ran `make ci ONLY=coverage,integration` (the DB-only fallback the pre-existing
+static quality reds require) in 170 s wall including the provisioner's PostgreSQL lifecycle:
+coverage phase 1 (core + CLI) 150.7 s with 9,930 passed, 27 skipped and the pre-existing
+`decisions.md` doc-cap failure; coverage phase 2 ran the backups suite once (536 passed, 1
+deselected, 124.4 s); the integration stage overlapped it, recorded backups 93.68% from the
+phase-2 handoff without a second backups worker, and passed every module at an overall mean of
+95.59%. The pair is about 170 s against the §2 540 s serial baseline (coverage 382 + integration
+158) and the §4 "≈ the longer of the two" expectation; the coverage phase is the longer lane.
+
+The serial diagnostic `make ci ONLY=coverage,integration CI_PARALLEL=0`, with the pre-existing red
+tests deselected (the plain serial run stops at the `decisions.md` failure), ran green in 206 s
+wall including the provisioner: coverage first (93.91%, 309 files) and then integration (95.59%,
+backups 93.68% from the same handoff). The serial order and the single backups run hold.
+
+A standalone `make test-integration` on the same tree (its own backups worker, no handoff) ran
+green in 93 s and recorded the same backups 93.68% and overall mean 95.59%, so the handoff
+preserves the standalone measurement rather than restating it.
+
+| Measure | Baseline (§2/§4) | SA615 |
+|---|---|---|
+| coverage + integration, overlapped | 540 s serial (coverage 382 + integration 158); §4 expected ≈ the longer lane | 170 s wall (coverage phase 1 150.7 s; integration overlapped) |
+| coverage + integration, serial | 540 s | 206 s wall (coverage 93.91% then integration 95.59%) |
+| backups suite runs per `make ci` | 2 (coverage + integration) | 1 (coverage phase 2; integration reads the handoff) |
+| coverage policy mean | 93.91% (§10) | 93.91% (309 files) |
+| integration mean | 95.58% | 95.59% (handoff and standalone) |
+| backups module mean | 93.68% | 93.68% (handoff and standalone) |
+
+Pre-existing reds in these runs, both outside this delta and reproduced on the base: the
+`decisions.md` 1000-line authoritative-doc cap (`test_doc_phrasing`) and the host's port-8000
+collision lead; the port-8000 test passed in these two runs. The static quality gate's two
+800+-line files stop the full `make ci` runs before the database stages, which is why the DB-only
+fallback is the measured form.

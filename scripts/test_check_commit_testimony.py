@@ -15,8 +15,19 @@ CHECKER = REPO_ROOT / "scripts" / "check_commit_testimony.py"
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    hooks = repo.parent / f"{repo.name}-empty-hooks"
+    hooks.mkdir(parents=True, exist_ok=True)
     return subprocess.run(
-        ["git", *args],
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={hooks}",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "tag.gpgsign=false",
+            *args,
+        ],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -424,8 +435,20 @@ def test_staged_merge_commit_is_exempt(repository: tuple[Path, str]) -> None:
     _commit(repo, "v88: side workflow", {".github/workflows/ci.yml": "name: side\n"})
     _git(repo, "checkout", "-q", "-")
     _commit(repo, "main change", {"README.md": "changed\n"})
+    hooks = repo.parent / f"{repo.name}-empty-hooks"
+    hooks.mkdir(parents=True, exist_ok=True)
     merge = subprocess.run(
-        ["git", "merge", "--no-commit", "--no-ff", "side"],
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={hooks}",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "--no-commit",
+            "--no-ff",
+            "side",
+        ],
         cwd=repo,
         capture_output=True,
         text=True,

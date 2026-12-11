@@ -20,8 +20,19 @@ REGISTRY = REPO_ROOT / "scripts" / "gate_registry.json"
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    hooks = repo.parent / f"{repo.name}-empty-hooks"
+    hooks.mkdir(parents=True, exist_ok=True)
     return subprocess.run(
-        ["git", *args],
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={hooks}",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "tag.gpgsign=false",
+            *args,
+        ],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -782,3 +793,69 @@ def test_ai_context_change_tier_names_check_fast() -> None:
     assert "make check-fast QUIET=1" in change_row
     assert '-m "not e2e"' in change_row
     assert "-o addopts= --no-cov" in change_row
+
+
+def test_latest_release_tag_picks_the_highest_version(
+    repository: tuple[Path, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Version order is numeric, the ``v`` prefix is accepted, other tags are not releases."""
+    repo, _base = repository
+    monkeypatch.chdir(repo)
+
+    assert _git_refs.latest_release_tag(RuntimeError) is None
+
+    _git(repo, "tag", "0.9.0")
+    _git(repo, "tag", "9")
+    _commit(repo, "second", {"README.md": "second\n"})
+    _git(repo, "tag", "-a", "v0.10.0", "-m", "release")
+    _commit(repo, "third", {"README.md": "third\n"})
+    _git(repo, "tag", "nightly-1")
+
+    assert _git_refs.latest_release_tag(RuntimeError) == "v0.10.0"
+
+
+def test_latest_release_tag_excludes_the_tag_at_head(
+    repository: tuple[Path, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The checked-out release is not its own baseline."""
+    repo, _base = repository
+    monkeypatch.chdir(repo)
+    _git(repo, "tag", "0.9.0")
+    _commit(repo, "second", {"README.md": "second\n"})
+    _git(repo, "tag", "0.10.0")
+
+    assert _git_refs.latest_release_tag(RuntimeError) == "0.9.0"
+
+
+def test_latest_release_tag_excludes_the_requested_head(
+    repository: tuple[Path, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A tagged requested head distinct from checkout HEAD is never its own baseline."""
+    repo, _base = repository
+    monkeypatch.chdir(repo)
+    _git(repo, "tag", "0.9.0")
+    _commit(repo, "second", {"README.md": "second\n"})
+    _git(repo, "tag", "0.10.0")
+    _commit(repo, "third", {"README.md": "third\n"})
+
+    assert _git_refs.latest_release_tag(RuntimeError, head_ref="0.10.0") == "0.9.0"
+    assert _git_refs.latest_release_tag(RuntimeError) == "0.10.0"
+    # A tag descending from the requested head is not an eligible baseline either.
+    assert _git_refs.latest_release_tag(RuntimeError, head_ref="0.9.0") is None
+
+
+def test_latest_release_tag_is_keyed_to_requested_head_not_checkout(
+    repository: tuple[Path, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same qualifying ancestor tag is selected from any checkout."""
+    repo, _base = repository
+    monkeypatch.chdir(repo)
+    _git(repo, "tag", "0.9.0")
+    second = _commit(repo, "second", {"README.md": "second\n"})
+    _git(repo, "tag", "0.10.0")
+    third = _commit(repo, "third", {"README.md": "third\n"})
+
+    assert _git_refs.latest_release_tag(RuntimeError, head_ref=third) == "0.10.0"
+    _git(repo, "checkout", "-q", second)
+    assert _git_refs.latest_release_tag(RuntimeError, head_ref=third) == "0.10.0"
+    assert _git_refs.latest_release_tag(RuntimeError, head_ref=second) == "0.9.0"

@@ -90,6 +90,28 @@ def test_admin_columns_and_filters_match_phase_one_contract() -> None:
     assert invitation_admin.list_filter == ["organization"]
 
 
+def test_org_scope_resolution_helpers_keep_the_admin_facade_bindings() -> None:
+    """The scope split keeps every moved helper re-exported by ``admin``."""
+    from quickscale_modules_orgs import _admin_scope
+    from quickscale_modules_orgs import admin as admin_module
+
+    for name in (
+        "DEFAULT_ADMIN_ORG_NOTICE",
+        "_admin_org_scope_denial_reason",
+        "_clear_admin_session_org",
+        "_default_org_for_platform_operator",
+        "_explicit_org_from_request",
+        "_explicit_org_selection",
+        "_is_saas_mode",
+        "_malformed_changelist_org_filter",
+        "_org_db_context",
+        "_persist_org_to_session",
+        "_queue_org_selection_notice",
+        "_resolve_active_org_id",
+    ):
+        assert getattr(admin_module, name) is getattr(_admin_scope, name), name
+
+
 @pytest.mark.django_db
 def test_invitation_admin_form_rejects_duplicate_active_email() -> None:
     """The admin form should surface shared duplicate active invite validation."""
