@@ -3517,11 +3517,19 @@ def test_f120_failed_marker_release_keeps_foreign_copy_out_of_retry(
     assert source.read_text() == "original\n"
 
 
+@pytest.mark.parametrize("stage_listed_first", [False, True])
 def test_f120_copy_cleanup_fallback_preserves_a_successor(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    stage_listed_first: bool,
 ) -> None:
-    """F-120: the fallback disposes only the opened target, never a successor."""
+    """F-120: the fallback disposes only the opened target, never a successor.
+
+    Directory listing order is filesystem-defined, so it is pinned here: when
+    the stage is listed before ``.quickscale`` the per-entry identity check
+    must fail closed after the replacement; when it is listed last the sweep
+    completes.  Either way the successor's stage survives.
+    """
     output = tmp_path / "myapp"
     output.mkdir()
     (output / ".quickscale").mkdir()
@@ -3551,11 +3559,28 @@ def test_f120_copy_cleanup_fallback_preserves_a_successor(
         "_bound_directory",
         lambda _descriptor: None,
     )
+    real_listdir = os.listdir
 
-    _generation_files._remove_stale_apply_staging(
-        output,
-        expected_identity=identity,
-    )
+    def ordered_listdir(path: int | str | os.PathLike[str]) -> list[str]:
+        names = real_listdir(path)
+        return sorted(
+            names,
+            key=lambda name: name.startswith(".qs-publish-") != stage_listed_first,
+        )
+
+    monkeypatch.setattr(_generation_stale_cleanup.os, "listdir", ordered_listdir)
+
+    if stage_listed_first:
+        with pytest.raises(click.ClickException, match="apply target changed"):
+            _generation_files._remove_stale_apply_staging(
+                output,
+                expected_identity=identity,
+            )
+    else:
+        _generation_files._remove_stale_apply_staging(
+            output,
+            expected_identity=identity,
+        )
 
     assert replaced
     assert not list(moved.glob(".qs-publish-*"))
