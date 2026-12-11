@@ -252,7 +252,7 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA625 | in progress in `quickscale-wt-track1` (dirty tree) | yes: SA625 (scope, files, acceptance and Tier set; SA397 paused after the develop CI failure, resumes after SA624 and SA625) | release tier (the hosted run closes SA625) | into `v90`, serialized queue; the `v90` push is operator-gated | — |
-| 2 | SA624 | in progress in `quickscale-wt-track2` (dirty tree) | yes: SA624 (scope, files, acceptance and Tier set; merges after SA625 and reruns its command check on the merged tree) | task tier | into `v90` after SA625, serialized queue; the `v90` push is operator-gated | — |
+| 2 | SA624 | in progress in `quickscale-wt-track2` (1 commits ahead) | no: user triage of the open findings | task tier | after a clean review of `10d97f0f0..HEAD`, serialized queue; the `v90` push is operator-gated | — |
 | 3 | — | no queued work | — | — | — | — |
 | 4 | — | no queued work | — | — | — | — |
 
@@ -369,9 +369,21 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   as SA621).
   **Acceptance:** the procedure matches the delivered workflows and every command in it runs as
   written; doc checks pass. **Dependencies:** none (runs in parallel with SA625, merges after
-  it and documents its end state: no `e2e.yml`, vintage base = last release tag). **Sizing:** Tier 2-fast: docs that describe
-  delivered behavior. **Gate:** task tier.
+  it and documents its end state: no `e2e.yml`, vintage base = last release tag). **Sizing:** Tier 2-fast for the remaining sequence fixes in
+  `publish_procedure.md` (checkpoint re-review included). **Gate:** task tier.
   why → user decision 2026-12-10
+  **Progress 2026-12-11 (salvage) — checkpoint `cca9b197a79e13a5fd3cf3ae8b7fe0f3f3272ae5` on
+  `wt-track2`, not merged, green: `make check`.** Two cycles ended without a clean round;
+  user triage of the closure criteria below is required before another cycle.
+  **Closure criteria:** daemon-verified namespace vacancy (labelled volumes and containers,
+  not a name filter); one pre-seal filter at Phase 1 stamp/resume; equality-gated push made
+  executable on both paths; fixture refresh after split repair with owned-stack teardown;
+  identity-bound `manage` commands; explicit return to the recorded repository root
+  regardless of fixture placement. Then, on the merged tree after SA625: gate-table
+  regeneration, live every-command rerun, vintage wording confirmed against the resolver.
+  **Resume:** Read `git log -1 cca9b197a79e13a5fd3cf3ae8b7fe0f3f3272ae5` first. The next
+  delivery reviews `10d97f0f003ceb75538469a980dc5fe7ae80b22b..HEAD` as one delta,
+  checkpoint included.
 
 - [ ] **SA397 — Release v0.90. Tier 2-full, Track 1.**
   **Scope:** consume the final site evidence and the SA547/SA577 publication proof. Follow
