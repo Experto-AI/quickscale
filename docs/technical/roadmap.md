@@ -214,7 +214,7 @@ publication. Upstream-only improvements that do not affect those operations go a
 
 A dash means the task consumes no other open task. Table order adds no edges. SA623–SA624 touch
 release/CI proof, which is Track 2's area, but sit on Track 1 because they gate SA397: they run in
-the main checkout on `v90`, since both track worktrees hold `v91` deliveries. SA619, SA620 and SA621
+`../quickscale-wt-track1` and merge into `v90`; no track delivers in the main checkout. SA619, SA620 and SA621
 merged into `v90` on their own on 2026-12-09 after clean reviews and their focused gates; the SA620
 tree passed the unmodified `make check` before its merge ([validation
 policy](validation_policy.md#candidate-review-and-integration)). Track N uses
