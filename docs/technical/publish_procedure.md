@@ -77,8 +77,10 @@ proceeds for one invocation while recording only the steps whose check passes an
 failing target. `--acknowledge-contract-vintage` is a one-invocation assertion that the operator
 completed the steps, not permission to omit the declaration. The gate's range base is selected in
 order from an explicit `--base-ref`, then `PROJECT_VINTAGE_BASE_REF`, then the GitHub event base,
-then `GITHUB_BASE_REF`; when none of those is set, the resolver's last-resort fallback is the last
-release tag, and the publish path sets no base prefix of its own.
+then `GITHUB_BASE_REF`; when none of those is set, the resolver's last-resort fallback is the
+highest-version release tag strictly ancestral to the head being checked (a tag at that head is
+excluded), or that head's root commit when no release tag is eligible; the publish path sets no
+base prefix of its own.
 
 ### 1.2 Release-tier validation
 
@@ -252,14 +254,17 @@ Phases are ordered, and the procedure runs **branch-first**, step by step:
 6. Bring `main` to the tagged merge through the Phase 7 release pull request from `develop`,
    with the closeout record attached (Phase 7).
 
-Phases 1–2 are local and reversible. Phase 3 writes to the remote but is
-re-enterable. Phase 5 writes immutable remote tags, correctable only by deleting them deliberately.
-Phase 6 is irreversible.
+Phase 1 pushes only the named release branch (mutable and re-enterable); the Phase 2 core
+tooling tag stays local and is never pushed. Phase 3 writes the mutable split branches to the
+remote and is re-enterable. Phase 5 pushes the immutable versioned split seal tags,
+correctable only by deleting them deliberately. Phase 6 pushes the annotated core release
+tag and is irreversible.
 
 **Automation boundary.** Phases 1–4 are executable by a coding assistant in a session authorized
 for those pushes: every step is a `make`
 target with a red/green verdict, split branches are mutable, every push names its ref
-explicitly, and no version tag leaves the machine until Phase 6. Phases
+explicitly, and no core version tag leaves the machine until Phase 6 (the Phase 5 split seal
+tags are remote versioned tags). Phases
 5–7 are operator-only — sealing, publication, and close-out each require a judgement that is
 expensive or impossible to unwind. An assistant running this procedure stops after Phase 4b and
 reports.
@@ -268,19 +273,45 @@ reports.
 
 **Fill the release branch first (steps 1–2).** Work on the release branch (e.g. `v90`) for
 Phases 1–6. Merge each completed task branch into it after that task's local gates pass. The
-pre-stamp local filter is [§1.1](#11-version-and-manifest-integrity) plus the §1.2 local
-`make ci-e2e` run **without** `make release-gate` — seal freshness is meaningless before
+**pre-seal filter** — the one local filter this procedure defines, here at the Phase 1
+stamp/resume point — is [§1.1](#11-version-and-manifest-integrity) plus the §1.2 local
+`make ci-e2e` run **without** `make release-gate`: seal freshness is meaningless before
 stamping and would reject a module change against the previous release's seals (see §1.2).
-Run that filter on the release tip, then push the branch, naming the ref explicitly and
-disabling tag following so an unrelated local tag can never ride along:
+Later phases run this same named filter; they do not restate it or substitute a subset.
+Run that filter on the current release tip every time this phase is entered or resumed — a
+verdict earned on earlier bytes does not carry over. Distinguish the resume state before any
+push. On an **unstamped** tip (`VERSION` is still the previous release) no seal decision
+applies — the previous release's seals are not this candidate's, and routing them into repair
+would delete published tags: the filter pass is followed by the push below, and a hosted-red
+retry on an unstamped tip likewise re-runs only the filter before pushing again. On a
+**stamped** tip (`VERSION` equals the release being published) decide by positive seal
+observation — never by the `publish-module-status` label alone (that diagnostic reads an
+unobservable seal as `unsealed`): first `git fetch origin` (with tags), then run the
+read-only `make release-check-module-seals` as the decision probe (no `VERSION=` argument:
+the recipe reads the checkout's `VERSION` file, which a stamped tip has already set to this
+release; this probe alone is not the full Part 1 gate, which stays reserved for Phase 5).
+Exit 0 — every seal fresh, or confirmed absent — takes the forward path: that filter pass is
+followed by the push below. A stale seal named in its report takes the repair path: do not
+push from here; correct through the
+[Phase 5 order](#phase-5--seal-the-split-tags) first (delete the affected seals, republish,
+reseal), whose final step is the push of the corrected stamped tip. An unobservable result
+stops the decision: restore remote access or fetch the missing refs and re-run the probe —
+unknown is not absent and never takes the forward path. Otherwise push the
+branch, naming the ref explicitly and disabling tag following so an unrelated local tag can
+never ride along:
 
 ```bash
 git push --no-follow-tags origin <release-branch>    # explicit ref only — never --tags, never --all
 ```
 
 `ci.yml` calls `verify.yml` on a push to a `v[0-9]*` release branch. Fix defects on the
-release branch, push again, and repeat until that hosted run is green; the hosted run, not the
-local filter, is the release evidence for the unstamped tree. Only then stamp. The
+release branch, re-run the pre-seal filter on the corrected tip (a verdict from the previous
+tip does not carry over), and on a stamped tip send that corrected tip back through the
+seal-state decision above before pushing again — if the fix staled a provisional seal, do
+not push: correct through the Phase 5 order first, whose final step is the push. Otherwise
+push again, and
+repeat until that hosted run is green; the hosted
+run, not the pre-seal filter, is the release evidence for the unstamped tree. Only then stamp. The
 `<release-branch>` is also the ref passed to `make ci-e2e` in §1.2. Nothing merges into `main`
 until [Phase 7](#phase-7--close-out); the `develop` merge in Phase 6 is confirmation only and
 does not move `main`. Merge task branches with a merge commit or fast-forward, never squash or
@@ -321,10 +352,13 @@ git diff --cached --stat
 git commit -m "vX.Y.Z: QuickScale X.Y.Z"
 ```
 
-Confirm `git status --short` is empty before running
-[Part 1](#part-1--publish-quality-check): its local verdicts and the Phase 2 local tag both
-belong to this exact commit, so an unstaged refresh would ship the old pins. Do not proceed on
-a red gate — local or hosted.
+Confirm `git status --short` is empty before running the **pre-seal filter** defined above
+on the stamped commit: its local verdicts and the Phase 2 local tag both belong to this exact
+commit, so an unstaged refresh would ship the old pins. The full
+[Part 1](#part-1--publish-quality-check) gate — `make release-gate` and seal freshness
+included — is reserved for the sealed candidate at Phase 5 (see §1.2); on a resume whose
+provisional seal is stale, the pre-seal filter still runs here so the Phase 3/5 repair stays
+reachable. Do not proceed on a red gate — local or hosted.
 
 ### Phase 2 — Create the core tag locally
 
@@ -417,7 +451,12 @@ Run from the **repository root**. The chosen project path must be **absent** bef
 procedure starts — never plan into a pre-existing directory you did not create here: pick a
 different slug, or a sibling path via `--output`, instead. Record the slug, path, and Compose
 namespace (the slug itself, set explicitly on the apply below and reused for every teardown)
-before planning, and verify the daemon holds no retained volume for that namespace
+before planning, and record the **repository root** with them: while at the root, run
+`git rev-parse --show-toplevel` and keep its output — below, `<repository-root>` is that
+recorded absolute path, and every return to the root is an explicit `cd <repository-root>`,
+whether the shell is inside the fixture, at a sibling fixture, or already at the root. Never
+use `cd ..` or `cd -` for the return: both assume fixture depth or shell history the procedure
+must not depend on. Also verify the daemon holds no retained volume for that namespace
 (`docker volume ls --filter name=<slug>_` prints none; any match or an unreachable daemon
 means choose a different slug or stop).
 
@@ -428,6 +467,9 @@ docker volume ls --filter name=myapp_    # expect header only — retained volum
 COMPOSE_PROJECT_NAME=myapp quickscale apply --split-refs-from-branches
 quickscale manage createsuperuser
 ```
+
+With a sibling `--output` path instead of the default in-checkout directory, `cd` to that
+recorded project path in place of `cd myapp`.
 
 The container refuses to start while any selected module's startup checks fail. A selection that
 includes `billing`, `notifications`, or `analytics` gates those checks on vendor credentials, so
@@ -470,8 +512,8 @@ want the same site shape next release.
 
 Deploy the same generated project from Phase 4a. Replace `myapp` with your project slug; it is also
 the Railway app service name. Steps 0–4 and Cleanup run **inside that generated project
-directory** — the directory Phase 4a leaves the shell in; `cd` into it from the repository root
-only if you are not already there. Return to the repository root before Phase 5.
+directory** — enter it with `cd <recorded Phase 4a project path>` (the path recorded at
+Phase 4a; entering it again when already there is harmless). Before Phase 5, `cd <repository-root>`.
 
 **Step 0 — Rehearse the image locally.** From the Phase 4a project, create `.env.prod.local` as
 described in [railway.md § Test locally before deploying](../deployment/railway.md#test-locally-before-deploying)
@@ -481,8 +523,8 @@ every missing module credential at the serving preflight. It reads `.env` and `.
 so put the Phase 4a test-only module credentials in one of those files; the target does not forward
 a shell export. It MUST pass before Step 1: a failure fixed here costs no Railway deployment.
 
-**Step 1 — Deploy.** From the Phase 4a project directory (already there on the 4a → 4b
-sequence), choosing *create a new project* when prompted:
+**Step 1 — Deploy.** From the Phase 4a project directory (`cd <recorded Phase 4a project path>`
+first if the shell is not there), choosing *create a new project* when prompted:
 
 ```bash
 quickscale deploy railway
@@ -556,7 +598,7 @@ coding assistant.
 **Loop until Phase 4a and 4b both pass with zero defects:**
 
 1. Run [Phase 4a](#phase-4a--verify-by-generated-project) starting from the **repository
-   root**: if the shell is inside the generated project, return to the root first — running
+   root**: `cd <repository-root>` first, wherever the shell and fixture are — running
    the plan block from inside the fixture nests `myapp/myapp`. On a retry, reuse the recorded
    fixture (re-run its apply/verification steps from inside it) unless it is stale or
    unusable; only then remove the owned fixture (ownership proof: its `quickscale.yml` names
@@ -567,16 +609,16 @@ coding assistant.
 
 2. **Repository defect** — the cause is a tracked file, whether under `quickscale_modules/<module>/` or in
    `quickscale_core/`, `quickscale_cli/`, or `quickscale/`. This also covers a failing `make test`, a bad
-   `quickscale apply`, and wrong wheel contents. Fix and commit. Because publication requires a tag at `HEAD`
+   `quickscale apply`, and wrong wheel contents. `cd <repository-root>` first — wherever the
+   defect was found, nested fixture or sibling — then fix and commit. Because publication requires a tag at `HEAD`
    matching `VERSION`, keep the same `X.Y.Z` and recreate the local tag after the commit:
 
    ```bash
    git tag -d X.Y.Z && git tag X.Y.Z    # local tooling tag only — still never pushed
    ```
 
-   Re-run the **pre-seal filter** — [§1.1](#11-version-and-manifest-integrity) plus the §1.2
-   local `make ci-e2e` run **without** `make release-gate` — on the new bytes: a verdict
-   earned before the fix does not carry over, but the full Part 1 gate (seal freshness
+   Re-run the **pre-seal filter** defined at Phase 1 on the new bytes — a verdict earned
+   before the fix does not carry over, but the full Part 1 gate (seal freshness
    included) is reserved for the final sealed candidate. If a provisional seal for this
    version already exists and the fix stales it, do not run the full gate yet: follow the
    [Phase 5 correction order](#phase-5--seal-the-split-tags) (delete the affected seals,
@@ -594,7 +636,7 @@ coding assistant.
 
 4. **Deployment-environment defect** (Phase 4b only) — the cause is outside the repository: a missing runtime
    role, a wrong Railway variable, a deleted Postgres service. Fix the environment, re-deploy
-   from the project directory, then return to the repository root and go to step 1 (reusing
+   from the project directory, then `cd <repository-root>` and go to step 1 (reusing
    the recorded fixture per step 1). No commit, no tag, and no republish are involved.
 
 Nothing is consumed by iterating: split branches are mutable, no tag is pushed, and the version is not spent
@@ -621,8 +663,9 @@ recorded with `quickscale apply --confirm-contract-adoption` (or `quickscale upd
 
 ### Phase 5 — Seal the split tags
 
-Run this phase from the **repository root** — `cd ..` out of the Phase 4a generated project if
-the shell is still there:
+Run this phase from the **repository root** — `cd <repository-root>` first (the path recorded
+at Phase 4a), whether the shell is still in the Phase 4a project, at a sibling fixture, or
+already at the root:
 
 ```bash
 make seal-modules VERSION=X.Y.Z
@@ -632,8 +675,8 @@ This creates and pushes the twelve immutable split tags. It takes no expected-SH
 each branch tip, rereads it, requires the tag to be absent or already at the intended commit, and
 verifies after pushing.
 
-Then verify twelve-of-twelve seals from the repository root: `make seal-status VERSION=X.Y.Z`
-prints every module sealed and fresh.
+Then verify twelve-of-twelve seals from the repository root (still at `<repository-root>`):
+`make seal-status VERSION=X.Y.Z` prints every module sealed and fresh.
 
 The override-free apply runs in a **fresh** all-module generated project — not the already
 applied Phase 4a project, whose success would prove nothing about sealed-tag resolution, and
@@ -665,7 +708,7 @@ the fresh project **outside** the maintainer checkout (a sibling directory), so 
 output never dirties the tree Phase 6 requires clean: the slug is the project name, and
 `--output` directs its `quickscale.yml` to the sibling path (a path is not a valid slug).
 Apply with no override so embedding resolves the sealed tags, **stop the fresh stack before
-leaving it**, and return to the repository root. Afterwards remove the Phase 4a project
+leaving it**, and `cd <repository-root>`. Afterwards remove the Phase 4a project
 directory from the repository root only if it positively is the recorded Phase 4a project
 (its `quickscale.yml` is present and names the slug recorded at Phase 4a) — leave any
 unproven pre-existing directory untouched. It is unignored verification output, and
@@ -680,13 +723,14 @@ skipped them. When the planner asks about Docker options, keep Docker startup en
 apply must prove the startup checks, not bypass them.
 
 ```bash
+cd <repository-root>
 make install                              # stage the unpublished wheels (Phase 4a prerequisite)
 docker volume ls --filter name=<fresh-project>_   # expect header only; any match -> new identity
 quickscale plan <fresh-project> --output ../<fresh-project>/quickscale.yml   # new unused slug/path this pass, all modules
 cd ../<fresh-project>
 COMPOSE_PROJECT_NAME=<fresh-project> quickscale apply    # no overrides: no --split-ref, no --split-refs-from-branches
 COMPOSE_PROJECT_NAME=<fresh-project> docker compose down # stop this stack, same namespace, before leaving it
-cd -                                      # back to the repository root
+cd <repository-root>                      # recorded root — regardless of fixture placement
 ```
 
 Before pushing, commit the final release wording on the release branch: reword the
@@ -710,11 +754,11 @@ That hosted green proves the stamped tree's gates. It does **not** prove the sea
 candidate is the local twelve-of-twelve `seal-status` and override-free apply above, obtained
 on the final tree, plus that tag-run freshness step at publish time. Any package or module
 change after stamping voids the hosted green and can stale a provisional seal; correct it in
-the order below before re-running the local filter or pushing again.
+the order below before re-running the pre-seal filter or pushing again.
 
 **Sealing is still correctable — order matters.** A tag is permanent at PyPI publication, not
 at push. Until Phase 6, fix a sealed mistake in this order, from the repository root on the
-release branch ([decisions.md Rule 4](release_gates_policy.md#module-version-lockstep)):
+release branch (`cd <repository-root>` first; [decisions.md Rule 4](release_gates_policy.md#module-version-lockstep)):
 
 1. Commit the fix, then restore the local tooling tag at the corrected tip (see the
    [Phase 6 failure loop](#phase-6--publish)) — the mutating publish and seal flows refuse to
@@ -745,19 +789,24 @@ it. It does not publish anything.
 
 The merge commit's tree must equal the verified release tip's tree — the merge adds history,
 not content. Confirm that equality **before** pushing `develop`, and bind the tag and the
-confirming run to this exact merge commit (`HEAD` here):
+confirming run to this exact merge commit (`HEAD` here). The sequence below is chained with
+`&&` from directory entry onward: the push runs only when fetch, checkout, both merges and
+the equality check all exit 0 (expect no diff output), so the tree compared at `HEAD` is the
+`develop` commit being pushed.
 
 ```bash
-git fetch origin
-git checkout develop
-git merge --ff-only origin/develop
-git merge --no-ff <release-branch> -m "vX.Y.Z: QuickScale X.Y.Z"
-git diff --exit-code <release-branch> HEAD    # expect no output, exit 0 — before any push
+cd <repository-root> && \
+git fetch origin && \
+git checkout develop && \
+git merge --ff-only origin/develop && \
+git merge --no-ff <release-branch> -m "vX.Y.Z: QuickScale X.Y.Z" && \
+git diff --exit-code <release-branch> HEAD && \
 git push --no-follow-tags origin develop
 ```
 
-Exit nonzero means `develop` carried divergent content into the merge: stop, do not push and
-do not tag, and reconcile on the release branch through the failure loop. Watch the hosted
+Exit nonzero at the equality check means `develop` carried divergent content into the merge:
+stop, do not tag, and reconcile on the release branch through the failure loop (an earlier
+nonzero exit stops the chain before any push). Watch the hosted
 `verify.yml` run on
 `develop`. If it goes red, use the failure loop below — do not tag a red tree.
 
@@ -771,45 +820,59 @@ git ls-remote --exit-code origin refs/tags/X.Y.Z    # exit 2 = absent/unpublishe
 Exit `0` means a pushed ref exists — stop: the version is spent and the correction is a new
 version. Any other exit (for example `128`, an inaccessible remote) proves nothing — stop and
 restore remote access first. While the tag is unpublished, fix the cause on the release
-branch and re-run the pre-seal filter (§1.1 plus the §1.2 local `make ci-e2e` run without
-`make release-gate`); the full Part 1 gate is required only after resealing, in the Phase 5
-order below. A package or module fix restamps and reseals in exactly
-the Phase 5 order, from the repository root: commit the fix, restore the local tooling tag at
+branch and re-run the pre-seal filter defined at Phase 1; the full Part 1 gate is required
+only after resealing, in the Phase 5 order below. A package or module fix restamps and reseals in exactly
+the Phase 5 order, from the repository root (`cd <repository-root>` first): commit the fix,
+restore the local tooling tag at
 the corrected tip (it may currently sit on the earlier `develop` merge, where the
 publish/seal gate cannot see it), delete the affected seal tags, republish, re-tag after any
 rejoin merge, and reseal:
 
 ```bash
+cd <repository-root>
 git checkout <release-branch>
 git tag -f X.Y.Z    # local tooling tag back at the corrected release tip — still unpublished
 ```
 
 Then push the release branch until its hosted run is green on the final stamped tree. Merge
-the release branch into `develop`
-again with the same `--no-ff` message, re-check tree equality **before** pushing `develop`
-(with `--no-follow-tags`), and wait for the hosted `verify.yml` run **on that exact replacement merge commit**
-to go green — the retry path converges on the same predicate as the first path: no tag
-placement or push until the `develop` merge commit's own hosted run succeeds. Place the
-tag on the new merge commit: if the annotated local tag still exists, move it:
+the release branch into `develop` again with the same `--no-ff` message, under the same
+executable equality gate as the first path — the sequence is chained with `&&` from
+directory entry onward, so the push runs only when fetch, checkout, both merges and the
+tree-equality check all exit 0:
 
 ```bash
-git tag -f -a X.Y.Z -m "vX.Y.Z: QuickScale X.Y.Z"
+cd <repository-root> && \
+git fetch origin && \
+git checkout develop && \
+git merge --ff-only origin/develop && \
+git merge --no-ff <release-branch> -m "vX.Y.Z: QuickScale X.Y.Z" && \
+git diff --exit-code <release-branch> HEAD && \
+git push --no-follow-tags origin develop
 ```
 
-otherwise the creation block below applies (delete the restored tooling tag, then `-a`).
-Moving an unpublished local tag is free. **Never move a pushed tag, and never run
-`git push --tags`** — every push names its ref explicitly.
+Then wait for the hosted `verify.yml` run **on that exact replacement merge commit**
+to go green — the retry path converges on the same predicate as the first path: no tag
+placement or push until the `develop` merge commit's own hosted run succeeds. Place the
+tag on the new merge commit by the single route in step 5 below: the failure-loop retag
+above restored a lightweight tooling tag at the corrected release tip, so no annotated tag
+remains to move — always delete the tooling tag, create the annotated tag on this merge
+commit, and push that one ref. Moving an unpublished local tag is free. **Never move a
+pushed tag, and never run `git push --tags`** — every push names its ref explicitly.
 
-**Create the published tag on the merge commit (step 5).** Retire the Phase 2 local tooling
-tag (never pushed, so deleting it locally costs nothing) and create the annotated release tag
-on the `develop` merge commit, then push that one ref. `--no-follow-tags` on every branch push
-above is load-bearing: an explicit ref alone does not stop Git's follow-tags setting sending
-this still-unpublished local tag along with a replacement `develop` push. Here the explicit
-tag ref is the only tag that moves:
+**Create the published tag on the merge commit (step 5).** Retire the local tooling tag
+(never pushed, so deleting it locally costs nothing) and create the annotated release tag
+on the `develop` merge commit, then push that one ref. This one route serves both paths:
+the first path's tooling tag is the lightweight Phase 2/3 tag, and the retry path's is the
+lightweight tag the failure loop restored at the corrected tip. `--no-follow-tags` on every
+branch push above is load-bearing: an explicit ref alone does not stop Git's follow-tags
+setting sending this still-unpublished local tag along with a replacement `develop` push.
+Here the explicit tag ref is the only tag that moves, and the sequence is chained with
+`&&` so the push runs only after the annotated tag is created on this exact commit:
 
 ```bash
-git tag -d X.Y.Z
-git tag -a X.Y.Z -m "vX.Y.Z: QuickScale X.Y.Z"
+cd <repository-root> && \
+git tag -d X.Y.Z && \
+git tag -a X.Y.Z -m "vX.Y.Z: QuickScale X.Y.Z" && \
 git push --no-follow-tags origin X.Y.Z
 ```
 
@@ -902,7 +965,7 @@ merge, not after it.
 
 | Artifact | Mutable until | How to correct |
 |---|---|---|
-| Local release commit and tag | always (pre-push) | amend; delete or move the unpublished local tag (`git tag -d X.Y.Z`, or `git tag -f -a X.Y.Z` once the annotated tag exists) — never move it after its push |
+| Local release commit and tag | always (pre-push) | amend; delete the unpublished local tag (`git tag -d X.Y.Z`) and place it by [Phase 6](#phase-6--publish)'s single route — never move it after its push |
 | `splits/<module>-module` branches | always | `make publish-modules` (fresh lease and fast-forward check per module) |
 | `splits/<module>-module/X.Y.Z` tags | PyPI publication | delete remote + local tag, republish branch, reseal |
 | PyPI distributions and the GitHub Release | never | ship a new version |
