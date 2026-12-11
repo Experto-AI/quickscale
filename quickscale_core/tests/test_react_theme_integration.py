@@ -558,8 +558,10 @@ class TestStarterThemeTestingSetup:
         )
         coverage_output = f"{coverage.stdout}\n{coverage.stderr}"
         assert coverage.returncode == 0, coverage_output
-        assert "No test files found" not in coverage_output, coverage_output
-        collected = re.search(r"Tests\s+(\d+) passed", coverage_output)
+        # CI may force colour (FORCE_COLOR), wrapping the summary in ANSI escapes.
+        plain_output = re.sub(r"\x1b\[[0-9;]*m", "", coverage_output)
+        assert "No test files found" not in plain_output, coverage_output
+        collected = re.search(r"Tests\s+(\d+) passed", plain_output)
         assert collected is not None, coverage_output
         assert int(collected.group(1)) >= 1, coverage_output
 
