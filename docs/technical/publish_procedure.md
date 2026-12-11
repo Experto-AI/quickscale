@@ -75,12 +75,27 @@ and the module declarations before mutation; `apply` and `update` record every s
 steps they write) in `.quickscale/state.yml` with no flag, and `--confirm-contract-adoption`
 proceeds for one invocation while recording only the steps whose check passes and naming each
 failing target. `--acknowledge-contract-vintage` is a one-invocation assertion that the operator
-completed the steps, not permission to omit the declaration.
+completed the steps, not permission to omit the declaration. The gate's range base is selected in
+order from an explicit `--base-ref`, then `PROJECT_VINTAGE_BASE_REF`, then the GitHub event base,
+then `GITHUB_BASE_REF`; when none of those is set, the resolver's last-resort fallback is the last
+release tag, and the publish path sets no base prefix of its own.
 
 ### 1.2 Release-tier validation
 
+Verification is branch-first. A local green run is the **pre-push filter**; the hosted
+`verify.yml` run that `ci.yml` triggers on the release-branch push is the **authoritative
+release evidence** on those exact bytes. The local commands below earn the push — they never
+replace the hosted verdict, and nothing in Part 2 proceeds on a red hosted run. One scope
+rule: until the version is stamped, the `make release-gate` lanes below are **excluded** —
+seal freshness reads the previous release's seals against `VERSION`, so a module change on
+the unstamped branch correctly fails there and must not block the stamp. The full §1.2,
+`release-gate` included, applies to the stamped candidate (Phase 5), and every later
+reference to the full Part 1 gate means that stamped-candidate gate — a stale same-version
+provisional seal is corrected through the Phase 5 order before the full gate is required
+again.
+
 ```bash
-_QS_E2E_INTEGRATION_REF=<integration-branch> make ci-e2e
+_QS_E2E_INTEGRATION_REF=<release-branch> make ci-e2e
 ```
 
 Pass `_QS_E2E_INTEGRATION_REF` explicitly — the default is a previous release branch and the
@@ -99,7 +114,7 @@ make release-gate
 The target owns the lane list and the exact pytest invocations, so this document does not
 restate them and there is no second copy to drift. It aborts at the first failing lane.
 
-When the unscoped `make ci-e2e` above passed on the exact bytes being published, skip the
+When the unscoped `make ci-e2e` above passed locally on the exact bytes being pushed, skip the
 lanes it already ran (integration, typecheck, E2E, quality):
 
 ```bash
@@ -108,6 +123,8 @@ make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1
 
 Seal freshness, the migration topology guard, the generated-project proof and UI snapshots
 still run. Any edit after that `ci-e2e` run voids the shortcut; run the full `make release-gate`.
+The shortcut is local only: the pushed bytes still owe a green hosted `verify.yml` run before
+Part 2 moves on.
 
 The generated-project proof is non-skippable: acceptance is **one pass, zero skips**.
 
@@ -194,9 +211,11 @@ the roadmap.
 
 ### 1.4 What CI re-checks at publish time
 
-`publish.yml` re-runs the full gate set on the tagged commit by the
-[publish-path full-coverage decision](release_gates_policy.md#publish-path-gate-coverage) — publish does not
-trust upstream. A gate failing there is a real defect; close it by fixing the cause, never by
+`publish.yml` carries no gate of its own: it verifies the tag against `VERSION`, calls the
+same shared `verify.yml` the release branch ran, and publishes the candidate that workflow
+built, by the [publish-path full-coverage decision](release_gates_policy.md#publish-path-gate-coverage) — publish does not
+trust upstream, so the tag run re-verifies the tagged commit end to end. A gate failing there is a real defect: before the tag push, close it by fixing the cause on the
+release branch (see the [Phase 6 failure loop](#phase-6--publish)); after the push, the loop no longer applies and a defect costs a new version. Never close it by
 declaring an exclusion. The workflow's build job applies the canonical metadata preparation, builds
 the candidate and writes its file/SHA-256 manifest; a separate unprivileged job verifies that
 manifest and installs its exact wheels before either index publisher runs. Each index publisher
@@ -219,23 +238,54 @@ None of these gates may be waived to publish.
 
 ## Part 2 — Release procedure
 
-Phases are ordered. Phases 1–2 are local and reversible. Phase 3 writes to the remote but is
+Phases are ordered, and the procedure runs **branch-first**, step by step:
+
+1. Task branches merge into the release branch after their local gates (Phase 1 entry).
+2. Push the release branch and fix there until the hosted `verify.yml` run is green on GitHub
+   (Phase 1 entry).
+3. Stamp and seal on the release branch, push the stamped tree, and get a green hosted run on
+   those bytes (Phases 1–5; restamp on any package or module change).
+4. Merge the release branch into `develop` with `git merge --no-ff` and push `develop` — a
+   confirmation run only (Phase 6).
+5. Create the annotated release tag on that merge commit and push it explicitly — the
+   irreversible publish (Phase 6).
+6. Bring `main` to the tagged merge through the Phase 7 release pull request from `develop`,
+   with the closeout record attached (Phase 7).
+
+Phases 1–2 are local and reversible. Phase 3 writes to the remote but is
 re-enterable. Phase 5 writes immutable remote tags, correctable only by deleting them deliberately.
 Phase 6 is irreversible.
 
-**Automation boundary.** Phases 1–4 are executable by a coding assistant: every step is a `make`
-target with a red/green verdict, split branches are mutable, and no tag leaves the machine. Phases
+**Automation boundary.** Phases 1–4 are executable by a coding assistant in a session authorized
+for those pushes: every step is a `make`
+target with a red/green verdict, split branches are mutable, every push names its ref
+explicitly, and no version tag leaves the machine until Phase 6. Phases
 5–7 are operator-only — sealing, publication, and close-out each require a judgement that is
 expensive or impossible to unwind. An assistant running this procedure stops after Phase 4b and
 reports.
 
 ### Phase 1 — Stamp the version
 
-**Work on the integration branch** (the release branch, e.g. `v88`) for Phases 1–6: the release
-commit and the `X.Y.Z` tag both live there, and it is the `<integration-branch>` passed to
-`make ci-e2e`. Nothing merges into `main` (or any intermediate branch) until
-[Phase 7](#phase-7--close-out). Merge with a merge commit or fast-forward, never squash or rebase —
-either rewrites the tagged commit, leaving the published tag outside `main`'s history.
+**Fill the release branch first (steps 1–2).** Work on the release branch (e.g. `v90`) for
+Phases 1–6. Merge each completed task branch into it after that task's local gates pass. The
+pre-stamp local filter is [§1.1](#11-version-and-manifest-integrity) plus the §1.2 local
+`make ci-e2e` run **without** `make release-gate` — seal freshness is meaningless before
+stamping and would reject a module change against the previous release's seals (see §1.2).
+Run that filter on the release tip, then push the branch, naming the ref explicitly and
+disabling tag following so an unrelated local tag can never ride along:
+
+```bash
+git push --no-follow-tags origin <release-branch>    # explicit ref only — never --tags, never --all
+```
+
+`ci.yml` calls `verify.yml` on a push to a `v[0-9]*` release branch. Fix defects on the
+release branch, push again, and repeat until that hosted run is green; the hosted run, not the
+local filter, is the release evidence for the unstamped tree. Only then stamp. The
+`<release-branch>` is also the ref passed to `make ci-e2e` in §1.2. Nothing merges into `main`
+until [Phase 7](#phase-7--close-out); the `develop` merge in Phase 6 is confirmation only and
+does not move `main`. Merge task branches with a merge commit or fast-forward, never squash or
+rebase — either rewrites commits that must stay reachable from the tagged merge when it enters
+`main`'s history.
 
 Refresh the supply-chain pins before stamping — the refresh mutates tracked files, so it belongs in
 the release commit whose bytes [Part 1](#part-1--publish-quality-check) validates below:
@@ -272,14 +322,21 @@ git commit -m "vX.Y.Z: QuickScale X.Y.Z"
 ```
 
 Confirm `git status --short` is empty before running
-[Part 1](#part-1--publish-quality-check): its verdicts and the Phase 2 tag both belong to this exact
-commit, so an unstaged refresh would ship the old pins. Do not proceed on a red gate.
+[Part 1](#part-1--publish-quality-check): its local verdicts and the Phase 2 local tag both
+belong to this exact commit, so an unstaged refresh would ship the old pins. Do not proceed on
+a red gate — local or hosted.
 
 ### Phase 2 — Create the core tag locally
 
 ```bash
-git tag X.Y.Z          # local only — DO NOT push
+git tag X.Y.Z          # local tooling tag only — DO NOT push
 ```
+
+This lightweight, local-only tag is **not** the published release tag. It exists so the
+mutating publish and seal tooling accepts `HEAD` as release-authoritative (`VERSION` matches a
+tag at `HEAD`); Phases 3 and 5 cannot run without it. It is never pushed: in Phase 6 it is
+deleted locally and replaced by the annotated tag created on the `develop` merge commit, which
+is the tag that publishes.
 
 Tags are bare `X.Y.Z`. **Never run `git push --tags`**: it can push this tag and trigger
 publication before the modules are ready. Every push in this procedure names its ref explicitly.
@@ -318,12 +375,12 @@ A non-ancestor tip stops the batch before any further push and names the module;
 enforces the same ancestry rule. The batch also stops at any absent or unobservable remote branch and ends
 by printing status.
 
-Every publish records a `Split '…' into commit '…'` merge on the integration branch (`git subtree split
+Every publish records a `Split '…' into commit '…'` merge on the release branch (`git subtree split
 --rejoin`). The merge leaves the tree byte-identical but moves `HEAD` off the `X.Y.Z` tag, and every
 mutating flow — the next publish, and sealing — requires the tag at `HEAD`. The batch checks the gate once
 and then refuses to continue if the `HEAD` tree changes, so all modules come from the gated bytes; when it
 has published anything — including a batch that stopped partway — it prints the `git tag -f X.Y.Z` to
-run. The tag is still local, so moving it is free. After a partial batch, re-tag and re-run: modules already
+run. The tag is still the local Phase 2 tooling tag, never pushed, so moving it is free. After a partial batch, re-tag and re-run: modules already
 published are skipped. Commit nothing between the batch and the re-tag: the tag must land on the rejoin
 merge, not on new work.
 
@@ -356,10 +413,19 @@ Without that staged wheelhouse every generated project pins `quickscale-core` an
 versions PyPI does not have yet and `quickscale apply` fails at `poetry lock`. `QS_LOCAL_WHEELHOUSE` overrides
 the location with an absolute directory.
 
+Run from the **repository root**. The chosen project path must be **absent** before this
+procedure starts — never plan into a pre-existing directory you did not create here: pick a
+different slug, or a sibling path via `--output`, instead. Record the slug, path, and Compose
+namespace (the slug itself, set explicitly on the apply below and reused for every teardown)
+before planning, and verify the daemon holds no retained volume for that namespace
+(`docker volume ls --filter name=<slug>_` prints none; any match or an unreachable daemon
+means choose a different slug or stop).
+
 ```bash
 quickscale plan myapp        # interactive: theme, modules, Docker options
 cd myapp
-quickscale apply --split-refs-from-branches
+docker volume ls --filter name=myapp_    # expect header only — retained volume means new slug
+COMPOSE_PROJECT_NAME=myapp quickscale apply --split-refs-from-branches
 quickscale manage createsuperuser
 ```
 
@@ -392,7 +458,7 @@ Until the immutable tags exist, embedding needs one of those two flags, because 
 resolves `splits/<module>-module/X.Y.Z` and fails closed when that tag is absent
 ([decisions.md Rule 5](release_gates_policy.md#module-version-lockstep)). Overrides must cover **exactly** the
 modules being added, they resolve refs on `origin` rather than your working tree, and a local-only
-integration branch is therefore not a usable value — which is why Phase 3 comes first.
+release branch is therefore not a usable value — which is why Phase 3 comes first.
 
 Services start during `apply`. The site serves on **http://localhost:8000**. Walk the public
 surface: `/`, `/blog`, `/listings`, `/orgs`, `/crm`, `/forms`, `/profile`, `/settings`, `/social`,
@@ -403,7 +469,9 @@ want the same site shape next release.
 ### Phase 4b — Verify by deployment
 
 Deploy the same generated project from Phase 4a. Replace `myapp` with your project slug; it is also
-the Railway app service name.
+the Railway app service name. Steps 0–4 and Cleanup run **inside that generated project
+directory** — the directory Phase 4a leaves the shell in; `cd` into it from the repository root
+only if you are not already there. Return to the repository root before Phase 5.
 
 **Step 0 — Rehearse the image locally.** From the Phase 4a project, create `.env.prod.local` as
 described in [railway.md § Test locally before deploying](../deployment/railway.md#test-locally-before-deploying)
@@ -413,10 +481,10 @@ every missing module credential at the serving preflight. It reads `.env` and `.
 so put the Phase 4a test-only module credentials in one of those files; the target does not forward
 a shell export. It MUST pass before Step 1: a failure fixed here costs no Railway deployment.
 
-**Step 1 — Deploy.** From the project directory, choosing *create a new project* when prompted:
+**Step 1 — Deploy.** From the Phase 4a project directory (already there on the 4a → 4b
+sequence), choosing *create a new project* when prompted:
 
 ```bash
-cd myapp
 quickscale deploy railway
 ```
 
@@ -487,7 +555,12 @@ coding assistant.
 
 **Loop until Phase 4a and 4b both pass with zero defects:**
 
-1. Run [Phase 4a](#phase-4a--verify-by-generated-project). If it passes, run
+1. Run [Phase 4a](#phase-4a--verify-by-generated-project) starting from the **repository
+   root**: if the shell is inside the generated project, return to the root first — running
+   the plan block from inside the fixture nests `myapp/myapp`. On a retry, reuse the recorded
+   fixture (re-run its apply/verification steps from inside it) unless it is stale or
+   unusable; only then remove the owned fixture (ownership proof: its `quickscale.yml` names
+   the recorded slug) and plan a fresh owned one at the root. If it passes, run
    [Phase 4b](#phase-4b--verify-by-deployment). If both pass with no defect, **exit the loop** and go to
    [Phase 5](#phase-5--seal-the-split-tags). Otherwise take the first defect and route it: if its cause is
    a tracked file in this repository, go to step 2; if it is Phase 4b environment state, go to step 4.
@@ -498,11 +571,16 @@ coding assistant.
    matching `VERSION`, keep the same `X.Y.Z` and recreate the local tag after the commit:
 
    ```bash
-   git tag -d X.Y.Z && git tag X.Y.Z    # local only — still never pushed
+   git tag -d X.Y.Z && git tag X.Y.Z    # local tooling tag only — still never pushed
    ```
 
-   Re-run [Part 1](#part-1--publish-quality-check) in full: a verdict earned before the fix does not carry
-   over to the new bytes. Then go to step 3.
+   Re-run the **pre-seal filter** — [§1.1](#11-version-and-manifest-integrity) plus the §1.2
+   local `make ci-e2e` run **without** `make release-gate` — on the new bytes: a verdict
+   earned before the fix does not carry over, but the full Part 1 gate (seal freshness
+   included) is reserved for the final sealed candidate. If a provisional seal for this
+   version already exists and the fix stales it, do not run the full gate yet: follow the
+   [Phase 5 correction order](#phase-5--seal-the-split-tags) (delete the affected seals,
+   republish, reseal) before the full gate is required again. Then go to step 3.
 
 3. **Republish exactly what changed.** Run `make publish-modules`, per
    [Phase 3](#phase-3--publish-the-split-branches-re-enterable): it republishes only modules whose split
@@ -515,8 +593,9 @@ coding assistant.
    with the rebuilt install from Phase 4a.
 
 4. **Deployment-environment defect** (Phase 4b only) — the cause is outside the repository: a missing runtime
-   role, a wrong Railway variable, a deleted Postgres service. Fix the environment, re-deploy, and go to
-   step 1. No commit, no tag, and no republish are involved.
+   role, a wrong Railway variable, a deleted Postgres service. Fix the environment, re-deploy
+   from the project directory, then return to the repository root and go to step 1 (reusing
+   the recorded fixture per step 1). No commit, no tag, and no republish are involved.
 
 Nothing is consumed by iterating: split branches are mutable, no tag is pushed, and the version is not spent
 until [Phase 6](#phase-6--publish). If the same defect survives two passes, stop and escalate rather than
@@ -542,6 +621,9 @@ recorded with `quickscale apply --confirm-contract-adoption` (or `quickscale upd
 
 ### Phase 5 — Seal the split tags
 
+Run this phase from the **repository root** — `cd ..` out of the Phase 4a generated project if
+the shell is still there:
+
 ```bash
 make seal-modules VERSION=X.Y.Z
 ```
@@ -550,30 +632,191 @@ This creates and pushes the twelve immutable split tags. It takes no expected-SH
 each branch tip, rereads it, requires the tag to be absent or already at the intended commit, and
 verifies after pushing.
 
-Then verify twelve-of-twelve seals and a clean installed all-module apply with **no override**:
+Then verify twelve-of-twelve seals from the repository root: `make seal-status VERSION=X.Y.Z`
+prints every module sealed and fresh.
+
+The override-free apply runs in a **fresh** all-module generated project — not the already
+applied Phase 4a project, whose success would prove nothing about sealed-tag resolution, and
+never in the maintainer checkout, which has no project `quickscale.yml`. Isolate it from any
+earlier verification stack — this transition is idempotent, so it reads the same on first
+entry and on a reseal re-entry: stop **every** still-running verification stack you own,
+regardless of which directories remain — the Phase 4a stack and/or any previous fresh
+sibling, including after an interruption that left the Phase 4a directory in place beside a
+running sibling (in each project directory, `docker compose down` with that project's
+recorded `COMPOSE_PROJECT_NAME` identity — the slug recorded at its apply) — so the fresh
+apply does not bind the same host port. Verify each owned stack is actually down before
+replanning (`docker ps --filter name=<identity>` prints no container for it; an unreachable
+daemon proves nothing — stop).
+Compose's named volumes survive `docker compose down`, and a first-start apply refuses a
+volume left by the same namespace. A new slug and path alone do not allocate a new namespace:
+an inherited `COMPOSE_PROJECT_NAME` overrides the directory-derived name. So give **every
+pass a verified-unused effective namespace**: a new, previously unused slug and sibling path
+per pass (first entry and every reseal re-entry), record it, and set
+`COMPOSE_PROJECT_NAME=<fresh-project>` explicitly on both the apply and its teardown so the
+same identity starts and stops the stack. Unused means **verified on the daemon before
+apply**: `docker volume ls` for that identity prints no retained volume and no earlier
+verification pass on this host recorded that name (Phase 4a's recorded namespace counts,
+even though its stack is down) — any match, or a daemon that cannot be queried, means pick a
+different identity or stop.
+Delete a previous sibling only when it positively is the recorded fresh project from this
+procedure (its `quickscale.yml` is present and names the slug you recorded); a path that
+pre-existed your first entry is never yours to delete — pick a different slug instead. Plan
+the fresh project **outside** the maintainer checkout (a sibling directory), so verification
+output never dirties the tree Phase 6 requires clean: the slug is the project name, and
+`--output` directs its `quickscale.yml` to the sibling path (a path is not a valid slug).
+Apply with no override so embedding resolves the sealed tags, **stop the fresh stack before
+leaving it**, and return to the repository root. Afterwards remove the Phase 4a project
+directory from the repository root only if it positively is the recorded Phase 4a project
+(its `quickscale.yml` is present and names the slug recorded at Phase 4a) — leave any
+unproven pre-existing directory untouched. It is unignored verification output, and
+`git status --porcelain` must be empty before Phase 6.
+
+Before the apply below, in **this shell on every pass** (including a fresh-shell reseal
+retry), export the same six test-only vendor values as the Phase 4a block
+(`STRIPE_PUBLISHABLE_KEY`, `STRIPE_SECRET_KEY`, `QS_BILLING_WEBHOOK_SECRET`,
+`RESEND_API_KEY`, `QS_NOTIFICATIONS_WEBHOOK_SECRET`, `POSTHOG_API_KEY`): this pass selects
+all modules, so billing/notification/analytics startup checks require them even when Phase 4a
+skipped them. When the planner asks about Docker options, keep Docker startup enabled — this
+apply must prove the startup checks, not bypass them.
 
 ```bash
-make seal-status VERSION=X.Y.Z
-quickscale apply        # no --split-ref, no --split-refs-from-branches, no other override
+make install                              # stage the unpublished wheels (Phase 4a prerequisite)
+docker volume ls --filter name=<fresh-project>_   # expect header only; any match -> new identity
+quickscale plan <fresh-project> --output ../<fresh-project>/quickscale.yml   # new unused slug/path this pass, all modules
+cd ../<fresh-project>
+COMPOSE_PROJECT_NAME=<fresh-project> quickscale apply    # no overrides: no --split-ref, no --split-refs-from-branches
+COMPOSE_PROJECT_NAME=<fresh-project> docker compose down # stop this stack, same namespace, before leaving it
+cd -                                      # back to the repository root
 ```
 
-**Sealing is still correctable.** A tag is permanent at PyPI publication, not at push. Until
-Phase 6, fix a sealed mistake by deleting the affected remote and local tags, returning to Phase 3,
-and resealing ([decisions.md Rule 4](release_gates_policy.md#module-version-lockstep)). The tooling refuses to
-move a tag on its own; the deletion is the explicit, deliberate override.
+Before pushing, commit the final release wording on the release branch: reword the
+`- vX.Y.Z` CHANGELOG line and drop the "prepared" labelling from the release note — the
+workflow reads that line from the tagged tree for the GitHub Release body. This is a
+docs-only commit (CHANGELOG and release note; no package or module file), so it does not
+disturb the seals just cut, but it must land **before** the push so the hosted green below
+covers the exact bytes the tag will carry. Re-run [Part 1](#part-1--publish-quality-check) in
+full on that final tree before pushing — the §1.2 shortcut does not carry across this edit,
+and its lanes re-prove seal freshness on the pushed bytes.
+
+Push the stamped release branch and wait for the hosted `verify.yml` run on those exact bytes
+to go green before Phase 6:
+
+```bash
+git push --no-follow-tags origin <release-branch>    # the stamped, sealed tree — explicit ref only
+```
+
+That hosted green proves the stamped tree's gates. It does **not** prove the seals:
+`verify.yml` runs the seal-freshness step only on tag runs. The seal evidence for this
+candidate is the local twelve-of-twelve `seal-status` and override-free apply above, obtained
+on the final tree, plus that tag-run freshness step at publish time. Any package or module
+change after stamping voids the hosted green and can stale a provisional seal; correct it in
+the order below before re-running the local filter or pushing again.
+
+**Sealing is still correctable — order matters.** A tag is permanent at PyPI publication, not
+at push. Until Phase 6, fix a sealed mistake in this order, from the repository root on the
+release branch ([decisions.md Rule 4](release_gates_policy.md#module-version-lockstep)):
+
+1. Commit the fix, then restore the local tooling tag at the corrected tip (see the
+   [Phase 6 failure loop](#phase-6--publish)) — the mutating publish and seal flows refuse to
+   run without a tag at `HEAD`.
+2. Delete the affected seal tags, remote and local.
+3. Republish through [Phase 3](#phase-3--publish-the-split-branches-re-enterable), re-tagging
+   after any rejoin merge the batch prints.
+4. Reseal through this phase: `seal-status` twelve-of-twelve and a clean override-free apply
+   in a fresh project (above).
+5. Only then re-run [Part 1](#part-1--publish-quality-check) — its release-gate lanes include
+   seal freshness and stop on a stale seal — push the release branch, and take the hosted
+   green on the final stamped tree.
+
+The tooling refuses to move a seal tag on its own; the deletion in step 2 is the explicit,
+deliberate override.
 
 ### Phase 6 — Publish
 
-Last chance to reword the `- vX.Y.Z` CHANGELOG line and drop the "prepared" labelling from the
-release note — the workflow reads that line for the GitHub Release body at publish time.
+Final CHANGELOG and release-note wording is already committed on the release branch and
+covered by the Phase 5 hosted green — do not edit it here, or the tagged tree would carry
+bytes no authoritative run verified. Require a clean checkout before merging
+(`git status --porcelain` prints nothing).
+
+**Merge the sealed release branch into `develop` (step 4).** This merge is confirmation only:
+it puts the exact sealed tree onto `develop` so the tag below lands on a commit in `main`'s
+future history via [Phase 7](#phase-7--close-out), and the hosted run on `develop` re-verifies
+it. It does not publish anything.
+
+The merge commit's tree must equal the verified release tip's tree — the merge adds history,
+not content. Confirm that equality **before** pushing `develop`, and bind the tag and the
+confirming run to this exact merge commit (`HEAD` here):
 
 ```bash
-git push origin X.Y.Z
+git fetch origin
+git checkout develop
+git merge --ff-only origin/develop
+git merge --no-ff <release-branch> -m "vX.Y.Z: QuickScale X.Y.Z"
+git diff --exit-code <release-branch> HEAD    # expect no output, exit 0 — before any push
+git push --no-follow-tags origin develop
 ```
 
-**This is the irreversible step.** The tag push triggers `publish.yml`, which verifies the tag
-against `VERSION`, re-runs the full gate set, builds one candidate with path dependencies rewritten
-to `^X.Y.Z`, verifies its file/SHA-256 manifest and installs its exact wheels in an isolated job,
+Exit nonzero means `develop` carried divergent content into the merge: stop, do not push and
+do not tag, and reconcile on the release branch through the failure loop. Watch the hosted
+`verify.yml` run on
+`develop`. If it goes red, use the failure loop below — do not tag a red tree.
+
+**Failure loop (until the tag is pushed).** First prove the local tag is still unpublished —
+moving or deleting a pushed tag is never part of this loop:
+
+```bash
+git ls-remote --exit-code origin refs/tags/X.Y.Z    # exit 2 = absent/unpublished
+```
+
+Exit `0` means a pushed ref exists — stop: the version is spent and the correction is a new
+version. Any other exit (for example `128`, an inaccessible remote) proves nothing — stop and
+restore remote access first. While the tag is unpublished, fix the cause on the release
+branch and re-run the pre-seal filter (§1.1 plus the §1.2 local `make ci-e2e` run without
+`make release-gate`); the full Part 1 gate is required only after resealing, in the Phase 5
+order below. A package or module fix restamps and reseals in exactly
+the Phase 5 order, from the repository root: commit the fix, restore the local tooling tag at
+the corrected tip (it may currently sit on the earlier `develop` merge, where the
+publish/seal gate cannot see it), delete the affected seal tags, republish, re-tag after any
+rejoin merge, and reseal:
+
+```bash
+git checkout <release-branch>
+git tag -f X.Y.Z    # local tooling tag back at the corrected release tip — still unpublished
+```
+
+Then push the release branch until its hosted run is green on the final stamped tree. Merge
+the release branch into `develop`
+again with the same `--no-ff` message, re-check tree equality **before** pushing `develop`
+(with `--no-follow-tags`), and wait for the hosted `verify.yml` run **on that exact replacement merge commit**
+to go green — the retry path converges on the same predicate as the first path: no tag
+placement or push until the `develop` merge commit's own hosted run succeeds. Place the
+tag on the new merge commit: if the annotated local tag still exists, move it:
+
+```bash
+git tag -f -a X.Y.Z -m "vX.Y.Z: QuickScale X.Y.Z"
+```
+
+otherwise the creation block below applies (delete the restored tooling tag, then `-a`).
+Moving an unpublished local tag is free. **Never move a pushed tag, and never run
+`git push --tags`** — every push names its ref explicitly.
+
+**Create the published tag on the merge commit (step 5).** Retire the Phase 2 local tooling
+tag (never pushed, so deleting it locally costs nothing) and create the annotated release tag
+on the `develop` merge commit, then push that one ref. `--no-follow-tags` on every branch push
+above is load-bearing: an explicit ref alone does not stop Git's follow-tags setting sending
+this still-unpublished local tag along with a replacement `develop` push. Here the explicit
+tag ref is the only tag that moves:
+
+```bash
+git tag -d X.Y.Z
+git tag -a X.Y.Z -m "vX.Y.Z: QuickScale X.Y.Z"
+git push --no-follow-tags origin X.Y.Z
+```
+
+**The tag push is the irreversible step.** It triggers `publish.yml`, which verifies the tag
+against `VERSION`, calls the same `verify.yml` the branch ran (building one candidate with
+path dependencies rewritten to `^X.Y.Z`), verifies its file/SHA-256 manifest and installs its
+exact wheels in an isolated job,
 publishes that verified artifact to TestPyPI, confirms every candidate filename and SHA-256 there,
 and only then promotes it to PyPI via Trusted Publishing, reconciles every pinned distribution's
 indexed filenames and SHA-256 against the verified candidate, and creates the GitHub Release with
@@ -599,9 +842,13 @@ defect costs a new version.
 
 ### Phase 7 — Close out
 
-- [ ] Open the release PR from the integration branch into `main`.
+Generate and validate the live closeout record **before** merging anything: a missing,
+changed or additional release file blocks closeout, and the record must exist before the PR
+merge, not after it.
+
 - [ ] Run the closeout check from the tagged, clean checkout, using the publish run's
-      `release-candidate` artifact unpacked outside the tree:
+      `release-candidate-<run-attempt>` artifact (the candidate `publish.yml` consumed by
+      artifact ID) unpacked outside the tree:
 
       ```bash
       CANDIDATE=/path/to/unpacked/release-candidate  # replace with the unpacked artifact path
@@ -618,7 +865,7 @@ defect costs a new version.
       requires the checked-out revision to be tagged with the release version on a clean tree, and
       records the release source revision, the candidate manifest, the install result and each
       index's observed filename, version and SHA-256. A missing, changed or additional file blocks
-      closeout. Attach `release-closeout.json` to the release PR. The check re-runs the
+      closeout. Attach `release-closeout.json` to the release PR before merging it. The check re-runs the
       installed-artifact smoke, whose interpreter must import `packaging` and `poetry-core` and
       whose path must contain no whitespace; the hosted candidate-smoke job installs both. In a
       fresh project environment install them first:
@@ -633,6 +880,17 @@ defect costs a new version.
       form an offline rehearsal whose `"mode": "dry-run"` record is not release evidence. A live
       closeout uses `--dist-dir`. `--production-only` attests PyPI alone for the documented manual
       production-only path.
+- [ ] Open the release PR from `develop` into `main`, bringing `main` to the tagged merge
+      commit, with the validated closeout record attached. Merge it with a merge commit
+      (or fast-forward) — never squash or rebase this PR, or `main` gains the content without
+      the tagged history.
+- [ ] Confirm the peeled release tag is an ancestor of `main` after the merge:
+
+      ```bash
+      git fetch origin main
+      git merge-base --is-ancestor X.Y.Z^{} origin/main    # exit 0
+      ```
+
 - [ ] Confirm the GitHub Release links the public note.
 - [ ] Update the `CHANGELOG.md` entry to published wording if anything still reads as prepared.
 - [ ] The sealed split tags and the published release now correspond exactly. **Leave them alone** —
@@ -644,7 +902,7 @@ defect costs a new version.
 
 | Artifact | Mutable until | How to correct |
 |---|---|---|
-| Local release commit and tag | always (pre-push) | amend; `git tag -d X.Y.Z` |
+| Local release commit and tag | always (pre-push) | amend; delete or move the unpublished local tag (`git tag -d X.Y.Z`, or `git tag -f -a X.Y.Z` once the annotated tag exists) — never move it after its push |
 | `splits/<module>-module` branches | always | `make publish-modules` (fresh lease and fast-forward check per module) |
 | `splits/<module>-module/X.Y.Z` tags | PyPI publication | delete remote + local tag, republish branch, reseal |
 | PyPI distributions and the GitHub Release | never | ship a new version |
