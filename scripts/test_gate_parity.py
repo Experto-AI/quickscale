@@ -3275,13 +3275,13 @@ class TestPublishWorkflowGeneration:
         assert result.returncode == 2
         assert not result.stdout.strip()
 
-    def test_vintage_target_rename_projects_into_the_hosted_job(self, tmp_path: Path) -> None:
-        """The vintage gate projects as a hosted job from its registry target."""
+    def test_hosted_target_rename_projects_into_the_hosted_job(self, tmp_path: Path) -> None:
+        """A hosted gate projects its hosted job from its registry target."""
         registry_data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
         _rename_make_target(
             registry_data,
-            "check-project-contract-vintage",
-            "check-project-contract-vintage-renamed",
+            "check-migration-freeze",
+            "check-migration-freeze-renamed",
         )
         registry_path = tmp_path / "registry.json"
         registry_path.write_text(json.dumps(registry_data), encoding="utf-8")
@@ -3290,8 +3290,8 @@ class TestPublishWorkflowGeneration:
 
         generated = expected_verify_workflow_text(current, gates)
 
-        assert "make check-project-contract-vintage-renamed\n" in generated
-        assert "make check-project-contract-vintage\n" not in generated
+        assert "make check-migration-freeze-renamed\n" in generated
+        assert "make check-migration-freeze\n" not in generated
         assert expected_verify_workflow_text(generated, gates) == generated
 
     @pytest.mark.parametrize(
