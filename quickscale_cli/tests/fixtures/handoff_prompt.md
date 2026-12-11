@@ -71,21 +71,24 @@ Verification commands:
 - [ ] `triage-module-divergences` — Triage the donor's module divergences; the migration never copies donor module content verbatim, so each of the 1 differing path(s) is either module content the current version supersedes (keep the current content) or a real local edit to upstream or re-express as project-owned code.
       Paths: `modules/social/README.md`
       Rule: In-place edits under vendored module source are outside the extension contract: keep the current module content where the donor path is only an older copy, and upstream or re-express a real local edit, so the recipient is handed over with no edits under `modules/`.
+- [ ] `adopt-production-deployment-contract` — Adopt the project contract's Railway deployment settings before deploying: the /ready/ route in urls.py; the /ready/ HTTPS-redirect exemption in settings/production.py; the production media refusal in settings/production.py. Copy the current /ready/ view and SECURE_REDIRECT_EXEMPT entry from the fresh scaffold, and add require_production_media_backend(...) to the donor production settings (or configure the storage module with S3). Delete the legacy root railway.json, which Railway no longer reads and would override the API-applied settings. Record this adoption step locally with `quickscale update` or `quickscale apply`. Do not deploy from the throwaway recipient: the single operator-gated `quickscale deploy railway` runs from the merged candidate after the smoke checks, review and auto-deploy disable (see the deploy step below).
+      Paths: `predeploy.sh`, `settings/production.py`, `urls.py`
+      Rule: The generated project contract applies predeploy.sh and gates on /ready/ through the Railway API; a migrated donor whose router or production settings predate that contract must adopt the bounded readiness/media guard and delete any legacy Config File before deploying.
 - [ ] `run-local-smoke-checks` — Start the verified recipient, confirm the home page, admin, custom routes, and any installed public module pages.
       Paths: `.`
       Rule: Smoke-check every surface the live site serves before replacing any repository.
 - [ ] `replace-existing-repository` — Copy the verified recipient into the real beta-site repository while excluding .git, media, .env, and poetry.lock.
       Paths: `.`
       Rule: Never copy `.git`, `media/`, `.env`, or `poetry.lock` between the donor and the real repository.
-- [ ] `create-pr-and-merge` — Commit in the real repository, open a PR, review the diff, and merge after approval.
+- [ ] `create-pr-and-merge` — Commit in the real repository, open a PR, review the diff, disable the service's auto-deploy, and merge after approval.
       Paths: `.`
-      Rule: Merge exactly the reviewed and verified recipient; do not hand-edit past the reviewed tip.
+      Rule: Merge exactly the reviewed and verified recipient with the service auto-deploy disabled; a merge must not trigger the first migrated deployment.
 - [ ] `set-module-env-vars` — Configure any required Railway environment variables for newly adopted modules without storing secret values in the report.
       Paths: `modules/auth`
       Rule: Set only the modules' declared environment variables; never store secret values in the report or the repository.
-- [ ] `deploy-and-verify` — Deploy through the existing repo workflow, confirm migrations in logs, and run production smoke checks.
+- [ ] `deploy-and-verify` — Run the operator-gated `quickscale deploy railway` from the merged candidate after disabling auto-deploy. It applies the contract's settings, reads them back, prints the pre-clear Config File path with the verified project, environment, service and instance IDs, and asks for authorization; retain that evidence before authorizing the clear, then retain the matching final readback and settings. Confirm migrations in logs and run production smoke checks.
       Paths: `.`
-      Rule: Confirm the deployment logs show the migrations applying before running production smoke checks.
+      Rule: A merge must not trigger the first migrated deployment: Railway watches the repository, and an auto-deploy does not apply the API service settings. The first deploy runs through `quickscale deploy railway` and proves the same-instance clear.
 - [ ] `keep-rollback-reference` — Keep the previous git and Railway deployment reference available until the new release is validated.
       Paths: (none)
       Rule: Retain the previous git and Railway deployment reference until the reseeded site is verified.

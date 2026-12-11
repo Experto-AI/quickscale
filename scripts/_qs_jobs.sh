@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# QS_INTEGRATION_JOBS validation helper (SA91).
+# _QS_INTEGRATION_JOBS validation helper (SA91).
 #
 # Source this script to use qs_validate_jobs() and _kill_descendants().
 # These are shared between test_integration.sh and the harness test suite.
 
 # ---------------------------------------------------------------------------
-# qs_validate_jobs  — parse, validate, and cap QS_INTEGRATION_JOBS
+# qs_validate_jobs  — parse, validate, and cap _QS_INTEGRATION_JOBS
 #
 # Usage: qs_validate_jobs <raw_value> [max_workers]
 #   raw_value   the env var value (empty string is treated as 0 / unlimited)
@@ -35,14 +35,14 @@ qs_validate_jobs() {
 
     # Reject non-digit characters (no sign, no leading whitespace, no decimals)
     if [[ ! "$value" =~ ^[0-9]+$ ]]; then
-        echo "Error: QS_INTEGRATION_JOBS must be a non-negative integer, got: '${raw_value}'" >&2
+        echo "Error: _QS_INTEGRATION_JOBS must be a non-negative integer, got: '${raw_value}'" >&2
         return 1
     fi
 
     # Reject leading zeros (e.g. "01", "007") — the bare digit "0" is already
     # handled above, so any match here means a multi-digit value starting with 0.
     if [[ "$value" =~ ^0.+$ ]]; then
-        echo "Error: QS_INTEGRATION_JOBS must not have leading zeros, got: '${raw_value}'" >&2
+        echo "Error: _QS_INTEGRATION_JOBS must not have leading zeros, got: '${raw_value}'" >&2
         return 1
     fi
 
@@ -56,7 +56,7 @@ qs_validate_jobs() {
     # digit strings are rejected deterministically rather than depending
     # on signed-integer overflow behavior in bash.
     if [ "${#value}" -gt 19 ] || { [ "${#value}" -eq 19 ] && [ "$value" \> "9223372036854775807" ]; }; then
-        echo "Error: QS_INTEGRATION_JOBS value overflows signed 64-bit integer, got: '${value}'" >&2
+        echo "Error: _QS_INTEGRATION_JOBS value overflows signed 64-bit integer, got: '${value}'" >&2
         return 1
     fi
 
@@ -64,7 +64,7 @@ qs_validate_jobs() {
     # At this point we know 0 <= value <= 9223372036854775807, which is
     # guaranteed safe for signed-64-bit arithmetic.
     if [[ "$value" -lt 0 ]] 2>/dev/null; then
-        echo "Error: QS_INTEGRATION_JOBS value must not be negative, got: '$value'" >&2
+        echo "Error: _QS_INTEGRATION_JOBS value must not be negative, got: '$value'" >&2
         return 1
     fi
 
@@ -126,16 +126,99 @@ _qs_enforce_worker_bound() {
     return "$ret"
 }
 
-# _qs_cap_at_eligible  — cap QS_JOBS at the eligible-worker count
+# _qs_cap_at_eligible  — cap _QS_JOBS at the eligible-worker count
 #
 # Usage: _qs_cap_at_eligible <eligible_count>
 #   eligible_count  number of eligible workers
-# Modifies global QS_JOBS when a cap is needed; logs the cap to stderr.
+# Modifies global _QS_JOBS when a cap is needed; logs the cap to stderr.
 _qs_cap_at_eligible() {
     local eligible_count="$1"
-    if [ "$QS_JOBS" -gt 0 ] && [ "$QS_JOBS" -gt "$eligible_count" ] 2>/dev/null; then
-        echo "  → QS_INTEGRATION_JOBS=$QS_JOBS capped to eligible module count ($eligible_count)" >&2
-        QS_JOBS=$eligible_count
+    if [ "$_QS_JOBS" -gt 0 ] && [ "$_QS_JOBS" -gt "$eligible_count" ] 2>/dev/null; then
+        echo "  → _QS_INTEGRATION_JOBS=$_QS_JOBS capped to eligible module count ($eligible_count)" >&2
+        _QS_JOBS=$eligible_count
+    fi
+}
+
+# _qs_load_module_worker_counts — load the runner's per-module xdist counts
+#
+# Usage: _qs_load_module_worker_counts <counts_file>
+#   counts_file  output of scripts/_integration_worker_counts.py: one
+#                "<module> <workers>" line per declared module
+# Populates the global MODULE_WORKERS associative array.  A module with no
+# declaration keeps the one-worker default returned by
+# _qs_module_worker_count.
+# Returns 0 on success, 1 for a missing file or a malformed line.
+_qs_load_module_worker_counts() {
+    local counts_file="$1"
+    declare -gA MODULE_WORKERS=()
+    if [ ! -f "$counts_file" ]; then
+        echo "Error: integration worker counts file not found: ${counts_file}" >&2
+        return 1
+    fi
+    local mod_name worker_count
+    while read -r mod_name worker_count _; do
+        [ -z "$mod_name" ] && continue
+        if [[ ! "$mod_name" =~ ^[a-z0-9_]+$ ]]; then
+            echo "Error: invalid module name in integration worker counts: '${mod_name}'" >&2
+            return 1
+        fi
+        if [[ ! "$worker_count" =~ ^[1-9][0-9]*$ ]]; then
+            echo "Error: invalid integration worker count for '${mod_name}': '${worker_count}'" >&2
+            return 1
+        fi
+        # Reject values beyond bash's signed 64-bit range before the count
+        # reaches an arithmetic comparison (`-gt`), which would report an
+        # integer-expression error and silently fall back to serial.
+        if [ "${#worker_count}" -gt 19 ] || { [ "${#worker_count}" -eq 19 ] && [ "$worker_count" \> "9223372036854775807" ]; }; then
+            echo "Error: integration worker count for '${mod_name}' overflows signed 64-bit integer: '${worker_count}'" >&2
+            return 1
+        fi
+        MODULE_WORKERS["$mod_name"]="$worker_count"
+    done < "$counts_file"
+}
+
+# _qs_module_worker_count — declared pytest-xdist count for one module
+#
+# Usage: _qs_module_worker_count <module_name>
+# Prints the module's declared count, or 1 when it declares none (or the
+# counts were never loaded).
+_qs_module_worker_count() {
+    local mod_name="$1"
+    local worker_count=1
+    if declare -p MODULE_WORKERS >/dev/null 2>&1; then
+        worker_count="${MODULE_WORKERS[$mod_name]:-1}"
+    fi
+    printf '%s\n' "$worker_count"
+}
+
+# _qs_module_xdist_args — build one module's pytest-xdist arguments
+#
+# Usage: _qs_module_xdist_args <module_name> <focused>
+#   focused  "1" when the caller forwards explicit pytest arguments (K=/ARGS=
+#            or a direct `-- <args>` invocation)
+# Sets the global XDIST_ARGS array.  An unfocused run always pins the worker
+# count, including serial (`-n 0`) for an undeclared module, so an inherited
+# PYTEST_ADDOPTS `-n` cannot exceed the overlap planner's share; the explicit
+# argument follows the ambient one and wins.  A focused run keeps its serial
+# default so xdist does not reject flags such as `-x` or `--pdb`.  The runner
+# still captures each worker's output, so interactive debugging is not
+# supported.  An explicit `-n` in the forwarded arguments still reaches pytest
+# unchanged.
+_qs_module_xdist_args() {
+    local mod_name="$1"
+    local focused="$2"
+    XDIST_ARGS=()
+    if [ "$focused" = "1" ]; then
+        return 0
+    fi
+    local worker_count
+    worker_count="$(_qs_module_worker_count "$mod_name")"
+    if [ "$worker_count" -gt 1 ] 2>/dev/null; then
+        XDIST_ARGS=(-n "$worker_count" --dist loadfile)
+    else
+        # Serial in the main pytest process; `-n 0` also defeats an inherited
+        # PYTEST_ADDOPTS worker request.
+        XDIST_ARGS=(-n 0)
     fi
 }
 

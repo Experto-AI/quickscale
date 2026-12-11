@@ -86,32 +86,51 @@ def _private_member_accesses(tree: ast.Module, module_name: str) -> list[tuple[i
         chain = _attribute_chain(node)
         if chain is None:
             continue
-        binding = bindings.get(chain[0])
-        if binding is not None and binding[1]:
-            other, path = binding
-            surface = _public_surface(other)
-            if path[0] in surface and len(chain) > 1 and chain[1].startswith("_"):
-                found.append((node.lineno, ".".join(chain), other))
-            continue
-        other: str | None = None
-        after: tuple[str, ...] = ()
-        if chain[0].startswith(MODULE_IMPORT_PREFIX) and len(chain[0]) > len(MODULE_IMPORT_PREFIX):
-            other = chain[0][len(MODULE_IMPORT_PREFIX) :]
-            after = chain[1:]
-        elif chain[0] == "quickscale_modules" and len(chain) > 1:
-            other = chain[1]
-            after = chain[2:]
-        if other is None or other == module_name:
-            continue
-        surface = _public_surface(other)
-        for position, component in enumerate(after):
-            if component not in surface:
-                continue
-            following = after[position + 1 :]
-            if following and following[0].startswith("_"):
-                found.append((node.lineno, ".".join(chain), other))
-            break
+        owner = _private_member_owner(chain, bindings, module_name)
+        if owner is not None:
+            found.append((node.lineno, ".".join(chain), owner))
     return found
+
+
+def _private_member_owner(
+    chain: tuple[str, ...],
+    bindings: dict[str, tuple[str, tuple[str, ...]]],
+    module_name: str,
+) -> str | None:
+    """Return the other module whose private member ``chain`` reads, if any."""
+    binding = bindings.get(chain[0])
+    if binding is not None and binding[1]:
+        other, path = binding
+        if path[0] in _public_surface(other) and len(chain) > 1 and chain[1].startswith("_"):
+            return other
+        return None
+    raw = _raw_module_member(chain)
+    if raw is None or raw[0] == module_name:
+        return None
+    other, after = raw
+    return _surface_private_owner(other, after)
+
+
+def _raw_module_member(chain: tuple[str, ...]) -> tuple[str, tuple[str, ...]] | None:
+    """Return the module and remaining path a raw package-path chain names, if any."""
+    if chain[0].startswith(MODULE_IMPORT_PREFIX) and len(chain[0]) > len(MODULE_IMPORT_PREFIX):
+        return chain[0][len(MODULE_IMPORT_PREFIX) :], chain[1:]
+    if chain[0].startswith("qs_") and len(chain[0]) > len("qs_"):
+        return chain[0][len("qs_") :], chain[1:]
+    if chain[0] == "quickscale_modules" and len(chain) > 1:
+        return chain[1], chain[2:]
+    return None
+
+
+def _surface_private_owner(other: str, after: tuple[str, ...]) -> str | None:
+    """Return ``other`` when its public surface is followed by a private member."""
+    surface = _public_surface(other)
+    for position, component in enumerate(after):
+        if component not in surface:
+            continue
+        following = after[position + 1 :]
+        return other if following and following[0].startswith("_") else None
+    return None
 
 
 def _module_string_constants(module: Module) -> dict[str, str]:

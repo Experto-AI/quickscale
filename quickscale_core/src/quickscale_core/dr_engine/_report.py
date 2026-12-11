@@ -9,16 +9,25 @@ from datetime import datetime
 from datetime import timezone
 from pathlib import Path
 from quickscale_core.dr_engine._types import _RemoteUploader
-from quickscale_core.dr_engine.primitives import BackupPolicySnapshot
+from quickscale_core.dr_engine._primitives import BackupPolicySnapshot
 from typing import Any
 
 
-import quickscale_core.dr_engine.primitives as _primitives
+import quickscale_core.dr_engine._primitives as _primitives
+from quickscale_core.dr_engine._safe_failures import safe_report_label
 import quickscale_core.dr_engine._paths as _paths
 import quickscale_core.dr_engine._state as _state
 import quickscale_core.dr_engine.verification as _verification
 import quickscale_core.dr_engine._sidecar as _sidecar
-import quickscale_core.dr_engine.recovery as _recovery
+from quickscale_core.dr_engine._recovery_compatibility import (
+    _collect_artifact_manifest_version,
+    _collect_artifact_migration_hashes,
+    _collect_artifact_project_migration_hashes,
+)
+from quickscale_core.dr_engine.recovery import (
+    BackupRestoreBlocked,
+    _collect_local_backup_validation_issues,
+)
 import quickscale_core.dr_engine.persistence as _persistence
 import django.utils.timezone as _django_timezone
 import quickscale_core.dr_engine._metadata as _metadata
@@ -33,6 +42,77 @@ def _collect_artifact_module_versions(artifact: Any) -> dict[str, str] | None:
     if not isinstance(recorded_versions, dict) or not recorded_versions:
         return None
     return {str(name): str(version) for name, version in recorded_versions.items()}
+
+
+def _collect_artifact_source_database_identity(
+    artifact: Any,
+) -> dict[str, str] | None:
+    """Return the non-secret source database identity recorded at capture."""
+    metadata = getattr(artifact, "metadata_json", None)
+    if not isinstance(metadata, dict):
+        return None
+    identity = metadata.get(_metadata.SOURCE_DATABASE_IDENTITY_KEY)
+    if not isinstance(identity, dict) or not identity:
+        return None
+    return {str(name): str(value) for name, value in identity.items()}
+
+
+def _collect_artifact_source_purge_history(
+    artifact: Any,
+) -> list[dict[str, str]] | None:
+    """Return the source purge history recorded at capture, when present."""
+    metadata = getattr(artifact, "metadata_json", None)
+    if not isinstance(metadata, dict):
+        return None
+    history = metadata.get(_metadata.SOURCE_PURGE_HISTORY_KEY)
+    if not isinstance(history, list):
+        return None
+    collected: list[dict[str, str]] = []
+    for record in history:
+        if not isinstance(record, dict):
+            return None
+        collected.append({str(name): str(value) for name, value in record.items()})
+    return collected
+
+
+def collect_retained_report_metadata() -> tuple[tuple[str, dict[str, Any]], ...]:
+    """Return every retained snapshot report's label and capture metadata.
+
+    The restore decision compares each report's recorded source database
+    identity with the restored artifact's and unions the matching captured
+    purge histories, so restoring an older point keeps purges recorded only in
+    newer reports.  A retained report that cannot supply readable metadata
+    refuses the restore: a partial catalog could omit a recorded purge.  The
+    refusal keeps the restore blocked and escalates; it never tells the
+    operator to remove a retained record whose purge evidence cannot be
+    recovered.  A pending or failed capture without a dump is not a report; a
+    ready snapshot without its authoritative dump refuses.
+    """
+    reports: list[tuple[str, dict[str, Any]]] = []
+    for snapshot in _persistence.iter_retained_snapshots():
+        label = str(getattr(snapshot, "snapshot_id", "") or "").strip()
+        if not label:
+            label = f"pk={snapshot.pk}"
+        artifact = getattr(snapshot, "authoritative_dump", None)
+        if artifact is None:
+            raise BackupRestoreBlocked(
+                "Restore blocked because retained snapshot report "
+                f"{safe_report_label(label)} has no authoritative database "
+                "dump; recover or corroborate the retained record's purge "
+                "evidence before restoring, or keep the restore blocked and "
+                "escalate."
+            )
+        metadata = getattr(artifact, "metadata_json", None)
+        if not isinstance(metadata, dict):
+            raise BackupRestoreBlocked(
+                "Restore blocked because retained snapshot report "
+                f"{safe_report_label(label)} records unreadable capture "
+                "metadata; recover or corroborate the retained record's purge "
+                "evidence before restoring, or keep the restore blocked and "
+                "escalate."
+            )
+        reports.append((label, metadata))
+    return tuple(reports)
 
 
 def _resolve_snapshot_provenance_value(
@@ -116,15 +196,17 @@ def _snapshot_database_contract(
             "size_bytes": authoritative_dump.size_bytes,
             "module_versions": _collect_artifact_module_versions(authoritative_dump)
             or {},
-            "migration_hashes": _recovery._collect_artifact_migration_hashes(
-                authoritative_dump
-            )
+            "migration_hashes": _collect_artifact_migration_hashes(authoritative_dump)
             or {},
-            "manifest_version": _recovery._collect_artifact_manifest_version(
-                authoritative_dump
-            ),
+            "manifest_version": _collect_artifact_manifest_version(authoritative_dump),
             "project_migration_hashes": (
-                _recovery._collect_artifact_project_migration_hashes(authoritative_dump)
+                _collect_artifact_project_migration_hashes(authoritative_dump)
+            ),
+            "source_database_identity": (
+                _collect_artifact_source_database_identity(authoritative_dump)
+            ),
+            "source_purge_history": _collect_artifact_source_purge_history(
+                authoritative_dump
             ),
         }
 
@@ -407,6 +489,9 @@ def build_backup_snapshot_report(
     authoritative_dump = snapshot.authoritative_dump
     authoritative_dump_payload: dict[str, Any] | None = None
     if authoritative_dump is not None:
+        capture_started_at = _metadata._recorded_capture_time(
+            getattr(authoritative_dump, "metadata_json", None)
+        )
         authoritative_dump_payload = {
             "artifact_id": authoritative_dump.pk,
             "filename": authoritative_dump.filename,
@@ -421,15 +506,22 @@ def build_backup_snapshot_report(
             "size_bytes": authoritative_dump.size_bytes,
             "module_versions": _collect_artifact_module_versions(authoritative_dump)
             or {},
-            "migration_hashes": _recovery._collect_artifact_migration_hashes(
-                authoritative_dump
-            )
+            "migration_hashes": _collect_artifact_migration_hashes(authoritative_dump)
             or {},
-            "manifest_version": _recovery._collect_artifact_manifest_version(
+            "manifest_version": _collect_artifact_manifest_version(authoritative_dump),
+            "project_migration_hashes": (
+                _collect_artifact_project_migration_hashes(authoritative_dump)
+            ),
+            "source_database_identity": (
+                _collect_artifact_source_database_identity(authoritative_dump)
+            ),
+            "source_purge_history": _collect_artifact_source_purge_history(
                 authoritative_dump
             ),
-            "project_migration_hashes": (
-                _recovery._collect_artifact_project_migration_hashes(authoritative_dump)
+            "capture_started_at": (
+                capture_started_at.astimezone(timezone.utc).isoformat()
+                if capture_started_at is not None
+                else None
             ),
             "created_at": authoritative_dump.created_at.astimezone(
                 timezone.utc
@@ -613,7 +705,7 @@ def validate_backup_artifact(artifact: Any) -> list[str]:
         )
 
     local_path = Path(artifact.local_path) if artifact.local_path else None
-    issues = _recovery._collect_local_backup_validation_issues(
+    issues = _collect_local_backup_validation_issues(
         local_path,
         backup_format=artifact.backup_format,
         expected_checksum=artifact.checksum_sha256,

@@ -90,6 +90,9 @@ from _sa117_lock_parse import (
     _git_baseline_contents as _git_baseline_contents,
 )
 from _sa117_lock_parse import (
+    _git_baseline_package_names as _git_baseline_package_names,
+)
+from _sa117_lock_parse import (
     _git_top_level as _git_top_level,
 )
 from _sa117_lock_parse import (
@@ -351,7 +354,9 @@ def mode_verify_lock_diff(
             raise LockDiffError(
                 f"baseline ref {baseline_ref!r} did not resolve to a full commit SHA"
             )
-        baseline_contents = _git_baseline_contents(root, resolved_sha, paths)
+        baseline_packages = _git_baseline_package_names(root, resolved_sha, module_names)
+        baseline_paths = _expected_inventory(root, module_names, package_names=baseline_packages)
+        baseline_contents = _git_baseline_contents(root, resolved_sha, baseline_paths)
         candidate_contents = _candidate_contents(root, paths)
         baseline = _parse_inventory(baseline_contents, "baseline", module_names)
         candidate = _parse_inventory(candidate_contents, "candidate", module_names)
@@ -367,7 +372,7 @@ def mode_verify_lock_diff(
         differences = _collect_differences(baseline_lock, candidate_lock)
         baseline_lock_bytes = baseline_contents["poetry.lock"]
         candidate_lock_bytes = candidate_contents["poetry.lock"]
-        baseline_root_digest = _inventory_digest(baseline_contents, paths)
+        baseline_root_digest = _inventory_digest(baseline_contents, baseline_paths)
         candidate_root_digest = _inventory_digest(candidate_contents, paths)
         clean = not differences
         evidence: dict[str, Any] = {
@@ -403,6 +408,7 @@ def mode_verify_lock_diff(
                 "baseline_version_value_count": len(baseline["values"]),
                 "candidate_version_value_count": len(candidate["values"]),
                 "paths": paths,
+                "baseline_paths": baseline_paths,
             },
             "lock_comparison": {
                 "raw_equal": baseline["lock"] == candidate["lock"],

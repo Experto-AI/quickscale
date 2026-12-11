@@ -1,11 +1,19 @@
 """Tests for listing models"""
 
+from contextlib import nullcontext
 from decimal import Decimal
+from io import BytesIO
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.utils import timezone
+from PIL import Image
 
+from quickscale_modules_listings.models import listing_featured_image_upload_to
 from quickscale_modules_orgs.models import Organization
+from quickscale_modules_storage.exceptions import StorageError
 from tests.listing_app.models import ConcreteListing
 
 # ---------------------------------------------------------------------------
@@ -162,6 +170,46 @@ class TestAbstractListingViaConcreteModel:
         listing.save()
         assert listing.updated_at > original_updated
 
+    def test_partial_save_persists_a_generated_slug(self, listing_factory):
+        """A partial save writes the slug it derives from the new title."""
+        listing = listing_factory(title="Original Title")
+        listing.slug = ""
+        listing.title = "Renamed Title"
+
+        listing.save(update_fields=["title"])
+        listing.refresh_from_db()
+
+        assert listing.slug == "renamed-title"
+        assert listing.slug_history == ["original-title"]
+
+    def test_price_only_partial_save_keeps_the_stored_slug(self, listing_factory):
+        """A partial save does not publish a slug derived from an unsaved title."""
+        listing = listing_factory(title="Original Title")
+        listing.title = "Unsaved Title"
+        listing.slug = ""
+        listing.price = Decimal("42.00")
+
+        listing.save(update_fields=["price"])
+        listing.refresh_from_db()
+
+        assert listing.title == "Original Title"
+        assert listing.slug == "original-title"
+        assert listing.slug_history == []
+        assert listing.price == Decimal("42.00")
+
+    def test_empty_update_fields_remains_a_noop(self, listing_factory):
+        """An empty update_fields keeps Django's no-op and leaves the row alone."""
+        listing = listing_factory(title="No Op")
+        listing.slug = ""
+        listing.title = "Ignored Title"
+
+        listing.save(update_fields=[])
+        listing.refresh_from_db()
+
+        assert listing.title == "No Op"
+        assert listing.slug == "no-op"
+        assert listing.slug_history == []
+
     def test_featured_image_alt_optional(self, db):
         """Test featured_image_alt can be blank"""
         system_org = Organization.objects.get_system_org()
@@ -191,6 +239,177 @@ class TestAbstractListingViaConcreteModel:
         assert listing1.slug == listing2.slug == "same-title"
         assert listing1.organization == org
         assert listing2.organization == other_org
+
+
+@pytest.mark.django_db
+class TestOwnerAwareMediaKeys:
+    """Every new listing image key carries its organization segment."""
+
+    def test_featured_image_key_carries_the_organization_segment(
+        self, listing_factory, org, tmp_path, settings
+    ):
+        settings.MEDIA_ROOT = str(tmp_path)
+        image_bytes = BytesIO()
+        Image.new("RGB", (16, 16), color="teal").save(image_bytes, format="PNG")
+        upload = SimpleUploadedFile(
+            "photo.html",
+            image_bytes.getvalue(),
+            content_type="image/png",
+        )
+
+        listing = listing_factory(
+            title="Owner Key Listing",
+            organization=org,
+            featured_image=upload,
+        )
+
+        assert listing.featured_image.name.startswith(
+            f"org/{org.id.hex}/listings/images/"
+        )
+        assert listing.featured_image.name.endswith(".png")
+        assert not listing.featured_image.name.endswith(".html")
+
+    @pytest.mark.parametrize("storage_missing", [False, True])
+    def test_upload_refuses_an_unsaved_organization(
+        self, storage_missing, tmp_path, settings
+    ):
+        """A preallocated organization UUID does not make the owner saved."""
+        settings.MEDIA_ROOT = str(tmp_path)
+        image_bytes = BytesIO()
+        Image.new("RGB", (16, 16), color="teal").save(image_bytes, format="PNG")
+        organization = Organization(name="Unsaved", slug="unsaved")
+        listing = ConcreteListing(title="Unsaved Owner", organization=organization)
+
+        storage_seam = (
+            patch(
+                "quickscale_modules_listings._storage.storage_services",
+                return_value=None,
+            )
+            if storage_missing
+            else nullcontext()
+        )
+        with (
+            storage_seam,
+            pytest.raises((StorageError, ValueError), match="must be saved"),
+        ):
+            listing.featured_image.save(
+                "photo.png",
+                SimpleUploadedFile(
+                    "photo.png",
+                    image_bytes.getvalue(),
+                    content_type="image/png",
+                ),
+                save=False,
+            )
+
+    @pytest.mark.parametrize("storage_missing", [False, True])
+    def test_upload_accepts_a_string_form_organization_uuid(
+        self, storage_missing, org, tmp_path, settings
+    ):
+        """A bare UUID string id is a saved owner in either builder path."""
+        settings.MEDIA_ROOT = str(tmp_path)
+        image_bytes = BytesIO()
+        Image.new("RGB", (16, 16), color="teal").save(image_bytes, format="PNG")
+        listing = ConcreteListing(
+            title="String UUID Owner",
+            organization_id=str(org.pk),
+        )
+        storage_seam = (
+            patch(
+                "quickscale_modules_listings._storage.storage_services",
+                return_value=None,
+            )
+            if storage_missing
+            else nullcontext()
+        )
+
+        with storage_seam:
+            listing.featured_image.save(
+                "photo.png",
+                SimpleUploadedFile(
+                    "photo.png",
+                    image_bytes.getvalue(),
+                    content_type="image/png",
+                ),
+                save=False,
+            )
+
+        assert listing.featured_image.name.startswith(
+            f"org/{org.id.hex}/listings/images/"
+        )
+
+    def test_upload_path_falls_back_to_the_same_owner_segment(self, org):
+        """With storage off, the local builder keeps the owner prefix."""
+        instance = SimpleNamespace(organization_id=org.id)
+
+        with patch(
+            "quickscale_modules_listings._storage.storage_services",
+            return_value=None,
+        ):
+            path = listing_featured_image_upload_to(instance, "photo.png")
+
+        assert path.startswith(f"org/{org.id.hex}/listings/images/")
+        assert path.endswith(".bin")
+
+    def test_legacy_stored_key_remains_readable(self, listing_factory):
+        """A pre-owner key stored before this change still resolves."""
+        listing = listing_factory(featured_image="listings/images/legacy.jpg")
+
+        assert listing.featured_image.name == "listings/images/legacy.jpg"
+        assert listing.featured_image.url.endswith("/listings/images/legacy.jpg")
+
+    def test_featured_image_url_uses_the_public_media_base(
+        self, listing_factory, settings
+    ) -> None:
+        settings.QS_STORAGE_PUBLIC_BASE_URL = "https://cdn.example.com/media"
+        settings.MEDIA_URL = "/media/"
+        listing = listing_factory(featured_image="listings/images/legacy.jpg")
+
+        assert listing.get_featured_image_url() == (
+            "https://cdn.example.com/media/listings/images/legacy.jpg"
+        )
+
+    def test_featured_image_url_encodes_a_legacy_stored_key(
+        self, listing_factory, settings
+    ) -> None:
+        """A raw legacy key's delimiters stay part of the path, not a suffix."""
+        settings.QS_STORAGE_PUBLIC_BASE_URL = "https://cdn.example.com/media"
+        settings.MEDIA_URL = "/media/"
+        listing = listing_factory(featured_image="listings/images/legacy #1.jpg")
+
+        assert listing.get_featured_image_url() == (
+            "https://cdn.example.com/media/listings/images/legacy%20%231.jpg"
+        )
+
+    def test_public_media_url_falls_back_to_media_url(self, settings) -> None:
+        from quickscale_modules_listings import _storage
+
+        settings.MEDIA_URL = "uploads"
+        with patch.object(_storage, "storage_services", return_value=None):
+            assert _storage.build_public_media_url("") == ""
+            assert (
+                _storage.build_public_media_url("https://other.example/hero.png")
+                == "https://other.example/hero.png"
+            )
+            assert _storage.build_public_media_url("/media/hero.png") == (
+                "/media/hero.png"
+            )
+            assert _storage.build_public_media_url("listings/hero.png") == (
+                "/uploads/listings/hero.png"
+            )
+
+        settings.MEDIA_URL = "https://cdn.example.com/media"
+        with patch.object(_storage, "storage_services", return_value=None):
+            assert _storage.build_public_media_url("listings/hero.png") == (
+                "https://cdn.example.com/media/listings/hero.png"
+            )
+
+        settings.MEDIA_URL = "/media/"
+        settings.MEDIA_URL_SUFFIX = "?x=1#f"
+        with patch.object(_storage, "storage_services", return_value=None):
+            assert _storage.build_public_media_url("listings/hero.png") == (
+                "/media/listings/hero.png?x=1#f"
+            )
 
 
 @pytest.mark.django_db

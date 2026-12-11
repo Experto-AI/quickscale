@@ -35,8 +35,8 @@ from quickscale_cli.utils._railway_project import (
     get_railway_variables,
     link_database_to_service,
     verify_dockerfile,
+    verify_no_railway_config_file,
     verify_railway_dependencies,
-    verify_railway_json,
 )
 
 
@@ -105,20 +105,29 @@ class TestCheckRailwayCliVersion:
     def test_version_meets_minimum(self):
         """Test that version check passes when CLI version meets minimum."""
         with patch("subprocess.run") as mock_run:
-            mock_run.return_value = Mock(returncode=0, stdout="railway version 3.5.0")
+            mock_run.return_value = Mock(returncode=0, stdout="railway 3.5.0")
             assert check_railway_cli_version("3.0.0") is True
 
     def test_version_below_minimum(self):
         """Test that version check fails when CLI version below minimum."""
         with patch("subprocess.run") as mock_run:
-            mock_run.return_value = Mock(returncode=0, stdout="railway version 2.5.0")
+            mock_run.return_value = Mock(returncode=0, stdout="railway 2.5.0")
             assert check_railway_cli_version("3.0.0") is False
 
     def test_version_exact_match(self):
         """Test that version check passes for exact version match."""
         with patch("subprocess.run") as mock_run:
-            mock_run.return_value = Mock(returncode=0, stdout="railway version 3.0.0")
+            mock_run.return_value = Mock(returncode=0, stdout="railway 3.0.0")
             assert check_railway_cli_version("3.0.0") is True
+
+    def test_default_minimum_requires_the_api_command(self):
+        """The deploy needs railway api, shipped from 5.77.1."""
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = Mock(returncode=0, stdout="railway 5.77.1")
+            assert check_railway_cli_version() is True
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = Mock(returncode=0, stdout="railway 5.77.0")
+            assert check_railway_cli_version() is False
 
     def test_version_check_fails_on_error(self):
         """Test that version check fails when Railway CLI not available."""
@@ -360,6 +369,20 @@ class TestRunRailwayCommand:
             assert result.returncode == 1
             assert result.stderr == "Error message"
 
+    def test_child_environment_strips_inherited_railway_selectors(self, monkeypatch):
+        """A deploy is bound to its proved link, not an inherited selector."""
+        monkeypatch.setenv("RAILWAY_PROJECT_ID", "inherited-project")
+        monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID", "inherited-environment")
+        monkeypatch.setenv("RAILWAY_SERVICE_ID", "inherited-service")
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = Mock(returncode=0, stdout="")
+            run_railway_command(["status"])
+
+            child_env = mock_run.call_args[1]["env"]
+            assert "RAILWAY_PROJECT_ID" not in child_env
+            assert "RAILWAY_ENVIRONMENT_ID" not in child_env
+            assert "RAILWAY_SERVICE_ID" not in child_env
+
 
 class TestDeployRailwayService:
     """Tests for deploy_railway_service function.
@@ -381,6 +404,33 @@ class TestDeployRailwayService:
             assert result.returncode == 0
             mock_run.assert_called_once_with(
                 ["up", "--service", "myapp", "--detach"],
+                timeout=60,
+                cwd=str(tmp_path),
+            )
+
+    def test_verified_ids_bind_the_upload(self, tmp_path):
+        """The deploy passes the proved project, environment and service IDs."""
+        with patch("quickscale_cli.utils._railway_cli.run_railway_command") as mock_run:
+            mock_run.return_value = Mock(returncode=0)
+            deploy_railway_service(
+                project_path=str(tmp_path),
+                service_name="myapp",
+                project_id="project-id",
+                environment_id="environment-id",
+                service_id="service-id",
+            )
+
+            mock_run.assert_called_once_with(
+                [
+                    "up",
+                    "--service",
+                    "service-id",
+                    "--detach",
+                    "--project",
+                    "project-id",
+                    "--environment",
+                    "environment-id",
+                ],
                 timeout=60,
                 cwd=str(tmp_path),
             )
@@ -453,7 +503,7 @@ class TestDeployRailwayService:
 
 
 class TestSetRailwayVariable:
-    """Tests for set_railway_variable function (stdin transport — SA31)."""
+    """Tests for set_railway_variable function (stdin transport)."""
 
     def test_successful_variable_set(self):
         """Test successful environment variable setting via stdin."""
@@ -549,11 +599,11 @@ class TestSetRailwayVariable:
 
 
 class TestSetRailwayVariablesBatch:
-    """Tests for set_railway_variables_batch function (per-variable stdin — SA31).
+    """Tests for set_railway_variables_batch function (per-variable stdin).
 
     Railway CLI has no batch-stdin or env-file input, so this function
     decomposes into per-variable stdin calls with ``--skip-deploys``
-    forced on **all** writes (CR-SA31-001) so an auto-deploy is never
+    forced on **all** writes so an auto-deploy is never
     triggered after a partial failure.  Callers deploy after success.
     """
 
@@ -648,7 +698,7 @@ class TestSetRailwayVariablesBatch:
 
             assert success is True
             assert failed == []
-            # Single variable should also have skip_deploy=True (CR-SA31-001)
+            # Single variable should also have skip_deploy=True
             assert mock_set.call_args_list[0] == (
                 ("SECRET_KEY", "my-secret"),
                 {"service": None, "environment": None, "skip_deploy": True},
@@ -1012,7 +1062,7 @@ class TestGetRailwayVariables:
     def test_raises_on_non_empty_unparsable_text_output(self):
         """Test that non-empty text output with no KEY=VALUE pairs raises ValueError.
 
-        CR-SA18.7-002: The text-fallback path must fail hard instead of returning {}
+        The text-fallback path must fail hard instead of returning {}
         when Railway returns success with non-empty output that cannot be parsed.
         """
         with (
@@ -1340,48 +1390,47 @@ class TestCheckUncommittedChanges:
             assert output == ""
 
 
-class TestVerifyRailwayJson:
-    """Tests for verify_railway_json function."""
+class TestVerifyNoRailwayConfigFile:
+    """Tests for verify_no_railway_config_file function."""
 
-    def test_valid_railway_json(self, tmp_path, monkeypatch):
-        """Test valid railway.json file."""
+    def test_no_legacy_config_file(self, tmp_path, monkeypatch):
+        """Test a project without a legacy Config File."""
         monkeypatch.chdir(tmp_path)
-        railway_json = tmp_path / "railway.json"
-        railway_json.write_text(
-            '{"$schema": "https://railway.app/railway.schema.json"}'
-        )
 
-        is_valid, error_msg = verify_railway_json()
+        is_valid, error_msg = verify_no_railway_config_file()
         assert is_valid is True
         assert error_msg == ""
 
-    def test_missing_railway_json(self, tmp_path, monkeypatch):
-        """Test missing railway.json file."""
+    def test_railway_json_is_refused(self, tmp_path, monkeypatch):
+        """Test a root railway.json is refused with the delete-and-deploy fix."""
         monkeypatch.chdir(tmp_path)
+        (tmp_path / "railway.json").write_text("{}")
 
-        is_valid, error_msg = verify_railway_json()
+        is_valid, error_msg = verify_no_railway_config_file()
         assert is_valid is False
-        assert "not found" in error_msg
+        assert "railway.json" in error_msg
+        assert "railway.toml" in error_msg
+        assert "quickscale deploy railway" in error_msg
 
-    def test_invalid_railway_json(self, tmp_path, monkeypatch):
-        """Test invalid railway.json file."""
+    def test_railway_toml_is_refused(self, tmp_path, monkeypatch):
+        """Test a root railway.toml is refused too."""
         monkeypatch.chdir(tmp_path)
-        railway_json = tmp_path / "railway.json"
-        railway_json.write_text("invalid json {")
+        (tmp_path / "railway.toml").write_text("")
 
-        is_valid, error_msg = verify_railway_json()
+        is_valid, error_msg = verify_no_railway_config_file()
         assert is_valid is False
-        assert "not valid JSON" in error_msg
+        assert "railway.toml" in error_msg
 
-    def test_railway_json_read_error(self, tmp_path, monkeypatch):
-        """Test error reading railway.json file."""
+    def test_config_file_read_error(self, tmp_path, monkeypatch):
+        """Test an unreadable legacy file fails closed."""
+        from quickscale_core.utils.regular_file import ProjectInputError
+
         monkeypatch.chdir(tmp_path)
-        railway_json = tmp_path / "railway.json"
-        railway_json.write_text('{"valid": "json"}')
-
-        # Mock open to raise a generic exception (e.g., permission denied)
-        with patch("builtins.open", side_effect=OSError("Permission denied")):
-            is_valid, error_msg = verify_railway_json()
+        with patch(
+            "quickscale_cli.utils._railway_project.read_regular_bytes",
+            side_effect=ProjectInputError("Permission denied"),
+        ):
+            is_valid, error_msg = verify_no_railway_config_file()
             assert is_valid is False
             assert "Error reading railway.json" in error_msg
             assert "Permission denied" in error_msg
@@ -1460,12 +1509,17 @@ gunicorn = "^21.0"
 
     def test_pyproject_read_error(self, tmp_path, monkeypatch):
         """Test error reading pyproject.toml file."""
+        from quickscale_core.utils.regular_file import ProjectInputError
+
         monkeypatch.chdir(tmp_path)
         pyproject = tmp_path / "pyproject.toml"
         pyproject.write_text('[tool.poetry.dependencies]\npython = "^3.14"')
 
-        # Mock open to raise a generic exception (e.g., permission denied)
-        with patch("builtins.open", side_effect=OSError("Permission denied")):
+        # Mock the regular-file reader to raise (e.g., permission denied)
+        with patch(
+            "quickscale_cli.utils._railway_project.read_regular_bytes",
+            side_effect=ProjectInputError("Permission denied"),
+        ):
             all_present, missing = verify_railway_dependencies()
             assert all_present is False
             assert len(missing) == 1
@@ -1500,11 +1554,58 @@ class TestCheckPoetryLockConsistency:
         poetry_lock.write_text("")
 
         with patch("subprocess.run") as mock_run:
-            mock_run.return_value = Mock(returncode=1)
+            mock_run.return_value = Mock(
+                returncode=1,
+                stdout="",
+                stderr=(
+                    "pyproject.toml changed significantly since poetry.lock "
+                    "was last generated. Run `poetry lock` to fix the lock file."
+                ),
+            )
             is_consistent, message = check_poetry_lock_consistency()
 
             assert is_consistent is False
             assert "inconsistent" in message.lower()
+
+    def test_poetry_parse_error_is_unverified(self, tmp_path, monkeypatch):
+        """A failed lock parse is unverified, not a completed drift verdict."""
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / "pyproject.toml").write_text(
+            '[tool.poetry.dependencies]\npython = "^3.14"'
+        )
+        (tmp_path / "poetry.lock").write_text("")
+
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = Mock(
+                returncode=1,
+                stdout="",
+                stderr="Expected '=' after a key in a key/value pair",
+            )
+            is_consistent, message = check_poetry_lock_consistency()
+
+            assert is_consistent is False
+            assert "did not complete" in message.lower()
+
+    def test_a_readme_name_with_the_stale_phrase_is_not_drift(
+        self, tmp_path, monkeypatch
+    ):
+        """Only the complete stale-lock diagnostic counts as drift."""
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / "pyproject.toml").write_text(
+            '[tool.poetry.dependencies]\npython = "^3.14"'
+        )
+        (tmp_path / "poetry.lock").write_text("")
+
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = Mock(
+                returncode=1,
+                stdout="",
+                stderr="Declared README file does not exist: not up to date.md",
+            )
+            is_consistent, message = check_poetry_lock_consistency()
+
+            assert is_consistent is False
+            assert "did not complete" in message.lower()
 
     def test_consistency_check_uses_isolated_poetry_environment(
         self, tmp_path, monkeypatch
@@ -1562,8 +1663,8 @@ class TestCheckPoetryLockConsistency:
             mock_run.side_effect = FileNotFoundError()
             is_consistent, message = check_poetry_lock_consistency()
 
-            # Should return True with a message indicating poetry not found
-            assert is_consistent is True
+            # An unavailable tool leaves the check unverified, not consistent
+            assert is_consistent is False
             assert "unable to verify" in message.lower()
 
     def test_poetry_timeout(self, tmp_path, monkeypatch):
@@ -1578,9 +1679,9 @@ class TestCheckPoetryLockConsistency:
             mock_run.side_effect = subprocess.TimeoutExpired("poetry", 10)
             is_consistent, message = check_poetry_lock_consistency()
 
-            # Should return True with a message indicating unable to verify
-            assert is_consistent is True
-            assert "unable to verify" in message.lower()
+            # A timeout fails closed as unverified, not consistent
+            assert is_consistent is False
+            assert "timed out" in message.lower()
 
 
 class TestFixPoetryLock:
@@ -1670,6 +1771,7 @@ class TestLinkDatabaseToService:
                     "DATABASE_URL=${{Postgres.DATABASE_URL}}",
                     "--service",
                     "myapp",
+                    "--skip-deploys",
                 ],
                 timeout=45,
             )

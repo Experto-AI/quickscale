@@ -7,7 +7,7 @@ keep only their user configuration, so a contract fix ships through the
 ``quickscale-core`` lockstep pin instead of reaching only freshly generated
 projects.
 
-Public API (SA206):
+Public API:
 
 * :class:`ClientIdentityMiddleware` and :class:`CorrelationIdMiddleware` — the
   generated project's first-position middleware.
@@ -22,32 +22,74 @@ Public API (SA206):
   manifest-declared module throttle scopes, the module-contributed keys, and
   the proxy-derived ``NUM_PROXIES``.
 * :func:`require_production_secret_key` — the production SECRET_KEY guard.
-* :func:`require_production_media_backend` — the production media-durability
-  guard: serving production traffic refuses container-local
-  ``FileSystemStorage`` unless an explicit development flag permits it.
+* :func:`require_production_media_backend` — the production media guard:
+  serving refuses container-local ``FileSystemStorage`` unless a flag permits it.
 * :func:`require_redis_cache_client` — the production Redis-cache client guard.
-* :data:`KNOWN_PRIVILEGED_COMMANDS`, :data:`KNOWN_NON_DB_COMMANDS`, and
-  :func:`resolve_runtime_database_url` — the launcher one-shot command-mode
-  contract and the privileged/runtime database selection.
+* :func:`database_cache_table_missing` — the database-cache readiness prerequisite.
+* :data:`PRIVILEGED_COMMANDS` (also :data:`KNOWN_PRIVILEGED_COMMANDS`),
+  :data:`KNOWN_NON_DB_COMMANDS`, :func:`resolve_runtime_database_url`, and
+  :func:`process_serves_requests` — the launcher one-shot command-mode
+  contract, the one privileged/runtime database selection (production and
+  local development both call it), and the serving classification the media
+  guard shares with it.  The privileged set and the mode classification are
+  owned by :mod:`quickscale_core.runtime.privilege`.
 * :class:`CorrelationIdFilter` and :class:`JsonFormatter` — the structured
   logging helpers that consume the correlation context variable.
-
+* :func:`redact_sensitive_text` and :class:`RedactionFilter` — the single
+  logging redaction policy: token-shaped path segments, query strings and email
+  addresses never reach a handler or the JSON formatter.
+* :class:`RedactingAdminEmailHandler` — Django's error-mail handler with that
+  policy applied to the final subject, text body and HTML body; it sends
+  nothing while the console mail backend is active.
+* :func:`retired_env_var_replacements` and
+  :func:`require_no_retired_env_vars` — the ENV rename map and the generated
+  settings' refusal of a leftover ``QUICKSCALE_*`` or unprefixed ``RUNTIME_*``
+  environment name, naming the replacement the module manifest declares where
+  one exists and otherwise the ``QS_*`` rewrite.  The map itself is
+  Django-free so the CLI deploy preflight can reuse the same refusal.
 The import path ``quickscale_core.runtime.settings`` is public API; existing
 projects adopt it through a declared contract step.
 """
 
 from __future__ import annotations
 
-import contextvars
 import importlib.util
-import json
-import logging
-import re
-import uuid
+import os
 from collections.abc import Mapping
 
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
+
+from quickscale_core.runtime._env_retirement import (
+    ImproperlyConfigured as _RetiredEnvironmentError,
+)
+from quickscale_core.runtime._env_retirement import (
+    require_no_retired_env_vars as _require_no_retired_env_vars,
+)
+from quickscale_core.runtime._env_retirement import (
+    retired_env_var_replacements as retired_env_var_replacements,
+)
+from quickscale_core.runtime._media_csp import media_csp_img_sources
+from quickscale_core.runtime._redaction import (
+    REDACTED as REDACTED,
+)
+from quickscale_core.runtime._redaction import (
+    REDACTED_EMAIL as REDACTED_EMAIL,
+)
+from quickscale_core.runtime._redaction import (
+    CorrelationIdFilter,
+    CorrelationIdMiddleware,
+    JsonFormatter,
+    RedactingAdminEmailHandler,
+    RedactionFilter,
+    correlation_id_var,
+    redact_sensitive_text,
+)
+from quickscale_core.runtime.cache import database_cache_table_missing
+from quickscale_core.runtime.privilege import (
+    PRIVILEGED_COMMANDS,
+    bootstrap_command_selected,
+)
 
 __all__ = [
     "ClientIdentityMiddleware",
@@ -56,18 +98,54 @@ __all__ = [
     "JsonFormatter",
     "KNOWN_NON_DB_COMMANDS",
     "KNOWN_PRIVILEGED_COMMANDS",
-    "NON_DB_FALLBACK_DATABASE_URL",
+    "NON_DB_FALLBACK_DB_URL",
+    "PRIVILEGED_COMMANDS",
+    "RedactingAdminEmailHandler",
+    "RedactionFilter",
     "SHIPPED_INSECURE_DEFAULT",
     "compose_rest_framework",
     "correlation_id_var",
+    "database_cache_table_missing",
+    "media_csp_img_sources",
     "num_proxies_for",
+    "process_serves_requests",
+    "redact_sensitive_text",
+    "require_no_retired_env_vars",
     "require_production_media_backend",
     "require_production_secret_key",
     "require_redis_cache_client",
     "resolve_runtime_database_url",
+    "retired_env_var_replacements",
     "secure_proxy_ssl_header",
     "validated_proxy_settings",
 ]
+
+# ── Retired environment names ────────────────────────────────────────
+#
+# The map and refusal live in a Django-free sibling module so the CLI's
+# deploy preflight reuses them.  Generated settings load through this facade
+# and expect Django's configuration error, so the one call a generated
+# project makes is translated here.
+
+
+def require_no_retired_env_vars(
+    base_dir: str | os.PathLike[str] | None = None,
+    *,
+    environ: Mapping[str, str] | None = None,
+) -> None:
+    """Refuse every leftover retired QuickScale environment name.
+
+    ``BASE_DIR`` lets the check read the configuration file
+    ``python-decouple`` reads for the project; the process environment is
+    always checked, and *environ* overrides it for a caller that holds a
+    variable map instead (the CLI's Railway preflight).  The refusal names
+    each replacement declared by the ENV rename map or a module manifest.
+    """
+    try:
+        _require_no_retired_env_vars(base_dir, environ=environ)
+    except _RetiredEnvironmentError as exc:
+        raise ImproperlyConfigured(str(exc)) from exc
+
 
 # ── Trusted-proxy client-IP resolution ───────────────────────────────
 #
@@ -255,93 +333,6 @@ def compose_rest_framework(
     return rest_framework
 
 
-# ── Structured logging and correlation ID support ────────────────────
-
-
-# Context variable that bridges the middleware correlation_id to the
-# logging filter without coupling the filter to Django internals or
-# requiring thread-local cleanup.
-correlation_id_var: contextvars.ContextVar[str] = contextvars.ContextVar(
-    "correlation_id", default=""
-)
-
-# Bounded shape for a client-supplied ``X-Request-ID``.  Trace ids built from
-# these characters pass through unchanged; anything longer or outside the
-# character class is replaced by a generated UUID, so one oversized header
-# cannot multiply the request's log footprint by its record count.
-_CORRELATION_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
-
-
-class CorrelationIdFilter(logging.Filter):
-    """Add a ``correlation_id`` attribute to every log record.
-
-    The middleware (:class:`CorrelationIdMiddleware`) stamps each request
-    with a ``correlation_id`` (from the ``X-Request-ID`` header or a new
-    UUID) and stores it in the ``correlation_id_var`` context variable.
-    This filter reads that per-request value into the record so that
-    formatters (including :class:`JsonFormatter`) can emit it.
-    """
-
-    def filter(self, record: logging.LogRecord) -> bool:
-        record.correlation_id = correlation_id_var.get()
-        return True
-
-
-class JsonFormatter(logging.Formatter):
-    """JSON log formatter for structured logging.
-
-    Renders every log line as a single JSON object with ``timestamp``,
-    ``level``, ``logger``, ``module``, ``message``, and
-    ``correlation_id`` keys.  Exception tracebacks are included under an
-    ``exception`` key when present.
-    """
-
-    def format(self, record: logging.LogRecord) -> str:
-        log_data: dict[str, object] = {
-            "timestamp": self.formatTime(record, self.datefmt),
-            "level": record.levelname,
-            "logger": record.name,
-            "module": record.module,
-            "message": record.getMessage(),
-            "correlation_id": getattr(record, "correlation_id", ""),
-        }
-        if record.exc_info and record.exc_info[0]:
-            log_data["exception"] = self.formatException(record.exc_info)
-        return json.dumps(log_data, default=str)
-
-
-class CorrelationIdMiddleware:
-    """Ensure every request carries a traceable ``correlation_id``.
-
-    Reads the ``X-Request-ID`` header when it matches
-    ``_CORRELATION_ID_PATTERN`` (at most 64 characters drawn from
-    ``[A-Za-z0-9._-]``), allowing front-end proxies or clients to propagate
-    an existing ID.  Any other value — absent, oversized, or carrying
-    characters outside that class — is discarded and a fresh UUID is
-    generated instead, so client input cannot inflate the size of every log
-    line the request emits.  The ID is exposed on ``request.correlation_id``
-    and set as the ``X-Request-ID`` response header so downstream consumers
-    can correlate requests end-to-end.
-    """
-
-    def __init__(self, get_response: object) -> None:
-        self.get_response = get_response
-
-    def __call__(self, request: object) -> object:
-        client_request_id = getattr(request, "META", {}).get("HTTP_X_REQUEST_ID")
-        if isinstance(client_request_id, str) and _CORRELATION_ID_PATTERN.fullmatch(
-            client_request_id
-        ):
-            correlation_id = client_request_id
-        else:
-            correlation_id = str(uuid.uuid4())
-        request.correlation_id = correlation_id  # type: ignore[attr-defined]
-        correlation_id_var.set(correlation_id)
-        response = self.get_response(request)  # type: ignore[operator]
-        response["X-Request-ID"] = correlation_id
-        return response
-
-
 # ── Production SECRET_KEY guard ──────────────────────────────────────
 
 # The deliberately insecure value the generator ships until the operator
@@ -363,6 +354,17 @@ def require_production_secret_key(secret_key: object) -> str:
 
 
 # ── Production media backend guard ───────────────────────────────────
+
+
+def process_serves_requests() -> bool:
+    """Return whether this process serves traffic rather than bootstrapping.
+
+    The media-durability guard and the database selection share the one
+    privilege owner: a present privileged-command or non-database bootstrap
+    selector means the process is a bootstrap command, so it never serves
+    requests.
+    """
+    return not bootstrap_command_selected()
 
 
 def require_production_media_backend(
@@ -406,7 +408,7 @@ def require_production_media_backend(
         raise ImproperlyConfigured(
             "Production serving refuses django.core.files.storage.FileSystemStorage: "
             "container-local media is lost on every redeploy. Configure the storage "
-            "module (S3) in quickscale.yml, or set QUICKSCALE_ALLOW_LOCAL_MEDIA=1 "
+            "module (S3) in quickscale.yml, or set QS_ALLOW_LOCAL_MEDIA=1 "
             "only for a development or test deployment that accepts the loss."
         )
 
@@ -436,9 +438,11 @@ def require_redis_cache_client(redis_url: str | None) -> None:
 
 # ── Launcher one-shot command-mode contract ──────────────────────────
 
-KNOWN_PRIVILEGED_COMMANDS = frozenset({"migrate", "createcachetable"})
+#: Backward-compatible name for the one privileged-command set owned by
+#: :mod:`quickscale_core.runtime.privilege`.
+KNOWN_PRIVILEGED_COMMANDS = PRIVILEGED_COMMANDS
 KNOWN_NON_DB_COMMANDS = frozenset({"collectstatic", "compilemessages"})
-NON_DB_FALLBACK_DATABASE_URL = "postgresql://dummy:dummy@localhost:5432/dummy"
+NON_DB_FALLBACK_DB_URL = "postgresql://dummy:dummy@localhost:5432/dummy"
 
 
 def resolve_runtime_database_url(
@@ -448,38 +452,42 @@ def resolve_runtime_database_url(
     privileged_command: str = "",
     non_db_command: str = "",
     allow_bypass_rls: bool = False,
+    allow_database_url_fallback: bool = False,
 ) -> str:
     """Select the database URL for the active launcher command mode.
 
-    Fails closed with the same messages the generated production settings have
-    always raised.  ``QUICKSCALE_PRIVILEGED_COMMAND`` and
-    ``QUICKSCALE_NON_DB_COMMAND`` are mutually exclusive; a privileged command
-    requires an explicitly blank ``RUNTIME_DATABASE_URL`` and a superuser
+    This is the one selection both generated settings modules call:
+    production passes every command-mode input and fails closed while serving,
+    and local development passes the two connection URLs with
+    ``allow_database_url_fallback=True`` so a plain non-Docker checkout keeps
+    its documented ``DATABASE_URL`` fallback.  ``QS_PRIVILEGED_COMMAND`` and
+    ``QS_NON_DB_COMMAND`` are mutually exclusive; a privileged command
+    requires an explicitly blank ``QS_RUNTIME_DB_URL`` and a superuser
     ``DATABASE_URL``; a non-DB bootstrap command may run without a database;
-    runtime serving requires ``RUNTIME_DATABASE_URL`` and refuses
-    ``QUICKSCALE_ALLOW_BYPASSRLS=1``.  The bypass flag stays a non-serving
+    runtime serving requires ``QS_RUNTIME_DB_URL`` and refuses
+    ``QS_ALLOW_BYPASSRLS=1``.  The bypass flag stays a non-serving
     development and test allowance; it never bridges a serving process to the
     privileged role.
     """
     if privileged_command and non_db_command:
         raise ValueError(
-            "Both QUICKSCALE_PRIVILEGED_COMMAND and QUICKSCALE_NON_DB_COMMAND "
+            "Both QS_PRIVILEGED_COMMAND and QS_NON_DB_COMMAND "
             "are set. These modes are mutually exclusive. "
             "Set only one command-mode variable at a time."
         )
 
     if privileged_command:
         # Privileged DB command: validate and require superuser DATABASE_URL
-        if privileged_command not in KNOWN_PRIVILEGED_COMMANDS:
+        if privileged_command not in PRIVILEGED_COMMANDS:
             raise ValueError(
-                f"Unknown QUICKSCALE_PRIVILEGED_COMMAND value {privileged_command!r}. "
-                f"Supported values: {', '.join(sorted(KNOWN_PRIVILEGED_COMMANDS))}."
+                f"Unknown QS_PRIVILEGED_COMMAND value {privileged_command!r}. "
+                f"Supported values: {', '.join(sorted(PRIVILEGED_COMMANDS))}."
             )
         if runtime_database_url is None or runtime_database_url != "":
             raise ValueError(
-                "RUNTIME_DATABASE_URL must be explicitly blank when "
-                "QUICKSCALE_PRIVILEGED_COMMAND is set. "
-                'Set RUNTIME_DATABASE_URL="" alongside the privileged command.'
+                "QS_RUNTIME_DB_URL must be explicitly blank when "
+                "QS_PRIVILEGED_COMMAND is set. "
+                'Set QS_RUNTIME_DB_URL="" alongside the privileged command.'
             )
         if not database_url:
             raise ValueError(
@@ -492,17 +500,17 @@ def resolve_runtime_database_url(
         # Non-DB bootstrap command: validate, provide dummy URL if needed
         if non_db_command not in KNOWN_NON_DB_COMMANDS:
             raise ValueError(
-                f"Unknown QUICKSCALE_NON_DB_COMMAND value {non_db_command!r}. "
+                f"Unknown QS_NON_DB_COMMAND value {non_db_command!r}. "
                 f"Supported values: {', '.join(sorted(KNOWN_NON_DB_COMMANDS))}."
             )
-        return database_url or NON_DB_FALLBACK_DATABASE_URL
+        return database_url or NON_DB_FALLBACK_DB_URL
 
     if allow_bypass_rls:
         # Serving never bridges to the privileged role: the flag is a
         # non-serving development and test allowance only.
         raise ValueError(
-            "QUICKSCALE_ALLOW_BYPASSRLS=1 is not allowed while serving. "
-            "Production serving requires RUNTIME_DATABASE_URL with the "
+            "QS_ALLOW_BYPASSRLS=1 is not allowed while serving. "
+            "Production serving requires QS_RUNTIME_DB_URL with the "
             "restricted NOSUPERUSER/NOBYPASSRLS runtime role connection string. "
             "Keep the bypass escape hatch for non-serving development and test "
             "commands only."
@@ -511,14 +519,24 @@ def resolve_runtime_database_url(
     if runtime_database_url:
         return runtime_database_url
 
-    # Runtime serving: fail closed — RUNTIME_DATABASE_URL is required
+    if allow_database_url_fallback:
+        # Local development: prefer the restricted role, but a plain checkout
+        # that provisions no runtime role keeps working on DATABASE_URL.
+        if database_url:
+            return database_url
+        raise ValueError(
+            "DATABASE_URL (or QS_RUNTIME_DB_URL) is required in local settings. "
+            "Set DATABASE_URL in your .env file before running manage.py commands."
+        )
+
+    # Runtime serving: fail closed — QS_RUNTIME_DB_URL is required
     raise ValueError(
-        "RUNTIME_DATABASE_URL is required for runtime serving. "
+        "QS_RUNTIME_DB_URL is required for runtime serving. "
         "The restricted NOSUPERUSER/NOBYPASSRLS database role connection "
         "string must be provided when serving requests. "
-        "Set RUNTIME_DATABASE_URL in your environment to the runtime role's "
+        "Set QS_RUNTIME_DB_URL in your environment to the runtime role's "
         "PostgreSQL connection string. "
         "For privileged commands, the pre-deploy bootstrap (predeploy.sh) "
-        "sets QUICKSCALE_PRIVILEGED_COMMAND and clears "
-        "RUNTIME_DATABASE_URL so the superuser DATABASE_URL is used instead."
+        "sets QS_PRIVILEGED_COMMAND and clears "
+        "QS_RUNTIME_DB_URL so the superuser DATABASE_URL is used instead."
     )

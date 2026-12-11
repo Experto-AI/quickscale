@@ -1,21 +1,38 @@
 {% extends "quickscale_orgs/base.html" %}
+{% load qs_ui %}
 
 {% block title %}Your organizations{% endblock %}
 
 {% block orgs_content %}
-{% include "quickscale_orgs/_debug_banner.html" %}
-<h1>Your organizations</h1>
+<section class="space-y-3">
+    <h1 class="text-4xl font-bold tracking-tight">Your organizations</h1>
+    <p class="text-muted-foreground">
+        Choose an organization to manage its members and settings.
+    </p>
+</section>
+
 {% if organizations %}
-<ul>
+<div class="grid gap-4 md:grid-cols-2">
     {% for organization in organizations %}
-    <li>
-        <a href="/orgs/{{ organization.slug }}/">{{ organization.name }}</a>
-        <span>{{ organization.slug }}</span>
-    </li>
+    {% url 'quickscale_orgs:detail' org_slug=organization.slug as organization_url %}
+    {% qs_card %}
+        {% qs_card_header %}
+            {% qs_card_title %}<h2><a class="hover:underline" href="{{ organization_url }}">{{ organization.name }}</a></h2>{% endqs_card_title %}
+            {% qs_card_description %}{{ organization.slug }}{% endqs_card_description %}
+        {% endqs_card_header %}
+        {% qs_card_footer %}
+            {% qs_button variant="outline" href=organization_url %}Open{% endqs_button %}
+        {% endqs_card_footer %}
+    {% endqs_card %}
     {% endfor %}
-</ul>
+</div>
 {% else %}
-<p>Create your organization to start inviting members and enabling org-scoped modules.</p>
-<p><a href="/orgs/new/">Create your organization</a></p>
+{% qs_empty %}
+    {% qs_empty_title %}No organizations yet{% endqs_empty_title %}
+    {% qs_empty_description %}Create your organization to start inviting members and enabling org-scoped modules.{% endqs_empty_description %}
+    {% qs_empty_actions %}
+        {% qs_button href="/orgs/new/" %}Create your organization{% endqs_button %}
+    {% endqs_empty_actions %}
+{% endqs_empty %}
 {% endif %}
 {% endblock %}

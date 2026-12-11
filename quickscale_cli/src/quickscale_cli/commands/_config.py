@@ -7,6 +7,7 @@ them (decisions.md, Split-Facade Seams).
 
 from __future__ import annotations
 
+import os
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -31,9 +32,11 @@ import quickscale_core.contracts.module_catalog as _module_catalog
 import quickscale_core.manifest.required_modules as _required_modules
 import quickscale_core.schema.config_schema as _config_schema
 import quickscale_cli.commands.apply_support as _apply_support
+import quickscale_cli.commands._config_write as _config_write
 import quickscale_core.contracts.resolvers as _resolvers
 import quickscale_core.manifest.loader as _loader
 import quickscale_core.contracts.module_options as _module_options
+import quickscale_cli.commands._module_update_journal as _module_update_journal
 
 
 def _abort_for_not_ready_modules(module_names: list[str], *, source: str) -> None:
@@ -258,8 +261,23 @@ def _echo_refused_module_option_hint(yaml_content: str, module_name: str) -> Non
     )
 
 
-def _load_and_validate_config(config_path: Path) -> QuickScaleConfig:
-    """Load and validate configuration from file."""
+def _load_and_validate_config(
+    config_path: Path,
+    *,
+    write_normalized: bool = True,
+    source_text: str | None = None,
+) -> QuickScaleConfig:
+    """Load and validate configuration from file.
+
+    Args:
+        config_path: Desired-state YAML path.
+        write_normalized: Write the normalized module section immediately.
+            Apply reads the file before it holds the project admission lock,
+            so it passes ``False`` and persists the normalized form later.
+        source_text: Exact file text the caller already read.  Apply passes
+            the pre-lock snapshot so the later write can detect a concurrent
+            user edit.
+    """
     if not config_path.exists():
         click.secho(
             f"❌ Configuration file not found: {config_path}", fg="red", err=True
@@ -272,28 +290,37 @@ def _load_and_validate_config(config_path: Path) -> QuickScaleConfig:
 
     click.echo(f"\n📋 Reading configuration: {config_path}")
     try:
-        yaml_content = config_path.read_text()
+        yaml_content = (
+            source_text
+            if source_text is not None
+            else config_path.read_bytes().decode("utf-8")
+        )
         qs_config = _config_schema.validate_config(yaml_content)
-        original_data = yaml.safe_load(yaml_content) or {}
-        original_modules = original_data.get("modules") or {}
         sanitized_modules = _sanitize_loaded_module_configs(qs_config)
         required_modules = _materialize_required_module_configs(qs_config)
-        normalized_yaml = _config_schema.generate_yaml(qs_config)
-        normalized_data = yaml.safe_load(normalized_yaml) or {}
-        normalized_modules = normalized_data.get("modules") or {}
-        if normalized_modules != original_modules:
-            config_path.write_text(normalized_yaml)
-            if sanitized_modules:
-                click.secho(
-                    "✅ Sanitized legacy module config keys in quickscale.yml",
-                    fg="green",
+        if write_normalized:
+            original_data = yaml.safe_load(yaml_content) or {}
+            original_modules = original_data.get("modules") or {}
+            normalized_yaml = _config_schema.generate_yaml(qs_config)
+            normalized_data = yaml.safe_load(normalized_yaml) or {}
+            normalized_modules = normalized_data.get("modules") or {}
+            if normalized_modules != original_modules:
+                _config_write._write_desired_config(
+                    config_path,
+                    normalized_yaml,
+                    expected_source=yaml_content,
                 )
-            if required_modules:
-                click.secho(
-                    "✅ Added required module config to quickscale.yml: "
-                    + ", ".join(required_modules),
-                    fg="green",
-                )
+                if sanitized_modules:
+                    click.secho(
+                        "✅ Sanitized legacy module config keys in quickscale.yml",
+                        fg="green",
+                    )
+                if required_modules:
+                    click.secho(
+                        "✅ Added required module config to quickscale.yml: "
+                        + ", ".join(required_modules),
+                        fg="green",
+                    )
         _validate_module_prerequisites(qs_config)
         return qs_config
     except _config_schema.ConfigValidationError as e:
@@ -304,6 +331,281 @@ def _load_and_validate_config(config_path: Path) -> QuickScaleConfig:
     except Exception as e:
         click.secho(f"\n❌ Failed to read configuration: {e}", fg="red", err=True)
         raise click.Abort()
+
+
+def _read_desired_config_after_lock(
+    config_path: Path,
+    expected_source: str,
+    *,
+    expected_identity: tuple[int, int] | None = None,
+) -> str:
+    """Reread the desired YAML under the project lock and refuse a change.
+
+    The read is bound to one nonblocking descriptor, checked for a regular
+    file before any read, and bracketed by the requested path's own link
+    identity and the referent's identity.  An unchanged symlinked
+    configuration is accepted: its link and its referent are each compared
+    with their own inspected identity.  A replacement, a retarget or an
+    in-place save during the read refuses instead of returning stale text.
+
+    Raises:
+        click.ClickException: When the file is removed, unreadable,
+            non-regular, replaced, retargeted, edited during the read, or no
+            longer matches the expected text or identity.
+    """
+    unreadable = click.ClickException(
+        "The desired configuration could not be reread while apply "
+        f"waited for the project lock: {config_path}. Re-run "
+        "'quickscale apply'."
+    )
+    changed = click.ClickException(
+        "The desired configuration changed while apply waited for the "
+        f"project lock: {config_path}. Re-run 'quickscale apply'."
+    )
+    try:
+        link_before = os.lstat(config_path)
+        live, current = _config_write._read_regular_text(
+            config_path, expected_identity=expected_identity
+        )
+    except _config_write._NonRegularDesiredFile as error:
+        raise changed from error
+    except _config_write._ChangedDesiredFile as error:
+        raise changed from error
+    except (_config_write._UndecodableDesiredFile, OSError) as error:
+        raise unreadable from error
+    try:
+        after = os.lstat(config_path)
+        referent = os.stat(config_path)
+    except OSError as error:
+        raise unreadable from error
+    identity = (live.st_dev, live.st_ino)
+    if (after.st_dev, after.st_ino) != (link_before.st_dev, link_before.st_ino):
+        raise changed
+    if (referent.st_dev, referent.st_ino) != identity:
+        raise changed
+    if (referent.st_size, referent.st_mtime_ns) != (live.st_size, live.st_mtime_ns):
+        raise changed
+    if current != expected_source:
+        raise changed
+    return current
+
+
+def _verify_desired_config_unchanged(ctx: Any) -> None:
+    """Refuse when the desired YAML changed since the pre-lock read.
+
+    Call this under the shared project lock before binding recovery intent or
+    rewriting desired state, so a refusal leaves no new apply ledger behind.
+    """
+    config_path = getattr(ctx, "config_path", None)
+    expected_source = getattr(ctx, "original_config_text", None)
+    identity = getattr(ctx, "original_config_identity", None)
+    if not isinstance(config_path, Path) or not isinstance(expected_source, str):
+        return
+    _read_desired_config_after_lock(
+        config_path,
+        expected_source,
+        expected_identity=identity if isinstance(identity, tuple) else None,
+    )
+
+
+def _normalization_pending(ctx: Any) -> bool:
+    """Return whether *ctx* holds a normalized module block to persist.
+
+    Read-only: compares the pre-lock YAML snapshot with the normalized
+    rendering so the pre-lock no-op gate can route this case through the
+    project lock instead of exiting before the write.
+    """
+    qs_config = getattr(ctx, "qs_config", None)
+    source = getattr(ctx, "original_config_text", None)
+    if not isinstance(qs_config, QuickScaleConfig) or not isinstance(source, str):
+        return False
+    try:
+        current_data = yaml.safe_load(source) or {}
+        normalized_data = yaml.safe_load(_config_schema.generate_yaml(qs_config)) or {}
+    except yaml.YAMLError:
+        return False
+    if not isinstance(current_data, dict) or not isinstance(normalized_data, dict):
+        return False
+    return (current_data.get("modules") or {}) != (normalized_data.get("modules") or {})
+
+
+def _normalize_before_generation(
+    config_path: Path,
+    qs_config: QuickScaleConfig,
+    desired_source: str,
+    *,
+    has_project_record: bool,
+    expected_identity: tuple[int, int] | None = None,
+) -> _config_write._WrittenDesiredConfig | None:
+    """Normalize a journal-free fresh target before its initial commit.
+
+    Existing targets carry a project record, so their desired YAML is written
+    only after admission under the shared lock.  A fresh target takes the
+    BASE ordering instead: normalization precedes generation's initial commit,
+    so the tree is clean for the pre-embed Git guard.
+
+    Returns:
+        The text and installed identity written, or ``None`` when the target
+        must wait for admission or needed no normalization.
+    """
+    if has_project_record:
+        return None
+    return _persist_normalized_desired_config(
+        config_path,
+        qs_config,
+        expected_source=desired_source,
+        expected_identity=expected_identity,
+    )
+
+
+def _normalize_confirmed_fresh_context(
+    ctx: Any,
+) -> _config_write._WrittenDesiredConfig | None:
+    """Normalize a confirmed fresh apply before its initial commit.
+
+    Called by ``_prepare_apply_project`` after generation proves its
+    prerequisites and before the initial commit: a declined prompt or a
+    pre-generation refusal leaves the source untouched, while a successful
+    fresh run commits normalized YAML without an amend.
+
+    Returns:
+        The text and installed identity written, or ``None`` when nothing was
+        normalized.  The caller uses them to admit its own atomic replacement
+        of the preserved configuration in generation's target snapshot.
+    """
+    config_path = getattr(ctx, "config_path", None)
+    qs_config = getattr(ctx, "qs_config", None)
+    source = getattr(ctx, "original_config_text", None)
+    source_identity = getattr(ctx, "original_config_identity", None)
+    output_path = getattr(ctx, "output_path", None)
+    if not (
+        isinstance(config_path, Path)
+        and isinstance(qs_config, QuickScaleConfig)
+        and isinstance(source, str)
+        and isinstance(output_path, Path)
+    ):
+        return None
+    has_project_record = bool(
+        getattr(ctx, "existing_state", None) is not None
+        or (
+            getattr(ctx, "has_pending_post_embed_recovery", False) is True
+            and getattr(ctx, "discard_recovery", False) is not True
+        )
+        or os.path.lexists(_module_update_journal._update_journal_path(output_path))
+    )
+    written = _normalize_before_generation(
+        config_path,
+        qs_config,
+        source,
+        has_project_record=has_project_record,
+        expected_identity=(
+            source_identity if isinstance(source_identity, tuple) else None
+        ),
+    )
+    if written is not None:
+        ctx.original_config_text = written.text
+        ctx.original_config_identity = written.identity
+    return written
+
+
+def _persist_normalized_config_if_present(ctx: Any) -> bool:
+    """Persist a context's normalized desired YAML when a real pair exists.
+
+    On a write, the context's expected source text is advanced to the exact
+    text this write produced, never a reread: a later under-lock check (for
+    example the provenance repair gate) detects an operator edit made between
+    the write and that check, and does not mistake QuickScale's own
+    normalization for one.
+    """
+    config_path = getattr(ctx, "config_path", None)
+    qs_config = getattr(ctx, "qs_config", None)
+    if isinstance(config_path, Path) and isinstance(qs_config, QuickScaleConfig):
+        identity = getattr(ctx, "original_config_identity", None)
+        written = _persist_normalized_desired_config(
+            config_path,
+            qs_config,
+            expected_source=getattr(ctx, "original_config_text", None),
+            expected_identity=identity if isinstance(identity, tuple) else None,
+        )
+        if written is not None:
+            ctx.original_config_text = written.text
+            ctx.original_config_identity = written.identity
+            return True
+        return False
+    return False
+
+
+def _persist_normalized_desired_config(
+    config_path: Path,
+    qs_config: QuickScaleConfig,
+    *,
+    expected_source: str | None = None,
+    expected_identity: tuple[int, int] | None = None,
+) -> _config_write._WrittenDesiredConfig | None:
+    """Write the normalized desired YAML for an admitted or fresh target.
+
+    ``_load_and_validate_config`` is read-only before admission.  An
+    existing-target write runs under the shared project lock, so a late
+    sibling journal refuses the run before desired state is rewritten.  The
+    fresh-target caller (``_normalize_confirmed_fresh_context``) runs under
+    the destination's publication lock after generation proves its
+    prerequisites and before the initial commit.  With *expected_source*, a
+    file changed since the pre-lock read refuses instead of being overwritten.
+
+    Returns:
+        The text written with the installed target's identity, or ``None``
+        when the file was already current or absent.  Callers keep the text
+        as their expected snapshot so a later edit is detected instead of
+        being reread, and the identity lets generation admit this exact
+        replacement.
+    """
+    if expected_source is not None:
+        current = _read_desired_config_after_lock(
+            config_path,
+            expected_source,
+            expected_identity=expected_identity,
+        )
+    else:
+        if not config_path.is_file():
+            return None
+        try:
+            current = config_path.read_bytes().decode("utf-8")
+        except (OSError, UnicodeError) as error:
+            raise click.ClickException(
+                f"Failed to normalize {config_path}: {error}"
+            ) from error
+    try:
+        normalized = _config_schema.generate_yaml(qs_config)
+    except OSError as error:
+        raise click.ClickException(
+            f"Failed to normalize {config_path}: {error}"
+        ) from error
+    try:
+        current_data = yaml.safe_load(current) or {}
+        normalized_data = yaml.safe_load(normalized) or {}
+    except yaml.YAMLError as error:
+        raise click.ClickException(
+            f"Failed to normalize {config_path}: {error}"
+        ) from error
+    if not isinstance(current_data, dict) or not isinstance(normalized_data, dict):
+        raise click.ClickException(
+            f"Failed to normalize {config_path}: the desired YAML is not a mapping."
+        )
+    if (current_data.get("modules") or {}) == (normalized_data.get("modules") or {}):
+        return None
+    try:
+        written = _config_write._write_desired_config(
+            config_path,
+            normalized,
+            expected_source=current,
+            expected_identity=expected_identity,
+        )
+    except OSError as error:
+        raise click.ClickException(
+            f"Failed to normalize {config_path}: {error}"
+        ) from error
+    click.secho("✅ Normalized quickscale.yml", fg="green")
+    return written
 
 
 def _abort_for_disabled_required_modules(qs_config: QuickScaleConfig) -> None:

@@ -1,11 +1,98 @@
 """Listing models for QuickScale listings module"""
 
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote
+from uuid import uuid4
+
 from django.db import models
+from django.db.models.fields.files import ImageFieldFile
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import slugify
 
-from quickscale_modules_orgs.models import TenantModel
+from quickscale_core.runtime import Seo, build_seo
+from quickscale_modules_orgs.models import TenantModel, prepare_publication_state
+
+from . import _storage
+
+
+def _content_image_format(content: Any) -> str | None:
+    """Return the Pillow format of an incoming upload, or ``None`` if unreadable."""
+    try:
+        return _storage.media_helpers().detect_image_format(content)
+    except _storage.media_helpers().StorageError:
+        return None
+
+
+class _ListingImageFieldFile(ImageFieldFile):
+    """FieldFile that records a new upload's decoded format.
+
+    ``upload_to`` receives only the instance and the client filename, while
+    ``FieldFile.save`` has the bytes; the recorded format lets the owner-aware
+    path builder map a server-side-validated format to a fixed extension.
+    """
+
+    _validated_image_format: str | None = None
+
+    def save(self, name: str, content: Any, save: bool = True) -> None:
+        self._validated_image_format = _content_image_format(content)
+        super().save(name, content, save=save)
+
+
+class ListingImageField(models.ImageField):
+    """Public image field that records each new upload's decoded format."""
+
+    attr_class = _ListingImageFieldFile
+
+
+def _owner_identifier(owner: Any) -> str:
+    """Return a path-safe identity for a saved owner instance or primary key."""
+    try:
+        return _storage.media_helpers().media_owner_identifier(owner, strict=True)
+    except _storage.media_helpers().StorageError as error:
+        raise ValueError(str(error)) from error
+
+
+def _owner_reference(instance: Any, field_name: str) -> Any:
+    """Return the cached related owner, else the instance's foreign-key id."""
+    return _storage.media_helpers().media_owner_reference(
+        instance, field_name=field_name
+    )
+
+
+def _owner_segment(owner_id: Any) -> str:
+    """Return the leading ``org/<id>`` segment for a listing owner."""
+    try:
+        return _storage.media_helpers().media_owner_segment(
+            owner_kind="org", owner=owner_id, strict=True
+        )
+    except _storage.media_helpers().StorageError as error:
+        raise ValueError(str(error)) from error
+
+
+def listing_featured_image_upload_to(instance: "AbstractListing", filename: str) -> str:
+    """Build an organization-owned upload path for a listing's featured image."""
+    image_format = getattr(
+        getattr(instance, "featured_image", None), "_validated_image_format", None
+    )
+    services = _storage.storage_services()
+    if services is not None:
+        return services.build_upload_path(
+            "listings",
+            asset_kind="images",
+            filename=filename,
+            image_format=image_format,
+            organization=_owner_reference(instance, "organization"),
+        )
+
+    extension = _storage.media_helpers().image_extension_for_format(image_format)
+    stem = slugify(Path(filename).stem) or "image"
+    owner_segment = _owner_segment(_owner_reference(instance, "organization"))
+    return (
+        f"{owner_segment}/listings/images/"
+        f"{timezone.now():%Y/%m}/{stem}-{uuid4().hex[:12]}{extension}"
+    )
 
 
 class AbstractListing(TenantModel):
@@ -40,8 +127,8 @@ class AbstractListing(TenantModel):
         choices=Status.choices,
         default=Status.DRAFT,
     )
-    featured_image = models.ImageField(
-        upload_to="listings/images/",
+    featured_image = ListingImageField(
+        upload_to=listing_featured_image_upload_to,
         blank=True,
         null=True,
         help_text="Featured image for the listing",
@@ -58,6 +145,8 @@ class AbstractListing(TenantModel):
         blank=True,
         help_text="Date when listing was published",
     )
+    ever_published = models.BooleanField(default=False, editable=False)
+    slug_history = models.JSONField(default=list, editable=False)
 
     class Meta(TenantModel.Meta):
         abstract = True
@@ -76,13 +165,32 @@ class AbstractListing(TenantModel):
         return self.title
 
     def save(self, *args, **kwargs) -> None:  # type: ignore[no-untyped-def]
-        """Auto-generate slug and set published_at on status change"""
-        if not self.slug:
-            self.slug = slugify(self.title)
+        """Auto-generate the slug when the title is saved; set published_at."""
+        update_fields = kwargs.get("update_fields")
+        if update_fields is not None:
+            update_fields = set(update_fields)
+            if not update_fields:
+                # Django skips this save; leave the in-memory instance alone.
+                kwargs["update_fields"] = update_fields
+                super().save(*args, **kwargs)
+                return
 
-        # Set published_at when status changes to published
-        if self.status == self.Status.PUBLISHED and not self.published_at:
-            self.published_at = timezone.now()
+        if not self.slug and (
+            update_fields is None or "title" in update_fields or "slug" in update_fields
+        ):
+            generated_slug = slugify(self.title)
+            if generated_slug != self.slug:
+                self.slug = generated_slug
+                if update_fields is not None:
+                    update_fields.add("slug")
+
+        update_fields = prepare_publication_state(
+            self,
+            update_fields,
+            published_value=self.Status.PUBLISHED,
+        )
+        if update_fields is not None:
+            kwargs["update_fields"] = update_fields
 
         super().save(*args, **kwargs)
 
@@ -92,6 +200,27 @@ class AbstractListing(TenantModel):
         All listings use the flat route ``/listings/<slug>/`` (D1).
         """
         return reverse("quickscale_listings:listing_detail", kwargs={"slug": self.slug})
+
+    def get_featured_image_url(self) -> str:
+        """Return the public featured image URL through storage's services.
+
+        The stored name is a raw key, so its path is percent-encoded before the
+        URL is built; a delimiter in a legacy name otherwise reads as a query
+        or fragment instead of part of the key.
+        """
+        if not self.featured_image:
+            return ""
+        return _storage.build_public_media_url(
+            quote(str(self.featured_image.name), safe="/")
+        )
+
+    def get_seo(self) -> Seo:
+        """Return this listing page's SEO context, canonical relative."""
+        return build_seo(
+            self.title,
+            description=self.description,
+            canonical=self.get_absolute_url(),
+        )
 
     @property
     def is_published(self) -> bool:

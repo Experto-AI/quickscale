@@ -12,7 +12,16 @@ import ast
 import re
 from collections.abc import Mapping
 
-from scripts.module_conventions.core import GENERATOR_TEMPLATE_ROOT, _parse
+from scripts.module_conventions.core import (
+    GENERATOR_TEMPLATE_ROOT,
+    _call_func_name,
+    _docstring_nodes,
+    _parse,
+    _string_module_identities,
+    module_packages,
+    module_setting_prefixes,
+    module_stems,
+)
 
 #: Rule 37's template spellings of a module enumeration (enforcement gap 13).
 _TEMPLATE_BRACKET_LITERAL = re.compile(r"[\[(]([^\])]*)[\])]")
@@ -30,7 +39,7 @@ _TEMPLATE_JINJA_TAG = re.compile(r"\{%(.*?)%\}|\{\{(.*?)\}\}", re.DOTALL)
 #: a module package name, or a ``modules/<name>/`` path.  The detector maps
 #: each match to a discovered module before reporting it.
 _TEMPLATE_MODULE_TOKEN = re.compile(
-    r"(?:QUICKSCALE_[A-Z0-9_]+|quickscale_[a-z0-9_]+|modules/[a-z0-9_]+/)"
+    r"(?:QUICKSCALE_[A-Z0-9_]+|QS_[A-Z0-9_]+|quickscale_[a-z0-9_]+|qs_[a-z0-9_]+|modules/[a-z0-9_]+/)"
 )
 
 #: Rule 37's comparison operators that make a per-module branch: an equality,
@@ -143,6 +152,65 @@ def _string_module_alternations(
     return found
 
 
+_PATH_LITERAL = re.compile(r"/?[\w.-]+(?:/[\w.-]+)*/?")
+
+
+def _path_segment_names(tree: ast.Module, vocabulary: set[str]) -> set[tuple[int, str, str]]:
+    """
+    Read literal path segments in filesystem contexts or under `.quickscale`.
+
+    Path-named assignments also cover relative literals. Absolute literals
+    alone may be routes, so outside `.quickscale` they need a filesystem use.
+    """
+    symbols = _assigned_literal_symbols(tree)
+    docstrings = _docstring_nodes(tree)
+    segments: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+            segments.update((id(node.left), id(node.right)))
+        elif isinstance(node, ast.Call):
+            callee = _call_func_name(node)
+            if callee in {"Path", "PurePath", "PurePosixPath", "joinpath"}:
+                segments.update(map(id, node.args))
+    found: set[tuple[int, str, str]] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Constant) or not isinstance(node.value, str):
+            continue
+        if id(node) in docstrings or not _PATH_LITERAL.fullmatch(node.value):
+            continue
+        symbol = symbols.get(id(node), "").upper().strip("_")
+        path_symbol = any(
+            part in {"DIR", "DIRECTORY", "PATH", "SEGMENT"} for part in symbol.split("_")
+        )
+        parts = node.value.split("/")
+        if id(node) in segments or ".quickscale" in parts or (parts[0] and path_symbol):
+            found.update((node.lineno, part, node.value) for part in vocabulary.intersection(parts))
+    return found
+
+
+def _string_form_module_names(tree: ast.Module, vocabulary: set[str]) -> list[tuple[int, str, str]]:
+    """
+    Return module identities a non-docstring string constant carries.
+
+    Rule 37's open-world half (SA440): a string constant that spells a module's
+    package, app label, path segment, or setting/environment prefix.  The literal
+    arguments of ``getattr``, ``os.getenv``/``os.environ.get``,
+    ``import_module`` and ``is_installed`` are string constants too, so the one
+    scan covers them.  Docstrings describe modules without naming one in code,
+    so they stay outside the scan.
+    """
+    docstrings = _docstring_nodes(tree)
+    found = _path_segment_names(tree, vocabulary)
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Constant) or not isinstance(node.value, str):
+            continue
+        if id(node) in docstrings:
+            continue
+        for name, token in _string_module_identities(node.value, vocabulary):
+            found.add((node.lineno, name, token))
+    return sorted(found)
+
+
 def _template_module_literals(text: str, vocabulary: set[str]) -> list[tuple[int, str, list[str]]]:
     """
     Return literal module enumerations found in a Jinja template's text.
@@ -205,13 +273,16 @@ def _template_module_branches(text: str, vocabulary: set[str]) -> list[tuple[int
 def _template_token_module(token: str, vocabulary: set[str]) -> str | None:
     """Return the discovered module a prefixed template token names, if any."""
     for name in vocabulary:
+        setting_prefixes = module_setting_prefixes(name)
         upper = name.upper()
-        if token == f"QUICKSCALE_{upper}" or token.startswith(f"QUICKSCALE_{upper}_"):
+        if token in (f"QUICKSCALE_{upper}", f"QS_{upper}") or token.startswith(setting_prefixes):
             return name
-        if token == f"quickscale_modules_{name}" or token.startswith(f"quickscale_modules_{name}_"):
-            return name
-        if token == f"quickscale_{name}" or token.startswith(f"quickscale_{name}_"):
-            return name
+        for package in module_packages(name):
+            if token == package or token.startswith(f"{package}_"):
+                return name
+        for stem in module_stems(name):
+            if token == stem or token.startswith(f"{stem}_"):
+                return name
         if token.startswith(f"modules/{name}/"):
             return name
     return None
@@ -222,9 +293,10 @@ def _template_module_constants(text: str, vocabulary: set[str]) -> list[tuple[in
     Return module-prefixed tokens found in a Jinja template's text.
 
     The scan is deliberately token-shaped: a core template that reads
-    ``QUICKSCALE_NOTIFICATIONS_*``, names ``quickscale_modules_orgs``, or
+    ``QUICKSCALE_NOTIFICATIONS_*``/``QS_NOTIFICATIONS_*``, names
+    ``quickscale_modules_orgs``/``qs_orgs``, or
     points at ``modules/storage/`` carries per-module knowledge wherever the
-    literal lives.  Theme files that are rule 31's declared module surface
+    literal lives.  Theme files that are rule 41's declared module surface
     carry recorded exceptions in the rule module.
     """
     found: list[tuple[int, str, str]] = []
@@ -291,6 +363,15 @@ def _module_name_branches(tree: ast.Module, vocabulary: set[str]) -> list[tuple[
     return found
 
 
+def _constant_module_name(constant: str, vocabulary: set[str]) -> str | None:
+    """Return the module whose upper-case prefix a constant name carries."""
+    stripped = constant.lstrip("_")
+    return next(
+        (name for name in sorted(vocabulary) if stripped.startswith(f"{name.upper()}_")),
+        None,
+    )
+
+
 def _module_prefixed_constants(tree: ast.Module, vocabulary: set[str]) -> list[tuple[int, str]]:
     """Return module-level constant names prefixed with a module name."""
     found: list[tuple[int, str]] = []
@@ -303,8 +384,7 @@ def _module_prefixed_constants(tree: ast.Module, vocabulary: set[str]) -> list[t
         for target in targets:
             if not isinstance(target, ast.Name):
                 continue
-            stripped = target.id.lstrip("_")
-            if any(stripped.startswith(f"{name.upper()}_") for name in vocabulary):
+            if _constant_module_name(target.id, vocabulary) is not None:
                 found.append((node.lineno, target.id))
     return found
 
@@ -327,6 +407,21 @@ def _literal_violations(
             f"{count} {label}: {', '.join(names)}"
         )
     return violations
+
+
+def _string_form_violations(
+    tree: ast.Module,
+    vocabulary: set[str],
+    tree_name: str,
+    rel: str,
+    allowed_sites: Mapping[tuple[str, str, str], object],
+) -> list[str]:
+    """Return the string-form identity findings, the recorded sites applied."""
+    return [
+        f"rule 37: {tree_name}/{rel}:{lineno} names module {name!r} in a string: {token}"
+        for lineno, name, token in _string_form_module_names(tree, vocabulary)
+        if (tree_name, rel, name) not in allowed_sites
+    ]
 
 
 def _template_branch_violations(
@@ -372,9 +467,11 @@ def _python_branch_violations(
     rel: str,
     allowed_branches: Mapping[tuple[str, str, str], str],
     allowed_constants: Mapping[tuple[str, str, str], str],
+    allowed_sites: Mapping[tuple[str, str, str], object] | None = None,
 ) -> list[str]:
     """Return the Python branch and prefixed-constant findings."""
     tree = _parse(text)
+    sites = allowed_sites or {}
     violations: list[str] = []
     for lineno, expression, name in _module_name_branches(tree, vocabulary):
         if (tree_name, rel, name) in allowed_branches:
@@ -384,6 +481,9 @@ def _python_branch_violations(
         )
     for lineno, constant in _module_prefixed_constants(tree, vocabulary):
         if (tree_name, rel, constant) in allowed_constants:
+            continue
+        site_module = _constant_module_name(constant, vocabulary)
+        if site_module is not None and (tree_name, rel, site_module) in sites:
             continue
         violations.append(
             f"rule 37: {tree_name}/{rel}:{lineno} declares module-prefixed constant {constant}"
@@ -402,6 +502,7 @@ def _module_list_violations(
     allowed_constants: Mapping[tuple[str, str, str], str],
     allowed_template_branches: Mapping[tuple[str, str, str], str] | None = None,
     allowed_template_constants: Mapping[tuple[str, str, str], str] | None = None,
+    allowed_string_sites: Mapping[tuple[str, str, str], object] | None = None,
 ) -> list[str]:
     """Return rule 37's findings for one corpus file, its exceptions applied."""
     is_python = rel.endswith(".py")
@@ -416,6 +517,7 @@ def _module_list_violations(
         return []
     template_branches = allowed_template_branches or {}
     template_constants = allowed_template_constants or {}
+    string_sites = allowed_string_sites or {}
     if is_python:
         parsed = _parse(text)
         found = _module_literal_names(parsed, vocabulary) + _string_module_alternations(
@@ -424,6 +526,8 @@ def _module_list_violations(
     else:
         found = _template_module_literals(text, vocabulary)
     violations = _literal_violations(tree_name, rel, found, allowed_literals)
+    if is_python and tree_name in ("core", "kit"):
+        violations.extend(_string_form_violations(parsed, vocabulary, tree_name, rel, string_sites))
     if is_template:
         violations.extend(
             _template_branch_violations(text, vocabulary, tree_name, rel, template_branches)
@@ -431,11 +535,11 @@ def _module_list_violations(
         violations.extend(
             _template_constant_violations(text, vocabulary, tree_name, rel, template_constants)
         )
-    if not is_python or tree_name not in ("core", "cli"):
+    if not is_python or tree_name not in ("core", "cli", "kit"):
         return violations
     violations.extend(
         _python_branch_violations(
-            text, vocabulary, tree_name, rel, allowed_branches, allowed_constants
+            text, vocabulary, tree_name, rel, allowed_branches, allowed_constants, string_sites
         )
     )
     return violations

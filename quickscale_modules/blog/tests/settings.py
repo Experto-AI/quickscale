@@ -15,10 +15,10 @@ SHARED_TEST_TEMPLATES = (
 )
 
 # BYPASSRLS escape hatch removed from settings.py AND conftest.py.
-# No module test code automatically primes QUICKSCALE_ALLOW_BYPASSRLS.
+# No module test code automatically primes QS_ALLOW_BYPASSRLS.
 # NOBYPASSRLS is the default for module test suites. Mark individual
 # tests that need BYPASSRLS with @pytest.mark.bypass_rls.
-# Set QUICKSCALE_ALLOW_BYPASSRLS=1 in the shell to include bypass_rls tests.
+# Set QS_ALLOW_BYPASSRLS=1 in the shell to include bypass_rls tests.
 
 SECRET_KEY = suite_secret_key("blog")
 
@@ -38,12 +38,18 @@ INSTALLED_APPS = [
     "quickscale_modules_orgs",
     "quickscale_modules_storage",
     "quickscale_modules_blog",
+    # Blog page templates render through the kit's ``qs_ui`` tags, so the
+    # kit app (its tag library and partials) must be installed in the suite.
+    "quickscale_ui",
+    # The post-detail page loads its island entry through django-vite.
+    "django_vite",
 ]
 
-QUICKSCALE_ORGS_ENABLED = True
-QUICKSCALE_ORGS_INVITE_RATE_LIMIT = "20/day"
-QUICKSCALE_ORGS_PENDING_INVITATION_LIMIT = 50
-QUICKSCALE_ORGS_MODE = "saas"
+QS_ORGS_ENABLED = True
+QS_ORGS_INVITE_RATE_LIMIT = "20/day"
+QS_ORGS_PENDING_INVITATION_LIMIT = 50
+QS_ORGS_ORGANIZATIONS_PER_PAGE = 50
+QS_ORGS_MODE = "saas"
 
 MIDDLEWARE = [
     "quickscale_core.runtime.settings.ClientIdentityMiddleware",
@@ -53,6 +59,11 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
+    # The blog list pages answer htmx requests through the kit helpers, which
+    # read ``request.htmx``; the kit middleware attaches messages and turns
+    # login redirects and 403s into htmx answers.
+    "django_htmx.middleware.HtmxMiddleware",
+    "quickscale_ui.middleware.QuickScaleHtmxMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "quickscale_modules_orgs.middleware.TenantMiddleware",
 ]
@@ -84,11 +95,21 @@ DATABASES = {
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
+# The island tag test needs no built manifest: development mode renders the
+# dev-server URL, and the suite asserts the tag was rendered.
+DJANGO_VITE = {
+    "default": {
+        "dev_mode": True,
+        "static_url_prefix": "frontend",
+    }
+}
+
 # Media files
 # Use a temporary directory so test media files never land in the
 # tracked worktree. The conftest.py session fixture overrides this with
 # a pytest-managed tmp_path for proper cleanup; this is the safe fallback.
 MEDIA_URL = "/media/"
+MEDIA_URL_SUFFIX = ""
 MEDIA_ROOT = Path(tempfile.mkdtemp(prefix="qs_blog_test_media_"))
 
 # Default primary key field type
@@ -97,25 +118,25 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 USE_TZ = True
 
 # Blog module required settings (fail-hard defaults)
-QUICKSCALE_BLOG_ENABLED = True
-QUICKSCALE_BLOG_RSS_ENABLED = True
-QUICKSCALE_BLOG_API_RATE_LIMIT = "5/hour"
-QUICKSCALE_BLOG_POSTS_PER_PAGE = 10
-QUICKSCALE_BLOG_API_UPLOAD_MAX_BYTES = 10 * 1024 * 1024
-QUICKSCALE_BLOG_API_UPLOAD_MAX_WIDTH = 4096
-QUICKSCALE_BLOG_API_UPLOAD_MAX_HEIGHT = 4096
-QUICKSCALE_BLOG_API_ALLOWED_IMAGE_FORMATS = ["PNG", "JPEG", "WEBP", "GIF"]
+QS_BLOG_ENABLED = True
+QS_BLOG_RSS_ENABLED = True
+QS_BLOG_API_RATE_LIMIT = "5/hour"
+QS_BLOG_POSTS_PER_PAGE = 10
+QS_BLOG_API_UPLOAD_MAX_BYTES = 10 * 1024 * 1024
+QS_BLOG_API_UPLOAD_MAX_WIDTH = 4096
+QS_BLOG_API_UPLOAD_MAX_HEIGHT = 4096
+QS_BLOG_API_ALLOWED_IMAGE_FORMATS = ["PNG", "JPEG", "WEBP", "GIF"]
 
 # Rule 3: storage's declared settings, so installing it here satisfies both
 # its generic settings check and the rule 35 vendor check.
-QUICKSCALE_STORAGE_ENABLED = True
-QUICKSCALE_STORAGE_BACKEND = "local"
-QUICKSCALE_STORAGE_PUBLIC_BASE_URL = ""
+QS_STORAGE_ENABLED = True
+QS_STORAGE_BACKEND = "local"
+QS_STORAGE_PUBLIC_BASE_URL = ""
 AWS_STORAGE_BUCKET_NAME = ""
 AWS_S3_ENDPOINT_URL = ""
 AWS_S3_REGION_NAME = ""
-QUICKSCALE_STORAGE_ACCESS_KEY_ID_ENV_VAR = "AWS_ACCESS_KEY_ID"
-QUICKSCALE_STORAGE_SECRET_ACCESS_KEY_ENV_VAR = "AWS_SECRET_ACCESS_KEY"
+QS_STORAGE_ACCESS_KEY_ID_ENV_VAR = "AWS_ACCESS_KEY_ID"
+QS_STORAGE_SECRET_ACCESS_KEY_ENV_VAR = "AWS_SECRET_ACCESS_KEY"
 AWS_DEFAULT_ACL = ""
 AWS_QUERYSTRING_AUTH = False
 AWS_ACCESS_KEY_ID = ""
@@ -151,7 +172,7 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "anon": "1200/hour",
         "user": "3000/hour",
-        "quickscale_blog_api": QUICKSCALE_BLOG_API_RATE_LIMIT,
+        "quickscale_blog_api": QS_BLOG_API_RATE_LIMIT,
     },
     "EXCEPTION_HANDLER": "quickscale_core.runtime.conventions.exception_handler",
 }

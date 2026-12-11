@@ -23,12 +23,13 @@ _VERSION_PATTERN = re.compile(r"(\d+(?:\.\d+)*)")
 _STORAGE_CLOUD_BACKENDS = frozenset({"r2", "s3"})
 _STORAGE_CLOUD_DEPENDENCIES = frozenset({"boto3", "django-storages"})
 _STORAGE_CLOUD_EXTRA = "cloud"
-_LOCAL_WHEELHOUSE_ENV = "QUICKSCALE_LOCAL_WHEELHOUSE"
-_LOCAL_WHEEL_DISTRIBUTIONS = frozenset({"quickscale-core"})
+_LOCAL_WHEELHOUSE_ENV = "QS_LOCAL_WHEELHOUSE"
+_LOCAL_WHEEL_DISTRIBUTIONS = frozenset({"quickscale-core", "quickscale-ui"})
 # Wheelhouse staged next to a locally installed CLI (scripts/install_global.sh).
-# A local (unpublished) build must resolve its own quickscale-core from these
-# wheels; without it every generated project pins a PyPI version that does not
-# exist yet and `poetry lock` fails during `quickscale apply`.
+# A local (unpublished) build must resolve its own quickscale-core and
+# quickscale-ui from these wheels; without them every generated project pins a
+# PyPI version that does not exist yet and `poetry lock` fails during
+# `quickscale apply`.
 _INSTALL_WHEELHOUSE_DIRNAME = "quickscale_wheels"
 
 
@@ -70,6 +71,26 @@ def resolve_embedded_module_install_path(
         return module_dir
 
     return None
+
+
+def resolve_embedded_module_dependency_identity(
+    project_path: Path, module: str
+) -> tuple[str, Path] | None:
+    """Return the Poetry package name and install path for an embedded module.
+
+    The identity is resolved from the module's own ``pyproject.toml`` before
+    its tree is deleted, so module removal can identify exactly the managed
+    project dependency that ``sync_project_module_dependencies`` added.  A
+    module without an installable package has no managed dependency entry.
+    """
+    install_path = resolve_embedded_module_install_path(project_path, module)
+    if install_path is None:
+        return None
+
+    module_pyproject_path = install_path / "pyproject.toml"
+    module_pyproject = _load_toml_file(module_pyproject_path)
+    package_name = _load_project_name(module_pyproject_path, module_pyproject, module)
+    return package_name, install_path
 
 
 def _load_toml_file(path: Path) -> dict[str, Any]:
@@ -160,7 +181,7 @@ def _should_skip_manifest_dependency(
 def _resolve_wheelhouse_dir() -> Path | None:
     """Return the wheelhouse to resolve QuickScale distributions from, if any.
 
-    ``QUICKSCALE_LOCAL_WHEELHOUSE`` wins when set (installed-wheel acceptance
+    ``QS_LOCAL_WHEELHOUSE`` wins when set (installed-wheel acceptance
     runs).  Otherwise a wheelhouse staged beside the running CLI install is
     used, so a locally installed build resolves its own unpublished wheels
     instead of pinning a PyPI version that does not exist.

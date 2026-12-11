@@ -119,6 +119,9 @@ from scripts.module_conventions._core_ast import (
     _string_list as _string_list,
 )
 from scripts.module_conventions._core_ast import (
+    _string_module_identities as _string_module_identities,
+)
+from scripts.module_conventions._core_ast import (
     _uses_name as _uses_name,
 )
 from scripts.module_conventions._core_ast import (
@@ -185,7 +188,25 @@ from scripts.module_conventions._core_corpus import (
     _StrictSafeLoader as _StrictSafeLoader,
 )
 from scripts.module_conventions._core_corpus import (
+    accepted_prefix as accepted_prefix,
+)
+from scripts.module_conventions._core_corpus import (
     load_corpus as load_corpus,
+)
+from scripts.module_conventions._core_corpus import (
+    module_env_prefix as module_env_prefix,
+)
+from scripts.module_conventions._core_corpus import (
+    module_packages as module_packages,
+)
+from scripts.module_conventions._core_corpus import (
+    module_setting_prefixes as module_setting_prefixes,
+)
+from scripts.module_conventions._core_corpus import (
+    module_stems as module_stems,
+)
+from scripts.module_conventions._core_corpus import (
+    package_prefix as package_prefix,
 )
 
 ALLOWED_TEMPLATE_DIRS = ("account", "admin")
@@ -233,28 +254,28 @@ VENDOR_CREDENTIAL_DEFAULTS: dict[str, dict[str, str]] = {
 # reasoned.  These entries are a separate table from
 # :data:`SETTING_NAME_EXCEPTIONS`: they constrain an option's *default value*,
 # not its setting name.
-QUICKSCALE_ENV_VAR_DEFAULT_EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
+QS_ENV_VAR_DEFAULT_EXCEPTIONS: dict[str, dict[str, dict[str, str]]] = {
     "backups": {
         "remote_access_key_id_env_var": {
-            "default": "QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID",
+            "default": "QS_BACKUPS_REMOTE_ACCESS_KEY_ID",
             "why": "backups' own private artifact store stays distinct from "
             "storage's media credentials and the ambient AWS_* provider chain",
         },
         "remote_secret_access_key_env_var": {
-            "default": "QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY",
+            "default": "QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY",
             "why": "backups' own private artifact store stays distinct from "
             "storage's media credentials and the ambient AWS_* provider chain",
         },
     },
     "billing": {
         "webhook_secret_env_var": {
-            "default": "QUICKSCALE_BILLING_WEBHOOK_SECRET",
+            "default": "QS_BILLING_WEBHOOK_SECRET",
             "why": "the webhook secret is QuickScale-defined, not a vendor name",
         },
     },
     "notifications": {
         "webhook_secret_env_var": {
-            "default": "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET",
+            "default": "QS_NOTIFICATIONS_WEBHOOK_SECRET",
             "why": "the webhook secret is QuickScale-defined, not a vendor name",
         },
     },
@@ -342,8 +363,8 @@ GENERATOR_TEMPLATE_ROOT = "generator/templates/"
 
 
 def _setting_name_module(attribute: str) -> str | None:
-    """Return the module a QUICKSCALE_<MODULE>_* name belongs to, if any."""
+    """Return the module a QUICKSCALE_<MODULE>_* or QS_<MODULE>_* name belongs to."""
     for module in MODULE_LAYERS:
-        if attribute.startswith(f"QUICKSCALE_{module.upper()}_"):
+        if accepted_prefix(attribute, module_setting_prefixes(module)) is not None:
             return module
     return None

@@ -9,6 +9,7 @@ from quickscale_core.runtime.manifest import (
     ResolvedOptions,
     build_generic_manifest_spec,
 )
+from quickscale_modules_storage._public_url import django_media_url, media_url_suffix
 
 
 def _cloud_storage_settings(resolved: ResolvedOptions) -> dict[str, Any]:
@@ -32,11 +33,11 @@ def _cloud_storage_settings(resolved: ResolvedOptions) -> dict[str, Any]:
     }
     storage_options: dict[str, Any] = {
         "querystring_auth": querystring_auth,
-        # Never replace an existing object: fixed upload_to prefixes are shared
-        # across organizations, so an overwrite would substitute another
-        # tenant's media.  The module-owned backend also gives every save a
-        # fresh key, closing the check-then-write race that file_overwrite
-        # alone leaves open between concurrent uploads.
+        # Never replace an existing object: two saves can still race to the
+        # same owner-scoped key, so an overwrite would substitute existing
+        # media.  The module-owned backend also gives every save a fresh key,
+        # closing the check-then-write race that file_overwrite alone leaves
+        # open between concurrent uploads.
         "file_overwrite": False,
         **optional_options,
     }
@@ -75,20 +76,34 @@ def _storage_post_hook(
     The manifest declares every option's default, normalization rule, check,
     projection, and derived setting — MEDIA_URL included, through the
     ``path_or_absolute_url`` kind whose blank handling resolves through the
-    option's own declared default.  This hook contributes only what the
-    declarative resolver cannot express: the ordered ``STORAGES`` composite
-    and provider filtering. The manifest owns cloud-only scalar aliases.
+    option's own declared default.  This hook contributes what the declarative
+    resolver cannot express: the ordered ``STORAGES`` composite, provider
+    filtering, and the neutral public media projections (``PUBLIC_MEDIA_URL``,
+    Django's slash-terminated ``MEDIA_URL`` path and ``MEDIA_URL_SUFFIX``). The
+    manifest owns cloud-only scalar aliases.
     """
     settings = dict(spec.settings)
+    # Django requires MEDIA_URL to end in "/", so its setting carries only the
+    # slash-terminated path base; the authored query and fragment stay in the
+    # neutral suffix the public URL builder appends after the joined key.
+    media_url = str(resolved.media_url)
+    settings["MEDIA_URL"] = django_media_url(media_url)
+    settings["MEDIA_URL_SUFFIX"] = media_url_suffix(media_url)
+    # The generated enforcing CSP reads this neutral public media base, so a
+    # core template names no module setting. It is the configured public base
+    # alone; the generated base settings add an absolute MEDIA_URL's origin
+    # beside it.
+    settings["PUBLIC_MEDIA_URL"] = str(resolved.public_base_url).strip()
     if resolved.backend in {"s3", "r2"}:
         settings.update(_cloud_storage_settings(resolved))
 
     # Rule 41: storage owns the one shared Markdownx editor mount, so its
     # global settings live here and no consumer module writes them.  The
-    # upload path is the vendor's neutral default and does not depend on
-    # which modules are installed.  The accepted upload types are the
-    # vendor's minus SVG: the shared upload decodes every file, and an SVG
-    # is an active document on the site's origin.
+    # media path stays the vendor's neutral default for any vendor form; the
+    # shared staff upload allocates its owner-scoped key through storage's
+    # builder.  The accepted upload types are the vendor's minus SVG: the
+    # shared upload decodes every file, and an SVG is an active document on
+    # the site's origin.
     settings["MARKDOWNX_MARKDOWN_EXTENSIONS"] = [
         "markdown.extensions.fenced_code",
         "markdown.extensions.tables",
@@ -117,7 +132,6 @@ def _storage_post_hook(
             settings=settings,
             pre_home_url_includes=(),
             url_includes=editor_includes,
-            spa_routes=(),
             managed_files=spec.managed_files,
             throttle_scopes=spec.throttle_scopes,
         )
@@ -128,7 +142,6 @@ def _storage_post_hook(
         settings=settings,
         pre_home_url_includes=spec.pre_home_url_includes,
         url_includes=spec.url_includes,
-        spa_routes=spec.spa_routes,
         managed_files=spec.managed_files,
         throttle_scopes=spec.throttle_scopes,
     )

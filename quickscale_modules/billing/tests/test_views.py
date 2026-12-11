@@ -501,9 +501,9 @@ def test_plan_list_view_is_public_and_returns_only_active_recurring_plans(
 
 
 @pytest.mark.django_db
-@override_settings(QUICKSCALE_BILLING_PLANS_PER_PAGE=1)
+@override_settings(QS_BILLING_PLANS_PER_PAGE=1)
 def test_plan_list_view_reads_plans_per_page_setting(client: Client) -> None:
-    """PlanListView pages by QUICKSCALE_BILLING_PLANS_PER_PAGE (rule 9)."""
+    """PlanListView pages by QS_BILLING_PLANS_PER_PAGE (rule 9)."""
     _create_recurring_plan(
         slug="starter-monthly",
         price_id="price_starter_monthly",
@@ -604,6 +604,36 @@ def test_billing_dashboard_view_renders_for_authenticated_users(
     assert "Dashboard entry 01" not in content
     assert 'id="billing-root"' in content
     assert 'data-view="dashboard"' in content
+    assert 'class="qs-card"' in content
+    assert "qs-btn-primary" in content
+    assert "quickscale_billing/css/billing.css" not in content
+
+
+@pytest.mark.django_db
+def test_billing_dashboard_view_without_subscription_links_every_plans_cta_to_pricing(
+    user,
+    organization,
+) -> None:
+    from quickscale_modules_orgs.models import (
+        OrgRole,
+        OrganizationMembership,
+    )
+
+    OrganizationMembership.objects.update_or_create(
+        user=user, organization=organization, role=OrgRole.OWNER
+    )
+    request = RequestFactory().get("/billing/dashboard/")
+    request.user = user
+    request.org = organization
+
+    response = billing_views.BillingDashboardView.as_view()(request)
+    response.render()
+    content = response.content.decode("utf-8")
+
+    assert response.status_code == 200
+    assert "No active subscription" in content
+    assert "{{" not in content
+    assert content.count('href="/billing/pricing/"') == 2
 
 
 @pytest.mark.django_db
@@ -649,6 +679,9 @@ def test_pricing_page_view_is_public_and_render(client: Client) -> None:
     assert "500 credits" in content
     assert "Sign in to purchase" in content
     assert f'href="{resolve_url(settings.LOGIN_URL)}?next=/billing/pricing/"' in content
+    assert 'class="qs-card"' in content
+    assert "qs-btn-primary" in content
+    assert "quickscale_billing/css/billing.css" not in content
 
 
 @pytest.mark.django_db
@@ -724,6 +757,7 @@ def test_pricing_page_view_renders_empty_state_when_no_active_plans(
 
     assert response.status_code == 200
     assert "No billing plans are active right now." in content
+    assert 'class="qs-empty"' in content
 
 
 @pytest.mark.django_db
@@ -733,10 +767,8 @@ def test_billing_config_view_returns_publishable_key_without_secret_key(
     monkeypatch: pytest.MonkeyPatch,
     settings,
 ) -> None:
-    monkeypatch.setattr(
-        settings, "QUICKSCALE_BILLING_PUBLISHABLE_KEY", "pk_test_phase_6a"
-    )
-    monkeypatch.setattr(settings, "QUICKSCALE_BILLING_SECRET_KEY", "sk_test_phase_6a")
+    monkeypatch.setattr(settings, "QS_BILLING_PUBLISHABLE_KEY", "pk_test_phase_6a")
+    monkeypatch.setattr(settings, "QS_BILLING_SECRET_KEY", "sk_test_phase_6a")
 
     request = RequestFactory().get("/billing/api/config/")
     request.user = user
@@ -763,12 +795,12 @@ def test_billing_config_view_returns_500_for_missing_or_blank_publishable_key(
     publishable_key_value: str | None,
     organization,
 ) -> None:
-    monkeypatch.setattr(settings, "QUICKSCALE_BILLING_SECRET_KEY", "sk_test_phase_6a")
+    monkeypatch.setattr(settings, "QS_BILLING_SECRET_KEY", "sk_test_phase_6a")
     if publishable_key_value is None:
-        monkeypatch.setattr(settings, "QUICKSCALE_BILLING_PUBLISHABLE_KEY", "")
+        monkeypatch.setattr(settings, "QS_BILLING_PUBLISHABLE_KEY", "")
     else:
         monkeypatch.setattr(
-            settings, "QUICKSCALE_BILLING_PUBLISHABLE_KEY", publishable_key_value
+            settings, "QS_BILLING_PUBLISHABLE_KEY", publishable_key_value
         )
 
     request = RequestFactory().get("/billing/api/config/")
@@ -1170,7 +1202,7 @@ def test_credit_transactions_view_uses_fixed_page_size_without_client_override(
 
 
 @pytest.mark.django_db
-@override_settings(QUICKSCALE_BILLING_TRANSACTIONS_PER_PAGE=2)
+@override_settings(QS_BILLING_TRANSACTIONS_PER_PAGE=2)
 def test_credit_transactions_view_reads_transactions_per_page_setting(
     client: Client,
     user,
@@ -1178,7 +1210,7 @@ def test_credit_transactions_view_reads_transactions_per_page_setting(
     org_context,
     mock_org_resolution,
 ) -> None:
-    """The ledger list pages by QUICKSCALE_BILLING_TRANSACTIONS_PER_PAGE."""
+    """The ledger list pages by QS_BILLING_TRANSACTIONS_PER_PAGE."""
     for index in range(5):
         _create_credit_transaction(
             user=user,
@@ -1712,6 +1744,8 @@ def test_purchase_return_views_are_public_and_render(
     assert 'id="billing-purchase-root"' in content
     assert 'id="billing-subscription-root"' not in content
     assert f'data-purchase-status="{expected_purchase_status}"' in content
+    assert 'class="qs-card"' in content
+    assert "quickscale_billing/css/billing.css" not in content
 
 
 @pytest.mark.parametrize(
@@ -1753,6 +1787,8 @@ def test_subscription_return_views_are_public_and_render(
     assert 'id="billing-subscription-root"' in content
     assert 'id="billing-purchase-root"' not in content
     assert f'data-subscription-status="{expected_subscription_status}"' in content
+    assert 'class="qs-card"' in content
+    assert "quickscale_billing/css/billing.css" not in content
 
 
 def test_billing_portal_return_view_is_public_and_render(client: Client) -> None:
@@ -1767,6 +1803,8 @@ def test_billing_portal_return_view_is_public_and_render(client: Client) -> None
     assert 'data-portal-status="return"' in content
     assert 'id="billing-purchase-root"' not in content
     assert 'id="billing-subscription-root"' not in content
+    assert 'class="qs-card"' in content
+    assert "quickscale_billing/css/billing.css" not in content
 
 
 @pytest.mark.django_db

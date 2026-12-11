@@ -15,6 +15,7 @@ import logging
 
 from django.http import HttpRequest
 
+from ._audit import organization_audit_ref
 from ._constants import DEBUG_AS_ORG_SESSION_KEY
 from .models import Organization
 from .permissions import is_platform_operator
@@ -41,7 +42,8 @@ def get_debug_as_org(request: HttpRequest) -> Organization | None:
     Looks up the org from the session key.  Returns ``None`` (and clears
     stale/invalid keys) when:
     * No debug session key is set.
-    * The stored org UUID does not match an existing ``Organization`` row.
+    * The stored org UUID does not match an existing ``Organization`` row
+      (the value is kept for the exit route's audit and never resolves).
     * The current user is not a superuser (defence-in-depth — clears the
       key and logs a warning).
     """
@@ -58,11 +60,24 @@ def get_debug_as_org(request: HttpRequest) -> Organization | None:
         request.session.pop(DEBUG_AS_ORG_SESSION_KEY, None)
         return None
 
-    # Resolve the org row.
+    # Resolve the org row.  A missing row never resolves; keep the session
+    # value so the operator's exit route can clear it and record the stable
+    # organization reference.
     try:
         organization = Organization.objects.get(pk=parsed)
     except Organization.DoesNotExist:
-        request.session.pop(DEBUG_AS_ORG_SESSION_KEY, None)
+        logger.warning(
+            "VIEW-AS organization missing actor=%s organization_ref=%s path=%s",
+            getattr(getattr(request, "user", None), "pk", None),
+            organization_audit_ref(parsed),
+            getattr(request, "path", "") or "",
+            extra={
+                "user_id": getattr(getattr(request, "user", None), "pk", None),
+                "org_id": str(parsed),
+                "organization_ref": organization_audit_ref(parsed),
+                "path": getattr(request, "path", "") or "",
+            },
+        )
         return None
 
     # Superuser-only invariant.
@@ -70,20 +85,36 @@ def get_debug_as_org(request: HttpRequest) -> Organization | None:
     if not is_platform_operator(user):
         request.session.pop(DEBUG_AS_ORG_SESSION_KEY, None)
         logger.warning(
-            "Cleared debug-as session for non-superuser",
+            "Cleared debug-as session for non-superuser actor=%s organization=%s "
+            "organization_ref=%s path=%s",
+            getattr(user, "pk", None),
+            organization.name,
+            organization_audit_ref(organization.pk),
+            getattr(request, "path", "") or "",
             extra={
                 "user_id": getattr(user, "pk", None),
                 "org_id": str(parsed),
+                "org_name": organization.name,
+                "organization_ref": organization_audit_ref(organization.pk),
+                "path": getattr(request, "path", "") or "",
             },
         )
         return None
 
     logger.debug(
-        "VIEW-AS resolved for request",
+        "VIEW-AS resolved for request actor=%s organization=%s "
+        "organization_ref=%s path=%s",
+        getattr(user, "pk", None),
+        organization.name,
+        organization_audit_ref(organization.pk),
+        getattr(request, "path", "") or "",
         extra={
             "user_id": getattr(user, "pk", None),
             "org_id": str(organization.pk),
+            "org_name": organization.name,
             "org_slug": organization.slug,
+            "organization_ref": organization_audit_ref(organization.pk),
+            "path": getattr(request, "path", "") or "",
         },
     )
     return organization
@@ -98,11 +129,19 @@ def set_debug_as_org(request: HttpRequest, organization: Organization) -> None:
     """
     request.session[DEBUG_AS_ORG_SESSION_KEY] = str(organization.pk)
     logger.info(
-        "VIEW-AS debug mode activated",
+        "VIEW-AS debug mode activated actor=%s organization=%s "
+        "organization_ref=%s path=%s",
+        getattr(request.user, "pk", None),
+        organization.name,
+        organization_audit_ref(organization.pk),
+        getattr(request, "path", "") or "",
         extra={
             "user_id": getattr(request.user, "pk", None),
             "org_id": str(organization.pk),
+            "org_name": organization.name,
             "org_slug": organization.slug,
+            "organization_ref": organization_audit_ref(organization.pk),
+            "path": getattr(request, "path", "") or "",
         },
     )
 
@@ -115,11 +154,33 @@ def clear_debug_as_org(request: HttpRequest) -> None:
     """
     org_id = request.session.pop(DEBUG_AS_ORG_SESSION_KEY, None)
     if org_id is not None:
+        parsed = _resolve_debug_org_id(org_id)
+        organization = "-"
+        organization_slug: str | None = None
+        organization_ref = organization_audit_ref(parsed) if parsed is not None else "-"
+        if parsed is not None:
+            target = (
+                Organization.objects.filter(pk=parsed).values("name", "slug").first()
+            )
+            if target is not None:
+                organization = target["name"]
+                organization_slug = target["slug"]
         logger.info(
-            "VIEW-AS debug mode exited",
+            "VIEW-AS debug mode exited actor=%s organization=%s "
+            "organization_ref=%s path=%s",
+            getattr(request.user, "pk", None),
+            organization,
+            organization_ref,
+            getattr(request, "path", "") or "",
             extra={
                 "user_id": getattr(request.user, "pk", None),
-                "org_id": org_id,
+                "org_id": str(parsed) if parsed is not None else None,
+                "org_name": organization if organization != "-" else None,
+                "org_slug": organization_slug,
+                "organization_ref": (
+                    organization_ref if organization_ref != "-" else None
+                ),
+                "path": getattr(request, "path", "") or "",
             },
         )
 

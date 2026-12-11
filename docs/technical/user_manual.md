@@ -22,6 +22,14 @@ quickscale plan <project_slug> --package <python_package>
 quickscale apply
 ```
 
+An explicit package name must be a lowercase Python identifier and must not shadow a reserved
+import or a generated scaffold path: names such as `django`, `tests` or `frontend` are refused
+before any project file is written. The same check applies to the package inferred from the slug,
+so `quickscale plan frontend` is refused when the prompt's default package is accepted; use
+`quickscale plan frontend --package backend_app` to keep the slug and choose a distinct package.
+See the [desired-state schema](plan-apply-system.md#schema-definitions) for the `project.package`
+contract.
+
 **Theme Selection**:
 
 QuickScale uses the `showcase_react` React + TypeScript SPA as its sole theme. The former `showcase_html` (pure HTML + CSS) secondary option has been removed. Plans created before the removal that specified `showcase_html` will fail closed on apply; switch to `showcase_react` or create a fresh configuration.
@@ -32,7 +40,7 @@ quickscale plan myapp
 # → Generates quickscale.yml with theme: showcase_react
 ```
 
-**Important**: Theme selection is one-time during project generation. Generated code is yours to own and customize - no updates or tracking after initialization, except the QuickScale-managed files (`<package>/settings/modules.py`, `<package>/urls_modules.py`, `<package>/quickscale_managed/`, `frontend/src/quickscaleSeam.d.ts`, `frontend/src/quickscaleSeam.keys.ts`, `frontend/src/quickscaleSeam.hooks.ts`, `.github/quickscale-ci-env`, and `quickscale-operations.md`), which apply, update, and remove regenerate; a local edit to any of them is reported as managed-file drift by `quickscale status`. The backend-managed social transport remains theme-agnostic, but only fresh `showcase_react` auto-generates the public page files; existing projects must adopt those public pages manually if they want them.
+**Important**: Theme selection is one-time during project generation. Generated code is yours to own and customize - no updates or tracking after initialization, except the QuickScale-managed files (`<package>/settings/modules.py`, `<package>/urls_modules.py`, `<package>/quickscale_managed/`, `frontend/src/quickscaleSources.css`, `frontend/src/quickscaleUi.css`, `frontend/src/quickscaleIslands.ts`, the generated `frontend/src/islands/quickscale/` Vite shims, `.github/quickscale-ci-env`, and `quickscale-operations.md`), which apply, update, and remove regenerate; a local edit to any of them is reported as managed-file drift by `quickscale status`. The backend-managed social transport remains theme-agnostic, but only fresh `showcase_react` auto-generates the public page files; existing projects must adopt those public pages manually if they want them.
 
 **Typical flow** to create and run a generated project:
 
@@ -41,7 +49,9 @@ quickscale plan myapp
 cd myapp             # Enter the created directory
 quickscale apply     # Apply from within the project directory
 poetry install
-poetry run python manage.py migrate
+# Schema work selects the one-shot privileged mode and clears the runtime URL;
+# the restricted runtime role cannot run DDL.
+QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" poetry run python manage.py migrate
 poetry run python manage.py runserver
 ```
 
@@ -121,7 +131,7 @@ quickscale down                  # Stop services
 ```
 
 **Note on Docker auto-start:**
-- Any `quickscale apply` with `docker.start: true` and no `--no-docker` flag → QuickScale runs Docker startup and then migrations in the backend container
+- With `docker.start: true` and no `--no-docker` flag, apply follows the [Docker startup admission rules](docker_workflows.md#auto-start-behavior) before starting services and running container migrations.
 - Existing-project `quickscale apply` with `docker.start: false` → QuickScale skips Docker startup but still runs local migrations after dependency refresh
 - Fresh-project `quickscale apply` with `docker.start: false`, and any `quickscale apply --no-docker` run, leave startup as a manual step
 - After `quickscale down`, services stay stopped until you run `quickscale up` or another qualifying `quickscale apply`
@@ -132,7 +142,7 @@ See [roadmap.md](./roadmap.md) for historical implementation context and follow-
 
 > **Status**: ✅ Available — `quickscale update`, `quickscale push --module <name>`, `quickscale status`, and `quickscale remove <module>`
 >
-> These commands manage installed modules while keeping manual `git subtree` flows available for advanced recovery scenarios.
+> These commands manage installed modules; they wrap the git-subtree mechanics, and running `git subtree` by hand is unsupported for module management.
 
 ```bash
 # Check installed modules and project status
@@ -148,7 +158,7 @@ quickscale remove blog
 quickscale push --module blog
 ```
 
-**Note**: Initial module embedding is handled by running `quickscale plan`, entering the generated directory, and then running `quickscale apply`. Manual `git subtree` commands remain useful for advanced debugging and recovery.
+**Note**: Initial module embedding is handled by running `quickscale plan`, entering the generated directory, and then running `quickscale apply`. If an update is interrupted, rerun `quickscale update`; it resumes the journaled transaction. Manual `git subtree` commands are unsupported for module management.
 
 See [decisions.md: CLI Command Matrix](./implementation_contract.md#cli-command-matrix) for the authoritative command list.
 
@@ -178,24 +188,37 @@ Before the first pull, the update also resolves each module's immutable
 `splits/<module>-module/<version>` tag for the running QuickScale version and requires the split
 branch tip to carry the same tree. A missing tag or a branch that moved after sealing stops the
 update before any module is touched, so a fixed version label cannot silently change content. After
-the pulls, it refreshes `poetry.lock` once for the whole updated set.
+the pulls, it refreshes `poetry.lock` once for the whole updated set. When a fix must reach an
+existing or migrated site before publication, follow the
+[downstream-site re-entry note](publish_procedure.md#downstream-site-re-entry): a module fix is
+republished and its unpublished seal tag is recreated, a core or UI fix rebuilds the wheel and
+re-locks, and a generated-file fix is adopted by hand and recorded with
+`--confirm-contract-adoption`.
 
 An update journals the whole set before the first pull: `.quickscale/update-journal.yml` records
-the pre-update commit and every module's target while the update writes `.quickscale/state.yml`
-once and commits the set once. If the process is killed mid-set, the next `quickscale update`
-restores the transaction's tracking files to the recorded baseline, keeps any module already at its
-target, pulls the rest, and finalizes the set; it never re-pulls an already merged split commit.
-Clear a stale `.quickscale/state.lock` first, as for any interrupted QuickScale command. While the
-journal exists, `quickscale apply` and `quickscale deploy railway` refuse and ask you to update
-first.
+the pre-update commit, every module's target and the digest of each tracking file and module tree
+the update writes, while the update writes `.quickscale/state.yml` once and commits the set once. If the
+process is killed mid-set, the next `quickscale update` restores the transaction's tracking files
+to the recorded baseline, keeps any module already at its target, pulls the rest, and finalizes
+the set; it never re-pulls an already merged split commit. The resume refuses a commit or an
+unrecorded change to a file it would restore, so later operator work is never overwritten. A crash
+that lands between a tracking-file write and its recorded digest makes the next resume refuse that
+path rather than guess; reconcile or revert it manually. Clear a stale `.quickscale/state.lock`
+first, as for any interrupted QuickScale command. While the journal exists, `quickscale apply`,
+`quickscale deploy railway` and `quickscale remove` refuse and ask you to update first. `quickscale
+apply` and `quickscale deploy railway` repeat that check under the project lock before any write or
+remote dispatch, and deploy also refuses a pending apply recovery ledger there. A pending apply
+recovery ledger similarly makes `quickscale update` refuse until `quickscale apply` resumes or clears
+it.
 
 | Project part | Changed by `quickscale update`? | Notes |
 | --- | --- | --- |
 | `modules/<name>/` — module code, including its Django templates and static files | Yes | Local edits are unsupported; `quickscale update` refuses and lists them unless `--allow-local-changes` is passed. |
-| Managed wiring and generated pages — `<package>/settings/modules.py`, `<package>/urls_modules.py`, `<package>/quickscale_managed/`, `frontend/src/quickscaleSeam.d.ts`, `frontend/src/quickscaleSeam.keys.ts`, `frontend/src/quickscaleSeam.hooks.ts`, `.github/quickscale-ci-env`, and `quickscale-operations.md` | Yes | QuickScale-owned; never edit them. `quickscale status` reports a local edit as managed-file drift. |
-| `frontend/` — the React app | Never, except the managed `frontend/src/quickscaleSeam.d.ts`, `frontend/src/quickscaleSeam.keys.ts`, and `frontend/src/quickscaleSeam.hooks.ts` above | Copied once at generation. New theme features reach existing projects only by manual adoption or migration. |
+| Managed wiring and generated pages — `<package>/settings/modules.py`, `<package>/urls_modules.py`, `<package>/quickscale_managed/`, `frontend/src/quickscaleSources.css`, `frontend/src/quickscaleUi.css`, `frontend/src/quickscaleIslands.ts`, `frontend/src/islands/quickscale/`, `.github/quickscale-ci-env`, and `quickscale-operations.md` | Yes | QuickScale-owned; never edit them. `quickscale status` reports a local edit as managed-file drift. |
+| Marker-paired managed regions inside `Makefile`, `.github/workflows/ci.yml`, and `docker-compose.yml` | The region body only | The surrounding lines stay yours. `quickscale status` reports a missing marker pair or a modified region body as region drift. |
+| `frontend/` — the build-time asset layer | Never, except the managed `frontend/src/quickscaleSources.css`, `frontend/src/quickscaleUi.css`, `frontend/src/quickscaleIslands.ts` and `frontend/src/islands/quickscale/` above | Copied once at generation. New theme features reach existing projects only by manual adoption or migration. |
 | `templates/` — generated `base.html`, error pages, and any overrides of module templates | Never | Module pages extend your `base.html`, which loads the token source from Vite in DEBUG and the compiled React stylesheet otherwise; shell changes in new releases arrive as manual adoption steps. An override hides every later change to the module template it replaces. |
-| Other generated files (`settings/base.py`, `Dockerfile`, `start.sh`, `predeploy.sh`, CI) | Never | Changes arrive as documented adoption steps; `quickscale status` reports contract-vintage gaps. |
+| Other generated files (`settings/base.py`, `Dockerfile`, `start.sh`, `predeploy.sh`, `gunicorn.conf.py`, CI) | Never | Changes arrive as documented adoption steps; `quickscale status` reports contract-vintage gaps. |
 | Project-owned apps (for example a `properties` app) | Never | Yours entirely. |
 
 **Contract-vintage enforcement.** Before `quickscale update`, an existing-project `quickscale
@@ -204,23 +227,60 @@ compares the adopted contract steps recorded in `.quickscale/state.yml` with the
 generated-project declaration and each installed module's declared step id. An old or
 unknown legacy project stops before mutation and names each outstanding generated-project step and
 each incompatible module or command, with its minimum and manual adoption steps. Fresh projects
-without state keep the normal generation flow.
+without state keep the normal generation flow. A step classified `managed` or `region` does not
+stop `quickscale apply` or `quickscale update`: the command rewrites that managed file or
+marker-paired region and records the step itself. A `package` step does not stop a command whose
+project carries it: its change ships entirely inside `quickscale-core`, so the project's declared
+lockstep pin is its proof. `quickscale apply` or `quickscale update` records it with no flag once
+the pin's floor reaches the step's `package_minimum` release; an older or unreadable pin leaves it
+outstanding and the refusal names the required `quickscale-core` version. An `informational` step
+changes no generated-project runtime behavior and records with no flag, and a `manual` step records
+with no flag when every applicable target of its declared content/hash check verifies. An
+unsatisfied `package` step, or a manual check that still fails and that the command cannot write,
+blocks a plain run and names the step and each failing file.
 
-After completing every named adoption step, repeat the command with
-`--confirm-contract-adoption` to record the adopted vintage in `.quickscale/state.yml`, or with
-`--acknowledge-contract-vintage` to proceed for that invocation only. Neither flag rewrites the
+`quickscale apply` and `quickscale update` record the steps they can prove in the same run: the
+verified manual steps, the informational steps, any package step the installed pin proves, and the
+managed/region steps the command wrote. The plain run advances `project_contract` when every
+declared project step is recorded. `quickscale deploy railway --confirm-contract-adoption` records
+the verified manual steps, the informational steps, and any package step the pin proves; deploy
+writes no managed file or region, so those steps stay outstanding for the next apply or update.
+
+`--confirm-contract-adoption` lets a command proceed for that invocation while a manual check still
+fails: it records only the steps whose check passes, leaves every failing step unrecorded, and names
+each failing target. `--acknowledge-contract-vintage` also proceeds for that invocation, but it
+asserts nothing about the ledger: the command still records only the steps its automatic path can
+prove. Neither flag records a step the project does not carry. A check may name several targets,
+and the step passes only while every target verifies. A check that declares `requires_modules` applies only
+while every named module is installed and is re-verified even after its step is recorded; the
+`sa486-tenant-isolation-lane-v3` step names `orgs`, so a project with orgs must carry the whole generated tenant-isolation
+lane — `tests/conftest.py`, `tests/test_tenant_isolation.py`, the `Makefile`
+`test-tenant-isolation` target, the `.github/workflows/ci.yml` tenant-isolation job, and the
+production serving contract in `<package>/settings/production.py` — before it is recorded and on
+every later contract check. The `sa320c-project-blocks` step names `orgs` too and requires the generated CI job.
+A manual step that names an embedded module's own source is verified after `quickscale update`
+pulls the module, so the update can install the implementation and records the step only once
+the new source is in place. `quickscale status` lists any recorded step whose declared targets no
+longer verify under `Recorded steps failing their content check`, so a target edited after
+adoption stays visible. A step that changes a project-owned file (CI,
+tests, docs, or a lockfile) can never be classified `package`: the pin proves a version, not those
+files, so it is `informational` when it changes no runtime behavior or `manual` with a check when
+it does.
+
+Neither flag rewrites the
 user-owned generated files an adoption step names, but for `quickscale update` and `quickscale
-apply` the confirming option also regenerates the QuickScale-managed files (`<package>/settings/modules.py`,
-`<package>/urls_modules.py`, `<package>/quickscale_managed/`, `frontend/src/quickscaleSeam.d.ts`,
-`frontend/src/quickscaleSeam.keys.ts`, `frontend/src/quickscaleSeam.hooks.ts`,
+apply` the automatic and confirming paths regenerate the QuickScale-managed files (`<package>/settings/modules.py`,
+`<package>/urls_modules.py`, `<package>/quickscale_managed/`,
+`frontend/src/quickscaleSources.css`, `frontend/src/quickscaleUi.css`,
+`frontend/src/quickscaleIslands.ts`, the generated `frontend/src/islands/quickscale/` Vite shims,
 `.github/quickscale-ci-env`, and `quickscale-operations.md`)
 from the installed modules — which is how an adoption step whose
-deliverable is managed wiring, such as the SA217 settings schema, completes. Such a step therefore
+deliverable is managed wiring, such as the generated settings schema, completes. Such a step therefore
 runs in this order: make and commit the manual edit (`quickscale update` refuses a dirty tree),
-then run `quickscale update --confirm-contract-adoption`, which updates the embedded modules,
-regenerates the wiring, and records the adoption; a confirmed no-delta `quickscale apply`
-regenerates the wiring the same way. Only the recording option advances `project_contract`, and
-once it does, the project needs no flag again until a later vintage increase.
+then run the command; `quickscale update` updates the embedded modules,
+regenerates the wiring, and records the adoption; a no-delta `quickscale apply` also
+regenerates the wiring when a managed, region, informational, or verified manual step is pending,
+or a present managed region's body drifted, with no flag.
 
 For the shared-design step declared in the project-level contract, adopt all of the following
 project-owned generated-file changes before recording adoption or using
@@ -232,58 +292,68 @@ project-owned generated-file changes before recording adoption or using
    choice; `base.html` also restores the persisted theme before paint.
 2. Compare and adopt the current `frontend/vite.config.ts` static proxy and exact-Host rules. Vite
    must serve `/static/frontend/` itself while forwarding other Django-owned `/static` paths to
-   Django. It derives `http://localhost:<QUICKSCALE_FRONTEND_HOST_PORT>` when the full origin is
+   Django. It derives `http://localhost:<QS_FRONTEND_HOST_PORT>` when the full origin is
    blank, rejects a missing Host, and rejects every differing HTTP/WebSocket Host, including Vite's
    normal localhost and IP exceptions.
 3. Compare and adopt the current `<package>/settings/local.py` definitions of
-   `QUICKSCALE_FRONTEND_HOST_PORT` and `QUICKSCALE_FRONTEND_ORIGIN`. Django uses the full
+   `QS_FRONTEND_HOST_PORT` and `QS_FRONTEND_ORIGIN`. Django uses the full
    browser-visible Vite origin when it renders the DEBUG stylesheet URL for both React and module
    pages, and rejects a non-canonical value instead of rendering a broken URL.
 4. Compare and adopt the current `docker-compose.yml` frontend workflow. It runs `pnpm build`
-   before `pnpm dev`, publishes `${QUICKSCALE_FRONTEND_HOST_PORT:-5173}:5173`, passes the port and
+   before `pnpm dev`, publishes `${QS_FRONTEND_HOST_PORT:-5173}:5173`, passes the port and
    optional full origin to Vite and Django, probes Vite with the effective origin's Host, and waits
    for the Vite-served stylesheet before the backend starts.
 5. With DEBUG enabled, run `pnpm dev` in `frontend/`. For non-DEBUG deployments, run `pnpm build`
    so `static/frontend/assets/index.css` exists.
 
-For the design-layer step declared in the project-level contract, adopt all of the following
-project-owned changes before recording adoption or using `--acknowledge-contract-vintage`:
+For the Tailwind 4 design-layer steps declared in the project-level contract, adopt all of the
+following project-owned changes before recording adoption or using
+`--acknowledge-contract-vintage`:
 
-1. Create `frontend/design/` and move the current design source into it: `tokens.css` receives the
-   current `frontend/src/index.css` content (Tailwind directives plus the `:root`/`.dark` custom
-   properties), and `tailwind.preset.js` receives the current `frontend/tailwind.config.js`
-   `darkMode`, `theme`, and `plugins` values. Add `fonts/` for project webfonts and `brand/` for
-   brand assets when you need them.
-2. Reduce `frontend/src/index.css` to `@import "../design/tokens.css";` and `frontend/tailwind.config.js`
-   to a config whose `presets` consume `./design/tailwind.preset.js` while its `content` globs stay
-   in the entry config.
-3. Preserve relative references while moving the design. A `url()` or `@import` target that was
+1. Keep `frontend/design/tokens.css` as the one design source: it carries the Tailwind 4 entry
+   (`@import "tailwindcss";`), the `@theme inline` mapping, and the `oklch()` `:root`/`.dark`
+   custom properties. Add `fonts/` for project webfonts and `brand/` for brand assets when you
+   need them.
+2. Reduce `frontend/src/index.css` to imports of `../design/tokens.css`,
+   `./quickscaleSources.css`, and `./quickscaleUi.css`, then add `@tailwindcss/vite` to the dev dependencies and to
+   `frontend/vite.config.ts`'s `plugins`, and remove the old `tailwind.config.js` and
+   `postcss.config.js`; Tailwind 4 reads neither.
+3. Adopt the current `Dockerfile` frontend-builder stage: install with the working directory at
+   `frontend/` so Corepack reads the pinned `packageManager`, then copy the whole project context
+   to `/app` before `pnpm run build`, so Tailwind's managed `@source` paths for `templates/` and
+   each embedded `modules/<name>/` exist in the production image build. `quickscale update` never
+   rewrites the Dockerfile.
+4. Preserve relative references while moving the design. A `url()` or `@import` target that was
    relative to `frontend/src/` resolves one directory off after the move, so rebase it to the
-   equivalent `../src/...` path (or move the referenced file into `frontend/design/`), and rebase
-   relative JavaScript module specifiers in the Tailwind config the same way. Do not rebase
-   Tailwind `content` globs: they resolve against the `frontend/` working directory, so rewriting
-   them would break content scanning. The maintainer migration blocks and names any reference it
-   cannot preserve instead of silently dropping a design resource.
-4. Keep future color, radius, font, and brand changes in `frontend/design/`: nothing overwrites
+   equivalent `../src/...` path (or move the referenced file into `frontend/design/`). The
+   maintainer migration blocks and names any reference it cannot preserve instead of silently
+   dropping a design resource.
+5. Keep future color, radius, font, and brand changes in `frontend/design/`: nothing overwrites
    that folder on an upgrade or `quickscale apply` run, so it is the one design source for the
    React host and the Django-rendered shell.
+6. Do not edit `frontend/src/quickscaleSources.css` or `frontend/src/quickscaleUi.css` by hand.
+   `quickscale apply` and `quickscale update` regenerate them from the embedded module set and
+   the installed QuickScale version. The kit classes are compiled into the theme entry, and the
+   generated `templates/base.html` renders its header, main region, flash messages and footer
+   through the `qs_ui` partials; an existing project adopts that shell and the kit
+   `FORM_RENDERER` through the `sa376b-kit-base-shell-form-renderer` contract step.
 
 Both stylesheet paths originate from the project-owned `frontend/design/tokens.css`: change colors and
 radii there once, then keep Vite running for local development or rebuild for deployment. Module
-styles consume those variables and do not require Tailwind to scan module templates. The default
-browser-facing Vite port remains 5173; set `QUICKSCALE_FRONTEND_HOST_PORT` to a canonical decimal
+styles consume those variables; Tailwind scans project and embedded-module templates through the
+generated `@source` list, so a utility written there is emitted. The default
+browser-facing Vite port remains 5173; set `QS_FRONTEND_HOST_PORT` to a canonical decimal
 from 1 through 65535 when Docker must publish a different host port. With a blank
-`QUICKSCALE_FRONTEND_ORIGIN`, both servers derive
-`http://localhost:<QUICKSCALE_FRONTEND_HOST_PORT>` and accept only that exact Host. Set the full
+`QS_FRONTEND_ORIGIN`, both servers derive
+`http://localhost:<QS_FRONTEND_HOST_PORT>` and accept only that exact Host. Set the full
 origin when the browser reaches Vite through another hostname or an HTTPS development tunnel. Use
 a canonical HTTP(S) origin with no path, query, fragment, or user information.
 
 **Keeping the frontend separate from updates.** It already is: `frontend/` is your code and no
-QuickScale command rewrites it, except the managed `frontend/src/quickscaleSeam.d.ts`,
-`frontend/src/quickscaleSeam.keys.ts`, and `frontend/src/quickscaleSeam.hooks.ts` that apply,
-update, and remove regenerate. What can still change under it is the backend it calls — module API
-responses such as `/orgs/api/`, `/forms/api/<slug>/`, and the CRM API, and the page configuration
-Django passes to the React bundle through `window.__QUICKSCALE__`. Keep the frontend in the same
+QuickScale command rewrites it, except the managed `frontend/src/quickscaleSources.css`,
+`frontend/src/quickscaleUi.css`, `frontend/src/quickscaleIslands.ts` and
+`frontend/src/islands/quickscale/` that apply, update, and remove regenerate. What can still
+change under it is the backend it calls — module services and the optional JSON APIs. Keep the frontend in the same
 repository and deploy: the Dockerfile builds it into `static/frontend/` and Django serves it on the
 same domain, so session cookies and CSRF work without configuration. Moving it to a separate
 repository or host adds CORS, cookie-domain, and `CSRF_TRUSTED_ORIGINS` configuration and a second
@@ -293,9 +363,18 @@ deploy to coordinate, and it does not remove the dependency on module APIs.
 (see [module-extension.md](./module-extension.md)). When you do need a template override, copy the
 module template into the project's `templates/` directory at the same relative path — for example,
 `modules/auth/.../templates/account/login.html` becomes `templates/account/login.html`. Django
-searches `templates/` before module templates, so your copy wins. The cost is drift: your copy no
+searches `templates/` before module templates, so your copy wins. The path is the one under the
+module's own `templates/` folder, which starts with the module's app label, not its Python package
+name: the blog's post list is `templates/quickscale_blog/post_list.html`, not
+`templates/quickscale_modules_blog/...`. A copy at the wrong path changes nothing and raises no
+error, so after adding one, load the page and confirm your edit shows. The cost is drift: your copy no
 longer receives the module's fixes to that template, including security and accessibility fixes,
-and nothing warns you. Override as few templates as possible, keep a list of them, and do not
+and nothing warns you. Only the copied file freezes: the kit tags it calls (`{% qs_header %}` and
+the other `qs_ui` partials) and any module template it includes (such as the blog's
+`_post_card.html`) still come from the module and the installed QuickScale version, so they keep
+changing on upgrade unless you copy them too. To undo an override, delete your copy; the module's
+current template serves the page from the next restart or deploy, and your edits survive only in
+Git history. Override as few templates as possible, keep a list of them, and do not
 override a template only to restyle it. Module pages extend your `base.html`, so change shared
 colors and radii in `frontend/design/tokens.css`, change shell structure in `base.html`, run `pnpm dev`
 for DEBUG development or rebuild for deployment, and leave each page's own styling to the module
@@ -310,7 +389,8 @@ and renders nothing.
 **After every update:**
 
 1. Run the project's test suite, including frontend tests.
-2. Exercise the React pages that call module APIs (orgs, forms, CRM, and any project API).
+2. Exercise the pages that use the updated modules, including any project page or island that
+   calls a module API (orgs, forms, CRM, and any project API).
 3. For each overridden template, compare your copy with the updated module version
    (`git diff <commit-before-update> -- modules/<name>/templates/` shows what changed) and port
    relevant changes.
@@ -328,16 +408,23 @@ and renders nothing.
 # Create configuration interactively
 quickscale plan myapp
 
+# Take the wizard defaults without prompting
+quickscale plan myapp --yes
+
 # Save to custom location
 quickscale plan myapp --output ./configs/myapp.yml
 
-# Overwrite existing config
-quickscale plan myapp --overwrite
+# Overwrite existing config: rerun the wizard and answer the "Overwrite?" prompt
+quickscale plan myapp
 ```
+
+`quickscale plan` asks before replacing an existing `quickscale.yml`. `--yes` takes each
+prompt's declared default, and the overwrite prompt's default is No, so an unattended run
+cancels instead of overwriting the file.
 
 The wizard guides you through:
 1. **Theme selection**: The sole theme is `showcase_react` (the former `showcase_html` option has been removed). Fresh `showcase_react` generations scaffold Django-owned public `/social` and `/social/embeds` pages.
-2. **Module selection**: Select optional modules to include. In the current implementation line, implemented first-party modules include analytics, auth, backups, billing, blog, crm, forms, listings, notifications, social, and storage. Billing now participates in public `quickscale plan`, `quickscale.yml`, and `quickscale apply` flows, and fresh starter output links into the billing module's Django-owned `/billing/pricing/` (public) and `/billing/dashboard/` (authenticated) pages without generating a starter-owned billing React page. `quickscale apply` requires `auth` whenever billing is selected.
+2. **Module selection**: Select optional modules to include. In the current implementation line, implemented first-party modules include analytics, auth, backups, billing, blog, crm, forms, listings, notifications, orgs, social, and storage. Billing now participates in public `quickscale plan`, `quickscale.yml`, and `quickscale apply` flows, and fresh starter output links into the billing module's Django-owned `/billing/pricing/` (public) and `/billing/dashboard/` (authenticated) pages without generating a starter-owned billing React page. `quickscale apply` requires `auth` whenever billing is selected.
 3. **Docker configuration**: Configure Docker build/start options and optional first-start superuser creation
 
 **Generated `quickscale.yml` example**:
@@ -370,19 +457,28 @@ For `notifications`, local development keeps the default placeholder sender
 API-key env-var reference before re-running `quickscale apply`; otherwise apply
 stops instead of leaving a live-delivery target on the console backend.
 
-In the current release line, `backups` is the admin/ops-first safety option in that set: private local artifacts are the default, optional private remote offload is supported, and generated local Docker and Railway PostgreSQL projects use PostgreSQL 18 custom dumps as the real backup/restore path. JSON artifacts are export-only rather than restore inputs, admin download and validate stay local-file-only in v1, and the BackupPolicy admin page exposes a guarded restore action only for row-backed local artifacts already present on disk. Exact filename confirmation and the existing environment gate remain required, admin restore never materializes remote-only artifacts, and CLI restore keeps its existing syntax. Restore compatibility uses the recorded migration content identity, not a version label: every capture records the hashes of each installed module's applied migration files, a recorded artifact whose migration file is missing or has changed content — or that records no identity — is refused before `pg_restore` runs, and a backup that is behind the installed modules restores and migrates forward through the DR snapshot route because the direct restore surfaces do not run migrations. Backup and restore connect under the selected privileged connection's TLS settings — `sslmode`, `sslrootcert`, `sslcert`, `sslkey`, and `connect_timeout` reach `pg_dump` and `pg_restore` as libpq environment variables — so a deployment that requires verified TLS fails its backup instead of silently completing it in plaintext. That connection is `QUICKSCALE_BACKUP_DATABASE_URL` when a dedicated backup role is configured, otherwise the superuser `DATABASE_URL`; TLS parameters must be carried on that URL rather than only on `RUNTIME_DATABASE_URL`. On a CLI-managed Railway service the selected URL must be re-checked after `quickscale deploy railway`, which rewrites it without query parameters.
+In the current release line, `backups` is the admin/ops-first safety option in that set: private local artifacts are the default, optional private remote offload is supported, and generated local Docker and Railway PostgreSQL projects use PostgreSQL 18 custom dumps as the real backup/restore path. JSON artifacts are export-only rather than restore inputs, admin download and validate stay local-file-only in v1, and the BackupPolicy admin page exposes a guarded restore action only for row-backed local artifacts already present on disk when the process is not the serving web worker. Exact filename confirmation and the existing environment gate remain required, admin restore never materializes remote-only artifacts, and CLI restore keeps its existing syntax. Capture refuses while the database has an unapplied migration, so the recorded identity always describes the dump; run `quickscale manage migrate` locally or `./predeploy.sh` on a deployment, then capture again. Restore compatibility uses the recorded migration content identity, not a version label: every capture records the hashes of each installed module's applied migration files, a recorded artifact whose migration file is missing or has changed content — or that records no identity — is refused before `pg_restore` runs, and a backup that is behind the installed modules restores and migrates forward through the DR snapshot route because the direct restore surfaces do not run migrations; that forward migration runs in a fresh privileged command bound to the restored target, and the post-restore system check still runs under the restricted serving role. Before an in-place forward restore, the engine also compares the target's schema objects with the archive's definitions: a target table, view, sequence or enum/domain type the archive does not define — ignoring the tables every capture excludes — refuses the restore before `pg_restore` because it would survive the restore and make the migration that recreates it fail, so back up and remove those target-only objects and their migration-recorder rows after review, then retry — the forward migration recreates them; a target whose objects are all in the archive keeps working. Backup and restore connect under the selected privileged connection's TLS settings — `sslmode`, `sslrootcert`, `sslcert`, `sslkey`, and `connect_timeout` reach `pg_dump` and `pg_restore` as libpq environment variables — so a deployment that requires verified TLS fails its backup instead of silently completing it in plaintext. That connection is `QS_BACKUPS_DB_URL` when a dedicated backup role is configured, otherwise the superuser `DATABASE_URL`; TLS parameters must be carried on that URL rather than only on `QS_RUNTIME_DB_URL`. On a CLI-managed Railway service the selected URL must be re-checked after `quickscale deploy railway`, which rewrites it without query parameters. A capture or restore refuses when the backup URL names a different database than the running project, or reaches the same name through a different host or port; set `QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1` only when that host and port are documented proxy aliases of the same database, because the database name must still match, and the post-restore migration reuses the restore's guarded connection. A malformed backup URL reports only the variable name and the parse-error class and reason, never the URL or its credentials. The organization purge, a database restore and media sync take one PostgreSQL session advisory lock on the target database over the direct backup connection — `QS_BACKUPS_DB_URL` when set, otherwise `DATABASE_URL` — so those operations never overlap across hosts and two host spellings of one database contend for the same lock; that connection must be a direct session, not a transaction-mode pooler. A routed media sync uses the target service's `QS_BACKUPS_DB_URL`, `DATABASE_PUBLIC_URL` or `DATABASE_URL` for that lock when the target runtime supplies one, so the destination database excludes the copy; a target database that is reachable only on a private network refuses the sync rather than locking the source database. A lease file from an earlier release still blocks during the transition, and a refused operation reports that another lifecycle operation is running and asks the operator to wait.
 
-If you enable `backups` in a generated PostgreSQL project, you can restore a row-backed local artifact from the BackupPolicy admin page under those same confirmation and environment guards, or use the CLI when you need a stored artifact id restore:
+If you enable `backups` in a generated PostgreSQL project, a local or otherwise non-serving instance can restore a row-backed local artifact from the BackupPolicy admin page under those same confirmation and environment guards; a deployed serving instance refuses admin create/restore dispatch, so use the CLI from a separate one-off operator job when you need a stored artifact id restore:
 
 ```bash
-poetry run python manage.py backups_create
-poetry run python manage.py backups_restore 12 --confirm BACKUP_FILENAME.dump --dry-run
+poetry run python manage.py quickscale_backups_create
+poetry run python manage.py quickscale_backups_restore 12 --confirm BACKUP_FILENAME.dump --dry-run
 
-export QUICKSCALE_BACKUPS_ALLOW_RESTORE=true
-poetry run python manage.py backups_restore 12 --confirm BACKUP_FILENAME.dump
+export QS_BACKUPS_ALLOW_RESTORE=true
+poetry run python manage.py quickscale_backups_restore 12 --confirm BACKUP_FILENAME.dump
 ```
 
+The generated `start.sh` declares the web process as the serving service
+(`QS_SERVING_PROCESS=1`), so backup capture and the admin create/restore dispatch refuse to
+resolve a maintenance credential there; that path never reads an inherited `DATABASE_URL` or a
+project `.env`. Run the CLI commands from a separate one-off operator job; the management
+commands and the DR adapter bridge label that job with `QS_MAINTENANCE_JOB`, but the serving
+declaration always wins.
+
 JSON artifacts remain export-only, not restore inputs. Existing generated projects must manually adopt later Docker/CI/E2E PostgreSQL 18 tooling updates because `quickscale apply` does not rewrite those user-owned files.
+
+An M5 restore runs under confirmed exclusive maintenance with a named and validated rollback point, drained serving writers, suspended retention and a retry only after the earlier writer is proved stopped. The end-to-end operator procedure, including the resume criteria and the disposable-target rehearsal, is the [M5 exclusive-maintenance restore runbook](../deployment/railway-operations.md#m5-exclusive-maintenance-restore-runbook).
 
 ### 4.4) Disaster Recovery and Environment Promotion Commands
 
@@ -427,6 +523,8 @@ quickscale dr capture \
   --resume <snapshot_id>
 ```
 
+A resume continues a snapshot whose authoritative dump artifact was already recorded; a dump left by an interrupted pre-artifact capture is refused, so start a new capture.
+
 Build and persist a dry-run plan for a stored snapshot:
 
 ```bash
@@ -440,7 +538,7 @@ quickscale dr plan \
 `quickscale dr plan` evaluates three separate operational surfaces:
 
 - `env_vars`: only a conservative allowlist of portable variables is eligible for automatic sync
-- `database`: validates the stored authoritative dump against the target environment through `manage.py backups_restore --dry-run`
+- `database`: validates the stored authoritative dump against the target environment through the guarded restore dry run (the DR adapter invokes it directly; the standalone `quickscale_backups_restore` command also requires `--confirm`)
 - `media`: validates source-side media sync using the stored media manifest and target runtime overrides
 
 Provider-owned, secret, storage, host, and other environment-specific variables are surfaced as manual actions instead of being copied automatically.
@@ -479,6 +577,7 @@ Execution rules to remember:
 - Database restore and media sync remain separate operational surfaces
 - Media sync is source-side rather than a second restore path
 - `quickscale dr execute --resume` uses stored verification records to skip completed work and retry only incomplete, failed, partial, or manual-required surfaces
+- A selected surface that ends `failed` or `partial` makes `quickscale dr execute` report failure after it stores and prints the same human or JSON report; a completed surface and an intentional skip (not selected, or already completed during `--resume`) keep their success status, and a `manual_required` surface stays a reported follow-up rather than a command failure; if the verification report cannot be recorded, the command reports failure without printing the aggregated report, and the [CLI command contract](implementation_contract.md#cli-command-matrix) owns this exit behavior
 - Railway-target `--media` requires the `storage` module backed by external object storage; Railway container disk is not a durable media target
 - Raw secret values are never persisted into snapshot sidecars
 
@@ -513,7 +612,26 @@ quickscale apply --force
 
 # Continue an existing project after manually adopting every named contract step
 quickscale apply --acknowledge-contract-vintage
+
+# Proceed past an unfinished manual check, recording only the verified steps
+quickscale apply --confirm-contract-adoption
+
+# Run without prompts, accepting each prompt's declared default
+quickscale apply --yes
 ```
+
+`--no-modules` skips embedding without claiming the skipped modules are installed: managed
+wiring is regenerated from the modules recorded in `.quickscale/state.yml`, and a module listed
+only in `quickscale.yml` stays pending in `quickscale status` until a later apply embeds it.
+
+`plan`, `apply`, `update`, and `remove` accept `--yes` (alias
+`--non-interactive`). A prompt's declared default is used, so a new prompt with
+a default cannot change an unattended run. `remove`'s deletion confirmation
+declares "no", so unattended removal still requires `--force`. The CLI exits `0`
+on success, `1` when a prompt is cancelled or the command fails, and `2` on a
+usage error. The cancellation status covers terminal prompts in every command,
+including `quickscale push` and `quickscale deploy railway`; declining an
+optional choice that lets the command continue is not a cancellation.
 
 **Apply execution order**:
 1. Validate configuration file
@@ -523,9 +641,9 @@ quickscale apply --acknowledge-contract-vintage
 5. Auto-commit pending `quickscale.yml` / `.quickscale/` changes in existing projects so git subtree embed runs from a clean tree
 6. Embed selected modules (via git subtree)
 7. Refresh the Poetry lockfile and install dependencies
-8. If this is an existing project and `docker.start: false`, run local migrations after the dependency refresh
-9. If Docker auto-start is enabled (`docker.start: true` and not `--no-docker`), start Docker services and run migrations in the backend container
-10. Otherwise leave startup as a manual next step; fresh projects without Docker auto-start and `--no-docker` applies also keep migrations as operator-managed steps
+8. If this is an existing project and Docker will not serve it (`docker.start: false` or `--no-docker`), run local migrations and the cache-table bootstrap under the one-shot privileged command mode after the dependency refresh (these commands use `DATABASE_URL`; ordinary serving keeps `QS_RUNTIME_DB_URL`)
+9. If Docker auto-start is enabled, follow the [Docker startup admission rules](docker_workflows.md#auto-start-behavior) before starting services and running container migrations
+10. Otherwise leave startup as a manual next step; a fresh project without Docker auto-start, and `--no-docker` on a fresh project, also keep migrations as operator-managed steps (use the privileged prefix shown above)
 
 For existing projects, that pre-embed auto-commit is limited to QuickScale-managed config/state files. User-owned code changes are not swept into the commit.
 
@@ -554,12 +672,15 @@ quickscale apply
 quickscale ps                    # If Docker auto-start was enabled
 quickscale manage createsuperuser
 
-# If Docker auto-start was disabled on a fresh project, or you used --no-docker:
+# If Docker auto-start was disabled on a fresh project, or you used --no-docker
+# on a fresh project:
 quickscale up
 quickscale manage migrate
-# or: poetry run python manage.py migrate
+# or: QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" poetry run python manage.py migrate
 
-# Existing-project apply with docker.start: false already ran local migrations;
+# Existing-project apply with docker.start: false or --no-docker already ran
+# the privileged local schema bootstrap (migrations and cache table) against
+# DATABASE_URL; the server keeps QS_RUNTIME_DB_URL.
 # use quickscale up only if you want Docker services running afterward.
 ```
 
@@ -591,7 +712,7 @@ quickscale apply
 - **Recommended** even after remove-only operations to ensure no config drift remains.
 
 **Do you need `quickscale down` / `quickscale up`?**
-- **Usually no manual restart step is required.** Existing-project `quickscale apply` still honors `docker.start`: it reruns Docker startup when `docker.start: true`, or runs local migrations when `docker.start: false`.
+- Existing-project `quickscale apply` follows the [Docker startup admission rules](docker_workflows.md#auto-start-behavior). With `docker.start: false` or `--no-docker`, it runs the privileged local schema bootstrap (migrations and cache table) instead.
 - Use `quickscale down` + `quickscale up` only if:
   - you already stopped services,
   - you changed Docker/runtime settings and want a clean restart,
@@ -600,6 +721,7 @@ quickscale apply
 **Database note**:
 - `quickscale remove <module>` accepts only a bare module slug whose directory resolves inside `modules/`; `.`, `..`, path separators, and symlinks escaping that directory are rejected before any state read or deletion.
 - `quickscale remove` removes module code and state references, but does not automatically drop module tables.
+- It also removes the module's managed `pyproject.toml` path dependency and refreshes `poetry.lock`; if the lock refresh fails, the removal rolls back the module tree and project files. A same-named user replacement that points somewhere else is left untouched.
 - If you need full data removal, run reverse migrations before/after removal as appropriate for your module.
 
 **Quick decision guide**:
@@ -617,7 +739,7 @@ cd myapp
 # The generator wrote .env with your host UID/GID. A fresh clone has none,
 # so create it from .env.example and set DOCKER_UID/DOCKER_GID to your host IDs.
 docker compose up --build
-docker compose exec backend python manage.py migrate
+docker compose exec -e QS_PRIVILEGED_COMMAND=migrate -e QS_RUNTIME_DB_URL= backend python manage.py migrate
 
 # Production Docker build
 docker build -t myapp:latest .
@@ -625,8 +747,21 @@ docker run -p 8000:8000 \
   -e SECRET_KEY=your-secret \
   -e ALLOWED_HOSTS=yourdomain.com \
   -e DATABASE_URL=postgresql://user:pass@host:5432/db \
+  -e QS_RUNTIME_DB_URL=postgresql://runtime_user:pass@host:5432/db \
   myapp:latest
 ```
+
+`QS_RUNTIME_DB_URL` is required for runtime serving, and the app fails closed when it is unset;
+`DATABASE_URL` remains the privileged connection for migrations and one-shot commands. Before the
+serving container starts, provision the restricted `NOSUPERUSER`/`NOBYPASSRLS` role named in
+`QS_RUNTIME_DB_URL` and run `./predeploy.sh` against the target database, because the serving
+container never applies migrations. Configure the storage module for uploads, or set
+`QS_ALLOW_LOCAL_MEDIA=1` for a development or test deployment that accepts container-local media
+loss.
+
+The bare `docker run` example above is a container smoke check, not a deploy rehearsal: it does not
+run `./predeploy.sh`, wire the disposable database, or check `/ready/`. Use `make prod-local` before
+a Railway deploy; see [Test locally before deploying](../deployment/railway.md#test-locally-before-deploying).
 
 The `Dockerfile` uses multi-stage builds (builder + runtime) for production efficiency. The generated project keeps the `docker-compose.yml` file name, and that file includes PostgreSQL for local development.
 
@@ -634,8 +769,8 @@ The `Dockerfile` uses multi-stage builds (builder + runtime) for production effi
 
 **CLI Commands (Current)**:
 - CLI help: `quickscale --help` (the full command tree, with every option and argument)
-- Create config: `quickscale plan <project-slug>`
-- Apply config: `quickscale apply [config.yml]`
+- Create config: `quickscale plan <project-slug>`; use `--yes` to take the wizard defaults without prompting
+- Apply config: `quickscale apply [config.yml]`; use `--yes` for unattended runs
 
 **CLI Commands (Development)**:
 - Start services: `quickscale up`
@@ -647,9 +782,9 @@ The `Dockerfile` uses multi-stage builds (builder + runtime) for production effi
 - Logs: `quickscale logs [service]`, where `service` is declared in `docker-compose.yml`
 
 **CLI Commands (Modules)**:
-- Update installed modules: `quickscale update`
+- Update installed modules: `quickscale update`; `--yes` accepts the continue prompt's declared default
 - Push module changes: `quickscale push --module <name>`
-- Remove module: `quickscale remove <module>`
+- Remove module: `quickscale remove <module>`; `--force` skips the removal confirmation
 - Project status: `quickscale status`
 
 **CLI Commands (Disaster Recovery & Promotion)**:

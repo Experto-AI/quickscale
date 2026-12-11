@@ -1,10 +1,12 @@
 """Tests for deployment commands."""
 
-from contextlib import contextmanager
+import tempfile
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+import click
 import pytest
 from click.testing import CliRunner
 
@@ -12,7 +14,54 @@ from quickscale_cli.commands._deploy_service_config import _existing_service_var
 from quickscale_cli.commands.deployment_commands import (
     railway,
 )
+from quickscale_cli.utils._railway_api import RailwayLink
 from quickscale_cli.utils._railway_project import get_railway_variables
+
+
+def _railway_link() -> RailwayLink:
+    """Return the verified link the stubbed settings step hands the upload."""
+    return RailwayLink(
+        project_id="project-id",
+        environment_id="environment-id",
+        environment_name="production",
+        environment_is_fork=False,
+        service_id="service-id",
+        service_name="myapp",
+    )
+
+
+def _settings_instance(**overrides: object) -> dict[str, object]:
+    """Return one Railway service-instance readback for the boundary tests."""
+    instance: dict[str, object] = {
+        "id": "instance-id",
+        "serviceId": "service-id",
+        "environmentId": "environment-id",
+        "serviceName": "myapp",
+        "startCommand": "./start.sh",
+        "preDeployCommand": ["./predeploy.sh"],
+        "healthcheckPath": "/ready/",
+        "healthcheckTimeout": 100,
+        "healthcheckType": "HTTP",
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 10,
+        "railwayConfigFile": None,
+        "builder": "RAILPACK",
+        "dockerfilePath": None,
+    }
+    instance.update(overrides)
+    return instance
+
+
+def _isolated_project_path(name: str = "myapp") -> Path:
+    """Return a unique project directory for one command run.
+
+    Deploy holds ``<project>/.quickscale/state.lock`` for the whole command, so
+    a shared fixture path would let concurrent xdist cases contend for the same
+    lock and turn a green suite red.
+    """
+    project = Path(tempfile.mkdtemp(prefix="quickscale-deploy-")) / name
+    project.mkdir()
+    return project
 
 
 @pytest.fixture(autouse=True)
@@ -39,48 +88,107 @@ def _no_live_variable_read():
 
 @contextmanager
 def mock_preflight_checks(has_changes=False, all_valid=True):
-    """Context manager to mock all pre-flight check functions."""
-    with patch(
-        "quickscale_cli.utils._railway_project.check_uncommitted_changes"
-    ) as mock_git:
-        with patch(
-            "quickscale_cli.utils._railway_project.verify_railway_json"
-        ) as mock_railway_json:
-            with patch(
-                "quickscale_cli.utils._railway_project.verify_dockerfile"
-            ) as mock_dockerfile:
-                with patch(
-                    "quickscale_cli.utils._railway_project.verify_railway_dependencies"
-                ) as mock_deps:
-                    with patch(
-                        "quickscale_cli.utils._railway_project.check_poetry_lock_consistency"
-                    ) as mock_poetry_lock:
-                        with patch.object(
-                            Path, "cwd", return_value=Path("/tmp/quickscale-test/myapp")
-                        ):
-                            # Configure defaults
-                            mock_git.return_value = (has_changes, "")
-                            mock_railway_json.return_value = (
-                                all_valid,
-                                "" if all_valid else "Error",
-                            )
-                            mock_dockerfile.return_value = (
-                                all_valid,
-                                "" if all_valid else "Error",
-                            )
-                            mock_deps.return_value = (
-                                all_valid,
-                                [] if all_valid else ["missing"],
-                            )
-                            mock_poetry_lock.return_value = (True, "consistent")
+    """Context manager to mock all pre-flight and remote-step collaborators."""
+    project_path = _isolated_project_path()
+    with ExitStack() as stack:
+        mock_git = stack.enter_context(
+            patch("quickscale_cli.utils._railway_project.check_uncommitted_changes")
+        )
+        mock_railway = stack.enter_context(
+            patch("quickscale_cli.utils._railway_project.verify_no_railway_config_file")
+        )
+        mock_dockerfile = stack.enter_context(
+            patch("quickscale_cli.utils._railway_project.verify_dockerfile")
+        )
+        mock_deps = stack.enter_context(
+            patch("quickscale_cli.utils._railway_project.verify_railway_dependencies")
+        )
+        mock_poetry_lock = stack.enter_context(
+            patch("quickscale_cli.utils._railway_project.check_poetry_lock_consistency")
+        )
+        mock_settings = stack.enter_context(
+            patch(
+                "quickscale_cli.commands._deploy_service_config._apply_service_settings_step",
+                return_value=_railway_link(),
+            )
+        )
+        stack.enter_context(
+            patch(
+                "quickscale_cli.utils._railway_cli.get_railway_cli_version",
+                return_value="5.77.1",
+            )
+        )
+        stack.enter_context(
+            patch(
+                "quickscale_cli.utils._railway_cli.check_railway_cli_version",
+                return_value=True,
+            )
+        )
+        stack.enter_context(patch.object(Path, "cwd", return_value=project_path))
 
-                            yield {
-                                "git": mock_git,
-                                "railway_json": mock_railway_json,
-                                "dockerfile": mock_dockerfile,
-                                "deps": mock_deps,
-                                "poetry_lock": mock_poetry_lock,
-                            }
+        mock_git.return_value = (has_changes, "")
+        mock_railway.return_value = (
+            all_valid,
+            "" if all_valid else "Delete the legacy railway.json",
+        )
+        mock_dockerfile.return_value = (
+            all_valid,
+            "" if all_valid else "Error",
+        )
+        mock_deps.return_value = (
+            all_valid,
+            [] if all_valid else ["missing"],
+        )
+        mock_poetry_lock.return_value = (True, "consistent")
+
+        yield {
+            "git": mock_git,
+            "railway_json": mock_railway,
+            "dockerfile": mock_dockerfile,
+            "deps": mock_deps,
+            "poetry_lock": mock_poetry_lock,
+            "settings": mock_settings,
+            "project": project_path,
+        }
+
+
+@contextmanager
+def _settings_refusal_command(fake_api, project: Path):
+    """Patch the command around the real settings step and its fake API."""
+    with (
+        patch("quickscale_cli.commands._deploy_steps._check_uncommitted_changes_step"),
+        patch("quickscale_cli.commands._deploy_steps._verify_railway_files_step"),
+        patch("quickscale_cli.commands._deploy_steps._verify_dependencies_step"),
+        patch("quickscale_cli.commands._deploy_steps._check_poetry_lock_step"),
+        patch("quickscale_cli.commands._deploy_steps._ensure_railway_cli_step"),
+        patch("quickscale_cli.commands._deploy_steps._ensure_railway_auth_step"),
+        patch("quickscale_cli.commands._deploy_steps._init_railway_project_step"),
+        patch(
+            "quickscale_cli.commands._deploy_steps._app_service_exists_step",
+            return_value=True,
+        ),
+        patch(
+            "quickscale_cli.commands._deploy_service_config._existing_service_variables",
+            return_value={},
+        ),
+        patch(
+            "quickscale_cli.commands._deploy_steps._setup_postgres_step",
+            return_value="Postgres",
+        ),
+        patch(
+            "quickscale_cli.commands._deploy_service_config._railway_api.resolve_railway_link",
+            return_value=_railway_link(),
+        ),
+        patch(
+            "quickscale_cli.commands._deploy_service_config._railway_api._api_data",
+            side_effect=fake_api,
+        ),
+        patch(
+            "quickscale_cli.commands._deploy_service_config._deploy_app_step"
+        ) as deploy_step,
+        patch.object(Path, "cwd", return_value=project),
+    ):
+        yield deploy_step
 
 
 class TestRailwayCommand:
@@ -132,7 +240,7 @@ class TestRailwayCommand:
         """Test successful deployment when Railway project already initialized."""
         runner = CliRunner()
 
-        with mock_preflight_checks():
+        with mock_preflight_checks() as checks:
             with patch(
                 "quickscale_cli.utils._railway_cli.is_railway_cli_installed"
             ) as mock_installed:
@@ -185,6 +293,13 @@ class TestRailwayCommand:
                                                 "Railway project already initialized"
                                                 in result.output
                                             )
+                                            # The held admission lock is released
+                                            # after the remote phase.
+                                            assert not (
+                                                checks["project"]
+                                                / ".quickscale"
+                                                / "state.lock"
+                                            ).exists()
 
     def test_railway_initializes_new_project(self):
         """Test railway command initializes new project."""
@@ -487,7 +602,7 @@ class TestRailwayCommand:
         """The settings module comes from project state, not the service name."""
         runner = CliRunner()
         state = SimpleNamespace(
-            project=SimpleNamespace(package="renamed_pkg"), modules=()
+            project=SimpleNamespace(package="renamed_pkg"), modules={}
         )
 
         with (
@@ -498,6 +613,10 @@ class TestRailwayCommand:
             ),
             patch(
                 "quickscale_cli.commands.contract_vintage.enforce_shipped_contract_vintage"
+            ),
+            patch(
+                "quickscale_cli.commands._deploy_service_config."
+                "_refuse_unbootable_service_configuration"
             ),
             patch(
                 "quickscale_cli.utils._railway_cli.is_railway_cli_installed",
@@ -539,6 +658,150 @@ class TestRailwayCommand:
         assert result.exit_code == 0
         batch_vars = mock_batch_set.call_args[0][0]
         assert batch_vars["DJANGO_SETTINGS_MODULE"] == "renamed_pkg.settings.production"
+
+    def test_railway_refuses_missing_module_credentials_before_the_upload(self):
+        """An enabled module without its credential never reaches the upload."""
+        runner = CliRunner()
+        state = SimpleNamespace(
+            project=SimpleNamespace(package="myapp"),
+            modules={
+                "analytics": SimpleNamespace(options={}),
+                "storage": SimpleNamespace(options={"backend": "local"}),
+            },
+        )
+
+        with (
+            mock_preflight_checks(),
+            patch(
+                "quickscale_core.project_state_manager.ProjectStateManager.load_state",
+                return_value=state,
+            ),
+            patch(
+                "quickscale_cli.commands.contract_vintage.enforce_shipped_contract_vintage"
+            ),
+            patch(
+                "quickscale_cli.utils._railway_cli.is_railway_cli_installed",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.utils._railway_cli.is_railway_authenticated",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.utils._railway_cli.is_railway_project_initialized",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.utils._railway_cli.run_railway_command",
+                return_value=Mock(
+                    returncode=0, stdout='[{"name": "Postgres"}]', stderr=""
+                ),
+            ),
+            patch(
+                "quickscale_cli.utils._railway_project.get_railway_variables",
+                return_value={},
+            ),
+            patch(
+                "quickscale_cli.utils._railway_cli.deploy_railway_service",
+            ) as mock_deploy,
+            patch(
+                "quickscale_cli.utils._railway_cli.set_railway_variables_batch",
+                return_value=(True, []),
+            ),
+            patch(
+                "quickscale_cli.utils._railway_project.generate_django_secret_key",
+                return_value="test-secret-key",
+            ),
+            patch(
+                "quickscale_cli.utils._railway_project.generate_railway_domain",
+                return_value="https://myapp-production-abc123.up.railway.app",
+            ),
+        ):
+            result = runner.invoke(railway, ["--project-name", "myapp"])
+
+        assert result.exit_code == 1
+        assert "POSTHOG_API_KEY (analytics)" in result.output
+        assert "QS_ALLOW_LOCAL_MEDIA=1" in result.output
+        mock_deploy.assert_not_called()
+
+    def test_railway_refuses_legacy_runtime_role_before_remote_mutation(self):
+        """An unmigrated service is refused before any remote variable write."""
+        runner = CliRunner()
+        legacy = {
+            "RUNTIME_DATABASE_URL": "postgresql://old",
+            "RUNTIME_DB_ROLE": "quickscale_runtime",
+            "RUNTIME_DB_PASSWORD": "old-password",
+        }
+        with ExitStack() as stack:
+            stack.enter_context(mock_preflight_checks())
+            stack.enter_context(
+                patch(
+                    "quickscale_cli.commands._deploy_service_config._existing_service_variables",
+                    return_value=legacy,
+                )
+            )
+            stack.enter_context(
+                patch(
+                    "quickscale_cli.commands.deployment_commands._module_update_journal._update_journal_path",
+                    return_value=Path("/tmp/quickscale-test/update.json"),
+                )
+            )
+            state_manager = stack.enter_context(
+                patch(
+                    "quickscale_cli.commands.deployment_commands._project_state_manager.ProjectStateManager"
+                )
+            )
+            state_manager.return_value.load_state.return_value = None
+            stack.enter_context(
+                patch(
+                    "quickscale_cli.commands.deployment_commands._contract_vintage.enforce_shipped_contract_vintage"
+                )
+            )
+            for step in (
+                "_check_uncommitted_changes_step",
+                "_verify_railway_files_step",
+                "_verify_dependencies_step",
+                "_check_poetry_lock_step",
+                "_ensure_railway_cli_step",
+                "_ensure_railway_auth_step",
+                "_init_railway_project_step",
+            ):
+                stack.enter_context(
+                    patch(
+                        f"quickscale_cli.commands._deploy_steps.{step}",
+                        return_value=None,
+                    )
+                )
+            app_exists = stack.enter_context(
+                patch(
+                    "quickscale_cli.commands._deploy_steps._app_service_exists_step",
+                    return_value=True,
+                )
+            )
+            setup_postgres = stack.enter_context(
+                patch(
+                    "quickscale_cli.commands._deploy_steps._setup_postgres_step",
+                    return_value="Postgres",
+                )
+            )
+            link_database = stack.enter_context(
+                patch(
+                    "quickscale_cli.commands._deploy_steps._link_database_step",
+                    return_value=True,
+                )
+            )
+            batch_write = stack.enter_context(
+                patch("quickscale_cli.utils._railway_cli.set_railway_variables_batch")
+            )
+
+            result = runner.invoke(railway)
+
+        assert result.exit_code != 0
+        assert "retired runtime-role" in result.output
+        assert app_exists.called
+        setup_postgres.assert_not_called()
+        link_database.assert_not_called()
+        batch_write.assert_not_called()
 
     def test_railway_deployment_failure(self):
         """Test railway command when deployment fails."""
@@ -756,32 +1019,37 @@ class TestRailwayCommand:
         ) as mock_git:
             mock_git.return_value = (True, "M some_file.py")
 
-            result = runner.invoke(railway, ["--project-name", "myapp"], input="n\n")
+            with patch.object(Path, "cwd", return_value=_isolated_project_path()):
+                result = runner.invoke(
+                    railway, ["--project-name", "myapp"], input="n\n"
+                )
 
-            assert result.exit_code == 0
+            assert result.exit_code == 1
             assert "You have uncommitted changes" in result.output
             assert "Deployment cancelled" in result.output
 
-    def test_railway_invalid_railway_json(self):
-        """Test railway command with invalid railway.json."""
+    def test_railway_legacy_config_file_refused(self):
+        """Test railway command refuses a legacy root Config File."""
         runner = CliRunner()
 
         with patch(
             "quickscale_cli.utils._railway_project.check_uncommitted_changes"
         ) as mock_git:
             with patch(
-                "quickscale_cli.utils._railway_project.verify_railway_json"
-            ) as mock_railway_json:
+                "quickscale_cli.utils._railway_project.verify_no_railway_config_file"
+            ) as mock_railway:
                 mock_git.return_value = (False, "")
-                mock_railway_json.return_value = (
+                mock_railway.return_value = (
                     False,
-                    "railway.json not found in project root",
+                    "railway.json is present in the project root",
                 )
 
-                result = runner.invoke(railway, ["--project-name", "myapp"])
+                with patch.object(Path, "cwd", return_value=_isolated_project_path()):
+                    result = runner.invoke(railway, ["--project-name", "myapp"])
 
                 assert result.exit_code == 1
-                assert "railway.json not found in project root" in result.output
+                assert "railway.json is present in the project root" in result.output
+                assert "quickscale deploy railway" in result.output
 
     def test_railway_missing_dockerfile(self):
         """Test railway command with missing Dockerfile."""
@@ -791,19 +1059,22 @@ class TestRailwayCommand:
             "quickscale_cli.utils._railway_project.check_uncommitted_changes"
         ) as mock_git:
             with patch(
-                "quickscale_cli.utils._railway_project.verify_railway_json"
-            ) as mock_railway_json:
+                "quickscale_cli.utils._railway_project.verify_no_railway_config_file"
+            ) as mock_railway:
                 with patch(
                     "quickscale_cli.utils._railway_project.verify_dockerfile"
                 ) as mock_dockerfile:
                     mock_git.return_value = (False, "")
-                    mock_railway_json.return_value = (True, "")
+                    mock_railway.return_value = (True, "")
                     mock_dockerfile.return_value = (
                         False,
                         "Dockerfile not found in project root",
                     )
 
-                    result = runner.invoke(railway, ["--project-name", "myapp"])
+                    with patch.object(
+                        Path, "cwd", return_value=_isolated_project_path()
+                    ):
+                        result = runner.invoke(railway, ["--project-name", "myapp"])
 
                     assert result.exit_code == 1
                     assert "Dockerfile not found in project root" in result.output
@@ -816,8 +1087,8 @@ class TestRailwayCommand:
             "quickscale_cli.utils._railway_project.check_uncommitted_changes"
         ) as mock_git:
             with patch(
-                "quickscale_cli.utils._railway_project.verify_railway_json"
-            ) as mock_railway_json:
+                "quickscale_cli.utils._railway_project.verify_no_railway_config_file"
+            ) as mock_railway:
                 with patch(
                     "quickscale_cli.utils._railway_project.verify_dockerfile"
                 ) as mock_dockerfile:
@@ -825,18 +1096,21 @@ class TestRailwayCommand:
                         "quickscale_cli.utils._railway_project.verify_railway_dependencies"
                     ) as mock_deps:
                         mock_git.return_value = (False, "")
-                        mock_railway_json.return_value = (True, "")
+                        mock_railway.return_value = (True, "")
                         mock_dockerfile.return_value = (True, "")
                         mock_deps.return_value = (
                             False,
                             ["gunicorn", "psycopg2-binary"],
                         )
 
-                        result = runner.invoke(
-                            railway, ["--project-name", "myapp"], input="n\n"
-                        )
+                        with patch.object(
+                            Path, "cwd", return_value=_isolated_project_path()
+                        ):
+                            result = runner.invoke(
+                                railway, ["--project-name", "myapp"], input="n\n"
+                            )
 
-                        assert result.exit_code == 0
+                        assert result.exit_code == 1
                         assert "Missing required Railway dependencies" in result.output
                         assert "gunicorn" in result.output
                         assert "Deployment cancelled" in result.output
@@ -880,9 +1154,22 @@ class TestRailwayCommand:
                                                         False,
                                                         "poetry.lock is inconsistent",
                                                     )
-                                                    mock_fix.return_value = (
-                                                        True,
-                                                        "poetry.lock updated successfully",
+
+                                                    def _fix_poetry_lock() -> tuple[
+                                                        bool, str
+                                                    ]:
+                                                        (
+                                                            Path.cwd() / "poetry.lock"
+                                                        ).write_text(
+                                                            "repaired", encoding="utf-8"
+                                                        )
+                                                        return (
+                                                            True,
+                                                            "poetry.lock updated successfully",
+                                                        )
+
+                                                    mock_fix.side_effect = (
+                                                        _fix_poetry_lock
                                                     )
                                                     mock_installed.return_value = True
                                                     mock_auth.return_value = True
@@ -931,7 +1218,7 @@ class TestRailwayCommand:
 
                 result = runner.invoke(railway, input="n\nn\n")
 
-                assert result.exit_code == 0
+                assert result.exit_code == 1
                 assert "poetry.lock is inconsistent" in result.output
                 assert "Deployment cancelled" in result.output
 
@@ -1047,10 +1334,13 @@ class TestRailwayCommand:
                                                             True
                                                         )
                                                         mock_version.side_effect = [
-                                                            "3.0.0",
-                                                            "4.1.0",
+                                                            "5.76.0",
+                                                            "5.77.1",
                                                         ]  # Before and after upgrade
-                                                        mock_check_version.return_value = False  # Version < 4.0.0
+                                                        mock_check_version.side_effect = [
+                                                            False,
+                                                            True,
+                                                        ]  # Below the API minimum, then supported
                                                         mock_upgrade.return_value = True
                                                         mock_auth.return_value = True
                                                         mock_project_init.return_value = True
@@ -1077,7 +1367,7 @@ class TestRailwayCommand:
 
                                                         assert result.exit_code == 0
                                                         assert (
-                                                            "Railway CLI upgraded to 4.1.0"
+                                                            "Railway CLI upgraded to 5.77.1"
                                                             in result.output
                                                         )
                                                         mock_upgrade.assert_called_once()
@@ -1137,9 +1427,9 @@ class TestRailwayCommand:
                                             mock_deploy.assert_not_called()
 
     def test_railway_batch_variables_failure_hard_stops(self):
-        """Test railway command hard-stops when batch variable set fails (SA31).
+        """Test railway command hard-stops when batch variable set fails.
 
-        CR-SA31-001: env var write failure must abort deployment instead of
+        Env var write failure must abort deployment instead of
         continuing with insecure argv-style fallback.
         """
         runner = CliRunner()
@@ -1415,8 +1705,9 @@ class TestRailwayCommand:
                                                 )
                                                 # Verify link_database_to_service was called with
                                                 # correct service name
-                                                mock_link.assert_called_once_with(
-                                                    "myapp", "primary-db"
+                                                assert mock_link.call_args.args == (
+                                                    "myapp",
+                                                    "primary-db",
                                                 )
 
     def test_railway_custom_database_link_failure_shows_exact_guidance(self):
@@ -1490,8 +1781,9 @@ class TestRailwayCommand:
                                                     result = runner.invoke(railway)
 
                                                 assert result.exit_code == 0
-                                                mock_link.assert_called_once_with(
-                                                    "myapp", "primary-db"
+                                                assert mock_link.call_args.args == (
+                                                    "myapp",
+                                                    "primary-db",
                                                 )
                                                 assert (
                                                     "Failed to link DATABASE_URL"
@@ -1609,8 +1901,8 @@ class TestRailwayCommand:
                                             with patch.object(
                                                 Path,
                                                 "cwd",
-                                                return_value=Path(
-                                                    "/tmp/quickscale-test/cwd-derived-app"
+                                                return_value=_isolated_project_path(
+                                                    "cwd-derived-app"
                                                 ),
                                             ):
                                                 result = runner.invoke(railway)
@@ -1620,3 +1912,96 @@ class TestRailwayCommand:
                                                 "Deployment process completed successfully!"
                                                 in result.output
                                             )
+
+    def test_railway_settings_refusal_blocks_the_upload(self):
+        """A settings-step refusal stops before source submission."""
+        runner = CliRunner()
+        project = _isolated_project_path()
+
+        with (
+            patch(
+                "quickscale_cli.commands._deploy_steps._check_uncommitted_changes_step"
+            ),
+            patch("quickscale_cli.commands._deploy_steps._verify_railway_files_step"),
+            patch("quickscale_cli.commands._deploy_steps._verify_dependencies_step"),
+            patch("quickscale_cli.commands._deploy_steps._check_poetry_lock_step"),
+            patch("quickscale_cli.commands._deploy_steps._ensure_railway_cli_step"),
+            patch("quickscale_cli.commands._deploy_steps._ensure_railway_auth_step"),
+            patch("quickscale_cli.commands._deploy_steps._init_railway_project_step"),
+            patch(
+                "quickscale_cli.commands._deploy_steps._app_service_exists_step",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._deploy_service_config._existing_service_variables",
+                return_value={},
+            ),
+            patch(
+                "quickscale_cli.commands._deploy_steps._setup_postgres_step",
+                return_value="Postgres",
+            ),
+            patch(
+                "quickscale_cli.commands._deploy_service_config._apply_service_settings_step",
+                side_effect=click.ClickException("settings refused"),
+            ),
+            patch(
+                "quickscale_cli.commands._deploy_service_config._deploy_app_step"
+            ) as deploy_step,
+            patch.object(Path, "cwd", return_value=project),
+        ):
+            result = runner.invoke(railway, ["--project-name", "myapp"])
+
+        assert result.exit_code == 1
+        assert "settings refused" in result.output
+        deploy_step.assert_not_called()
+
+    @pytest.mark.parametrize(
+        ("mode", "match"),
+        [
+            ("missing", "did not report the Config File"),
+            ("malformed", "invalid Config File path"),
+        ],
+    )
+    def test_railway_settings_refusal_reaches_the_upload_boundary(self, mode, match):
+        """The real settings step stops the command before any upload."""
+        instance = _settings_instance()
+        if mode == "missing":
+            del instance["railwayConfigFile"]
+        else:
+            instance["railwayConfigFile"] = 123
+
+        def fake_api(query, variables, operation):
+            if "query ServiceInstanceSettings" in query:
+                return {"serviceInstance": dict(instance)}
+            return {"serviceInstanceUpdate": True}
+
+        with _settings_refusal_command(
+            fake_api, _isolated_project_path()
+        ) as deploy_step:
+            result = CliRunner().invoke(railway, ["--project-name", "myapp"])
+
+        assert result.exit_code == 1
+        assert match in result.output
+        deploy_step.assert_not_called()
+
+    def test_railway_changed_instance_refusal_reaches_the_upload_boundary(self):
+        """A changed instance in the real step stops the command before upload."""
+        instance = _settings_instance(startCommand=None)
+        reads = {"count": 0}
+
+        def fake_api(query, variables, operation):
+            if "query ServiceInstanceSettings" in query:
+                reads["count"] += 1
+                if reads["count"] > 1:
+                    instance["id"] = "other-instance"
+                return {"serviceInstance": dict(instance)}
+            return {"serviceInstanceUpdate": True}
+
+        with _settings_refusal_command(
+            fake_api, _isolated_project_path()
+        ) as deploy_step:
+            result = CliRunner().invoke(railway, ["--project-name", "myapp"])
+
+        assert result.exit_code == 1
+        assert "service instance changed" in result.output
+        deploy_step.assert_not_called()

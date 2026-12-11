@@ -50,11 +50,16 @@ Legacy release-era labels in older text are historical only. Documentation descr
 - Users then enter the generated project directory and run `quickscale apply` to materialize the configuration.
 - `.quickscale/state.yml` records applied state after execution and is the sole authoritative applied-state store ([module_architecture.md §Plan/Apply Architecture](module_architecture.md#planapply-architecture)).
 - `quickscale status` reports drift and compatibility diagnostics on demand, including state consolidation status, legacy files on disk, per-module tracking completeness, managed-file drift, and version drift.
-- Apply acquires an advisory lock around `state.yml` read/modify/write so concurrent `apply` operations fail closed instead of racing.
+- Apply, update and remove share one advisory lock (`.quickscale/state.lock`) around `state.yml` read/modify/write, so concurrent project mutations fail closed instead of racing. The applied-state writer stages each save in an exclusively created, invocation-owned file whose mode follows the operator's umask and any default ACL; it verifies the stage's identity, size, timestamps and exact bytes before publication (where the operator's creation policy masks owner-read, it falls back to the recorded identity, type and size), and a refusal removes only its own stage. An out-of-band process with write access to `.quickscale/` that replaces the stage between the final identity check and the atomic rename is outside the cooperative project-lock model. Deploy takes the same lock before its admission check, reads the authoritative state under that acquisition as its admitted snapshot, keeps it through the preflight and adoption write, and holds it through the remote phase; it refuses a competing holder, an unreadable recovery record, a lost acquisition, or a changed admitted deployment input (the generated deployment files, Poetry metadata, desired YAML or project state) immediately before its first remote call, before each mutating setup dispatch and source submission. Its admission set covers the generated deployment files, the declared contract-check witnesses, the frontend package, workspace, lock and Vite metadata, the desired YAML and the project state; it is not a whole-tree hash, so an edit outside that set after the uncommitted-changes check stays outside the lock's protection. The preflight reads the live project under the held lock and each mutating call re-verifies the admitted bytes; an out-of-band writer that temporarily substitutes content during a preflight check and restores the admitted bytes before the boundary, or replaces the approved Poetry repair between the repair and its readback, is outside the lock's protection. The adoption write rechecks the admitted state bytes, the admitted inputs and the acquisition at its publication boundary, and only the exact payload that write produced advances the expected snapshot.
+- An absent target renders a fresh scaffold into a private sibling directory before locking; every existing target, including a pre-created empty directory, acquires the shared lock before rendering. Apply admits the actual target under that lock, keeps the one acquisition through Git initialization and the step runner, and re-reads the pending journal, the desired YAML, authoritative state and recovery records under that lock before their writes.
+- An interrupted apply may leave an apply-owned probe or staging directory in the target. For a target admitted to publication, the next plain apply recognizes only these exact contents: `.qs-probe-<16 lowercase hex>` when empty or holding only empty `source`/`destination` children; `.qs-publish-<16 lowercase hex>` when empty, holding exactly one regular `.qs-owner-<12 lowercase hex>` marker file whose content is empty (a crash before the token write) or a 22-character URL-safe token, or holding that written-token marker together with one regular `copy` file whose device and inode the marker also records (an interrupted rollback copy); `.qs-discard-<16 lowercase hex>` when empty, holding that marker, holding that marker with the `copy` file, or holding only empty `source`/`destination` children (a probe carried into quarantine); and a FIFO named `.qs-fifo-<16 lowercase hex>` (a prepared rollback copy). It binds the admitted target directory, records the entry's identity before classification, re-proves a directory shape after its atomic quarantine rename (a FIFO is unlinked after an identity and type check), removes it under the project lock, and proceeds without `--force`; any other entry, including an exact-form directory with extra payload, remains a refusal. A copy stage whose marker lacks a complete identity record, or whose recorded inode no longer matches, is preserved and reported for manual inspection instead of being removed; the independent nonempty-target refusal still applies after any owned-stage cleanup.
 - Apply is declarative, incremental and idempotent.
-- **Recovery semantics:** `.quickscale/state.yml` is the sole applied-state owner. After each non-destructive step completes, a checkpoint is written to the recovery ledger (`.quickscale/apply-recovery.yml`) via `ApplyExecutor.checkpoint_step()`; the ledger carries the resume checkpoint, diagnostic progress, and the git-index checkpoint only. The update transaction is separate: `.quickscale/update-journal.yml` records the pre-pull commit and every module's verified target before the first pull; the update applies the whole set to one in-memory state, writes `state.yml` once, commits the set once, and clears the journal. A pending journal makes `quickscale apply` and `quickscale deploy railway` refuse; the next `quickscale update` restores the transaction's tracking files, keeps every module already at its recorded target, pulls the rest, and finalizes the set. The state-mutating checkpoints (the post-embed snapshot and managed-file hash capture) also write the live snapshot to `state.yml` before the ledger checkpoint, so an interrupted apply leaves the authoritative file current. On rerun, `ApplyExecutor.find_first_unsatisfied_step()` reads `RecoveryLedger.resume_checkpoint` and returns the first incomplete step; applied state is read from `state.yml`, never from the ledger. A ledger without `resume_checkpoint` triggers a full rerun. A ledger written before this contract is read once as a compatibility input: its embedded snapshot is materialized into `state.yml` under the apply lock (modules whose directories no longer exist are not resurrected), after which the ledger is a pointer.
-- **Late destructive confirmation gate:** Steps 11–16 (mutable config, Docker startup, database migrations, Railway deploy, state finalization, next-steps display) are grouped into a separately-confirmable phase after step 10 completes. The operator is prompted with an explicit list of pending destructive/remote operations and must confirm before the phase executes. A test-only bypass flag (`_AF5_DESTRUCTIVE_CONFIRM_BYPASS`) exists for automated test scenarios. This design keeps the non-destructive steps 1–10 (embed, wiring, env-sync, dependency setup) always safe to re-run.
-- **Fault-injection harness:** A deterministic test harness kills apply execution after step N, verifies the recovery ledger captures the correct checkpoint, then reruns and asserts convergence to a fully satisfied state across all 16 steps. A CLI-level regression kills after step 4 and asserts the resumed state still carries `managed_files` and adopted contract steps, and that an edited managed file remains drift.
+- **Recovery semantics:** `.quickscale/state.yml` is the sole applied-state owner. `ApplyExecutor.checkpoint_step()` writes progress to `.quickscale/apply-recovery.yml`. That ledger carries the resume checkpoint, diagnostic step progress, the optional canonical apply-intent identity (a nonsecret digest of desired inputs and execution choices), the git-index checkpoint, optional `docker_evidence` identifying the effective Compose model, daemon, volumes and database with limited interpolation metadata, and the `docker_namespace` binding the last Docker attempt to its Compose project. The ledger is transient: module embed checkpoints stage only the authoritative QuickScale files and the embedded module, and an already-tracked legacy copy is removed from the index before the first subtree add without rewriting its history. A retry classifies every scheduled module before embedding: an existing prefix is reused only when a local `Add module` checkpoint, a matching subtree trailer and a clean worktree prove the earlier embed, and its verified ref is carried into `state.yml`; any other existing module path refuses before mutation. A first provision that stopped before `state.yml` exists resumes only when the pending ledger carries an intent and every present module prefix is a verified completed embed; that evidence is re-proved under the project lock and generation is skipped, while an unverified prefix or a legacy ledger keeps the existing refusal.
+  The update transaction is separate: `.quickscale/update-journal.yml` records the pre-pull commit, every module's verified target and the digests of the tracking files and module trees the transaction writes before the first pull; the update applies the whole set to one in-memory state, writes `state.yml` once, commits the set once, and clears the journal. A pending journal makes `quickscale apply`, `quickscale deploy railway` and `quickscale remove` refuse; apply and deploy recheck that journal under the shared operation lock before any state write or remote dispatch, deploy also refuses a pending apply recovery ledger there, and `quickscale update` refuses under the same lock while a pending apply recovery ledger exists. The next `quickscale update` restores the transaction's tracking files, keeps every module already at its recorded target, pulls the rest, and finalizes the set, refusing any commit or unrecorded change to a path it would restore.
+ The state-mutating checkpoints (the post-embed snapshot and managed-file hash capture) also write the live snapshot to `state.yml` before the ledger checkpoint, so an interrupted apply leaves the authoritative file current. Before the first step, `quickscale apply` binds the invocation's canonical intent to a fresh recovery ledger. On rerun, `ApplyIntent` comparison and the recovery ledger's resume-checkpoint step resolution run only when the recorded intent matches the current desired inputs and execution choices; a changed digest, a legacy ledger with no intent, or a ledger written by a newer format is refused before module embedding, provenance repair, step skipping, or finalization. `--discard-recovery` is the explicit reviewed fresh-plan path: it replaces only the recovery pointer and rolls back no local or remote effect, and it refuses a changed desired configuration or split-ref selection while a generated stateless scaffold or an unresolved module prefix would be reused, before changing the pointer. The refusal also covers a module prefix left by the interrupted operation when the retry omits that module from the desired YAML; omitting it does not reconcile it. Applied state is read from `state.yml`, never from the ledger, and a ledger without `resume_checkpoint` triggers a full rerun. A ledger written before this contract is read once as a compatibility input: its embedded snapshot is materialized into `state.yml` under the apply lock (modules whose directories no longer exist are not resurrected), after which the ledger is a pointer.
+- **Late destructive confirmation gate:** Steps 11–16 (mutable config, Docker startup, database migrations, Railway deploy, state finalization, next-steps display) are grouped into a separately-confirmable phase after step 10 completes. The operator is prompted with an explicit list of pending destructive/remote operations and must confirm before the phase executes; `--yes`/`--non-interactive` takes the prompt's declared (confirming) default. A test-only bypass flag exists for automated test scenarios. This design keeps the non-destructive steps 1–10 (embed, wiring, env-sync, dependency setup) always safe to re-run.
+- **Docker recovery boundary:** Apply saves the pre-start checkpoint before starting Docker and the startup evidence before dispatching migration. An untouched first provision can retry after proving vacancy; a migration-only retry requires current-format evidence that matches the live Compose model, daemon, volumes and database. A checkpoint that already completed the migration stages re-proves that same live evidence under the recorded namespace's admission before deploy or finalization; only a matching target reaches those effects. An established project without a pending ledger requires each present Compose volume's project and logical labels, refuses an external or unreadable volume, proves the PostgreSQL volume's live backing, the declared PostgreSQL mount and the declared data directory or supported image default, and claims the Compose namespace for its checkout in the user's cache only when a container records the same checkout; the claim records the database target, a different checkout that resolves the same namespace refuses before Compose, apply and standalone `quickscale up` enforce the same ownership and recorded target, an absent volume carries no data and is created, and a standalone `up` holds the namespace admission, verifies the started cluster against that target before its migrations and refuses an unrecordable vacant start; a vacant reset clears the retired target and the started cluster replaces it. `quickscale down --volumes` retires the recorded database target only when the recorded PostgreSQL volume itself was removed; a removal Docker does not confirm (for example a client timeout) keeps the namespace settlement marker and refuses a same-namespace start until an operator confirms the removal has settled, while a confirmed removal rejection clears it; a declared volume that changes while the recorded volume still exists refuses, a namespace volume or container outside the current model is a contender rather than vacancy before apply records an attempt, a checkout without applied state still respects an existing owner record, and only the admitted owner publishes a target. A PostgreSQL command or entrypoint that selects its own data directory (`-D`, `--data-directory`, `--data-directory=VALUE` or `-c data_directory=…`) is refused before launch. A running PostgreSQL container is read through a read-only psql probe before startup and a changed or inconclusive cluster refuses; a stopped container is compared through its recorded environment and mounts, and an occupied volume with no container keeps its recorded data-directory witness. A capture taken after startup refuses to replace the recorded evidence when its database identity differs. Legacy or unproved checkpoints cannot authorize an attachment or migration. A retry admits the pending attempt's recorded Compose namespace before any gate write, and a same-home pending-operation record refuses the retry and `--discard-recovery` until the settlement marker clears, so neither can replace the recovery record or rewrite the checkout a surviving Docker child mounts. An attempt recorded without a namespace binding cannot be tied to its original target: it refuses a retry and `--discard-recovery` before any write instead of guessing from the retry's environment. Legacy evidence that predates settlement markers keeps the explicit discard path. Follow the [Docker recovery guidance](docker_workflows.md#the-live-docker-migration-target-cannot-be-proven) before any manual mutation or discard; discarding recovery rolls back nothing.
+- **Fault-injection harness:** The core executor harness interrupts execution after each step and checks that the ledger points at the next unsatisfied step. That pointer alone does not authorize a Docker-enabled CLI resume. A CLI-level regression checks that resuming a no-Docker apply after managed-file hash capture preserves `managed_files` and adopted contract steps, and reports an edited managed file as drift.
 
 <a id="module-configuration-strategy"></a>
 ## Module Configuration Strategy
@@ -101,7 +106,7 @@ This matrix is the authoritative source of truth for what is shipped, optional, 
 |---|---:|---|
 | **CORE CLI & SCAFFOLDING** |
 | `quickscale plan <project>` and `quickscale apply` | IN | Primary workflow. Terraform-style declarative configuration. Creates `quickscale.yml`, then executes it. |
-| Generate Django starter (manage.py, settings.py, urls.py, wsgi/asgi, templates, pyproject.toml) | IN | Starter uses `pyproject.toml` (Poetry). Generated projects include a `pyproject.toml` and `poetry.lock` by default; `requirements.txt` is not generated. |
+| Generate Django starter (manage.py, settings.py, urls.py, wsgi/asgi, templates, pyproject.toml) | IN | Starter uses `pyproject.toml` (Poetry). Fresh generation creates `poetry.lock` and fails closed when Poetry is unavailable or `poetry lock` fails or times out, leaving no partial project; `QS_SKIP_POETRY_LOCK=1` is the offline probe exception. An apply with a local candidate wheelhouse pins those wheels and locks after generation. `requirements.txt` is not generated. |
 | `quickscale_core` package (monolithic, src layout) | IN | Treat `quickscale_core` as a regular monolithic package in the current implementation (explicit `__init__.py`). |
 | `quickscale_core.runtime` public facade | IN | Additive pure re-export seam for module-facing core symbols (DR adapter surface, manifest/resolver types, social-manifest surface, and the module-convention helpers: `collect_capabilities`, `register_module_checks`, and the DRF `exception_handler`). Backups' deep `dr_engine` imports route through the facade; the facade carries the DR orchestration, primitives, recovery, and verification compatibility surface (backups-module-internal) via lazy `__getattr__` loading, while manifest and convention symbols remain available without eagerly loading DR. Social uses the public manifest subfacade, billing/CRM and the generic relocated adapters use the public root facade, and the CI import-linter gate permits no billing/CRM deep-import exceptions. |
 | `quickscale_core` embedding via git-subtree (manual documented workflow) | IN (manual) | Manual subtree commands are documented and supported; embedding is opt-in and advanced. |
@@ -109,7 +114,7 @@ This matrix is the authoritative source of truth for what is shipped, optional, 
 | CLI module management commands (`update`, `push`) | IN | Module update and push via split branches. Module embedding now happens through `quickscale apply`. |
 | Module configuration (plan/apply + declarative options) | IN | Modules are configured through `quickscale plan` and `quickscale.yml`, then materialized by `quickscale apply`. See [Module Configuration Strategy](#module-configuration-strategy). |
 | Module manifests (`module.yml`) with mutable/immutable config | IN | Each module includes `module.yml` declaring mutable and immutable config. See [Module Manifest Contract](module_architecture.md#module-manifest-architecture). |
-| `quickscale remove <module>` command | IN | Removes embedded modules with cleanup and explicit data-loss guidance. |
+| `quickscale remove <module>` command | IN | Removes embedded modules with cleanup (module tree, managed path dependency, refreshed lockfile and wiring) and explicit data-loss guidance. |
 | Settings inheritance from `quickscale_core` into generated project | OPTIONAL | Default generated project uses standalone `settings.py`. If the user explicitly embeds `quickscale_core`, manual settings inheritance may be documented separately. |
 | **PRODUCTION-READY FOUNDATIONS** |
 | Docker setup (Dockerfile + docker-compose.yml) | IN | Production-ready multi-stage Dockerfile plus local dev docker-compose with PostgreSQL and Redis services. |
@@ -125,10 +130,10 @@ This matrix is the authoritative source of truth for what is shipped, optional, 
 | **MODULES & DISTRIBUTION** |
 | `quickscale_modules/` (split branch distribution) | IN | Modules distribute via git subtree split branches. Embed via `quickscale plan --add <name>` plus `quickscale apply`. |
 | Billing module (`quickscale_modules.billing`) | IN | Desired-state config lives in `quickscale.yml`; Stripe secrets remain env-only; billing ships module-owned pricing/dashboard routes and uses `debit_user` plus `WebhookEvent` as the stable credit-consumption and webhook gates. |
-| Themes (React sole theme) | IN | `showcase_react` is the sole shipped starter theme; no server-rendered HTML theme is offered. |
+| Themes (React sole theme) | IN | `showcase_react` is the sole shipped starter theme; no server-rendered HTML theme is offered. Shipped state: the 2026-11-07 [Frontend Rendering Decisions](decisions.md#frontend-rendering-decisions) replace it with templates on `quickscale_ui` plus React islands in the migration release, and the frontend pins below change with it (Tailwind 4, htmx + `django-htmx`, Alpine.js CSP build, `lucide-static`, django-vite added; React Router, TanStack Query, Zustand, React Hook Form + Zod removed). |
 | `quickscale_themes/` packaged themes | NOT CURRENT | Theme package distribution is out of contract unless a later release documents it explicitly. |
 | YAML declarative configuration (`quickscale.yml`) | IN | Shipped as part of the plan/apply system. |
-| State tracking (`.quickscale/state.yml`) | IN (consolidated Phase 2 / M2) | Sole authoritative applied-state store with consolidated sub-sections for module-tracking metadata and managed-file drift records. Advisory lock serializes concurrent `apply`. `quickscale status` reports drift and compatibility diagnostics. |
+| State tracking (`.quickscale/state.yml`) | IN (consolidated Phase 2 / M2) | Sole authoritative applied-state store with consolidated sub-sections for module-tracking metadata and managed-file drift records. The [shared operation-lock contract](#planapply-architecture) covers concurrent project mutations. `quickscale status` reports drift and compatibility diagnostics. |
 | PyPI / private-registry distribution for commercial modules | NOT CURRENT | Commercial distribution is not part of the current shipped contract. |
 
 **Notes:**
@@ -146,9 +151,24 @@ This matrix is the authoritative source of truth for what is shipped, optional, 
 - `quickscale logs [service]` accepts the services declared in the project's `docker-compose.yml`
   (`backend`, `frontend`, and `db` in generated projects); `--tail` accepts a line count or `all`.
 
+**Non-interactive mode and exit codes:**
+- `quickscale plan`, `apply`, `update` and `remove` accept `--yes` (alias
+  `--non-interactive`). It suppresses prompting: every prompt answers with its
+  declared default, so an unattended run is deterministic. `remove`'s deletion
+  confirmation declares "no"; unattended removal still uses `--force`.
+- The CLI exits `0` on success, `1` when the operator cancels a prompt or the
+  command fails, and `2` on a usage error. A cancellation is not reported as
+  success.
+
 **Primary Workflow:**
-- `quickscale plan <project>` - Create configuration interactively.
-- `quickscale apply [config.yml]` - Execute configuration to generate or update the project.
+- `quickscale plan <project>` - Create configuration interactively, or take the
+  wizard defaults with `--yes`.
+- `quickscale apply [config.yml]` - Execute configuration to generate or update
+  the project; `--yes` accepts the apply and destructive/remote prompts'
+  declared defaults, and `--discard-recovery` replaces an interrupted apply's
+  recovery pointer with a fresh plan after review. A changed intent refuses the
+  discard while a generated scaffold or an unresolved module prefix would be
+  reused; re-run with the original intent, or reconcile the scaffold or prefix.
 
 **Development Commands:**
 - `quickscale up` - Start Docker services.
@@ -165,14 +185,22 @@ This matrix is the authoritative source of truth for what is shipped, optional, 
 **Disaster Recovery & Promotion Commands:**
 - `quickscale dr capture` - Capture and store a route snapshot.
 - `quickscale dr plan` - Build and validate a stored route plan.
-- `quickscale dr execute` - Execute one or more recovery or promotion surfaces for a stored snapshot.
+- `quickscale dr execute` - Execute one or more recovery or promotion surfaces for a stored snapshot; a selected surface that ends `failed` or `partial` reports failure after the aggregated report is stored and printed, and a failed verification-report write reports failure without printing that report; completed surfaces and intentional skips remain successful.
 - `quickscale dr report` - Review stored plan and execute records for a route snapshot.
 
 **Module Management Commands:**
 - `quickscale status` - Show project and module status.
 - `quickscale update` - Update installed modules; refuse local edits under `modules/<name>/` and unverifiable recorded trees unless `--allow-local-changes` is passed. It verifies each module's sealed release tag and split-branch tree before the first pull, journals the set, writes `.quickscale/state.yml` once, commits the set once, and refreshes `poetry.lock` after the set's dependency entries change; the next run resumes an interrupted set without re-pulling an already merged target.
-- `quickscale remove <module>` - Remove an embedded module.
+- `quickscale remove <module>` - Remove an embedded module, its managed `pyproject.toml` path dependency and its wiring, and refresh `poetry.lock`; a failed lock refresh rolls the removal back. `--force` skips the confirmation and `--yes` takes its declared (declining) default.
 - `quickscale push --module <name>` - Contribute module improvements.
+
+**Project Validation Commands:**
+- `quickscale check` - Read the project's embedded module manifests and fail when a module
+  contributes a new include target under another module's URL prefix, or when a prefix is nested
+  inside another module's prefix. Fail when two modules declare the same island tag or when a
+  declared island entry does not resolve to a file inside its module. Fail when the managed
+  `frontend/src/quickscaleUi.css` stamp names a different `quickscale-ui` version than the
+  installed package.
 
 **Not currently shipped:**
 - `quickscale validate` - YAML configuration validation.
@@ -258,7 +286,7 @@ section describes the mechanism only.
    base path but its adapter is not importable, :func:`refresh_managed_adapters`
    raises :class:`ImproperlyConfigured`. Bundled-without-module-source is not a
    supported wiring context. This is guard **G4** of
-   [module_architecture.md §AF7](module_architecture.md#bundled-module-inventory-and-source-required-paths-af7)
+   [module_architecture.md §Bundled Module Inventory and Source-Required Paths](module_architecture.md#bundled-module-inventory-and-source-required-paths)
    and a direct expression of the
    [Fail-Hard Principle](./decisions.md#fail-hard-principle). Bundled manifests under
    ``quickscale_core/data/manifests/`` are inventory metadata for discovery only —
@@ -311,9 +339,11 @@ conditions required; `omit_if_blank` lists declared string options and omits
 the setting if any canonical value is empty. These keys are refused on other
 derivation types and wiring projections. Omission contributes nothing; it does
 not delete a baseline setting. Storage's manifests use these guards for the two
-cloud-only deferred AWS credential aliases; its hook owns only the `STORAGES`
-composite and provider filtering. The relative-or-absolute media normalizer
-canonicalizes a substituted string default exactly as an omitted value.
+cloud-only deferred AWS credential aliases; its hook owns the `STORAGES`
+composite, provider filtering and the neutral public media projections
+(`PUBLIC_MEDIA_URL`, the slash-terminated `MEDIA_URL` path and
+`MEDIA_URL_SUFFIX`). The relative-or-absolute media normalizer canonicalizes a
+substituted string default exactly as an omitted value.
 
 ### Configuration Boundaries
 
@@ -342,20 +372,19 @@ canonicalizes a substituted string default exactly as an omitted value.
 <a id="backend-extensions-policy"></a>
 ### Module Extension Contract
 
-QuickScale uses a layered Django-native extension model. Each module declares which extension surfaces it supports from a standard approved set. Projects extend modules through a project-owned extension app when project-owned glue is required, never by editing module source directly. Service-style integration modules may intentionally expose Tier 1 support only through settings, helper and service APIs, and QuickScale-owned generated files when that narrower contract is documented explicitly.
+QuickScale uses a four-surface Django-native extension model. Each module declares the subset it supports from a closed vocabulary in its `module.yml`. Projects extend modules through those surfaces, never by editing module source directly. Service-style integration modules may expose Tier 1 support only through settings and their public service APIs when that narrower contract is documented explicitly.
 
-**Approved extension surfaces:**
-- Settings contract.
-- Template overrides.
-- Signals and events.
-- Helper and service APIs.
-- Admin base classes.
-- Abstract base models (domain modules only).
-- Managed integration files (QuickScale-owned, never user-edited).
+**Extension surfaces (`extension_surfaces`):**
+- Settings (`settings`) — flat `QS_<MODULE>_*` options.
+- Templates (`templates`) — project overrides under `templates/<app label>/...`.
+- Base classes (`base_classes`) — abstract models and admin/API base classes a project subclasses.
+- Extension class (`extension_class`) — one `<Module>Extension` class selected by `QS_<MODULE>_EXTENSION`.
+
+Signals (`signals`) are the event companion: a new signal fires in the past tense after commit through `transaction.on_commit`, and a project receiver reacts without changing the outcome. The shipped `organization_created` signal dispatches synchronously at its creation call site and can run inside the creating transaction; a receiver that acts on it defers its own effects with `transaction.on_commit`. A module's `services.py` is its public API, not an extension surface; managed integration files are QuickScale-owned wiring, never user-edited.
 
 **Two support tiers:**
-- **Tier 1 (Stable):** Project-owned app, settings, template overrides, documented service APIs, and documented signals. Survives module updates with minimal merge work.
-- **Tier 2 (Structured):** Module-specific subclassing such as abstract models and admin bases. Survives minor updates when the contract is documented and versioned.
+- **Tier 1 (Stable):** Project-owned app, settings, template overrides, the extension class and its documented methods, documented public service APIs, and documented signals. Survives module updates with minimal merge work.
+- **Tier 2 (Structured):** Module-specific subclassing such as abstract models and admin/API base classes. Survives minor updates when the contract is documented and versioned.
 
 See [module-extension.md](./module-extension.md) for the full extension contract and per-module surface declarations.
 
@@ -387,15 +416,17 @@ The generator is a standalone Python toolchain with no Django or PostgreSQL runt
 | `quickscale-monorepo` (root) | `pyproject.toml` | `>=3.14,<3.15` |
 | `quickscale` (meta-package) | `pyproject.toml` | `>=3.14,<3.15` |
 | `quickscale-core` | `pyproject.toml` | `>=3.14,<3.15` |
+| `quickscale-ui` | `pyproject.toml` | `>=3.14,<3.15` |
 | `quickscale-cli` | `pyproject.toml` | `>=3.14,<3.15` |
 | `quickscale-devtools` | `pyproject.toml` | `>=3.14,<3.15` |
 
 These are separate literals that are **required to be equal**: `check_generator_python_constraints` and `check_generator_poetry_python_constraints` compare each against `runtime_pins.PYTHON_CONSTRAINT` on every test run, so a bump must touch all of them together.
 
-⚠️ **Coverage gap:** `_GENERATOR_PACKAGES` in `constraint_validation.py` lists only the first four. `quickscale-devtools` carries the same constraint but is **not** checked, so drift there is silent. It is maintainer-only and unpublished, which is why it was omitted; add it to `_GENERATOR_PACKAGES` if that ever changes.
+⚠️ **Coverage gap:** `_GENERATOR_PACKAGES` in `constraint_validation.py` lists the five published packages but not `quickscale-devtools`. It carries the same constraint but is **not** checked, so drift there is silent. It is maintainer-only and unpublished, which is why it was omitted; add it to `_GENERATOR_PACKAGES` if that ever changes.
 
 **Generator runtime dependencies (no Django/PostgreSQL):**
 - `quickscale-core`: Jinja2, pyyaml.
+- `quickscale-ui`: Django, django-htmx (the published template kit; not imported by the generator).
 - `quickscale-cli`: click, quickscale-core.
 - `quickscale` (meta): quickscale-core, quickscale-cli only.
 - `quickscale-devtools`: quickscale-core (maintainer-only, not published in the coordinated release flow).
@@ -434,6 +465,8 @@ Generated-project runtime pins are owned by `quickscale_core/src/quickscale_core
 | PostgreSQL major version | `POSTGRES_VERSION` | `postgres_version` | `Dockerfile.j2`, `github/workflows/ci.yml.j2` |
 | PostgreSQL image patch release | `POSTGRES_PATCH_VERSION` | `postgres_patch_version` | `github/workflows/ci.yml.j2` |
 | PostgreSQL Docker image tag | `POSTGRES_DOCKER_TAG` | `postgres_docker_tag` | `docker-compose.yml.j2` |
+| QuickScale core lockstep pin | `QS_CORE_PIN` | `quickscale_core_pin` | `pyproject.toml.j2` |
+| QuickScale UI kit lockstep pin | `QS_UI_PIN` | `quickscale_ui_pin` | `pyproject.toml.j2` |
 
 The generated Poetry constraint stays on the Python major.minor line (`>=3.14,<3.15`) so
 a developer on any 3.14 patch can install the project, while CI and the container images
@@ -450,25 +483,25 @@ pin the exact tested patch (Python 3.14.9, PostgreSQL 18.6).
 | pnpm | `github/workflows/ci.yml.j2`, `themes/showcase_react/package.json.j2` | `11.18.0` |
 
 **Generated-project `pyproject.toml.j2` runtime deps:**
-- Django (via `{{ django_constraint }}`), psycopg2-binary `^2.9.12`, gunicorn `^26.0.0`, whitenoise `^6.12.0`, dj-database-url `^3.1.2`, python-decouple `^3.8`.
+- Django (via `{{ django_constraint }}`), the bounded `quickscale-core` and `quickscale-ui` lockstep pins, psycopg2-binary `^2.9.12`, gunicorn `^26.0.0`, whitenoise `^6.12.0`, dj-database-url `^3.1.2`, python-decouple `^3.8`.
 
 **Generated-project dev deps:** pytest, pytest-django, pytest-cov, factory-boy, ruff, mypy, django-stubs, pre-commit, virtualenv (`>=21.14.13,<22.0`; the earlier 20.x line carries open advisories).
 
-**Generated-project database:** PostgreSQL only (`django.db.backends.postgresql`), configured via `DATABASE_URL` environment variable. No SQLite fallback or compatibility mode. Backups and restores connect with `QUICKSCALE_BACKUP_DATABASE_URL` (falling back to the superuser `DATABASE_URL`) for the dump/restore child process, never with the restricted `RUNTIME_DATABASE_URL` role.
+**Generated-project database:** PostgreSQL only (`django.db.backends.postgresql`), configured via `DATABASE_URL` environment variable. No SQLite fallback or compatibility mode. Backups and restores connect with `QS_BACKUPS_DB_URL` (falling back to the superuser `DATABASE_URL`) for the dump/restore child process, never with the restricted `QS_RUNTIME_DB_URL` role. The generated launcher strips `QS_BACKUPS_DB_URL` and `QS_BACKUPS_SOURCE_DB_URL` from the serving process; run capture and restore as a separate maintenance job. The retired `QUICKSCALE_BACKUP_DATABASE_URL` and `QS_BACKUP_DATABASE_URL` are refused rather than read. A capture or restore refuses when that URL names a different database than the default connection, or reaches the same name through a different host or port; `QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1` allows a documented proxy host/port alias while the database name must still match, and the restore's post-restore migration reuses that guarded connection. A malformed connection URL reports only the variable name and the parse-error class and reason, never the URL or its credentials.
 
 ### Runtime Pin Notes
 
 Drift-detection and validation properties in force:
 
-- **Drift detection (constraint parity):** `quickscale_core.generator.constraint_validation` provides functions to detect unintended drift between `runtime_pins.py` and generator/embedded-module `pyproject.toml` files. Tests in `TestRuntimePinDriftDetection` (`test_templates.py`) enforce parity on every test run. See the test class for the current contract encoding.
-- **Sources require a 3.14 interpreter to parse, not merely to run:** `ruff.toml` (and the restated `target-version` in each package/module `pyproject.toml`) is `py314`, so the formatter emits PEP 758 unparenthesized `except A, B:`. That is a *syntax* feature — a 3.13 interpreter raises `SyntaxError` at import, it does not merely warn. Consequence: anything that executes repo sources must use the project interpreter (`sys.executable`, `poetry run python`, `$(PYTHON)`), never a bare `python`/`python3` off `PATH`. `scripts/version_tool.sh` and both repository-source render sites in `scripts/lint_frontend.sh` resolve through `scripts/_python_requirement.sh`; the pre-commit repository-source interpreter guard protects shell and `scripts/**/test_*.py` consumers. `scripts/check_ci_locally.sh` remains deliberately adjacent because its Python selection evaluates only a stdlib JSON heredoc and does not execute a repository source file.
+- **Drift detection (constraint parity):** `quickscale_core.generator.constraint_validation` provides functions to detect unintended drift between `runtime_pins.py` and generator/embedded-module `pyproject.toml` files. Tests in `TestRuntimePinDriftDetection` (`test_templates_runtime_pins.py`) enforce parity on every test run. See the test class for the current contract encoding.
+- **Sources require a 3.14 interpreter to parse, not merely to run:** `ruff.toml` (and the restated `target-version` in each package/module `pyproject.toml`) is `py314`, so the formatter emits PEP 758 unparenthesized `except A, B:`. That is a *syntax* feature — a 3.13 interpreter raises `SyntaxError` at import, it does not merely warn. Consequence: anything that executes repo sources must use the project interpreter (`sys.executable`, `poetry run python`, `$(PYTHON)`), never a bare `python`/`python3` off `PATH`. `scripts/version_tool.sh` and both repository-source render sites in `scripts/lint_frontend.sh` resolve through `scripts/_python_requirement.sh`; the pre-commit repository-source interpreter guard protects shell and `scripts/**/test_*.py` consumers. `scripts/check_ci_locally.sh` keeps its registry reader on a stdlib JSON heredoc, but its worker-budget reader resolves the project interpreter (`poetry run python`, then the repo `.venv`, then the registry interpreter) because it executes `scripts/_integration_worker_counts.py`; a registry-interpreter bootstrap failure aborts the run, while a project-interpreter resolution or worker-count read failure after a successful bootstrap keeps the database stages in the serial order.
 - **Ruff target-version variableization:** The generated project `pyproject.toml.j2` derives `[tool.ruff] target-version` from the `python_version` template variable rather than hardcoding a value, so the ruff setting stays aligned when `PYTHON_VERSION` changes.
 
 Standing constraint-duplication concerns:
 
 1. **Generator ↔ generated-project Python constraint duplication:** The generator repo-level `pyproject.toml` files and `runtime_pins.PYTHON_CONSTRAINT` are separate strings that are *required to be equal* (`>=3.14,<3.15`). `check_generator_python_constraints` / `check_module_python_constraints` compare all four generator packages and all 12 modules against the pin on every test run, so a coordinated bump must touch every copy or the suite fails. They are not independently versionable despite being written out separately.
 
-2. **Embedded-module Django pin:** All 12 packaged modules and `runtime_pins.DJANGO_CONSTRAINT` currently both carry `>=6.0.8,<6.1.0`. The module value is expressed separately from the pin (`_EXPECTED_MODULE_DJANGO_CONSTRAINT` in `test_templates.py`) so the modules *may* carry a tighter lower bound than the template — they historically did (`>=6.0.5` vs `>=6.0.3`). The two coincide as of the 6.0.8 bump. `test_module_django_lower_bound_drift` pins the expected module value, so changing either side without the other fails.
+2. **Embedded-module Django pin:** All 12 packaged modules and `runtime_pins.DJANGO_CONSTRAINT` currently both carry `>=6.0.8,<6.1.0`. The module value is expressed separately from the pin (`_EXPECTED_MODULE_DJANGO_CONSTRAINT` in `test_templates_runtime_pins.py`) so the modules *may* carry a tighter lower bound than the template — they historically did (`>=6.0.5` vs `>=6.0.3`). The two coincide as of the 6.0.8 bump. `test_module_django_lower_bound_drift` pins the expected module value, so changing either side without the other fails.
 
 3. **Frontend constraints are template literals:** Node.js 24.22.1, pnpm 11.18.0, and the React/Vite/TypeScript stack in `package.json.j2` and theme templates are literal values, not sourced from `runtime_pins.py`. Note `@types/node` tracks the *Node runtime major* (24), not npm's newest release, so it is deliberately held back from `latest`.
 

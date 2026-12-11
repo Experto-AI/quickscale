@@ -1,0 +1,462 @@
+"""Pre-effect apply-intent binding and resume refusal (SA347b).
+
+The recovery ledger records *where* an interrupted apply stopped.  This module
+owns the *what*: the canonical intent gate that binds a fresh invocation before
+its first effect and refuses to reuse progress recorded for a different
+desired configuration or execution choice.
+
+Design invariants
+-----------------
+* **One gate.**  :func:`enforce_apply_intent` runs once per apply, under the
+  advisory lock, after the post-lock context refresh and split-ref expansion,
+  after the desired-source reread and the refreshed-delta gate, and before
+  module embedding, step skipping, or finalization.  A read-only
+  :func:`enforce_recorded_apply_intent` check runs before provenance repair so
+  a mismatched recorded ledger refuses before that state write.  Two narrow
+  preflights run earlier: one keeps regeneration from destroying a recovery
+  record that has no authoritative state, and one keeps a legacy snapshot
+  migration from writing before the intent decision.
+* **Bind before effect.**  A fresh invocation with work to do writes its
+  canonical intent to ``.quickscale/apply-recovery.yml`` before step 1, so a
+  crash at any later boundary keeps the completed prefix bound to those
+  inputs.  Desired-state normalization and its source reread happen before
+  that bind, so a source-change refusal cannot leave a new pointer.
+* **Stable execution choices.**  Bulk ``--split-refs-from-branches`` intent is
+  derived from the full desired module set, not the remaining embed delta, so
+  the identical command keeps its identity after embedding completes.  Explicit
+  ``--split-ref`` values are the operator's stable invocation input.
+* **Fail closed.**  A changed digest, a legacy ledger without an identity, or
+  an unreadable/downgraded intent refuses the run before any step effect.
+* **No automatic reset.**  The explicit ``--discard-recovery`` path replaces
+  the recovery pointer with one bound to the current invocation and runs a
+  fresh apply from step 1; it never rolls back local or remote effects.
+* **Applied state stays owned by ``state.yml``.**  This module writes recovery
+  metadata only.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from pathlib import Path
+from typing import NoReturn
+
+import click
+
+import quickscale_cli.commands._state as _state
+import quickscale_cli.utils.module_checkpoints as _module_checkpoints
+import quickscale_core.apply as _apply
+import quickscale_core.utils.git_errors as _git_errors
+import quickscale_core.utils.git_naming as _git_naming
+from quickscale_cli.commands._types import ApplyContext
+from quickscale_core.manifest.loader_errors import ManifestError
+from quickscale_core.schema.config_schema import (
+    ConfigValidationError,
+    QuickScaleConfig,
+)
+
+
+def enforce_apply_intent(
+    ctx: ApplyContext,
+    *,
+    no_modules: bool,
+    no_docker: bool,
+    split_ref_overrides: Mapping[str, str] | None,
+    split_refs_from_branches: bool = False,
+) -> None:
+    """Bind the current invocation's intent or refuse an incompatible resume.
+
+    A ledger without an intent is a pre-SA347 cursor and cannot be verified;
+    a ledger with a different digest recorded a different desired
+    configuration or execution choice.  Both refuse before any effect unless
+    the operator explicitly discards the recovery.
+
+    A missing ledger with pending work binds the current intent immediately;
+    a missing ledger with no pending work leaves no recovery artifact behind
+    for the normal no-op gate to strand.
+
+    Args:
+        ctx: The apply context carrying the desired config, rendered project
+            path, loaded manifests, delta and recovery flags.
+        no_modules: Whether ``--no-modules`` disables module embedding.
+        no_docker: Whether ``--no-docker`` disables Docker handling.
+        split_ref_overrides: The explicit per-module embed references for this
+            invocation.  Bulk ``--split-refs-from-branches`` identity is
+            derived from the desired module set instead.
+        split_refs_from_branches: Whether the invocation used the bulk
+            ``--split-refs-from-branches`` form.
+
+    Raises:
+        click.Abort: If the intent cannot be built, the recorded intent does
+            not match, a legacy ledger carries no identity, or the recovery
+            pointer cannot be written.
+    """
+    intent = _build_invocation_intent(
+        ctx,
+        no_modules=no_modules,
+        no_docker=no_docker,
+        split_refs=split_ref_overrides,
+        split_refs_from_branches=split_refs_from_branches,
+    )
+    if intent is None:
+        # Loose test doubles and non-apply callers do not carry a real desired
+        # config; production always supplies one before this gate runs.
+        return
+
+    ledger = _load_ledger(ctx)
+    if ledger is None:
+        if _delta_has_changes(ctx):
+            _bind_fresh_intent(ctx, intent)
+        return
+
+    match = _apply.classify_intent(ledger.intent, intent)
+    if match is _apply.IntentMatch.SAME and not _discards_recovery(ctx):
+        return
+
+    if _discards_recovery(ctx):
+        _refuse_changed_intent_carry(ctx, match)
+        _discard_and_rebind(ctx, intent, previous=ledger)
+        return
+
+    _refuse(match)
+
+
+def _refuse_changed_intent_carry(
+    ctx: ApplyContext,
+    match: _apply.IntentMatch,
+) -> None:
+    """Refuse a changed intent while completed embeds would be carried.
+
+    The runner carries a locally verified completed prefix into state with
+    the split ref its checkpoint recorded.  Neither a first-provision retry
+    nor an incremental retry can prove that a changed desired configuration
+    or split-ref selection names that content, and rebinding the recovery
+    pointer or writing state first would make the mismatch durable.  The
+    same-intent path keeps its offline reuse; every changed-intent discard
+    refuses before the recovery pointer is replaced.
+    """
+    if match is _apply.IntentMatch.SAME:
+        return
+    carried = getattr(ctx, "scheduled_embed_carries", None)
+    has_prefixes = getattr(ctx, "scheduled_embed_has_prefixes", False) is True
+    if not has_prefixes and not _module_checkpoints.first_provision_retry_verified(ctx):
+        return
+    completed = (
+        ", ".join(sorted(carried)) if isinstance(carried, dict) and carried else ""
+    )
+    evidence = (
+        f"completed module embeds ({completed})"
+        if completed
+        else "a generated project scaffold or an unproven module prefix"
+    )
+    _abort(
+        "Cannot change the apply intent while discarding recovery with "
+        "existing project evidence",
+        "The interrupted apply already left "
+        + evidence
+        + " that this invocation would reuse or must reconcile. "
+        "--discard-recovery with a changed desired configuration or split-ref "
+        "selection cannot prove the current selection matches it before "
+        "applied state is written. Re-run with the original desired "
+        "configuration and refs, or reconcile and remove the scaffold or "
+        "module prefix before changing its selection.",
+    )
+
+
+def enforce_recorded_apply_intent(
+    ctx: ApplyContext,
+    *,
+    no_modules: bool,
+    no_docker: bool,
+    split_ref_overrides: Mapping[str, str] | None,
+    split_refs_from_branches: bool = False,
+) -> None:
+    """Refuse a mismatched recorded intent without binding a new ledger.
+
+    Callers run this before they rewrite desired state or bind a fresh
+    ledger: the adoption-only apply path, and the main apply path after its
+    first source reread and before the refreshed-delta gate and the YAML
+    write.  A pending operation recorded for a different configuration or
+    invocation must still refuse those writes.
+    """
+    intent = _build_invocation_intent(
+        ctx,
+        no_modules=no_modules,
+        no_docker=no_docker,
+        split_refs=split_ref_overrides,
+        split_refs_from_branches=split_refs_from_branches,
+    )
+    if intent is None:
+        return
+    ledger = _load_ledger(ctx)
+    if ledger is None:
+        return
+    match = _apply.classify_intent(ledger.intent, intent)
+    if match is _apply.IntentMatch.SAME:
+        return
+    if _discards_recovery(ctx):
+        # Refuse before the delta gate or provenance repair can write state.
+        _refuse_changed_intent_carry(ctx, match)
+        return
+    _refuse(match)
+
+
+def enforce_pending_recovery_before_regeneration(ctx: ApplyContext) -> None:
+    """Refuse regeneration while a recovery record has no authoritative state.
+
+    A first apply can stop after binding its intent (or after step 1) but
+    before the post-embed snapshot writes ``state.yml``.  ``--force``
+    regeneration moves the existing project aside and deletes it, which would
+    destroy the recovery record and any local edits before the intent gate can
+    decide.  A target whose pending ledger carries an intent and whose module
+    prefixes are all verified completed embeds is admitted instead: it was
+    already generated and partly embedded, so generation is skipped rather
+    than repeated.  The operator must restore any other interrupted state or
+    explicitly discard the recovery.
+    """
+    if ctx.existing_state is not None:
+        return
+    if _module_checkpoints.first_provision_retry_verified(ctx):
+        return
+    if getattr(ctx, "has_pending_post_embed_recovery", False) is not True:
+        return
+    if _discards_recovery(ctx):
+        return
+
+    _abort(
+        "A pending apply recovery exists, but .quickscale/state.yml is missing.",
+        "QuickScale cannot resume this apply without authoritative state, and "
+        "regenerating the project would delete the recovery record and any "
+        "local edits. Review the project. Then restore the interrupted run's "
+        ".quickscale/state.yml and re-run 'quickscale apply', or re-run with "
+        "'quickscale apply --discard-recovery --force' to discard the recovery "
+        "and regenerate.",
+    )
+
+
+def enforce_legacy_recovery_before_refresh(ctx: ApplyContext) -> None:
+    """Refuse an unidentified legacy ledger before its snapshot migration.
+
+    The post-lock refresh materializes a pre-SA317 ledger snapshot into
+    ``state.yml``.  A legacy ledger has no intent to check, so the authoritative
+    gate cannot authorize that write; this read-only preflight refuses it
+    before the refresh and leaves applied state byte-identical.  With an
+    explicit ``--discard-recovery`` the refresh retains its compatibility
+    migration and the main gate replaces the pointer afterwards.
+    """
+    if _discards_recovery(ctx):
+        return
+
+    ledger = _load_ledger(ctx)
+    if ledger is not None and ledger.intent is None:
+        _refuse(_apply.IntentMatch.LEGACY)
+
+
+def _build_invocation_intent(
+    ctx: ApplyContext,
+    *,
+    no_modules: bool,
+    no_docker: bool,
+    split_refs: Mapping[str, str] | None,
+    split_refs_from_branches: bool,
+) -> _apply.ApplyIntent | None:
+    """Return the current invocation's canonical intent, or ``None``.
+
+    ``None`` means the context does not carry the real desired-state and
+    rendered-path objects a production apply supplies (loose test doubles).
+    """
+    if not _carries_real_apply_inputs(ctx):
+        return None
+
+    config = ctx.qs_config
+    output_path = ctx.output_path
+    manifests = ctx.manifests if isinstance(ctx.manifests, Mapping) else None
+
+    try:
+        return _apply.build_apply_intent(
+            config,
+            manifests=manifests,
+            modules_enabled=not no_modules,
+            docker_enabled=not no_docker,
+            split_refs=_intent_split_refs(
+                ctx,
+                split_refs=split_refs,
+                split_refs_from_branches=split_refs_from_branches,
+            ),
+            deploy_requested=(output_path / ".railway").is_dir(),
+        )
+    except (
+        _apply.ApplyIntentError,
+        ConfigValidationError,
+        ManifestError,
+        _git_errors.GitError,
+    ) as error:
+        _abort(
+            "Cannot prepare the apply intent",
+            f"{error}. No apply step ran; fix the configuration or module "
+            "manifest and re-run 'quickscale apply'.",
+        )
+
+
+def _intent_split_refs(
+    ctx: ApplyContext,
+    *,
+    split_refs: Mapping[str, str] | None,
+    split_refs_from_branches: bool,
+) -> dict[str, str]:
+    """Return the stable split-ref map covered by the intent.
+
+    Bulk ``--split-refs-from-branches`` references every desired module, even
+    after some modules have already been embedded and disappeared from the
+    current delta.  Explicit references are the operator's own map.
+    """
+    if not split_refs_from_branches:
+        return dict(split_refs or {})
+    return {
+        module_name: _git_naming.resolve_split_branch(module_name)
+        for module_name in sorted(ctx.qs_config.modules)
+    }
+
+
+def _carries_real_apply_inputs(ctx: ApplyContext) -> bool:
+    """Return whether the context carries the production desired inputs.
+
+    Loose test doubles pass arbitrary objects through the apply entry point;
+    the gate must not try to canonicalize them.  A production context always
+    carries the validated config and a ``Path``.
+    """
+    return isinstance(ctx.qs_config, QuickScaleConfig) and isinstance(
+        ctx.output_path, Path
+    )
+
+
+def _load_ledger(ctx: ApplyContext) -> _apply.RecoveryLedger | None:
+    """Load the recovery ledger, aborting cleanly when it cannot be read."""
+    try:
+        return _state._load_apply_recovery_ledger(ctx.output_path)
+    except _apply.LedgerError as error:
+        _abort(
+            "Failed to load .quickscale/apply-recovery.yml",
+            f"{error}. Fix or clear the recovery ledger before applying.",
+        )
+
+
+def _delta_has_changes(ctx: ApplyContext) -> bool:
+    """Return whether the refreshed delta has work to apply."""
+    return ctx.delta.has_changes is True
+
+
+def _discards_recovery(ctx: ApplyContext) -> bool:
+    """Return whether the operator passed ``--discard-recovery``.
+
+    Loose test doubles expose arbitrary attributes; only a real boolean true
+    from the production context authorizes the fresh-plan path.
+    """
+    return getattr(ctx, "discard_recovery", False) is True
+
+
+def _bind_fresh_intent(
+    ctx: ApplyContext,
+    intent: _apply.ApplyIntent,
+    *,
+    first_provision: bool | None = None,
+) -> None:
+    """Write a fresh recovery ledger bound to *intent* before step 1.
+
+    The write is atomic and replaces any prior pointer.  It carries no resume
+    checkpoint or progress: if the process stops immediately afterwards, the
+    next run starts from step 1 under the same intent.  When the invocation
+    started without authoritative state, the ledger records first-provision
+    intent so a later resume keeps the first-start Docker volume guard.  An
+    explicit ``--discard-recovery`` carries the previous ledger's marker
+    forward: discarding the pointer does not complete the first provisioning.
+    """
+    if first_provision is None:
+        first_provision = getattr(ctx, "had_existing_state", False) is not True
+    if not _state._bind_apply_intent(
+        ctx.output_path,
+        intent.to_record(),
+        first_provision=first_provision,
+    ):
+        _abort(
+            "Failed to record the apply intent",
+            "QuickScale could not write .quickscale/apply-recovery.yml. "
+            "No apply step ran; fix the project path or permissions and re-run "
+            "'quickscale apply'.",
+        )
+
+
+def _discard_and_rebind(
+    ctx: ApplyContext,
+    intent: _apply.ApplyIntent,
+    *,
+    previous: _apply.RecoveryLedger | None = None,
+) -> None:
+    """Replace the recovery pointer and force a fresh apply from step 1.
+
+    Replacing the file drops any resume checkpoint and progress.  Nothing in
+    the project is rolled back: the operator explicitly chose a full
+    re-verification over reusing uncertain completed work.  A first-provision
+    marker survives the discard, and a legacy record without one takes the
+    guarded first-provision path: an applied snapshot alone does not prove
+    Docker provisioning completed.
+    """
+    _bind_fresh_intent(
+        ctx,
+        intent,
+        first_provision=(previous.first_provision is not False)
+        if previous is not None
+        else None,
+    )
+    click.secho(
+        "\n⚠️  Discarding the recorded apply recovery; running a fresh apply "
+        "from the first step. No local or remote effect is rolled back.",
+        fg="yellow",
+    )
+    # A fresh ledger has no checkpoint, so this flag makes the resumed path
+    # start at step 1 and keeps the no-op gate from skipping the re-verification.
+    ctx.has_pending_post_embed_recovery = True
+
+
+def _refuse(match: _apply.IntentMatch) -> None:
+    """Print the recovery guidance for a changed or unidentified intent."""
+    if match is _apply.IntentMatch.LEGACY:
+        _abort(
+            "Cannot resume this apply: the recovery record does not identify "
+            "the configuration it was applying.",
+            "QuickScale cannot verify that the completed steps belong to the "
+            "current desired configuration or invocation options. If this is "
+            "the configuration the interrupted run used, start a checked fresh "
+            "plan: review the project, then run 'quickscale apply "
+            "--discard-recovery'. That removes only the recovery pointer and "
+            "rolls back no local or remote effect. Otherwise restore the "
+            "original quickscale.yml content and invocation options first.",
+        )
+
+    _abort(
+        "Cannot resume this apply: the current configuration or invocation "
+        "options differ from the interrupted run.",
+        "The recovery ledger records completed steps for a different desired "
+        "configuration or execution choice; reusing that progress would skip "
+        "work the current configuration needs. If the interrupted run did not "
+        "use Docker auto-start, restore its original configuration and options "
+        "to resume. A Docker-enabled run can resume only while its recorded "
+        "Compose, daemon, volume and database evidence still matches the live "
+        "target. Reconcile prior effects before running 'quickscale apply "
+        "--discard-recovery' to start a fresh plan. No local or remote effect "
+        "is rolled back.",
+    )
+
+
+def _abort(title: str, detail: str) -> NoReturn:
+    """Print a fail-closed recovery refusal and abort the command."""
+    click.secho(f"\n❌ {title}", fg="red", bold=True, err=True)
+    click.echo(f"{detail}", err=True)
+    raise click.Abort()
+
+
+__all__ = [
+    "enforce_apply_intent",
+    "enforce_recorded_apply_intent",
+    "enforce_legacy_recovery_before_refresh",
+    "enforce_pending_recovery_before_regeneration",
+]

@@ -19,10 +19,6 @@ from quickscale_modules_orgs.models import (
 )
 
 
-def _normalize_email(value: Any) -> str:
-    return str(value or "").strip().lower()
-
-
 def _get_inviter_display_name(user: Any) -> str:
     get_full_name = getattr(user, "get_full_name", None)
     full_name = str(get_full_name()).strip() if callable(get_full_name) else ""

@@ -23,12 +23,12 @@ _PLACEHOLDER_SENDER_EMAIL = "noreply@example.com"
 
 
 def is_enabled() -> bool:
-    """Return whether the module is enabled by ``QUICKSCALE_NOTIFICATIONS_ENABLED``.
+    """Return whether the module is enabled by ``QS_NOTIFICATIONS_ENABLED``.
 
     Rule 4: the question a caller asks before using an optional module;
     rule 3: the declared setting is read directly, with no default.
     """
-    return bool(settings.QUICKSCALE_NOTIFICATIONS_ENABLED)
+    return bool(settings.QS_NOTIFICATIONS_ENABLED)
 
 
 @dataclass(frozen=True)
@@ -78,24 +78,22 @@ class NotificationSettingsSnapshot:
         Django's own setting.
         """
         return cls(
-            enabled=bool(settings.QUICKSCALE_NOTIFICATIONS_ENABLED),
-            provider_name=str(settings.QUICKSCALE_NOTIFICATIONS_PROVIDER),
+            enabled=bool(settings.QS_NOTIFICATIONS_ENABLED),
+            provider_name=str(settings.QS_NOTIFICATIONS_PROVIDER),
             email_backend=str(settings.EMAIL_BACKEND),
-            sender_name=str(settings.QUICKSCALE_NOTIFICATIONS_SENDER_NAME),
-            sender_email=str(settings.QUICKSCALE_NOTIFICATIONS_SENDER_EMAIL),
-            reply_to_email=str(settings.QUICKSCALE_NOTIFICATIONS_REPLY_TO_EMAIL),
-            resend_domain=str(settings.QUICKSCALE_NOTIFICATIONS_RESEND_DOMAIN),
+            sender_name=str(settings.QS_NOTIFICATIONS_SENDER_NAME),
+            sender_email=str(settings.QS_NOTIFICATIONS_SENDER_EMAIL),
+            reply_to_email=str(settings.QS_NOTIFICATIONS_REPLY_TO_EMAIL),
+            resend_domain=str(settings.QS_NOTIFICATIONS_RESEND_DOMAIN),
             resend_api_key_env_var=str(
-                settings.QUICKSCALE_NOTIFICATIONS_RESEND_API_KEY_ENV_VAR
+                settings.QS_NOTIFICATIONS_RESEND_API_KEY_ENV_VAR
             ),
             webhook_secret_env_var=str(
-                settings.QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET_ENV_VAR
+                settings.QS_NOTIFICATIONS_WEBHOOK_SECRET_ENV_VAR
             ),
-            default_tags=tuple(settings.QUICKSCALE_NOTIFICATIONS_DEFAULT_TAGS),
-            allowed_tags=tuple(settings.QUICKSCALE_NOTIFICATIONS_ALLOWED_TAGS),
-            webhook_ttl_seconds=int(
-                settings.QUICKSCALE_NOTIFICATIONS_WEBHOOK_TTL_SECONDS
-            ),
+            default_tags=tuple(settings.QS_NOTIFICATIONS_DEFAULT_TAGS),
+            allowed_tags=tuple(settings.QS_NOTIFICATIONS_ALLOWED_TAGS),
+            webhook_ttl_seconds=int(settings.QS_NOTIFICATIONS_WEBHOOK_TTL_SECONDS),
         )
 
     def as_model_defaults(self) -> dict[str, Any]:
@@ -122,7 +120,7 @@ class NotificationSettingsSnapshot:
         setting resolves to no key, and the startup check refuses the enabled
         module rather than this method substituting a runtime fallback.
         """
-        return str(settings.QUICKSCALE_NOTIFICATIONS_RESEND_API_KEY).strip()
+        return str(settings.QS_NOTIFICATIONS_RESEND_API_KEY).strip()
 
     def resolve_webhook_secret(self) -> str:
         """Resolve Resend's Svix webhook signing secret from the applied setting (rule 35).
@@ -132,7 +130,7 @@ class NotificationSettingsSnapshot:
         enabled module rather than this method substituting a runtime
         fallback.
         """
-        return str(settings.QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET).strip()
+        return str(settings.QS_NOTIFICATIONS_WEBHOOK_SECRET).strip()
 
     def live_delivery_enabled(self) -> bool:
         """Return whether the active email backend is the Anymail Resend backend."""

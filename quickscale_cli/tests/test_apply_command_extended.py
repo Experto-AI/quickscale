@@ -11,7 +11,6 @@ from unittest.mock import ANY, Mock, patch
 
 import click
 import pytest
-import shutil as _real_shutil
 import yaml
 
 from quickscale_core import __version__ as CORE_VERSION
@@ -50,6 +49,7 @@ from quickscale_cli.commands._state import (
     _save_apply_recovery_state,
     _save_project_state,
 )
+import quickscale_cli.commands._generation_files as _generation_files
 from quickscale_cli.commands._generation import (
     _check_output_directory,
     _determine_output_path,
@@ -64,7 +64,10 @@ from quickscale_cli.commands._git_ops import (
     _init_git,
     _init_git_with_config,
     _run_command,
+    _untrack_tracked_apply_recovery_ledger,
 )
+from quickscale_cli.commands._module_embed import _record_embed_provenance
+from quickscale_core.utils.git_subtree import run_git_subtree_add
 from quickscale_cli.commands._finalize import (
     _display_next_steps,
     _finalize_apply_state,
@@ -92,6 +95,7 @@ from quickscale_cli.commands._runtime import (
     _sync_notifications_env_example,
 )
 from quickscale_cli.commands._steps import (
+    _embed_modules_for_apply,
     _execute_apply_steps,
     _execute_apply_steps_locked,
 )
@@ -115,6 +119,8 @@ from quickscale_cli.commands.apply_command import (
 
 
 from quickscale_cli.commands._module_update import _update_single_module
+import quickscale_cli.commands._git_ops as _git_ops
+import quickscale_cli.utils.module_provenance as _module_provenance
 from quickscale_core.schema.state_schema import (
     ModuleState,
     ProjectState,
@@ -169,7 +175,10 @@ class TestSA136cSplitRefApplyContract:
         ctx.qs_config.modules = {"auth": Mock(), "blog": Mock()}
 
         with (
-            patch("quickscale_cli.commands._context._resolve_apply_preflight"),
+            patch(
+                "quickscale_cli.commands._context._resolve_apply_preflight",
+                return_value=config_path.parent / "project",
+            ),
             patch(
                 "quickscale_cli.commands._context._prepare_apply_context",
                 return_value=ctx,
@@ -262,7 +271,10 @@ class TestSA136cSplitRefApplyContract:
         ctx.qs_config.modules = {"auth": Mock(), "blog": Mock()}
 
         with (
-            patch("quickscale_cli.commands._context._resolve_apply_preflight"),
+            patch(
+                "quickscale_cli.commands._context._resolve_apply_preflight",
+                return_value=config_path.parent / "project",
+            ),
             patch(
                 "quickscale_cli.commands._context._prepare_apply_context",
                 return_value=ctx,
@@ -413,6 +425,73 @@ def _install_failing_pre_commit_hook(project_path: Path) -> None:
     hook_path = project_path / ".git" / "hooks" / "pre-commit"
     hook_path.write_text("#!/bin/sh\nexit 1\n")
     hook_path.chmod(0o755)
+
+
+def _seed_local_subtree_evidence(
+    project_path: Path,
+    module_name: str,
+    split_sha: str,
+    *,
+    manifest: bool = True,
+) -> None:
+    """Commit a local squash record for a module's subtree evidence."""
+    module_dir = project_path / "modules" / module_name
+    module_dir.mkdir(parents=True, exist_ok=True)
+    if manifest:
+        (module_dir / "module.yml").write_text(
+            f'name: {module_name}\nversion: "0.83.0"\n'
+        )
+    else:
+        (module_dir / "content.txt").write_text("module content\n")
+    _run_git(project_path, "add", "-A")
+    _run_git(
+        project_path,
+        "commit",
+        "-qm",
+        f"Add module '{module_name}' from {split_sha}\n\n"
+        f"git-subtree-dir: modules/{module_name}\n"
+        f"git-subtree-split: {split_sha}",
+    )
+
+
+def _seed_local_subtree_trailer(
+    project_path: Path,
+    module_name: str,
+    split_sha: str,
+) -> None:
+    """Commit an empty local squash trailer without adding the module tree."""
+    _run_git(
+        project_path,
+        "commit",
+        "--allow-empty",
+        "-qm",
+        f"Add module '{module_name}' from {split_sha}\n\n"
+        f"git-subtree-dir: modules/{module_name}\n"
+        f"git-subtree-split: {split_sha}",
+    )
+
+
+def _assert_real_subtree_add_succeeds(project_path: Path, tmp_path: Path) -> None:
+    """Add a real source module after the project's ledger is untracked."""
+    source = tmp_path / "source"
+    source.mkdir()
+    _run_git(source, "init")
+    _run_git(source, "config", "user.email", "quickscale-tests@example.com")
+    _run_git(source, "config", "user.name", "QuickScale Tests")
+    (source / "module.yml").write_text('name: auth\nversion: "0.83.0"\n')
+    _run_git(source, "add", "-A")
+    _run_git(source, "commit", "-qm", "module content")
+    split_sha = _run_git(source, "rev-parse", "HEAD").stdout.strip()
+
+    run_git_subtree_add(
+        prefix="modules/auth",
+        remote=str(source),
+        branch=split_sha,
+        squash=True,
+        path=project_path,
+    )
+
+    assert (project_path / "modules" / "auth" / "module.yml").exists()
 
 
 # ============================================================================
@@ -572,13 +651,13 @@ class TestSA65SubprocessEnvScoping:
     def test_verifier_compose_marker_reaches_nested_up(self, mock_run, monkeypatch):
         """The verifier-owned Compose marker survives apply's env hop."""
         marker = "qs-sa117b-" + "a" * 32
-        monkeypatch.setenv("QUICKSCALE_VERIFY_COMPOSE_PROJECT", marker)
+        monkeypatch.setenv("QS_VERIFY_COMPOSE_PROJECT", marker)
         mock_run.return_value = Mock(returncode=0, stdout="", stderr="")
 
         assert _start_docker_impl(Path("/tmp/test"), False, False) is True
 
         nested_env = mock_run.call_args.kwargs["env"]
-        assert nested_env["QUICKSCALE_VERIFY_COMPOSE_PROJECT"] == marker
+        assert nested_env["QS_VERIFY_COMPOSE_PROJECT"] == marker
 
     @patch("subprocess.run")
     def test_verifier_compose_marker_reaches_verbose_nested_up(
@@ -586,22 +665,19 @@ class TestSA65SubprocessEnvScoping:
     ):
         """The verifier marker survives apply's verbose subprocess path."""
         marker = "qs-sa117b-" + "b" * 32
-        monkeypatch.setenv("QUICKSCALE_VERIFY_COMPOSE_PROJECT", marker)
+        monkeypatch.setenv("QS_VERIFY_COMPOSE_PROJECT", marker)
         mock_run.return_value = Mock(returncode=0)
 
         assert _start_docker_impl(Path("/tmp/test"), False, True) is True
 
-        assert (
-            mock_run.call_args.kwargs["env"]["QUICKSCALE_VERIFY_COMPOSE_PROJECT"]
-            == marker
-        )
+        assert mock_run.call_args.kwargs["env"]["QS_VERIFY_COMPOSE_PROJECT"] == marker
 
     @patch("quickscale_cli.commands._git_ops._run_command")
     def test_nonverbose_nested_up_without_marker_preserves_argv(
         self, mock_run, monkeypatch
     ):
         """Without a marker, apply's nonverbose nested command is unchanged."""
-        monkeypatch.delenv("QUICKSCALE_VERIFY_COMPOSE_PROJECT", raising=False)
+        monkeypatch.delenv("QS_VERIFY_COMPOSE_PROJECT", raising=False)
         mock_run.return_value = (True, "")
 
         assert _start_docker_impl(Path("/tmp/test"), True, False) is True
@@ -619,7 +695,7 @@ class TestSA65SubprocessEnvScoping:
         self, mock_run, monkeypatch
     ):
         """Without a marker, apply's verbose nested command is unchanged."""
-        monkeypatch.delenv("QUICKSCALE_VERIFY_COMPOSE_PROJECT", raising=False)
+        monkeypatch.delenv("QS_VERIFY_COMPOSE_PROJECT", raising=False)
         mock_run.return_value = Mock(returncode=0)
 
         assert _start_docker_impl(Path("/tmp/test"), True, True) is True
@@ -879,6 +955,52 @@ class TestEmbedModule:
         mock_embed.side_effect = RuntimeError("oops")
         assert _embed_module(Path("/tmp/proj"), "auth") is False
 
+    def test_record_provenance_accepts_verified_local_evidence(self, tmp_path):
+        """A ref with a local split object or matching trailer is recorded."""
+        _init_apply_git_repo(tmp_path)
+        split_sha = "c" * 40
+        _seed_local_subtree_evidence(tmp_path, "auth", split_sha)
+        provenance = ModuleEmbedProvenance(
+            module_name="auth",
+            prefix="modules/auth",
+            tracking_branch="splits/auth-module",
+            source_ref=split_sha,
+            installed_version="0.83.0",
+        )
+        sink: list[ModuleEmbedProvenance] = []
+
+        _record_embed_provenance(
+            True,
+            provenance,
+            sink,
+            project_path=tmp_path,
+        )
+
+        assert sink == [provenance]
+
+    def test_record_provenance_refuses_an_unverified_ref(self, tmp_path, capsys):
+        """A ref with no local witness never becomes applied state."""
+        provenance = ModuleEmbedProvenance(
+            module_name="auth",
+            prefix="modules/auth",
+            tracking_branch="splits/auth-module",
+            source_ref="e" * 40,
+            installed_version="0.83.0",
+        )
+        sink: list[ModuleEmbedProvenance] = []
+
+        _record_embed_provenance(
+            True,
+            provenance,
+            sink,
+            project_path=tmp_path,
+        )
+
+        assert sink == []
+        output = capsys.readouterr().out
+        assert "Not recording embed provenance for module 'auth'" in output
+        assert "no local split object or matching subtree trailer" in output
+
 
 # ============================================================================
 # _run_poetry_install / _run_migrations
@@ -953,7 +1075,7 @@ class TestPostGenerationHelpers:
     def test_migrations_uses_isolated_poetry_env(
         self, mock_run: Mock, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Migrations must strip ambient Poetry and virtualenv state."""
+        """Native schema commands strip ambient Poetry state and select their modes."""
         fake_venv = "/home/victor/code/quickscale/.venv"
         monkeypatch.setenv("VIRTUAL_ENV", fake_venv)
         monkeypatch.setenv("POETRY_ACTIVE", "1")
@@ -962,11 +1084,16 @@ class TestPostGenerationHelpers:
 
         assert _run_migrations(Path("/tmp/proj")) is True
 
-        passed_env = mock_run.call_args.kwargs["env"]
-        assert "VIRTUAL_ENV" not in passed_env
-        assert "POETRY_ACTIVE" not in passed_env
-        assert f"{fake_venv}/bin" not in passed_env["PATH"].split(":")
-        assert passed_env["POETRY_VIRTUALENVS_IN_PROJECT"] == "true"
+        migrate_env = mock_run.call_args_list[0].kwargs["env"]
+        cache_env = mock_run.call_args_list[-1].kwargs["env"]
+        for passed_env in (migrate_env, cache_env):
+            assert "VIRTUAL_ENV" not in passed_env
+            assert "POETRY_ACTIVE" not in passed_env
+            assert f"{fake_venv}/bin" not in passed_env["PATH"].split(":")
+            assert passed_env["POETRY_VIRTUALENVS_IN_PROJECT"] == "true"
+            assert passed_env["QS_RUNTIME_DB_URL"] == ""
+        assert migrate_env["QS_PRIVILEGED_COMMAND"] == "migrate"
+        assert cache_env["QS_PRIVILEGED_COMMAND"] == "createcachetable"
 
     @patch("quickscale_cli.commands._git_ops._run_command")
     def test_migrations_in_docker(self, mock_run):
@@ -2571,17 +2698,25 @@ class TestEmbedModulesStep:
 
     @patch("quickscale_cli.commands._git_ops._git_commit")
     @patch("quickscale_cli.commands._embedding._embed_module")
-    def test_successful_embed_aborts_when_checkpoint_commit_fails(
+    def test_successful_embed_reports_checkpoint_commit_failure(
         self, mock_embed, mock_commit
     ):
-        """Apply must hard-stop when a module checkpoint commit fails."""
+        """A failed checkpoint returns the partial state for the runner to persist."""
         mock_embed.return_value = True
         mock_commit.return_value = False
 
-        with pytest.raises(click.Abort):
-            _embed_modules_step(Path("/tmp"), ["auth"], False, None)
+        result = _embed_modules_step(Path("/tmp"), ["auth"], False, None)
 
-        mock_commit.assert_called_once_with(Path("/tmp"), "Add module: auth")
+        assert result.success is False
+        assert result.commit_failure is True
+        assert result.embedded_modules == []
+        assert result.provenance_payloads is None
+        assert "checkpoint commit" in (result.failure_message or "")
+        mock_commit.assert_called_once_with(
+            Path("/tmp"),
+            "Add module: auth",
+            module_name="auth",
+        )
 
     @patch("quickscale_core.utils.git_repo.is_working_directory_clean")
     @patch("quickscale_cli.commands._git_ops._git_commit")
@@ -2601,20 +2736,23 @@ class TestEmbedModulesStep:
     @patch("quickscale_core.utils.git_repo.is_working_directory_clean")
     @patch("quickscale_cli.commands._git_ops._git_commit")
     @patch("quickscale_cli.commands._embedding._embed_module")
-    def test_failed_embed_aborts_when_partial_checkpoint_commit_fails(
+    def test_failed_embed_reports_partial_checkpoint_commit_failure(
         self, mock_embed, mock_commit, mock_clean
     ):
-        """Apply must hard-stop when the partial embed checkpoint cannot be committed."""
+        """A failed partial checkpoint returns the failure for the runner to stop on."""
         mock_embed.return_value = False
         mock_clean.return_value = False
         mock_commit.return_value = False
 
-        with pytest.raises(click.Abort):
-            _embed_modules_step(Path("/tmp"), ["auth"], False, None)
+        result = _embed_modules_step(Path("/tmp"), ["auth"], False, None)
 
+        assert result.success is False
+        assert result.commit_failure is True
+        assert "partial module checkpoint commit" in (result.failure_message or "")
         mock_commit.assert_called_once_with(
             Path("/tmp"),
             "Partial module: auth (incomplete)",
+            module_name="auth",
         )
 
     @patch("quickscale_cli.commands._git_ops._git_commit")
@@ -2667,6 +2805,46 @@ class TestEmbedModulesStep:
         assert (
             result.provenance_payloads["blog"].tracking_branch == "splits/blog-module"
         )
+
+    @patch(
+        "quickscale_core.utils.git_repo.is_working_directory_clean",
+        return_value=False,
+    )
+    @patch("quickscale_cli.commands._git_ops._git_commit", return_value=True)
+    @patch("quickscale_cli.commands._embedding._embed_module")
+    def test_failed_second_embed_forwards_the_first_provenance(
+        self, mock_embed, mock_commit, mock_clean
+    ):
+        """A later module failure must not discard the earlier verified ref."""
+        del mock_commit, mock_clean
+
+        def _fake_embed(
+            path, module_name, *, skip_auth_migration_check, provenance_sink
+        ):
+            del path, skip_auth_migration_check
+            if module_name == "auth":
+                if provenance_sink is not None:
+                    provenance_sink.append(
+                        ModuleEmbedProvenance(
+                            module_name="auth",
+                            prefix="modules/auth",
+                            tracking_branch="splits/auth-module",
+                            source_ref="c" * 40,
+                            installed_version="0.82.0",
+                        )
+                    )
+                return True
+            return False
+
+        mock_embed.side_effect = _fake_embed
+        result = _embed_modules_step(Path("/tmp"), ["auth", "blog"], False, None)
+
+        assert result.success is False
+        assert result.embedded_modules == ["auth"]
+        assert result.failed_module == "blog"
+        assert result.provenance_payloads is not None
+        assert result.provenance_payloads["auth"].source_ref == "c" * 40
+        assert "blog" not in result.provenance_payloads
 
     @patch("quickscale_cli.commands._git_ops._git_commit", return_value=True)
     @patch("quickscale_cli.commands._embedding._embed_module", return_value=True)
@@ -3039,7 +3217,7 @@ class TestSyncProjectModuleDependenciesForApply:
         self, tmp_path, monkeypatch, capsys
     ):
         """Apply's command-facing adapter must surface boundary validation failures."""
-        monkeypatch.setenv("QUICKSCALE_LOCAL_WHEELHOUSE", "")
+        monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", "")
         (tmp_path / "pyproject.toml").write_text(
             '[tool.poetry.dependencies]\npython = "^3.14"\n'
         )
@@ -3060,7 +3238,7 @@ class TestSyncProjectModuleDependenciesForApply:
         result = _sync_project_module_dependencies_for_apply_impl(tmp_path, qs_config)
 
         assert result is False
-        assert "QUICKSCALE_LOCAL_WHEELHOUSE must name an absolute wheelhouse" in (
+        assert "QS_LOCAL_WHEELHOUSE must name an absolute wheelhouse" in (
             capsys.readouterr().err
         )
 
@@ -3165,6 +3343,63 @@ class TestSyncProjectCoreDependency:
 
         assert sync_project_core_dependency(tmp_path, empty_wheelhouse) is False
         assert ">=0.89.0,<0.90.0" in (tmp_path / "pyproject.toml").read_text()
+
+
+class TestSyncProjectUiDependency:
+    """Tests for the lockstep quickscale-ui pin sync (SA388)."""
+
+    @staticmethod
+    def _write_project(tmp_path, dependency_line: str) -> None:
+        (tmp_path / "pyproject.toml").write_text(
+            f'[tool.poetry.dependencies]\npython = ">=3.14,<3.15"\n{dependency_line}\n'
+        )
+
+    def test_rewrites_the_ui_pin_to_its_local_wheel(self, tmp_path):
+        from quickscale_cli.utils._dependency_sync_ops import (
+            sync_project_ui_dependency,
+        )
+
+        self._write_project(tmp_path, 'quickscale-ui = ">=0.89.0,<0.90.0"')
+        wheelhouse = tmp_path / "wheelhouse"
+        wheelhouse.mkdir()
+        (wheelhouse / "quickscale_ui-0.89.0-py3-none-any.whl").write_bytes(b"wheel")
+
+        assert sync_project_ui_dependency(tmp_path, wheelhouse) is True
+
+        data = tomllib.loads((tmp_path / "pyproject.toml").read_text())
+        dependency = data["tool"]["poetry"]["dependencies"]["quickscale-ui"]
+        assert dependency["path"].endswith(
+            ".quickscale/wheels/quickscale_ui-0.89.0-py3-none-any.whl"
+        )
+        assert sync_project_ui_dependency(tmp_path, wheelhouse) is False
+
+    def test_a_core_wheel_does_not_satisfy_the_ui_pin(self, tmp_path):
+        from quickscale_cli.utils._dependency_sync_ops import (
+            sync_project_ui_dependency,
+        )
+
+        self._write_project(tmp_path, 'quickscale-ui = ">=0.89.0,<0.90.0"')
+        wheelhouse = tmp_path / "wheelhouse"
+        wheelhouse.mkdir()
+        (wheelhouse / "quickscale_core-0.89.0-py3-none-any.whl").write_bytes(b"wheel")
+
+        assert sync_project_ui_dependency(tmp_path, wheelhouse) is False
+        assert ">=0.89.0,<0.90.0" in (tmp_path / "pyproject.toml").read_text()
+
+    def test_a_ui_wheel_outside_the_pin_is_refused(self, tmp_path):
+        from quickscale_cli.utils._dependency_io import DependencySyncError
+        from quickscale_cli.utils._dependency_sync_ops import (
+            sync_project_ui_dependency,
+        )
+
+        self._write_project(tmp_path, 'quickscale-ui = ">=0.90.0,<0.91.0"')
+        wheelhouse = tmp_path / "wheelhouse"
+        wheelhouse.mkdir()
+        (wheelhouse / "quickscale_ui-0.89.0-py3-none-any.whl").write_bytes(b"wheel")
+
+        with pytest.raises(DependencySyncError, match="quickscale-ui"):
+            sync_project_ui_dependency(tmp_path, wheelhouse)
+        assert ">=0.90.0,<0.91.0" in (tmp_path / "pyproject.toml").read_text()
 
 
 # ============================================================================
@@ -3369,6 +3604,8 @@ class TestDisplayNextSteps:
         output = capsys.readouterr().out
 
         assert "quickscale manage migrate" in output
+        assert "QS_PRIVILEGED_COMMAND=migrate" in output
+        assert 'QS_RUNTIME_DB_URL=""' in output
         assert "poetry run python manage.py migrate" in output
 
     def test_with_docker_start_failure(self, monkeypatch, tmp_path, capsys):
@@ -3668,7 +3905,7 @@ class TestBillingEnvExampleSync:
         assert "# QuickScale Billing (managed)" in block
         assert "STRIPE_PUBLISHABLE_KEY=" in block
         assert "STRIPE_SECRET_KEY=" in block
-        assert "QUICKSCALE_BILLING_WEBHOOK_SECRET=" in block
+        assert "QS_BILLING_WEBHOOK_SECRET=" in block
         assert "# Billing currency from quickscale.yml: usd" in block
 
     def test_sync_billing_env_example_appends_normalized_managed_block(self, tmp_path):
@@ -3757,8 +3994,8 @@ class TestStorageAndBackupsEnvExampleSync:
         updated = env_example.read_text()
         assert "AWS_ACCESS_KEY_ID=" in updated
         assert "AWS_SECRET_ACCESS_KEY=" in updated
-        assert "QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID=" in updated
-        assert "QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY=" in updated
+        assert "QS_BACKUPS_REMOTE_ACCESS_KEY_ID=" in updated
+        assert "QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY=" in updated
 
 
 # ============================================================================
@@ -3899,6 +4136,60 @@ class TestExecuteApplySteps:
     """Tests for _execute_apply_steps module-selection matrix."""
 
     @pytest.fixture(autouse=True)
+    def _isolate_project(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Keep fresh step tests clear of recovery files from other runs."""
+        self.project_path = tmp_path / "myapp"
+        monkeypatch.setenv("HOME", str(tmp_path))
+
+    @pytest.fixture
+    def compose_fingerprint(self, monkeypatch: pytest.MonkeyPatch) -> str:
+        """Stub Compose resolution in tests that mock startup and migration."""
+        from quickscale_cli.utils._docker_evidence import EvidenceCheck
+
+        digest = "a" * 64
+        identity = Mock(config_digest=digest, volumes={}, project_name="myapp")
+        evidence = {
+            "version": 2,
+            "captured_at": "2026-11-25T00:00:00+00:00",
+            "compose": {"project": "myapp", "digest": digest},
+            "daemon": {"id": "daemon-id"},
+            "volumes": [],
+            "database": {
+                "service": "db",
+                "container": "myapp_db",
+                "backend_container": "myapp_backend",
+                "backend_container_id": "backend-id",
+                "database": "myapp",
+                "system_identifier": "7412345678901234567",
+                "database_oid": "16384",
+                "user": "postgres",
+                "storage_volume": "myapp_postgres_data",
+                "storage_target": "/var/lib/postgresql",
+                "data_directory": "/var/lib/postgresql/18/docker",
+            },
+            "environment": {},
+        }
+        monkeypatch.setattr(
+            "quickscale_cli.utils._compose_identity.resolve_compose_identity",
+            Mock(return_value=identity),
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.utils._docker_evidence.first_start_volume_conflict",
+            lambda identity: None,
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.commands._steps_docker._docker_evidence.build_evidence",
+            lambda *args, **kwargs: dict(evidence),
+        )
+        monkeypatch.setattr(
+            "quickscale_cli.commands._steps_docker._docker_evidence.verify_evidence",
+            lambda *args, **kwargs: EvidenceCheck(
+                True, identity=identity, environment={}
+            ),
+        )
+        return digest
+
+    @pytest.fixture(autouse=True)
     def _stub_post_embed_manifest_load(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Downstream step tests use mocked embeds, so bypass disk manifest I/O."""
         monkeypatch.setattr(
@@ -3912,6 +4203,10 @@ class TestExecuteApplySteps:
         monkeypatch.setattr(
             "quickscale_cli.commands._state._mark_apply_in_progress",
             lambda *args, **kwargs: True,
+        )
+        monkeypatch.setattr(
+            "quickscale_core.apply.ApplyExecutor.mark_docker_startup_attempted",
+            lambda self, *args, **kwargs: None,
         )
         monkeypatch.setattr(
             "quickscale_cli.commands._state._save_project_state",
@@ -3967,7 +4262,7 @@ class TestExecuteApplySteps:
 
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = self.project_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = []
@@ -4024,7 +4319,7 @@ class TestExecuteApplySteps:
 
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = self.project_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = ["auth", "blog"]
@@ -4049,7 +4344,8 @@ class TestExecuteApplySteps:
                     verbose_docker=False,
                 )
 
-        mock_generate_new_project.assert_called_once_with(
+        mock_generate_new_project.assert_called_once()
+        assert mock_generate_new_project.call_args.args == (
             ctx.qs_config,
             ctx.output_path,
             False,
@@ -4097,7 +4393,7 @@ class TestExecuteApplySteps:
 
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = self.project_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = ["auth", "blog"]
@@ -4170,7 +4466,7 @@ class TestExecuteApplySteps:
 
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = self.project_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = []
@@ -4229,7 +4525,7 @@ class TestExecuteApplySteps:
 
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = self.project_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = ["auth"]
@@ -4301,7 +4597,7 @@ class TestExecuteApplySteps:
 
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = self.project_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = []
@@ -4377,7 +4673,7 @@ class TestExecuteApplySteps:
 
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = self.project_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = []
@@ -4449,7 +4745,7 @@ class TestExecuteApplySteps:
 
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = self.project_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = ["backups"]
@@ -4524,6 +4820,7 @@ class TestExecuteApplySteps:
         mock_save_state,
         mock_display_next_steps,
         modules,
+        compose_fingerprint,
     ):
         """Docker startup flow should be identical for none/some/all module sets."""
         mock_embed_modules_step.return_value = EmbedModulesResult(
@@ -4539,7 +4836,7 @@ class TestExecuteApplySteps:
 
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = self.project_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = []
@@ -4570,8 +4867,22 @@ class TestExecuteApplySteps:
             ctx.qs_config,
         )
         mock_run_post.assert_called_once_with(ctx.output_path)
-        mock_start_docker.assert_called_once_with(ctx.output_path, True, False)
-        mock_run_migrations_in_docker.assert_called_once_with(ctx.output_path)
+        mock_start_docker.assert_called_once_with(
+            ctx.output_path,
+            True,
+            False,
+            compose_fingerprint=compose_fingerprint,
+            compose_environment=ANY,
+            docker_evidence=None,
+            skip_migrations=True,
+            first_start=True,
+        )
+        mock_run_migrations_in_docker.assert_called_once_with(
+            ctx.output_path,
+            compose_fingerprint=compose_fingerprint,
+            compose_environment=ANY,
+            docker_evidence=ANY,
+        )
         mock_display_next_steps.assert_called_once_with(
             ctx.output_path,
             ctx.qs_config,
@@ -4619,7 +4930,7 @@ class TestExecuteApplySteps:
 
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = self.project_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = []
@@ -4686,7 +4997,7 @@ class TestExecuteApplySteps:
 
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = self.project_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = []
@@ -4750,6 +5061,7 @@ class TestExecuteApplySteps:
         mock_save_state,
         mock_display_next_steps,
         mock_handle_delta,
+        monkeypatch,
     ):
         """Existing-project local migration failures must take the recovery-gated abort path."""
         mock_embed_modules_step.return_value = EmbedModulesResult(
@@ -4768,19 +5080,19 @@ class TestExecuteApplySteps:
         mock_run_migrations.return_value = False
 
         ctx = Mock()
-        ctx.existing_state = QuickScaleState(
-            version="1",
-            project=ProjectState(
-                slug="myapp",
-                package="myapp",
-                theme="showcase_react",
-                created_at="2025-01-01T00:00:00",
-                last_applied="2025-01-01T00:00:00",
-            ),
-            modules={},
-        )
         ctx.had_existing_state = True
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = self.project_path
+        _init_apply_git_repo(ctx.output_path)
+        (ctx.output_path / ".git" / "info" / "exclude").write_text(
+            "/.quickscale/state.lock\n"
+        )
+        ctx.existing_state = StateManager(ctx.output_path).load()
+        assert ctx.existing_state is not None
+        # The minimal Git fixture has no generated contract targets.
+        monkeypatch.setattr(
+            "quickscale_cli.commands._context._enforce_post_write_adoption",
+            Mock(),
+        )
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = []
@@ -4838,6 +5150,7 @@ class TestExecuteApplySteps:
         mock_run_migrations,
         mock_save_state,
         mock_display_next_steps,
+        compose_fingerprint,
     ):
         """If Docker startup fails, apply aborts without local migration fallback."""
         mock_embed_modules_step.return_value = EmbedModulesResult(
@@ -4852,7 +5165,7 @@ class TestExecuteApplySteps:
 
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = self.project_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = []
@@ -4876,6 +5189,16 @@ class TestExecuteApplySteps:
                 )
 
         mock_run_post.assert_called_once_with(ctx.output_path)
+        mock_start_docker.assert_called_once_with(
+            ctx.output_path,
+            True,
+            False,
+            compose_fingerprint=compose_fingerprint,
+            compose_environment=ANY,
+            docker_evidence=None,
+            skip_migrations=True,
+            first_start=True,
+        )
         mock_run_migrations_in_docker.assert_not_called()
         mock_run_migrations.assert_not_called()
         mock_save_state.assert_not_called()
@@ -4912,6 +5235,7 @@ class TestExecuteApplySteps:
         mock_run_migrations,
         mock_save_state,
         mock_display_next_steps,
+        compose_fingerprint,
     ):
         """If Docker migrations fail, apply aborts and does not continue."""
         mock_embed_modules_step.return_value = EmbedModulesResult(
@@ -4927,7 +5251,7 @@ class TestExecuteApplySteps:
 
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = self.project_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = []
@@ -4951,7 +5275,22 @@ class TestExecuteApplySteps:
                 )
 
         mock_run_post.assert_called_once_with(ctx.output_path)
-        mock_run_migrations_in_docker.assert_called_once_with(ctx.output_path)
+        mock_start_docker.assert_called_once_with(
+            ctx.output_path,
+            True,
+            False,
+            compose_fingerprint=compose_fingerprint,
+            compose_environment=ANY,
+            docker_evidence=None,
+            skip_migrations=True,
+            first_start=True,
+        )
+        mock_run_migrations_in_docker.assert_called_once_with(
+            ctx.output_path,
+            compose_fingerprint=compose_fingerprint,
+            compose_environment=ANY,
+            docker_evidence=ANY,
+        )
         mock_run_migrations.assert_not_called()
         mock_save_state.assert_not_called()
         mock_save_recovery.assert_called_once()
@@ -5008,7 +5347,7 @@ class TestExecuteApplySteps:
 
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = self.project_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = []
@@ -5056,9 +5395,12 @@ class TestExecuteApplySteps:
     # F12.3a: Pre-embed recovery coverage                                 #
     # ------------------------------------------------------------------ #
 
-    def test_generation_failure_aborts_apply_before_git_init(self):
-        """Pre-embed generation failure must abort apply before git init
-        and before advisory lock acquisition."""
+    def test_generation_failure_aborts_apply_before_git_init(self, tmp_path: Path):
+        """A new target's generation failure aborts before git init and lock.
+
+        An existing target takes the lock before regeneration; this test
+        exercises the new-target path, where no journal can exist yet.
+        """
         with patch(
             "quickscale_cli.commands._generation._generate_new_project",
             side_effect=click.Abort(),
@@ -5071,7 +5413,7 @@ class TestExecuteApplySteps:
                 ) as mock_lock_cls:
                     ctx = Mock()
                     ctx.existing_state = None
-                    ctx.output_path = Path("/tmp/proj")
+                    ctx.output_path = tmp_path / "proj"
 
                     with pytest.raises(click.Abort):
                         _execute_apply_steps(
@@ -5122,7 +5464,7 @@ class TestExecuteApplySteps:
 
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = self.project_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = []
@@ -5140,8 +5482,10 @@ class TestExecuteApplySteps:
             no_modules=False,
         )
 
-        # Pre-embed generation was called
-        mock_generate_new_project.assert_called_once_with(
+        # Pre-embed generation was called; publication passes its admission
+        # callbacks as keywords.
+        mock_generate_new_project.assert_called_once()
+        assert mock_generate_new_project.call_args.args == (
             ctx.qs_config,
             ctx.output_path,
             False,
@@ -5186,7 +5530,7 @@ class TestExecuteApplySteps:
         mock_save_state,
         mock_display_next_steps,
     ):
-        """Railway deploy must be skipped when railway.json does not exist."""
+        """Railway deploy must be skipped for an unlinked project, and no railway.json is generated."""
         mock_embed_modules_step.return_value = EmbedModulesResult(
             success=True,
             embedded_modules=[],
@@ -5203,7 +5547,7 @@ class TestExecuteApplySteps:
 
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = self.project_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = []
@@ -5214,7 +5558,8 @@ class TestExecuteApplySteps:
         ctx.qs_config.docker.start = False
         ctx.qs_config.docker.build = True
 
-        # Confirm railway.json does NOT exist at output_path
+        # The generator emits no railway.json; the Apply `.railway` trigger
+        # remains out of scope and the unlinked project skips the deploy.
         railway_json = ctx.output_path / "railway.json"
         assert not railway_json.exists()
 
@@ -5620,7 +5965,7 @@ class TestExecuteApplySteps:
 
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = self.project_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = []
@@ -5692,7 +6037,7 @@ class TestExecuteApplySteps:
 
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = self.project_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = []
@@ -5739,7 +6084,7 @@ class TestGenerateWithExistingConfig:
         mock_config.project.slug = "myapp"
 
         # Mock _generate_project to create project structure in temp dir
-        def fake_generate(config, path):
+        def fake_generate(config, path, *, selected_modules=None):
             path.mkdir(parents=True, exist_ok=True)
             (path / "manage.py").touch()
             return True
@@ -5777,7 +6122,7 @@ class TestGenerateWithExistingConfig:
         mock_config = Mock()
         mock_config.project.slug = "myapp"
 
-        def fake_generate(config, path):
+        def fake_generate(config, path, *, selected_modules=None):
             path.mkdir(parents=True, exist_ok=True)
             (path / "manage.py").touch()
             return True
@@ -5833,7 +6178,7 @@ class TestGenerateWithExistingConfig:
         mock_config = Mock()
         mock_config.project.slug = "myapp"
 
-        def fake_generate(config, path):
+        def fake_generate(config, path, *, selected_modules=None):
             path.mkdir(parents=True, exist_ok=True)
             (path / "manage.py").touch()
             (path / "new_file.py").touch()
@@ -5841,21 +6186,20 @@ class TestGenerateWithExistingConfig:
 
         mock_gen.side_effect = fake_generate
 
-        # Controlled shutil.move side effect:
-        #   calls 1-2: backup phase (original_file.txt, subdir) -> real move
-        #   call 3: first staging move (manage.py) -> real move
-        #   call 4: second staging move (new_file.py) -> OSError
-        #   calls 5+: rollback phase (restore from backup) -> real move
-        move_counter: list[int] = [0]
-        real_move = _real_shutil.move
+        # The first staged file installs, the second fails, and rollback
+        # restores the backup without the partially published entries.
+        real_install = _generation_files._install_no_overwrite
+        install_counter: list[int] = [0]
 
-        def controlled_move(src: str, dst: str) -> None:
-            move_counter[0] += 1
-            if move_counter[0] == 4:
+        def controlled_install(*args: object, **kwargs: object) -> None:
+            install_counter[0] += 1
+            if install_counter[0] == 2:
                 raise OSError("Simulated filesystem failure during staging swap")
-            return real_move(src, dst)
+            real_install(*args, **kwargs)  # type: ignore[arg-type]
 
-        with patch("shutil.move", controlled_move):
+        with patch.object(
+            _generation_files, "_install_no_overwrite", controlled_install
+        ):
             with pytest.raises(click.Abort):
                 _generate_with_existing_config(mock_config, output, config_file, True)
 
@@ -5893,7 +6237,7 @@ class TestGenerateWithExistingConfig:
             captured_kwargs.append(dict(kwargs))
             return real_mkdtemp(**kwargs)
 
-        def fake_generate(config, path):
+        def fake_generate(config, path, *, selected_modules=None):
             path.mkdir(parents=True, exist_ok=True)
             (path / "manage.py").touch()
             return True
@@ -5905,7 +6249,8 @@ class TestGenerateWithExistingConfig:
             ):
                 _generate_with_existing_config(mock_config, output, config_file, True)
 
-        # mkdtemp called twice: once for staging (temp_dir), once for backup
+        # mkdtemp is called for staging and backup; both must be under the
+        # output's parent so each entry move stays on the same filesystem.
         assert len(captured_kwargs) == 2, (
             f"Expected 2 mkdtemp calls, got {len(captured_kwargs)}"
         )
@@ -5930,7 +6275,7 @@ class TestSA317ForceStaging:
         mock_config = Mock()
         mock_config.project.slug = "myapp"
 
-        def fake_generate(config, path):
+        def fake_generate(config, path, *, selected_modules=None):
             path.mkdir(parents=True, exist_ok=True)
             (path / "manage.py").write_text("# new")
             (path / "new_file.py").write_text("# new")
@@ -5944,8 +6289,16 @@ class TestSA317ForceStaging:
         assert (output / "new_file.py").read_text() == "# new"
         assert not (output / "old_file.txt").exists()
         assert not (output / "subdir").exists()
-        # Staging and backup directories are removed on success.
-        assert sorted(path.name for path in tmp_path.iterdir()) == ["myapp"]
+        # Staging is removed; the replaced project is retained as a
+        # recovery copy beside the output.
+        backups = [
+            entry
+            for entry in tmp_path.iterdir()
+            if entry.is_dir() and entry.name != "myapp"
+        ]
+        assert len(backups) == 1
+        assert (backups[0] / "old_file.txt").exists()
+        assert (backups[0] / "subdir" / "nested.txt").exists()
 
     @patch("quickscale_cli.commands._generation._generate_project")
     def test_force_without_config_rolls_back_on_swap_failure(self, mock_gen, tmp_path):
@@ -5958,7 +6311,7 @@ class TestSA317ForceStaging:
         mock_config = Mock()
         mock_config.project.slug = "myapp"
 
-        def fake_generate(config, path):
+        def fake_generate(config, path, *, selected_modules=None):
             path.mkdir(parents=True, exist_ok=True)
             (path / "manage.py").touch()
             (path / "new_file.py").touch()
@@ -5966,16 +6319,18 @@ class TestSA317ForceStaging:
 
         mock_gen.side_effect = fake_generate
 
-        move_counter: list[int] = [0]
-        real_move = _real_shutil.move
+        real_install = _generation_files._install_no_overwrite
+        install_counter: list[int] = [0]
 
-        def controlled_move(src: str, dst: str) -> None:
-            move_counter[0] += 1
-            if move_counter[0] == 4:
+        def controlled_install(*args: object, **kwargs: object) -> None:
+            install_counter[0] += 1
+            if install_counter[0] == 2:
                 raise OSError("Simulated filesystem failure during staging swap")
-            return real_move(src, dst)
+            real_install(*args, **kwargs)  # type: ignore[arg-type]
 
-        with patch("shutil.move", controlled_move):
+        with patch.object(
+            _generation_files, "_install_no_overwrite", controlled_install
+        ):
             with pytest.raises(click.Abort):
                 _generate_new_project(mock_config, output, force=True)
 
@@ -5992,7 +6347,7 @@ class TestSA317ForceStaging:
         mock_config = Mock()
         mock_config.project.slug = "myapp"
 
-        def fake_generate(config, path):
+        def fake_generate(config, path, *, selected_modules=None):
             path.mkdir(parents=True)
             (path / "manage.py").touch()
             return True
@@ -6034,6 +6389,857 @@ class TestGitCheckpointRestoration:
         assert "?? modules/" in status_output
 
 
+class TestModuleCheckpointStaging:
+    """Regression coverage for owned-path module embed commits."""
+
+    def test_module_checkpoint_paths_are_the_owned_set(self) -> None:
+        """The staged set is authoritative state plus the module subtree."""
+        assert _types._get_module_checkpoint_paths("auth") == [
+            "quickscale.yml",
+            ".quickscale/state.yml",
+            ".quickscale/config.yml",
+            "modules/auth",
+        ]
+
+    def test_add_module_commit_contains_only_owned_paths(self, tmp_path):
+        """An embed checkpoint never commits the ledger or unrelated staged work."""
+        _init_apply_git_repo(tmp_path)
+
+        recovery_path = tmp_path / ".quickscale" / "apply-recovery.yml"
+        recovery_path.write_text("transient: ledger\n")
+
+        notes_path = tmp_path / "notes.txt"
+        notes_path.write_text("user work\n")
+        _run_git(tmp_path, "add", "notes.txt")
+
+        (tmp_path / ".quickscale" / "config.yml").write_text("modules: {}\n")
+        quickscale_path = tmp_path / "quickscale.yml"
+        quickscale_path.write_text(quickscale_path.read_text() + "modules:\n  auth:\n")
+        state_path = tmp_path / ".quickscale" / "state.yml"
+        state_path.write_text(state_path.read_text() + "# module checkpoint\n")
+        module_file = tmp_path / "modules" / "auth" / "module.yml"
+        module_file.parent.mkdir(parents=True)
+        module_file.write_text('name: auth\nversion: "0.83.0"\n')
+
+        assert _git_commit(tmp_path, "Add module: auth", module_name="auth") is True
+
+        commit_paths = set(
+            _run_git(
+                tmp_path,
+                "show",
+                "--pretty=format:",
+                "--name-only",
+                "HEAD",
+            ).stdout.splitlines()
+        )
+        staged_paths = _run_git(tmp_path, "diff", "--cached", "--name-only").stdout
+        status_output = _run_git(tmp_path, "status", "--short").stdout.splitlines()
+
+        assert commit_paths == {
+            "quickscale.yml",
+            ".quickscale/state.yml",
+            ".quickscale/config.yml",
+            "modules/auth/module.yml",
+        }
+        assert ".quickscale/apply-recovery.yml" not in commit_paths
+        assert staged_paths.splitlines() == ["notes.txt"]
+        assert "?? .quickscale/apply-recovery.yml" in status_output
+
+    def test_unchanged_owned_set_is_a_successful_noop(self, tmp_path):
+        """A repeated checkpoint creates no empty commit, even with ledger dirt."""
+        _init_apply_git_repo(tmp_path)
+        module_file = tmp_path / "modules" / "auth" / "module.yml"
+        module_file.parent.mkdir(parents=True)
+        module_file.write_text('name: auth\nversion: "0.83.0"\n')
+
+        assert _git_commit(tmp_path, "Add module: auth", module_name="auth") is True
+        head_after_add = _run_git(tmp_path, "rev-parse", "HEAD").stdout
+
+        (tmp_path / ".quickscale" / "apply-recovery.yml").write_text(
+            "transient: ledger\n"
+        )
+
+        assert _git_commit(tmp_path, "Add module: auth", module_name="auth") is True
+        assert _run_git(tmp_path, "rev-parse", "HEAD").stdout == head_after_add
+
+    def test_tracked_recovery_ledger_is_untracked_before_subtree_add(self, tmp_path):
+        """The legacy ledger leaves the index but its blob and live file stay."""
+        project = tmp_path / "project"
+        _init_apply_git_repo(project)
+        ledger_path = project / ".quickscale" / "apply-recovery.yml"
+        ledger_path.write_text("tracked: old\n")
+        _run_git(project, "add", ".quickscale/apply-recovery.yml")
+        _run_git(project, "commit", "-qm", "legacy ledger")
+        old_blob = _run_git(
+            project,
+            "rev-parse",
+            "HEAD:.quickscale/apply-recovery.yml",
+        ).stdout.strip()
+        ledger_path.write_text("live: transient\n")
+
+        assert _untrack_tracked_apply_recovery_ledger(project) is True
+
+        head_status = _run_git(
+            project,
+            "show",
+            "--pretty=format:",
+            "--name-status",
+            "HEAD",
+        ).stdout.splitlines()
+        assert head_status == ["D\t.quickscale/apply-recovery.yml"]
+        assert _run_git(project, "cat-file", "-e", old_blob).returncode == 0
+        assert ledger_path.read_text() == "live: transient\n"
+        assert (
+            _run_git(project, "ls-files", ".quickscale/apply-recovery.yml").stdout == ""
+        )
+
+        _assert_real_subtree_add_succeeds(project, tmp_path)
+
+    def test_interrupted_ledger_untracking_is_completed_on_retry(self, tmp_path):
+        """A stop between index removal and commit resumes the untracking commit."""
+        project = tmp_path / "project"
+        _init_apply_git_repo(project)
+        ledger_path = project / ".quickscale" / "apply-recovery.yml"
+        ledger_path.write_text("tracked: old\n")
+        _run_git(project, "add", ".quickscale/apply-recovery.yml")
+        _run_git(project, "commit", "-qm", "legacy ledger")
+        old_blob = _run_git(
+            project,
+            "rev-parse",
+            "HEAD:.quickscale/apply-recovery.yml",
+        ).stdout.strip()
+        ledger_path.write_text("live: transient\n")
+
+        # Simulate a stop after ``git rm --cached`` and before its commit.
+        _run_git(project, "rm", "--cached", "-q", ".quickscale/apply-recovery.yml")
+        assert _run_git(
+            project, "diff", "--cached", "--name-only"
+        ).stdout.splitlines() == [".quickscale/apply-recovery.yml"]
+
+        assert _untrack_tracked_apply_recovery_ledger(project) is True
+
+        head_status = _run_git(
+            project,
+            "show",
+            "--pretty=format:",
+            "--name-status",
+            "HEAD",
+        ).stdout.splitlines()
+        assert head_status == ["D\t.quickscale/apply-recovery.yml"]
+        assert _run_git(project, "cat-file", "-e", old_blob).returncode == 0
+        assert ledger_path.read_text() == "live: transient\n"
+        assert _run_git(project, "diff", "--cached", "--name-only").stdout == ""
+        assert _untrack_tracked_apply_recovery_ledger(project) is True
+
+        _assert_real_subtree_add_succeeds(project, tmp_path)
+
+    def test_ignored_owned_path_is_not_force_staged(self, tmp_path):
+        """An ignored local state file is skipped, not force-added or fatal."""
+        _init_apply_git_repo(tmp_path)
+        _run_git(tmp_path, "rm", "--cached", "-q", ".quickscale/state.yml")
+        _run_git(tmp_path, "commit", "-qm", "keep state local")
+        exclude_path = tmp_path / ".git" / "info" / "exclude"
+        exclude_path.write_text(exclude_path.read_text() + ".quickscale/state.yml\n")
+        assert (tmp_path / ".quickscale" / "state.yml").exists()
+
+        head_before = _run_git(tmp_path, "rev-parse", "HEAD").stdout
+        assert _git_commit(tmp_path, "Add module: auth", module_name="auth") is True
+        assert _run_git(tmp_path, "rev-parse", "HEAD").stdout == head_before
+
+        module_file = tmp_path / "modules" / "auth" / "module.yml"
+        module_file.parent.mkdir(parents=True)
+        module_file.write_text('name: auth\nversion: "0.83.0"\n')
+        assert _git_commit(tmp_path, "Add module: auth", module_name="auth") is True
+
+        commit_paths = set(
+            _run_git(
+                tmp_path,
+                "show",
+                "--pretty=format:",
+                "--name-only",
+                "HEAD",
+            ).stdout.splitlines()
+        )
+        assert commit_paths == {"modules/auth/module.yml"}
+        assert _run_git(tmp_path, "ls-files", ".quickscale/state.yml").stdout == ""
+
+    def test_staged_authoritative_deletion_is_committed(self, tmp_path):
+        """A staged authoritative-file deletion is part of the module checkpoint."""
+        _init_apply_git_repo(tmp_path)
+        state_path = tmp_path / ".quickscale" / "state.yml"
+        state_before = state_path.read_text()
+        notes_path = tmp_path / "notes.txt"
+        notes_path.write_text("user work\n")
+        _run_git(tmp_path, "add", "notes.txt")
+
+        exclude_path = tmp_path / ".git" / "info" / "exclude"
+        exclude_path.write_text(exclude_path.read_text() + ".quickscale/state.yml\n")
+        _run_git(tmp_path, "rm", "--cached", "-q", ".quickscale/state.yml")
+        module_file = tmp_path / "modules" / "auth" / "module.yml"
+        module_file.parent.mkdir(parents=True)
+        module_file.write_text('name: auth\nversion: "0.83.0"\n')
+
+        assert _git_commit(tmp_path, "Add module: auth", module_name="auth") is True
+
+        head_status = set(
+            _run_git(
+                tmp_path,
+                "show",
+                "--pretty=format:",
+                "--name-status",
+                "HEAD",
+            ).stdout.splitlines()
+        )
+        assert head_status == {
+            "D\t.quickscale/state.yml",
+            "A\tmodules/auth/module.yml",
+        }
+        assert state_path.read_text() == state_before
+        assert _run_git(tmp_path, "ls-files", ".quickscale/state.yml").stdout == ""
+        ignored = subprocess.run(
+            ["git", "check-ignore", "-q", ".quickscale/state.yml"],
+            cwd=tmp_path,
+            check=False,
+        )
+        assert ignored.returncode == 0
+        assert _run_git(
+            tmp_path, "diff", "--cached", "--name-only"
+        ).stdout.splitlines() == ["notes.txt"]
+
+    def test_excluded_module_directory_still_commits_tracked_files(self, tmp_path):
+        """An ignore rule on the module directory cannot block a checkpoint."""
+        _init_apply_git_repo(tmp_path)
+        source = tmp_path / "source"
+        source.mkdir()
+        _run_git(source, "init")
+        _run_git(source, "config", "user.email", "quickscale-tests@example.com")
+        _run_git(source, "config", "user.name", "QuickScale Tests")
+        (source / "module.yml").write_text('name: auth\nversion: "0.83.0"\n')
+        _run_git(source, "add", "-A")
+        _run_git(source, "commit", "-qm", "module content")
+        split_sha = _run_git(source, "rev-parse", "HEAD").stdout.strip()
+        run_git_subtree_add(
+            prefix="modules/auth",
+            remote=str(source),
+            branch=split_sha,
+            squash=True,
+            path=tmp_path,
+        )
+
+        exclude_path = tmp_path / ".git" / "info" / "exclude"
+        exclude_path.write_text(exclude_path.read_text() + "/modules/auth/\n")
+        module_file = tmp_path / "modules" / "auth" / "module.yml"
+        module_file.write_text(module_file.read_text() + "# embedded\n")
+        ignored_child = tmp_path / "modules" / "auth" / "scratch.tmp"
+        ignored_child.write_text("ignored\n")
+        (tmp_path / ".quickscale" / "config.yml").write_text("modules: {}\n")
+
+        assert _git_commit(tmp_path, "Add module: auth", module_name="auth") is True
+
+        commit_paths = set(
+            _run_git(
+                tmp_path,
+                "show",
+                "--pretty=format:",
+                "--name-only",
+                "HEAD",
+            ).stdout.splitlines()
+        )
+        assert commit_paths == {
+            ".quickscale/config.yml",
+            "modules/auth/module.yml",
+        }
+        assert _run_git(tmp_path, "ls-files", "modules/auth/scratch.tmp").stdout == ""
+
+    def test_staged_subtree_deletion_is_committed(self, tmp_path):
+        """A deletion staged before an interruption is published by the checkpoint."""
+        _init_apply_git_repo(tmp_path)
+        module_file = tmp_path / "modules" / "auth" / "module.yml"
+        module_file.parent.mkdir(parents=True)
+        module_file.write_text('name: auth\nversion: "0.83.0"\n')
+        assert _git_commit(tmp_path, "Add module: auth", module_name="auth") is True
+        head_before = _run_git(tmp_path, "rev-parse", "HEAD").stdout
+
+        notes_path = tmp_path / "notes.txt"
+        notes_path.write_text("user work\n")
+        _run_git(tmp_path, "add", "notes.txt")
+        _run_git(tmp_path, "rm", "-q", "modules/auth/module.yml")
+        assert _run_git(
+            tmp_path, "diff", "--cached", "--name-only"
+        ).stdout.splitlines() == [
+            "modules/auth/module.yml",
+            "notes.txt",
+        ]
+
+        assert _git_commit(tmp_path, "Add module: auth", module_name="auth") is True
+
+        assert _run_git(tmp_path, "rev-parse", "HEAD").stdout != head_before
+        head_status = _run_git(
+            tmp_path,
+            "show",
+            "--pretty=format:",
+            "--name-status",
+            "HEAD",
+        ).stdout.splitlines()
+        assert head_status == ["D\tmodules/auth/module.yml"]
+        assert _run_git(
+            tmp_path, "diff", "--cached", "--name-only"
+        ).stdout.splitlines() == ["notes.txt"]
+
+    def test_mixed_subtree_modification_and_deletion_commit_together(self, tmp_path):
+        """A surviving owned file must not hide an interrupted staged deletion."""
+        _init_apply_git_repo(tmp_path)
+        module_dir = tmp_path / "modules" / "auth"
+        module_dir.mkdir(parents=True)
+        (module_dir / "module.yml").write_text('name: auth\nversion: "0.83.0"\n')
+        (module_dir / "obsolete.py").write_text("OLD = 1\n")
+        assert _git_commit(tmp_path, "Add module: auth", module_name="auth") is True
+
+        notes_path = tmp_path / "notes.txt"
+        notes_path.write_text("user work\n")
+        _run_git(tmp_path, "add", "notes.txt")
+        (module_dir / "module.yml").write_text(
+            (module_dir / "module.yml").read_text() + "# changed\n"
+        )
+        _run_git(tmp_path, "rm", "-q", "modules/auth/obsolete.py")
+
+        assert _git_commit(tmp_path, "Add module: auth", module_name="auth") is True
+
+        head_status = set(
+            _run_git(
+                tmp_path,
+                "show",
+                "--pretty=format:",
+                "--name-status",
+                "HEAD",
+            ).stdout.splitlines()
+        )
+        assert head_status == {
+            "M\tmodules/auth/module.yml",
+            "D\tmodules/auth/obsolete.py",
+        }
+        assert _run_git(
+            tmp_path, "diff", "--cached", "--name-only"
+        ).stdout.splitlines() == ["notes.txt"]
+
+    def test_staged_modified_legacy_ledger_is_untracked_on_retry(self, tmp_path):
+        """A ledger with three differing versions is still removed from the index."""
+        project = tmp_path / "project"
+        _init_apply_git_repo(project)
+        ledger_path = project / ".quickscale" / "apply-recovery.yml"
+        ledger_path.write_text("old: ledger\n")
+        _run_git(project, "add", ".quickscale/apply-recovery.yml")
+        _run_git(project, "commit", "-qm", "legacy ledger")
+        old_blob = _run_git(
+            project,
+            "rev-parse",
+            "HEAD:.quickscale/apply-recovery.yml",
+        ).stdout.strip()
+
+        ledger_path.write_text("staged: ledger\n")
+        _run_git(project, "add", ".quickscale/apply-recovery.yml")
+        ledger_path.write_text("live: rebound\n")
+        assert (
+            "MM"
+            in _run_git(
+                project,
+                "status",
+                "--short",
+                "--",
+                ".quickscale/apply-recovery.yml",
+            ).stdout
+        )
+
+        assert _untrack_tracked_apply_recovery_ledger(project) is True
+
+        head_status = _run_git(
+            project,
+            "show",
+            "--pretty=format:",
+            "--name-status",
+            "HEAD",
+        ).stdout.splitlines()
+        assert head_status == ["D\t.quickscale/apply-recovery.yml"]
+        assert _run_git(project, "cat-file", "-e", old_blob).returncode == 0
+        assert ledger_path.read_text() == "live: rebound\n"
+        assert _run_git(project, "diff", "--cached", "--name-only").stdout == ""
+
+        _assert_real_subtree_add_succeeds(project, tmp_path)
+
+    def test_checkpoint_pathspecs_are_literal(self, tmp_path):
+        """A metacharacter in a tracked name must not match an ignored sibling."""
+        _init_apply_git_repo(tmp_path)
+        module_dir = tmp_path / "modules" / "auth"
+        module_dir.mkdir(parents=True)
+        tracked_file = module_dir / "banner[1].txt"
+        tracked_file.write_text("tracked\n")
+        _run_git(tmp_path, "--literal-pathspecs", "add", "modules/auth/banner[1].txt")
+        _run_git(tmp_path, "commit", "-qm", "tracked bracketed file")
+
+        exclude_path = tmp_path / ".git" / "info" / "exclude"
+        exclude_path.write_text(
+            exclude_path.read_text() + "/modules/auth/banner1.txt\n"
+        )
+        sibling = module_dir / "banner1.txt"
+        sibling.write_text("ignored sibling\n")
+        tracked_file.write_text("changed\n")
+
+        assert _git_commit(tmp_path, "Add module: auth", module_name="auth") is True
+
+        commit_paths = set(
+            _run_git(
+                tmp_path,
+                "show",
+                "--pretty=format:",
+                "--name-only",
+                "HEAD",
+            ).stdout.splitlines()
+        )
+        assert commit_paths == {"modules/auth/banner[1].txt"}
+        assert _run_git(tmp_path, "ls-files", "modules/auth/banner1.txt").stdout == ""
+        assert sibling.read_text() == "ignored sibling\n"
+
+    def test_ignored_local_copy_does_not_replace_a_staged_deletion(self, tmp_path):
+        """A staged deletion wins over an ignored worktree copy."""
+        _init_apply_git_repo(tmp_path)
+        module_dir = tmp_path / "modules" / "auth"
+        module_dir.mkdir(parents=True)
+        (module_dir / "module.yml").write_text('name: auth\nversion: "0.83.0"\n')
+        local_file = module_dir / "local.txt"
+        local_file.write_text("local bytes\n")
+        assert _git_commit(tmp_path, "Add module: auth", module_name="auth") is True
+
+        notes_path = tmp_path / "notes.txt"
+        notes_path.write_text("user work\n")
+        _run_git(tmp_path, "add", "notes.txt")
+        exclude_path = tmp_path / ".git" / "info" / "exclude"
+        exclude_path.write_text(exclude_path.read_text() + "/modules/auth/local.txt\n")
+        _run_git(tmp_path, "rm", "--cached", "-q", "modules/auth/local.txt")
+        (module_dir / "module.yml").write_text(
+            (module_dir / "module.yml").read_text() + "# changed\n"
+        )
+
+        assert _git_commit(tmp_path, "Add module: auth", module_name="auth") is True
+
+        head_status = set(
+            _run_git(
+                tmp_path,
+                "show",
+                "--pretty=format:",
+                "--name-status",
+                "HEAD",
+            ).stdout.splitlines()
+        )
+        assert head_status == {
+            "M\tmodules/auth/module.yml",
+            "D\tmodules/auth/local.txt",
+        }
+        assert local_file.read_text() == "local bytes\n"
+        assert _run_git(tmp_path, "ls-files", "modules/auth/local.txt").stdout == ""
+        assert _run_git(
+            tmp_path, "diff", "--cached", "--name-only"
+        ).stdout.splitlines() == ["notes.txt"]
+
+    def test_partial_embed_commits_real_local_provenance(self, tmp_path):
+        """A failure after one embed commits real evidence and persists its SHA."""
+        _init_apply_git_repo(tmp_path)
+        source = tmp_path / "source"
+        source.mkdir()
+        _run_git(source, "init")
+        _run_git(source, "config", "user.email", "quickscale-tests@example.com")
+        _run_git(source, "config", "user.name", "QuickScale Tests")
+        (source / "module.yml").write_text('name: auth\nversion: "0.83.0"\n')
+        _run_git(source, "add", "-A")
+        _run_git(source, "commit", "-qm", "module content")
+        auth_sha = _run_git(source, "rev-parse", "HEAD").stdout.strip()
+        run_git_subtree_add(
+            prefix="modules/auth",
+            remote=str(source),
+            branch=auth_sha,
+            squash=True,
+            path=tmp_path,
+        )
+        auth_module = tmp_path / "modules" / "auth" / "module.yml"
+        auth_module.write_text(auth_module.read_text() + "# embedded\n")
+
+        def _fake_embed(
+            path, module_name, *, skip_auth_migration_check, provenance_sink
+        ):
+            del skip_auth_migration_check
+            if module_name == "auth":
+                if provenance_sink is not None:
+                    _record_embed_provenance(
+                        True,
+                        ModuleEmbedProvenance(
+                            module_name="auth",
+                            prefix="modules/auth",
+                            tracking_branch="splits/auth-module",
+                            source_ref=auth_sha,
+                            installed_version="0.83.0",
+                        ),
+                        provenance_sink,
+                        project_path=path,
+                    )
+                return True
+            blog_dir = path / "modules" / "blog"
+            blog_dir.mkdir(parents=True, exist_ok=True)
+            (blog_dir / "module.yml").write_text('name: blog\nversion: "0.83.0"\n')
+            return False
+
+        qs_config = Mock()
+        qs_config.project.slug = "myapp"
+        qs_config.project.package = "myapp"
+        qs_config.project.theme = "showcase_react"
+        qs_config.modules = {"auth": Mock(options={}), "blog": Mock(options={})}
+        delta = Mock()
+        delta.config_deltas = {}
+        delta.modules_to_add = ["auth", "blog"]
+        ctx = ApplyContext(
+            config_path=tmp_path / "quickscale.yml",
+            qs_config=qs_config,
+            output_path=tmp_path,
+            state_manager=StateManager(tmp_path),
+            existing_state=None,
+            manifests={},
+            delta=delta,
+        )
+
+        with (
+            patch(
+                "quickscale_cli.commands._embedding._embed_module",
+                side_effect=_fake_embed,
+            ),
+            pytest.raises(click.Abort),
+        ):
+            _embed_modules_for_apply(ctx, no_modules=False, split_ref_overrides=None)
+
+        saved = StateManager(tmp_path).load()
+        assert saved is not None
+        assert saved.modules["auth"].commit_sha == auth_sha
+        assert "blog" not in saved.modules
+
+        assert (
+            _run_git(tmp_path, "log", "-1", "--format=%s", "HEAD").stdout.strip()
+            == "Partial module: blog (incomplete)"
+        )
+        assert (
+            _run_git(tmp_path, "log", "-1", "--format=%s", "HEAD~1").stdout.strip()
+            == "Add module: auth"
+        )
+        add_paths = set(
+            _run_git(
+                tmp_path,
+                "show",
+                "--pretty=format:",
+                "--name-only",
+                "HEAD~1",
+            ).stdout.splitlines()
+        )
+        partial_paths = set(
+            _run_git(
+                tmp_path,
+                "show",
+                "--pretty=format:",
+                "--name-only",
+                "HEAD",
+            ).stdout.splitlines()
+        )
+        assert "modules/auth/module.yml" in add_paths
+        assert "modules/blog/module.yml" in partial_paths
+        assert _run_git(tmp_path, "diff", "--cached", "--name-only").stdout == ""
+
+    def test_checkpoint_failure_persists_earlier_verified_provenance(self, tmp_path):
+        """A later checkpoint failure keeps the first module and its verified ref."""
+        _init_apply_git_repo(tmp_path)
+        auth_sha = "a" * 40
+        blog_sha = "b" * 40
+        _seed_local_subtree_trailer(tmp_path, "auth", auth_sha)
+        _seed_local_subtree_trailer(tmp_path, "blog", blog_sha)
+
+        hook_path = tmp_path / ".git" / "hooks" / "pre-commit"
+        hook_path.write_text(
+            "#!/bin/sh\n"
+            'counter="$(git rev-parse --git-dir)/qs-commit-attempts"\n'
+            "attempts=0\n"
+            '[ -f "$counter" ] && attempts=$(cat "$counter")\n'
+            "attempts=$((attempts + 1))\n"
+            'printf "%s\\n" "$attempts" > "$counter"\n'
+            '[ "$attempts" -lt 2 ]\n'
+        )
+        hook_path.chmod(0o755)
+
+        def _fake_embed(
+            path, module_name, *, skip_auth_migration_check, provenance_sink
+        ):
+            del skip_auth_migration_check
+            module_dir = path / "modules" / module_name
+            module_dir.mkdir(parents=True, exist_ok=True)
+            (module_dir / "module.yml").write_text(
+                f'name: {module_name}\nversion: "0.83.0"\n'
+            )
+            if provenance_sink is not None:
+                _record_embed_provenance(
+                    True,
+                    ModuleEmbedProvenance(
+                        module_name=module_name,
+                        prefix=f"modules/{module_name}",
+                        tracking_branch=f"splits/{module_name}-module",
+                        source_ref=(auth_sha if module_name == "auth" else blog_sha),
+                        installed_version="0.83.0",
+                    ),
+                    provenance_sink,
+                    project_path=path,
+                )
+            return True
+
+        qs_config = Mock()
+        qs_config.project.slug = "myapp"
+        qs_config.project.package = "myapp"
+        qs_config.project.theme = "showcase_react"
+        qs_config.modules = {"auth": Mock(options={}), "blog": Mock(options={})}
+        delta = Mock()
+        delta.config_deltas = {}
+        delta.modules_to_add = ["auth", "blog"]
+        ctx = ApplyContext(
+            config_path=tmp_path / "quickscale.yml",
+            qs_config=qs_config,
+            output_path=tmp_path,
+            state_manager=StateManager(tmp_path),
+            existing_state=None,
+            manifests={},
+            delta=delta,
+        )
+
+        with (
+            patch(
+                "quickscale_cli.commands._embedding._embed_module",
+                side_effect=_fake_embed,
+            ),
+            pytest.raises(click.Abort),
+        ):
+            _embed_modules_for_apply(ctx, no_modules=False, split_ref_overrides=None)
+
+        saved = StateManager(tmp_path).load()
+        assert saved is not None
+        assert set(saved.modules) == {"auth"}
+        assert saved.modules["auth"].commit_sha == auth_sha
+
+        commit_paths = set(
+            _run_git(
+                tmp_path,
+                "show",
+                "--pretty=format:",
+                "--name-only",
+                "HEAD",
+            ).stdout.splitlines()
+        )
+        assert "modules/auth/module.yml" in commit_paths
+        assert "modules/blog/module.yml" not in commit_paths
+        assert _run_git(tmp_path, "diff", "--cached", "--name-only").stdout == ""
+        status_output = _run_git(tmp_path, "status", "--short").stdout.splitlines()
+        assert any(line.startswith("?? modules/blog/") for line in status_output)
+
+
+class TestCheckpointGitFailurePaths:
+    """Failure handling for the module-checkpoint Git helpers."""
+
+    def test_git_index_has_changes_reports_git_failure(self) -> None:
+        """An unavailable or unexpected Git diff is a refusal, not a no-op."""
+        with patch(
+            "quickscale_cli.commands._git_ops.subprocess.run",
+            side_effect=OSError("git unavailable"),
+        ):
+            assert _git_ops._git_index_has_changes(Path("/tmp"), ["a"]) is None
+
+        with patch(
+            "quickscale_cli.commands._git_ops.subprocess.run",
+            return_value=Mock(returncode=2, stdout="", stderr="boom"),
+        ):
+            assert _git_ops._git_index_has_changes(Path("/tmp"), ["a"]) is None
+
+    def test_git_path_names_reports_git_failure(self) -> None:
+        """An unavailable or unexpected Git query never looks like no paths."""
+        with patch(
+            "quickscale_cli.commands._git_ops.subprocess.run",
+            side_effect=OSError("git unavailable"),
+        ):
+            assert _git_ops._git_path_names(Path("/tmp"), ["ls-files"]) is None
+
+        with patch(
+            "quickscale_cli.commands._git_ops.subprocess.run",
+            return_value=Mock(returncode=2, stdout="", stderr="boom"),
+        ):
+            assert _git_ops._git_path_names(Path("/tmp"), ["ls-files"]) is None
+
+    def test_checkpoint_path_groups_reports_lookup_failures(self) -> None:
+        """A failed tracked, untracked or HEAD lookup refuses the checkpoint."""
+        with patch(
+            "quickscale_cli.commands._git_ops._git_path_names",
+            return_value=None,
+        ):
+            assert _git_ops._checkpoint_path_groups(Path("/tmp"), ["a"]) is None
+
+        with patch(
+            "quickscale_cli.commands._git_ops._git_path_names",
+            side_effect=[{"a"}, None],
+        ):
+            assert _git_ops._checkpoint_path_groups(Path("/tmp"), ["a"]) is None
+
+        with patch(
+            "quickscale_cli.commands._git_ops._git_path_names",
+            side_effect=[set(), set(), None],
+        ):
+            assert (
+                _git_ops._checkpoint_path_groups(Path("/tmp"), ["modules/auth"]) is None
+            )
+
+    def test_commit_module_index_reports_each_step_failure(self) -> None:
+        """A temporary-index preparation, stage, removal or commit may fail."""
+        with patch(
+            "quickscale_cli.commands._git_ops._run_command",
+            return_value=(False, ""),
+        ):
+            assert (
+                _git_ops._commit_module_index(Path("/tmp"), "msg", ["a"], ["a"])
+                is False
+            )
+
+        with patch(
+            "quickscale_cli.commands._git_ops._run_command",
+            side_effect=[(True, ""), (False, "")],
+        ):
+            assert (
+                _git_ops._commit_module_index(Path("/tmp"), "msg", ["a"], ["a"])
+                is False
+            )
+
+        with patch(
+            "quickscale_cli.commands._git_ops._run_command",
+            side_effect=[(True, ""), (True, ""), (False, "")],
+        ):
+            assert (
+                _git_ops._commit_module_index(Path("/tmp"), "msg", ["a", "b"], ["a"])
+                is False
+            )
+
+        with patch(
+            "quickscale_cli.commands._git_ops._run_command",
+            side_effect=[(True, ""), (True, ""), (False, "")],
+        ):
+            assert (
+                _git_ops._commit_module_index(Path("/tmp"), "msg", ["a"], ["a"])
+                is False
+            )
+
+    def test_commit_module_checkpoint_reports_early_failures(self) -> None:
+        """A failed path group, snapshot, stage or commit stops the checkpoint."""
+        with patch(
+            "quickscale_cli.commands._git_ops._checkpoint_path_groups",
+            return_value=None,
+        ):
+            assert (
+                _git_ops._commit_module_checkpoint(Path("/tmp"), "msg", "auth") is False
+            )
+
+        with patch(
+            "quickscale_cli.commands._git_ops._checkpoint_path_groups",
+            return_value=([], []),
+        ):
+            assert (
+                _git_ops._commit_module_checkpoint(Path("/tmp"), "msg", "auth") is True
+            )
+
+        with (
+            patch(
+                "quickscale_cli.commands._git_ops._checkpoint_path_groups",
+                return_value=(["a"], ["a"]),
+            ),
+            patch(
+                "quickscale_cli.commands._git_ops._capture_git_index_snapshot",
+                return_value=None,
+            ),
+        ):
+            assert (
+                _git_ops._commit_module_checkpoint(Path("/tmp"), "msg", "auth") is False
+            )
+
+        with (
+            patch(
+                "quickscale_cli.commands._git_ops._checkpoint_path_groups",
+                return_value=(["a"], ["a"]),
+            ),
+            patch(
+                "quickscale_cli.commands._git_ops._capture_git_index_snapshot",
+                return_value=Mock(),
+            ),
+            patch(
+                "quickscale_cli.commands._git_ops._run_command",
+                return_value=(False, ""),
+            ),
+            patch("quickscale_cli.commands._git_ops._restore_failed_apply_checkpoint"),
+        ):
+            assert (
+                _git_ops._commit_module_checkpoint(Path("/tmp"), "msg", "auth") is False
+            )
+
+        with (
+            patch(
+                "quickscale_cli.commands._git_ops._checkpoint_path_groups",
+                return_value=(["a"], ["a"]),
+            ),
+            patch(
+                "quickscale_cli.commands._git_ops._capture_git_index_snapshot",
+                return_value=Mock(),
+            ),
+            patch(
+                "quickscale_cli.commands._git_ops._run_command",
+                return_value=(True, ""),
+            ),
+            patch(
+                "quickscale_cli.commands._git_ops._git_index_has_changes",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._git_ops._commit_module_index",
+                return_value=False,
+            ),
+            patch("quickscale_cli.commands._git_ops._restore_failed_apply_checkpoint"),
+        ):
+            assert (
+                _git_ops._commit_module_checkpoint(Path("/tmp"), "msg", "auth") is False
+            )
+
+    def test_diff_failure_restores_the_real_index(self, tmp_path):
+        """A failed cached diff must roll the real index back after staging."""
+        _init_apply_git_repo(tmp_path)
+        notes_path = tmp_path / "notes.txt"
+        notes_path.write_text("user work\n")
+        _run_git(tmp_path, "add", "notes.txt")
+        module_file = tmp_path / "modules" / "auth" / "module.yml"
+        module_file.parent.mkdir(parents=True)
+        module_file.write_text('name: auth\nversion: "0.83.0"\n')
+        index_tree_before = _run_git(tmp_path, "write-tree").stdout.strip()
+
+        with patch(
+            "quickscale_cli.commands._git_ops._git_index_has_changes",
+            return_value=None,
+        ):
+            assert (
+                _git_ops._commit_module_checkpoint(
+                    tmp_path,
+                    "Add module: auth",
+                    "auth",
+                )
+                is False
+            )
+
+        assert _run_git(tmp_path, "write-tree").stdout.strip() == index_tree_before
+        assert _run_git(
+            tmp_path, "diff", "--cached", "--name-only"
+        ).stdout.splitlines() == ["notes.txt"]
+        assert module_file.exists()
+
+
 class TestManagedSocialApplyRegression:
     """Regression coverage for existing-project managed social apply behavior."""
 
@@ -6046,9 +7252,7 @@ class TestManagedSocialApplyRegression:
         generator = ProjectGenerator(theme="showcase_react")
         generator.generate(project_name, output_path)
 
-        frontend_page = (
-            output_path / "frontend" / "src" / "pages" / "SocialEmbedsPublicPage.tsx"
-        )
+        frontend_page = output_path / "frontend" / "src" / "analytics.ts"
         public_template = output_path / "templates" / "social" / "embeds.html"
 
         frontend_page.write_text(
@@ -6083,7 +7287,12 @@ class TestManagedSocialApplyRegression:
             ),
         }
 
-        assert _regenerate_managed_wiring_for_apply(ctx, embedded_modules=[]) is True
+        assert (
+            _regenerate_managed_wiring_for_apply(
+                ctx, effective_modules=sorted(ctx.qs_config.modules)
+            )
+            is True
+        )
         assert frontend_page.read_text() == expected_frontend_page
         assert public_template.read_text() == expected_public_template
 
@@ -6094,7 +7303,7 @@ class TestManagedSocialApplyRegression:
             output_path / project_name / "quickscale_managed" / "social_views.py"
         ).read_text()
 
-        assert "QUICKSCALE_SOCIAL_EMBEDS_PER_PAGE" in managed_settings
+        assert "QS_SOCIAL_EMBEDS_PER_PAGE" in managed_settings
         assert "build_social_link_tree_payload" in managed_social_views
         assert "build_social_embeds_payload" in managed_social_views
 
@@ -6112,9 +7321,9 @@ class TestManagedAnalyticsApplyRegression:
         generator.generate(project_name, output_path)
 
         package_json = output_path / "frontend" / "package.json"
-        main_file = output_path / "frontend" / "src" / "main.tsx"
-        app_file = output_path / "frontend" / "src" / "App.tsx"
-        index_template = output_path / "templates" / "index.html"
+        main_file = output_path / "frontend" / "src" / "analytics.ts"
+        app_file = output_path / "frontend" / "src" / "index.css"
+        index_template = output_path / "templates" / "dashboard.html"
 
         package_json.write_text(
             package_json.read_text().replace(
@@ -6162,7 +7371,12 @@ class TestManagedAnalyticsApplyRegression:
             "orgs": Mock(options={}),
         }
 
-        assert _regenerate_managed_wiring_for_apply(ctx, embedded_modules=[]) is True
+        assert (
+            _regenerate_managed_wiring_for_apply(
+                ctx, effective_modules=sorted(ctx.qs_config.modules)
+            )
+            is True
+        )
         assert package_json.read_text() == expected_package_json
         assert main_file.read_text() == expected_main_file
         assert app_file.read_text() == expected_app_file
@@ -6172,8 +7386,8 @@ class TestManagedAnalyticsApplyRegression:
             output_path / project_name / "settings" / "modules.py"
         ).read_text()
 
-        assert "QUICKSCALE_ANALYTICS_ENABLED" in managed_settings
-        assert "QUICKSCALE_ANALYTICS_POSTHOG_API_KEY_ENV_VAR" in managed_settings
+        assert "QS_ANALYTICS_ENABLED" in managed_settings
+        assert "QS_ANALYTICS_POSTHOG_API_KEY_ENV_VAR" in managed_settings
 
 
 class TestManagedDesignLayerApplyRegression:
@@ -6193,14 +7407,13 @@ class TestManagedDesignLayerApplyRegression:
 
         design_root = output_path / "frontend" / "design"
         tokens = design_root / "tokens.css"
-        preset = design_root / "tailwind.preset.js"
 
         tokens.write_text(
             tokens.read_text().replace(
-                "--primary: 240 5.9% 10%;", "--primary: 12 76% 61%;"
+                "--primary: oklch(0.21 0.006 285.884);",
+                "--primary: oklch(0.5 0.1 30);",
             )
         )
-        preset.write_text(preset.read_text() + "\n// user-owned preset marker\n")
         (design_root / "fonts" / "Brand.woff2").write_bytes(b"user-owned-font")
         (design_root / "brand" / "logo.svg").write_text("<svg>user logo</svg>\n")
 
@@ -6220,7 +7433,7 @@ class TestManagedDesignLayerApplyRegression:
         ctx.qs_config.project.package = project_name
         ctx.qs_config.modules = {}
 
-        assert _regenerate_managed_wiring_for_apply(ctx, embedded_modules=[]) is True
+        assert _regenerate_managed_wiring_for_apply(ctx, effective_modules=[]) is True
 
         actual_design = {
             path.relative_to(output_path): path.read_bytes()
@@ -6709,6 +7922,10 @@ class TestCRF12_3B_002RecoveryRerunMigrationGate:
             "quickscale_cli.commands._state._mark_apply_in_progress",
             lambda *args, **kwargs: True,
         )
+        monkeypatch.setattr(
+            "quickscale_core.apply.ApplyExecutor.mark_docker_startup_attempted",
+            lambda self, *args, **kwargs: None,
+        )
 
     @patch("quickscale_cli.commands._finalize._display_next_steps")
     @patch("quickscale_cli.commands._state._save_project_state")
@@ -6748,10 +7965,10 @@ class TestCRF12_3B_002RecoveryRerunMigrationGate:
     ):
         """Recovery rerun: migration gate re-evaluates with refreshed context.
 
-        Pre-lock ``ctx.existing_state`` is None (no authoritative state.yml,
-        only a recovery ledger).  After ``_refresh_context_after_lock``
-        populates state from the ledger, the migration gate must see an
-        existing project and schedule local migrations.
+        The pre-lock context carries the recovered project state;
+        ``_refresh_context_after_lock`` replaces it with the resumed delta.
+        The migration gate must see the refreshed existing project and defer
+        local migrations to the destructive phase.
         """
 
         def _simulate_recovery_rerun(ctx):
@@ -6795,11 +8012,35 @@ class TestCRF12_3B_002RecoveryRerunMigrationGate:
         mock_run_post.return_value = True
         mock_save_state.return_value = True
 
-        # Pre-lock: existing_state is None so a stale pre-lock capture
-        # would set existing_project=False.  The fix must use the
-        # post-refresh ctx.existing_state instead.
+        from quickscale_core.apply import (
+            ApplyIntentRecord,
+            LedgerManager,
+            RecoveryLedger,
+        )
+
+        LedgerManager(tmp_path).save(
+            RecoveryLedger(
+                git_index_checkpoint="a" * 40,
+                intent=ApplyIntentRecord(digest="a" * 64),
+            )
+        )
+
+        # A recovery rerun that reached the post-embed snapshot has
+        # authoritative state; the refresh below updates it with the resumed
+        # delta.  The migration gate must use the post-refresh context, not
+        # the pre-lock capture.
         ctx = Mock()
-        ctx.existing_state = None
+        ctx.existing_state = QuickScaleState(
+            version="1",
+            project=ProjectState(
+                slug="myapp",
+                package="myapp",
+                theme="showcase_react",
+                created_at="2025-01-01T00:00:00",
+                last_applied="2025-06-21T00:00:00",
+            ),
+            modules={},
+        )
         ctx.output_path = tmp_path
         ctx.manifests = {}
         ctx.delta = Mock()
@@ -6906,6 +8147,7 @@ class TestSA317SingleStateOwnerRecovery:
             return StepOutcome(success=True, message="captured")
 
         with (
+            patch("quickscale_cli.commands._context._enforce_adoption_content"),
             patch(
                 "quickscale_cli.commands._embedding._embed_modules_step",
                 return_value=EmbedModulesResult(success=True, embedded_modules=[]),
@@ -6962,6 +8204,7 @@ class TestSA317SingleStateOwnerRecovery:
         # Resume reads state.yml, completes, and clears the ledger.
         ctx.existing_state = persisted
         with (
+            patch("quickscale_cli.commands._context._enforce_adoption_content"),
             patch(
                 "quickscale_cli.commands._embedding._embed_modules_step",
                 return_value=EmbedModulesResult(success=True, embedded_modules=[]),
@@ -7036,6 +8279,7 @@ class TestSA317SingleStateOwnerRecovery:
             return StepOutcome(success=True, message="captured")
 
         with (
+            patch("quickscale_cli.commands._context._enforce_adoption_content"),
             patch(
                 "quickscale_cli.commands._embedding._embed_modules_step",
                 return_value=EmbedModulesResult(success=True, embedded_modules=[]),
@@ -7076,6 +8320,7 @@ class TestSA317SingleStateOwnerRecovery:
 
         # A retry whose state save fails must preserve the unfinished marker.
         with (
+            patch("quickscale_cli.commands._context._enforce_adoption_content"),
             patch(
                 "quickscale_cli.commands._embedding._embed_modules_step",
                 return_value=EmbedModulesResult(success=True, embedded_modules=[]),
@@ -7104,6 +8349,7 @@ class TestSA317SingleStateOwnerRecovery:
         assert ledger.resume_checkpoint.resume_step_id == APPLY_STEPS[1].step_id
 
         with (
+            patch("quickscale_cli.commands._context._enforce_adoption_content"),
             patch(
                 "quickscale_cli.commands._embedding._embed_modules_step",
                 return_value=EmbedModulesResult(success=True, embedded_modules=[]),
@@ -7175,10 +8421,9 @@ class TestPhase3NoOpProvenanceRepair:
 
     def test_successful_repair_writes_state_and_second_apply_is_noop(self, tmp_path):
         """Phase 3 checkpoint: successful repair writes state, second apply is true no-op."""
-        # Create a minimal module manifest
-        module_dir = tmp_path / "modules" / "auth"
-        module_dir.mkdir(parents=True)
-        (module_dir / "module.yml").write_text('name: auth\nversion: "0.83.0"\n')
+        _init_apply_git_repo(tmp_path)
+        resolved_sha = "b" * 40
+        _seed_local_subtree_evidence(tmp_path, "auth", resolved_sha)
 
         # Build state with missing commit_sha
         existing_state = QuickScaleState(
@@ -7224,15 +8469,14 @@ class TestPhase3NoOpProvenanceRepair:
             had_existing_state=True,
         )
 
-        # Mock resolve_remote_ref to return a SHA
-        resolved_sha = "b" * 40
         with patch(
             "quickscale_core.utils.git_repo.resolve_remote_ref",
-            return_value=resolved_sha,
-        ):
+            return_value="9" * 40,
+        ) as mock_remote:
             _attempt_provenance_repair_if_needed(ctx)
+        mock_remote.assert_not_called()
 
-        # Verify state was written with repaired commit_sha
+        # Verify state was written with the local subtree evidence
         state_path = tmp_path / ".quickscale" / "state.yml"
         assert state_path.exists()
 
@@ -7249,9 +8493,9 @@ class TestPhase3NoOpProvenanceRepair:
         # Verify delta was refreshed to show no changes
         assert ctx.delta.has_changes is False
 
-    def test_failed_repair_warns_and_preserves_noop(self, tmp_path):
+    def test_failed_repair_warns_and_preserves_noop(self, tmp_path, capsys):
         """Phase 3 checkpoint: failed repair warns, does not write state, preserves no-op."""
-        # Create a minimal module manifest
+        # Create a minimal module manifest without any local Git evidence.
         module_dir = tmp_path / "modules" / "auth"
         module_dir.mkdir(parents=True)
         (module_dir / "module.yml").write_text('name: auth\nversion: "0.83.0"\n')
@@ -7300,14 +8544,9 @@ class TestPhase3NoOpProvenanceRepair:
             had_existing_state=True,
         )
 
-        # Mock resolve_remote_ref to raise an error
-        from quickscale_core.utils.git_utils import GitError
+        _attempt_provenance_repair_if_needed(ctx)
 
-        with patch(
-            "quickscale_core.utils.git_repo.resolve_remote_ref",
-            side_effect=GitError("Network error"),
-        ):
-            _attempt_provenance_repair_if_needed(ctx)
+        assert "Cannot repair auth" in capsys.readouterr().out
 
         # Verify state was NOT written
         state_path = tmp_path / ".quickscale" / "state.yml"
@@ -7322,8 +8561,15 @@ class TestPhase3NoOpProvenanceRepair:
 
     def test_incomplete_manifest_repair_keeps_state_unchanged(self, tmp_path):
         """Best-effort repair must not partially mutate state on loader failure."""
-        module_dir = tmp_path / "modules" / "auth"
-        module_dir.mkdir(parents=True)
+        _run_git(tmp_path, "init")
+        _run_git(tmp_path, "config", "user.email", "quickscale-tests@example.com")
+        _run_git(tmp_path, "config", "user.name", "QuickScale Tests")
+        _seed_local_subtree_evidence(
+            tmp_path,
+            "auth",
+            "b" * 40,
+            manifest=False,
+        )
         existing_state = QuickScaleState(
             version="1",
             project=ProjectState(
@@ -7356,11 +8602,7 @@ class TestPhase3NoOpProvenanceRepair:
             had_existing_state=True,
         )
 
-        with patch(
-            "quickscale_core.utils.git_repo.resolve_remote_ref",
-            return_value="b" * 40,
-        ):
-            _attempt_provenance_repair_if_needed(ctx)
+        _attempt_provenance_repair_if_needed(ctx)
 
         module_state = existing_state.modules["auth"]
         assert module_state.commit_sha is None
@@ -7406,10 +8648,11 @@ class TestPhase3NoOpProvenanceRepair:
             had_existing_state=True,
         )
 
-        # Mock resolve_remote_ref - should NOT be called
-        with patch("quickscale_core.utils.git_repo.resolve_remote_ref") as mock_resolve:
+        with patch(
+            "quickscale_cli.commands._context._module_provenance.find_local_module_ref"
+        ) as mock_find:
             _attempt_provenance_repair_if_needed(ctx)
-            mock_resolve.assert_not_called()
+            mock_find.assert_not_called()
 
     def test_no_repair_attempted_when_delta_has_changes(self, tmp_path):
         """Phase 3: repair is skipped when delta has changes (not a no-op)."""
@@ -7450,10 +8693,11 @@ class TestPhase3NoOpProvenanceRepair:
             had_existing_state=True,
         )
 
-        # Mock resolve_remote_ref - should NOT be called
-        with patch("quickscale_core.utils.git_repo.resolve_remote_ref") as mock_resolve:
+        with patch(
+            "quickscale_cli.commands._context._module_provenance.find_local_module_ref"
+        ) as mock_find:
             _attempt_provenance_repair_if_needed(ctx)
-            mock_resolve.assert_not_called()
+            mock_find.assert_not_called()
 
 
 # ============================================================================
@@ -7511,11 +8755,10 @@ class TestProvenanceTripleConsistency:
     def test_noop_repair_backfills_full_triple(self, tmp_path):
         """No-op repair: _attempt_provenance_repair_if_needed backfills
         version, commit_sha, and embedded_at for modules with missing
-        commit_sha."""
-        # Create a minimal module manifest
-        module_dir = tmp_path / "modules" / "auth"
-        module_dir.mkdir(parents=True)
-        (module_dir / "module.yml").write_text('name: auth\nversion: "0.83.0"\n')
+        commit_sha from local subtree evidence."""
+        _init_apply_git_repo(tmp_path)
+        resolved_sha = "c" * 40
+        _seed_local_subtree_evidence(tmp_path, "auth", resolved_sha)
 
         # Build state with missing commit_sha and no embedded_at
         existing_state = QuickScaleState(
@@ -7561,12 +8804,7 @@ class TestProvenanceTripleConsistency:
             had_existing_state=True,
         )
 
-        resolved_sha = "c" * 40
-        with patch(
-            "quickscale_core.utils.git_repo.resolve_remote_ref",
-            return_value=resolved_sha,
-        ):
-            _attempt_provenance_repair_if_needed(ctx)
+        _attempt_provenance_repair_if_needed(ctx)
 
         # Verify full triple was backfilled
         state_path = tmp_path / ".quickscale" / "state.yml"
@@ -7782,10 +9020,12 @@ class TestCallerParityAcrossProvenancePaths:
     """F2.7 tests: all provenance-writing callers follow the same pattern.
 
     Caller parity means:
-    1. Each path resolves the source ref exactly once per module.
+    1. Apply and update resolve the source ref exactly once per module; the
+       no-op repair reads the newest local subtree pair once per module.
     2. For apply and update, the resolved SHA drives both the git subtree
-       operation and state persistence.  No-op repair resolves once and
-       backfills authoritative state but performs no git operation.
+       operation and state persistence.  The no-op repair recovers the ref
+       from local subtree evidence and performs no remote lookup or git
+       operation.
     3. All convergent paths persist the full provenance triple
        (version, commit_sha, embedded_at).
     4. Standalone and apply both resolve their selected refs to SHAs before
@@ -7932,12 +9172,13 @@ class TestCallerParityAcrossProvenancePaths:
         assert result.version == "0.83.0"
         assert result.branch == "splits/auth-module"
 
-    def test_noop_repair_resolves_source_ref_once_and_persists_triple(self, tmp_path):
-        """No-op repair: _attempt_provenance_repair_if_needed resolves
-        remote_ref once and backfills the full triple."""
-        module_dir = tmp_path / "modules" / "auth"
-        module_dir.mkdir(parents=True)
-        (module_dir / "module.yml").write_text('name: auth\nversion: "0.83.0"\n')
+    def test_noop_repair_uses_local_subtree_evidence_and_persists_triple(
+        self, tmp_path
+    ):
+        """No-op repair reads the local subtree record once and backfills the triple."""
+        _init_apply_git_repo(tmp_path)
+        resolved_sha = "c" * 40
+        _seed_local_subtree_evidence(tmp_path, "auth", resolved_sha)
 
         existing_state = QuickScaleState(
             version="1",
@@ -7982,17 +9223,17 @@ class TestCallerParityAcrossProvenancePaths:
             had_existing_state=True,
         )
 
-        resolved_sha = "c" * 40
+        real_find = _module_provenance.find_local_module_ref
         with patch(
-            "quickscale_core.utils.git_repo.resolve_remote_ref",
-            return_value=resolved_sha,
-        ) as mock_resolve:
+            "quickscale_cli.commands._context._module_provenance.find_local_module_ref",
+            wraps=real_find,
+        ) as mock_find:
             _attempt_provenance_repair_if_needed(ctx)
 
-        # Source ref resolved exactly once.
-        mock_resolve.assert_called_once()
+        # The local subtree record is read exactly once per module.
+        mock_find.assert_called_once_with(tmp_path, "auth")
 
-        # Full triple persisted from the resolved source_ref.
+        # Full triple persisted from the local split ref.
         state_manager = StateManager(tmp_path)
         saved_state = state_manager.load()
         assert saved_state is not None
@@ -8008,11 +9249,9 @@ class TestCallerParityAcrossProvenancePaths:
         This test proves structural parity: apply, update, and no-op repair
         all persist version, commit_sha, and embedded_at as non-empty values.
         """
-        module_dir = tmp_path / "modules" / "auth"
-        module_dir.mkdir(parents=True)
-        (module_dir / "module.yml").write_text('name: auth\nversion: "0.83.0"\n')
-
+        _init_apply_git_repo(tmp_path)
         resolved_sha = "d" * 40
+        _seed_local_subtree_evidence(tmp_path, "auth", resolved_sha)
 
         # --- Apply path ---
         config = Mock()
@@ -8088,11 +9327,7 @@ class TestCallerParityAcrossProvenancePaths:
             had_existing_state=True,
         )
 
-        with patch(
-            "quickscale_core.utils.git_repo.resolve_remote_ref",
-            return_value=resolved_sha,
-        ):
-            _attempt_provenance_repair_if_needed(ctx)
+        _attempt_provenance_repair_if_needed(ctx)
 
         state_manager = StateManager(tmp_path)
         repair_state = state_manager.load()
@@ -8183,6 +9418,11 @@ def _expected_failure_summary_lines(failed_step: str, reason: str) -> list[str]:
 
 
 class TestApplyFailureSummaryParity:
+    @pytest.fixture(autouse=True)
+    def _isolated_lock_home(self, tmp_path, monkeypatch):
+        """Keep Compose namespace locks in the test's temporary directory."""
+        monkeypatch.setenv("HOME", str(tmp_path))
+
     """F12.1c Phase 3 + closeout: Failure-summary output parity for all 15 callers.
 
     The 12 unique registry-backed labels are tested via parametrized
@@ -8212,6 +9452,10 @@ class TestApplyFailureSummaryParity:
         monkeypatch.setattr(
             "quickscale_cli.commands._state._mark_apply_in_progress",
             lambda *args, **kwargs: True,
+        )
+        monkeypatch.setattr(
+            "quickscale_core.apply.ApplyExecutor.mark_docker_startup_attempted",
+            lambda self, *args, **kwargs: None,
         )
         monkeypatch.setattr(
             "quickscale_cli.commands._state._save_project_state",
@@ -8352,8 +9596,9 @@ class TestApplyFailureSummaryParity:
         lines = captured.out.splitlines()
         expected = _expected_failure_summary_lines(
             "apply recovery state persistence",
-            "managed module wiring generation failed and QuickScale "
-            "could not save .quickscale/apply-recovery.yml for rerun recovery.",
+            "managed module wiring generation failed: unable to render managed "
+            "settings, URL, and integration files QuickScale could not save "
+            ".quickscale/apply-recovery.yml for rerun recovery.",
         )
         assert lines == expected, "Byte-identical output mismatch for sentinel literal"
         assert captured.err == ""
@@ -9263,11 +10508,11 @@ class TestApplyFailureSummaryParity:
         )
         assert captured.err == ""
 
-    def test_non_auth_docker_startup(self, capsys):
+    def test_non_auth_docker_startup(self, capsys, tmp_path):
         """Non-auth (L2872-L2877) abort Path A: docker startup failed."""
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = tmp_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = ["auth"]
@@ -9328,6 +10573,14 @@ class TestApplyFailureSummaryParity:
             patch(
                 "quickscale_cli.commands._runtime._run_post_generation_steps",
                 return_value=True,
+            ),
+            patch(
+                "quickscale_cli.utils._compose_identity.resolve_compose_identity",
+                return_value=Mock(config_digest="a" * 64, project_name="myapp"),
+            ),
+            patch(
+                "quickscale_cli.utils._docker_evidence.first_start_volume_conflict",
+                return_value=None,
             ),
             patch(
                 "quickscale_cli.commands._runtime._start_docker",
@@ -9358,18 +10611,23 @@ class TestApplyFailureSummaryParity:
         expected = _expected_failure_summary_lines(
             "docker startup",
             "Docker auto-start failed. Run 'quickscale logs' to "
-            "inspect the failing service.",
+            "inspect the failing service. Confirm earlier Docker operations "
+            "in this Compose namespace have settled and follow the Docker "
+            "workflow guide's pending-operation procedure before any manual "
+            "change.",
         )
         assert lines == expected, (
             "Byte-identical mismatch for non-auth caller: docker startup"
         )
         assert captured.err == ""
 
-    def test_non_auth_database_migrations(self, capsys):
+    def test_non_auth_database_migrations(self, capsys, tmp_path):
         """Non-auth (L2884-L2889) abort Path A: database migrations inside Docker."""
+        from quickscale_cli.utils._docker_evidence import EvidenceCheck
+
         ctx = Mock()
         ctx.existing_state = None
-        ctx.output_path = Path("/tmp/proj")
+        ctx.output_path = tmp_path
         ctx.manifests = {}
         ctx.delta = Mock()
         ctx.delta.modules_to_add = ["auth"]
@@ -9430,6 +10688,52 @@ class TestApplyFailureSummaryParity:
             patch(
                 "quickscale_cli.commands._runtime._run_post_generation_steps",
                 return_value=True,
+            ),
+            patch(
+                "quickscale_cli.utils._compose_identity.resolve_compose_identity",
+                return_value=Mock(
+                    config_digest="a" * 64, volumes={}, project_name="myapp"
+                ),
+            ),
+            patch(
+                "quickscale_cli.utils._docker_evidence.first_start_volume_conflict",
+                return_value=None,
+            ),
+            patch(
+                "quickscale_core.apply.ApplyExecutor.mark_docker_startup_attempted",
+                lambda self, *args, **kwargs: None,
+            ),
+            patch(
+                "quickscale_cli.commands._steps_docker._docker_evidence.build_evidence",
+                return_value={
+                    "version": 2,
+                    "captured_at": "2026-11-25T00:00:00+00:00",
+                    "compose": {"project": "myapp", "digest": "a" * 64},
+                    "daemon": {"id": "daemon-id"},
+                    "volumes": [],
+                    "database": {
+                        "service": "db",
+                        "container": "myapp_db",
+                        "backend_container": "myapp_backend",
+                        "backend_container_id": "backend-id",
+                        "database": "myapp",
+                        "system_identifier": "7412345678901234567",
+                        "database_oid": "16384",
+                        "user": "postgres",
+                        "storage_volume": "myapp_postgres_data",
+                        "storage_target": "/var/lib/postgresql",
+                        "data_directory": "/var/lib/postgresql/18/docker",
+                    },
+                    "environment": {},
+                },
+            ),
+            patch(
+                "quickscale_cli.commands._steps_docker._docker_evidence.verify_evidence",
+                return_value=EvidenceCheck(
+                    True,
+                    identity=Mock(config_digest="a" * 64, volumes={}),
+                    environment={},
+                ),
             ),
             patch(
                 "quickscale_cli.commands._runtime._start_docker",
@@ -9463,8 +10767,11 @@ class TestApplyFailureSummaryParity:
         lines = captured.out.splitlines()
         expected = _expected_failure_summary_lines(
             "database migrations",
-            "Migrations failed inside Docker backend container. "
-            "Run 'quickscale logs backend' for details.",
+            "Migrations failed or Compose evidence changed. Confirm earlier "
+            "Docker operations in this Compose namespace have settled and "
+            "follow the Docker workflow guide's pending-operation procedure "
+            "before any manual change. Reconcile prior effects first. "
+            "--discard-recovery starts a fresh apply; it undoes nothing.",
         )
         assert lines == expected, (
             "Byte-identical mismatch for non-auth caller: database migrations"

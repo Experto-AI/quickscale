@@ -1,4 +1,4 @@
-"""Tests for captured media sets in DR snapshots (SA322 (c))."""
+"""Tests for captured media sets in DR snapshots."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ import pytest
 
 from quickscale_core.dr_engine import _media
 from quickscale_core.dr_engine._sidecar import _build_media_sync_manifest
-from quickscale_core.dr_engine.primitives import BackupError, _compute_sha256
+from quickscale_core.dr_engine._primitives import BackupError, _compute_sha256
 
 
 _FAKE_NOW = datetime(2026, 6, 15, 14, 30, 0, tzinfo=timezone.utc)

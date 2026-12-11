@@ -27,6 +27,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db.models import Q
 
 import quickscale_modules_billing._locks as _locks
+import quickscale_modules_billing._stripe_client as _stripe_client
 from quickscale_modules_billing._removal import (
     _reconcile_all_purchase_checkouts as _reconcile_all_purchase_checkouts,
 )
@@ -36,7 +37,10 @@ from quickscale_modules_billing._removal import (
 from quickscale_modules_billing._subscription_checkout import (
     _reconcile_all_subscription_checkouts as _reconcile_all_subscription_checkouts,
 )
-from quickscale_modules_billing.exceptions import BillingError
+from quickscale_modules_billing.exceptions import (
+    BillingError,
+    BillingValidationError,
+)
 from quickscale_modules_billing.models import PurchaseCheckout, Subscription
 from quickscale_modules_orgs.current_org import org_scope
 
@@ -66,12 +70,15 @@ class Command(BaseCommand):
         persist = not bool(options.get("dry_run"))
         closed_total = 0
         blocked_total = 0
+        failed_total = 0
         for organization in self._target_organizations(options):
-            closed, refusal = self._reconcile_organization(
+            closed, refusal, failed = self._reconcile_organization(
                 organization,
                 persist=persist,
             )
             closed_total += closed
+            if failed:
+                failed_total += 1
             if refusal:
                 blocked_total += 1
                 self.stderr.write(self.style.WARNING(refusal))
@@ -88,6 +95,11 @@ class Command(BaseCommand):
             f"Closed {closed_total} reservation(s); {blocked_total} "
             "organization(s) still blocked."
         )
+        if failed_total:
+            raise CommandError(
+                f"Provider reconciliation failed for {failed_total} "
+                "organization(s); review the reported errors above."
+            )
 
     def _target_organizations(self, options: dict[str, Any]) -> Iterable[Any]:
         organization_model = apps.get_model("quickscale_orgs", "Organization")
@@ -112,9 +124,9 @@ class Command(BaseCommand):
         organization: Any,
         *,
         persist: bool,
-    ) -> tuple[int, str]:
+    ) -> tuple[int, str, bool]:
         if not self._count_unresolved(organization):
-            return 0, ""
+            return 0, "", False
         # Hold the same organization-keyed provider mutex billing creation
         # holds, so a create in flight either commits its session before this
         # lookup or observes the resolution: never a voided reservation with a
@@ -122,30 +134,46 @@ class Command(BaseCommand):
         with _locks.subscription_provider_mutation_lock(organization):
             unresolved_before = self._count_unresolved(organization)
             if not unresolved_before:
-                return 0, ""
+                return 0, "", False
             refusals: list[str] = []
+            failed = False
             try:
-                _expired_ids, purchase_refusals = _reconcile_all_purchase_checkouts(
+                (
+                    _expired_ids,
+                    purchase_refusals,
+                    purchase_errors,
+                ) = _reconcile_all_purchase_checkouts(
                     organization.pk,
                     persist=persist,
                 )
                 refusals.extend(purchase_refusals)
+                refusals.extend(purchase_errors)
+                failed = bool(purchase_errors)
             except BillingError as exc:
                 refusals.append(_refusal_text(exc))
+                failed = True
             try:
                 _reconcile_all_subscription_checkouts(
                     organization.pk,
                     persist=persist,
                 )
+            except BillingValidationError as exc:
+                refusals.append(_refusal_text(exc))
             except BillingError as exc:
                 refusals.append(_refusal_text(exc))
+                failed = True
+            except _stripe_client._stripe_error_classes() as exc:
+                refusals.append(
+                    f"Stripe subscription checkout reconciliation failed: {exc}"
+                )
+                failed = True
             unresolved_after = self._count_unresolved(organization)
         closed = max(unresolved_before - unresolved_after, 0)
         if unresolved_after:
             refusals.append(f"{unresolved_after} reservation(s) remain unresolved.")
         if not refusals:
-            return closed, ""
-        return closed, f"Organization {organization.pk}: {'; '.join(refusals)}"
+            return closed, "", failed
+        return closed, f"Organization {organization.pk}: {'; '.join(refusals)}", failed
 
     def _count_unresolved(self, organization: Any) -> int:
         with org_scope(organization):

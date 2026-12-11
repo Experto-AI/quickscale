@@ -115,17 +115,17 @@ class TestBuildBackupFilename:
         assert name.endswith(".sql.gz")
 
     def test_environment_from_env_var(self) -> None:
-        """QUICKSCALE_ENVIRONMENT env var is reflected in the filename."""
+        """QS_ENVIRONMENT env var is reflected in the filename."""
         policy = _make_policy()
         fixed_now = datetime(2026, 6, 15, 14, 30, 0, tzinfo=timezone.utc)
-        env_patch = patch.dict(os.environ, {"QUICKSCALE_ENVIRONMENT": "staging"})
+        env_patch = patch.dict(os.environ, {"QS_ENVIRONMENT": "staging"})
         slug_patch = patch(self._SLUG_PATCH, return_value="myproj")
         with env_patch, slug_patch:
             name = build_backup_filename(policy, now=fixed_now)
         assert "-staging-" in name
 
     def test_environment_fallback_to_local(self) -> None:
-        """When QUICKSCALE_ENVIRONMENT is unset, fallback to 'local'."""
+        """When QS_ENVIRONMENT is unset, fallback to 'local'."""
         policy = _make_policy()
         fixed_now = datetime(2026, 6, 15, 14, 30, 0, tzinfo=timezone.utc)
         env_patch = patch.dict(os.environ, {}, clear=True)

@@ -3,7 +3,9 @@
 import hashlib
 import json
 import os
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -12,6 +14,9 @@ import pytest
 from quickscale_core.generator import (
     ProjectGenerator,
     get_generator_emission_mapping,
+)
+from quickscale_core.generator.emission_mapping import (
+    scaffold_owned_top_level_names,
 )
 
 
@@ -70,6 +75,144 @@ class TestProjectGeneratorValidation:
 
         with pytest.raises(ValueError, match="Invalid project name"):
             generator.generate("test", tmp_path / "output")
+
+
+class TestProjectGeneratorPackageName:
+    """The resolved package must pass the shared package-name rule."""
+
+    @pytest.mark.parametrize(
+        "package_name",
+        [
+            "django",
+            "tests",
+            "frontend",
+            "scripts",
+            "templates",
+            "db",
+            "json",
+            "asgiref",
+            "sqlparse",
+            "yaml",
+            "pytest_django",
+            "staticfiles",
+            "modules",
+            "htmlcov",
+            "makefile",
+            "quickscale_core",
+            "quickscale_ui",
+            "quickscale_modules_orgs",
+        ],
+    )
+    def test_generate_rejects_colliding_package_before_writing(
+        self, tmp_path: Path, package_name: str
+    ) -> None:
+        generator = ProjectGenerator(theme="showcase_react")
+        output = tmp_path / "output"
+
+        with pytest.raises(ValueError, match="Invalid package name"):
+            generator.generate("myapp", output, package_name=package_name)
+
+        assert not output.exists()
+
+    @pytest.mark.parametrize(
+        ("project_slug", "package_name", "expected_package"),
+        [
+            ("plaindefault", None, "plaindefault"),
+            ("my-app", "backend_app", "backend_app"),
+            ("frontend", "backend_app", "backend_app"),
+        ],
+    )
+    def test_generated_project_with_valid_package_passes_manage_check(
+        self,
+        tmp_path: Path,
+        project_slug: str,
+        package_name: str | None,
+        expected_package: str,
+    ) -> None:
+        generator = ProjectGenerator(theme="showcase_react")
+        output = tmp_path / project_slug
+        generator.generate(project_slug, output, package_name=package_name)
+
+        assert (output / expected_package / "__init__.py").is_file()
+        if project_slug == "my-app":
+            assert not (output / "my_app").exists()
+
+        environment = {
+            **os.environ,
+            "DATABASE_URL": "postgresql://user:pass@localhost:5432/app",
+            "QS_RUNTIME_DB_URL": "postgresql://runtime:pass@localhost:5432/app",
+            "SECRET_KEY": "package-name-check-secret-0123456789abcdef",
+        }
+        # Exercise the launcher's emitted default rather than supplying it.
+        environment.pop("DJANGO_SETTINGS_MODULE", None)
+        result = subprocess.run(
+            [sys.executable, "manage.py", "check"],
+            cwd=output,
+            env=environment,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+
+    def test_custom_template_collision_is_rejected_before_parent_creation(
+        self, tmp_path: Path
+    ) -> None:
+        source = Path(ProjectGenerator(theme="showcase_react").template_dir)
+        templates = tmp_path / "templates"
+        shutil.copytree(source, templates)
+        (templates / "customroot").mkdir()
+        (templates / "customroot" / "__init__.py.j2").write_text("")
+        output = tmp_path / "missing" / "project"
+
+        generator = ProjectGenerator(template_dir=templates, theme="showcase_react")
+        with pytest.raises(ValueError, match="Invalid package name"):
+            generator.generate("myapp", output, package_name="customroot")
+
+        assert not output.parent.exists()
+
+
+class TestScaffoldOwnedNames:
+    """Scaffold-owned package names follow the template tree being rendered."""
+
+    def test_names_are_derived_from_the_supplied_template_tree(
+        self, tmp_path: Path
+    ) -> None:
+        templates = tmp_path / "templates"
+        (templates / "project_name").mkdir(parents=True)
+        (templates / "project_name" / "__init__.py.j2").write_text("")
+        (templates / "customroot").mkdir()
+        (templates / "customroot" / "__init__.py.j2").write_text("")
+
+        names = scaffold_owned_top_level_names(templates)
+
+        assert "customroot" in names
+        assert "tests" not in names
+
+        (templates / "laterroot").mkdir()
+        (templates / "laterroot" / "__init__.py.j2").write_text("")
+        assert "laterroot" in scaffold_owned_top_level_names(templates)
+
+    def test_runtime_owned_directories_are_derived_from_settings(
+        self, tmp_path: Path
+    ) -> None:
+        templates = tmp_path / "templates"
+        settings = templates / "project_name" / "settings"
+        settings.mkdir(parents=True)
+        (settings / "base.py.j2").write_text(
+            'STATIC_ROOT = BASE_DIR / "staticfiles"\nMEDIA_ROOT = BASE_DIR / "media"\n'
+        )
+        (settings / "production.py.j2").write_text('LOG_DIR = BASE_DIR / "logs"\n')
+
+        names = scaffold_owned_top_level_names(templates)
+
+        assert {"staticfiles", "media", "logs"} <= names
+
+    def test_installed_scaffold_owns_runtime_directories(self) -> None:
+        names = scaffold_owned_top_level_names()
+
+        assert {"static", "staticfiles", "media", "logs"} <= names
 
 
 class TestProjectGeneratorPathChecks:
@@ -177,11 +320,15 @@ class TestProjectGeneratorGeneration:
         assert (output_path / project_name / "settings" / "local.py").exists()
         assert (output_path / project_name / "settings" / "production.py").exists()
 
-        # Check templates exist (React theme emits templates/ not static/)
-        assert (output_path / "templates" / "index.html").exists()
+        # Check templates exist (the theme emits the Django-rendered pages)
+        assert (output_path / "templates" / "dashboard.html").exists()
+        assert (output_path / "templates" / "profile.html").exists()
+        assert (output_path / "templates" / "settings.html").exists()
         assert (output_path / "templates" / "base.html").exists()
-        # React theme does not emit root static/css/
+        assert not (output_path / "templates" / "index.html").exists()
+        # The frontend layer is build-time only now
         assert (output_path / "frontend" / "package.json").exists()
+        assert (output_path / "frontend" / "src" / "analytics.ts").exists()
 
     def test_manage_py_is_executable(self, tmp_path: Path) -> None:
         """Should make manage.py executable"""
@@ -276,7 +423,7 @@ class TestProjectGeneratorGeneration:
 class TestGeneratedProjectSettingsProxyMath:
     """Validate emitted settings files after full project generation.
 
-    SA36 regression: the inline proxy-math comment in the generated
+    Regression: the inline proxy-math comment in the generated
     ``base.py`` must match the actual ``-TRUSTED_PROXY_COUNT`` indexing
     used by ``get_client_ip()``. This test verifies the fix survives
     a full project generation (regeneration-path validation).
@@ -317,13 +464,13 @@ class TestGeneratedProjectSettingsProxyMath:
             compile(py_file.read_text(), str(py_file), "exec")
 
 
-class TestGeneratedProjectSa63RegenerationEvidence:
-    """Fresh regeneration evidence tests for SA63 launcher-contract behavior.
+class TestGeneratedProjectLauncherRegenerationEvidence:
+    """Fresh regeneration evidence tests for launcher-contract behavior.
 
-    CR-SA63-002/003 regression: verify that a fresh ``quickscale plan/apply``
+    Regression: verify that a fresh ``quickscale plan/apply``
     (simulated via ``ProjectGenerator``) emits the correct env pairs and
     bridge code in the generated project's ``predeploy.sh``, ``production.py``,
-    and ``local.py``. Schema work lives in ``predeploy.sh`` (SA321), not in the
+    and ``local.py``. Schema work lives in ``predeploy.sh``, not in the
     serving launcher.
     """
 
@@ -341,15 +488,14 @@ class TestGeneratedProjectSa63RegenerationEvidence:
             for line in content.splitlines()
             if "python manage.py createcachetable" in line
         )
-        assert (
-            "QUICKSCALE_PRIVILEGED_COMMAND=createcachetable" in createcachetable_line
-        ), (
+        assert "QS_PRIVILEGED_COMMAND=createcachetable" in createcachetable_line, (
             "predeploy.sh createcachetable must carry "
-            "QUICKSCALE_PRIVILEGED_COMMAND=createcachetable"
+            "QS_PRIVILEGED_COMMAND=createcachetable"
         )
-        assert 'RUNTIME_DATABASE_URL=""' in createcachetable_line, (
-            "predeploy.sh createcachetable must clear RUNTIME_DATABASE_URL"
+        assert '"${runtime_database_url_env_name}="' in createcachetable_line, (
+            "predeploy.sh createcachetable must clear the package-owned runtime URL"
         )
+        assert "QS_RUNTIME_DB_URL" not in content
 
         start_sh = (generated_project_path / "start.sh").read_text()
         assert "python manage.py createcachetable" not in start_sh
@@ -358,8 +504,8 @@ class TestGeneratedProjectSa63RegenerationEvidence:
     def test_emitted_production_py_has_explicit_command_contract(
         self, generated_project_path: Path
     ) -> None:
-        """The emitted production.py must import os and contain the SA68 Phase 1
-        command-mode env vars."""
+        """The emitted production.py reads the command-mode contract through
+        the runtime environment owner."""
         production_py = (
             generated_project_path / "testproject" / "settings" / "production.py"
         )
@@ -367,51 +513,61 @@ class TestGeneratedProjectSa63RegenerationEvidence:
 
         content = production_py.read_text()
 
-        # Must import os
-        assert "import os" in content, "production.py must import os for env-var checks"
-
-        # Must reference the privileged command env var
-        assert "QUICKSCALE_PRIVILEGED_COMMAND" in content, (
-            "production.py must reference QUICKSCALE_PRIVILEGED_COMMAND"
-        )
-
-        # Must reference the non-DB command env var
-        assert "QUICKSCALE_NON_DB_COMMAND" in content, (
-            "production.py must reference QUICKSCALE_NON_DB_COMMAND"
-        )
-
-        # Must retain the non-serving dev/test and retired-recovery bridge
-        assert "QUICKSCALE_ALLOW_BYPASSRLS" in content, (
-            "production.py must still reference QUICKSCALE_ALLOW_BYPASSRLS"
-        )
+        # The command modes and the bypass flag come from the runtime owner.
+        assert "privileged_command()" in content
+        assert "non_db_command()" in content
+        assert "bypass_rls_enabled()" in content
+        assert "QS_PRIVILEGED_COMMAND" not in content
+        assert "QS_NON_DB_COMMAND" not in content
+        assert "QS_ALLOW_BYPASSRLS" not in content
 
         # Must NOT contain argv sniffing
-        assert "sys.argv" not in content, (
-            "production.py must not inspect sys.argv after SA68 Phase 1"
-        )
+        assert "sys.argv" not in content, "production.py must not inspect sys.argv"
+
+    def test_emitted_launchers_and_settings_name_no_runtime_url(
+        self, generated_project_path: Path
+    ) -> None:
+        """A rename touches the package, never a generated file."""
+        for relative in (
+            "start.sh",
+            "predeploy.sh",
+            "testproject/settings/base.py",
+            "testproject/settings/local.py",
+            "testproject/settings/production.py",
+        ):
+            content = (generated_project_path / relative).read_text()
+            assert "QS_RUNTIME_DB_URL" not in content, relative
+
+        start_sh = (generated_project_path / "start.sh").read_text()
+        predeploy_sh = (generated_project_path / "predeploy.sh").read_text()
+        production_py = (
+            generated_project_path / "testproject" / "settings" / "production.py"
+        ).read_text()
+
+        assert "launcher-env start" in start_sh
+        assert "launcher-env predeploy" in predeploy_sh
+        assert "runtime_database_url(config)" in production_py
 
     def test_emitted_local_py_has_no_argv_inspection(
         self, generated_project_path: Path
     ) -> None:
-        """The emitted local.py must not use argv sniffing (SA63)."""
+        """The emitted local.py must not use argv sniffing."""
         local_py = generated_project_path / "testproject" / "settings" / "local.py"
         assert local_py.exists(), "Generated local.py not found"
 
         content = local_py.read_text()
 
-        assert "import sys" not in content, "local.py should not import sys after SA63"
-        assert "sys.argv" not in content, (
-            "local.py should not inspect sys.argv after SA63"
-        )
+        assert "import sys" not in content, "local.py should not import sys"
+        assert "sys.argv" not in content, "local.py should not inspect sys.argv"
 
     def test_emitted_production_py_delegates_command_contract(
         self, generated_project_path: Path
     ) -> None:
         """The emitted production.py delegates the command-mode contract to
-        the runtime settings facade (SA206)."""
+        the runtime settings facade."""
         from quickscale_core.runtime.settings import (
             KNOWN_NON_DB_COMMANDS,
-            NON_DB_FALLBACK_DATABASE_URL,
+            NON_DB_FALLBACK_DB_URL,
         )
 
         production_py = (
@@ -428,7 +584,7 @@ class TestGeneratedProjectSa63RegenerationEvidence:
             "Generated production.py must call the facade's database selection"
         )
         # The dummy URL fallback and the non-DB allowlist live in the facade
-        assert NON_DB_FALLBACK_DATABASE_URL == (
+        assert NON_DB_FALLBACK_DB_URL == (
             "postgresql://dummy:dummy@localhost:5432/dummy"
         ), "The facade must keep the non-DB dummy URL fallback"
         assert "compilemessages" in KNOWN_NON_DB_COMMANDS, (
@@ -492,46 +648,42 @@ class TestProjectGeneratorMultipleProjects:
             assert (output_path / project_name / "settings" / "base.py").exists()
 
 
-class TestGeneratedProjectSa142Contract:
-    """Verify fresh generation emits the SA142 image/resource contract."""
+class TestGeneratedProjectImageResourceContract:
+    """Verify fresh generation emits the image/resource contract."""
 
     def test_generated_compose_consumes_identity_and_labels_resources(
         self, tmp_path: Path
     ) -> None:
         """Generated Compose keeps direct defaults and labels all removable objects."""
-        output_path = tmp_path / "sa142_project"
-        ProjectGenerator(theme="showcase_react").generate("sa142_project", output_path)
+        output_path = tmp_path / "retention_project"
+        ProjectGenerator(theme="showcase_react").generate(
+            "retention_project", output_path
+        )
 
         compose = (output_path / "docker-compose.yml").read_text()
         dockerfile = (output_path / "Dockerfile").read_text()
 
         assert (
-            'image: "${QUICKSCALE_BACKEND_IMAGE:-quickscale-backend:sa142_project}"'
+            'image: "${QS_BACKEND_IMAGE:-quickscale-backend:retention_project}"'
             in compose
         )
         assert (
-            'container_name: "${QUICKSCALE_RESOURCE_PREFIX:-sa142_project}_backend"'
+            'container_name: "${QS_RESOURCE_PREFIX:-retention_project}_backend"'
             in compose
         )
         assert (
-            'container_name: "${QUICKSCALE_RESOURCE_PREFIX:-sa142_project}_db"'
-            in compose
+            'container_name: "${QS_RESOURCE_PREFIX:-retention_project}_db"' in compose
         )
         assert (
-            'container_name: "${QUICKSCALE_RESOURCE_PREFIX:-sa142_project}_frontend"'
+            'container_name: "${QS_RESOURCE_PREFIX:-retention_project}_frontend"'
             in compose
         )
         assert compose.count('com.quickscale.owner: "quickscale"') == 7
         assert compose.count('com.quickscale.lifecycle: "e2e"') == 7
         assert compose.count("com.quickscale.scope:") == 7
         assert 'com.quickscale.owner="quickscale"' in dockerfile
-        assert (
-            'com.quickscale.image-contract="${QUICKSCALE_IMAGE_CONTRACT}"' in dockerfile
-        )
-        assert (
-            'com.quickscale.image-digest="${QUICKSCALE_BACKEND_IMAGE_DIGEST}"'
-            in dockerfile
-        )
+        assert 'com.quickscale.image-contract="${QS_IMAGE_CONTRACT}"' in dockerfile
+        assert 'com.quickscale.image-digest="${QS_BACKEND_IMAGE_DIGEST}"' in dockerfile
 
 
 class TestProjectGeneratorThemeValidation:
@@ -613,10 +765,10 @@ class TestProjectGeneratorErrorPaths:
     def _exercise_real_poetry_lock(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Opt back into the real ``_generate_poetry_lock`` code path.
 
-        The session ``_skip_generator_poetry_lock`` fixture sets
-        ``QS_SKIP_POETRY_LOCK`` for non-e2e tests so generation never shells out
-        to Poetry. These tests deliberately exercise that method (with a mocked
-        subprocess, so no real Poetry runs), so the skip must be cleared here.
+        The test lane sets ``QS_SKIP_POETRY_LOCK`` at conftest import so
+        generation never shells out to Poetry. These tests deliberately
+        exercise that method (with a mocked subprocess, so no real Poetry
+        runs), so the skip must be cleared here.
         """
         monkeypatch.delenv("QS_SKIP_POETRY_LOCK", raising=False)
 
@@ -647,24 +799,20 @@ class TestProjectGeneratorErrorPaths:
             with pytest.raises(PermissionError, match="not writable"):
                 generator.generate("myproject", output_path)
 
-    def test_generate_poetry_lock_handles_file_not_found(
-        self, tmp_path: Path, capsys: pytest.CaptureFixture
+    def test_generate_poetry_lock_raises_when_poetry_is_missing(
+        self, tmp_path: Path
     ) -> None:
-        """Prints warning when poetry executable is not found; does not raise."""
+        """A missing poetry executable fails generation instead of warning."""
         generator = ProjectGenerator(theme="showcase_react")
         project_path = tmp_path / "fakeproject"
         project_path.mkdir()
 
         with patch("subprocess.run", side_effect=FileNotFoundError("poetry not found")):
-            generator._generate_poetry_lock(project_path)
+            with pytest.raises(RuntimeError, match="Poetry was not found"):
+                generator._generate_poetry_lock(project_path)
 
-        captured = capsys.readouterr()
-        assert "Poetry not found" in captured.err or "poetry" in captured.err.lower()
-
-    def test_generate_poetry_lock_handles_timeout(
-        self, tmp_path: Path, capsys: pytest.CaptureFixture
-    ) -> None:
-        """A hung `poetry lock` times out and degrades to a warning; never blocks."""
+    def test_generate_poetry_lock_raises_on_timeout(self, tmp_path: Path) -> None:
+        """A hung `poetry lock` fails generation instead of blocking or warning."""
         generator = ProjectGenerator(theme="showcase_react")
         project_path = tmp_path / "fakeproject"
         project_path.mkdir()
@@ -673,16 +821,15 @@ class TestProjectGeneratorErrorPaths:
             "subprocess.run",
             side_effect=subprocess.TimeoutExpired(cmd=["poetry", "lock"], timeout=300),
         ):
-            generator._generate_poetry_lock(project_path)
-
-        captured = capsys.readouterr()
-        assert "timed out" in captured.err.lower()
+            with pytest.raises(RuntimeError, match="timed out"):
+                generator._generate_poetry_lock(project_path)
 
     def test_generate_poetry_lock_passes_timeout(self, tmp_path: Path) -> None:
         """The `poetry lock` subprocess must be bounded by a timeout."""
         generator = ProjectGenerator(theme="showcase_react")
         project_path = tmp_path / "fakeproject"
         project_path.mkdir()
+        (project_path / "poetry.lock").write_text("locked\n", encoding="utf-8")
 
         mock_result = MagicMock()
         mock_result.returncode = 0
@@ -700,6 +847,7 @@ class TestProjectGeneratorErrorPaths:
         generator = ProjectGenerator(theme="showcase_react")
         project_path = tmp_path / "fakeproject"
         project_path.mkdir()
+        (project_path / "poetry.lock").write_text("locked\n", encoding="utf-8")
         ambient_venv = tmp_path / "ambient-venv"
         ambient_venv_bin = str(ambient_venv / "bin")
         monkeypatch.setenv("VIRTUAL_ENV", str(ambient_venv))
@@ -716,10 +864,10 @@ class TestProjectGeneratorErrorPaths:
         assert ambient_venv_bin not in isolated_env["PATH"]
         assert isolated_env["POETRY_VIRTUALENVS_IN_PROJECT"] == "true"
 
-    def test_generate_poetry_lock_handles_nonzero_return_code(
-        self, tmp_path: Path, capsys: pytest.CaptureFixture
+    def test_generate_poetry_lock_raises_on_nonzero_return_code(
+        self, tmp_path: Path
     ) -> None:
-        """Prints warning when poetry lock returns non-zero exit code; does not raise."""
+        """A failed `poetry lock` fails generation and carries its diagnostics."""
         generator = ProjectGenerator(theme="showcase_react")
         project_path = tmp_path / "fakeproject"
         project_path.mkdir()
@@ -727,12 +875,71 @@ class TestProjectGeneratorErrorPaths:
         mock_result = MagicMock()
         mock_result.returncode = 1
         mock_result.stderr = "some error output"
+        mock_result.stdout = ""
 
         with patch("subprocess.run", return_value=mock_result):
-            generator._generate_poetry_lock(project_path)
+            with pytest.raises(
+                RuntimeError, match="`poetry lock` failed with exit code 1"
+            ) as excinfo:
+                generator._generate_poetry_lock(project_path)
 
-        captured = capsys.readouterr()
-        assert "poetry.lock" in captured.err or "poetry" in captured.err.lower()
+        assert "some error output" in str(excinfo.value)
+
+    def test_generate_removes_the_staged_project_when_poetry_lock_fails(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A simulated lock failure exits nonzero and leaves no half-written project."""
+        generator = ProjectGenerator(theme="showcase_react")
+        output_path = tmp_path / "myproject"
+        staging = tmp_path / "staged"
+
+        def _make_staging(**_: object) -> str:
+            staging.mkdir()
+            return str(staging)
+
+        monkeypatch.setattr(
+            "quickscale_core.generator.generator.tempfile.mkdtemp", _make_staging
+        )
+        failed = MagicMock(returncode=1, stderr="resolution failed", stdout="")
+
+        with patch("subprocess.run", return_value=failed):
+            with pytest.raises(RuntimeError, match="poetry lock"):
+                generator.generate("myproject", output_path)
+
+        assert not output_path.exists()
+        assert not staging.exists()
+
+    def test_generate_honors_the_skip_poetry_lock_probe(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The offline probe variable still generates a project without a lock."""
+        monkeypatch.setenv("QS_SKIP_POETRY_LOCK", "1")
+        generator = ProjectGenerator(theme="showcase_react")
+        output_path = tmp_path / "myproject"
+
+        with patch("subprocess.run") as mock_run:
+            generator.generate("myproject", output_path)
+
+        mock_run.assert_not_called()
+        assert (output_path / "manage.py").exists()
+        assert not (output_path / "poetry.lock").exists()
+
+    def test_generate_poetry_lock_raises_when_it_writes_no_lock(
+        self, tmp_path: Path
+    ) -> None:
+        """A zero exit without the lockfile still fails generation."""
+        generator = ProjectGenerator(theme="showcase_react")
+        project_path = tmp_path / "fakeproject"
+        project_path.mkdir()
+
+        mock_result = MagicMock()
+        mock_result.returncode = 0
+        mock_result.stderr = ""
+        mock_result.stdout = ""
+
+        with patch("subprocess.run", return_value=mock_result):
+            with pytest.raises(RuntimeError, match="wrote no poetry.lock"):
+                generator._generate_poetry_lock(project_path)
 
     def test_generate_poetry_lock_succeeds_silently(
         self, tmp_path: Path, capsys: pytest.CaptureFixture
@@ -741,6 +948,7 @@ class TestProjectGeneratorErrorPaths:
         generator = ProjectGenerator(theme="showcase_react")
         project_path = tmp_path / "fakeproject"
         project_path.mkdir()
+        (project_path / "poetry.lock").write_text("locked\n", encoding="utf-8")
 
         mock_result = MagicMock()
         mock_result.returncode = 0
@@ -753,8 +961,8 @@ class TestProjectGeneratorErrorPaths:
         assert captured.err == ""
 
 
-class TestSa90MappingDrivenGeneration:
-    """SA90: mapping-driven generation correctness.
+class TestMappingDrivenGeneration:
+    """Mapping-driven generation correctness.
 
     Verifies that ``get_generator_emission_mapping`` is the authoritative
     single source of truth and that production generation consumes it
@@ -823,29 +1031,28 @@ class TestSa90MappingDrivenGeneration:
         )
 
     # ------------------------------------------------------------------
-    # Post-SA105: selected_modules no longer filters frontend/src files;
+    # Since the change, selected_modules no longer filters frontend/src files;
     # all optional source files are always present as dormant entries.
     # selected_modules parameter is retained for non-frontend surfaces.
     # ------------------------------------------------------------------
 
-    def test_selected_modules_does_not_filter_frontend_source(self) -> None:
-        """After SA105, selected_modules no longer removes frontend/src files."""
+    def test_selected_modules_does_not_filter_the_frontend_layer(self) -> None:
+        """selected_modules never filters the build-time frontend files."""
         mapping = get_generator_emission_mapping(
             self._get_template_dir(),
             theme="showcase_react",
             selected_modules=[],
         )
-        # All optional files are always present (dormant)
-        assert "frontend/src/pages/BlogPage.tsx" in mapping
-        assert "frontend/src/pages/CrmPage.tsx" in mapping
-        assert "frontend/src/pages/FormsPage.tsx" in mapping
-        assert "frontend/src/pages/ListingsPage.tsx" in mapping
-        assert "frontend/src/pages/SocialLinkTreePublicPage.tsx" in mapping
-        assert "frontend/src/pages/SocialEmbedsPublicPage.tsx" in mapping
-        assert "frontend/src/components/forms/FormRenderer.tsx" in mapping
-        assert "frontend/src/components/forms/FormFieldRenderer.tsx" in mapping
-        assert "frontend/src/components/forms/FormSuccess.tsx" in mapping
-        assert "frontend/src/hooks/useFormSchema.ts" in mapping
+        assert "frontend/src/index.css" in mapping
+        assert "frontend/src/alpine.ts" in mapping
+        assert "frontend/src/analytics.ts" in mapping
+        assert "frontend/src/quickscaleSources.css" in mapping
+        assert "frontend/src/quickscaleUi.css" in mapping
+        # The retired SPA pages and seam files are gone.
+        assert "frontend/src/App.tsx" not in mapping
+        assert "frontend/src/main.tsx" not in mapping
+        assert "frontend/src/pages/BlogPage.tsx" not in mapping
+        assert "frontend/src/quickscaleSeam.d.ts" not in mapping
 
     # ------------------------------------------------------------------
     # Generated-tree completeness: every mapped file exists on disk
@@ -955,7 +1162,7 @@ class TestSa90MappingDrivenGeneration:
         """Non-Jinja theme files must be byte-identical (shutil.copy2)."""
         template_dir = self._get_template_dir()
         # Pick a representative non-Jinja source
-        non_jinja_rel = "themes/showcase_react/src/lib/utils.ts"
+        non_jinja_rel = "themes/showcase_react/src/analytics.ts"
         source_path = template_dir / non_jinja_rel
         assert source_path.exists(), f"Non-Jinja source not found: {source_path}"
         original = source_path.read_bytes()
@@ -964,61 +1171,14 @@ class TestSa90MappingDrivenGeneration:
         output = tmp_path / "test_bytes"
         gen.generate("validname", output)
 
-        emitted_path = output / "frontend" / "src" / "lib" / "utils.ts"
+        emitted_path = output / "frontend" / "src" / "analytics.ts"
         assert emitted_path.exists(), "Emitted non-Jinja file not found"
         assert emitted_path.read_bytes() == original, (
             "Non-Jinja file must be byte-identical after generation"
         )
 
-    def test_non_jinja_theme_root_index_html_routed_correctly(
-        self, tmp_path: Path
-    ) -> None:
-        """frontend/index.html must be on the verbatim-copy path (SA104-CR-001 regression).
-
-        The theme-root ``index.html`` only contains literal ``{{ project_name }}``
-        text — no actual Jinja template logic. After removing the ``.j2`` suffix
-        (and its ``{% raw %}`` wrapper), the file must be sourced from a non-.j2
-        path so the generator routes it through the verbatim ``shutil.copy2`` path
-        rather than Jinja rendering.
-
-        This test provides the narrow durable regression guard that was missing
-        when the file was accidentally left as a Jinja template.
-        """
-        template_dir = self._get_template_dir()
-        mapping = get_generator_emission_mapping(template_dir, theme="showcase_react")
-
-        # The mapping entry's source must not be a .j2 template
-        src = mapping.get("frontend/index.html")
-        assert src is not None, "frontend/index.html must be in the emission mapping"
-        assert not src.endswith(".j2"), (
-            f"frontend/index.html source {src!r} must not be a Jinja template"
-        )
-
-        # Verify the source file is read from the theme root
-        source_path = template_dir / src
-        assert source_path.exists(), (
-            f"frontend/index.html source not found: {source_path}"
-        )
-        assert source_path.suffix == ".html", (
-            f"Source file must be .html, got {source_path.suffix}"
-        )
-
-        # Confirm byte-identical output through a full generation
-        gen = ProjectGenerator(template_dir=template_dir, theme="showcase_react")
-        output = tmp_path / "test_cr001"
-        gen.generate("validname", output)
-
-        emitted = output / "frontend" / "index.html"
-        assert emitted.exists(), "Emitted frontend/index.html not found"
-
-        original = source_path.read_bytes()
-        assert emitted.read_bytes() == original, (
-            "frontend/index.html must be byte-identical after generation "
-            "(verbatim copy, not Jinja render)"
-        )
-
     # ------------------------------------------------------------------
-    # Union mapping for SA66 (no duplicates, covers all themes)
+    # Union mapping for the change (no duplicates, covers all themes)
     # ------------------------------------------------------------------
 
     def test_react_mapping_has_expected_files(self) -> None:
@@ -1027,81 +1187,152 @@ class TestSa90MappingDrivenGeneration:
             self._get_template_dir(), theme="showcase_react"
         )
 
-        # React-specific files
-        assert "frontend/src/App.tsx" in react_map
-        assert "frontend/src/main.tsx" in react_map
+        # Build-time frontend layer (the SPA is retired)
+        assert "frontend/src/index.css" in react_map
+        assert "frontend/src/alpine.ts" in react_map
+        assert "frontend/src/analytics.ts" in react_map
+        assert "frontend/src/App.tsx" not in react_map
+        assert "frontend/src/main.tsx" not in react_map
+        assert "frontend/src/quickscaleSeam.d.ts" not in react_map
         assert "frontend/package.json" in react_map
 
-        # Project-owned design layer (SA214 slice d)
+        # Project-owned design layer.
         assert "frontend/design/tokens.css" in react_map
-        assert "frontend/design/tailwind.preset.js" in react_map
+        assert "frontend/design/tailwind.preset.js" not in react_map
         assert "frontend/design/fonts/README.md" in react_map
         assert "frontend/design/brand/README.md" in react_map
 
-        # Managed theme seam declaration, key manifest, and module hooks
-        # (SA276, SA320)
-        assert "frontend/src/quickscaleSeam.d.ts" in react_map
-        assert "frontend/src/quickscaleSeam.keys.ts" in react_map
-        assert "frontend/src/quickscaleSeam.hooks.ts" in react_map
+        # Managed UI kit component classes
+        assert "frontend/src/quickscaleUi.css" in react_map
 
         # Shared files should be present
         assert "Makefile" in react_map
 
-    def test_managed_seam_files_are_emitted_verbatim(self, tmp_path: Path) -> None:
-        """Generation emits the managed seam files byte-for-byte (SA276).
+    def test_managed_project_files_are_emitted_verbatim(self, tmp_path: Path) -> None:
+        """Generation emits the managed project files byte-for-byte.
 
-        The emitted files carry the runtime seam's rendered declaration and
-        key manifest, and their paths are the managed project paths the hash
-        guard records, so generation and ``apply``/``update`` agree on one
-        content and one location per file.
+        Their paths are the managed project paths the hash guard records, so
+        generation and ``apply``/``update`` agree on one content and one
+        location per file.
         """
         from quickscale_core.generator.ci_environment import (
             CI_ENVIRONMENT_RELATIVE_PATH,
         )
+        from quickscale_core.generator.dev_proxy_routes import (
+            DEV_PROXY_ROUTES_RELATIVE_PATH,
+            render_dev_proxy_routes,
+        )
+        from quickscale_core.generator.island_entries import (
+            ISLAND_ENTRIES_RELATIVE_PATH,
+        )
+        from quickscale_core.generator.kit_styles import (
+            KIT_STYLES_RELATIVE_PATH,
+            render_kit_styles,
+        )
         from quickscale_core.generator.operations_page import (
             OPERATIONS_PAGE_RELATIVE_PATH,
         )
-        from quickscale_core.project_state_hashes import DEFAULT_MANAGED_PROJECT_PATHS
-        from quickscale_core.runtime.seam import (
-            SEAM_DECLARATION_RELATIVE_PATH,
-            SEAM_HOOKS_RELATIVE_PATH,
-            SEAM_KEY_MANIFEST_RELATIVE_PATH,
-            render_seam_declaration,
-            render_seam_hooks,
-            render_seam_key_manifest,
+        from quickscale_core.generator.tailwind_sources import (
+            TAILWIND_SOURCES_RELATIVE_PATH,
+            render_tailwind_sources,
         )
+        from quickscale_core.project_state_hashes import DEFAULT_MANAGED_PROJECT_PATHS
 
         mapping = get_generator_emission_mapping(
             self._get_template_dir(), theme="showcase_react"
         )
-        assert SEAM_DECLARATION_RELATIVE_PATH in mapping
-        assert SEAM_KEY_MANIFEST_RELATIVE_PATH in mapping
-        assert SEAM_HOOKS_RELATIVE_PATH in mapping
         assert CI_ENVIRONMENT_RELATIVE_PATH in mapping
         assert OPERATIONS_PAGE_RELATIVE_PATH in mapping
+        assert TAILWIND_SOURCES_RELATIVE_PATH in mapping
+        assert KIT_STYLES_RELATIVE_PATH in mapping
+        assert DEV_PROXY_ROUTES_RELATIVE_PATH in mapping
         assert DEFAULT_MANAGED_PROJECT_PATHS == (
-            SEAM_DECLARATION_RELATIVE_PATH,
-            SEAM_KEY_MANIFEST_RELATIVE_PATH,
-            SEAM_HOOKS_RELATIVE_PATH,
             CI_ENVIRONMENT_RELATIVE_PATH,
             OPERATIONS_PAGE_RELATIVE_PATH,
+            TAILWIND_SOURCES_RELATIVE_PATH,
+            KIT_STYLES_RELATIVE_PATH,
+            ISLAND_ENTRIES_RELATIVE_PATH,
+            DEV_PROXY_ROUTES_RELATIVE_PATH,
         )
 
         gen = ProjectGenerator(theme="showcase_react")
-        output = tmp_path / "seam_declaration"
+        output = tmp_path / "managed_project_files"
         gen.generate("validname", output)
 
-        emitted_declaration = output / SEAM_DECLARATION_RELATIVE_PATH
-        assert emitted_declaration.read_text() == render_seam_declaration()
-        emitted_manifest = output / SEAM_KEY_MANIFEST_RELATIVE_PATH
-        assert emitted_manifest.read_text() == render_seam_key_manifest()
-        emitted_hooks = output / SEAM_HOOKS_RELATIVE_PATH
-        assert emitted_hooks.read_text() == render_seam_hooks()
+        emitted_sources = output / TAILWIND_SOURCES_RELATIVE_PATH
+        assert emitted_sources.read_text() == render_tailwind_sources(None)
+        emitted_routes = output / DEV_PROXY_ROUTES_RELATIVE_PATH
+        assert emitted_routes.read_text() == render_dev_proxy_routes(None)
+        emitted_kit_styles = output / KIT_STYLES_RELATIVE_PATH
+        assert emitted_kit_styles.read_text() == render_kit_styles()
+        entry = (output / "frontend" / "src" / "index.css").read_text()
+        assert '@import "./quickscaleUi.css";' in entry
+
+    def test_managed_dev_proxy_routes_follow_selected_modules(
+        self, tmp_path: Path
+    ) -> None:
+        """The managed route list follows the selected manifests."""
+        from quickscale_core.generator.dev_proxy_routes import (
+            DEV_PROXY_ROUTES_RELATIVE_PATH,
+            render_dev_proxy_routes,
+        )
+
+        gen = ProjectGenerator(
+            theme="showcase_react", selected_modules=["blog", "forms", "social"]
+        )
+        output = tmp_path / "dev_proxy_routes"
+        gen.generate("validname", output)
+
+        emitted = (output / DEV_PROXY_ROUTES_RELATIVE_PATH).read_text()
+        assert emitted == render_dev_proxy_routes(["blog", "forms", "social"])
+        for route in ("/blog", "/forms", "/social", "/_quickscale/social"):
+            assert f"  '{route}'," in emitted
+        assert "/notifications" not in emitted
+
+        vite_config = (output / "frontend" / "vite.config.ts").read_text()
+        assert (
+            "import { QS_DEV_PROXY_ROUTES } from './src/quickscaleRoutes'"
+            in vite_config
+        )
+        assert "proxy: quickscaleDevProxy()" in vite_config
+        assert "'/blog'" not in vite_config
+
+    def test_managed_tailwind_sources_list_selected_modules(
+        self, tmp_path: Path
+    ) -> None:
+        """The managed ``@source`` list names the selected embedded modules."""
+        from quickscale_core.generator.tailwind_sources import (
+            TAILWIND_SOURCES_RELATIVE_PATH,
+            render_tailwind_sources,
+        )
+
+        gen = ProjectGenerator(
+            theme="showcase_react", selected_modules=["crm", "blog", "blog"]
+        )
+        output = tmp_path / "tailwind_sources"
+        gen.generate("validname", output)
+
+        emitted = (output / TAILWIND_SOURCES_RELATIVE_PATH).read_text()
+        from quickscale_core.generator.island_entries import (
+            island_sources,
+            load_declared_islands,
+        )
+
+        expected_sources = render_tailwind_sources(
+            ["blog", "crm"],
+            island_sources(load_declared_islands(["blog", "crm"])),
+        )
+        assert emitted == expected_sources
+        assert '@source "../../modules/blog";' in emitted
+        assert '@source "../../modules/crm";' in emitted
+        assert '@source "../../modules/blog/islands/reading_progress.tsx";' in emitted
+        # Two module folders plus the blog island's declared entry.
+        assert emitted.count('@source "../../modules/') == 3
 
     def test_managed_ci_environment_file_is_emitted_verbatim(
         self, tmp_path: Path
     ) -> None:
-        """Generation emits the managed CI environment file byte-for-byte (SA286).
+        """Generation emits the managed CI environment file byte-for-byte.
 
         The emission renders from the shipped manifests' ``ci_env``
         declarations, the same content ``apply``/``update``/``remove``
@@ -1132,7 +1363,7 @@ class TestSa90MappingDrivenGeneration:
     def test_managed_ci_environment_file_is_tracked_by_git(
         self, tmp_path: Path
     ) -> None:
-        """The generated ignore rules do not exclude the managed CI file (SA286).
+        """The generated ignore rules do not exclude the managed CI file.
 
         The generated workflow loads ``.github/quickscale-ci-env`` in one
         step, so the project's own ``.gitignore`` must not treat it as a local
@@ -1159,7 +1390,7 @@ class TestSa90MappingDrivenGeneration:
         assert listed.stdout.strip() == CI_ENVIRONMENT_RELATIVE_PATH
 
     def test_managed_operations_page_is_emitted_verbatim(self, tmp_path: Path) -> None:
-        """Generation emits the managed operations page byte-for-byte (SA286).
+        """Generation emits the managed operations page byte-for-byte.
 
         The page renders from the shipped manifests' ``operations``
         declarations, the same content ``apply``/``update``/``remove``
@@ -1187,7 +1418,7 @@ class TestSa90MappingDrivenGeneration:
         )
 
     def test_managed_operations_page_is_tracked_by_git(self, tmp_path: Path) -> None:
-        """The generated ignore rules do not exclude the managed page (SA286).
+        """The generated ignore rules do not exclude the managed page.
 
         The user-owned ``OPERATIONS.md`` links ``quickscale-operations.md``,
         so the project's own ``.gitignore`` must not treat it as an artifact:
@@ -1214,8 +1445,8 @@ class TestSa90MappingDrivenGeneration:
         assert listed.stdout.strip() == OPERATIONS_PAGE_RELATIVE_PATH
 
 
-class TestSa90ExactManifestParity:
-    """SA90 durable exact-manifest parity: every generated file's path, SHA-256
+class TestExactManifestParity:
+    """Durable exact-manifest parity: every generated file's path, SHA-256
     content hash, and executable mode is pinned against a checked-in fixture.
 
     The fixture (``sa90_emission_manifests.json``) is built independently from

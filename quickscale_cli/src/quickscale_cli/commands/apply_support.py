@@ -21,6 +21,8 @@ from quickscale_core.contracts.resolvers import load_module_manifest_with_fallba
 from quickscale_core.manifest.option_validation import validate_module_options
 from quickscale_core.schema.config_schema import ConfigValidationError
 
+import quickscale_cli.commands.interaction as _interaction
+
 
 def _build_quickscale_env() -> dict[str, str]:
     """Build the environment used by nested QuickScale CLI subprocesses.
@@ -54,25 +56,30 @@ def _build_quickscale_env() -> dict[str, str]:
 
 
 def _resolve_apply_raw_root(config_path: Path) -> Path:
-    """Resolve the output root from a best-effort raw config parse."""
+    """Resolve the output root from a best-effort raw config parse.
+
+    The root is the directory holding the selected config, not the config
+    link's own target: a symlinked config inside a project still names that
+    project.
+    """
+    parent = config_path.parent.resolve()
     try:
         raw_config = yaml.safe_load(config_path.read_text())
     except Exception:
-        return config_path.resolve().parent
+        return parent
 
     if not isinstance(raw_config, Mapping):
-        return config_path.resolve().parent
+        return parent
     project_raw = raw_config.get("project")
     if not isinstance(project_raw, Mapping):
-        return config_path.resolve().parent
+        return parent
 
     slug = str(project_raw.get("slug") or "")
     if not slug:
-        return config_path.resolve().parent
-    resolved_config = config_path.resolve()
-    if resolved_config.parent.name == slug:
-        return resolved_config.parent
-    return Path.cwd() / slug
+        return parent
+    from quickscale_cli.commands import _generation_target
+
+    return _generation_target._determine_output_path(config_path, slug)
 
 
 def _report_theme_preflight_error(error: ValueError) -> None:
@@ -180,7 +187,13 @@ def echo_module_option_abort_hint(
     )
 
 
-def _confirm_apply(ctx: Any, *, no_docker: bool, verbose_docker: bool) -> bool:
+def _confirm_apply(
+    ctx: Any,
+    *,
+    no_docker: bool,
+    verbose_docker: bool,
+    non_interactive: bool = False,
+) -> bool:
     """Collect confirmation choices without mutating the project."""
     show_docker_output = verbose_docker
     if (
@@ -189,12 +202,15 @@ def _confirm_apply(ctx: Any, *, no_docker: bool, verbose_docker: bool) -> bool:
         and ctx.qs_config.docker.build
         and not verbose_docker
     ):
-        show_docker_output = click.confirm(
+        show_docker_output = _interaction.confirm(
             "\n🐳 Show Docker build output? (useful for debugging build issues)",
             default=False,
+            non_interactive=non_interactive,
         )
 
-    if not click.confirm("\n❓ Proceed with apply?", default=True):
-        click.echo("❌ Cancelled")
-        raise click.Abort()
+    _interaction.confirm_or_cancel(
+        "\n❓ Proceed with apply?",
+        default=True,
+        non_interactive=non_interactive,
+    )
     return show_docker_output

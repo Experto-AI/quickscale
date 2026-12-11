@@ -1,6 +1,13 @@
 """Static analysis of the versioned runtime settings facade."""
 
+from ._settings_facade_media import _rewrite_media_reads
+from ._settings_facade_reads import (
+    _assignment_read_env_var_with_helpers,
+    _canonical_read_env_var,
+    _dotted_expression_name,
+)
 from .constants import _REQUIRED_RUNTIME_COMMANDS
+from .constants import _RUNTIME_URL_READ_NAMES
 from dataclasses import dataclass
 from pathlib import Path
 from ..handoff_prompt import _write_text_atomically
@@ -62,73 +69,20 @@ def _static_string_expression(node: ast.expr) -> str | None:
     return None
 
 
-def _dotted_expression_name(node: ast.expr) -> str | None:
-    """Resolve a plain dotted attribute chain to its source text, if static."""
-    parts: list[str] = []
-    current: ast.expr = node
-    while isinstance(current, ast.Attribute):
-        parts.append(current.attr)
-        current = current.value
-    if not isinstance(current, ast.Name):
-        return None
-    parts.append(current.id)
-    return ".".join(reversed(parts))
-
-
-def _config_env_read_name(node: ast.Call) -> str | None:
-    """Return the URL variable name for ``config(NAME, default=None)``, if any."""
-    if not (isinstance(node.func, ast.Name) and node.func.id == "config"):
-        return None
-    if len(node.args) != 1 or not isinstance(node.args[0], ast.Constant):
-        return None
-    if node.args[0].value not in {"RUNTIME_DATABASE_URL", "DATABASE_URL"}:
-        return None
-    if len(node.keywords) != 1 or node.keywords[0].arg != "default":
-        return None
-    default = node.keywords[0].value
-    if not (isinstance(default, ast.Constant) and default.value is None):
-        return None
-    return str(node.args[0].value)
-
-
-def _os_environ_selector_read_name(node: ast.Call) -> str | None:
-    """Return the selector name for ``os.environ.get(SELECTOR, "")``, if any."""
-    if not (isinstance(node.func, ast.Attribute) and node.func.attr == "get"):
-        return None
-    if _dotted_expression_name(node.func.value) != "os.environ":
-        return None
-    if len(node.args) != 2 or not isinstance(node.args[0], ast.Constant):
-        return None
-    if node.args[0].value not in {
-        "QUICKSCALE_PRIVILEGED_COMMAND",
-        "QUICKSCALE_NON_DB_COMMAND",
-    }:
-        return None
-    if not isinstance(node.args[1], ast.Constant) or node.args[1].value != "":
-        return None
-    if node.keywords:
-        return None
-    return str(node.args[0].value)
-
-
-def _canonical_read_env_var(node: ast.expr) -> str | None:
-    """Return the environment variable a canonical read reads, if it is one."""
-    if not isinstance(node, ast.Call):
-        return None
-    config_name = _config_env_read_name(node)
-    if config_name is not None:
-        return config_name
-    return _os_environ_selector_read_name(node)
+def _first_read_name(reads: dict[str, str], names: set[str], default: str) -> str:
+    """Return the first bound read name for any of *names*."""
+    return next((name for name, env in reads.items() if env in names), default)
 
 
 def _facade_imports(
     tree: ast.Module,
-) -> tuple[set[str], set[str], set[str], set[str]]:
-    """Return the facade import names and the dj_database_url parse names."""
+) -> tuple[set[str], set[str], set[str], set[str], set[str]]:
+    """Return the facade import names, the serving probe, and the parse names."""
     facade_names: set[str] = set()
     facade_roots: set[str] = set()
     module_aliases: set[str] = set()
     direct_names: set[str] = set()
+    serving_names: set[str] = set()
     for node in tree.body:
         if (
             isinstance(node, ast.ImportFrom)
@@ -137,6 +91,8 @@ def _facade_imports(
             for alias in node.names:
                 if alias.name == "resolve_runtime_database_url":
                     facade_names.add(alias.asname or alias.name)
+                elif alias.name == "process_serves_requests":
+                    serving_names.add(alias.asname or alias.name)
         elif isinstance(node, ast.Import):
             for alias in node.names:
                 if alias.name == "quickscale_core.runtime.settings":
@@ -147,7 +103,7 @@ def _facade_imports(
             for alias in node.names:
                 if alias.name == "parse":
                     direct_names.add(alias.asname or alias.name)
-    return facade_names, facade_roots, module_aliases, direct_names
+    return facade_names, facade_roots, module_aliases, direct_names, serving_names
 
 
 def _is_facade_selection_call(
@@ -166,6 +122,30 @@ def _is_facade_selection_call(
     if dotted is None or not dotted.endswith(".resolve_runtime_database_url"):
         return False
     return dotted[: -len(".resolve_runtime_database_url")] in facade_roots
+
+
+def _runtime_env_helper_imports(tree: ast.Module) -> tuple[set[str], set[str]]:
+    """Return the runtime env helper names and the bypass helper names."""
+    if not _module_binds_config(tree):
+        return set(), set()
+    runtime_helpers: set[str] = set()
+    bypass_helpers: set[str] = set()
+    for node in tree.body:
+        if not isinstance(node, ast.ImportFrom):
+            continue
+        if node.module == "quickscale_core.runtime.env":
+            for alias in node.names:
+                if alias.name in {
+                    "non_db_command",
+                    "privileged_command",
+                    "runtime_database_url",
+                }:
+                    runtime_helpers.add(alias.asname or alias.name)
+        elif node.module == "quickscale_core.runtime.privilege":
+            for alias in node.names:
+                if alias.name == "bypass_rls_enabled":
+                    bypass_helpers.add(alias.asname or alias.name)
+    return runtime_helpers, bypass_helpers
 
 
 def _is_canonical_selection_call(
@@ -306,14 +286,26 @@ def _facade_selection_targets_databases(tree: ast.Module) -> bool:
     URL, or let another URL win for the default connection would otherwise be
     accepted and then serve under the privileged role.
     """
-    facade_names, facade_roots, module_aliases, direct_names = _facade_imports(tree)
+    (
+        facade_names,
+        facade_roots,
+        module_aliases,
+        direct_names,
+        serving_names,
+    ) = _facade_imports(tree)
+    runtime_env_helpers, bypass_helpers = _runtime_env_helper_imports(tree)
     if not facade_names and not facade_roots:
         return False
     if not module_aliases and not direct_names:
         return False
 
     bound: set[str] = (
-        set(facade_names) | set(facade_roots) | set(module_aliases) | set(direct_names)
+        set(facade_names)
+        | set(facade_roots)
+        | set(module_aliases)
+        | set(direct_names)
+        | runtime_env_helpers
+        | bypass_helpers
     )
     reads: dict[str, set[str]] = {}
     selected_name: str | None = None
@@ -334,7 +326,9 @@ def _facade_selection_targets_databases(tree: ast.Module) -> bool:
             # Rebinding an imported name or a validated read can replace the
             # contract source with anything.
             return False
-        env_var = _canonical_read_env_var(node.value)
+        env_var = _assignment_read_env_var_with_helpers(
+            node.value, serving_names, runtime_env_helpers
+        )
         if env_var is not None:
             reads.setdefault(env_var, set()).add(name)
             bound.add(name)
@@ -345,10 +339,13 @@ def _facade_selection_targets_databases(tree: ast.Module) -> bool:
         ):
             if not isinstance(value, ast.Call) or not _is_canonical_selection_call(
                 value,
-                runtime_reads=reads.get("RUNTIME_DATABASE_URL", set()),
+                runtime_reads=reads.get("RUNTIME_DATABASE_URL", set())
+                | reads.get("QS_RUNTIME_DB_URL", set()),
                 database_reads=reads.get("DATABASE_URL", set()),
-                privileged_reads=reads.get("QUICKSCALE_PRIVILEGED_COMMAND", set()),
-                non_db_reads=reads.get("QUICKSCALE_NON_DB_COMMAND", set()),
+                privileged_reads=reads.get("QUICKSCALE_PRIVILEGED_COMMAND", set())
+                | reads.get("QS_PRIVILEGED_COMMAND", set()),
+                non_db_reads=reads.get("QUICKSCALE_NON_DB_COMMAND", set())
+                | reads.get("QS_NON_DB_COMMAND", set()),
             ):
                 return False
             selected_name = name
@@ -373,14 +370,15 @@ def _facade_selection_targets_databases(tree: ast.Module) -> bool:
 def _load_settings_facade_contract(settings_path: Path) -> dict[str, set[str]]:
     """Confirm effective production settings call the versioned runtime facade.
 
-    SA206 moved the launcher one-shot command contract into
+    The launcher one-shot command contract lives in
     ``quickscale_core.runtime.settings``.  Donor settings that still carry an
     inline copy of the contract are refused before any mutation; the allowlists
     the launchers are checked against come from the facade itself, so the
     contract has a single declaration.
     """
     try:
-        tree = ast.parse(settings_path.read_text(), filename=str(settings_path))
+        settings_text = settings_path.read_text()
+        tree = ast.parse(settings_text, filename=str(settings_path))
     except (OSError, SyntaxError) as exc:
         raise ValueError(
             f"Unable to parse effective production settings {settings_path}: {exc}"
@@ -412,13 +410,11 @@ def _load_known_runtime_commands() -> dict[str, set[str]]:
     )
 
     known_commands: dict[str, set[str]] = {
-        "QUICKSCALE_PRIVILEGED_COMMAND": set(KNOWN_PRIVILEGED_COMMANDS),
-        "QUICKSCALE_NON_DB_COMMAND": set(KNOWN_NON_DB_COMMANDS),
+        "QS_PRIVILEGED_COMMAND": set(KNOWN_PRIVILEGED_COMMANDS),
+        "QS_NON_DB_COMMAND": set(KNOWN_NON_DB_COMMANDS),
     }
-    expected_privileged_commands = _REQUIRED_RUNTIME_COMMANDS[
-        "QUICKSCALE_PRIVILEGED_COMMAND"
-    ]
-    if known_commands["QUICKSCALE_PRIVILEGED_COMMAND"] != expected_privileged_commands:
+    expected_privileged_commands = _REQUIRED_RUNTIME_COMMANDS["QS_PRIVILEGED_COMMAND"]
+    if known_commands["QS_PRIVILEGED_COMMAND"] != expected_privileged_commands:
         expected = ", ".join(sorted(expected_privileged_commands))
         raise ValueError(
             "The installed quickscale-core runtime settings facade must declare "
@@ -615,8 +611,7 @@ def _inline_contract_span(
             if isinstance(node, ast.Assign)
             and len(node.targets) == 1
             and isinstance(node.targets[0], ast.Name)
-            and _canonical_read_env_var(node.value)
-            in {"DATABASE_URL", "RUNTIME_DATABASE_URL"}
+            and _canonical_read_env_var(node.value) in _RUNTIME_URL_READ_NAMES
         ),
         None,
     )
@@ -667,31 +662,44 @@ def _carried_setting_names(tree: ast.Module, span: tuple[int, int]) -> tuple[str
 
 def _render_facade_selection_block(reads: dict[str, str]) -> str:
     """Render the canonical facade selection using the donor's read names."""
-    runtime_name = next(
-        (name for name, env in reads.items() if env == "RUNTIME_DATABASE_URL"),
-        "_runtime_database_url",
+    runtime_name = _first_read_name(
+        reads, {"RUNTIME_DATABASE_URL", "QS_RUNTIME_DB_URL"}, "_runtime_database_url"
     )
     database_name = next(name for name, env in reads.items() if env == "DATABASE_URL")
-    privileged_name = next(
-        (name for name, env in reads.items() if env == "QUICKSCALE_PRIVILEGED_COMMAND"),
+    privileged_name = _first_read_name(
+        reads,
+        {"QUICKSCALE_PRIVILEGED_COMMAND", "QS_PRIVILEGED_COMMAND"},
         "_privileged_command",
     )
-    non_db_name = next(
-        (name for name, env in reads.items() if env == "QUICKSCALE_NON_DB_COMMAND"),
+    non_db_name = _first_read_name(
+        reads,
+        {"QUICKSCALE_NON_DB_COMMAND", "QS_NON_DB_COMMAND"},
         "_non_db_command",
     )
     lines = [
-        "from quickscale_core.runtime.settings import resolve_runtime_database_url",
-        f'{runtime_name} = config("RUNTIME_DATABASE_URL", default=None)',
-        f'{database_name} = config("DATABASE_URL", default=None)',
-        f'{privileged_name} = os.environ.get("QUICKSCALE_PRIVILEGED_COMMAND", "")',
-        f'{non_db_name} = os.environ.get("QUICKSCALE_NON_DB_COMMAND", "")',
+        "from quickscale_core.runtime.env import (",
+        "    allow_local_media,",
+        "    non_db_command,",
+        "    privileged_command,",
+        "    runtime_database_url,",
+        ")",
+        "from quickscale_core.runtime.privilege import bypass_rls_enabled",
+        "from quickscale_core.runtime.settings import (",
+        "    process_serves_requests,",
+        "    resolve_runtime_database_url,",
+        ")",
+        '_project_settings_probe = config("SECRET_KEY", default="")',
+        f"{database_name} = None if process_serves_requests() else config("
+        '"DATABASE_URL", default=None)',
+        f"{runtime_name} = runtime_database_url(config)",
+        f"{privileged_name} = privileged_command()",
+        f"{non_db_name} = non_db_command()",
         "_db_url = resolve_runtime_database_url(",
         f"    runtime_database_url={runtime_name},",
         f"    database_url={database_name},",
         f"    privileged_command={privileged_name},",
         f"    non_db_command={non_db_name},",
-        '    allow_bypass_rls=os.environ.get("QUICKSCALE_ALLOW_BYPASSRLS") == "1",',
+        "    allow_bypass_rls=bypass_rls_enabled(),",
         ")",
         "DATABASES = {",
         '    "default": dj_database_url.parse(',
@@ -700,21 +708,6 @@ def _render_facade_selection_block(reads: dict[str, str]) -> str:
         "}",
     ]
     return "\n".join(lines) + "\n"
-
-
-def _module_imports(tree: ast.Module, module: str) -> bool:
-    """Return whether *module* is bound under its own name at module scope.
-
-    An aliased ``import os as operating_system`` does not bind ``os``, so the
-    generated ``os.environ.get(...)`` reads would raise NameError unless the
-    rewrite adds its own import.
-    """
-    for node in tree.body:
-        if isinstance(node, ast.Import) and any(
-            alias.name == module and alias.asname is None for alias in node.names
-        ):
-            return True
-    return False
 
 
 def _module_binds_config(tree: ast.Module) -> bool:
@@ -747,7 +740,7 @@ def _plan_pre_facade_settings_rewrite(
     if span_hint is None:
         return None
     span, reads = span_hint
-    facade_names, _, module_aliases, _ = _facade_imports(tree)
+    facade_names, _, module_aliases, _, _ = _facade_imports(tree)
     if facade_names:
         # A facade import outside the rewritten span means the file already
         # carries facade-shaped content the rewrite must not guess about.
@@ -756,15 +749,10 @@ def _plan_pre_facade_settings_rewrite(
         return None
     if not _module_binds_config(tree):
         return None
-    if not _module_imports(tree, "os"):
-        # The generated privileged/non-db reads need os; add the import to the
-        # replacement span when the donor never imported it.
-        block = "import os\n" + _render_facade_selection_block(reads)
-    else:
-        block = _render_facade_selection_block(reads)
-
-    lines = text.splitlines(keepends=True)
-    rewritten = "".join(lines[: span[0] - 1]) + block + "".join(lines[span[1] :])
+    block = _render_facade_selection_block(reads)
+    rewritten = _rewrite_media_reads(text, tree, span, block)
+    if rewritten is None:
+        return None
     try:
         rewritten_tree = ast.parse(rewritten, filename=str(settings_path))
     except SyntaxError:

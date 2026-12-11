@@ -13,6 +13,7 @@ import click
 
 
 import quickscale_cli.utils.auth_migration as _auth_migration
+import quickscale_cli.commands.interaction as _interaction
 import quickscale_cli.utils._dependency_io as _dependency_io
 import quickscale_cli.commands._module_update_journal as _module_update_journal
 import quickscale_core.manifest.loader as _loader
@@ -110,7 +111,14 @@ def _validate_git_environment() -> bool:
         click.echo("\n💡 Tip: Run 'git init' to initialize a git repository", err=True)
         return False
 
-    if not _git_repo.is_working_directory_clean():
+    # The apply command records its recovery pointer in the project before
+    # module embedding.  It is QuickScale-owned bookkeeping, not a user edit,
+    # so it must not block the subtree operation that follows it.
+    from quickscale_cli.commands._types import _APPLY_RECOVERY_FILENAME
+
+    if not _git_repo.is_working_directory_clean(
+        ignored_paths=(f".quickscale/{_APPLY_RECOVERY_FILENAME}",)
+    ):
         click.secho(
             "❌ Error: Working directory has uncommitted changes",
             fg="red",
@@ -223,7 +231,9 @@ def _check_auth_module_migrations(
     click.echo(
         "\n❓ Continue anyway? (only if you intentionally accept data-loss remediation)"
     )
-    if not click.confirm("Continue?", default=False):
+    if not _interaction.confirm(
+        "Continue?", default=False, non_interactive=non_interactive
+    ):
         click.echo("\n❌ Embedding cancelled")
         return False
 
@@ -273,7 +283,7 @@ def _apply_state_module_version(
     (version, commit_sha, branch, embedded_at) stays consistent.
 
     The caller owns the save.  ``quickscale update`` applies every module in
-    the set here and writes ``state.yml`` once (SA319 (b)); this helper never
+    the set here and writes ``state.yml`` once; this helper never
     saves on its own.  Returns ``True`` when the module entry was found and
     updated, ``False`` when state does not list the module.
     """
@@ -365,7 +375,7 @@ def _validate_update_environment() -> None:
     # paths (state, wiring, module trees).  The resume path validates them
     # under the lock before touching anything, so the ordinary clean-tree
     # gate must not refuse the recovery command first.
-    if _module_update_journal._update_journal_path(Path.cwd()).exists():
+    if _module_update_journal._update_journal_present(Path.cwd()):
         return
 
     if not _git_repo.is_working_directory_clean(

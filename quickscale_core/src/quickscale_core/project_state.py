@@ -56,6 +56,7 @@ from quickscale_core.project_state_records import (
 )
 from quickscale_core.schema.state_schema import (  # noqa: F401
     ManagedFileRecord,
+    ManagedRegionRecord,
     ModuleState,
     ProjectState,
     QuickScaleState,
@@ -76,6 +77,7 @@ __all__ = [
     "update_module_version",
     # Re-exports from quickscale_core.schema.state_schema
     "ManagedFileRecord",
+    "ManagedRegionRecord",
     "ModuleState",
     "ProjectState",
     "QuickScaleState",

@@ -387,3 +387,56 @@ def _runtime_contract_paths(
         for path in paths
         if _is_public_runtime_module(path) and (present_before(path) or present_after(path))
     )
+
+
+def _destinations_for_template_paths(
+    paths: tuple[str, ...],
+    revisions: tuple[str | None, ...],
+) -> tuple[str, ...]:
+    """
+    Return the generated destinations the changed template sources emit.
+
+    The revision's own mapping is consulted first, then the compared
+    revisions' mappings so a deletion still names the destination it used to
+    emit.  A template no compared revision emits contributes nothing; it is
+    only a contract path when a mapping named it, so the caller's class
+    derivation stays honest rather than inventing a destination.
+    """
+    destinations: set[str] = set()
+    for revision in revisions:
+        mapping = _revision_emission_mapping(revision) if revision is not None else None
+        if mapping is None:
+            continue
+        for path in paths:
+            if not path.startswith(TEMPLATE_ROOT):
+                continue
+            source = path[len(TEMPLATE_ROOT) :]
+            destinations.update(
+                emitted for emitted, emitted_source in mapping.items() if emitted_source == source
+            )
+    return tuple(sorted(destinations))
+
+
+def _mapping_changed_destinations(commit: str) -> tuple[str, ...]:
+    """
+    Return the destinations a generator mapping change adds, removes, or reroutes.
+
+    Both revisions are evaluated with their own generator package, so the
+    answer names the generated file set the change moves even when no template
+    path changed.  An unavailable mapping returns no destinations and leaves
+    the class undecidable; the caller then checks only the declared shape.
+    """
+    parent = _first_parent(commit)
+    if parent is None:
+        return ()
+    before = _revision_emission_mapping(parent)
+    after = _revision_emission_mapping(commit)
+    if before is None or after is None:
+        return ()
+    return tuple(
+        sorted(
+            destination
+            for destination in set(before) | set(after)
+            if before.get(destination) != after.get(destination)
+        )
+    )

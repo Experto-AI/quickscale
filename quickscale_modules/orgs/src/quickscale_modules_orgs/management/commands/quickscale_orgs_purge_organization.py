@@ -19,7 +19,21 @@ Contract rules enforced by this command:
 * A row carrying a value in a ``provider_id_classification`` field declared
   provider-backed refuses the purge, naming the field.
 * Ownership/count map always includes ``OrganizationInvitation`` rows.
-* Tombstone is created in the same transaction as the purge.
+* Tombstone and the database purge-history row (organization identity, purge
+  ID, completion time) are created in the same transaction as the purge; the
+  history table is excluded from DR database dumps, so a restore cannot erase
+  it.  The history row is the sole purge authority; the retired file journal is
+  never written.
+* A destructive purge must be a top-level transaction: the purge-history row
+  must commit with the deletion it records, and the deferred file effects run
+  at that commit boundary, so a caller-owned outer transaction or disabled
+  autocommit is refused before any provider or destructive work.
+* A destructive purge holds the shared project lifecycle lease for its whole
+  operation, so it excludes a concurrent database restore or media sync; a
+  refused purge reports that another lifecycle operation is running and asks the operator to wait.
+* Every installed module's declared organization media is deleted after the
+  row transaction commits; a failed object delete fails the command and a
+  re-run retries it through the tombstone path.
 * Every marker-derived tenant model, including project-owned models, is
   deleted in an FK-derived child-before-parent order.
 * Every installed non-tenant model holding a foreign key to the organization
@@ -51,7 +65,8 @@ from typing import Any, Callable, cast
 
 from django.core.exceptions import FieldDoesNotExist
 from django.core.management.base import BaseCommand, CommandError
-from django.db import models
+from django.db import connection, models, transaction
+from django.utils import timezone
 
 from quickscale_core.runtime import collect_capabilities
 from quickscale_modules_orgs._purge_plan import (
@@ -230,12 +245,26 @@ class Command(_PurgeSupportMixin, BaseCommand):
             # performs no provider write at all; _purge_by_uuid rechecks under
             # the organization lock before deleting.
             self._require_confirmation(org_id, confirm)
+            # A caller-owned outer transaction cannot make the purge-history
+            # row and the deletion commit together at this command's boundary,
+            # and the deferred file effects would run after a commit this
+            # command does not own.  Refuse before any provider or destructive
+            # work instead of claiming an outcome the boundary cannot
+            # guarantee.
+            if connection.in_atomic_block or not connection.get_autocommit():
+                raise CommandError(
+                    "The purge cannot run inside an outer transaction or with "
+                    "autocommit disabled because its purge-history row must "
+                    "commit with the deletion and its file effects run at that "
+                    "commit boundary. Run the command as a top-level "
+                    "transaction."
+                )
 
         coordinator = RemovalCoordinator(RemovalBoundary.PURGE)
         self._require_dischargeable_obligations(coordinator)
         self._guard_provider_reconciliation_target(org_id)
-        with self._provider_mutation_lock(org_id):
-            if dry_run:
+        if dry_run:
+            with self._provider_mutation_lock(org_id):
                 provider_expired_checkouts = self._reconcile_provider_states(
                     org_id,
                     persist=False,
@@ -245,8 +274,12 @@ class Command(_PurgeSupportMixin, BaseCommand):
                     coordinator=coordinator,
                     provider_expired_checkouts=provider_expired_checkouts,
                 )
-            self._reconcile_provider_states(org_id, persist=True)
-            return self._purge_by_uuid(org_id, coordinator=coordinator, confirm=confirm)
+        with self._lifecycle_lease():
+            with self._provider_mutation_lock(org_id):
+                self._reconcile_provider_states(org_id, persist=True)
+                return self._purge_by_uuid(
+                    org_id, coordinator=coordinator, confirm=confirm
+                )
 
     # ------------------------------------------------------------------
     # Dry run by UUID
@@ -276,7 +309,7 @@ class Command(_PurgeSupportMixin, BaseCommand):
         except Organization.DoesNotExist:
             self._check_tombstone(
                 org_id,
-                heal_social_cache=False,
+                heal_post_commit_effects=False,
                 coordinator=coordinator,
             )
             raise CommandError(
@@ -308,22 +341,25 @@ class Command(_PurgeSupportMixin, BaseCommand):
         """Irrevocably delete the organization and all owned rows.
 
         The boundary discharges every discovered obligation through one
-        coordinator and calls ``finish`` after the last one, so an obligation
-        this boundary never performed fails the purge instead of passing
-        silently.  The transaction lives below the command in
+        coordinator and calls ``finish`` at the real commit boundary, after
+        the deferred media deletion has run, so an obligation this boundary
+        never performed fails the purge instead of passing silently.  The
+        purge-history row is written in the destructive transaction; the
+        deferred file effects and the completeness guard run at the commit
+        boundary.  The transaction lives below the command in
         ``_execute_purge_transaction`` (rule 17); the discharge calls stay on
-        this module so the declared ``Command.handle`` entry path keeps
-        routing every stage (rule 34).
+        this module so the declared ``Command.handle`` entry path keeps routing
+        every stage (rule 34).
         """
         ownership_map: dict[str, int] = {}
         try:
-            organization, ownership_map = self._execute_purge_transaction(
+            organization, ownership_map, _ = self._execute_purge_transaction(
                 org_id, confirm=confirm
             )
         except Organization.DoesNotExist:
             self._check_tombstone(
                 org_id,
-                heal_social_cache=True,
+                heal_post_commit_effects=True,
                 coordinator=coordinator,
             )
             raise CommandError(
@@ -335,10 +371,19 @@ class Command(_PurgeSupportMixin, BaseCommand):
         coordinator.discharge_stage(RemovalAction.DELETE)
         coordinator.discharge_stage(RemovalAction.RECORD)
 
-        # Cache backends may be remote. Keep this network effect outside the
-        # database transaction; a tombstone retry heals any failure here.
+        # The purge-history row already committed with the row deletes.  The
+        # media deletion and the completeness guard run at the real commit
+        # boundary: deleting at an inner savepoint's release would lose the
+        # files to a later rollback, and the guard must judge every stage after
+        # its deferred work actually ran.  A failed file deletion fails the
+        # command and leaves the tombstone so a re-run retries it.
         self._invalidate_organization_caches(organization.pk, coordinator=coordinator)
-        coordinator.finish()
+        transaction.on_commit(
+            lambda: self._finish_purge_after_commit(
+                organization.pk,
+                coordinator=coordinator,
+            )
+        )
         self._print_purge_summary(organization, ownership_map)
         return None
 
@@ -433,6 +478,64 @@ class Command(_PurgeSupportMixin, BaseCommand):
             Organization,
             tenant_models=get_tenant_models(),
         )
+
+    def _finish_purge_after_commit(
+        self,
+        org_id: uuid.UUID,
+        *,
+        coordinator: RemovalCoordinator,
+    ) -> None:
+        """Delete media, record its completion, then run the guard."""
+        self._delete_organization_media(org_id, coordinator=coordinator)
+        self._record_purge_effects_completion(
+            org_id,
+            completed_at=timezone.now(),
+        )
+        coordinator.finish()
+
+    def _delete_organization_media(
+        self,
+        org_id: uuid.UUID,
+        *,
+        coordinator: RemovalCoordinator,
+    ) -> None:
+        """Run every discovered file-delete obligation's declared executor.
+
+        A ``DELETE_FILE`` obligation carries the declaring app's
+        ``purge_executor`` callable inside the collected
+        ``removal_obligations`` capability, so each module deletes exactly the
+        owner-scoped prefix it declared without the purge reading a hook
+        attribute off every app config (rule 4).  The normal path calls it
+        from ``_finish_purge_after_commit`` at the real commit boundary, and
+        the tombstone retry path schedules it the same way, because a visible
+        tombstone can still belong to an enclosing transaction.  A failure
+        raises before the stage is discharged, and a re-run repeats the
+        deletion, which is idempotent.
+        """
+        try:
+            for obligation in coordinator.obligations():
+                if (
+                    obligation.action_for(RemovalBoundary.PURGE)
+                    is not RemovalAction.DELETE_FILE
+                ):
+                    continue
+                executor = obligation.purge_executor
+                if executor is None:
+                    raise CommandError(
+                        f"Removal obligation {obligation.name!r} declares "
+                        "file deletion without a purge_executor."
+                    )
+                executor(org_id)
+        except CommandError:
+            raise
+        except Exception as exc:
+            raise CommandError(
+                f"Organization {org_id} was purged, but its stored media could "
+                f"not be deleted: {exc}. Re-run this command with the same "
+                "--organization-id to retry; the purge tombstone keeps the "
+                "removal recorded."
+            ) from exc
+        coordinator.discharge_stage(RemovalAction.DELETE_FILE)
 
     def _invalidate_organization_caches(
         self,

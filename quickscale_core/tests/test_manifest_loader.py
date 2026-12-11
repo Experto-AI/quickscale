@@ -942,7 +942,7 @@ class TestModuleVersionMismatch:
             assert_manifest_version_matches_core("0.87.0-alpha", "auth")
 
     # ------------------------------------------------------------------
-    # SA117a: lockstep canonical version parser — private parser tests
+    # lockstep canonical version parser — private parser tests
     # ------------------------------------------------------------------
 
     def test_leading_zero_component_rejected(
@@ -1052,7 +1052,7 @@ class TestModuleVersionMismatch:
             assert_manifest_version_matches_core("0.88.0", "auth")
 
     # ------------------------------------------------------------------
-    # SA117a-CR-001: ASCII-only-digit invariant, no-strip, complete
+    # ASCII-only-digit invariant, no-strip, complete
     # expected strings including malformed core
     # ------------------------------------------------------------------
 
@@ -1227,7 +1227,7 @@ class TestModuleVersionMismatch:
         assert "expected core version 0.87.0" in msg
 
     # ------------------------------------------------------------------
-    # SA117-CR-001: exact complete-string message assertions for
+    # exact complete-string message assertions for
     # signed/Unicode/empty manifest versions and monkeypatched core.
     # ------------------------------------------------------------------
 
@@ -1485,7 +1485,7 @@ managed_files:
 
 
 # ---------------------------------------------------------------------------
-# CI environment declarations (SA286)
+# CI environment declarations
 # ---------------------------------------------------------------------------
 
 
@@ -1611,7 +1611,7 @@ ci_env:
             load_manifest(yaml_content, "mymod")
 
     def test_shipped_credential_manifests_declare_their_placeholders(self) -> None:
-        """The three credential-bearing modules own their CI values (SA286).
+        """The three credential-bearing modules own their CI values.
 
         The generated managed ``.github/quickscale-ci-env`` renders these
         declarations, so they are the single home of the non-live CI values
@@ -1637,7 +1637,7 @@ ci_env:
 
 
 # ---------------------------------------------------------------------------
-# Declared DRF throttle scopes (SA291)
+# Declared DRF throttle scopes
 # ---------------------------------------------------------------------------
 
 
@@ -1763,7 +1763,7 @@ config:
             load_manifest(yaml_content, "mymod")
 
     def test_shipped_throttled_manifests_declare_their_scopes(self) -> None:
-        """The five throttled modules own their scope rates (SA291)."""
+        """The five throttled modules own their scope rates."""
         repo_root = Path(__file__).resolve().parent.parent.parent
         modules_dir = repo_root / "quickscale_modules"
         expected = {
@@ -1785,7 +1785,7 @@ config:
 
 
 # ---------------------------------------------------------------------------
-# Operations declarations (SA286)
+# Operations declarations
 # ---------------------------------------------------------------------------
 
 
@@ -2002,12 +2002,12 @@ class TestLoadManifestRequiredModules:
 
 
 # ---------------------------------------------------------------------------
-# Closed-world top-level keys and bare dependency names (SA260)
+# Closed-world top-level keys and bare dependency names
 # ---------------------------------------------------------------------------
 
 
 class TestLoadManifestTopLevelKeys:
-    """Top-level keys outside the parsed set are refused (SA260)."""
+    """Top-level keys outside the parsed set are refused."""
 
     def test_unknown_top_level_key_is_refused(self) -> None:
         """An inert stray key like orgs' old middleware: fails the load."""
@@ -2044,7 +2044,7 @@ class TestLoadManifestTopLevelKeys:
 
 
 class TestLoadManifestDependencyNames:
-    """dependencies lists bare names; specs live in pyproject.toml (SA260)."""
+    """dependencies lists bare names; specs live in pyproject.toml."""
 
     def test_bare_names_are_preserved(self) -> None:
         """Bare package names load in declaration order."""
@@ -2465,13 +2465,13 @@ derivation:
   option_derivations:
     enabled:
       derived_settings:
-        - setting_key: QUICKSCALE_ANALYTICS_ENABLED
+        - setting_key: QS_ANALYTICS_ENABLED
           derivation_type: direct
           expression:
             option: enabled
     provider:
       derived_settings:
-        - setting_key: QUICKSCALE_ANALYTICS_PROVIDER
+        - setting_key: QS_ANALYTICS_PROVIDER
           derivation_type: direct
           expression:
             option: provider
@@ -2486,7 +2486,7 @@ derivation:
         assert len(manifest.option_derivations["enabled"]["derived_settings"]) == 1
         assert (
             manifest.option_derivations["enabled"]["derived_settings"][0]["setting_key"]
-            == "QUICKSCALE_ANALYTICS_ENABLED"
+            == "QS_ANALYTICS_ENABLED"
         )
         assert len(manifest.option_derivations["provider"]["normalization_rules"]) == 1
         assert len(manifest.wiring_projections) == 1
@@ -2718,6 +2718,25 @@ derivation:
             match=r"wiring_projections\[0\]\.wiring_field must be one of",
         ):
             load_manifest(yaml_content, "mymod")
+
+    def test_derivation_retired_wiring_field_is_refused_by_name(self) -> None:
+        """A retired projection field is refused with its replacement named."""
+        yaml_content = (
+            "name: mymod\nversion: '1.0.0'\n"
+            "derivation:\n  wiring_projections:\n"
+            "    - wiring_field: spa_routes\n      derivation_type: static\n"
+            "      expression:\n        value:\n"
+            '          - ["^blog/?$", blog-shell]\n'
+        )
+        with pytest.raises(ManifestError) as exc_info:
+            load_manifest(yaml_content, "mymod")
+
+        message = str(exc_info.value)
+        assert "wiring_projections[0].wiring_field" in message
+        assert "spa_routes" in message
+        assert "retired" in message
+        assert "url_includes" in message
+        assert "pre_home_url_includes" in message
 
     def test_derivation_unknown_derivation_type_is_refused(self) -> None:
         """A misspelled derivation type cannot skip resolution silently."""
@@ -3235,7 +3254,7 @@ derivation:
 
 
 # ---------------------------------------------------------------------------
-# Contract-vintage section parsing (SA10.2)
+# Contract-vintage section parsing
 # ---------------------------------------------------------------------------
 
 
@@ -3259,12 +3278,12 @@ class TestLoadManifestContractVintage:
 name: mymod
 version: '1.0.0'
 contract_vintage:
-  id: sa999-step
+  id: sample-step
   minimum: "0.87.0"
 """
         manifest = load_manifest(yaml_content, "mymod")
         assert manifest.contract_vintage is not None
-        assert manifest.contract_vintage.id == "sa999-step"
+        assert manifest.contract_vintage.id == "sample-step"
         assert manifest.contract_vintage.minimum == "0.87.0"
         assert manifest.contract_vintage.manual_adoption_steps == []
 
@@ -3274,7 +3293,7 @@ contract_vintage:
 name: mymod
 version: '1.0.0'
 contract_vintage:
-  id: sa999-step
+  id: sample-step
   minimum: "0.87.0"
   manual_adoption_steps:
     - "Step one: do this"
@@ -3298,7 +3317,7 @@ contract_vintage:
 name: mymod
 version: '1.0.0'
 contract_vintage:
-  id: sa999-step
+  id: sample-step
   minimum: "0.89.0"
   manual_adoption_steps:
     - "Recreate the endpoint at API version {stripe_api_version}."
@@ -3315,7 +3334,7 @@ contract_vintage:
 name: mymod
 version: '1.0.0'
 contract_vintage:
-  id: sa999-step
+  id: sample-step
   minimum: "0.89.0"
   manual_adoption_steps:
     - 'Answer {"error": {"code": "x"}} with {unknown_token} unchanged.'
@@ -3332,14 +3351,14 @@ contract_vintage:
 name: mymod
 version: '1.0.0'
 contract_vintage:
-  id: sa999-step
+  id: sample-step
   minimum: "0.89.0"
   manual_adoption_steps:
     - "Step one"
 """
         manifest = load_manifest(yaml_content, "mymod")
         assert manifest.contract_vintage is not None
-        assert manifest.contract_vintage.id == "sa999-step"
+        assert manifest.contract_vintage.id == "sample-step"
 
     def test_contract_vintage_without_id_raises(self) -> None:
         """A declared vintage without an id fails closed (control manifest).
@@ -3534,7 +3553,7 @@ contract_vintage:
 name: mymod
 version: '1.0.0'
 contract_vintage:
-  id: sa999-step
+  id: sample-step
   minimum: "0.87.0-alpha"
 """
         manifest = load_manifest(yaml_content, "mymod")
@@ -3547,7 +3566,7 @@ contract_vintage:
 name: mymod
 version: '1.0.0'
 contract_vintage:
-  id: sa999-step
+  id: sample-step
   minimum: "0"
 """
         manifest = load_manifest(yaml_content, "mymod")
@@ -3556,7 +3575,7 @@ contract_vintage:
 
 
 class TestLoadManifestRetiredOptions:
-    """Tests for the optional retired_options section in load_manifest (SA217)."""
+    """Tests for the optional retired_options section in load_manifest."""
 
     def test_no_retired_options_section(self) -> None:
         """Manifests without a retired_options section produce an empty mapping."""
@@ -3700,7 +3719,7 @@ retired_settings:
 
 
 class TestLoadProjectContractVintage:
-    """Tests for the packaged generated-project contract declaration (SA207)."""
+    """Tests for the packaged generated-project contract declaration."""
 
     def test_packaged_declaration_loads(self) -> None:
         """The shipped declaration parses with its template contract steps."""
@@ -3713,9 +3732,247 @@ class TestLoadProjectContractVintage:
             "sa201-throttling",
             "sa206-runtime-settings-facade",
         ]
-        assert all(step.minimum == "0.89.0" for step in declaration.steps)
+        assert all(step.minimum in {"0.89.0", "0.90.0"} for step in declaration.steps)
+        assert {step.id: step for step in declaration.steps}[
+            "sa365-tailwind4-theme"
+        ].minimum == "0.90.0"
         assert all(step.title for step in declaration.steps)
         assert all(step.manual_adoption_steps for step in declaration.steps)
+        assert all(
+            step.step_class
+            in {"managed", "region", "manual", "package", "informational"}
+            for step in declaration.steps
+        )
+        by_id = {step.id: step.step_class for step in declaration.steps}
+        assert by_id["sa192-shared-design"] == "manual"
+        assert by_id["sa276-managed-seam-types"] == "managed"
+        assert by_id["release-2026-10-29-action-pins"] == "informational"
+        assert by_id["sa334a-request-only-shell-routes"] == "package"
+        assert by_id["sa334b-read-only-admin-union"] == "package"
+        assert by_id["sa339a-operator-read-scope-capability"] == "package"
+        assert by_id["sa339b2-purge-writer-binding"] == "package"
+        assert by_id["sa339b-durable-purge-record-surface"] == "package"
+        assert by_id["sa339b1-purge-authority-port"] == "package"
+        assert by_id["sa339c1-restore-purge-preflight"] == "package"
+        assert by_id["sa436-purge-history-table"] == "package"
+        assert by_id["sa437-in-place-restore-purge-history"] == "package"
+        package_minimums = {
+            step.id: step.package_minimum
+            for step in declaration.steps
+            if step.step_class == "package"
+        }
+        assert package_minimums == {
+            "sa334a-request-only-shell-routes": "0.90.0",
+            "sa334b-read-only-admin-union": "0.90.0",
+            "sa339a-operator-read-scope-capability": "0.90.0",
+            "sa339b2-purge-writer-binding": "0.90.0",
+            "sa339b-durable-purge-record-surface": "0.90.0",
+            "sa339b1-purge-authority-port": "0.90.0",
+            "sa339c1-restore-purge-preflight": "0.90.0",
+            "sa373b-scheduled-enabled-setting-v2": "0.90.0",
+            "sa380a-seo-context-builder": "0.90.0",
+            "sa404-extension-helper": "0.90.0",
+            "sa408-lifecycle-lease": "0.90.0",
+            "sa436-purge-history-table": "0.90.0",
+            "sa437-in-place-restore-purge-history": "0.90.0",
+            "sa439-purge-consumer-declaration": "0.90.0",
+            "sa453-restore-lock-release-completion": "0.90.0",
+            "sa454-retired-env-guard-v2": "0.90.0",
+            "sa465-stable-collection-ordering": "0.90.0",
+            "sa470-restore-replay-marker-reconciliation": "0.90.0",
+            "sa473-restore-retry-supersede": "0.90.0",
+            "sa484-runtime-privilege-owner": "0.90.0",
+            "dr-primitives-defining-module": "0.90.0",
+            "quality-refactor-core-runtime": "0.90.0",
+            "core-restore-diagnostic-withholding": "0.90.0",
+            "console-backend-skips-error-mail": "0.90.0",
+            "runtime-logging-redaction-split": "0.90.0",
+        }
+
+    def test_packaged_declaration_reissues_only_live_step_ids(self) -> None:
+        """A fresh project records the reissued ids, never the superseded ones."""
+        reissued = {
+            "sa153e3-public-page-prerender-reverted",
+            "sa219-discovery-seam-producer",
+            "sa219-foundation-enabled-flags",
+            "sa219-module-enabled-flags",
+            "sa219-orgs-mode-setting",
+            "sa223-billing-url-mount",
+            "sa223-crm-forms-url-mount",
+            "sa223-orgs-url-mount",
+            "sa223-theme-error-shape",
+            "sa223-theme-error-shape-forms",
+            "sa223-theme-error-shape-social",
+            "sa226-org-role-back-offices",
+            "sa235-module-shell-routes",
+            "sa258-runtime-seam-tag",
+            "sa261-seam-module-api-paths",
+            "sa274-crm-theme-stats",
+            "sa276-theme-seam-consumers",
+            "sa289-theme-one-error-parser",
+            "sa289-theme-request-client-and-seam-paths",
+            "sa320-managed-module-hooks",
+            "sa320b-theme-module-contracts",
+            "sa333-react-theme-advisories",
+            "sa348c-session-backed-org-selection",
+            "sa349-org-list-pagination",
+            "sa353-blank-optional-form-fields",
+            "sa373-module-qs-settings",
+            "sa373c-orgs-mode-setting",
+            "sa373c-sa372a-merged-theme-settings",
+            "sa378b-htmx-middleware",
+            "sa382c-generated-widget-runtime-and-listings-checks",
+            "sa388-ui-kit-lockstep",
+            "sa390-sa391b-merge-integration",
+            "sa391b-island-convention",
+            "sa392b-dark-mode-shell",
+        }
+        reissued_under_new_ids = {
+            "sa318-generated-tenant-isolation-lane": "sa486-tenant-isolation-lane-v3",
+            "sa372a-env-var-rename": "sa486-env-var-rename-v3",
+            "sa372a-sa373-merged-env-names": "sa486-merged-env-names-v3",
+            "sa485-runtime-database-selection": "sa486-runtime-database-selection-v3",
+        }
+        retired_ids = {"sa486-runtime-database-selection-v2"}
+        reissued_again = {
+            "sa377b-strict-csp-report-only",
+            "sa377b-strict-csp-report-only-v2",
+            "sa379c-generated-shell-failure-detection",
+            "sa379c-generated-shell-failure-detection-v2",
+        }
+        step_ids = {step.id for step in load_project_contract_vintage().steps}
+
+        assert reissued.isdisjoint(step_ids)
+        assert {f"{step_id}-v2" for step_id in reissued} <= step_ids
+        for superseded, current in reissued_under_new_ids.items():
+            assert superseded not in step_ids
+            assert current in step_ids
+        assert retired_ids.isdisjoint(step_ids)
+        assert reissued_again.isdisjoint(step_ids)
+        assert {
+            "sa377b-strict-csp-report-only-v3",
+            "sa379c-generated-shell-failure-detection-v3",
+        } <= step_ids
+
+    def test_packaged_declaration_carries_the_railway_service_settings(self) -> None:
+        """The contract is the deploy's one source of the Railway settings."""
+        declaration = load_project_contract_vintage()
+
+        assert declaration.railway is not None
+        assert declaration.railway.api_input() == {
+            "startCommand": "./start.sh",
+            "preDeployCommand": ["./predeploy.sh"],
+            "healthcheckPath": "/ready/",
+            "healthcheckTimeout": 100,
+            "restartPolicyType": "ON_FAILURE",
+            "restartPolicyMaxRetries": 10,
+        }
+        step_ids = {step.id for step in declaration.steps}
+        assert "sa596-railway-service-settings" in step_ids
+        assert "sa321-production-deploy-contract" not in step_ids
+
+    def _railway_declaration(self, railway_body: str) -> str:
+        return (
+            "steps:\n"
+            "  - id: sample-step\n"
+            "    class: informational\n"
+            "    minimum: '0.89.0'\n"
+            "    title: t\n"
+            "    adoption_steps: [s]\n"
+            f"{railway_body}"
+        )
+
+    @pytest.mark.parametrize(
+        ("railway_body", "match"),
+        [
+            (
+                "railway:\n"
+                "  startCommand: ./start.sh\n"
+                "  preDeployCommand: [./predeploy.sh]\n"
+                "  healthcheckPath: /ready/\n"
+                "  healthcheckTimeout: 100\n"
+                "  restartPolicyType: ON_FAILURE\n"
+                "  restartPolicyMaxRetries: 10\n",
+                None,
+            ),
+            (
+                "railway:\n"
+                "  startCommand: ./start.sh\n"
+                "  preDeployCommand: [./predeploy.sh]\n"
+                "  healthcheckPath: /ready/\n"
+                "  healthcheckTimeout: 100\n"
+                "  restartPolicyType: ON_FAILURE\n"
+                "  restartPolicyMaxRetries: 10\n"
+                "  unexpected: true\n",
+                "unknown key",
+            ),
+            (
+                "railway:\n"
+                "  preDeployCommand: [./predeploy.sh]\n"
+                "  healthcheckPath: /ready/\n"
+                "  healthcheckTimeout: 100\n"
+                "  restartPolicyType: ON_FAILURE\n"
+                "  restartPolicyMaxRetries: 10\n",
+                "missing required key",
+            ),
+            (
+                "railway:\n"
+                "  startCommand: ./start.sh\n"
+                "  preDeployCommand: []\n"
+                "  healthcheckPath: /ready/\n"
+                "  healthcheckTimeout: 100\n"
+                "  restartPolicyType: ON_FAILURE\n"
+                "  restartPolicyMaxRetries: 10\n",
+                "non-empty list",
+            ),
+            (
+                "railway:\n"
+                "  startCommand: ./start.sh\n"
+                "  preDeployCommand: [./predeploy.sh]\n"
+                "  healthcheckPath: /ready/\n"
+                "  healthcheckTimeout: 0\n"
+                "  restartPolicyType: ON_FAILURE\n"
+                "  restartPolicyMaxRetries: 10\n",
+                "positive integer",
+            ),
+            (
+                "railway:\n"
+                "  startCommand: ./start.sh\n"
+                "  preDeployCommand: [./predeploy.sh]\n"
+                "  healthcheckPath: /ready/\n"
+                "  healthcheckTimeout: 100\n"
+                "  restartPolicyType: SOMETIMES\n"
+                "  restartPolicyMaxRetries: 10\n",
+                "must be one of",
+            ),
+            (
+                "railway:\n"
+                "  startCommand: ./start.sh\n"
+                "  preDeployCommand: [./predeploy.sh]\n"
+                "  healthcheckPath: /ready/\n"
+                "  healthcheckTimeout: 100\n"
+                "  restartPolicyType: ON_FAILURE\n"
+                "  restartPolicyMaxRetries: -1\n",
+                "non-negative integer",
+            ),
+        ],
+    )
+    def test_railway_service_settings_are_typed(
+        self, tmp_path: Path, railway_body: str, match: str | None
+    ) -> None:
+        """A valid block parses; a malformed one fails closed."""
+        declaration_path = tmp_path / "project_contract.yml"
+        declaration_path.write_text(
+            self._railway_declaration(railway_body), encoding="utf-8"
+        )
+
+        if match is None:
+            declaration = load_project_contract_vintage(declaration_path)
+            assert declaration.railway is not None
+            assert declaration.railway.pre_deploy_command == ("./predeploy.sh",)
+            return
+        with pytest.raises(ManifestError, match=match):
+            load_project_contract_vintage(declaration_path)
 
     def test_missing_declaration_raises(self, tmp_path: Path) -> None:
         """A missing declaration file fails hard."""
@@ -3727,13 +3984,13 @@ class TestLoadProjectContractVintage:
         [
             ("steps: []\n", "non-empty list"),
             ("steps: not_a_list\n", "non-empty list"),
-            ("steps:\n  - id: sa1\n    minimum: '0.89.0'\n", "title"),
+            ("steps:\n  - id: sample-step\n    minimum: '0.89.0'\n", "title"),
             (
-                "steps:\n  - id: sa1\n    minimum: '0.89.0'\n    title: t\n",
+                "steps:\n  - id: sample-step\n    minimum: '0.89.0'\n    title: t\n",
                 "adoption_steps",
             ),
             (
-                "steps:\n  - id: sa1\n    minimum: '0.89.0'\n"
+                "steps:\n  - id: sample-step\n    minimum: '0.89.0'\n"
                 "    title: t\n    adoption_steps: []\n",
                 "adoption_steps",
             ),
@@ -3743,21 +4000,160 @@ class TestLoadProjectContractVintage:
                 "id",
             ),
             (
-                "steps:\n  - id: sa1\n    minimum: abc\n"
+                "steps:\n  - id: sample-step\n    minimum: abc\n"
                 "    title: t\n    adoption_steps: [s]\n",
                 "dotted-numeric",
             ),
             (
-                "steps:\n  - id: sa1\n    minimum: '0.89.0'\n"
+                "steps:\n  - id: sample-step\n    class: manual\n    minimum: '0.89.0'\n"
                 "    title: t\n    adoption_steps: [s]\n"
-                "  - id: sa1\n    minimum: '0.89.0'\n"
-                "    title: t\n    adoption_steps: [s]\n",
+                "    content_check:\n      path: x\n      contains: y\n"
+                "  - id: sample-step\n    class: manual\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n"
+                "    content_check:\n      path: x\n      contains: y\n",
                 "duplicates",
             ),
             (
-                "steps:\n  - id: sa1\n    minimum: '0.89.0'\n"
+                "steps:\n  - id: sample-step\n    minimum: '0.89.0'\n"
                 "    title: t\n    adoption_steps: [1]\n",
                 "must be a non-empty string",
+            ),
+            (
+                "steps:\n  - id: sample-step\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n",
+                "class",
+            ),
+            (
+                "steps:\n  - id: sample-step\n    class: bogus\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n",
+                "class",
+            ),
+            (
+                "steps:\n  - id: sample-step\n    class: manual\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n"
+                "    content_check: text\n",
+                "content_check",
+            ),
+            (
+                "steps:\n  - id: sample-step\n    class: manual\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n"
+                "    content_check:\n      contains: x\n",
+                "content_check.path",
+            ),
+            (
+                "steps:\n  - id: sample-step\n    class: manual\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n"
+                "    content_check:\n      path: x\n      contains: y\n      sha256: z\n",
+                "exactly one",
+            ),
+            (
+                "steps:\n  - id: sample-step\n    class: manual\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n"
+                "    content_check:\n      path: x\n",
+                "exactly one",
+            ),
+            (
+                "steps:\n  - id: sample-step\n    class: manual\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n"
+                "    content_check:\n      path: x\n      sha256: not-a-digest\n",
+                "64-character",
+            ),
+            (
+                "steps:\n  - id: sample-step\n    class: manual\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n",
+                "content_check.*required for a manual step",
+            ),
+            (
+                "steps:\n  - id: sample-step\n    class: manual\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n"
+                "    content_check:\n      path: x\n      contains: y\n"
+                "      requires_modules: orgs\n",
+                "requires_modules",
+            ),
+            (
+                "steps:\n  - id: sample-step\n    class: manual\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n"
+                "    content_check:\n      path: x\n"
+                "      logging_handlers_require_filter: ''\n",
+                "non-empty string",
+            ),
+            (
+                "steps:\n  - id: sample-step\n    class: manual\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n"
+                "    content_check:\n      targets: []\n",
+                "non-empty list",
+            ),
+            (
+                "steps:\n  - id: sample-step\n    class: manual\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n"
+                "    content_check:\n      path: x\n      contains: y\n"
+                "      targets:\n        - path: z\n          contains: w\n",
+                "not both",
+            ),
+            (
+                "steps:\n  - id: sample-step\n    class: manual\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n"
+                "    content_check:\n      targets:\n        - contains: y\n",
+                r"targets\[0\]\.path",
+            ),
+            (
+                "steps:\n  - id: sample-step\n    class: manual\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n"
+                "    content_check:\n      targets:\n"
+                "        - path: x\n          contains: y\n          optional: 'yes'\n",
+                "optional",
+            ),
+            (
+                "steps:\n  - id: sample-step\n    class: manual\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n"
+                "    content_check:\n      targets:\n"
+                "        - path: x\n          contains: y\n          sha256: z\n",
+                "exactly one",
+            ),
+            (
+                "steps:\n  - id: sample-step\n    class: manual\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n"
+                "    content_check:\n      path: x\n      yaml_path: a.b\n",
+                "together",
+            ),
+            (
+                "steps:\n  - id: sample-step\n    class: manual\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n"
+                "    content_check:\n      targets:\n"
+                "        - path: x\n          contains: y\n"
+                "          yaml_path: a.b\n          yaml_equals: c\n",
+                "exactly one",
+            ),
+            (
+                "steps:\n  - id: sample-step\n    class: manual\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n"
+                "    content_check:\n      targets:\n"
+                "        - path: x\n          yaml_path: a..b\n"
+                "          yaml_equals: c\n",
+                "dot-separated",
+            ),
+            (
+                "steps:\n  - id: sample-step\n    class: package\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n",
+                "package_minimum",
+            ),
+            (
+                "steps:\n  - id: sample-step\n    class: package\n"
+                "    package_minimum: not-a-version\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n",
+                "dotted-numeric",
+            ),
+            (
+                "steps:\n  - id: sample-step\n    class: package\n    package_minimum: '0.90.0'\n"
+                "    minimum: '0.89.0'\n    title: t\n    adoption_steps: [s]\n"
+                "    content_check:\n      path: x\n      contains: y\n",
+                "not valid for a package step",
+            ),
+            (
+                "steps:\n  - id: sample-step\n    class: informational\n"
+                "    package_minimum: '0.90.0'\n    minimum: '0.89.0'\n"
+                "    title: t\n    adoption_steps: [s]\n",
+                "only valid for a package step",
             ),
         ],
     )
@@ -3769,3 +4165,140 @@ class TestLoadProjectContractVintage:
 
         with pytest.raises(ManifestError, match=match):
             load_project_contract_vintage(declaration_path)
+
+    def test_manual_step_content_check_parses(self, tmp_path: Path) -> None:
+        """A manual step's content/hash check round-trips from the declaration."""
+        declaration_path = tmp_path / "project_contract.yml"
+        declaration_path.write_text(
+            "steps:\n"
+            "  - id: sample-step\n"
+            "    class: manual\n"
+            "    minimum: '0.89.0'\n"
+            "    title: t\n"
+            "    adoption_steps: [s]\n"
+            "    content_check:\n"
+            "      path: '<package>/settings/base.py'\n"
+            "      contains: REST_FRAMEWORK\n"
+            "      requires_modules: [orgs]\n",
+            encoding="utf-8",
+        )
+
+        declaration = load_project_contract_vintage(declaration_path)
+
+        step = declaration.steps[0]
+        assert step.step_class == "manual"
+        assert step.content_check is not None
+        assert len(step.content_check.targets) == 1
+        target = step.content_check.targets[0]
+        assert target.path == "<package>/settings/base.py"
+        assert target.contains == "REST_FRAMEWORK"
+        assert target.sha256 is None
+        assert target.logging_handlers_require_filter is None
+        assert step.content_check.requires_modules == ("orgs",)
+
+    def test_logging_handler_content_check_parses(self, tmp_path: Path) -> None:
+        """A target may require one filter on every LOGGING handler."""
+        declaration_path = tmp_path / "project_contract.yml"
+        declaration_path.write_text(
+            "steps:\n"
+            "  - id: sample-step\n"
+            "    class: manual\n"
+            "    minimum: '0.89.0'\n"
+            "    title: t\n"
+            "    adoption_steps: [s]\n"
+            "    content_check:\n"
+            "      targets:\n"
+            "        - path: '{package}/settings/production.py'\n"
+            "          logging_handlers_require_filter: redaction\n",
+            encoding="utf-8",
+        )
+
+        check = load_project_contract_vintage(declaration_path).steps[0].content_check
+        assert check is not None
+        target = check.targets[0]
+
+        assert target.path == "{package}/settings/production.py"
+        assert target.contains is None
+        assert target.sha256 is None
+        assert target.logging_handlers_require_filter == "redaction"
+
+    def test_yaml_value_content_check_parses(self, tmp_path: Path) -> None:
+        """A target may assert one string value at a YAML mapping path."""
+        declaration_path = tmp_path / "project_contract.yml"
+        declaration_path.write_text(
+            "steps:\n"
+            "  - id: sample-step\n"
+            "    class: manual\n"
+            "    minimum: '0.89.0'\n"
+            "    title: t\n"
+            "    adoption_steps: [s]\n"
+            "    content_check:\n"
+            "      targets:\n"
+            "        - path: docker-compose.yml\n"
+            "          yaml_path: services.backend.user\n"
+            "          yaml_equals: '${DOCKER_UID:-1000}:${DOCKER_GID:-1000}'\n",
+            encoding="utf-8",
+        )
+
+        check = load_project_contract_vintage(declaration_path).steps[0].content_check
+        assert check is not None
+        target = check.targets[0]
+
+        assert target.yaml_path == "services.backend.user"
+        assert target.yaml_equals == "${DOCKER_UID:-1000}:${DOCKER_GID:-1000}"
+        assert target.contains is None
+        assert target.sha256 is None
+
+    def test_package_step_parses_its_core_release(self, tmp_path: Path) -> None:
+        """A package-only step declares the core release that carries it."""
+        declaration_path = tmp_path / "project_contract.yml"
+        declaration_path.write_text(
+            "steps:\n"
+            "  - id: sample-step\n"
+            "    class: package\n"
+            "    package_minimum: '0.90.0'\n"
+            "    minimum: '0.89.0'\n"
+            "    title: t\n"
+            "    adoption_steps: [s]\n",
+            encoding="utf-8",
+        )
+
+        step = load_project_contract_vintage(declaration_path).steps[0]
+
+        assert step.step_class == "package"
+        assert step.package_minimum == "0.90.0"
+        assert step.content_check is None
+
+    def test_multi_target_content_check_parses(self, tmp_path: Path) -> None:
+        """A check may declare one target per file a lane spans."""
+        declaration_path = tmp_path / "project_contract.yml"
+        declaration_path.write_text(
+            "steps:\n"
+            "  - id: sample-step\n"
+            "    class: manual\n"
+            "    minimum: '0.89.0'\n"
+            "    title: t\n"
+            "    adoption_steps: [s]\n"
+            "    content_check:\n"
+            "      requires_modules: [orgs]\n"
+            "      targets:\n"
+            "        - path: tests/conftest.py\n"
+            "          contains: TENANT_ISOLATION\n"
+            "        - path: '{package}/settings/production.py'\n"
+            "          contains: allow_bypass_rls\n",
+            encoding="utf-8",
+        )
+
+        declaration = load_project_contract_vintage(declaration_path)
+
+        check = declaration.steps[0].content_check
+        assert check is not None
+        assert [target.path for target in check.targets] == [
+            "tests/conftest.py",
+            "{package}/settings/production.py",
+        ]
+        assert [target.contains for target in check.targets] == [
+            "TENANT_ISOLATION",
+            "allow_bypass_rls",
+        ]
+        assert check.requires_modules == ("orgs",)

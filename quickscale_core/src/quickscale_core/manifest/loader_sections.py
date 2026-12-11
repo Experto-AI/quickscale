@@ -18,7 +18,14 @@ from quickscale_core.contracts.module_options import (
     resolve_adoption_step_tokens,
 )
 from quickscale_core.manifest.loader_errors import ManifestError
+from quickscale_core.manifest._loader_contract_checks import (
+    _parse_contract_content_check,
+)
+from quickscale_core.manifest.loader_railway import (
+    _parse_railway_service_settings,
+)
 from quickscale_core.manifest.schema import (
+    CONTRACT_STEP_CLASSES,
     MANAGED_FILE_ROOT_PREFIX,
     ConfigOption,
     ContractVintage,
@@ -588,12 +595,49 @@ def _parse_project_contract_step_body(
         raw_step.get("adoption_steps"), label
     )
 
+    step_class = _parse_contract_step_class(raw_step.get("class"), label)
+    content_check = _parse_contract_content_check(raw_step.get("content_check"), label)
+    # A manual step is adopted only by proving its user-owned target carries
+    # the change; without a check its adoption cannot be verified.
+    if step_class == "manual" and content_check is None:
+        raise ManifestError(f"'{label}.content_check' is required for a manual step")
+
+    package_minimum_raw = raw_step.get("package_minimum")
+    if step_class == "package":
+        if content_check is not None:
+            raise ManifestError(
+                f"'{label}.content_check' is not valid for a package step: the "
+                "installed quickscale-core pin is its proof"
+            )
+        package_minimum = _validate_declared_minimum(
+            package_minimum_raw, f"'{label}.package_minimum'"
+        )
+    elif package_minimum_raw is not None:
+        raise ManifestError(
+            f"'{label}.package_minimum' is only valid for a package step"
+        )
+    else:
+        package_minimum = None
+
     return ProjectContractStep(
         id=step_id,
         minimum=minimum,
         title=title,
+        step_class=step_class,
         manual_adoption_steps=adoption_steps,
+        content_check=content_check,
+        package_minimum=package_minimum,
     )
+
+
+def _parse_contract_step_class(raw_class: Any, label: str) -> str:
+    """Parse a step's ownership class, refusing a missing or unknown value."""
+    if not isinstance(raw_class, str) or raw_class not in CONTRACT_STEP_CLASSES:
+        allowed = ", ".join(sorted(CONTRACT_STEP_CLASSES))
+        raise ManifestError(
+            f"'{label}.class' must be one of {allowed} (got {raw_class!r})"
+        )
+    return raw_class
 
 
 def _parse_required_adoption_steps(adoption_raw: Any, label: str) -> list[str]:
@@ -645,4 +689,7 @@ def _parse_project_contract_vintage(data: dict[str, Any]) -> ProjectContractVint
 
         steps.append(_parse_project_contract_step_body(raw_step, label, step_id))
 
-    return ProjectContractVintage(steps=steps)
+    return ProjectContractVintage(
+        steps=steps,
+        railway=_parse_railway_service_settings(data),
+    )

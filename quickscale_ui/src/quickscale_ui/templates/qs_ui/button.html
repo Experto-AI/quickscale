@@ -1,0 +1,1 @@
+{% if href %}<a class="{{ classes }}" href="{{ href }}"{{ attributes }}>{{ content }}</a>{% else %}<button class="{{ classes }}" type="{{ button_type }}"{{ attributes }}{% if disabled %} disabled aria-disabled="true"{% endif %}>{{ content }}</button>{% endif %}

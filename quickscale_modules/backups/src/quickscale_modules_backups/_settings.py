@@ -23,20 +23,20 @@ def build_policy_snapshot_from_settings() -> BackupPolicySnapshot:
     ``AppConfig.ready()`` rather than naming a backups setting itself.
     """
     return BackupPolicySnapshot(
-        retention_days=int(settings.QUICKSCALE_BACKUPS_RETENTION_DAYS),
-        naming_prefix=str(settings.QUICKSCALE_BACKUPS_NAMING_PREFIX),
-        target_mode=str(settings.QUICKSCALE_BACKUPS_TARGET_MODE),
-        local_directory=str(settings.QUICKSCALE_BACKUPS_LOCAL_DIRECTORY),
-        remote_bucket_name=str(settings.QUICKSCALE_BACKUPS_REMOTE_BUCKET_NAME),
-        remote_prefix=str(settings.QUICKSCALE_BACKUPS_REMOTE_PREFIX),
-        remote_endpoint_url=str(settings.QUICKSCALE_BACKUPS_REMOTE_ENDPOINT_URL),
-        remote_region_name=str(settings.QUICKSCALE_BACKUPS_REMOTE_REGION_NAME),
+        retention_days=int(settings.QS_BACKUPS_RETENTION_DAYS),
+        naming_prefix=str(settings.QS_BACKUPS_NAMING_PREFIX),
+        target_mode=str(settings.QS_BACKUPS_TARGET_MODE),
+        local_directory=str(settings.QS_BACKUPS_LOCAL_DIRECTORY),
+        remote_bucket_name=str(settings.QS_BACKUPS_REMOTE_BUCKET_NAME),
+        remote_prefix=str(settings.QS_BACKUPS_REMOTE_PREFIX),
+        remote_endpoint_url=str(settings.QS_BACKUPS_REMOTE_ENDPOINT_URL),
+        remote_region_name=str(settings.QS_BACKUPS_REMOTE_REGION_NAME),
         remote_access_key_id_env_var=str(
-            settings.QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID_ENV_VAR
+            settings.QS_BACKUPS_REMOTE_ACCESS_KEY_ID_ENV_VAR
         ),
         remote_secret_access_key_env_var=str(
-            settings.QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY_ENV_VAR
+            settings.QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY_ENV_VAR
         ),
-        automation_enabled=bool(settings.QUICKSCALE_BACKUPS_AUTOMATION_ENABLED),
-        schedule=str(settings.QUICKSCALE_BACKUPS_SCHEDULE),
+        automation_enabled=bool(settings.QS_BACKUPS_AUTOMATION_ENABLED),
+        schedule=str(settings.QS_BACKUPS_SCHEDULE),
     )

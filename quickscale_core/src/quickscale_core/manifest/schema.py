@@ -14,6 +14,31 @@ from typing import Any, Literal
 #: boundary enforced by the loader and assembler.
 MANAGED_FILE_ROOT_PREFIX = "quickscale_managed/"
 
+#: The ownership classes a generated-project contract step may declare.
+#: ``managed`` is written by ``quickscale apply``/``update``,
+#: ``region`` is refreshed inside a marker-paired region, ``manual`` is a
+#: user-owned file the operator edits and verifies, ``package`` is a change
+#: that reaches the project only through the installed ``quickscale-core``
+#: lockstep pin, and ``informational`` records a change with no generated-project
+#: runtime behavior (tests, docs, CI pins, or lockfiles).
+CONTRACT_STEP_CLASSES = frozenset(
+    {"managed", "region", "manual", "package", "informational"}
+)
+
+#: The classes an apply/update run writes and records without the bulk
+#: confirmation flag.  A project whose only unadopted steps are
+#: these is not blocked: the deterministic write is the adoption.
+MECHANICAL_CONTRACT_STEP_CLASSES = frozenset({"managed", "region"})
+
+#: The kit compatibility contracts this QuickScale release supports.
+#: A module declares exactly one as the manifest's top-level ``ui_contract``
+#: field.  The value is an opaque ``vN`` identifier bumped only when the kit
+#: removes or renames a component, variant, or tag argument; each release
+#: supports exactly one contract, and a module declaring another fails
+#: generation (design system § 8, decision 9).
+CURRENT_UI_CONTRACT = "v1"
+SUPPORTED_UI_CONTRACTS = frozenset({CURRENT_UI_CONTRACT})
+
 
 @dataclass(frozen=True)
 class ManagedFileDeclaration:
@@ -97,7 +122,6 @@ class ContractVintage:
     behind the module's contract and should follow
     ``manual_adoption_steps`` before the module is fully supported.
 
-    This is the additive metadata block that powers SA10.2 detection:
     ``quickscale status`` compares each installed module's declared step
     id against the project's recorded ids and surfaces the gap.
 
@@ -121,45 +145,189 @@ class ContractVintage:
     id: str | None = None
 
 
+@dataclass(frozen=True)
+class ContentCheckTarget:
+    """One project file a manual adoption step's check verifies.
+
+    A check declares one or more targets, and the step is satisfied only
+    while every applicable target carries its declared change.  Exactly one
+    of ``contains``, ``sha256``, ``logging_handlers_require_filter``,
+    ``manifest_enabled_setting`` and the ``yaml_path``/``yaml_equals`` pair is
+    declared per target, so each target has one meaning and never passes on an
+    ambiguous comparison.
+
+    Attributes:
+        path: Project-relative target, with ``{package}`` standing in for
+            the generated project's Python package where needed.
+        contains: Text the target must contain.  ``{package}`` is
+            substituted from the project's Python package like the path.
+        sha256: Hex SHA-256 digest the target must match.
+        logging_handlers_require_filter: Name of a logging filter every
+            handler in every module-level ``LOGGING`` block of the target
+            must list.  The target must be Python whose ``LOGGING`` value is
+            a dict literal with a dict-literal ``handlers`` mapping; anything
+            the check cannot prove, such as a reference to ``LOGGING``
+            outside its assignment or a dict unpacking, fails closed.
+        manifest_enabled_setting: The Django setting name the target
+            manifest's effective ``enabled`` option must declare.  The target
+            is parsed through the authoritative module-manifest loader, so
+            comments, quoting and line endings do not affect the comparison
+            and a differently named setting fails.
+        yaml_path: Dot-separated mapping path in a YAML target, such as
+            ``services.backend.user``.  Declared with ``yaml_equals``; both
+            fields are one check mode, so a commented-out or differently
+            owned mapping entry cannot satisfy it.
+        yaml_equals: The string the value at ``yaml_path`` must equal.
+        optional: A target a project is not required to carry, such as a
+            user-owned page only fresh generations emit.  A present target is
+            still checked; only its absence proves nothing to migrate.
+    """
+
+    path: str
+    contains: str | None = None
+    sha256: str | None = None
+    logging_handlers_require_filter: str | None = None
+    optional: bool = False
+    manifest_enabled_setting: str | None = None
+    yaml_path: str | None = None
+    yaml_equals: str | None = None
+
+
+@dataclass(frozen=True)
+class ContractContentCheck:
+    """A verifiable content or hash check for a manual adoption step.
+
+    A ``manual`` step names one or more user-owned generated files the
+    operator edits; the check says how a later verifier can prove every named
+    target carries the change.  A step is satisfied only while every
+    applicable target verifies, so a check that spans a lane — the orgs
+    tenant-isolation tests, Makefile target, CI job, and production settings —
+    cannot pass on one file alone.
+
+    Attributes:
+        targets: The project files this check verifies, in declaration order.
+            A check declares at least one target; the loader refuses an empty
+            list.
+        requires_modules: Installed modules that make the check applicable.
+            Empty means every project is checked.  A check for a
+            module-specific surface, such as the orgs tenant-isolation lane,
+            names its module so a project that does not install it is not
+            asked to carry it.  A module-scoped check is re-verified even
+            after its step id is recorded, because a safety contract can be
+            absent while the id is present.
+    """
+
+    targets: tuple[ContentCheckTarget, ...]
+    requires_modules: tuple[str, ...] = ()
+
+
+#: The restart policies Railway's ``ServiceInstanceUpdateInput`` accepts.
+RAILWAY_RESTART_POLICY_TYPES = frozenset({"ALWAYS", "NEVER", "ON_FAILURE"})
+
+
+@dataclass(frozen=True)
+class RailwayServiceSettings:
+    """The generated project's Railway service-instance settings.
+
+    Declared once in the packaged generated-project contract.  ``quickscale
+    deploy railway`` applies these values through Railway's public API before
+    it uploads, so the project contract is their single source and the retired
+    ``railway.json`` template no longer carries a copy.  The keys ``builder``
+    and ``dockerfilePath`` are deliberately absent: Railway detects the root
+    Dockerfile, and the deploy reads them back for its operator evidence.
+
+    Attributes:
+        start_command: The service's start command (``./start.sh``).
+        pre_deploy_command: The pre-deploy command argv
+            (``("./predeploy.sh",)``), applied as Railway's ``[String!]``.
+        healthcheck_path: The readiness path Railway gates promotion on
+            (``/ready/``).
+        healthcheck_timeout: The readiness timeout in seconds.
+        restart_policy_type: One of :data:`RAILWAY_RESTART_POLICY_TYPES`.
+        restart_policy_max_retries: The restart retry budget.
+    """
+
+    start_command: str
+    pre_deploy_command: tuple[str, ...]
+    healthcheck_path: str
+    healthcheck_timeout: int
+    restart_policy_type: str
+    restart_policy_max_retries: int
+
+    def api_input(self) -> dict[str, object]:
+        """Return the settings under Railway's API input field names."""
+        return {
+            "startCommand": self.start_command,
+            "preDeployCommand": list(self.pre_deploy_command),
+            "healthcheckPath": self.healthcheck_path,
+            "healthcheckTimeout": self.healthcheck_timeout,
+            "restartPolicyType": self.restart_policy_type,
+            "restartPolicyMaxRetries": self.restart_policy_max_retries,
+        }
+
+
 @dataclass
 class ProjectContractStep:
     """One generated-project contract change and its adoption steps.
 
-    SA207 declares every template contract change once, at the project
-    level, instead of copying adoption prose into each module manifest.
+    Each template contract change is declared once at the project level,
+    instead of copying adoption prose into each module manifest.
+
+    The ownership class says how an existing project adopts the change: a
+    ``managed`` file is rewritten by ``quickscale apply``/``update``,
+    a ``region`` file is refreshed in its marker pair, a ``manual`` file is
+    edited by the operator, a ``package`` step is proven by the project's
+    installed ``quickscale-core`` lockstep pin, and an
+    ``informational`` step changes no generated-project runtime behavior.  A
+    ``manual`` step always declares a check and adoption records it only after
+    the target verifies.
 
     Attributes:
-        id: Stable identifier for the change (e.g. ``"sa201-throttling"``).
+        id: Stable identifier for the change.
         minimum: Minimum ``project_contract`` version that satisfies the
             step.  A project below it is behind this step.
         title: One-line summary shown before the adoption steps.
+        step_class: One of :data:`CONTRACT_STEP_CLASSES`.
         manual_adoption_steps: Human-readable steps an existing project
             follows to catch up.
+        content_check: The verifiable check a ``manual`` step declares.
+        package_minimum: For a ``package`` step, the minimum installed
+            ``quickscale-core`` version that carries the change.  The project's
+            declared lockstep pin is compared against it, so the step records
+            with no confirmation flag once the pin carries this release.
     """
 
     id: str
     minimum: str
     title: str
+    step_class: str
     manual_adoption_steps: list[str] = field(default_factory=list)
+    content_check: ContractContentCheck | None = None
+    package_minimum: str | None = None
 
 
 @dataclass
 class ProjectContractVintage:
-    """The generated-project contract vintage declaration (SA207).
+    """The generated-project contract vintage declaration.
 
     Declares each template contract change once, with its adoption steps.
     Loaded from the packaged ``data/project_contract.yml``.
 
     Attributes:
         steps: Ordered declared contract steps.
+        railway: The Railway service-instance settings ``deploy railway``
+            applies through the public API, or ``None`` for a declaration
+            that predates the typed block.  The deploy refuses to mutate a
+            service without it.
     """
 
     steps: list[ProjectContractStep] = field(default_factory=list)
+    railway: RailwayServiceSettings | None = None
 
 
 @dataclass
 class ModuleOperations:
-    """A module's own operations text (SA286).
+    """A module's own operations text.
 
     Populated from the top-level ``operations`` section: the module names the
     operator-facing section (``title``), authors its Markdown body (``text``),
@@ -190,32 +358,21 @@ class ModuleOperations:
 
 @dataclass
 class FrontendResources:
-    """A module's frontend resource contract for the managed theme hook.
+    """A retired module frontend resource contract, retained for compatibility.
 
     Populated from the top-level ``frontend_resources`` section.  ``paths``
-    maps a resource name the theme may reference (``stats``) to that
-    resource's module-relative API subpath (``stats/``), and ``payload_types``
-    maps a response type name (``CrmStats``) to its fields and TypeScript
-    types (``contacts: number``).
+    maps a resource name (``stats``) to that resource's module-relative API
+    subpath (``stats/``), and ``payload_types`` maps a response type name
+    (``CrmStats``) to its fields and TypeScript types (``contacts: number``).
 
-    A path may carry ``{parameter}`` placeholders (``members/{membershipId}/role/``);
-    the managed hook renders a typed builder for it instead of a string, so a
-    path with a runtime identifier has one generated home too.  A payload type
-    is either a field mapping (rendered as an interface) or a union expression
-    string (rendered as a type alias); a field maps a field name to a scalar,
-    a declared type name, an array of either, or a nullable form, and an
-    optional field appends ``?`` to its name.
-
-    The generated project's managed ``frontend/src/quickscaleSeam.hooks.ts``
-    renders these declarations for the shipped module set, so a module
-    resource path or payload shape has one generated home and a module release
-    that changes one changes no user-owned theme file.
+    The retired SPA's managed ``frontend/src/quickscaleSeam.hooks.ts`` once
+    rendered these declarations; the SPA is retired and the file is no longer
+    emitted, so no current code consumes the section.  The field remains in the
+    schema, with these validation rules, until the naming release removes it.
 
     Attributes:
         paths: Resource name -> module-relative API subpath, in declaration
-            order.  A subpath is appended to the module's ``moduleApiPaths``
-            base, never written by a user-owned file.  A value with a
-            ``{parameter}`` placeholder renders as a builder function.
+            order.
         payload_types: Type name -> ordered field name/type pairs, or a
             union expression string, in declaration order.  A field type is a
             scalar (``string``, ``number``, ``boolean``), a declared type
@@ -225,6 +382,32 @@ class FrontendResources:
 
     paths: dict[str, str] = field(default_factory=dict)
     payload_types: dict[str, dict[str, str] | str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class IslandDeclaration:
+    """One custom-element island a module declares.
+
+    Declared in the top-level ``islands`` list: ``tag`` is the custom-element
+    name the module defines (``qs-<module>-<purpose>``) and ``entry`` is the
+    module-relative file that registers it.  The declaration is the manifest's
+    source for the island's Vite entry, and ``quickscale check`` proves the
+    entry resolves inside the installed module and that the tag is unique
+    across installed modules.  The manifest carries no per-island options:
+    props travel on the element's ``data-qs-props`` attribute and each tag owns
+    one entry file.
+
+    Attributes:
+        tag: The custom-element name, lowercase ASCII with a hyphen and
+            prefixed by the manifest's own module stem.
+        entry: The module-relative file that defines and registers the
+            element, for example ``islands/plan_picker.tsx``.  Its existence
+            is checked against the installed module, never at load time, so an
+            embedded historical copy stays readable.
+    """
+
+    tag: str
+    entry: str
 
 
 @dataclass(frozen=True)
@@ -254,8 +437,8 @@ class MakeTarget:
 class ProjectBlocks:
     """A module's generated-project blocks outside its Django package.
 
-    Populated from the top-level ``project_blocks`` section.  Each field is a
-    contribution the generated project's user-owned root files carry inside
+    Populated from the top-level ``project_blocks`` section.  Most fields are
+    a contribution the generated project's user-owned root files carry inside
     one managed region, so a module owns the behavior and core names no
     module:
 
@@ -266,6 +449,11 @@ class ProjectBlocks:
       ``Makefile``;
     * ``compose_env`` names options whose resolved environment-variable names
       pass through the backend service environment in ``docker-compose.yml``.
+
+    ``serving_strip_env`` is the one field with no managed region: it names
+    the privileged environment variables the generated ``start.sh`` removes
+    before any Django import, so the module manifest is the one home of a
+    serving-strip name.
 
     Text blocks may carry the project-context tokens
     ``{package_name}``, ``{postgres_version}``,
@@ -279,6 +467,7 @@ class ProjectBlocks:
     make_test_env: dict[str, str] = field(default_factory=dict)
     compose_env: tuple[str, ...] = ()
     ci_test_env: dict[str, str] = field(default_factory=dict)
+    serving_strip_env: tuple[str, ...] = ()
 
 
 @dataclass
@@ -288,6 +477,15 @@ class ModuleManifest:
     name: str
     version: str
     description: str = ""
+    ui_contract: str | None = None
+    """The kit compatibility contract this module renders against.
+
+    Declared as the top-level ``ui_contract: v1`` in ``module.yml``.  A shipped
+    manifest must declare a supported value (:data:`SUPPORTED_UI_CONTRACTS`);
+    generation refuses one that is missing or unsupported, because a module's
+    templates may use only the kit contract the embedding release supports.
+    ``None`` marks a manifest authored before the field or an embedded
+    historical copy, which stays readable for status and upgrade."""
     mutable_options: dict[str, ConfigOption] = field(default_factory=dict)
     immutable_options: dict[str, ConfigOption] = field(default_factory=dict)
     required_modules: list[str] = field(default_factory=list)
@@ -301,10 +499,18 @@ class ModuleManifest:
     it; see :class:`ModuleOperations`."""
 
     frontend_resources: FrontendResources | None = None
-    """The module's frontend resource contract, or ``None`` when absent.
+    """The module's retired frontend resource contract, or ``None`` when absent.
 
-    The generated project's managed ``quickscaleSeam.hooks.ts`` renders it;
-    see :class:`FrontendResources`."""
+    Retained for compatibility until the naming release removes it; see
+    :class:`FrontendResources`."""
+
+    islands: tuple[IslandDeclaration, ...] = ()
+    """The module's declared custom-element islands.
+
+    Empty when the manifest declares none.  Each declaration is the
+    manifest's source for one Vite entry, and ``quickscale check`` proves each
+    entry resolves inside the installed module and each tag is unique across
+    modules; see :class:`IslandDeclaration`."""
 
     project_blocks: ProjectBlocks | None = None
     """The module's declared generated-project blocks, or ``None`` when absent.
@@ -325,7 +531,7 @@ class ModuleManifest:
     """
 
     # ------------------------------------------------------------------ #
-    # Derivation metadata (T2.3+)
+    # Derivation metadata
     #
     # These optional fields carry the derivation/validation rules that
     # instruct the resolver how to normalise, validate, project settings,
@@ -385,7 +591,7 @@ class ModuleManifest:
     scopes."""
 
     # ------------------------------------------------------------------ #
-    # Contract-vintage metadata (SA10.2)
+    # Contract-vintage metadata
     #
     # This optional field carries the module's contract-vintage step —
     # its id, minimum, and the manual-adoption steps an existing project

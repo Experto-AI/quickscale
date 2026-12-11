@@ -1,5 +1,6 @@
 """Unit tests for CRM module API views"""
 
+import re
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,7 @@ from django.urls import reverse
 from django.shortcuts import resolve_url
 from rest_framework import status
 
+from quickscale_core.runtime.settings import compose_rest_framework
 from quickscale_modules_crm.models import Deal, Stage
 from quickscale_modules_orgs._constants import ACTIVE_ORG_SESSION_KEY
 from quickscale_modules_orgs.current_org import org_scope
@@ -46,6 +48,15 @@ def _activate_org_in_session(client, organization):
     session = client.session
     session[ACTIVE_ORG_SESSION_KEY] = str(organization.id)
     session.save()
+
+
+def _generated_rest_framework() -> dict[str, object]:
+    """Return the ``REST_FRAMEWORK`` a generated project composes here."""
+    return compose_rest_framework(
+        settings.REST_FRAMEWORK,
+        use_x_forwarded_for=False,
+        trusted_proxy_count=0,
+    )
 
 
 def _perform_api_request(client, method, url, data=None):
@@ -152,6 +163,19 @@ class TestCRMDashboardView:
         response = client.get(reverse("quickscale_crm:dashboard"))
 
         assert response.status_code == status.HTTP_200_OK
+        content = response.content.decode("utf-8")
+        assert "{{" not in content
+        assert 'class="qs-card"' in content
+        assert 'class="qs-empty"' in content
+        assert "list-disc" in content
+        assert "quickscale_crm/css/crm.css" not in content
+        for heading in (
+            "Deals by Stage",
+            "Recent Contacts",
+            "Recent Deals",
+            "API Endpoints",
+        ):
+            assert re.search(rf"<h2>\s*{re.escape(heading)}\s*</h2>", content), heading
 
 
 @pytest.mark.django_db
@@ -279,7 +303,7 @@ class TestCRMAPIPermissions:
         with org_scope(organization):
             assert DealNote.objects.count() == before
 
-    @override_settings(QUICKSCALE_CRM_API_ENABLED=False, REST_FRAMEWORK={})
+    @override_settings(QS_CRM_API_ENABLED=False, REST_FRAMEWORK={})
     def test_api_root_returns_404_when_api_disabled(
         self,
         api_client,
@@ -434,7 +458,7 @@ class TestCRMAPIPermissions:
             payload,
         )
 
-    @override_settings(QUICKSCALE_CRM_API_ENABLED=False, REST_FRAMEWORK={})
+    @override_settings(QS_CRM_API_ENABLED=False, REST_FRAMEWORK={})
     @pytest.mark.parametrize(
         "route_name",
         [
@@ -465,7 +489,7 @@ class TestCRMAPIPermissions:
             url,
         )
 
-    @override_settings(QUICKSCALE_CRM_API_ENABLED=False, REST_FRAMEWORK={})
+    @override_settings(QS_CRM_API_ENABLED=False, REST_FRAMEWORK={})
     @pytest.mark.parametrize(
         ("route_name", "method", "payload"),
         [
@@ -509,7 +533,7 @@ class TestCRMAPIPermissions:
             payload,
         )
 
-    @override_settings(QUICKSCALE_CRM_API_ENABLED=False, REST_FRAMEWORK={})
+    @override_settings(QS_CRM_API_ENABLED=False, REST_FRAMEWORK={})
     @pytest.mark.parametrize(
         ("route_name", "payload_factory"),
         [
@@ -556,7 +580,7 @@ class TestCRMAPIPermissions:
             payload,
         )
 
-    @override_settings(QUICKSCALE_CRM_API_ENABLED=False)
+    @override_settings(QS_CRM_API_ENABLED=False)
     @override_settings(
         MIDDLEWARE=DASHBOARD_SAAS_TEST_MIDDLEWARE,
         TEMPLATES=DASHBOARD_TEST_TEMPLATES,
@@ -751,7 +775,7 @@ class TestContactViewSet:
 
         assert response.status_code == status.HTTP_200_OK
 
-    @override_settings(QUICKSCALE_CRM_API_ENABLED=False, REST_FRAMEWORK={})
+    @override_settings(QS_CRM_API_ENABLED=False, REST_FRAMEWORK={})
     def test_contact_list_returns_404_when_api_disabled(
         self, authenticated_client, contact
     ):
@@ -795,6 +819,23 @@ class TestStageViewSet:
         response = authenticated_client.post(reverse("quickscale_crm:stage_list"), data)
         assert response.status_code == status.HTTP_201_CREATED
         assert response.data["name"] == "Proposal"
+
+    def test_delete_stage_with_deals_answers_409(
+        self, authenticated_client, stage, deal
+    ):
+        """A protected stage delete is a declared conflict, not a 500."""
+        with override_settings(REST_FRAMEWORK=_generated_rest_framework()):
+            response = authenticated_client.delete(
+                reverse("quickscale_crm:stage_detail", args=[stage.id])
+            )
+
+        assert response.status_code == status.HTTP_409_CONFLICT
+        assert response.data["error"] == {
+            "code": "crm_conflict",
+            "message": "The record is still referenced and cannot be deleted.",
+        }
+        with org_scope(stage.organization):
+            assert Stage.all_objects.filter(pk=stage.pk).exists()
 
 
 @pytest.mark.django_db
@@ -1038,7 +1079,7 @@ class TestDealViewSet:
 class TestCRMPageSizeSettings:
     """Tests for CRM module-owned page size settings."""
 
-    @override_settings(QUICKSCALE_CRM_CONTACTS_PER_PAGE=1, REST_FRAMEWORK={})
+    @override_settings(QS_CRM_CONTACTS_PER_PAGE=1, REST_FRAMEWORK={})
     def test_contact_list_respects_contacts_per_page_setting(
         self, authenticated_client, company, staff_personal_org
     ):
@@ -1065,7 +1106,7 @@ class TestCRMPageSizeSettings:
         assert response.status_code == status.HTTP_200_OK
         assert len(response.data) == 1
 
-    @override_settings(QUICKSCALE_CRM_DEALS_PER_PAGE=1, REST_FRAMEWORK={})
+    @override_settings(QS_CRM_DEALS_PER_PAGE=1, REST_FRAMEWORK={})
     def test_deal_list_respects_deals_per_page_setting(
         self, authenticated_client, contact, stage, user, staff_personal_org
     ):
@@ -1102,43 +1143,43 @@ class TestCRMPageSizeReadsDeclaredSetting:
     before a request runs, so the paginators carry no validation of their own.
     """
 
-    @override_settings(QUICKSCALE_CRM_CONTACTS_PER_PAGE=33)
+    @override_settings(QS_CRM_CONTACTS_PER_PAGE=33)
     def test_contact_page_size_reads_the_setting(self) -> None:
         from quickscale_modules_crm.views import ContactPagination
 
         assert ContactPagination().get_page_size(None) == 33
 
-    @override_settings(QUICKSCALE_CRM_DEALS_PER_PAGE=44)
+    @override_settings(QS_CRM_DEALS_PER_PAGE=44)
     def test_deal_page_size_reads_the_setting(self) -> None:
         from quickscale_modules_crm.views import DealPagination
 
         assert DealPagination().get_page_size(None) == 44
 
-    @override_settings(QUICKSCALE_CRM_TAGS_PER_PAGE=11)
+    @override_settings(QS_CRM_TAGS_PER_PAGE=11)
     def test_tag_page_size_reads_the_setting(self) -> None:
         from quickscale_modules_crm.views import TagPagination
 
         assert TagPagination().get_page_size(None) == 11
 
-    @override_settings(QUICKSCALE_CRM_COMPANIES_PER_PAGE=12)
+    @override_settings(QS_CRM_COMPANIES_PER_PAGE=12)
     def test_company_page_size_reads_the_setting(self) -> None:
         from quickscale_modules_crm.views import CompanyPagination
 
         assert CompanyPagination().get_page_size(None) == 12
 
-    @override_settings(QUICKSCALE_CRM_STAGES_PER_PAGE=13)
+    @override_settings(QS_CRM_STAGES_PER_PAGE=13)
     def test_stage_page_size_reads_the_setting(self) -> None:
         from quickscale_modules_crm.views import StagePagination
 
         assert StagePagination().get_page_size(None) == 13
 
-    @override_settings(QUICKSCALE_CRM_CONTACT_NOTES_PER_PAGE=14)
+    @override_settings(QS_CRM_CONTACT_NOTES_PER_PAGE=14)
     def test_contact_note_page_size_reads_the_setting(self) -> None:
         from quickscale_modules_crm.views import ContactNotePagination
 
         assert ContactNotePagination().get_page_size(None) == 14
 
-    @override_settings(QUICKSCALE_CRM_DEAL_NOTES_PER_PAGE=15)
+    @override_settings(QS_CRM_DEAL_NOTES_PER_PAGE=15)
     def test_deal_note_page_size_reads_the_setting(self) -> None:
         from quickscale_modules_crm.views import DealNotePagination
 
@@ -1149,7 +1190,7 @@ class TestCRMPageSizeReadsDeclaredSetting:
 class TestCRMSecondaryListPagination:
     """Every CRM list pages through core's paginator (rule 9)."""
 
-    @override_settings(QUICKSCALE_CRM_TAGS_PER_PAGE=1)
+    @override_settings(QS_CRM_TAGS_PER_PAGE=1)
     def test_tag_list_respects_tags_per_page_setting(
         self, authenticated_client, staff_personal_org
     ):
@@ -1164,7 +1205,7 @@ class TestCRMSecondaryListPagination:
         assert response.status_code == status.HTTP_200_OK
         assert len(response.data) == 1
 
-    @override_settings(QUICKSCALE_CRM_CONTACT_NOTES_PER_PAGE=1)
+    @override_settings(QS_CRM_CONTACT_NOTES_PER_PAGE=1)
     def test_contact_notes_action_respects_contact_notes_per_page_setting(
         self, authenticated_client, contact, staff_user, staff_personal_org
     ):
@@ -1190,6 +1231,76 @@ class TestCRMSecondaryListPagination:
 
         assert response.status_code == status.HTTP_200_OK
         assert len(response.data) == 1
+
+
+@pytest.mark.django_db
+class TestCRMStableCollectionOrdering:
+    """Tied sort values page once, in primary-key order."""
+
+    @override_settings(QS_CRM_CONTACTS_PER_PAGE=2)
+    def test_contact_default_ordering_pages_tied_names_once(
+        self, authenticated_client, company, staff_personal_org
+    ):
+        """Contacts sharing both names page in pk order without repeats."""
+        from quickscale_modules_crm.models import Contact
+
+        with org_scope(staff_personal_org):
+            created = [
+                Contact.objects.create(
+                    first_name="Same",
+                    last_name="Tied",
+                    email=f"tied-{index}@example.com",
+                    company=company,
+                    organization=staff_personal_org,
+                )
+                for index in range(5)
+            ]
+        expected = sorted(contact.pk for contact in created)
+
+        seen: list[int] = []
+        for page in (1, 2, 3):
+            response = authenticated_client.get(
+                reverse("quickscale_crm:contact_list"), {"page": page}
+            )
+            assert response.status_code == status.HTTP_200_OK
+            seen.extend(row["id"] for row in response.data)
+
+        assert seen == expected
+
+    @override_settings(QS_CRM_COMPANIES_PER_PAGE=2)
+    def test_client_ordering_pages_tied_timestamps_once(
+        self, authenticated_client, staff_personal_org
+    ):
+        """A client-selected non-unique sort still ends on the primary key."""
+        from django.utils import timezone
+
+        from quickscale_modules_crm.models import Company
+
+        tied_at = timezone.now()
+        with org_scope(staff_personal_org):
+            created = [
+                Company.objects.create(
+                    name=f"Tied Company {index}",
+                    organization=staff_personal_org,
+                )
+                for index in range(5)
+            ]
+            Company.all_objects.filter(
+                pk__in=[company.pk for company in created]
+            ).update(created_at=tied_at)
+        expected = sorted(company.pk for company in created)
+
+        for ordering in ("created_at", "-created_at"):
+            seen: list[int] = []
+            for page in (1, 2, 3):
+                response = authenticated_client.get(
+                    reverse("quickscale_crm:company_list"),
+                    {"ordering": ordering, "page": page},
+                )
+                assert response.status_code == status.HTTP_200_OK
+                seen.extend(row["id"] for row in response.data)
+
+            assert seen == expected, f"ordering={ordering}"
 
 
 @pytest.mark.django_db
@@ -1238,7 +1349,7 @@ class TestF1110SoloDashboardNullOwnedCoverage:
         MIDDLEWARE=DASHBOARD_SAAS_TEST_MIDDLEWARE,
         TEMPLATES=DASHBOARD_TEST_TEMPLATES,
     )
-    @override_settings(QUICKSCALE_ORGS_MODE="solo")
+    @override_settings(QS_ORGS_MODE="solo")
     def test_solo_dashboard_deals_by_stage_shows_only_personal_org_deals(
         self, client, staff_user, org_a
     ):
@@ -1288,9 +1399,11 @@ class TestF1110SoloDashboardNullOwnedCoverage:
         content = response.content.decode("utf-8")
 
         # total_deals should include only the personal deal.
-        deals_section = content.split("Total Deals")[0]
-        deals_value = deals_section.rsplit("<h3>", 1)[-1].split("</h3>")[0].strip()
-        assert deals_value == "1", f"Expected total_deals=1, got {deals_value!r}"
+        deals_match = re.search(
+            r'data-crm-stat="deals"[^>]*>\s*(?P<value>\d+)\s*<', content
+        )
+        assert deals_match is not None, "dashboard must render the deals total"
+        assert deals_match.group("value") == "1"
 
         # total_deal_value should include the personal amount.
         assert "1,000" in content or "1000" in content
@@ -1299,7 +1412,7 @@ class TestF1110SoloDashboardNullOwnedCoverage:
         MIDDLEWARE=DASHBOARD_SAAS_TEST_MIDDLEWARE,
         TEMPLATES=DASHBOARD_TEST_TEMPLATES,
     )
-    @override_settings(QUICKSCALE_ORGS_MODE="solo")
+    @override_settings(QS_ORGS_MODE="solo")
     def test_solo_dashboard_recent_contacts_shows_personal_org_company_name(
         self, client, staff_user
     ):
@@ -1675,7 +1788,7 @@ class TestCRMStatsView:
             status.HTTP_200_OK,
         )
 
-    @override_settings(QUICKSCALE_CRM_API_ENABLED=False, REST_FRAMEWORK={})
+    @override_settings(QS_CRM_API_ENABLED=False, REST_FRAMEWORK={})
     def test_stats_returns_404_when_api_disabled(
         self,
         api_client,

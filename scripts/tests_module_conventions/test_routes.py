@@ -9,9 +9,9 @@ import pytest
 
 from scripts import check_module_conventions as checker
 from scripts.tests_module_conventions._support import (
+    REPO_ROOT,
     _corpus,
     _golden_module,
-    _seam_corpus,
     _violations,
     _webhook_module,
     _with_files,
@@ -32,6 +32,18 @@ def test_url_mount_control() -> None:
     manifest = dict(module.manifest)
     manifest["derivation"] = {"wiring_projections": []}
     assert _violations(checker.rule_7_urls, replace(module, manifest=manifest))
+
+
+def test_url_mount_accepts_a_pre_home_include() -> None:
+    """A module's URLconf may be mounted ahead of the shell (rule 7)."""
+    module = _golden_module()
+    manifest = copy.deepcopy(module.manifest)
+    for projection in manifest["derivation"]["wiring_projections"]:
+        if projection.get("wiring_field") == "url_includes":
+            projection["wiring_field"] = "pre_home_url_includes"
+            projection["expression"]["value"] = [["demo/", "quickscale_modules_demo.urls"]]
+            break
+    assert _violations(checker.rule_7_urls, replace(module, manifest=manifest)) == []
 
 
 def test_url_include_literal_control() -> None:
@@ -176,6 +188,106 @@ def test_url_chain_duplicate_control(
     assert _url_prefix_collision_violations(_corpus(alpha, beta, gamma)) == [
         "rule 7: modules 'alpha' and 'gamma' both mount URL prefix 'shared/' with different targets"
     ]
+
+
+def test_dev_proxy_mount_literal_control() -> None:
+    """Rule 7: a hand-listed module mount in the Vite config fails (SA487)."""
+    module = _golden_module()
+    vite_config = "generator/templates/themes/showcase_react/vite.config.ts"
+
+    literal = replace(
+        _corpus(module),
+        core_files={
+            vite_config: ("const proxy = {\n  '/demo': { target: 'http://localhost:8000' },\n}\n")
+        },
+    )
+    assert any(
+        "module 'demo' mount '/demo' is written as a dev-proxy route literal" in violation
+        for violation in checker.rule_7_urls(literal)
+    )
+
+    # A route-pattern spelling of the mount is still the mount written by
+    # hand.
+    route_pattern = replace(
+        _corpus(module),
+        core_files={vite_config: "proxy: { '^/demo/': {} }\n"},
+    )
+    assert any(
+        "dev-proxy route literal" in violation for violation in checker.rule_7_urls(route_pattern)
+    )
+
+    # The derived config imports the managed list and keeps only core routes.
+    derived = replace(
+        _corpus(module),
+        core_files={
+            vite_config: (
+                "import { QS_DEV_PROXY_ROUTES } from './src/quickscaleRoutes'\n"
+                "const proxy = { '/admin': { target: 'http://localhost:8000' } }\n"
+            )
+        },
+    )
+    assert checker.rule_7_urls(derived) == []
+
+    # A longer segment is not the module's mount.
+    longer = replace(
+        _corpus(module),
+        core_files={vite_config: "const proxy = { '/demoroll': {} }\n"},
+    )
+    assert checker.rule_7_urls(longer) == []
+
+    # A dotted sibling path is a distinct proxy key, not the mount.
+    dotted = replace(
+        _corpus(module),
+        core_files={vite_config: "const proxy = { '/demo.v2': {} }\n"},
+    )
+    assert checker.rule_7_urls(dotted) == []
+    assert checker.rule_7_urls(_corpus(module)) == []
+
+
+def test_dev_proxy_default_only_mount_control() -> None:
+    """Rule 7 sees a mount that only a projection's default declares (SA487)."""
+    module = _golden_module()
+    manifest = copy.deepcopy(module.manifest)
+    manifest["derivation"]["wiring_projections"] = [
+        {
+            "wiring_field": "url_includes",
+            "derivation_type": "conditional",
+            "expression": {"branches": {}},
+            "default": [["demo/", "quickscale_modules_demo.urls"]],
+        }
+    ]
+    vite_config = "generator/templates/themes/showcase_react/vite.config.ts"
+    literal = replace(module, manifest=manifest)
+    corpus_with_literal = replace(
+        _corpus(literal),
+        core_files={vite_config: "const proxy = { '/demo': {} }\n"},
+    )
+    assert any(
+        "dev-proxy route literal" in violation
+        for violation in checker.rule_7_urls(corpus_with_literal)
+    )
+
+
+def test_dev_proxy_option_scoped_mount_control() -> None:
+    """Rule 7 sees an option mount with the loader's default static type (SA487)."""
+    module = _golden_module()
+    manifest = copy.deepcopy(module.manifest)
+    manifest["derivation"]["option_derivations"]["cdn_url"]["wiring_projections"] = [
+        {
+            "wiring_field": "url_includes",
+            "expression": {"value": [["demo-preview/", "quickscale_modules_demo.urls"]]},
+        }
+    ]
+    vite_config = "generator/templates/themes/showcase_react/vite.config.ts"
+    literal = replace(module, manifest=manifest)
+    corpus_with_literal = replace(
+        _corpus(literal),
+        core_files={vite_config: "const proxy = { '/demo-preview': {} }\n"},
+    )
+    assert any(
+        "dev-proxy route literal" in violation
+        for violation in checker.rule_7_urls(corpus_with_literal)
+    )
 
 
 def test_theme_api_literal_control() -> None:
@@ -742,105 +854,6 @@ def test_authentication_classes_closed_world_controls() -> None:
         ),
     )
     assert _violations(checker.rule_9_http_apis, webhook_like) == []
-
-
-_SEAM = (
-    "{% load static quickscale_seam %}\n"
-    "{% seam_module_flags %}\n"
-    "{% seam_module_paths %}\n"
-    "{% seam_module_api_paths %}\n"
-)
-
-
-def test_theme_seam_control() -> None:
-    good = _SEAM
-    assert checker.rule_31_theme_seam(_seam_corpus(good)) == []
-    missing = _seam_corpus("{% load static quickscale_seam %}\n{% seam_module_flags %}\n")
-    assert any("does not render" in violation for violation in checker.rule_31_theme_seam(missing))
-    missing_api_paths = _seam_corpus(
-        "{% load static quickscale_seam %}\n{% seam_module_flags %}\n{% seam_module_paths %}\n"
-    )
-    assert any(
-        "does not render {% seam_module_api_paths %}" in violation
-        for violation in checker.rule_31_theme_seam(missing_api_paths)
-    )
-    unloaded = _seam_corpus("{% seam_module_flags %}\n{% seam_module_paths %}\n")
-    assert any(
-        "does not load the quickscale_seam tag library" in violation
-        for violation in checker.rule_31_theme_seam(unloaded)
-    )
-    literal_line = _seam_corpus('{% seam_module_flags %}\n"demo": true,\n{% seam_module_paths %}\n')
-    assert any(
-        "names module 'demo' literally" in violation
-        for violation in checker.rule_31_theme_seam(literal_line)
-    )
-    bare_key = _seam_corpus("{% seam_module_flags %}\ndemo: true,\n{% seam_module_paths %}\n")
-    assert any("bare key" in violation for violation in checker.rule_31_theme_seam(bare_key))
-    absolute_mount = _seam_corpus("{% seam_module_flags %}\n{% seam_module_paths %}\n'/demo/'")
-    assert any(
-        "names module 'demo' literally" in violation
-        for violation in checker.rule_31_theme_seam(absolute_mount)
-    )
-    empty_core = _corpus(_golden_module())
-    assert checker.rule_31_theme_seam(empty_core) == []
-    missing_template = replace(empty_core, core_files={"other.py": "x\n"})
-    assert any(
-        "carries no theme index.html.j2" in violation
-        for violation in checker.rule_31_theme_seam(missing_template)
-    )
-    auth = _with_mount(_golden_module("auth"), "accounts/")
-    accounts_literal = _seam_corpus(
-        _SEAM + '<a href="/accounts/">Accounts</a>\n',
-        auth,
-    )
-    assert any(
-        "mount 'accounts/'" in violation
-        for violation in checker.rule_31_theme_seam(accounts_literal)
-    )
-    named_url = _seam_corpus(
-        _SEAM + "{% url 'quickscale_auth:login' %}\n",
-        auth,
-    )
-    assert checker.rule_31_theme_seam(named_url) == []
-
-
-def test_theme_seam_social_producer_control() -> None:
-    """The public social producers carry the runtime seam, not module lines."""
-    social_template = checker.THEME_SEAM_TEMPLATES[1]
-    corpus = replace(
-        _corpus(_golden_module()),
-        core_files={
-            checker.THEME_SEAM_TEMPLATE: _SEAM,
-            social_template: (
-                "{% load static quickscale_seam %}\n"
-                "{% seam_module_flags %}\ndemo: true,\n{% seam_module_paths %}\n"
-            ),
-        },
-    )
-    violations = checker.rule_31_theme_seam(corpus)
-    assert any(social_template in violation and "bare key" in violation for violation in violations)
-    clean = replace(
-        corpus,
-        core_files={
-            checker.THEME_SEAM_TEMPLATE: _SEAM,
-            social_template: _SEAM,
-        },
-    )
-    assert checker.rule_31_theme_seam(clean) == []
-    override = replace(
-        corpus,
-        core_files={
-            checker.THEME_SEAM_TEMPLATE: _SEAM,
-            social_template: (
-                "{% load static quickscale_seam %}\n"
-                '{% seam_module_flags %}\n"demo": "/demo/",\n{% seam_module_paths %}\n'
-            ),
-        },
-    )
-    assert any(
-        "writes demo's mount 'demo/' literally" in violation
-        for violation in checker.rule_31_theme_seam(override)
-    )
 
 
 def test_authorization_controls() -> None:
@@ -1651,6 +1664,142 @@ def test_pagination_closed_world_controls() -> None:
     assert _violations(checker.rule_9_http_apis, names_a_local_core_subclass) == []
 
 
+def test_collection_role_discovery_controls() -> None:
+    """Rule 9 discovers collections before validating a paginator (gap 37)."""
+    module = _golden_module()
+    assert _violations(checker.rule_9_http_apis, module) == []
+
+    unpaginated_collection = _with_files(
+        module,
+        urls=module.files["urls.py"].replace(
+            "path('', views.IndexView.as_view(), name='index')",
+            "path('api/', views.IndexView.as_view(), name='api_list')",
+        ),
+        views=(
+            "from rest_framework.response import Response\n"
+            "from rest_framework.views import APIView\n\n\n"
+            "class IndexView(APIView):\n"
+            "    def get(self, request):\n"
+            "        return Response({'items': []})\n"
+        ),
+    )
+    assert any(
+        "collection route 'api/'" in violation and "must paginate" in violation
+        for violation in _violations(checker.rule_9_http_apis, unpaginated_collection)
+    )
+
+    paginated_collection = _with_files(
+        unpaginated_collection,
+        views=(
+            "from quickscale_core.runtime import PlainListPagination\n"
+            "from rest_framework.views import APIView\n\n\n"
+            "class DemoPagination(PlainListPagination):\n"
+            "    page_size_setting = 'QUICKSCALE_DEMO_PER_PAGE'\n\n\n"
+            "class IndexView(APIView):\n"
+            "    pagination_class = DemoPagination\n\n"
+            "    def get(self, request):\n"
+            "        paginator = self.pagination_class()\n"
+            "        return paginator.get_paginated_response([])\n"
+        ),
+    )
+    assert _violations(checker.rule_9_http_apis, paginated_collection) == []
+
+    composite_document = _with_files(
+        module,
+        urls=module.files["urls.py"].replace(
+            "path('', views.IndexView.as_view(), name='index')",
+            "path('api/', views.IndexView.as_view(), name='api_document')",
+        ),
+        views=(
+            "from rest_framework.response import Response\n"
+            "from rest_framework.views import APIView\n\n\n"
+            "class IndexView(APIView):\n"
+            "    def get(self, request):\n"
+            "        return Response({'items': [], 'total': 0})\n"
+        ),
+    )
+    assert _violations(checker.rule_9_http_apis, composite_document) == []
+
+    upload_endpoint = _with_files(
+        module,
+        urls=module.files["urls.py"].replace(
+            "path('', views.IndexView.as_view(), name='index')",
+            "path('api/upload/', views.IndexView.as_view(), name='api_upload')",
+        ),
+        views=(
+            "from rest_framework.parsers import MultiPartParser\n"
+            "from rest_framework.response import Response\n"
+            "from rest_framework.views import APIView\n\n\n"
+            "class IndexView(APIView):\n"
+            "    parser_classes = [MultiPartParser]\n\n"
+            "    def post(self, request):\n"
+            "        return Response({'stored': True})\n"
+        ),
+    )
+    assert _violations(checker.rule_9_http_apis, upload_endpoint) == []
+
+
+def test_generic_list_view_without_pagination_fails() -> None:
+    """A mounted DRF ListAPIView is a collection even with no declaration."""
+    module = _golden_module()
+    unpaginated = _with_files(
+        module,
+        urls=module.files["urls.py"].replace(
+            "path('', views.IndexView.as_view(), name='index')",
+            "path('api/widgets/', views.IndexView.as_view(), name='widget_list')",
+        ),
+        views=(
+            "from rest_framework.generics import ListAPIView\n\n\n"
+            "class IndexView(ListAPIView):\n"
+            "    serializer_class = None\n"
+        ),
+    )
+    assert any(
+        "collection route 'api/widgets/'" in violation
+        for violation in _violations(checker.rule_9_http_apis, unpaginated)
+    )
+
+    paginated = _with_files(
+        unpaginated,
+        views=(
+            "from quickscale_core.runtime import PlainListPagination\n"
+            "from rest_framework.generics import ListAPIView\n\n\n"
+            "class DemoPagination(PlainListPagination):\n"
+            "    page_size_setting = 'QUICKSCALE_DEMO_PER_PAGE'\n\n\n"
+            "class IndexView(ListAPIView):\n"
+            "    pagination_class = DemoPagination\n"
+            "    serializer_class = None\n"
+        ),
+    )
+    assert _violations(checker.rule_9_http_apis, paginated) == []
+
+
+def test_router_list_route_without_pagination_fails() -> None:
+    """A router-registered viewset serves a collection that must paginate."""
+    module = _golden_module()
+    unpaginated = _with_files(
+        module,
+        urls=(
+            "from django.urls import include, path\n"
+            "from rest_framework.routers import DefaultRouter\n\n"
+            "from . import views\n\n"
+            'app_name = "quickscale_demo"\n\n'
+            "router = DefaultRouter()\n"
+            'router.register(r"widgets", views.WidgetViewSet, basename="widget")\n\n'
+            "urlpatterns = [path('api/', include(router.urls))]\n"
+        ),
+        views=(
+            "from rest_framework.viewsets import ModelViewSet\n\n\n"
+            "class WidgetViewSet(ModelViewSet):\n"
+            "    queryset = []\n"
+        ),
+    )
+    assert any(
+        "WidgetViewSet" in violation and "must paginate" in violation
+        for violation in _violations(checker.rule_9_http_apis, unpaginated)
+    )
+
+
 def test_rendered_managed_json_control(monkeypatch) -> None:
     """Rule 9 covers core-rendered managed views (render once, then parse)."""
     module = _golden_module()
@@ -1930,7 +2079,71 @@ def test_url_detector_propagates_urls_syntax_errors() -> None:
             _violations(checker.rule_7_urls, broken)
 
 
-def test_theme_seam_detector_never_parses_module_source() -> None:
-    """Rule 31 reads template text, so a module syntax error stays invisible."""
-    broken = _with_files(_golden_module(), urls="urlpatterns = [\n")
-    assert _violations(checker.rule_31_theme_seam, broken) == []
+def test_rule_9_discovers_every_shipped_collection() -> None:
+    """The shipped corpus discovers the twelve first-class collections (gap 37)."""
+    from scripts.module_conventions import _routes_http_apis
+
+    corpus = checker.load_corpus(REPO_ROOT)
+    discovered: set[str] = set()
+    for module in corpus.modules:
+        classes, _view_names, bindings, _aliases = _routes_http_apis._view_class_index(module)
+        assert _routes_http_apis._collection_route_violations(module) == []
+        for _route, view_name, serves_list_route in _routes_http_apis._mounted_api_candidates(
+            module
+        ):
+            if _routes_http_apis._view_is_a_collection(
+                view_name, serves_list_route, classes, bindings
+            ):
+                discovered.add(view_name)
+
+    assert {
+        "PlanListView",
+        "CreditTransactionListView",
+        "TagViewSet",
+        "CompanyViewSet",
+        "ContactViewSet",
+        "StageViewSet",
+        "DealViewSet",
+        "ContactNoteViewSet",
+        "DealNoteViewSet",
+        "AdminFormListAPIView",
+        "AdminSubmissionListAPIView",
+        "OrgApiListCreateView",
+    } <= discovered
+
+
+def test_explicit_viewset_list_action_is_discovered() -> None:
+    """A path-mounted viewset list action is a collection even without a router."""
+    module = _golden_module()
+    list_route = _with_files(
+        module,
+        urls=module.files["urls.py"].replace(
+            "path('', views.IndexView.as_view(), name='index')",
+            "path('api/widgets/', views.WidgetViewSet.as_view({'get': 'list'}), "
+            "name='widget_list')",
+        ),
+        views=(
+            "from rest_framework import mixins, viewsets\n\n\n"
+            "class WidgetViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):\n"
+            "    queryset = []\n"
+        ),
+    )
+    assert any(
+        "collection route 'api/widgets/'" in violation
+        for violation in _violations(checker.rule_9_http_apis, list_route)
+    )
+
+    retrieve_route = _with_files(
+        module,
+        urls=module.files["urls.py"].replace(
+            "path('', views.IndexView.as_view(), name='index')",
+            "path('api/widgets/current/', views.IndexView.as_view({'get': 'retrieve'}), "
+            "name='widget_current')",
+        ),
+        views=(
+            "from rest_framework import mixins, viewsets\n\n\n"
+            "class IndexView(mixins.RetrieveModelMixin, viewsets.GenericViewSet):\n"
+            "    queryset = []\n"
+        ),
+    )
+    assert _violations(checker.rule_9_http_apis, retrieve_route) == []

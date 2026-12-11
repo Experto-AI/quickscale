@@ -1,0 +1,3 @@
+{% load static %}{% if csrf_token %}<meta name="csrf-token" content="{{ csrf_token }}">
+{% endif %}{% if theme_bootstrap_script %}<script>{{ theme_bootstrap_script }}</script>
+{% endif %}<script type="module" src="{% static 'quickscale_ui/js/qs-errors.js' %}"></script>

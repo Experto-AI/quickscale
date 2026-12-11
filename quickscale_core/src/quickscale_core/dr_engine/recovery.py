@@ -9,26 +9,41 @@ by the CLI layer, the embeddable backups module, or any future consumer.
 from __future__ import annotations
 
 import json
-import os
 from contextlib import contextmanager
-from dataclasses import dataclass
-from enum import StrEnum
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any, Callable, Iterator, Mapping, Protocol
+from typing import Any, Callable, Iterator, Mapping
 
+from quickscale_core.dr_engine._safe_failures import (
+    BackupStageError,
+    safe_restore_target_identity,
+)
 from quickscale_core.dr_engine.primitives import (
     BackupError,
     ShellCommandRunner,
+)
+import quickscale_core.dr_engine._primitives as _primitives
+from quickscale_core.dr_engine._primitives import (
     _POSTGRESQL_CUSTOM_ARCHIVE_MAGIC,
     _REQUIRED_POSTGRESQL_MAJOR,
-    _build_pg_restore_command,
-    _compute_sha256,
-    _SUPPORTED_BACKUP_MANIFEST_VERSIONS,
-    _database_engine_family,
-    _expected_backup_format_for_engine,
-    _run_shell_command,
 )
+from quickscale_core.dr_engine._recovery_compatibility import (
+    ArtifactLike as ArtifactLike,
+    RemoteMaterializer as RemoteMaterializer,
+    ResolvedRestoreSource as ResolvedRestoreSource,
+    RestoreResult as RestoreResult,
+    RestoreSourceResolutionMode as RestoreSourceResolutionMode,
+    RestoreWarning as RestoreWarning,
+    _collect_artifact_manifest_version as _collect_artifact_manifest_version,
+    _collect_artifact_migration_hashes as _collect_artifact_migration_hashes,
+    _collect_artifact_project_migration_hashes as _collect_artifact_project_migration_hashes,
+    _collect_metadata_migration_hashes as _collect_metadata_migration_hashes,
+    _get_manifest_identity_issues as _get_manifest_identity_issues,
+    _get_migration_content_issues as _get_migration_content_issues,
+    _get_project_migration_content_issues as _get_project_migration_content_issues,
+    _get_restore_source_migration_issues as _get_restore_source_migration_issues,
+)
+
 
 # ---------------------------------------------------------------------------
 # Error classes
@@ -42,85 +57,6 @@ class BackupRestoreBlocked(BackupError):
 # ---------------------------------------------------------------------------
 # Protocols
 # ---------------------------------------------------------------------------
-
-
-class ArtifactLike(Protocol):
-    """Minimal protocol for the subset of BackupArtifact needed by recovery.
-
-    Any Django-free or Django-backed artifact that provides these fields
-    satisfies this protocol.
-    """
-
-    backup_format: str
-    database_engine: str
-    checksum_sha256: str
-    size_bytes: int | None
-    filename: str
-    local_path: str | None
-    remote_key: str
-    database_server_major: int | None
-    dump_client_major: int | None
-    metadata_json: dict[str, Any]
-
-    def is_export_only(self) -> bool: ...
-
-
-class RemoteMaterializer(Protocol):
-    """Protocol used for temporary private remote restore materialization."""
-
-    def __call__(
-        self,
-        remote_key: str,
-        policy: Any,
-        destination: Path,
-    ) -> None: ...
-
-
-# ---------------------------------------------------------------------------
-# Data contracts
-# ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class RestoreWarning:
-    """Structured non-fatal warning emitted after restore execution."""
-
-    code: str
-    message: str
-    details: dict[str, str] | None = None
-
-
-class RestoreSourceResolutionMode(StrEnum):
-    """How restore source resolution may use private remote artifacts."""
-
-    REMOTE_FALLBACK = "remote_fallback"
-    LOCAL_ONLY = "local_only"
-
-
-@dataclass(frozen=True)
-class RestoreResult:
-    """Return value for guarded restore execution."""
-
-    executed: bool
-    dry_run: bool
-    message: str
-    warnings: tuple[RestoreWarning, ...] = ()
-
-
-@dataclass(frozen=True)
-class ResolvedRestoreSource:
-    """Resolved local restore input used by the guarded restore pipeline."""
-
-    confirmation_value: str
-    local_path: Path
-    backup_format: str
-    artifact: ArtifactLike | None = None
-
-    def is_export_only(self) -> bool:
-        """Return whether this resolved source is blocked as export-only."""
-        if self.artifact is None:
-            return self.backup_format == "json"
-        return self.artifact.is_export_only()
 
 
 # ---------------------------------------------------------------------------
@@ -163,7 +99,7 @@ def _collect_local_backup_validation_issues(
         return issues
 
     if expected_checksum is not None:
-        calculated_checksum = _compute_sha256(local_path)
+        calculated_checksum = _primitives._compute_sha256(local_path)
         if calculated_checksum != expected_checksum:
             issues.append("checksum mismatch detected")
 
@@ -207,206 +143,6 @@ def _get_restore_source_validation_issues(
 # ---------------------------------------------------------------------------
 
 
-def _collect_metadata_migration_hashes(
-    metadata: Any,
-    key: str,
-    *,
-    allow_empty: bool = False,
-) -> dict[str, dict[str, str]] | None:
-    """Return one recorded migration content identity from capture metadata.
-
-    Absent or malformed metadata returns ``None`` so the restore guard fails
-    closed.  An empty mapping is refused unless *allow_empty* is set, which a
-    project identity uses to record a capture with no project-owned apps.
-    """
-    recorded_hashes = metadata.get(key) if isinstance(metadata, dict) else None
-    if not isinstance(recorded_hashes, dict):
-        return None
-    if not recorded_hashes and not allow_empty:
-        return None
-    if any(not isinstance(files, dict) for files in recorded_hashes.values()):
-        return None
-    return {
-        str(name): {str(filename): str(digest) for filename, digest in files.items()}
-        for name, files in recorded_hashes.items()
-    }
-
-
-def _collect_artifact_migration_hashes(
-    artifact: ArtifactLike,
-) -> dict[str, dict[str, str]] | None:
-    """Return the artifact's recorded module migration content identity, if any.
-
-    Absent, empty, or malformed capture metadata returns ``None`` so the
-    restore guard fails closed on a version label alone.
-    """
-    return _collect_metadata_migration_hashes(
-        getattr(artifact, "metadata_json", None),
-        "migration_hashes",
-    )
-
-
-def _collect_artifact_project_migration_hashes(
-    artifact: ArtifactLike,
-) -> dict[str, dict[str, str]] | None:
-    """Return the artifact's recorded project-app migration identity, if any."""
-    return _collect_metadata_migration_hashes(
-        getattr(artifact, "metadata_json", None),
-        "project_migration_hashes",
-        allow_empty=True,
-    )
-
-
-def _collect_artifact_manifest_version(artifact: ArtifactLike) -> int | None:
-    """Return the artifact's recorded format version, if it is well formed."""
-    metadata = getattr(artifact, "metadata_json", None)
-    version = metadata.get("manifest_version") if isinstance(metadata, dict) else None
-    if isinstance(version, bool) or not isinstance(version, int):
-        return None
-    return version
-
-
-def _get_migration_content_issues(
-    recorded_migration_hashes: Mapping[str, Mapping[str, str]] | None,
-    installed_migration_hashes: Mapping[str, Mapping[str, str]],
-    *,
-    allow_forward: bool = False,
-) -> list[str]:
-    """Return refusal issues for a recorded migration content identity.
-
-    Every recorded migration file must still be installed byte-identical;
-    installed modules may carry newer migrations for ``migrate`` to apply,
-    which only a caller passing *allow_forward* may accept.  An identity
-    holding no file hashes at all is always refused.
-    """
-    if not recorded_migration_hashes or not any(recorded_migration_hashes.values()):
-        return ["backup records no migration content identity"]
-
-    differences: list[str] = []
-    forward_differences: list[str] = []
-    module_names = set(recorded_migration_hashes) | set(installed_migration_hashes)
-    for module_name in sorted(module_names):
-        recorded_files = recorded_migration_hashes.get(module_name, {})
-        installed_files = installed_migration_hashes.get(module_name, {})
-        for filename in sorted(set(recorded_files) | set(installed_files)):
-            recorded_digest = recorded_files.get(filename)
-            installed_digest = installed_files.get(filename)
-            if recorded_digest is None:
-                forward_differences.append(
-                    f"{module_name} installed migration '{filename}' is newer"
-                )
-            elif installed_digest is None:
-                differences.append(
-                    f"{module_name} recorded migration '{filename}' is not installed"
-                )
-            elif installed_digest != recorded_digest:
-                differences.append(f"{module_name} migration '{filename}' changed")
-    if differences:
-        return ["backup migration content cannot advance: " + "; ".join(differences)]
-    if forward_differences and not allow_forward:
-        return [
-            "backup migration content is behind the installed modules and this"
-            " restore does not complete the forward migration: "
-            + "; ".join(forward_differences)
-        ]
-    return []
-
-
-def _get_project_migration_content_issues(
-    recorded_migration_hashes: Mapping[str, Mapping[str, str]],
-    installed_migration_hashes: Mapping[str, Mapping[str, str]],
-    *,
-    allow_forward: bool = False,
-) -> list[str]:
-    """Return refusal issues for a recorded project-app migration identity.
-
-    An empty recorded mapping is a valid capture with no project-owned apps;
-    an app added after capture is a forward difference.  Every recorded
-    migration file must still be installed byte-identical.
-    """
-    differences: list[str] = []
-    forward_differences: list[str] = []
-    app_labels = set(recorded_migration_hashes) | set(installed_migration_hashes)
-    for app_label in sorted(app_labels):
-        recorded_files = recorded_migration_hashes.get(app_label, {})
-        installed_files = installed_migration_hashes.get(app_label, {})
-        for filename in sorted(set(recorded_files) | set(installed_files)):
-            recorded_digest = recorded_files.get(filename)
-            installed_digest = installed_files.get(filename)
-            if recorded_digest is None:
-                forward_differences.append(
-                    f"{app_label} installed migration '{filename}' is newer"
-                )
-            elif installed_digest is None:
-                differences.append(
-                    f"{app_label} recorded migration '{filename}' is not installed"
-                )
-            elif installed_digest != recorded_digest:
-                differences.append(f"{app_label} migration '{filename}' changed")
-    if differences:
-        return [
-            "backup project migration content cannot advance: " + "; ".join(differences)
-        ]
-    if forward_differences and not allow_forward:
-        return [
-            "backup project migration content is behind the installed project apps"
-            " and this restore does not complete the forward migration: "
-            + "; ".join(forward_differences)
-        ]
-    return []
-
-
-def _get_manifest_identity_issues(
-    recorded_manifest_version: int | None,
-    recorded_project_migration_hashes: Mapping[str, Mapping[str, str]] | None,
-    installed_project_migration_hashes: Mapping[str, Mapping[str, str]],
-    *,
-    allow_forward: bool = False,
-) -> list[str]:
-    """Return refusal issues for the artifact manifest identity.
-
-    Unknown or missing format versions fail closed, and so does a manifest
-    that records no project identity at all.
-    """
-    if recorded_manifest_version is None:
-        return ["backup manifest records no format version"]
-    if recorded_manifest_version not in _SUPPORTED_BACKUP_MANIFEST_VERSIONS:
-        return [
-            f"backup manifest version '{recorded_manifest_version}' is not supported"
-        ]
-    if recorded_project_migration_hashes is None:
-        return ["backup manifest records no project migration content identity"]
-    return _get_project_migration_content_issues(
-        recorded_project_migration_hashes,
-        installed_project_migration_hashes,
-        allow_forward=allow_forward,
-    )
-
-
-def _get_restore_source_migration_issues(
-    restore_source: ResolvedRestoreSource,
-    installed_migration_hashes: Mapping[str, Mapping[str, str]],
-    *,
-    recorded_migration_hashes: Mapping[str, Mapping[str, str]] | None = None,
-    allow_forward: bool = False,
-) -> list[str]:
-    """Return migration-content refusal issues for the resolved restore source.
-
-    Artifact-backed sources compare the artifact's recorded capture metadata; a
-    source with no artifact row is compared only when the caller carries the
-    recorded hashes in — a bare file that records none is refused.
-    """
-    if restore_source.artifact is not None:
-        recorded_migration_hashes = _collect_artifact_migration_hashes(
-            restore_source.artifact
-        )
-    return _get_migration_content_issues(
-        recorded_migration_hashes,
-        installed_migration_hashes,
-        allow_forward=allow_forward,
-    )
-
-
 def _get_restore_compatibility_issues(
     artifact: ArtifactLike,
     current_engine: str,
@@ -424,8 +160,10 @@ def _get_restore_compatibility_issues(
     restore path always supplies both.
     """
     issues: list[str] = []
-    current_engine_family = _database_engine_family(current_engine)
-    artifact_engine_family = _database_engine_family(artifact.database_engine)
+    current_engine_family = _primitives._database_engine_family(current_engine)
+    artifact_engine_family = _primitives._database_engine_family(
+        artifact.database_engine
+    )
 
     if artifact_engine_family != current_engine_family:
         issues.append(
@@ -434,7 +172,7 @@ def _get_restore_compatibility_issues(
             f"engine '{current_engine}'"
         )
 
-    expected_format = _expected_backup_format_for_engine(current_engine)
+    expected_format = _primitives._expected_backup_format_for_engine(current_engine)
     if artifact.backup_format != expected_format:
         issues.append(
             "artifact backup format "
@@ -512,7 +250,7 @@ def _get_restore_source_compatibility_issues(
         issues.extend(
             _get_restore_compatibility_issues(restore_source.artifact, current_engine)
         )
-    elif _database_engine_family(current_engine) != "postgresql":
+    elif _primitives._database_engine_family(current_engine) != "postgresql":
         issues.append(
             "operator-supplied restore files require a PostgreSQL target database"
         )
@@ -578,7 +316,7 @@ def _ensure_operator_supplied_custom_archive_valid(
             "PostgreSQL custom archive."
         )
 
-    runner = shell_runner or _run_shell_command
+    runner = shell_runner or _primitives._run_shell_command
     try:
         runner(["pg_restore", "--list", str(restore_source.local_path)], env=None)
     except BackupError as exc:
@@ -606,7 +344,7 @@ def _ensure_postgresql_18_restore_runtime(
     *None* the non-PostgreSQL engine check is still enforced but the version
     contract check is deferred to the caller.
     """
-    if _database_engine_family(current_engine) != "postgresql":
+    if _primitives._database_engine_family(current_engine) != "postgresql":
         return
 
     if require_contract is not None:
@@ -625,17 +363,18 @@ def _ensure_postgresql_18_restore_runtime(
 # ---------------------------------------------------------------------------
 
 
-def _restore_execution_allowed(*, is_debug: bool = False) -> bool:
+def _restore_execution_allowed(
+    *, is_debug: bool = False, allow_restore: bool = False
+) -> bool:
     """Return whether destructive restore execution is permitted.
 
     When *is_debug* is *True* (the Django ``settings.DEBUG`` equivalent),
-    execution is always allowed.  Otherwise the
-    ``QUICKSCALE_BACKUPS_ALLOW_RESTORE`` environment variable must be set to
-    ``"true"``.
+    execution is always allowed.  Otherwise the restore request must carry
+    *allow_restore*, the owning module's destructive-restore decision.  The
+    engine never reads the module's environment variable itself; a request
+    that omits the parameter refuses.
     """
-    if is_debug:
-        return True
-    return os.getenv("QUICKSCALE_BACKUPS_ALLOW_RESTORE", "").strip().lower() == "true"
+    return is_debug or allow_restore
 
 
 # ---------------------------------------------------------------------------
@@ -695,7 +434,6 @@ def _resolve_restore_source(
         )
         return
 
-    # Snapshot id branch — delegate to the caller-provided resolver.
     if snapshot_id is not None:
         if snapshot_resolver is None:
             raise BackupRestoreBlocked(
@@ -743,16 +481,12 @@ def _resolve_restore_source(
         materialized_path = Path(temp_dir) / artifact.filename
         try:
             remote_materializer(artifact.remote_key, policy, materialized_path)
-        except BackupError as exc:
+        except Exception:
             raise BackupRestoreBlocked(
                 "Restore blocked because private remote materialization failed for "
-                f"{artifact.filename}: {exc}"
-            ) from exc
-        except Exception as exc:
-            raise BackupRestoreBlocked(
-                "Restore blocked because private remote materialization failed for "
-                f"{artifact.filename}: {exc}"
-            ) from exc
+                f"{artifact.filename}; check the configured private-remote "
+                "credentials, bucket and network."
+            ) from None
 
         if not materialized_path.exists():
             raise BackupRestoreBlocked(
@@ -773,6 +507,139 @@ def _resolve_restore_source(
 # ---------------------------------------------------------------------------
 
 
+def _require_restore_source_confirmation(
+    restore_source: ResolvedRestoreSource, confirmation: str
+) -> None:
+    """Refuse a mismatched confirmation or an export-only source."""
+    if confirmation.strip() != restore_source.confirmation_value:
+        raise BackupRestoreBlocked(
+            "Confirmation must exactly match the backup filename."
+        )
+
+    if not restore_source.is_export_only():
+        return
+    if restore_source.artifact is None:
+        raise BackupRestoreBlocked(
+            "Restore blocked because JSON file inputs are not a supported "
+            "restore input."
+        )
+    raise BackupRestoreBlocked(
+        "Restore blocked because export_only artifacts are not a supported "
+        "restore input."
+    )
+
+
+def _restore_source_compatibility_failures(
+    restore_source: ResolvedRestoreSource,
+    resolved_engine: str,
+    *,
+    installed_migration_hashes: Mapping[str, Mapping[str, str]] | None,
+    installed_project_migration_hashes: Mapping[str, Mapping[str, str]] | None,
+    recorded_migration_hashes: Mapping[str, Mapping[str, str]] | None,
+    recorded_manifest_version: int | None,
+    recorded_project_migration_hashes: Mapping[str, Mapping[str, str]] | None,
+    allow_forward: bool,
+) -> list[str]:
+    """Return compatibility issues for the resolved source and installed code."""
+    if resolved_engine:
+        return _get_restore_source_compatibility_issues(
+            restore_source,
+            resolved_engine,
+            installed_migration_hashes=installed_migration_hashes,
+            installed_project_migration_hashes=installed_project_migration_hashes,
+            recorded_migration_hashes=recorded_migration_hashes,
+            recorded_manifest_version=recorded_manifest_version,
+            recorded_project_migration_hashes=recorded_project_migration_hashes,
+            allow_forward=allow_forward,
+        )
+    if installed_migration_hashes is None:
+        return []
+    issues = _get_restore_source_migration_issues(
+        restore_source,
+        installed_migration_hashes,
+        recorded_migration_hashes=recorded_migration_hashes,
+        allow_forward=allow_forward,
+    )
+    if installed_project_migration_hashes is not None:
+        artifact = restore_source.artifact
+        issues.extend(
+            _get_manifest_identity_issues(
+                (
+                    _collect_artifact_manifest_version(artifact)
+                    if artifact is not None
+                    else recorded_manifest_version
+                ),
+                (
+                    _collect_artifact_project_migration_hashes(artifact)
+                    if artifact is not None
+                    else recorded_project_migration_hashes
+                ),
+                installed_project_migration_hashes,
+                allow_forward=allow_forward,
+            )
+        )
+    return issues
+
+
+def _raise_restore_compatibility_failure(
+    restore_source: ResolvedRestoreSource, issues: list[str]
+) -> None:
+    """Raise the compatibility refusal for a resolved source."""
+    prefix = (
+        "Restore blocked because artifact compatibility validation failed: "
+        if restore_source.artifact is not None
+        else "Restore blocked because restore compatibility validation failed: "
+    )
+    raise BackupRestoreBlocked(prefix + "; ".join(issues))
+
+
+def _run_restore_command(
+    restore_source: ResolvedRestoreSource,
+    *,
+    resolved_engine: str,
+    connection_settings: dict[str, Any] | None,
+    shell_runner: ShellCommandRunner | None,
+    pg_contract_checker: Callable[..., Any] | None,
+    before_restore: Callable[[], None] | None = None,
+) -> None:
+    """Enforce the restore runtime, build the command, and execute it.
+
+    *before_restore* runs after every validation has passed and immediately
+    before the ``pg_restore`` process starts, so a caller can record durable
+    state that must exist if the process dies at the destructive step.
+    """
+    if resolved_engine:
+        _ensure_postgresql_18_restore_runtime(
+            resolved_engine,
+            require_contract=pg_contract_checker,
+        )
+    _ensure_operator_supplied_custom_archive_valid(
+        restore_source,
+        shell_runner=shell_runner,
+    )
+    command, env = _primitives._build_pg_restore_command(
+        restore_source.local_path,
+        connection_settings or {},
+    )
+    if before_restore is not None:
+        before_restore()
+    runner = shell_runner or _primitives._run_shell_command
+    target = safe_restore_target_identity(connection_settings)
+    recovery_point = restore_source.confirmation_value
+    try:
+        runner(command, env=env)
+    except BackupStageError as exc:
+        raise BackupStageError(
+            f"Database restore failed for target {target} from recovery point "
+            f"{recovery_point}: {exc}"
+        ) from exc
+    except BackupError:
+        raise BackupStageError(
+            f"Database restore failed for target {target} from recovery point "
+            f"{recovery_point}; raw diagnostics are withheld."
+        ) from None
+
+
 def _execute_restore_for_resolved_source(
     restore_source: ResolvedRestoreSource,
     *,
@@ -783,6 +650,7 @@ def _execute_restore_for_resolved_source(
     current_engine: str | None = None,
     connection_settings: dict[str, Any] | None = None,
     is_debug: bool = False,
+    allow_restore: bool = False,
     pg_contract_checker: Callable[..., Any] | None = None,
     installed_migration_hashes: Mapping[str, Mapping[str, str]] | None = None,
     installed_project_migration_hashes: Mapping[str, Mapping[str, str]] | None = None,
@@ -790,6 +658,7 @@ def _execute_restore_for_resolved_source(
     recorded_manifest_version: int | None = None,
     recorded_project_migration_hashes: Mapping[str, Mapping[str, str]] | None = None,
     allow_forward: bool = False,
+    before_restore: Callable[[], None] | None = None,
 ) -> RestoreResult:
     """Run the guarded restore pipeline for one resolved restore source.
 
@@ -805,7 +674,7 @@ def _execute_restore_for_resolved_source(
     dry_run:
         When *True* run validation checks only without executing restore.
     allow_production:
-        When *True* record explicit destructive-restore intent (the env-var
+        When *True* record explicit destructive-restore intent (the request
         gate still applies outside ``DEBUG`` mode).
     shell_runner:
         Optional shell command runner override.
@@ -818,9 +687,13 @@ def _execute_restore_for_resolved_source(
         ``PORT``, ``USER``, ``NAME``, ``PASSWORD``).  Required when
         *dry_run* is *False* and a PostgreSQL restore must execute.
     is_debug:
-        When *True* bypass the ``QUICKSCALE_BACKUPS_ALLOW_RESTORE``
-        environment-variable gate (callers should pass ``True`` only in
-        local development contexts).
+        When *True* bypass the destructive-restore request gate (callers
+        should pass ``True`` only in local development contexts).
+    allow_restore:
+        Destructive-restore permission for this request, supplied by the
+        owning module's operator gate.  A request that omits it is refused
+        outside *is_debug*.  The engine never reads the module's environment
+        variable itself.
     pg_contract_checker:
         Optional callable that enforces the PostgreSQL 18 server and client
         tooling contract.  When *None* only the engine-family check runs; the
@@ -848,22 +721,15 @@ def _execute_restore_for_resolved_source(
     allow_forward:
         When *True* the caller completes the forward migration after the
         restore (the DR snapshot route); *False* requires exact content.
+    before_restore:
+        Optional callback invoked after every pre-execution validation and
+        immediately before ``pg_restore`` starts.  The Django-backed restore
+        uses it to record the durable purge replay-pending marker, so a crash
+        at the destructive step leaves that state behind.  It is not invoked
+        for a dry run, and a callback failure refuses the restore before the
+        database is replaced.
     """
-    if confirmation.strip() != restore_source.confirmation_value:
-        raise BackupRestoreBlocked(
-            "Confirmation must exactly match the backup filename."
-        )
-
-    if restore_source.is_export_only():
-        if restore_source.artifact is None:
-            raise BackupRestoreBlocked(
-                "Restore blocked because JSON file inputs are not a supported "
-                "restore input."
-            )
-        raise BackupRestoreBlocked(
-            "Restore blocked because export_only artifacts are not a supported "
-            "restore input."
-        )
+    _require_restore_source_confirmation(restore_source, confirmation)
 
     source_issues = _get_restore_source_validation_issues(restore_source)
     if source_issues:
@@ -873,52 +739,18 @@ def _execute_restore_for_resolved_source(
         )
 
     resolved_engine = (current_engine or "").strip()
-    compatibility_issues: list[str] = []
-    if resolved_engine:
-        compatibility_issues = _get_restore_source_compatibility_issues(
-            restore_source,
-            resolved_engine,
-            installed_migration_hashes=installed_migration_hashes,
-            installed_project_migration_hashes=installed_project_migration_hashes,
-            recorded_migration_hashes=recorded_migration_hashes,
-            recorded_manifest_version=recorded_manifest_version,
-            recorded_project_migration_hashes=recorded_project_migration_hashes,
-            allow_forward=allow_forward,
-        )
-    elif installed_migration_hashes is not None:
-        compatibility_issues = _get_restore_source_migration_issues(
-            restore_source,
-            installed_migration_hashes,
-            recorded_migration_hashes=recorded_migration_hashes,
-            allow_forward=allow_forward,
-        )
-        if installed_project_migration_hashes is not None:
-            artifact = restore_source.artifact
-            compatibility_issues.extend(
-                _get_manifest_identity_issues(
-                    (
-                        _collect_artifact_manifest_version(artifact)
-                        if artifact is not None
-                        else recorded_manifest_version
-                    ),
-                    (
-                        _collect_artifact_project_migration_hashes(artifact)
-                        if artifact is not None
-                        else recorded_project_migration_hashes
-                    ),
-                    installed_project_migration_hashes,
-                    allow_forward=allow_forward,
-                )
-            )
+    compatibility_issues = _restore_source_compatibility_failures(
+        restore_source,
+        resolved_engine,
+        installed_migration_hashes=installed_migration_hashes,
+        installed_project_migration_hashes=installed_project_migration_hashes,
+        recorded_migration_hashes=recorded_migration_hashes,
+        recorded_manifest_version=recorded_manifest_version,
+        recorded_project_migration_hashes=recorded_project_migration_hashes,
+        allow_forward=allow_forward,
+    )
     if compatibility_issues:
-        compatibility_prefix = (
-            "Restore blocked because artifact compatibility validation failed: "
-            if restore_source.artifact is not None
-            else "Restore blocked because restore compatibility validation failed: "
-        )
-        raise BackupRestoreBlocked(
-            compatibility_prefix + "; ".join(compatibility_issues)
-        )
+        _raise_restore_compatibility_failure(restore_source, compatibility_issues)
 
     if dry_run:
         if resolved_engine:
@@ -936,13 +768,13 @@ def _execute_restore_for_resolved_source(
             message="Restore validation completed successfully (dry run).",
         )
 
-    if not _restore_execution_allowed(is_debug=is_debug):
+    if not _restore_execution_allowed(is_debug=is_debug, allow_restore=allow_restore):
         message = (
-            "Restore execution is blocked outside local development until "
-            "QUICKSCALE_BACKUPS_ALLOW_RESTORE=true is set."
+            "Restore execution is blocked because the restore request does "
+            "not carry destructive-restore permission."
         )
         if allow_production:
-            message += " --allow-production does not bypass this environment gate."
+            message += " --allow-production does not bypass this request gate."
         raise BackupRestoreBlocked(message)
 
     if restore_source.backup_format != "pg_dump_custom":
@@ -951,22 +783,14 @@ def _execute_restore_for_resolved_source(
             "artifacts. Use --dry-run for JSON fallback backups."
         )
 
-    if resolved_engine:
-        _ensure_postgresql_18_restore_runtime(
-            resolved_engine,
-            require_contract=pg_contract_checker,
-        )
-    _ensure_operator_supplied_custom_archive_valid(
+    _run_restore_command(
         restore_source,
+        resolved_engine=resolved_engine,
+        connection_settings=connection_settings,
         shell_runner=shell_runner,
+        pg_contract_checker=pg_contract_checker,
+        before_restore=before_restore,
     )
-
-    command, env = _build_pg_restore_command(
-        restore_source.local_path,
-        connection_settings or {},
-    )
-    runner = shell_runner or _run_shell_command
-    runner(command, env=env)
 
     return RestoreResult(
         executed=True,

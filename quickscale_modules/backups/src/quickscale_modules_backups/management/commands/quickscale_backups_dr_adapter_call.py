@@ -17,15 +17,41 @@ import json
 import sys
 from typing import Any
 
+from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
-from quickscale_core.runtime import ADAPTER_FUNCTIONS
+from quickscale_core.runtime import (
+    ADAPTER_FUNCTIONS,
+    SAFE_DR_ERROR_MARKER,
+    mark_maintenance_job,
+    safe_backup_failure_message,
+    safe_restore_failure_message,
+)
+
+from quickscale_modules_backups._restore_gate import (
+    restore_execution_allowed,
+    restore_gate_refusal,
+)
+
+_RESTORE_ADAPTER_FUNCTIONS = frozenset({"execute_database_restore", "restore_backup"})
+"""Adapter functions that must carry the backups module's restore gate."""
+
+
+def _error_frame(message: str) -> str:
+    """Return one bounded JSON frame the CLI transport can parse or reject."""
+    return SAFE_DR_ERROR_MARKER + json.dumps({"message": message}, ensure_ascii=False)  # type: ignore[no-any-return]
 
 
 class Command(BaseCommand):
     """Call one DR adapter function and emit the JSON result on stdout."""
 
     help = "Call a DR adapter function (CLI bridge, not for admin use)"
+
+    # The CLI's DR bridge is the supported retry route for an interrupted
+    # restore, so it must run while the replay-pending check is red.  Ordinary
+    # deployment commands (migrate, check) still run the check, and the
+    # restore adapter's own gate and guards remain in force.
+    requires_system_checks: list[str] = []
 
     def add_arguments(self, parser: Any) -> None:
         parser.add_argument(
@@ -76,6 +102,9 @@ class Command(BaseCommand):
         return kwargs
 
     def handle(self, *args, **options) -> None:  # type: ignore[no-untyped-def]
+        # The CLI bridge is an explicitly scoped operator job, so it still runs
+        # when it is invoked inside a deployment's serving container.
+        mark_maintenance_job("dr-adapter-bridge")
         function_name = options["function_name"]
         func = ADAPTER_FUNCTIONS.get(function_name)
         if func is None:
@@ -86,6 +115,11 @@ class Command(BaseCommand):
 
         kwargs = self._read_kwargs(options.get("args_json"))
 
+        if function_name in _RESTORE_ADAPTER_FUNCTIONS:
+            # The module's operator gate is authoritative: a caller-supplied
+            # JSON value must never open a closed gate.
+            kwargs["allow_restore"] = restore_execution_allowed()
+
         if options["dry_run"]:
             preview = {"dry_run": True, "function": function_name, "kwargs": kwargs}
             self.stdout.write(
@@ -93,9 +127,29 @@ class Command(BaseCommand):
             )
             return
 
+        if (
+            function_name in _RESTORE_ADAPTER_FUNCTIONS
+            and not bool(kwargs.get("dry_run"))
+            and not settings.DEBUG
+            and not kwargs["allow_restore"]
+        ):
+            raise CommandError(
+                _error_frame(
+                    restore_gate_refusal(
+                        allow_production=bool(kwargs.get("allow_production"))
+                    )
+                )
+            )
+
         try:
             result = func(**kwargs)
         except Exception as exc:
-            raise CommandError(f"DR adapter '{function_name}' failed: {exc}") from exc
+            classifier = (
+                safe_restore_failure_message
+                if function_name in _RESTORE_ADAPTER_FUNCTIONS
+                else safe_backup_failure_message
+            )
+            message = f"DR adapter '{function_name}' failed: {classifier(exc)}"
+            raise CommandError(_error_frame(message)) from None
 
         self.stdout.write(json.dumps(result, indent=2, sort_keys=True, default=str))

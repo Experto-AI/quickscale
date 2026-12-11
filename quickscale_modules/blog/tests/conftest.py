@@ -18,7 +18,7 @@ from quickscale_core.testing.pytest_plugin import (  # noqa: F401
 # NOBYPASSRLS is the default. Tests that need BYPASSRLS privilege
 # (migration DDL) must be explicitly marked with @pytest.mark.bypass_rls.
 # The shared collection hook deselects bypass_rls-marked tests unless the env var
-# is exactly 1. Set QUICKSCALE_ALLOW_BYPASSRLS=1 in the shell to include them.
+# is exactly 1. Set QS_ALLOW_BYPASSRLS=1 in the shell to include them.
 # This runs before django.setup() below — use a NOBYPASSRLS DB role.
 
 # Configure Django before importing models

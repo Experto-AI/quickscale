@@ -1,0 +1,5 @@
+# Pinned Playwright image for the kit PNG lane.
+# The tag version must match the playwright package in the root poetry.lock.
+# Bump both together in one commit, then regenerate every reference with
+# `make ui-snapshots-update`.
+mcr.microsoft.com/playwright/python:v1.61.0-noble

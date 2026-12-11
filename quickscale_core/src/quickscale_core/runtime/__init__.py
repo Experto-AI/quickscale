@@ -10,24 +10,43 @@ adapters.  It re-exports all symbols from its sub-modules:
   symbol is requested.
 * ``runtime.manifest`` — manifest resolver, assembler, social-manifest path
   constants, renderers, and wiring types.
-* ``runtime.seam`` — the React seam's shipped-module inventory, server-resolved
-  route table, and flag/path resolution (Module Conventions rule 31).  Pure
-  functions over a settings-like object, loaded only when requested.
+* ``runtime.seam`` — the server-rendered module inventory and enabled-flag
+  resolution for generated pages.  Pure functions over a settings-like object,
+  loaded only when requested.
 * ``runtime.conventions`` — the shared module-convention helpers (capability
   collection, startup checks, the one DRF error shape, and the scheduled-off
   refusal helper).  Loaded only when one
   of its symbols is requested, so a process without Django never imports it.
+* ``runtime.extensions`` — the per-module extension-class resolver (setting
+  lookup, subclass validation, one cached instance per module, its system
+  check, and the eager check-registration helper).  Loaded only when one of
+  its symbols is requested, so a process without Django never imports it.
 * ``runtime.drf`` — the shared Django REST Framework helper classes (the one
-  session authentication class, rule 9; the one list paginator, rule 9; and
-  the one scoped throttle class, rule 32).  Loaded only when one of its
-  symbols is requested, so a process that never serves a JSON API never
-  imports Django REST Framework.
+  session authentication class, rule 9; the one list paginator and the one
+  stable ordering filter, rule 9; and the one scoped throttle class, rule 32).
+  Loaded only when one of its symbols is requested, so a process that never
+  serves a JSON API never imports Django REST Framework.
 * ``runtime.admin`` — the shared Django-admin mixin module admins reuse
   (read-only operational surfaces).  Loaded only when its symbol is requested,
   so a process without Django never imports it.
-* ``runtime.redaction`` — the shared anonymization-redaction helpers and
-  replacement sentinels (Module Conventions rules 47 and 48).  Pure string
-  functions, loaded only when one of their symbols is requested.
+* ``runtime.redaction`` — the shared anonymization-redaction helpers,
+  replacement sentinels, and the safe stored-detail marker used by restore
+  output.  Pure string functions, loaded only when one of their symbols is
+  requested.
+* ``runtime.seo`` — the one SEO context builder shared by public views and
+  sitemaps.  Loaded only when one of its symbols is requested.
+* ``runtime.purge_records`` — the durable organization-purge record surface
+  (write, commit, read committed and provisional, and remove, plus the fixed
+  project-state path), loaded only when one of its symbols is requested.
+* ``runtime.purge_authority`` — the database purge-history registry and the
+  shared purge error (registered history tables, dump exclusion, and restore
+  re-application), loaded only when one of its symbols is requested.  The file
+  journal that earlier releases wrote is retired.
+* ``runtime.privilege`` — the one database-privilege and credential-scope
+  classification: the sanctioned privileged-command set, the process mode, the
+  bypass selector, the serving-process and maintenance-job scopes and the
+  command-mode environment for a privileged child.  Django-free, so the facade
+  imports it eagerly.
 
 Module-owned adapters (e.g. ``quickscale_modules_social.adapter``) should
 import from ``quickscale_core.runtime.manifest`` directly to avoid pulling
@@ -41,7 +60,7 @@ auth, orgs, notifications, and social resolvers the facade once re-exported
 were removed when their manifests took over.
 
 ``__all__`` is a hardcoded literal (the curated union of the sub-module
-exports) so the SA9.2 module-core compatibility checker's static analysis can
+exports) so the module-core compatibility checker's static analysis can
 resolve all symbols without Python import-time side effects.  The sub-modules
 deliberately do not define their own ``__all__``: this facade is the single
 declared surface, and duplicating the lists would be dead weight.
@@ -57,8 +76,26 @@ import typing
 # generated project's Django dependency has been installed.  DR symbols remain
 # eager inside dr.py and are loaded on first access through _load_dr().
 from quickscale_core.runtime import manifest as _manifest  # noqa: F401
+from quickscale_core.runtime.privilege import (
+    MAINTENANCE_JOB_ENV_VAR as MAINTENANCE_JOB_ENV_VAR,
+    PRIVILEGED_COMMANDS as PRIVILEGED_COMMANDS,
+    PRIVILEGE_MODE_BYPASS as PRIVILEGE_MODE_BYPASS,
+    PRIVILEGE_MODE_NON_DB as PRIVILEGE_MODE_NON_DB,
+    PRIVILEGE_MODE_PRIVILEGED as PRIVILEGE_MODE_PRIVILEGED,
+    PRIVILEGE_MODE_SERVING as PRIVILEGE_MODE_SERVING,
+    SERVING_PROCESS_ENV_VAR as SERVING_PROCESS_ENV_VAR,
+    MaintenanceCredentialError as MaintenanceCredentialError,
+    bypass_rls_enabled as bypass_rls_enabled,
+    maintenance_credentials_available as maintenance_credentials_available,
+    maintenance_job_selected as maintenance_job_selected,
+    mark_maintenance_job as mark_maintenance_job,
+    privilege_mode as privilege_mode,
+    privileged_command_environment as privileged_command_environment,
+    require_maintenance_credentials as require_maintenance_credentials,
+    serving_process_selected as serving_process_selected,
+)
 
-#: Symbols served lazily by ``runtime.conventions`` (SA218).  The facade
+#: Symbols served lazily by ``runtime.conventions``.  The facade
 #: resolves them without importing the DR sub-module, so a Django process that
 #: only needs a convention helper never pays for the DR surface.
 _LAZY_CONVENTIONS_SYMBOLS: frozenset[str] = frozenset(
@@ -78,6 +115,13 @@ _LAZY_CONVENTIONS_SYMBOLS: frozenset[str] = frozenset(
     }
 )
 
+#: Symbols served lazily by ``runtime.extensions``.  A process that never
+#: resolves a module extension never imports the setting, signal, and check
+#: surfaces.
+_LAZY_EXTENSIONS_SYMBOLS: frozenset[str] = frozenset(
+    {"get_extension", "register_extension_check"}
+)
+
 #: Symbols served lazily by ``runtime.admin``.  Admin mixins drag in the
 #: Django admin stack, so processes that never touch it never import it.
 _LAZY_ADMIN_SYMBOLS: frozenset[str] = frozenset({"ReadOnlyAdminMixin"})
@@ -90,29 +134,81 @@ _LAZY_DRF_SYMBOLS: frozenset[str] = frozenset(
         "PlainListPagination",
         "QuickscaleScopedRateThrottle",
         "QuickscaleSessionAuthentication",
+        "StableOrderingFilter",
     }
 )
 
-#: Symbols served lazily by ``runtime.redaction`` (SA245).  A process that
+#: Symbols served lazily by ``runtime.redaction``.  A process that
 #: never scrubs stored identity never imports the redaction matchers.
 _LAZY_REDACTION_SYMBOLS: frozenset[str] = frozenset(
     {
         "DELETED_ADDRESS",
         "REDACTED",
+        "SAFE_RESTORE_DETAIL_PREFIX",
+        "mark_safe_restore_detail",
+        "redact_addresses",
         "redact_names",
         "replace_address",
+        "safe_restore_detail",
+    }
+)
+
+#: Symbols served lazily by ``runtime.seo``.  A process that renders no public
+#: page never imports the SEO context builder.
+_LAZY_SEO_SYMBOLS: frozenset[str] = frozenset({"Seo", "build_seo", "default_seo"})
+
+#: Symbols served lazily by ``runtime.purge_records``.  A process that never
+#: purges an organization never imports the durable purge-record helpers.
+_LAZY_PURGE_RECORD_SYMBOLS: frozenset[str] = frozenset(
+    {
+        "PURGE_RECORD_SCHEMA_VERSION",
+        "PurgeRecord",
+        "PurgeRecordError",
+        "PurgeRecordWrite",
+        "commit_purge_record",
+        "get_purge_record_directory",
+        "read_provisional_purge_records",
+        "read_purge_records",
+        "remove_canonical_purge_record",
+        "write_canonical_purge_record",
+    }
+)
+
+#: Symbols served lazily by ``runtime.purge_authority``.  A process that never
+#: records or restores a purge never imports the database history helpers.
+_LAZY_PURGE_AUTHORITY_SYMBOLS: frozenset[str] = frozenset(
+    {
+        "LegacyPurgeJournalState",
+        "PurgeAuthorityError",
+        "PurgeHistoryRecord",
+        "PurgeHistorySource",
+        "RecordedPurgeSource",
+        "RestoreAttempt",
+        "begin_restore_attempt",
+        "complete_restore_attempt",
+        "finish_restore_attempt",
+        "prepare_purge_history_restore",
+        "register_dump_excluded_table",
+        "register_recorded_purge_table",
+        "registered_dump_excluded_tables",
+        "registered_recorded_purge_sources",
+        "registered_recorded_purge_tables",
+        "read_legacy_purge_journal",
+        "read_purge_history",
+        "reapply_purge_history",
+        "register_purge_history_table",
+        "registered_purge_history_tables",
     }
 )
 
 # ---------------------------------------------------------------------------
-# Public API — the curated hardcoded literal union of the dr, manifest,
-# conventions, admin, and redaction surfaces.  Kept as a literal so the SA9.2
-# static-analysis checker (check_module_core_compatibility.py) can resolve
-# every symbol without importing the sub-modules.
+# Public API — the curated hardcoded literal union of the runtime sub-module
+# surfaces.  Kept as a literal so the static-analysis checker
+# (check_module_core_compatibility.py) can resolve every symbol without
+# importing the sub-modules.
 #
-# When adding a new public symbol to dr.py, manifest.py, conventions.py,
-# admin.py, or redaction.py, add it here too.  The compatibility checker will
-# catch any mismatch.
+# When adding a new public symbol to any runtime sub-module, add it here too.
+# The compatibility checker will catch any mismatch.
 # ---------------------------------------------------------------------------
 __all__ = [
     # DR adapter surface (from dr)
@@ -127,7 +223,10 @@ __all__ = [
     "sync_media",
     # DR orchestration surface
     "BackupLockError",
+    "BackupLockReleaseError",
     "StagedAdminRestoreUpload",
+    "lifecycle_lease",
+    "lifecycle_lease_directory",
     "build_backup_filename",
     "build_backup_snapshot_report",
     "clear_backup_snapshot_rollback_pin",
@@ -151,8 +250,13 @@ __all__ = [
     "validate_backup_artifact",
     # DR primitives surface
     "BackupConfigurationError",
+    "BackupLookupError",
     "BackupPolicySnapshot",
+    "BackupStageError",
+    "SAFE_DR_ERROR_MARKER",
     "ShellCommandRunner",
+    "safe_backup_failure_message",
+    "safe_restore_failure_message",
     # DR recovery surface
     "ArtifactLike",
     "BackupRestoreBlocked",
@@ -226,17 +330,78 @@ __all__ = [
     "register_module_checks",
     "register_module_settings_check",
     "require_scheduled_module_enabled",
+    # Per-module extension classes (from extensions)
+    "get_extension",
+    "register_extension_check",
     # Shared admin behavior (from admin)
     "ReadOnlyAdminMixin",
     # Shared DRF helpers (from drf)
     "PlainListPagination",
     "QuickscaleScopedRateThrottle",
     "QuickscaleSessionAuthentication",
+    "StableOrderingFilter",
     # Anonymization redaction helpers and sentinels (from redaction)
     "DELETED_ADDRESS",
     "REDACTED",
+    "SAFE_RESTORE_DETAIL_PREFIX",
+    "mark_safe_restore_detail",
+    "redact_addresses",
     "redact_names",
     "replace_address",
+    "safe_restore_detail",
+    # SEO context builder (from seo)
+    "Seo",
+    "build_seo",
+    "default_seo",
+    # Durable purge-record surface (from purge_records)
+    "PURGE_RECORD_SCHEMA_VERSION",
+    "PurgeRecord",
+    "PurgeRecordError",
+    "PurgeRecordWrite",
+    "commit_purge_record",
+    "get_purge_record_directory",
+    "read_provisional_purge_records",
+    "read_purge_records",
+    "remove_canonical_purge_record",
+    "write_canonical_purge_record",
+    # One database-privilege and credential-scope classification (from privilege)
+    "MAINTENANCE_JOB_ENV_VAR",
+    "PRIVILEGED_COMMANDS",
+    "PRIVILEGE_MODE_BYPASS",
+    "PRIVILEGE_MODE_NON_DB",
+    "PRIVILEGE_MODE_PRIVILEGED",
+    "PRIVILEGE_MODE_SERVING",
+    "SERVING_PROCESS_ENV_VAR",
+    "MaintenanceCredentialError",
+    "bypass_rls_enabled",
+    "maintenance_credentials_available",
+    "maintenance_job_selected",
+    "mark_maintenance_job",
+    "privilege_mode",
+    "privileged_command_environment",
+    "require_maintenance_credentials",
+    "serving_process_selected",
+    # Durable purge-history surface (from purge_authority)
+    "LegacyPurgeJournalState",
+    "PurgeAuthorityError",
+    "PurgeHistoryRecord",
+    "PurgeHistorySource",
+    "RecordedPurgeSource",
+    "RestoreAttempt",
+    "begin_restore_attempt",
+    "complete_restore_attempt",
+    "finish_restore_attempt",
+    "prepare_purge_history_restore",
+    "register_dump_excluded_table",
+    "register_recorded_purge_table",
+    "registered_dump_excluded_tables",
+    "registered_recorded_purge_sources",
+    "registered_recorded_purge_tables",
+    "read_legacy_purge_journal",
+    "read_purge_history",
+    "reapply_purge_history",
+    "register_purge_history_table",
+    "registered_purge_history_tables",
 ]
 
 
@@ -248,6 +413,11 @@ def _load_dr() -> typing.Any:
 def _load_conventions() -> typing.Any:
     """Load and return the convention helpers on first convention access."""
     return importlib.import_module("quickscale_core.runtime.conventions")
+
+
+def _load_extensions() -> typing.Any:
+    """Load and return the extension resolver on first extension access."""
+    return importlib.import_module("quickscale_core.runtime.extensions")
 
 
 def _load_admin() -> typing.Any:
@@ -265,14 +435,29 @@ def _load_redaction() -> typing.Any:
     return importlib.import_module("quickscale_core.runtime.redaction")
 
 
+def _load_seo() -> typing.Any:
+    """Load and return the SEO context builder on first SEO access."""
+    return importlib.import_module("quickscale_core.runtime.seo")
+
+
+def _load_purge_records() -> typing.Any:
+    """Load and return the durable purge-record surface on first access."""
+    return importlib.import_module("quickscale_core.runtime.purge_records")
+
+
+def _load_purge_authority() -> typing.Any:
+    """Load and return the durable purge-authority surface on first access."""
+    return importlib.import_module("quickscale_core.runtime.purge_authority")
+
+
 def __getattr__(name: str) -> typing.Any:
-    """Resolve an attribute from the manifest, seam, conventions, admin, redaction, or DR surface."""
+    """Resolve a facade attribute from the matching lazy sub-module."""
     if name == "manifest":
         return _manifest
     if hasattr(_manifest, name):
         return getattr(_manifest, name)
     if name == "seam":
-        # The seam producer is Django-free and served before the DR surface, so
+        # The seam module is Django-free and served before the DR surface, so
         # a Django-less process (the CLI's generation path included) can import
         # it without loading the eager DR sub-module.
         return importlib.import_module("quickscale_core.runtime.seam")
@@ -280,6 +465,10 @@ def __getattr__(name: str) -> typing.Any:
         return _load_conventions()
     if name in _LAZY_CONVENTIONS_SYMBOLS:
         return getattr(_load_conventions(), name)
+    if name == "extensions":
+        return _load_extensions()
+    if name in _LAZY_EXTENSIONS_SYMBOLS:
+        return getattr(_load_extensions(), name)
     if name in _LAZY_ADMIN_SYMBOLS:
         return getattr(_load_admin(), name)
     if name in _LAZY_DRF_SYMBOLS:
@@ -288,6 +477,18 @@ def __getattr__(name: str) -> typing.Any:
         return _load_redaction()
     if name in _LAZY_REDACTION_SYMBOLS:
         return getattr(_load_redaction(), name)
+    if name == "seo":
+        return _load_seo()
+    if name in _LAZY_SEO_SYMBOLS:
+        return getattr(_load_seo(), name)
+    if name == "purge_records":
+        return _load_purge_records()
+    if name in _LAZY_PURGE_RECORD_SYMBOLS:
+        return getattr(_load_purge_records(), name)
+    if name == "purge_authority":
+        return _load_purge_authority()
+    if name in _LAZY_PURGE_AUTHORITY_SYMBOLS:
+        return getattr(_load_purge_authority(), name)
     dr_module = _load_dr()
     if name == "dr":
         return dr_module

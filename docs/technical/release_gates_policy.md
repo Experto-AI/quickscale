@@ -98,63 +98,72 @@ it to be deliberate — the tooling never moves a tag on its own.
 
 ## Publish-Path Gate Coverage {#publish-path-gate-coverage}
 
-**Rule:** The publish path is a **full-coverage** gate context. Every
-repository conformance gate required in local and hosted contexts is also required in
-`.github/workflows/publish.yml`. Publish is not a narrower context.
+**Rule:** The release (publish) path is a **full-coverage** gate context, run
+by the one shared verification workflow `.github/workflows/verify.yml`. Every
+repository conformance gate required in local and hosted contexts is also
+required on the tag path through that workflow: hosted-context gates run as
+hosted jobs and publish-only gates as steps, in the same workflow `ci.yml`
+calls on branches and pull requests. `.github/workflows/publish.yml` itself
+carries no gate: it verifies the tag, calls `verify.yml`, and publishes the
+candidate that workflow built — parity enforces that through the publication
+allowlist. The gate registry schema enforces the implication directly: a gate
+declaring both local and hosted contexts without `publish` fails validation
+even when its generated projections agree with the omission.
 
 **Why:** publish is the only irreversible step, so it re-verifies instead of trusting upstream runs.
 
 **Rule — no silent narrowing.** A gate absent from a required context is a defect unless
 that absence is a *declared exclusion* carried as registry metadata with a recorded
 rationale. An undeclared absence is an unowned gap, not an intentional design. This applies
-to every gate context, but publish specifically may not hold exclusions for reasons of
-redundancy or cost — those are exactly the reasons that produce a false-green release path.
+to every gate context, but the release path specifically may not hold exclusions for reasons
+of redundancy or cost — those are exactly the reasons that produce a false-green release path.
 
-**Consequence.** A parity checker failing on a gate missing from `publish.yml` is
-reporting a real defect. Close the gap by adding the gate — never by declaring an
+**Consequence.** A parity checker failing on a gate missing from `verify.yml`, or on
+any gate step in `publish.yml` outside the publication allowlist, is reporting a real
+defect. Close the gap by adding the gate to the registry — never by declaring an
 exclusion to silence the check. Open gap status is tracked in
 [roadmap.md](./roadmap.md).
 
 **Publish-only gate.** `check-module-seals` declares only the `publish` context.
 Seals are provisional while a release is being cut: module content keeps changing
 until the release is resealed, so a per-pull-request station would be red by
-design rather than by a defect. The tag-push workflow runs the check
-automatically on the exact bytes being published, and `make check-module-seals`
-(or `make release-gate`) remains the manual release entry.
+design rather than by a defect. Its verify step therefore runs only on tag runs
+(`github.ref_type == 'tag'`) on the exact bytes being published, and `make
+check-module-seals` (or `make release-gate`) remains the manual release entry.
 
 ---
 
 ## Integration-Branch CI Coverage {#integration-branch-ci-coverage}
 
-**Rule:** Hosted CI is **not** triggered on `vNN` integration branches.
-`.github/workflows/ci.yml` keeps its `main`/`develop` push and `main` pull-request triggers.
-Gate coverage during an integration window rests on the local run of the same registered gate
-set, and the accepted gap is recorded here rather than left unowned.
+**Rule:** Hosted CI **is** triggered on `vNN` integration branches.
+`.github/workflows/ci.yml` calls the shared `verify.yml` workflow on pushes to
+`main`, `develop` and `v[0-9]*` release branches and on pull requests into
+`main` and `develop`, cancelling superseded runs. A red gate on an integration
+branch therefore fails hosted within the push that introduced it, not at the
+next join.
 
-**Why:** hosted runs on every integration push cost turnaround on still-editable state; the same gate set runs locally and is re-run hosted before anything ships.
+**Why:** branch-first verification catches every issue on the release branch;
+the tag then adds only publication (user decision 2026-12-10).
 
-**The compensating local step.** `make ci` runs the registered gate set locally with its own
+**The local step.** `make ci` runs the registered gate set locally with its own
 PostgreSQL lifecycle; `make ci-e2e` adds the E2E and privileged lanes. Each context's gate
 set is generated or derived from `scripts/gate_registry.json` and checked for currency, so no
 context runs a hand-picked subset — the registry records per-gate context
 membership, including the local-only quality thresholds gate and the hosted-only commit-testimony gate. A
 partial run announces itself as `PARTIAL CI — NOT a full pass` and does not count.
+A local green run is the pre-push filter; the hosted `verify.yml` run on the
+branch is the authoritative release evidence.
 
 **Where coverage is mandatory rather than discretionary.** The publish quality check requires
-`QS_E2E_INTEGRATION_REF=<integration-branch> make ci-e2e` on the exact bytes being published
+`_QS_E2E_INTEGRATION_REF=<integration-branch> make ci-e2e` on the exact bytes being published
 ([publish_procedure.md §1.2](publish_procedure.md#12-release-tier-validation)), and the tag push
-re-runs the full set hosted under the
-[publish-path full-coverage rule](#publish-path-gate-coverage). Merging the integration branch
-into `main` opens a pull request, which is a hosted trigger. So no release and no `main` history
-is reached without a hosted full-set run; what is accepted is the absence of hosted gating
-*between* those points.
+re-runs the full set hosted by calling the same `verify.yml` under the
+[publish-path full-coverage rule](#publish-path-gate-coverage).
 
-**Rule.** This acceptance covers the trigger surface only. It is **not** an exclusion: no gate
-may leave the registered set, and parity must stay green across registry, Makefile, workflow,
-and local script. The accepted residual is that a red gate on an integration branch can go
-unnoticed until the maintainer next runs `make ci`, the branch is proposed into `main`, or the
-publish gate runs. Revisit if the repository gains a second regular contributor, since the
-compensating step is one maintainer's discipline and does not generalize.
+**Rule.** No gate may leave the registered set, and parity must stay green across
+registry, Makefile, workflow, and local script. The accepted residual is the
+hosted run's own turnaround: a defect can still be pushed before it is seen,
+which is why the local step stays mandatory before a push that matters.
 
 ---
 
@@ -163,7 +172,7 @@ compensating step is one maintainer's discipline and does not generalize.
 **Rule:** No new gate or rule is added without retiring one. Adding a gate costs two stations:
 its authored `gate_registry.json` entry and the one binding the generated wiring cannot derive.
 
-`gate_registry.json` is the only gate list; Make targets, local-CI stages, hosted jobs, E2E projections, publish steps and the gate documentation table are generated from it.
+`gate_registry.json` is the only gate list; Make targets, local-CI stages, hosted jobs, publish-only steps in `verify.yml` and the gate documentation table are generated from it.
 
 **Scope.** The budget governs governance surface, not product behavior. Retiring a gate or
 rule means deleting it or folding it into a stronger one, never silencing it while it stays

@@ -27,6 +27,7 @@ from _website_migration_smoke_support import (
     _text_paths_containing,
 )
 
+import quickscale_core
 from quickscale_core.schema.state_schema import StateManager
 from quickscale_devtools.website_migration.source_versions import (
     validate_supported_source_versions,
@@ -93,8 +94,8 @@ def _case_fresh_first(root: Path, environment: dict[str, str], spy_log: Path) ->
     compatible_start_script = (recipient / "start.sh").read_text()
     with (recipient / "start.sh").open("a") as start_script:
         start_script.write(
-            "\nQUICKSCALE_PRIVILEGED_COMMAND=unsupported_migration "
-            'RUNTIME_DATABASE_URL="" python manage.py unsupported_migration\n'
+            "\nQS_PRIVILEGED_COMMAND=unsupported_migration "
+            'QS_RUNTIME_DB_URL="" python manage.py unsupported_migration\n'
         )
     donor_before = _snapshot_tree(donor)
     recipient_before = _snapshot_tree(recipient)
@@ -122,7 +123,7 @@ def _case_fresh_first(root: Path, environment: dict[str, str], spy_log: Path) ->
     (recipient / "start.sh").write_text(
         compatible_start_script
         + '\nruntime_command="${1:-migrate}"\n'
-        + 'QUICKSCALE_PRIVILEGED_COMMAND="$runtime_command" '
+        + 'QS_PRIVILEGED_COMMAND="$runtime_command" '
         + 'python manage.py "$runtime_command"\n'
     )
     donor_before = _snapshot_tree(donor)
@@ -138,7 +139,7 @@ def _case_fresh_first(root: Path, environment: dict[str, str], spy_log: Path) ->
     _require(dynamic["status"] == "blocked", "fresh-first dynamic command did not block")
     _require(
         any(
-            "QUICKSCALE_PRIVILEGED_COMMAND" in blocker and "static literal" in blocker
+            "QS_PRIVILEGED_COMMAND" in blocker and "static literal" in blocker
             for blocker in dynamic["blockers"]
         ),
         f"fresh-first dynamic blocker was not actionable: {dynamic['blockers']}",
@@ -219,7 +220,16 @@ def _case_fresh_first(root: Path, environment: dict[str, str], spy_log: Path) ->
 
 
 def _case_supported_source_versions(root: Path, environment: dict[str, str], spy_log: Path) -> None:
-    """Generate a donor at every declared source version and migrate it."""
+    """
+    Prove each declared source version: current succeeds, older adopts first.
+
+    The website-migration port requires a Tailwind 4 design entry.  Donors from
+    releases before SA365 carry a Tailwind 3 entry, so the tool must refuse them
+    before mutation with the contract step that upgrades the donor.  The
+    0.88.0 donor also predates the runtime settings facade, and that earlier
+    blocker must stay visible beside the design refusal.  The running release
+    is generated from the current generator and executes.
+    """
     for version in validate_supported_source_versions():
         case_root = root / version.replace(".", "-")
         spy_log.write_text("")
@@ -227,6 +237,50 @@ def _case_supported_source_versions(root: Path, environment: dict[str, str], spy
         recipient = _generate_project(case_root / "recipient", "beta-target")
         donor_before = _snapshot_tree(donor)
         recipient_before = _snapshot_tree(recipient)
+        label = f"source-{version}"
+
+        if version != quickscale_core.__version__:
+            report, _stdout = _run_migration(
+                donor=donor,
+                recipient=recipient,
+                report_path=case_root / "report.json",
+                environment=environment,
+                expected_exit=1,
+            )
+            _require(
+                report["status"] == "blocked",
+                f"{label} did not refuse a pre-Tailwind-4 donor design",
+            )
+            _require(
+                any(
+                    "predates Tailwind 4" in blocker and "sa365-tailwind4-theme" in blocker
+                    for blocker in report["blockers"]
+                ),
+                f"{label} blocker did not name the Tailwind 4 adoption step: {report['blockers']}",
+            )
+            runtime_failed = any(
+                check["name"] == "runtime-launcher-settings-compatibility"
+                and check["status"] == "failed"
+                for check in report["preflight_checks"]
+            )
+            if runtime_failed:
+                _require(
+                    any(
+                        "does not select its database through the QuickScale runtime "
+                        "settings facade" in blocker
+                        for blocker in report["blockers"]
+                    ),
+                    f"{label} hid the earlier runtime-settings-facade blocker: "
+                    f"{report['blockers']}",
+                )
+            _assert_non_mutating_run(
+                donor=donor,
+                recipient=recipient,
+                before_donor=donor_before,
+                before_recipient=recipient_before,
+                spy_log=spy_log,
+            )
+            continue
 
         report, _stdout = _run_migration(
             donor=donor,
@@ -234,7 +288,6 @@ def _case_supported_source_versions(root: Path, environment: dict[str, str], spy
             report_path=case_root / "report.json",
             environment=environment,
         )
-        label = f"source-{version}"
         _assert_successful_execution(
             report,
             donor=donor,
@@ -262,7 +315,7 @@ def _case_iterate(root: Path, environment: dict[str, str], spy_log: Path) -> Non
     fixture = _generate_project(root / "fixture-root", "iterate-donor")
     recipient = root / "iterate-recipient"
     iterate_environment = dict(environment)
-    iterate_environment["QS_SMOKE_APPLY_FIXTURE"] = str(fixture)
+    iterate_environment["_QS_SMOKE_APPLY_FIXTURE"] = str(fixture)
 
     donor_before = _snapshot_tree(donor)
     planned, _stdout = _run_migration(
@@ -426,7 +479,7 @@ def _case_pre_port_surfaces(root: Path, environment: dict[str, str], spy_log: Pa
     donor = _generate_project(root, "pre-port-donor")
     recipient = _generate_project(root, "pre-port-recipient")
     case_environment = dict(environment)
-    case_environment["QS_SMOKE_FAIL_PNPM_BUILD"] = "1"
+    case_environment["_QS_SMOKE_FAIL_PNPM_BUILD"] = "1"
 
     report, _stdout = _run_migration(
         donor=donor,

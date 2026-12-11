@@ -3,9 +3,9 @@
 SA259 — Gate wiring currency checker.
 
 ``gate_registry.json`` is the only gate list.  The generated Make include
-(``scripts/gates.mk``), the hosted-job regions and consumer ``needs`` lists in
-``ci.yml``, the E2E allowlist in ``e2e.yml``, the publish workflow's
-gate-step region, the gate-roster table in
+(``scripts/gates.mk``), the hosted-job regions, consumer ``needs`` lists and
+publish-only gate-step regions in ``verify.yml``, the publication allowlist
+on ``publish.yml``, the gate-roster table in
 ``docs/technical/validation_policy.md``, ``scripts/check_ci_locally.sh``'s
 display arms, and the ``Makefile`` gate-help region are all rendered from it by
 ``sync_ci_gate_jobs.py``.  This checker loads the registry through the
@@ -24,24 +24,21 @@ Exit codes
     One deterministic unified diff per stale file on stdout; no ERROR on
     stderr.
 2 — malformed / unreadable / ambiguous input (registry or generated-source
-    parse error).  One-line ERROR: prefix message on stderr, no traceback.
+    parse error).  One-line ERROR: prefix message on stderr, no
+    traceback.
 
 ``trigger_inputs`` contract
 ---------------------------
 The legacy field name does not mean that a matching change conditionally runs
-or skips a gate.  It is each E2E-bound gate's ordered share of the
-bidirectional partition of ``e2e.yml``'s pull-request path allowlist; the
-generator renders the flattened registry sequence into the workflow, so the
-two cannot drift.  If any execution context ever skips a gate on the basis of
-``trigger_inputs``, that is the promotion trigger for renaming or redesigning
-this contract rather than overloading the legacy name.
+or skips a gate in ``make check`` or CI.  It is each gate's declared ordered
+input paths.  ``make check-fast`` may skip a gate whose inputs did not
+change; that selection is an inner-loop convenience, not a gate contract.
 """
 
 from __future__ import annotations
 
 import argparse
 import difflib
-import json as json
 import re as re
 import sys
 from collections.abc import Iterator as Iterator
@@ -119,8 +116,7 @@ def _generated_drift(registry_path: Path) -> list[tuple[str, str, str]]:
     import sync_ci_gate_jobs as generator
 
     surfaces: tuple[tuple[str, Path, Any], ...] = (
-        ("ci.yml", generator.DEFAULT_WORKFLOW, generator.sync_workflow),
-        ("e2e.yml", generator.DEFAULT_E2E_WORKFLOW, generator.sync_e2e_workflow),
+        ("verify.yml", generator.DEFAULT_VERIFY_WORKFLOW, generator.sync_verify_workflow),
         ("publish.yml", generator.DEFAULT_PUBLISH_WORKFLOW, generator.sync_publish_workflow),
         ("scripts/gates.mk", generator.DEFAULT_MAKE_INCLUDE, generator.sync_make_include),
         (
@@ -164,7 +160,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     """
-    Prove every generated gate-wiring file is current for the registry.
+    Prove the generated wiring is current.
 
     Returns the exit code (0, 1, or 2).  Unexpected exceptions produce a
     deterministic stderr message and exit 2 without traceback.

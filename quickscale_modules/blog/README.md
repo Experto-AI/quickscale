@@ -13,11 +13,12 @@ categories, tags, and optional RSS feeds.
 - A two-step automation API: upload images over HTTP, then publish Markdown posts with a
   featured-image reference.
 - An RSS feed of the latest 20 published posts when enabled.
-- Semantic, zero-style HTML templates and SEO-friendly slugs.
+- Semantic HTML templates on the shared `qs_ui` kit partials, a content-only prose stylesheet for
+  rendered Markdown, and SEO-friendly slugs.
 - Tenant-scoped through orgs' `TenantModel`; `orgs` is required alongside `blog`.
 
-Dependencies: Django >= 6.0, djangorestframework >= 3.18.2, django-markdownx >= 4.0.11, and
-Pillow >= 13.0.0,<14.0.0.
+Dependencies: Django >= 6.0, djangorestframework >= 3.18.2, django-markdownx >= 4.0.11,
+django-vite >= 3.2, Pillow >= 13.0.0,<14.0.0, and the lockstep `quickscale-ui` kit package.
 
 ## Configuration
 
@@ -26,14 +27,14 @@ write them to the generated settings, and `quickscale.yml` carries the desired v
 
 | Option | Type | Default | Django setting | Description |
 |--------|------|---------|----------------|-------------|
-| `enabled` | boolean | `true` | `QUICKSCALE_BLOG_ENABLED` | Mount the module's pages, API, and RSS routes. Off keeps the app, its data, and the admin Markdownx editor (behind a staff check) but serves none of the module's own public URLs. |
-| `posts_per_page` | integer | `10` | `QUICKSCALE_BLOG_POSTS_PER_PAGE` | Number of posts per page. |
-| `api_rate_limit` | string | `5/hour` | `QUICKSCALE_BLOG_API_RATE_LIMIT` | Throttle rate for the blog API, keyed per authenticated user. Format: `<count>/<period>`. |
-| `rss_enabled` | boolean | `true` | `QUICKSCALE_BLOG_RSS_ENABLED` | Enable the RSS route at runtime. |
-| `api_upload_max_bytes` | integer | `10485760` | `QUICKSCALE_BLOG_API_UPLOAD_MAX_BYTES` | Maximum accepted media-upload size in bytes. |
-| `api_upload_max_width` | integer | `4096` | `QUICKSCALE_BLOG_API_UPLOAD_MAX_WIDTH` | Maximum accepted media-upload image width in pixels. |
-| `api_upload_max_height` | integer | `4096` | `QUICKSCALE_BLOG_API_UPLOAD_MAX_HEIGHT` | Maximum accepted media-upload image height in pixels. |
-| `api_allowed_image_formats` | list | `["PNG", "JPEG", "WEBP", "GIF"]` | `QUICKSCALE_BLOG_API_ALLOWED_IMAGE_FORMATS` | Image formats accepted by the media-upload API. |
+| `enabled` | boolean | `true` | `QS_BLOG_ENABLED` | Mount the module's pages, API, and RSS routes. Off keeps the app, its data, and the admin Markdownx editor (behind a staff check) but serves none of the module's own public URLs. |
+| `posts_per_page` | integer | `10` | `QS_BLOG_POSTS_PER_PAGE` | Number of posts per page. |
+| `api_rate_limit` | string | `5/hour` | `QS_BLOG_API_RATE_LIMIT` | Throttle rate for the blog API, keyed per authenticated user. Format: `<count>/<period>`. |
+| `rss_enabled` | boolean | `true` | `QS_BLOG_RSS_ENABLED` | Enable the RSS route at runtime. |
+| `api_upload_max_bytes` | integer | `10485760` | `QS_BLOG_API_UPLOAD_MAX_BYTES` | Maximum accepted media-upload size in bytes. |
+| `api_upload_max_width` | integer | `4096` | `QS_BLOG_API_UPLOAD_MAX_WIDTH` | Maximum accepted media-upload image width in pixels. |
+| `api_upload_max_height` | integer | `4096` | `QS_BLOG_API_UPLOAD_MAX_HEIGHT` | Maximum accepted media-upload image height in pixels. |
+| `api_allowed_image_formats` | list | `["PNG", "JPEG", "WEBP", "GIF"]` | `QS_BLOG_API_ALLOWED_IMAGE_FORMATS` | Image formats accepted by the media-upload API. |
 
 Additional Django settings configure the editor and the shared error shape. The staff-guarded
 Markdownx editor mount and its `MARKDOWNX_*` globals belong to the storage module (the one shared
@@ -47,7 +48,7 @@ from quickscale_core.runtime.settings import compose_rest_framework
 REST_FRAMEWORK = compose_rest_framework(
     {
         "DEFAULT_THROTTLE_RATES": {
-            "quickscale_blog_api": QUICKSCALE_BLOG_API_RATE_LIMIT,
+            "quickscale_blog_api": QS_BLOG_API_RATE_LIMIT,
         },
     },
     use_x_forwarded_for=USE_X_FORWARDED_FOR,
@@ -77,10 +78,10 @@ The two-step automation flow is:
 
 Both endpoints accept a member session with CSRF and authorize by the active organization's
 role (minimum role: `member`; a `viewer` is refused); the DRF throttle (`quickscale_blog_api`, its
-rate from `QUICKSCALE_BLOG_API_RATE_LIMIT`) applies after authentication and permissions. Media upload
+rate from `QS_BLOG_API_RATE_LIMIT`) applies after authentication and permissions. Media upload
 accepts `multipart/form-data` with `file` (required), `alt`, and `kind`
-(`inline`, `featured`, or `general`), and enforces `QUICKSCALE_BLOG_API_UPLOAD_MAX_BYTES`, the allowed
-image formats, `QUICKSCALE_BLOG_API_UPLOAD_MAX_WIDTH`, and `QUICKSCALE_BLOG_API_UPLOAD_MAX_HEIGHT`. Publish accepts
+(`inline`, `featured`, or `general`), and enforces `QS_BLOG_API_UPLOAD_MAX_BYTES`, the allowed
+image formats, `QS_BLOG_API_UPLOAD_MAX_WIDTH`, and `QS_BLOG_API_UPLOAD_MAX_HEIGHT`. Publish accepts
 `application/json` with `title` and `content` (required), and optional `excerpt`,
 `category_slug`, `tags`, `featured_image_id`, and `featured_image_alt`. The publish response
 returns the post `id`, `slug`, `url`, and `status`.
@@ -91,8 +92,17 @@ former bearer-token scheme (`BLOG_API_TOKENS`) is removed.
 
 ### RSS feed
 
-The default `blog/feed/` route exists only when `QUICKSCALE_BLOG_RSS_ENABLED` is true; it publishes the
+The default `blog/feed/` route exists only when `QS_BLOG_RSS_ENABLED` is true; it publishes the
 latest 20 published posts with full metadata.
+
+### Sitemap and SEO
+
+The `blog/sitemap.xml` route lists the blog index, category and tag pages, and every published
+post. Each public view passes a `seo` context object (title, description, canonical URL, Open
+Graph fields and optional JSON-LD) to the shared `{% qs_head %}` head tag. Pages after the first
+carry `noindex` and point their canonical at the page-1 URL. A post detail page returns 404 for a
+slug that was never published, 410 Gone for a post that was published and then withdrawn, and 301
+to the current URL for a slug the post previously used.
 
 ## URLs
 
@@ -102,16 +112,21 @@ module's routes are:
 | URL name | Path | Purpose |
 |----------|------|---------|
 | `quickscale_blog:post_list` | `blog/` | Paginated post list |
+| `quickscale_blog:sitemap` | `blog/sitemap.xml` | Sitemap of the blog index, categories, tags and published posts |
 | `quickscale_blog:post_detail` | `blog/post/<slug>/` | Post detail |
 | `quickscale_blog:category_list` | `blog/category/<slug>/` | Posts by category |
 | `quickscale_blog:tag_list` | `blog/tag/<slug>/` | Posts by tag |
-| `quickscale_blog:feed` | `blog/feed/` | RSS feed when `QUICKSCALE_BLOG_RSS_ENABLED` is true |
+| `quickscale_blog:feed` | `blog/feed/` | RSS feed when `QS_BLOG_RSS_ENABLED` is true |
 | `quickscale_blog:api_upload_media` | `blog/api/media/` | Member-role image upload for the automation API |
 | `quickscale_blog:api_publish_post` | `blog/api/publish/` | Member-role publish endpoint for Markdown posts |
 
 There are no `/orgs/<slug>/blog/...` paths: the active organization is resolved from
 `request.org` at runtime (the System organization for anonymous readers, the session or personal
 organization for authenticated readers).
+
+The list, category and tag pages are ordinary pages enhanced with htmx: pagination links and tag
+links swap the page's content region from the page URL and push the new URL (`hx-push-url`), so a
+copied or reloaded link returns the full page. Without htmx, the same links navigate normally.
 
 ## Management commands
 
@@ -130,16 +145,53 @@ quickscale apply
 `quickscale apply` embeds the module into `modules/blog/`, configures settings and URLs, and
 captures the module options in `quickscale.yml`.
 
+The pages render through the kit's `qs_ui` tag library, so the project needs the lockstep
+`quickscale-ui` package and `quickscale_ui` in `INSTALLED_APPS`. `quickscale apply` does not wire
+the kit app yet: adding both is a current adoption step for a generated project that installs or
+upgrades the blog.
+
 A manual installation embeds the orgs baseline first, then adds `rest_framework`, `markdownx`,
-`quickscale_modules_orgs`, `quickscale_modules_storage`, and `quickscale_modules_blog` to
-`INSTALLED_APPS`, adds
+`quickscale_modules_orgs`, `quickscale_modules_storage`, `quickscale_ui` (the lockstep
+`quickscale-ui` package's app, which supplies the `qs_ui` tag library and partials the blog pages
+render through), `django_vite` (the `django-vite` package's app, which serves the post-detail
+island entry), and `quickscale_modules_blog` to `INSTALLED_APPS`, adds
 `quickscale_modules_orgs.middleware.TenantMiddleware` after the session and authentication
-middleware, sets the required `MEDIA_URL` (non-trivial) and `QUICKSCALE_BLOG_RSS_ENABLED` settings,
+middleware, adds `django_htmx.middleware.HtmxMiddleware` followed by
+`quickscale_ui.middleware.QuickScaleHtmxMiddleware` (the list pages read `request.htmx`), sets the
+required `MEDIA_URL` (non-trivial), `QS_BLOG_RSS_ENABLED`, and `DJANGO_VITE` settings (the
+`static/frontend/.vite/manifest.json` manifest and the `frontend` static prefix),
 relies on storage's shared staff-guarded Markdownx editor mount, and composes DRF through
 `quickscale_core.runtime.settings.compose_rest_framework` (the shared error handler, core's
 default throttle classes, the proxy state, and the `quickscale_blog_api` throttle rate shown
 under Configuration), mounts the module at `blog/`, and runs `python manage.py migrate
-quickscale_blog` plus `python manage.py collectstatic`.
+quickscale_blog`. The pages render through the kit's Tailwind component classes, so the
+project's `frontend/src/index.css` must import the kit stylesheet
+(`frontend/src/quickscaleUi.css`) and Tailwind must scan the module templates (the managed
+`frontend/src/quickscaleSources.css` `@source` list).
+
+The post-detail page now ships an island, so an existing project also completes the island
+sequence before it builds and deploys:
+
+1. Compare and adopt the starter `frontend/vite.config.ts` island wiring: import
+   `QS_ISLAND_ENTRIES` from `./src/quickscaleIslands`, add the module-island input builder and
+   project-island discovery, the plugin that resolves bare imports from `../modules/` through the
+   frontend package, and the dev server's `fs.allow` entry for the project root.
+2. Copy the starter `frontend/src/islands/_defineIsland.tsx` and `frontend/src/components/kit/`
+   (both user-owned after generation), and add the `react`, `react/*`, `react-dom` and
+   `react-dom/*` mappings to `frontend/tsconfig.json` so `tsc -b` resolves the runtime
+   declarations from a module entry outside `frontend/`.
+3. Add `django-vite` to `pyproject.toml`, `django_vite` to `INSTALLED_APPS`, and the
+   `DJANGO_VITE` manifest setting above.
+4. Run `quickscale apply` (or `quickscale update` when the module is embedded) to write
+   `frontend/src/quickscaleIslands.ts` and the shim under `frontend/src/islands/quickscale/`,
+   then `pnpm build` so Vite's manifest contains
+   `src/islands/quickscale/qs-blog-reading-progress.ts`; run `collectstatic` after the build.
+5. Confirm the post-detail page renders `{% vite_react_refresh %}` and `{% vite_asset %}`. A
+   deployment whose manifest lacks the shim entry fails the post page with
+   `DjangoViteAssetNotFoundError`.
+
+The generated-project contract's `sa391b-island-convention-v2` step and the starter theme README's
+"Islands" section carry the same sequence.
 
 ```python
 urlpatterns = [
@@ -157,8 +209,10 @@ Creating posts:
 
 Template customization: all templates extend `quickscale_blog/base.html`. Override the
 base at `templates/quickscale_blog/base.html` or individual pages at
-`templates/quickscale_blog/<page>.html`. The module ships zero-style semantic templates;
-add your own CSS in the project.
+`templates/quickscale_blog/<page>.html`. The module renders through the shared
+`qs_ui` kit partials and Tailwind layout utilities; a content-only
+`quickscale_blog/css/prose.css` styles rendered Markdown, so the module ships no page or
+component stylesheet. Add project-specific styling through the project design layer.
 
 Troubleshooting:
 
@@ -174,9 +228,11 @@ Troubleshooting:
 ### What QuickScale owns
 
 The module package under `modules/blog/` — models, migrations, admin, views, API, feed,
-templates, and static assets — its manifest options, and the managed wiring and seam files
-`quickscale apply` regenerates (`<package>/settings/modules.py`, `<package>/urls_modules.py`,
-`frontend/src/quickscaleSeam.hooks.ts`).
+templates, the content-only prose stylesheet, and the `islands/reading_progress.tsx` example
+island — its manifest options, and the managed wiring and island files `quickscale apply`
+regenerates (`<package>/settings/modules.py`, `<package>/urls_modules.py`,
+`frontend/src/quickscaleIslands.ts`, and the island shims under
+`frontend/src/islands/quickscale/`).
 
 ### What the project owns
 
@@ -191,21 +247,30 @@ publish/media-upload services from project-owned code. Template overrides surviv
 because QuickScale never rewrites them; they also stop receiving later module fixes to that
 template.
 
+The post-detail page is the documented island example: the manifest declares
+`qs-blog-reading-progress` with `islands/reading_progress.tsx`, the generator writes its Vite
+shim from that declaration, and only the post-detail template renders
+`{% qs_island %}` plus `{% vite_react_refresh %}` and `{% vite_asset %}` for it. A project island
+follows the same shape: a `.tsx` entry under `frontend/src/islands/` that calls
+`defineIsland(tag, Component)` from `@/islands/_defineIsland` and renders the kit React
+components from `@/components/kit`.
+
 ### Structured extension points
 
 Subclass `Post` (a proxy model works when no extra columns are needed) and register the
 subclass in the admin with `MarkdownxModelAdmin`. Subclass
 `quickscale_modules_blog.feeds.LatestPostsFeed`, override its `title`, `description`, or
-`items()`, and mount it at `blog/feed/` under the `QUICKSCALE_BLOG_RSS_ENABLED` gate.
+`items()`, and mount it at `blog/feed/` under the `QS_BLOG_RSS_ENABLED` gate.
 `BlogMediaAssetImageField`'s import path is a stability promise. The automation API contract is
-documented under Public surface.
+documented under Public surface. The manifest's `settings` options configure the module, and
+project overrides under `templates/quickscale_blog/` are the presentation surface.
 
 ### Upgrade expectations
 
 Tier 1 settings, documented services, and template overrides survive normal module updates;
 Tier 2 subclassing survives minor updates while the documented contract holds. Never edit
 `modules/blog/`: `quickscale update` refuses a local edit unless `--allow-local-changes`, and
-managed wiring and seam files are regenerated, never hand-edited.
+managed wiring and island files are regenerated, never hand-edited.
 
 ### Development and support
 

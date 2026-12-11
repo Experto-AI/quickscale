@@ -8,46 +8,55 @@ them (decisions.md, Split-Facade Seams).
 from __future__ import annotations
 
 import os
-import traceback
 from datetime import datetime
 from pathlib import Path
+from collections.abc import Mapping
 from typing import Any
 
 import click
 
 
-from quickscale_core.schema.delta import ConfigDelta
-from quickscale_core.schema.state_schema import (
-    QuickScaleState,
-)
 from quickscale_core.manifest import ModuleManifest
 
-# AF6 Phase 2 — core step bodies
-from quickscale_core.apply.steps.types import StepContext
+# Core step bodies shared with the apply executor.
 from quickscale_cli.commands._types import ApplyContext, _APPLY_RECOVERY_FILENAME
 
+import quickscale_cli.commands._apply_intent as _apply_intent
+import quickscale_cli.commands._apply_evidence as _apply_evidence
 import quickscale_cli.commands._config as _config
 import quickscale_cli.commands._generation as _generation
-import quickscale_cli.commands._module_update_journal as _module_update_journal
+import quickscale_cli.commands._operation_admission as _operation_admission
 import quickscale_core.project_state_manager as _project_state_manager
 import quickscale_core.schema.state_schema as _state_schema
 import quickscale_cli.commands._state as _state
 import quickscale_core.schema.delta as _delta
 import quickscale_cli.commands._types as _types
-import quickscale_core.apply.steps as _steps
-import quickscale_core.apply.steps.types as _types_2
 import quickscale_cli.commands.apply_support as _apply_support
 import quickscale_core.utils.theme_validation as _theme_validation
-import quickscale_cli.commands.contract_vintage as _contract_vintage
+import quickscale_cli.commands._contract_vintage_support as _contract_vintage_support
+from quickscale_cli.commands.contract_vintage import (
+    enforce_adoption_content,
+    record_automatic_contract_adoption,
+    record_contract_adoption,
+)
 import quickscale_core.advisory_lock as _advisory_lock
 import quickscale_core.manifest.loader_errors as _loader_errors
-import quickscale_core.schema.config_schema as _config_schema
-import quickscale_core.manifest.required_modules as _required_modules
-import quickscale_core.utils.git_repo as _git_repo
 import quickscale_core.manifest.loader as _loader
-import quickscale_cli.utils.module_wiring_manager as _module_wiring_manager
+import quickscale_cli.utils.module_provenance as _module_provenance
 import quickscale_core.project_state_hashes as _project_state_hashes
+import quickscale_core.generator.kit_styles as _kit_styles
 import quickscale_core.config as _config_2
+from quickscale_cli.commands._context_contract import (
+    _enforce_apply_contract_vintage_preflight as _enforce_apply_contract_vintage_preflight,
+)
+from quickscale_cli.commands._delta_gate import (
+    _handle_delta_and_existing_state as _handle_delta_and_existing_state,
+)
+
+from quickscale_cli.commands._context_wiring import (
+    _build_step_context as _build_step_context,
+    _regenerate_managed_wiring_for_apply as _regenerate_managed_wiring_for_apply,
+)
 
 
 def _provenance_repair_might_be_needed(ctx: ApplyContext) -> bool:
@@ -71,9 +80,11 @@ def _attempt_provenance_repair_if_needed(ctx: ApplyContext) -> None:
     """Phase 3: Attempt bounded provenance repair for no-op scenarios.
 
     When delta.has_changes is False but some installed modules have missing
-    commit_sha, attempt one bounded resolve_remote_ref() using existing
-    tracking metadata. If successful, write authoritative state once. If
-    resolution fails, warn and preserve no-op behavior.
+    commit_sha, recover the ref from the newest local
+    ``git-subtree-split``/``git-subtree-dir`` pair for that module.  A mutable
+    branch tip is never consulted.  If a module has no local witness, warn and
+    preserve no-op behavior.  A successful repair writes authoritative state
+    once.
 
     .. note::
        This function writes to ``.quickscale/state.yml`` and MUST only be
@@ -104,19 +115,17 @@ def _attempt_provenance_repair_if_needed(ctx: ApplyContext) -> None:
     repair_timestamp = datetime.now().isoformat()
     for module_name in modules_needing_repair:
         module_state = ctx.existing_state.modules[module_name]
-        if module_state.branch is None:
+        local_sha, refusal = _module_provenance.find_local_module_ref(
+            ctx.output_path, module_name
+        )
+        if local_sha is None:
             click.secho(
-                f"⚠️  Cannot repair {module_name}: missing tracking branch metadata",
+                f"⚠️  Cannot repair {module_name}: {refusal}",
                 fg="yellow",
             )
             continue
 
-        # Use the default QuickScale remote URL
-        remote = "https://github.com/Experto-AI/quickscale.git"
-        branch = module_state.branch
-
         try:
-            resolved_sha = _git_repo.resolve_remote_ref(remote, branch)
             manifest = _loader.get_manifest_for_module(ctx.output_path, module_name)
             repaired_version = module_state.version
             if manifest is not None:
@@ -128,18 +137,25 @@ def _attempt_provenance_repair_if_needed(ctx: ApplyContext) -> None:
             # Commit the complete repair only after every lookup succeeds.
             # An incomplete embedded module must not leave partially repaired
             # state that can later be persisted.
-            module_state.commit_sha = resolved_sha
+            module_state.commit_sha = local_sha
             module_state.embedded_at = repair_timestamp
             module_state.version = repaired_version
             repaired_any = True
-            click.secho(f"✅ Repaired {module_name}: {resolved_sha[:8]}", fg="green")
+            click.secho(
+                f"✅ Repaired {module_name}: {local_sha[:8]} (local subtree evidence)",
+                fg="green",
+            )
         except Exception as e:
             click.secho(
-                f"⚠️  Could not resolve {module_name} from {branch}: {e}",
+                f"⚠️  Could not repair {module_name}: {e}",
                 fg="yellow",
             )
 
     if repaired_any:
+        # The desired YAML must still be the snapshot this invocation began
+        # with before the repair's state write; a lookup-time edit refuses
+        # without touching applied state.
+        _config._verify_desired_config_unchanged(ctx)
         # Write authoritative state once with repaired commit_sha
         # Do NOT create recovery file — this is a best-effort repair
         try:
@@ -166,64 +182,31 @@ def _attempt_provenance_repair_if_needed(ctx: ApplyContext) -> None:
         )
 
 
-def _handle_delta_and_existing_state(
-    delta: ConfigDelta,
-    existing_state: QuickScaleState | None,
-    *,
-    has_pending_post_embed_recovery: bool = False,
-    has_pending_provenance_repair: bool = False,
-) -> None:
-    """Handle delta display and abort conditions for existing state."""
-    if existing_state is None:
-        return
-
-    click.echo("\n📊 Change Detection:")
-    click.echo(_delta.format_delta(delta))
-
-    if not delta.has_changes:
-        if has_pending_post_embed_recovery:
-            click.echo(
-                "\n♻️  Pending post-embed apply recovery detected. "
-                "Re-running the remaining apply steps."
-            )
-            return
-        if has_pending_provenance_repair:
-            click.echo(
-                "\n🔧 Provenance repair needed. "
-                "Continuing under advisory lock to repair state."
-            )
-            return
-        click.secho(
-            "\n✅ Nothing to do. Configuration matches applied state.", fg="green"
-        )
-        raise click.Abort()
-
-    _config._abort_for_config_driven_module_removals(delta)
-
-    if not _config._check_immutable_config_changes(delta):
-        raise click.Abort()
-
-    if delta.theme_changed:
-        click.secho(
-            "\n⚠️  WARNING: Theme changes are not supported after initial project generation!",
-            fg="red",
-            bold=True,
-        )
-        click.echo(
-            "   Theme changes require regenerating the entire project from scratch.",
-        )
-        if not click.confirm("Continue anyway?", default=False):
-            raise click.Abort()
-
-
 def _prepare_apply_context(config_path: Path) -> ApplyContext:
     """Prepare all context needed for apply execution.
 
     Returns:
         ApplyContext with all loaded and computed data
     """
-    # Load and validate configuration
-    qs_config = _config._load_and_validate_config(config_path)
+    # Read and validate configuration without writing.  Existing targets
+    # persist normalization only after admission; the pre-lock text is kept so
+    # the locked write can detect a concurrent user edit.
+    try:
+        with config_path.open(encoding="utf-8", newline="") as handle:
+            desired_source = handle.read()
+            desired_stat = os.fstat(handle.fileno())
+    except OSError as error:
+        click.secho(
+            f"❌ Failed to read configuration: {error}",
+            fg="red",
+            err=True,
+        )
+        raise click.Abort() from error
+    qs_config = _config._load_and_validate_config(
+        config_path,
+        write_normalized=False,
+        source_text=desired_source,
+    )
 
     # Determine output path
     output_path = _generation._determine_output_path(
@@ -267,11 +250,15 @@ def _prepare_apply_context(config_path: Path) -> ApplyContext:
         )
         raise click.Abort() from error
 
-    # state.yml is the single applied-state owner.  A pre-SA317 ledger's
+    # state.yml is the single applied-state owner.  A legacy ledger's
     # embedded snapshot is read once for planning and materialized into
     # state.yml under the lock; the ledger itself stays a pointer.
     existing_state = _state._merge_legacy_recovery_state(
         authoritative_state, legacy_state, project_path=output_path
+    )
+
+    first_provision_retry = _apply_evidence.first_provision_retry_evidence(
+        output_path, qs_config, existing_state, recovery_ledger
     )
 
     # Load manifests for modules (needed for config change detection)
@@ -293,6 +280,11 @@ def _prepare_apply_context(config_path: Path) -> ApplyContext:
     # Compute delta
     delta = _delta.compute_delta(qs_config, existing_state, manifests)
 
+    publishable_empty = (
+        not output_path.exists()
+        or _generation._target_is_publishable_empty(output_path)
+    )
+
     return _types.ApplyContext(
         config_path=config_path,
         qs_config=qs_config,
@@ -303,68 +295,17 @@ def _prepare_apply_context(config_path: Path) -> ApplyContext:
         delta=delta,
         has_pending_post_embed_recovery=recovery_ledger is not None,
         had_existing_state=authoritative_state is not None,
+        first_provision=(
+            recovery_ledger.first_provision if recovery_ledger is not None else None
+        ),
+        docker_namespace=(
+            recovery_ledger.docker_namespace if recovery_ledger is not None else None
+        ),
+        first_provision_retry=first_provision_retry,
+        original_config_text=desired_source,
+        original_config_identity=(desired_stat.st_dev, desired_stat.st_ino),
+        expected_publishable_empty=publishable_empty,
     )
-
-
-def _regenerate_managed_wiring_for_apply(
-    ctx: ApplyContext,
-    embedded_modules: list[str],
-) -> bool:
-    """Thin wrapper delegating to core step body (AF6 Phase 2)."""
-
-    def _wiring_fn(
-        output_path: Path,
-        module_names: list[str],
-        qs_config: Any,
-        existing_state: Any | None,
-        delta: Any | None,
-    ) -> tuple[bool, str]:
-        try:
-            del module_names, existing_state, delta
-            selected = sorted(qs_config.modules.keys())
-            options = {
-                module_name: dict(module_config.options or {})
-                for module_name, module_config in qs_config.modules.items()
-            }
-            return _module_wiring_manager.regenerate_managed_wiring(
-                output_path,
-                module_names=selected,
-                option_overrides=options,
-                project_package=qs_config.project.package,
-            )
-        except Exception as exc:
-            # Reducing the exception to str(exc) discards the traceback, which
-            # is why installed-context failures like the SA112 managed-wiring
-            # NameError have stayed undiagnosable across cycles. Surface the
-            # full traceback to stderr when QUICKSCALE_DEBUG is set so the
-            # actual raising frame can be captured; default behavior (and the
-            # returned message) is unchanged.
-            if os.environ.get("QUICKSCALE_DEBUG"):
-                click.echo(traceback.format_exc(), err=True)
-            return False, str(exc)
-
-    step_ctx = _build_step_context(ctx, embedded_modules=embedded_modules)
-    outcome = _steps.step_regenerate_wiring(
-        step_ctx,
-        embedded_modules=embedded_modules,
-        regenerate_wiring_fn=_wiring_fn,
-    )
-
-    if outcome.success:
-        if step_ctx.reporter:
-            step_ctx.reporter("Managed module wiring regenerated", ok=True)
-        return True
-
-    click.secho(
-        f"❌ Managed wiring regeneration failed: {outcome.message}", fg="red", err=True
-    )
-    return False
-
-
-def _context_has_pending_post_embed_recovery(ctx: Any) -> bool:
-    """Safely read the recovery flag from real contexts and loose test doubles."""
-    value = getattr(ctx, "has_pending_post_embed_recovery", False)
-    return value if isinstance(value, bool) else False
 
 
 def _context_had_existing_state(ctx: Any) -> bool:
@@ -386,6 +327,12 @@ def _context_confirms_contract_adoption(ctx: Any) -> bool:
     return value if isinstance(value, bool) else False
 
 
+def _context_acknowledges_contract_vintage(ctx: Any) -> bool:
+    """Return the one-invocation acknowledgement flag only when it is a bool."""
+    value = getattr(ctx, "acknowledge_contract_vintage", False)
+    return value if isinstance(value, bool) else False
+
+
 def _refresh_context_after_lock(ctx: ApplyContext) -> None:
     """Re-read authoritative state and recompute delta after lock acquisition.
 
@@ -398,6 +345,16 @@ def _refresh_context_after_lock(ctx: ApplyContext) -> None:
     authoritative state, or when the refresh would produce an inconsistent
     context (e.g. Mock objects in tests).
     """
+    if (
+        isinstance(ctx, _types.ApplyContext)
+        and ctx.had_existing_state is True
+        and not ctx.output_path.exists()
+    ):
+        raise click.ClickException(
+            "The applied state .quickscale/state.yml disappeared while apply "
+            "waited for the lock (the project directory is no longer present). "
+            "Restore it and re-run 'quickscale apply'."
+        )
     if not ctx.output_path.exists():
         return
 
@@ -407,12 +364,28 @@ def _refresh_context_after_lock(ctx: ApplyContext) -> None:
     project_state_manager = _project_state_manager.ProjectStateManager(ctx.output_path)
     try:
         authoritative_state = project_state_manager.load_state()
-    except _state_schema.StateError:
-        return  # Keep the pre-lock context; the locked path will surface errors.
+    except _state_schema.StateError as error:
+        # A state file that became unreadable while apply waited for the lock
+        # must refuse before any YAML write or intent binding; falling back to
+        # the pre-lock snapshot would mutate from stale planning data.
+        raise click.ClickException(
+            f"Failed to load .quickscale/state.yml: {error}. Fix or restore "
+            "it and re-run 'quickscale apply'."
+        ) from error
+    if (
+        authoritative_state is None
+        and isinstance(ctx, _types.ApplyContext)
+        and ctx.had_existing_state is True
+    ):
+        raise click.ClickException(
+            "The applied state .quickscale/state.yml disappeared while apply "
+            "waited for the lock. Restore it and re-run 'quickscale apply'."
+        )
 
     # F12.1d: malformed authoritative recovery ledger must fail hard rather
     # than being silently treated as absent.  LedgerError (subclass of
-    # StateError) propagates to the operator.
+    # StateError) propagates; the CLI entry points translate it to a
+    # path-specific refusal.
     recovery_ledger = _state._load_apply_recovery_ledger(ctx.output_path)
     legacy_state = (
         _state._load_legacy_ledger_state(ctx.output_path)
@@ -420,12 +393,21 @@ def _refresh_context_after_lock(ctx: ApplyContext) -> None:
         else None
     )
 
-    # A pre-SA317 ledger's snapshot is migrated into state.yml once, under the
+    # A legacy ledger's snapshot is migrated into state.yml once, under the
     # apply lock, so the ledger becomes a pointer from this point on.
     merged_state = _state._merge_legacy_recovery_state(
         authoritative_state, legacy_state, project_path=ctx.output_path
     )
     if merged_state is None:
+        ctx.first_provision_retry = _apply_evidence.first_provision_retry_evidence(
+            ctx.output_path, ctx.qs_config, None, recovery_ledger
+        )
+        if ctx.first_provision_retry is not None:
+            ctx.scheduled_embed_carries = dict(ctx.first_provision_retry.module_shas)
+            ctx.scheduled_embed_has_prefixes = True
+        else:
+            ctx.scheduled_embed_carries = {}
+            ctx.scheduled_embed_has_prefixes = False
         return
     if legacy_state is not None:
         if not _state._persist_state_snapshot(ctx.output_path, merged_state):
@@ -456,28 +438,34 @@ def _refresh_context_after_lock(ctx: ApplyContext) -> None:
     ctx.delta = delta
     ctx.has_pending_post_embed_recovery = recovery_ledger is not None
     ctx.had_existing_state = True
-
-
-def _build_step_context(
-    ctx: ApplyContext,
-    *,
-    state_snapshot: Any = None,
-    embedded_modules: list[str] | None = None,
-    no_docker: bool = False,
-    verbose_docker: bool = False,
-) -> StepContext:
-    """Build a core-safe :class:`StepContext` from the CLI-level :class:`ApplyContext`."""
-    return _types_2.StepContext(
-        output_path=ctx.output_path,
-        qs_config=ctx.qs_config,
-        existing_state=getattr(ctx, "existing_state", None),
-        state_snapshot=state_snapshot,
-        manifests=getattr(ctx, "manifests", {}),
-        delta=getattr(ctx, "delta", None),
-        embedded_modules=embedded_modules or [],
-        no_docker=no_docker,
-        verbose_docker=verbose_docker,
+    ctx.first_provision = (
+        recovery_ledger.first_provision if recovery_ledger is not None else None
     )
+    ctx.docker_namespace = (
+        recovery_ledger.docker_namespace if recovery_ledger is not None else None
+    )
+    ctx.first_provision_retry = _apply_evidence.first_provision_retry_evidence(
+        ctx.output_path, ctx.qs_config, authoritative_state, recovery_ledger
+    )
+    carries, has_prefixes = _apply_evidence.scheduled_embed_evidence(ctx)
+    ctx.scheduled_embed_carries = carries
+    ctx.scheduled_embed_has_prefixes = has_prefixes
+
+
+def _refresh_context_after_lock_or_refuse(ctx: ApplyContext) -> None:
+    """Refresh under the lock, translating a ledger failure to CLI refusal.
+
+    A ledger that becomes malformed, unreadable or non-regular while apply
+    waits for the lock refuses with its path instead of escaping as an
+    uncaught ``StateError``.
+    """
+    try:
+        _refresh_context_after_lock(ctx)
+    except _state_schema.StateError as error:
+        raise click.ClickException(
+            f"Failed to load .quickscale/{_APPLY_RECOVERY_FILENAME}: {error} "
+            "Fix or clear the recovery ledger and re-run 'quickscale apply'."
+        ) from error
 
 
 def _resolve_apply_preflight(config_path: Path) -> Path:
@@ -495,76 +483,6 @@ def _resolve_apply_preflight(config_path: Path) -> Path:
     return resolve_root
 
 
-def _enforce_apply_contract_vintage_preflight(
-    config_path: Path,
-    output_path: Path,
-    *,
-    acknowledged: bool,
-    confirmed: bool = False,
-) -> None:
-    """Refuse incompatible existing projects before config normalization writes."""
-    if not output_path.exists():
-        return
-
-    # An update journal means a module-set transaction was interrupted.  Apply
-    # would finalize state over the mixed set and the next update would then
-    # undo it by restoring the journal's pre-update content, so recover first.
-    if _module_update_journal._update_journal_path(output_path).exists():
-        click.secho(
-            "\n❌ An interrupted module update is pending.",
-            fg="red",
-            bold=True,
-            err=True,
-        )
-        click.echo(
-            "💡 Run 'quickscale update' to restore or finish the recorded module "
-            "set before applying.",
-            err=True,
-        )
-        raise click.Abort()
-
-    try:
-        existing_state = _project_state_manager.ProjectStateManager(
-            output_path
-        ).load_state()
-        # Validate the ledger too: a malformed resume pointer must fail before
-        # any mutation even though it owns no applied state.
-        recovery_ledger = _state._load_apply_recovery_ledger(output_path)
-        legacy_state = (
-            _state._load_legacy_ledger_state(output_path)
-            if recovery_ledger is not None
-            else None
-        )
-    except _state_schema.StateError as error:
-        click.secho(
-            f"\n❌ Failed to load existing project state: {error}",
-            fg="red",
-            err=True,
-        )
-        raise click.Abort() from error
-    existing_state = _state._merge_legacy_recovery_state(
-        existing_state, legacy_state, project_path=output_path
-    )
-    if existing_state is None:
-        return
-
-    module_names = set(existing_state.modules)
-    try:
-        preflight_config = _config_schema.validate_config(config_path.read_text())
-    except _config_schema.ConfigValidationError, OSError:
-        return
-    configured_modules = set(preflight_config.modules)
-    module_names.update(configured_modules)
-    module_names.update(_required_modules.resolve_required_modules(configured_modules))
-
-    _contract_vintage.enforce_shipped_contract_vintage(
-        existing_state,
-        module_names,
-        operation="'quickscale apply'",
-        acknowledged=acknowledged or confirmed,
-    )
-
-
 def _record_regenerated_wiring_hashes(ctx: ApplyContext) -> None:
     """Record the regenerated managed wiring's hashes in applied state.
 
@@ -579,24 +497,36 @@ def _record_regenerated_wiring_hashes(ctx: ApplyContext) -> None:
     if state is None:
         return
     _project_state_hashes.record_managed_file_hashes(
-        state.managed_files, ctx.output_path, ctx.qs_config.project.package
+        state.managed_files,
+        ctx.output_path,
+        ctx.qs_config.project.package,
+        managed_regions=state.managed_regions,
     )
     state_manager.save_state(state)
 
 
-def _regenerate_and_record_adoption(ctx: ApplyContext) -> bool:
-    """Regenerate managed wiring, then record the confirmed adoption.
+def _regenerate_and_record_adoption(
+    ctx: ApplyContext,
+    *,
+    automatic: bool = False,
+) -> bool:
+    """Regenerate managed wiring, then record the adoption it applied.
 
     Adopting the current generation contract includes its managed wiring: an
     older ``settings/modules.py`` without the release's schema would leave
-    every installed module refusing startup.  The regenerated files' hashes
-    are recorded before the adoption so the project does not report
-    QuickScale's own regeneration as drift.  Nothing is recorded when the
-    regeneration fails, so a project can never acknowledge a contract it did
-    not receive.
+    every installed module refusing startup.  The regenerated files' and
+    managed regions' hashes are recorded before the adoption so the project
+    does not report QuickScale's own regeneration as drift.  Nothing is
+    recorded when the regeneration fails, so a project can never acknowledge
+    a contract it did not receive.  With *automatic*, every step the project
+    proves is recorded with no flag (verified manual targets, informational
+    steps, the mechanical classes the write applied, and pin-proven package
+    steps); a deferred manual target that still fails after the write stops
+    the plain run.  Without it, the confirmation records the same verified set
+    and reports any failing target without recording it.
     """
-    embedded_modules = sorted(ctx.existing_state.modules) if ctx.existing_state else []
-    if not _regenerate_managed_wiring_for_apply(ctx, embedded_modules):
+    applied_modules = sorted(ctx.existing_state.modules) if ctx.existing_state else []
+    if not _regenerate_managed_wiring_for_apply(ctx, applied_modules):
         click.secho(
             "\n❌ Contract adoption not recorded: managed wiring regeneration failed.",
             fg="red",
@@ -607,18 +537,179 @@ def _regenerate_and_record_adoption(ctx: ApplyContext) -> bool:
     current_state = _project_state_manager.ProjectStateManager(
         ctx.output_path
     ).load_state()
-    _contract_vintage.record_contract_adoption(current_state, ctx.output_path)
+    if automatic:
+        record_automatic_contract_adoption(current_state, ctx.output_path)
+        # A plain run may defer a manual check to this write; if the write
+        # could not satisfy it, stop before the destructive phase.  The
+        # operator's one-invocation acknowledgement explicitly permits the
+        # run, so it keeps the preflight's bypass.
+        _enforce_post_write_adoption(ctx)
+    else:
+        record_contract_adoption(
+            current_state,
+            ctx.output_path,
+            mechanical_classes=(
+                _contract_vintage_support.applied_mechanical_step_classes(
+                    ctx.output_path
+                )
+            ),
+        )
     return True
 
 
-def _record_confirmed_adoption(ctx: ApplyContext) -> bool | None:
-    """Record a confirmed contract adoption under the apply advisory lock.
+def _enforce_adoption_content(ctx: Any) -> None:
+    """Refuse a plain apply whose deferred manual checks still fail.
+
+    Runs after the managed wiring and region sync and before the destructive
+    and remote phase, so an adoption the write could not deliver stops the run
+    before Docker, migrations, or deployment.  A confirmation run proceeds by
+    design and reports the failures without recording them.
+    """
+    output_path = getattr(ctx, "output_path", None)
+    if not isinstance(output_path, Path):
+        return
+    state = _project_state_manager.ProjectStateManager(output_path).load_state()
+    enforce_adoption_content(state, output_path)
+
+
+def _enforce_post_write_adoption(ctx: Any) -> None:
+    """Run the post-write content gate unless the operator overrode it.
+
+    A confirmation run proceeds by design and records only passing steps; the
+    one-invocation acknowledgement keeps the preflight bypass it was granted.
+    Both report the failing targets themselves, so the gate would duplicate
+    the refusal.  Any other run stops before the destructive phase when a
+    deferred check still fails.
+    """
+    if _context_confirms_contract_adoption(
+        ctx
+    ) or _context_acknowledges_contract_vintage(ctx):
+        return
+    _enforce_adoption_content(ctx)
+
+
+def _context_has_pending_mechanical_adoption(ctx: Any) -> bool:
+    """Return whether a mechanical step awaits apply's deterministic write.
+
+    Loose test doubles expose arbitrary attributes as truthy mocks; the
+    production context always carries a real state object, so anything else
+    means there is nothing to evaluate.
+    """
+    existing_state = getattr(ctx, "existing_state", None)
+    if not isinstance(existing_state, _state_schema.QuickScaleState):
+        return False
+    output_path = getattr(ctx, "output_path", None)
+    step_classes = (
+        _contract_vintage_support.applied_mechanical_step_classes(output_path)
+        if isinstance(output_path, Path)
+        else None
+    )
+    return bool(
+        _contract_vintage_support.pending_mechanical_step_ids(
+            existing_state,
+            step_classes=step_classes,
+        )
+    )
+
+
+def _context_has_pending_package_adoption(ctx: Any) -> bool:
+    """Return whether the installed pin proves an unrecorded package step."""
+    existing_state = getattr(ctx, "existing_state", None)
+    if not isinstance(existing_state, _state_schema.QuickScaleState):
+        return False
+    output_path = getattr(ctx, "output_path", None)
+    if not isinstance(output_path, Path):
+        return False
+    return bool(
+        _contract_vintage_support.pending_package_step_ids(existing_state, output_path)
+    )
+
+
+def _context_has_pending_automatic_adoption(ctx: Any) -> bool:
+    """Return whether a plain run can record a verified or informational step."""
+    existing_state = getattr(ctx, "existing_state", None)
+    if not isinstance(existing_state, _state_schema.QuickScaleState):
+        return False
+    output_path = getattr(ctx, "output_path", None)
+    if not isinstance(output_path, Path):
+        return False
+    return bool(
+        _contract_vintage_support.pending_automatic_step_ids(
+            existing_state, output_path
+        )
+    )
+
+
+def _context_has_region_refresh(ctx: Any) -> bool:
+    """Return whether a present managed region needs the sync to refresh it.
+
+    A no-delta apply otherwise never reaches the region sync, so a modified
+    body or a marker pair added since generation could only be repaired with
+    the confirmation flag.
+    """
+    existing_state = getattr(ctx, "existing_state", None)
+    if not isinstance(existing_state, _state_schema.QuickScaleState):
+        return False
+    output_path = getattr(ctx, "output_path", None)
+    if not isinstance(output_path, Path):
+        return False
+    return _project_state_hashes.region_refresh_pending(
+        output_path, existing_state.managed_regions
+    )
+
+
+def _context_has_stale_kit_styles(ctx: Any) -> bool:
+    """Return whether the managed kit stylesheet needs re-rendering.
+
+    A project upgraded to a new QuickScale release can keep a stylesheet
+    stamped by the old one while its configuration matches applied state.  A
+    plain ``apply`` would otherwise take its no-op path and never rewrite the
+    managed file, leaving ``quickscale check`` failing with no repair the
+    operator can reach.
+    """
+    output_path = getattr(ctx, "output_path", None)
+    if not isinstance(output_path, Path):
+        return False
+    return _kit_styles.kit_styles_are_stale(output_path)
+
+
+def _context_needs_adoption_refresh(ctx: Any) -> bool:
+    """Return whether a no-delta apply has contract or region work to do.
+
+    The confirmation flag always takes the path so it can verify and record
+    even when nothing is pending; a plain run takes it when a managed,
+    region, package, verified-manual, or informational step is pending, a
+    present managed region needs refreshing, or the managed kit stylesheet is
+    stamped with another QuickScale version.
+    """
+    return (
+        _context_confirms_contract_adoption(ctx)
+        or _context_has_pending_mechanical_adoption(ctx)
+        or _context_has_pending_package_adoption(ctx)
+        or _context_has_pending_automatic_adoption(ctx)
+        or _context_has_region_refresh(ctx)
+        or _context_has_stale_kit_styles(ctx)
+    )
+
+
+def _record_adoption(
+    ctx: ApplyContext,
+    *,
+    automatic: bool = False,
+    no_modules: bool = False,
+    no_docker: bool = False,
+    split_ref_overrides: Mapping[str, str] | None = None,
+    split_refs_from_branches: bool = False,
+) -> bool | None:
+    """Record a contract adoption under the apply advisory lock.
 
     The locked section re-reads authoritative state and recomputes the delta
     before acting, so a concurrent apply that landed between the pre-lock
     read and the lock cannot be overwritten by a regeneration built from the
     stale context.  Returns ``None`` when the no-delta premise no longer
     holds; the caller aborts rather than acting on a stale desired snapshot.
+    With *automatic*, every step the project proves is recorded with no flag;
+    without it, the confirmation path runs.
     """
     lock = _advisory_lock.AdvisoryLock(ctx.output_path, operation="apply")
     try:
@@ -629,9 +720,24 @@ def _record_confirmed_adoption(ctx: ApplyContext) -> bool | None:
             f"adoption: {error}"
         ) from error
     try:
-        _refresh_context_after_lock(ctx)
+        # The pre-lock preflight cannot see a journal another command created
+        # while this apply waited for the lock.  Re-read it under the lock
+        # before the refresh can migrate a legacy snapshot or record adoption.
+        _operation_admission.enforce_project_admission(
+            ctx.output_path, operation="apply"
+        )
+        _config._verify_desired_config_unchanged(ctx)
+        _apply_intent.enforce_recorded_apply_intent(
+            ctx,
+            no_modules=no_modules,
+            no_docker=no_docker,
+            split_ref_overrides=split_ref_overrides,
+            split_refs_from_branches=split_refs_from_branches,
+        )
+        _refresh_context_after_lock_or_refuse(ctx)
         if ctx.delta.has_changes or ctx.has_pending_post_embed_recovery:
             return None
-        return _regenerate_and_record_adoption(ctx)
+        _config._persist_normalized_config_if_present(ctx)
+        return _regenerate_and_record_adoption(ctx, automatic=automatic)
     finally:
         lock.release()

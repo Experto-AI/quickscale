@@ -44,6 +44,7 @@ from quickscale_modules_billing._stripe_client import (
 )
 from quickscale_modules_billing.exceptions import (
     BillingError,
+    BillingValidationError,
     BillingWebhookError,
 )
 from quickscale_modules_billing.models import (
@@ -205,7 +206,7 @@ def _resolve_existing_customer_id_for_reconciliation(
         if normalized_candidate:
             return normalized_candidate
     if reservation_attempted_at is not None and reservation_completed_at is None:
-        raise BillingError(
+        raise BillingValidationError(
             "A Stripe checkout reservation's customer resolution has no "
             "recorded outcome; the reservation stays open until a resolution "
             "completes. Retry the checkout or reconcile manually."
@@ -226,7 +227,7 @@ def _resolve_existing_customer_id_for_reconciliation(
     if customer_ids:
         return customer_ids[0]
     if query_started_at - lag_anchor < _STRIPE_SEARCH_INDEX_LAG:
-        raise BillingError(
+        raise BillingValidationError(
             "A Stripe checkout reservation's creation outcome is unknown and "
             "Stripe's customer search returned no match inside the Search "
             "indexing lag; the reservation stays open until the lag elapses. "

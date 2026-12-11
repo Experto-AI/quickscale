@@ -6,6 +6,8 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, Mapping
 
+import click
+
 from quickscale_core.contracts.module_discovery import (
     ImproperlyConfigured,
     ModulePresenceState,
@@ -22,14 +24,31 @@ from quickscale_core.generator.ci_environment import (
     render_ci_environment,
     seed_local_environment,
 )
+from quickscale_core.generator.dev_proxy_routes import (
+    DEV_PROXY_ROUTES_RELATIVE_PATH,
+    render_dev_proxy_routes,
+)
+from quickscale_core.generator.island_entries import (
+    island_sources,
+    load_declared_islands,
+    sync_island_files,
+)
 from quickscale_core.generator.operations_page import (
     OPERATIONS_PAGE_RELATIVE_PATH,
     render_operations_page,
+)
+from quickscale_core.generator.kit_styles import (
+    KIT_STYLES_RELATIVE_PATH,
+    render_kit_styles,
 )
 from quickscale_core.generator.project_blocks import (
     ProjectBlockContent,
     render_project_block_content,
     sync_project_block_regions,
+)
+from quickscale_core.generator.tailwind_sources import (
+    TAILWIND_SOURCES_RELATIVE_PATH,
+    render_tailwind_sources,
 )
 from quickscale_core.manifest.entry_point import (
     MANAGED_ADAPTER_ORIGINS,
@@ -46,14 +65,6 @@ from quickscale_core.manifest.loader import (
 )
 from quickscale_core.manifest.settings_schema import compile_settings_schema
 from quickscale_core.module_wiring import ModuleWiringSpec
-from quickscale_core.runtime.seam import (
-    SEAM_DECLARATION_RELATIVE_PATH,
-    SEAM_HOOKS_RELATIVE_PATH,
-    SEAM_KEY_MANIFEST_RELATIVE_PATH,
-    render_seam_declaration,
-    render_seam_hooks,
-    render_seam_key_manifest,
-)
 from quickscale_core.schema.config_schema import validate_config
 from quickscale_core.schema.state_schema import StateManager
 from quickscale_core.module_wiring import write_managed_wiring
@@ -260,7 +271,7 @@ def _build_wiring_specs(
     module_options: Mapping[str, Mapping[str, Any]],
     package_name: str,
 ) -> tuple[dict[str, ModuleWiringSpec] | None, str | None]:
-    # SA117: pre-check manifest version compatibility for registered modules
+    # Pre-check manifest version compatibility for registered modules
     # in deterministic sorted order.  A dedicated mismatch surfaces before
     # any ManifestError from the spec builder.  Modules without a registered
     # adapter are skipped (the spec builder handles them with the existing
@@ -291,28 +302,8 @@ def _build_wiring_specs(
     return specs, None
 
 
-def _write_seam_files(project_path: Path) -> None:
-    """Write the managed theme seam files (SA276, SA320).
-
-    The declaration carries the theme's module-key types, the key manifest
-    carries the same tables as runtime arrays, and the hooks file carries
-    each active module's manifest-declared resource subpaths and payload
-    types; apply, embed, update, and remove all regenerate them alongside the
-    managed wiring files, so they never drift from the module set on their
-    own.
-    """
-    for relative, render in (
-        (SEAM_DECLARATION_RELATIVE_PATH, render_seam_declaration),
-        (SEAM_KEY_MANIFEST_RELATIVE_PATH, render_seam_key_manifest),
-        (SEAM_HOOKS_RELATIVE_PATH, render_seam_hooks),
-    ):
-        target_path = project_path / relative
-        target_path.parent.mkdir(parents=True, exist_ok=True)
-        target_path.write_text(render())
-
-
 def _write_ci_environment(project_path: Path, entries: Mapping[str, str]) -> None:
-    """Write the managed CI environment file (SA286).
+    """Write the managed CI environment file.
 
     The file carries each installed module's declared non-live CI
     placeholders under the resolved variable names; the generated workflow
@@ -342,7 +333,7 @@ def _seed_local_environment(project_path: Path, entries: Mapping[str, str]) -> N
 
 
 def _write_operations_page(project_path: Path, content: str) -> None:
-    """Write the managed operations page (SA286).
+    """Write the managed operations page.
 
     The page carries each installed module's declared operations text under
     its own section; the user-owned ``OPERATIONS.md`` links it once, so a
@@ -353,6 +344,64 @@ def _write_operations_page(project_path: Path, content: str) -> None:
     target_path = project_path / OPERATIONS_PAGE_RELATIVE_PATH
     target_path.parent.mkdir(parents=True, exist_ok=True)
     target_path.write_text(content)
+
+
+def _write_tailwind_sources(project_path: Path, module_names: list[str]) -> None:
+    """Write the managed Tailwind 4 ``@source`` list.
+
+    The list names the project's ``templates/``, every embedded
+    ``modules/<name>/`` folder, and ``src/islands/`` so Tailwind emits a
+    utility written only in a Django template.  Apply, embed, update, and
+    remove all regenerate it from the embedded module set alongside the
+    managed wiring files.
+    """
+    target_path = project_path / TAILWIND_SOURCES_RELATIVE_PATH
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    target_path.write_text(
+        render_tailwind_sources(
+            module_names, island_sources(load_declared_islands(module_names))
+        )
+    )
+
+
+def _write_island_files(project_path: Path, module_names: list[str]) -> None:
+    """Write the managed island registry and its Vite entry shims.
+
+    The registry and one shim per declared island render from the embedded
+    modules' manifests. Apply, embed, update, and remove regenerate them
+    alongside the managed wiring files, and a shim the current set no longer
+    names is deleted, so removing a module leaves no stale build entry.
+    """
+    sync_island_files(project_path, load_declared_islands(module_names))
+
+
+def _write_dev_proxy_routes(project_path: Path, module_names: list[str]) -> None:
+    """Write the managed Vite dev-proxy route list.
+
+    The list names each installed module's manifest-declared URL mount, so the
+    Vite dev server forwards a module page with no hand-written proxy entry.
+    Apply, embed, update, and remove regenerate it from the embedded module
+    set alongside the managed wiring files.
+    """
+    frontend_dir = project_path / "frontend"
+    if not frontend_dir.is_dir():
+        return
+    target_path = project_path / DEV_PROXY_ROUTES_RELATIVE_PATH
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    target_path.write_text(render_dev_proxy_routes(module_names))
+
+
+def _write_kit_styles(project_path: Path) -> None:
+    """Write the managed QuickScale UI kit stylesheet.
+
+    The file carries the kit's component classes, stamped with the QuickScale
+    version that rendered it.  Apply, embed, update, and remove all regenerate
+    it from the installed QuickScale version alongside the managed wiring
+    files, so a local edit is reported as managed-file drift.
+    """
+    target_path = project_path / KIT_STYLES_RELATIVE_PATH
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    target_path.write_text(render_kit_styles())
 
 
 def _write_wiring_files(
@@ -370,11 +419,27 @@ def _write_wiring_files(
 
     try:
         write_managed_wiring(package_dir, specs)
-        _write_seam_files(project_path)
+        _write_tailwind_sources(project_path, sorted(specs))
+        _write_island_files(project_path, sorted(specs))
+        _write_dev_proxy_routes(project_path, sorted(specs))
+        _write_kit_styles(project_path)
         _write_ci_environment(project_path, ci_entries)
         _seed_local_environment(project_path, ci_entries)
         _write_operations_page(project_path, operations_page)
-        sync_project_block_regions(project_path, project_blocks)
+        region_result = sync_project_block_regions(project_path, project_blocks)
+        if region_result.missing_markers:
+            missing = ", ".join(
+                f"{marker.relative_path} [{marker.title}]"
+                for marker in region_result.missing_markers
+            )
+            click.secho(
+                "⚠️  Managed region marker pairs are missing and were left "
+                f"untouched: {missing}. Add each pair, then run "
+                "'quickscale apply' (or 'quickscale update' when the project "
+                "embeds modules) to refresh and record the region; no adoption "
+                "flag is needed.",
+                fg="yellow",
+            )
     except Exception as error:
         return False, f"Failed to write managed wiring files: {error}"
     return True, "Managed wiring files regenerated"
@@ -459,7 +524,7 @@ def regenerate_managed_wiring(
     assert module_options is not None  # noqa: S101 - internal invariant guaranteed by the caller
 
     if not selected_modules:
-        # SA127: empty module selection requires no base path, manifests, or
+        # Empty module selection requires no base path, manifests, or
         # adapter refresh. Write empty managed wiring and return success.
         return _write_wiring_files(
             project_path,
@@ -489,7 +554,7 @@ def regenerate_managed_wiring(
         requirement_error = _missing_required_modules(selected_modules)
         if requirement_error is not None:
             return False, requirement_error
-        # SA286: the managed CI environment file and operations page render
+        # The managed CI environment file and operations page render
         # from the same installed-module manifests the wiring specs resolved,
         # with the project's configured options, so a renamed *_env_var
         # reaches CI and the operations page without editing a user-owned

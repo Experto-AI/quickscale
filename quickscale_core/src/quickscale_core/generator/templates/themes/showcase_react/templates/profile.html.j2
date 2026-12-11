@@ -1,0 +1,91 @@
+{%raw%}{% extends "base.html" %}
+{% load qs_ui %}
+
+{% block title %}Profile &amp; Authentication{% endblock %}
+
+{% block content %}
+<div class="mx-auto w-full max-w-5xl space-y-6">
+    <section class="space-y-3">
+        <h1 class="text-4xl font-bold tracking-tight">Profile &amp; Authentication</h1>
+        <p class="text-muted-foreground">
+            Manage your account, login and security settings.
+        </p>
+    </section>
+
+    {% with links=modules.auth %}
+    <div class="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+        {% if links.login %}
+        {% qs_card %}
+            {% qs_card_header %}
+                {% qs_card_title %}<h2>Sign in</h2>{% endqs_card_title %}
+                {% qs_card_description %}Log in to your account.{% endqs_card_description %}
+            {% endqs_card_header %}
+            {% qs_card_content %}
+                {% qs_button variant="outline" href=links.login %}Login{% endqs_button %}
+            {% endqs_card_content %}
+        {% endqs_card %}
+        {% endif %}
+
+        {% if links.signup %}
+        {% qs_card %}
+            {% qs_card_header %}
+                {% qs_card_title %}<h2>Register</h2>{% endqs_card_title %}
+                {% qs_card_description %}Create a new account.{% endqs_card_description %}
+            {% endqs_card_header %}
+            {% qs_card_content %}
+                {% qs_button variant="outline" href=links.signup %}Sign up{% endqs_button %}
+            {% endqs_card_content %}
+        {% endqs_card %}
+        {% endif %}
+
+        {% if links.profile %}
+        {% qs_card %}
+            {% qs_card_header %}
+                {% qs_card_title %}<h2>My profile</h2>{% endqs_card_title %}
+                {% qs_card_description %}View and edit your profile.{% endqs_card_description %}
+            {% endqs_card_header %}
+            {% qs_card_content %}
+                {% qs_button variant="outline" href=links.profile %}View profile{% endqs_button %}
+            {% endqs_card_content %}
+        {% endqs_card %}
+        {% endif %}
+
+        {% if links.password_change %}
+        {% qs_card %}
+            {% qs_card_header %}
+                {% qs_card_title %}<h2>Change password</h2>{% endqs_card_title %}
+                {% qs_card_description %}Update your password.{% endqs_card_description %}
+            {% endqs_card_header %}
+            {% qs_card_content %}
+                {% qs_button variant="outline" href=links.password_change %}Change password{% endqs_button %}
+            {% endqs_card_content %}
+        {% endqs_card %}
+        {% endif %}
+
+        {% if links.password_reset %}
+        {% qs_card %}
+            {% qs_card_header %}
+                {% qs_card_title %}<h2>Reset password</h2>{% endqs_card_title %}
+                {% qs_card_description %}Forgot your password?{% endqs_card_description %}
+            {% endqs_card_header %}
+            {% qs_card_content %}
+                {% qs_button variant="outline" href=links.password_reset %}Reset{% endqs_button %}
+            {% endqs_card_content %}
+        {% endqs_card %}
+        {% endif %}
+
+        {% if links.account_delete %}
+        {% qs_card %}
+            {% qs_card_header %}
+                {% qs_card_title %}<h2>Account security</h2>{% endqs_card_title %}
+                {% qs_card_description %}Manage account settings and deletion.{% endqs_card_description %}
+            {% endqs_card_header %}
+            {% qs_card_content %}
+                {% qs_button variant="outline" href=links.account_delete %}Account settings{% endqs_button %}
+            {% endqs_card_content %}
+        {% endqs_card %}
+        {% endif %}
+    </div>
+    {% endwith %}
+</div>
+{% endblock %}{%endraw%}

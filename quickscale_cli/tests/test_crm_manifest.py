@@ -24,7 +24,7 @@ from quickscale_core.schema.config_schema import ConfigValidationError, validate
 
 _EXPECTED_DEFAULTS: dict[str, object] = {
     "enabled": True,
-    "api_enabled": True,
+    "api_enabled": False,
     "deals_per_page": 25,
     "contacts_per_page": 50,
     "tags_per_page": 50,
@@ -64,17 +64,14 @@ class TestCrmManifestContract:
 
     def test_django_settings_are_declared(self) -> None:
         manifest = _manifest()
-        assert (
-            manifest.get_option("api_enabled").django_setting
-            == "QUICKSCALE_CRM_API_ENABLED"
-        )
+        assert manifest.get_option("api_enabled").django_setting == "QS_CRM_API_ENABLED"
         assert (
             manifest.get_option("deals_per_page").django_setting
-            == "QUICKSCALE_CRM_DEALS_PER_PAGE"
+            == "QS_CRM_DEALS_PER_PAGE"
         )
         assert (
             manifest.get_option("contacts_per_page").django_setting
-            == "QUICKSCALE_CRM_CONTACTS_PER_PAGE"
+            == "QS_CRM_CONTACTS_PER_PAGE"
         )
 
     def test_manifest_declares_the_option_types(self) -> None:
@@ -123,7 +120,7 @@ class TestCrmValidation:
         )
         assert any(
             issue.option_name == "deals_per_page"
-            and "QUICKSCALE_CRM_DEALS_PER_PAGE" in issue.message
+            and "QS_CRM_DEALS_PER_PAGE" in issue.message
             for issue in issues
         )
 
@@ -134,7 +131,7 @@ class TestCrmValidation:
         )
         assert any(
             issue.option_name == "contacts_per_page"
-            and "QUICKSCALE_CRM_CONTACTS_PER_PAGE" in issue.message
+            and "QS_CRM_CONTACTS_PER_PAGE" in issue.message
             for issue in issues
         )
 
@@ -253,7 +250,7 @@ class TestCrmConfigurator:
         )
         assert config["deals_per_page"] == 10
         assert config["contacts_per_page"] == 100
-        assert config["api_enabled"] is True
+        assert config["api_enabled"] is False
 
     def test_undeclared_existing_keys_are_dropped(self) -> None:
         entry = MODULE_CONFIGURATOR_REGISTRY["crm"]

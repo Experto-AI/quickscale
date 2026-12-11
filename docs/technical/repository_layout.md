@@ -20,6 +20,7 @@ quickscale/
 ├── quickscale/
 ├── quickscale_cli/
 ├── quickscale_core/
+├── quickscale_ui/
 └── quickscale_modules/
     ├── README.md
     ├── analytics/
@@ -36,8 +37,28 @@ quickscale/
 
 Notes:
 - Starter-theme assets live under `quickscale_core/generator/templates/themes/`.
+- `quickscale_ui/` is the UI kit: component classes, `qs_ui` template tags, partials and Alpine
+  widgets, published as the `quickscale-ui` distribution in lockstep with the other QuickScale
+  packages. The component classes are emitted into generated projects as the managed
+  `frontend/src/quickscaleUi.css`; the tags, partials and widget script ship in
+  `quickscale_ui`.
 - `quickscale_modules/` is the first-party module workspace used by maintainers.
 - Package-local READMEs describe local responsibilities, but root docs remain authoritative.
+
+<a id="package-structure"></a>
+## Package Structure
+
+Individual `quickscale_modules/*` packages are never installed or resolved outside the monorepo;
+they run wired together by `quickscale plan`/`quickscale apply`.
+
+- ✅ The root `pyproject.toml` is the single dependency-resolution source: every module is a
+  `path = "...", develop = true` dependency resolved into one `poetry.lock`
+- ✅ `quickscale_modules/` is a PEP 420 namespace (no `__init__.py` at the namespace root;
+  CI fails the build if one exists); `quickscale_core` is a regular package
+- ✅ `src/` layout, tests in a parallel `tests/` directory; no nested package names
+- ❌ Per-module `poetry.lock` files, sibling-module version-range dependencies, or any other
+  standalone-install machinery for a module package
+- ❌ Treating a package `README.md` as authoritative over root docs or decisions.md
 
 ## Optional Extraction / Personal Monorepo Pattern
 
@@ -61,16 +82,21 @@ Use this pattern only when you are intentionally maintaining shared code across 
 <a id="naming-import-matrix-summary"></a>
 ## 6. Naming & Import Matrix (Summary)
 
+Target names for the migration release ([naming-conventions.md](../planning/naming-conventions.md)).
+The current tree keeps the `quickscale_` module forms until each rename slice lands; the
+conformance check accepts both spellings until then.
+
 | Concern | Import Path | Django App Label |
 |---|---|---|
 | Core | `quickscale_core` | `quickscale_core` |
 | CLI | `quickscale_cli` | n/a |
-| Orgs Module | `quickscale_modules_orgs` | `quickscale_modules_orgs` |
-| Auth Module | `quickscale_modules.auth` | `quickscale_modules_auth` |
-| Listings Module | `quickscale_modules.listings` | `quickscale_modules_listings` |
-| Notifications Module | `quickscale_modules.notifications` | `quickscale_modules_notifications` |
-| Social Module | `quickscale_modules.social` | `quickscale_modules_social` |
-| Storage Module | `quickscale_modules.storage` | `quickscale_modules_storage` |
+| UI kit | `quickscale_ui` | `qs_ui` |
+| Orgs Module | `qs_orgs` | `qs_orgs` |
+| Auth Module | `qs_auth` | `qs_auth` |
+| Listings Module | `qs_listings` | `qs_listings` |
+| Notifications Module | `qs_notifications` | `qs_notifications` |
+| Social Module | `qs_social` | `qs_social` |
+| Storage Module | `qs_storage` | `qs_storage` |
 | React Starter | generated frontend assets | user-owned project code |
 | HTML Starter (removed) | generated Django templates (historical) | user-owned project code (existing projects) |
 

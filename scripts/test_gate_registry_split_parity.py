@@ -16,7 +16,6 @@ replaced them are validated through the schema diagnostics exercised here.
 from __future__ import annotations
 
 import ast
-import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -28,10 +27,8 @@ import sync_ci_gate_jobs
 from _sync_ci_gate_catalog import (
     DOCS_TABLE_BEGIN,
     DOCS_TABLE_END,
-    E2E_PATHS_END,
     JOB_BEGIN,
     JOB_END,
-    PUBLISH_END,
 )
 
 #: ``(module, facade module name)`` for every private sibling; a sibling must
@@ -42,9 +39,9 @@ SPLIT_SIBLINGS = {
     "_sync_ci_gate_catalog": "sync_ci_gate_jobs",
     "_sync_ci_gate_core": "sync_ci_gate_jobs",
     "_sync_ci_gate_docs": "sync_ci_gate_jobs",
-    "_sync_ci_gate_e2e": "sync_ci_gate_jobs",
     "_sync_ci_gate_help": "sync_ci_gate_jobs",
     "_sync_ci_gate_make": "sync_ci_gate_jobs",
+    "_sync_ci_gate_postgres": "sync_ci_gate_jobs",
     "_sync_ci_gate_publish": "sync_ci_gate_jobs",
     "_sync_ci_gate_regions": "sync_ci_gate_jobs",
 }
@@ -54,8 +51,7 @@ SPLIT_SIBLINGS = {
 # ---------------------------------------------------------------------------
 
 _CONTEXTS = {
-    name: f"{name} context"
-    for name in ("local-serial", "local-parallel", "hosted", "publish", "e2e-trigger")
+    name: f"{name} context" for name in ("local-serial", "local-parallel", "hosted", "publish")
 }
 
 
@@ -397,23 +393,26 @@ REGISTRY_FINDING_CASES: tuple[tuple[str, Callable[[], Any], str, str], ...] = (
         "ti_not_list",
         lambda: _mutated(lambda d: d["gates"][0].__setitem__("trigger_inputs", "x")),
         "gates[0].trigger_inputs",
-        "gate[0] (gate-a).trigger_inputs must be a list; trigger_inputs is the ordered, "
-        "bidirectional E2E allowlist partition; it never controls whether a gate runs",
+        "gate[0] (gate-a).trigger_inputs must be a list; trigger_inputs is each gate's "
+        "declared ordered input paths; it never controls whether a gate runs in "
+        "make check or CI, but make check-fast may skip a gate whose inputs did not change",
     ),
     (
         "ti_entry_empty",
         lambda: _mutated(lambda d: d["gates"][0].__setitem__("trigger_inputs", [""])),
         "gates[0].trigger_inputs[0]",
         "gate[0] (gate-a).trigger_inputs[0] must be a non-empty string; trigger_inputs is "
-        "the ordered, bidirectional E2E allowlist partition; it never controls whether a gate runs",
+        "each gate's declared ordered input paths; it never controls whether a gate "
+        "runs in make check or CI, but make check-fast may skip a gate whose inputs did not change",
     ),
     (
         "ti_unsafe_path",
         lambda: _mutated(lambda d: d["gates"][0].__setitem__("trigger_inputs", ["../outside"])),
         "gates[0].trigger_inputs[0]",
         "gate[0] (gate-a).trigger_inputs[0] '../outside' contains unsafe characters; "
-        "trigger_inputs is the ordered, bidirectional E2E allowlist partition; it never "
-        "controls whether a gate runs",
+        "trigger_inputs is each gate's declared ordered input paths; it never "
+        "controls whether a gate runs in make check or CI, but make check-fast may skip a gate "
+        "whose inputs did not change",
     ),
     (
         "ti_duplicate",
@@ -422,8 +421,9 @@ REGISTRY_FINDING_CASES: tuple[tuple[str, Callable[[], Any], str, str], ...] = (
         ),
         "gates[0].trigger_inputs[1]",
         "gate[0] (gate-a).trigger_inputs contains duplicate path: 'a/b.py'; trigger_inputs "
-        "is the ordered, bidirectional E2E allowlist partition; it never controls whether "
-        "a gate runs",
+        "is each gate's declared ordered input paths; it never controls whether "
+        "a gate runs in make check or CI, but make check-fast may skip a gate whose inputs "
+        "did not change",
     ),
     (
         "depends_self",
@@ -479,6 +479,18 @@ REGISTRY_FINDING_CASES: tuple[tuple[str, Callable[[], Any], str, str], ...] = (
         "gates.gate-a.depends_on",
         "circular dependency among gates: 'gate-a', 'gate-b', 'gate-c' "
         "(gate-a -> gate-b -> gate-c -> gate-a)",
+    ),
+    (
+        "publish_membership_omitted",
+        lambda: _mutated(
+            lambda d: (
+                d["gates"][0].__setitem__("required_contexts", ["local-serial", "hosted"]),
+                d["gates"][0]["bindings"].__setitem__("local_ci_stage", 3),
+            )
+        ),
+        "gates[0].required_contexts",
+        "gate[0] (gate-a) declares local and hosted contexts but not publish; "
+        "release_gates_policy.md requires the publish context for every local+hosted gate",
     ),
     ("valid", lambda: _registry(), "", ""),
 )
@@ -581,18 +593,8 @@ def test_generated_docs_table_is_exact() -> None:
     )
 
 
-def test_e2e_paths_and_make_targets_are_exact() -> None:
-    """The flattened E2E allowlist and parse-time target list keep their order."""
-    e2e_gates = [
-        {
-            "id": "gate-one",
-            "required_contexts": ["e2e-trigger"],
-            "trigger_inputs": ["a.py", "b.py"],
-        },
-        {"id": "gate-two", "required_contexts": ["e2e-trigger"], "trigger_inputs": ["c.py"]},
-        {"id": "gate-three", "required_contexts": ["local-serial"], "trigger_inputs": []},
-    ]
-    assert sync_ci_gate_jobs._expected_e2e_paths(e2e_gates) == ("a.py", "b.py", "c.py")
+def test_make_targets_are_exact() -> None:
+    """The parse-time target list keeps its order."""
     assert sync_ci_gate_jobs._check_gate_targets(_tiny_gates()) == (
         "check-alpha check-beta check-gate-suites"
     )
@@ -601,13 +603,12 @@ def test_e2e_paths_and_make_targets_are_exact() -> None:
 def test_generator_diagnostics_are_exact() -> None:
     """Generator fail-closed diagnostics match the pre-split captures exactly."""
     registry = sync_ci_gate_jobs._parse_registry(sync_ci_gate_jobs.DEFAULT_REGISTRY)
-    workflow = sync_ci_gate_jobs.DEFAULT_WORKFLOW.read_text(encoding="utf-8")
-    e2e = sync_ci_gate_jobs.DEFAULT_E2E_WORKFLOW.read_text(encoding="utf-8")
+    workflow = sync_ci_gate_jobs.DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8")
     publish = sync_ci_gate_jobs.DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8")
 
     with pytest.raises(sync_ci_gate_jobs.GeneratorError) as error:
         sync_ci_gate_jobs.expected_workflow_text(workflow.replace(f"{JOB_END}\n", "", 1), registry)
-    assert str(error.value) == "ci.yml: generated marker pairs are incomplete or duplicated"
+    assert str(error.value) == "verify.yml: generated marker pairs are incomplete or duplicated"
 
     marker = workflow.index(JOB_BEGIN)
     wrong_action = workflow[:marker] + workflow[marker:].replace(
@@ -615,12 +616,14 @@ def test_generator_diagnostics_are_exact() -> None:
     )
     with pytest.raises(sync_ci_gate_jobs.GeneratorError) as error:
         sync_ci_gate_jobs.expected_workflow_text(wrong_action, registry)
-    assert str(error.value) == "ci.yml: jobs.module-core-compat action versions/ordering drifted"
+    assert (
+        str(error.value) == "verify.yml: jobs.module-core-compat action versions/ordering drifted"
+    )
 
     changed = workflow.replace("        fetch-depth: 0\n", "", 1)
     with pytest.raises(sync_ci_gate_jobs.GeneratorError) as error:
         sync_ci_gate_jobs.expected_workflow_text(changed, registry)
-    assert str(error.value) == "ci.yml: jobs.commit-testimony-gate checkout step drifted"
+    assert str(error.value) == "verify.yml: jobs.commit-testimony-gate checkout step drifted"
 
     stale = workflow[:marker] + workflow[marker:].replace(
         sync_ci_gate_jobs.CHECKOUT_REF, f"actions/checkout@{'0' * 40}", 1
@@ -629,16 +632,18 @@ def test_generator_diagnostics_are_exact() -> None:
     assert sync_ci_gate_jobs.expected_workflow_text(stale, registry) == workflow
 
     with pytest.raises(sync_ci_gate_jobs.GeneratorError) as error:
-        sync_ci_gate_jobs.expected_e2e_workflow_text(
-            e2e.replace(f"{E2E_PATHS_END}\n", "", 1), registry
-        )
-    assert str(error.value) == "e2e.yml: generated marker pair is incomplete or duplicated"
-
-    with pytest.raises(sync_ci_gate_jobs.GeneratorError) as error:
         sync_ci_gate_jobs.expected_publish_workflow_text(
-            publish.replace(f"{PUBLISH_END}\n", "", 1), registry
+            publish.replace(
+                "      - name: Publish to PyPI\n", "      - name: Publish to PyPI Renamed\n", 1
+            ),
+            registry,
         )
-    assert str(error.value) == "publish.yml: generated marker pair is incomplete or duplicated"
+    assert str(error.value) == (
+        "publish.yml: jobs.publish-pypi steps are not the publication allowlist: "
+        "expected ['Download release candidate', 'Verify candidate checksums and inventory', "
+        "'Publish to PyPI'], got ['Download release candidate', "
+        "'Verify candidate checksums and inventory', 'Publish to PyPI Renamed']"
+    )
 
     with pytest.raises(sync_ci_gate_jobs.GeneratorError) as error:
         sync_ci_gate_jobs._generated_make_targets(
@@ -681,36 +686,6 @@ def test_generator_diagnostics_are_exact() -> None:
     )
 
 
-def test_e2e_duplicate_path_claim_diagnostic_is_exact(tmp_path: Path) -> None:
-    """A path claimed by two gates fails closed with the pre-split message."""
-    data = json.loads(sync_ci_gate_jobs.DEFAULT_REGISTRY.read_text(encoding="utf-8"))
-    owner = next(gate for gate in data["gates"] if gate["trigger_inputs"])
-    duplicate = dict(owner)
-    duplicate["id"] = "gate-dup"
-    duplicate["bindings"] = {
-        "make_target": "check-dup",
-        "ci_job": None,
-        "local_ci_stage": None,
-    }
-    duplicate["required_contexts"] = ["e2e-trigger"]
-    duplicate.pop("hosted", None)
-    duplicate.pop("publish", None)
-    duplicate.pop("local", None)
-    duplicate.pop("makefile_help", None)
-    duplicate["depends_on"] = []
-    duplicate["trigger_inputs"] = [owner["trigger_inputs"][0]]
-    data["gates"].append(duplicate)
-    registry_path = tmp_path / "registry_dup.json"
-    registry_path.write_text(json.dumps(data), encoding="utf-8")
-    gates = sync_ci_gate_jobs._parse_registry(registry_path)
-    with pytest.raises(sync_ci_gate_jobs.GeneratorError) as error:
-        sync_ci_gate_jobs._expected_e2e_paths(gates)
-    assert str(error.value) == (
-        f"e2e trigger path {owner['trigger_inputs'][0]!r} is claimed by both "
-        f"{owner['id']!r} and 'gate-dup'; the allowlist partition admits one owner per path"
-    )
-
-
 def test_parse_diagnostics_are_exact(tmp_path: Path) -> None:
     """Loader diagnostics keep their pre-split wording and embedded paths."""
     bad_json = tmp_path / "bad.json"
@@ -729,8 +704,8 @@ def test_parse_diagnostics_are_exact(tmp_path: Path) -> None:
         f"cannot read registry {missing}: [Errno 2] No such file or directory: '{missing}'"
     )
 
-    duplicate = sync_ci_gate_jobs.DEFAULT_WORKFLOW.read_text(encoding="utf-8").replace(
-        "name: CI\n", "name: CI\nname: Duplicate\n", 1
+    duplicate = sync_ci_gate_jobs.DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8").replace(
+        "name: Verify\n", "name: Verify\nname: Duplicate\n", 1
     )
     with pytest.raises(sync_ci_gate_jobs.GeneratorError) as error:
         sync_ci_gate_jobs._parse_workflow(duplicate, "fixture ci.yml")
@@ -744,12 +719,6 @@ def test_unreadable_source_diagnostics_are_exact(tmp_path: Path) -> None:
         sync_ci_gate_jobs.sync_workflow(missing)
     assert str(error.value) == (
         f"cannot read workflow {missing}: [Errno 2] No such file or directory: '{missing}'"
-    )
-
-    with pytest.raises(sync_ci_gate_jobs.GeneratorError) as error:
-        sync_ci_gate_jobs.sync_e2e_workflow(missing)
-    assert str(error.value) == (
-        f"cannot read E2E workflow {missing}: [Errno 2] No such file or directory: '{missing}'"
     )
 
     with pytest.raises(sync_ci_gate_jobs.GeneratorError) as error:

@@ -8,10 +8,11 @@
 
 **Supported contributor hosts**: Linux x86_64/arm64, macOS Intel/Apple Silicon,
 and Windows through WSL. Native Windows/Git Bash is not a supported execution
-host. The mandatory dependency gate downloads the matching Trivy v0.74.0
-release archive for each supported native OS/architecture, verifies the official
-release-manifest SHA-256 before extraction, and fails explicitly on any other
-host; it never silently skips a scan.
+host. The mandatory dependency gate acquires the matching Trivy v0.74.0 release
+archive for each supported native OS/architecture, verifies the official
+release-manifest SHA-256 before extraction, reuses the verified archive from the
+user cache on later runs, and fails explicitly on any other host; it never
+silently skips a scan.
 
 ---
 
@@ -147,7 +148,7 @@ poetry run quickscale ps
 # OR use native Python (skip Docker):
 poetry run quickscale apply --no-docker
 poetry install
-poetry run python manage.py migrate
+QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" poetry run python manage.py migrate
 poetry run pytest
 
 # Expected: 5/5 tests passing
@@ -269,6 +270,9 @@ make typecheck -- --cli
 # Unit-test only the core package
 make test-unit -- --core
 
+# Unit-test only the UI kit
+make test-unit -- --ui
+
 # Run a single module's test suite. Tenant module suites default to the
 # restricted role; QS_<MODULE>_DB_USER overrides it.
 make MODULE=orgs test -- --modules
@@ -276,7 +280,7 @@ make MODULE=orgs test -- --modules
 
 **Pre-merge** — before committing:
 ```bash
-# All unit tests (core + CLI) with xdist parallelism
+# All unit tests (core + CLI + UI kit) with xdist parallelism
 make test-unit
 
 # Full lint and type-check
@@ -284,7 +288,7 @@ make lint
 make typecheck
 
 # Bounded integration concurrency — limit to N concurrent module workers:
-QS_INTEGRATION_JOBS=2 make test-integration
+make test-integration JOBS=2
 ```
 
 **Re-verifying one CI stage** — while fixing what a full `make ci` surfaced:
@@ -500,14 +504,14 @@ poetry run pytest -vv
 ### Building Distribution Packages
 
 ```bash
-# Build every distribution package (materializes the bundled module manifests)
+# Build every coordinated-release distribution in the shared roster's order;
+# the core wheel materializes the bundled module manifests
 make build
 
 # Test installation from wheel
 python -m venv test_venv
 source test_venv/bin/activate
-pip install quickscale_core/dist/*.whl
-pip install quickscale_cli/dist/*.whl
+pip install quickscale_core/dist/*.whl quickscale_ui/dist/*.whl quickscale_cli/dist/*.whl
 quickscale --version
 ```
 
@@ -520,6 +524,22 @@ poetry run playwright install chromium --with-deps
 poetry run pytest -m e2e --headed   # visible browser for debugging
 ```
 
+### UI kit and generated-page PNG snapshots
+
+The kit's and the generated theme pages' light/dark PNG references are produced only by the
+Playwright image pinned in `quickscale_ui/tests/visual/pinned_image.txt` (Docker required):
+
+```bash
+make ui-snapshots          # compare the committed references
+make ui-snapshots-update   # regenerate them after a reviewed component change
+```
+
+Both commands render the kit fixture and a scratch `showcase_react` project's dashboard, profile,
+settings and social pages (inactive fallback and enabled states) with the repository's Poetry
+environment, compile the project's stylesheet, and run Chromium inside the pinned image. A host browser never compares or writes a
+reference, and every changed PNG is reviewed before it is committed. The same run checks
+partial-vs-island parity for the kit React components the documented island reuses.
+
 ### Dependency management
 
 ```bash
@@ -529,49 +549,48 @@ poetry lock --no-update && poetry install
 
 A package's runtime dependency goes in that package's `pyproject.toml`; the root
 `pyproject.toml` resolves everything into one `poetry.lock`
-([decisions.md § Package Structure](decisions.md#package-structure)).
+([repository_layout.md § Package Structure](repository_layout.md#package-structure)).
 
 ### Local wheelhouse resolution
 
-QuickScale can replace the generated project's published `quickscale-core`
-dependency range with an exact local wheel during development and
+QuickScale can replace the generated project's published `quickscale-core` and
+`quickscale-ui` dependency ranges with exact local wheels during development and
 installed-wheel acceptance testing. The dependency synchronizer applies this
-seam to both the direct project dependency update and the embedded module
+seam to both the direct project dependency updates and the embedded module
 `pyproject.toml` path-repair pass. Published third-party dependencies keep the specs
 declared in the module `pyproject.toml`; the wheelhouse is not a replacement package
 index.
 
 #### Wheelhouse selection
 
-The `QUICKSCALE_LOCAL_WHEELHOUSE` environment variable is an explicit override.
+The `QS_LOCAL_WHEELHOUSE` environment variable is an explicit override.
 When it is set, it must contain an absolute path to an existing directory; an
 empty value is invalid.
-For a dependency named `quickscale-core`, the synchronizer searches that
-directory for exactly one wheel matching the normalized pattern
-`quickscale_core-*.whl`.
+For a dependency named `quickscale-core` or `quickscale-ui`, the synchronizer
+searches that directory for exactly one wheel matching the normalized pattern
+`quickscale_core-*.whl` or `quickscale_ui-*.whl`.
 
 When the variable is unset, an installed CLI may implicitly use
 `sys.prefix/quickscale_wheels`, the wheelhouse staged by the global-install
 workflow. If that implicit wheelhouse has no matching wheel, the synchronizer
-keeps the canonical published `quickscale-core` lockstep pin; this preserves the
-normal fallback for locally installed builds whose wheelhouse is incomplete. An
-unset variable with no staged wheelhouse also keeps the canonical lockstep pin.
+keeps the canonical published lockstep pin; this preserves the normal fallback
+for locally installed builds whose wheelhouse is incomplete. An unset variable
+with no staged wheelhouse also keeps the canonical lockstep pins.
 
 #### Failure modes
 
 - A non-absolute or nonexistent explicit path raises `DependencySyncError` and
   names the required environment-variable contract.
-- An explicit directory with no matching `quickscale-core` wheel raises
-  `DependencySyncError`.
-  The error names `QUICKSCALE_LOCAL_WHEELHOUSE`, the searched directory, the
+- An explicit directory with no matching `quickscale-core` or `quickscale-ui`
+  wheel raises `DependencySyncError`.
+  The error names `QS_LOCAL_WHEELHOUSE`, the searched directory, the
   attempted normalized glob pattern, and the wheels that were available, so an
   acceptance run cannot silently test a published artifact instead.
 - More than one matching wheel raises `DependencySyncError` because the local
   artifact is ambiguous.
 - With no explicit wheelhouse, no staged wheelhouse, or an unmatched implicit
-  wheelhouse, the canonical published `quickscale-core` lockstep pin remains
-  authoritative.
+  wheelhouse, the canonical published lockstep pins remain authoritative.
 
 To use local resolution, build or copy one matching `.whl` into the explicit
 directory and rerun the command. To use the published dependency range, unset
-`QUICKSCALE_LOCAL_WHEELHOUSE`.
+`QS_LOCAL_WHEELHOUSE`.

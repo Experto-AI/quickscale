@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 
+from collections.abc import Mapping
+from collections.abc import Sequence
 from datetime import datetime
 from datetime import timezone
 from django.apps import apps
 from django.core.management import call_command
+from django.db.migrations.executor import MigrationExecutor
 from io import StringIO
 from pathlib import Path
 from quickscale_core.dr_engine._types import _StorageHelpersModule
-from quickscale_core.dr_engine.primitives import BackupPolicySnapshot
-from quickscale_core.dr_engine.primitives import ShellCommandRunner
+from quickscale_core.dr_engine._primitives import BackupPolicySnapshot
+from quickscale_core.dr_engine._primitives import ShellCommandRunner
 from typing import Any
 from typing import cast
 import os
@@ -19,11 +22,12 @@ import os
 
 import quickscale_core.dr_engine._connection as _connection
 import quickscale_core.dr_engine._types as _types
-import quickscale_core.dr_engine.primitives as _primitives
+import quickscale_core.dr_engine._primitives as _primitives
 import django.conf as _conf
 import importlib as _importlib
 import quickscale_core.dr_engine._paths as _paths
 import quickscale_core.migration_hashes as _migration_hashes
+from quickscale_core._purge_authority_types import PurgeAuthorityError
 import stat
 import subprocess
 import django
@@ -31,7 +35,7 @@ import django
 
 def _get_source_environment() -> str:
     """Return the active QuickScale environment name with a conservative default."""
-    return os.getenv("QUICKSCALE_ENVIRONMENT", "local").strip() or "local"
+    return os.getenv("QS_ENVIRONMENT", "local").strip() or "local"
 
 
 def _get_project_slug() -> str:
@@ -221,15 +225,70 @@ def _build_release_metadata(*, captured_at: datetime) -> dict[str, Any]:
         "project_slug": _get_project_slug(),
         "source_environment": _get_source_environment(),
         "status": "ready",
-        "app_version": str(
-            getattr(_conf.settings, "QUICKSCALE_APP_VERSION", "unknown")
-        ),
+        "app_version": str(getattr(_conf.settings, "QS_APP_VERSION", "unknown")),
         "django_version": django.get_version(),
         "module_versions": _collect_module_versions(),
         "migration_hashes": _collect_module_migration_hashes(),
         "project_migration_hashes": _collect_project_migration_hashes(),
         "git_sha": _get_git_revision(),
     }
+
+
+def _pending_migration_labels(connection: Any) -> list[str]:
+    """Return the migrations the database has not applied, in plan order.
+
+    Django's own graph resolution answers this, so a squashed or replaced
+    migration is judged at its graph position rather than by its file name.
+    """
+    executor = MigrationExecutor(connection)
+    plan = executor.migration_plan(executor.loader.graph.leaf_nodes())
+    return [
+        f"{migration.app_label}.{migration.name}"
+        for migration, backwards in plan
+        if not backwards
+    ]
+
+
+def _ensure_capture_migrations_applied(
+    *,
+    operation: str,
+    backup_connection: _connection.ResolvedBackupConnection | None = None,
+) -> None:
+    """Refuse a capture while the project's database has unapplied migrations.
+
+    Artifact metadata records the content identity of every installed
+    migration file, so a dump taken before ``migrate`` would claim a schema it
+    never captured.  The check reads the running project's default database.
+    A PostgreSQL dump uses the resolved privileged connection instead, so that
+    connection must name the same database before the preflight is meaningful;
+    a different database name, host or port refuses the capture unless a
+    documented proxy alias is declared.  Any failure to prove the state refuses
+    the capture rather than recording a weaker identity.
+    """
+    connection = django.db.connections["default"]
+    if backup_connection is not None:
+        _connection._ensure_backup_connection_matches_default_database(
+            backup_connection,
+            connection.settings_dict,
+            operation=operation,
+        )
+    try:
+        pending = _pending_migration_labels(connection)
+    except Exception as exc:  # noqa: BLE001 - fail closed when state cannot be proven
+        raise _primitives.BackupConfigurationError(
+            f"Backup capture refused during {operation}: the database migration "
+            "state could not be verified; run the documented read-only migration "
+            "checks before capturing again."
+        ) from exc
+
+    if pending:
+        raise _primitives.BackupConfigurationError(
+            f"Backup capture refused during {operation}: the database has "
+            "unapplied migrations: "
+            + ", ".join(pending)
+            + ". Run 'quickscale manage migrate' locally or './predeploy.sh' "
+            "on a deployment, then capture again."
+        )
 
 
 def _create_database_dump(
@@ -248,8 +307,25 @@ def _create_database_dump(
     database_server_major, dump_client_version, dump_client_major).
 
     A PostgreSQL dump runs under the resolved privileged backup connection,
-    never under Django's restricted serving role.
+    never under Django's restricted serving role.  The pending-migration
+    preflight runs immediately before the dump, so no dump file or artifact
+    can carry an installed migration identity its schema never applied.
     """
+    preflight_connection = backup_connection
+    if preflight_connection is None and "postgresql" in engine:
+        # Resolve here so the preflight can prove it reads the database the
+        # dump will.  The guarded entry point applies the identity and role
+        # checks, so the same connection serves the dump below.
+        preflight_connection = _connection.resolve_guarded_backup_connection(
+            django.db.connections["default"].settings_dict,
+            operation="capture",
+        )
+        backup_connection = preflight_connection
+    _ensure_capture_migrations_applied(
+        operation=operation,
+        backup_connection=preflight_connection,
+    )
+
     database_server_version: str | None = None
     database_server_major: int | None = None
     dump_client_version: str | None = None
@@ -266,12 +342,9 @@ def _create_database_dump(
             executable="pg_dump",
             operation=operation,
         )
-        if backup_connection is None:
-            backup_connection = _connection._resolve_backup_connection(
-                django.db.connections["default"].settings_dict
-            )
-            _connection._ensure_backup_connection_is_privileged(
-                backup_connection,
+        if backup_connection is None:  # pragma: no cover - resolved above
+            backup_connection = _connection.resolve_guarded_backup_connection(
+                django.db.connections["default"].settings_dict,
                 operation="capture",
             )
         resolved_connection = backup_connection
@@ -317,6 +390,112 @@ def _dump_database_as_json(local_path: Path) -> None:
     _primitives._ensure_private_file(local_path)
 
 
+SOURCE_DATABASE_IDENTITY_KEY = "source_database_identity"
+SOURCE_PURGE_HISTORY_KEY = "source_purge_history"
+
+
+def _utc_capture_time(value: datetime | None) -> datetime | None:
+    """Return an aware capture time representable in UTC, or ``None``.
+
+    A value near the datetime maximum with a positive offset parses but cannot
+    be normalized to UTC.  A window or warning built from it would raise
+    instead of reporting the restore, so it is not usable evidence.
+    """
+    if (
+        not isinstance(value, datetime)
+        or value.tzinfo is None
+        or value.utcoffset() is None
+    ):
+        return None
+    try:
+        value.astimezone(timezone.utc)
+    except OverflowError, OSError, ValueError:
+        return None
+    return value
+
+
+def _recorded_capture_time(metadata: Mapping[str, Any] | None) -> datetime | None:
+    """Return a report's readable capture start, or ``None``.
+
+    The capture time is usable as window evidence only when it is a
+    timezone-aware value that can be represented in UTC.  A missing,
+    malformed, naive or out-of-range value contributes no narrowing evidence;
+    its recorded purge history still joins the union.  A non-object JSON value
+    carries no capture evidence and is tolerated here so report generation
+    never fails on a malformed catalog row.
+    """
+    if not isinstance(metadata, Mapping):
+        return None
+    raw = metadata.get("created_at")
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(raw.strip())
+    except ValueError:
+        return None
+    return _utc_capture_time(parsed)
+
+
+def _source_database_identity(
+    connection_settings: Mapping[str, Any],
+) -> dict[str, str]:
+    """Return the source database's non-secret identity for artifact metadata.
+
+    The identity names the database the project serves, not the privileged
+    backup role: the capture guard already proved the dump names the same
+    database, while a documented proxy alias may give the privileged URL a
+    different host.  The four components use the engine's connection
+    normalization, and a later restore applies its own identity rule to them.
+    Credentials never enter the metadata.
+    """
+    return {
+        "engine": str(connection_settings.get("ENGINE") or "").strip(),
+        "host": str(connection_settings.get("HOST") or "").strip().lower(),
+        "port": str(connection_settings.get("PORT") or "").strip() or "5432",
+        "name": str(connection_settings.get("NAME") or "").strip(),
+    }
+
+
+def _collect_source_purge_history() -> list[dict[str, str]]:
+    """Return the source database's recorded purges as artifact metadata.
+
+    A capture stores the registered purge-history rows so a restore into a
+    different database can prove which completed purges its recovery point
+    predates.  An unreadable history refuses the capture: a recovery point
+    that cannot name its purges must not be produced.  A project with no
+    registered history table records an explicit empty list, which is a
+    proven-empty history rather than an unrecorded one.
+    """
+    try:
+        from quickscale_core.purge_authority import read_purge_history
+
+        records = read_purge_history()
+    except PurgeAuthorityError as exc:
+        # The owner's error can embed a database diagnostic and a restored row
+        # value.  Keep the authored remediation fixed so the classified class
+        # cannot promote that suffix into an operator-facing message.
+        raise _primitives.BackupConfigurationError(
+            "Backup capture refused: the source database purge history could "
+            "not be read, so the recovery point cannot prove which recorded "
+            "purges it carries. Run the documented read-only purge-history "
+            "checks before capturing again."
+        ) from exc
+    history: list[dict[str, str]] = []
+    for record in records:
+        entry = {
+            "table_name": record.table_name,
+            "organization_id": str(record.organization_id),
+            "purge_id": str(record.purge_id),
+            "completed_at": record.completed_at.astimezone(timezone.utc).isoformat(),
+        }
+        if record.effects_completed_at is not None:
+            entry["effects_completed_at"] = record.effects_completed_at.astimezone(
+                timezone.utc
+            ).isoformat()
+        history.append(entry)
+    return history
+
+
 def _build_backup_metadata(
     *,
     created_at: datetime,
@@ -328,7 +507,16 @@ def _build_backup_metadata(
     database_server_major: int | None = None,
     dump_client_version: str | None = None,
     dump_client_major: int | None = None,
+    source_database_identity: Mapping[str, str] | None = None,
+    source_purge_history: Sequence[Mapping[str, str]] | None = None,
 ) -> dict[str, Any]:
+    """Build one artifact's metadata document.
+
+    *source_database_identity* and *source_purge_history* are recorded when a
+    capture passes them.  A caller that omits them records neither key, so an
+    artifact captured before the fields existed stays distinguishable from a
+    capture that proved an empty history.
+    """
     metadata: dict[str, Any] = {
         "manifest_version": _primitives._BACKUP_MANIFEST_VERSION,
         "created_at": created_at.astimezone(timezone.utc).isoformat(),
@@ -336,15 +524,19 @@ def _build_backup_metadata(
         "database_engine": database_engine,
         "database_name": database_name,
         "django_version": django.get_version(),
-        "environment": os.getenv("QUICKSCALE_ENVIRONMENT", "local") or "local",
+        "environment": os.getenv("QS_ENVIRONMENT", "local") or "local",
         "target_mode": target_mode,
         "module_versions": _collect_module_versions(),
         "migration_hashes": _collect_module_migration_hashes(),
         "project_migration_hashes": _collect_project_migration_hashes(),
-        "app_version": str(
-            getattr(_conf.settings, "QUICKSCALE_APP_VERSION", "unknown")
-        ),
+        "app_version": str(getattr(_conf.settings, "QS_APP_VERSION", "unknown")),
     }
+    if source_database_identity is not None:
+        metadata[SOURCE_DATABASE_IDENTITY_KEY] = dict(source_database_identity)
+    if source_purge_history is not None:
+        metadata[SOURCE_PURGE_HISTORY_KEY] = [
+            dict(record) for record in source_purge_history
+        ]
     resolved_database_server_version = database_server_version
     if resolved_database_server_version is None:
         resolved_database_server_version = _get_database_server_version(database_engine)
@@ -404,7 +596,7 @@ def _require_postgresql_18_contract(
 
     database_server_version = _get_database_server_version(database_engine)
     if database_server_version is None:
-        raise _primitives.BackupError(
+        raise _primitives.BackupConfigurationError(
             "PostgreSQL "
             f"{operation} requires a PostgreSQL {_primitives._REQUIRED_POSTGRESQL_MAJOR} "
             "server, but the current server version could not be determined."
@@ -413,13 +605,13 @@ def _require_postgresql_18_contract(
         database_server_version
     )
     if database_server_major is None:
-        raise _primitives.BackupError(
+        raise _primitives.BackupConfigurationError(
             "PostgreSQL "
             f"{operation} requires a PostgreSQL {_primitives._REQUIRED_POSTGRESQL_MAJOR} "
             "server, but the current server version could not be determined."
         )
     if database_server_major != _primitives._REQUIRED_POSTGRESQL_MAJOR:
-        raise _primitives.BackupError(
+        raise _primitives.BackupConfigurationError(
             "PostgreSQL "
             f"{operation} requires a PostgreSQL {_primitives._REQUIRED_POSTGRESQL_MAJOR} "
             f"server, found '{database_server_version}'."
@@ -428,17 +620,17 @@ def _require_postgresql_18_contract(
     tool_version = _primitives._get_postgresql_tool_version(executable)
     tool_major = _primitives._extract_any_major_version(tool_version)
     if tool_major is None:
-        raise _primitives.BackupError(
+        raise _primitives.BackupConfigurationError(
             "PostgreSQL "
             f"{operation} requires PostgreSQL {_primitives._REQUIRED_POSTGRESQL_MAJOR} "
             f"{executable} tooling, but the installed tool version could not be "
             "determined." + _get_postgresql_18_guidance()
         )
     if tool_major != _primitives._REQUIRED_POSTGRESQL_MAJOR:
-        raise _primitives.BackupError(
+        raise _primitives.BackupConfigurationError(
             "PostgreSQL "
             f"{operation} requires PostgreSQL {_primitives._REQUIRED_POSTGRESQL_MAJOR} "
-            f"{executable} tooling, found '{tool_version}'."
+            f"{executable} tooling, found major version {tool_major}."
             + _get_postgresql_18_guidance()
         )
 
@@ -447,7 +639,7 @@ def _require_postgresql_18_contract(
 
 def _get_postgresql_18_guidance() -> str:
     """Return operator guidance for the PostgreSQL 18 client-tooling contract."""
-    from quickscale_core.dr_engine.primitives import (
+    from quickscale_core.dr_engine._primitives import (
         _postgresql_18_client_tooling_guidance as _guidance,
     )
 

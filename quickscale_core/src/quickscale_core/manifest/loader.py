@@ -1,7 +1,7 @@
 """Module Manifest Loader
 
 Loads and validates module.yml manifest files.
-Supports optional ``derivation`` section for T2.3+ derivation/validation rules.
+Supports an optional ``derivation`` section for declarative module wiring.
 
 The parsing helpers live in the sibling ``loader_errors``, ``loader_options``,
 ``loader_derivation*``, and ``loader_sections`` modules; this module owns the
@@ -59,6 +59,7 @@ from quickscale_core.manifest.loader_options import (
     _validate_validation_block,
 )
 from quickscale_core.manifest.loader_frontend import _parse_frontend_resources
+from quickscale_core.manifest.loader_islands import _parse_islands
 from quickscale_core.manifest.loader_project_blocks import _parse_project_blocks
 from quickscale_core.manifest.loader_sections import (
     _parse_ci_environment,
@@ -76,7 +77,9 @@ from quickscale_core.manifest.option_validation import (
     option_type_matches,
 )
 from quickscale_core.manifest.schema import (
+    CURRENT_UI_CONTRACT,
     MANAGED_FILE_ROOT_PREFIX,
+    SUPPORTED_UI_CONTRACTS,
     ConfigOption,
     ContractVintage,
     MakeTarget,
@@ -88,7 +91,7 @@ from quickscale_core.manifest.schema import (
     ProjectContractVintage,
 )
 
-#: Packaged generated-project contract declaration (SA207).
+#: Packaged generated-project contract declaration.
 PROJECT_CONTRACT_DECLARATION_PATH = (
     Path(__file__).resolve().parents[1] / "data" / "project_contract.yml"
 )
@@ -240,16 +243,45 @@ def _validate_list_field(
     return value
 
 
-#: Every top-level key the loader parses.  The manifest surface is a closed
+def _parse_ui_contract(data: dict[str, Any], module_name: str | None) -> str | None:
+    """Parse the top-level ``ui_contract`` kit compatibility declaration.
+
+    Absent means a manifest authored before the field or an embedded historical
+    copy; :func:`require_ui_contract` is the shipped-manifest gate that refuses
+    it at generation.  A present value must be one this release supports, so an
+    unsupported contract fails at load rather than reaching a rendered page.
+    """
+    if "ui_contract" not in data:
+        return None
+    value = data["ui_contract"]
+    if not isinstance(value, str) or value not in SUPPORTED_UI_CONTRACTS:
+        supported = ", ".join(sorted(SUPPORTED_UI_CONTRACTS))
+        raise ManifestError(
+            f"'ui_contract' must name a supported kit contract ({supported}); "
+            f"got {value!r}",
+            module_name,
+        )
+    return value
+
+
+#: Every top-level key the loader accepts.  The manifest surface is a closed
 #: world (§Module Wiring Authority, coherence proposal 18): a key outside this
 #: set is refused at load instead of loading silently.  ``implies`` is
 #: deliberately excluded here because ``_parse_required_modules`` refuses it
 #: with its dedicated retired-key message.
+#:
+#: ``extension_surfaces`` is declaration-only metadata, deliberately not
+#: projected into runtime wiring: the Module Conventions harness (rule 52)
+#: owns its closed vocabulary, its README agreement, and its agreement with
+#: the files a module ships, so the value has a live consumer there and
+#: ``plan``/``apply`` keep loading the shipped manifests unchanged.
 _TOP_LEVEL_MANIFEST_KEYS = frozenset(
     {
         "name",
         "version",
         "description",
+        "ui_contract",
+        "extension_surfaces",
         "config",
         "retired_options",
         "retired_settings",
@@ -259,6 +291,7 @@ _TOP_LEVEL_MANIFEST_KEYS = frozenset(
         "ci_env",
         "project_blocks",
         "frontend_resources",
+        "islands",
         "operations",
         "throttle_scopes",
         "derivation",
@@ -368,6 +401,9 @@ def load_manifest(
     name = _validate_required_string_field(data, "name", module_name)
     version = _validate_required_string_field(data, "version", module_name)
 
+    # Parse the kit compatibility contract (additive; None when absent)
+    ui_contract = _parse_ui_contract(data, module_name)
+
     # Parse config section
     config_data = data.get("config", {})
     if not isinstance(config_data, dict):
@@ -405,6 +441,9 @@ def load_manifest(
     # Parse frontend resource declarations (additive; None when absent)
     frontend_resources = _parse_frontend_resources(data, module_name)
 
+    # Parse island declarations (additive; empty when absent)
+    islands = _parse_islands(data, name)
+
     # Parse generated-project block declarations (additive; None when absent)
     project_blocks = _parse_project_blocks(
         data, module_name, {**mutable_options, **immutable_options}
@@ -423,12 +462,12 @@ def load_manifest(
         data, name, {**mutable_options, **immutable_options}
     )
 
-    # Parse derivation section (T2.3+; additive; every field defaults to [])
+    # Parse optional derivation metadata.
     derivation = _parse_derivation_section(
         data, module_name, {**mutable_options, **immutable_options}
     )
 
-    # Parse contract-vintage section (SA10.2; additive; None when absent)
+    # Parse contract-vintage section (additive; None when absent)
     contract_vintage = _parse_contract_vintage(
         data, module_name, require_id=require_vintage_id
     )
@@ -437,6 +476,7 @@ def load_manifest(
         name=name,
         version=version,
         description=data.get("description", ""),
+        ui_contract=ui_contract,
         mutable_options=mutable_options,
         immutable_options=immutable_options,
         required_modules=required_modules,
@@ -445,6 +485,7 @@ def load_manifest(
         ci_env=ci_env,
         project_blocks=project_blocks,
         frontend_resources=frontend_resources,
+        islands=islands,
         operations=operations,
         throttle_scopes=throttle_scopes,
         derivation_rules=derivation.get("normalization_rules", []),
@@ -492,6 +533,44 @@ def load_manifest_from_path(
 
     return load_manifest(
         yaml_content, module_name, require_vintage_id=require_vintage_id
+    )
+
+
+def require_ui_contract(
+    manifest: ModuleManifest, module_name: str | None = None
+) -> None:
+    """Refuse a shipped manifest that declares no supported kit contract.
+
+    Generation and every shipped-manifest reader call this gate: a module's
+    templates may use only the kit contract its embedding release supports, so
+    a missing declaration or one outside
+    :data:`~quickscale_core.manifest.schema.SUPPORTED_UI_CONTRACTS` is a hard
+    error there.  Embedded historical copies are read through
+    :func:`get_manifest_for_module`, which does not apply this gate, so an
+    older project stays inspectable and upgradable.
+
+    Args:
+        manifest: The loaded manifest to check.
+        module_name: Module name for the error message; defaults to the
+            manifest's own ``name``.
+
+    Raises:
+        ManifestError: If ``ui_contract`` is absent or unsupported.
+    """
+    if manifest.ui_contract in SUPPORTED_UI_CONTRACTS:
+        return
+    supported = ", ".join(sorted(SUPPORTED_UI_CONTRACTS))
+    declared = manifest.ui_contract
+    detail = (
+        "does not declare 'ui_contract'"
+        if declared is None
+        else f"declares unsupported 'ui_contract' {declared!r}"
+    )
+    raise ManifestError(
+        f"manifest {detail}; add "
+        f"'ui_contract: {CURRENT_UI_CONTRACT}' beside 'version' "
+        f"(this release supports: {supported})",
+        module_name or manifest.name,
     )
 
 
@@ -548,6 +627,7 @@ def get_manifest_for_module(
 __all__ = [
     "ALLOWED_VALIDATION_KEYS",
     "Any",
+    "CURRENT_UI_CONTRACT",
     "ConfigOption",
     "ContractVintage",
     "MANAGED_FILE_ROOT_PREFIX",
@@ -564,6 +644,7 @@ __all__ = [
     "ProjectBlocks",
     "ProjectContractStep",
     "ProjectContractVintage",
+    "SUPPORTED_UI_CONTRACTS",
     "_DERIVATION_LIST_FIELDS",
     "_DERIVATION_SECTION_KEYS",
     "_DERIVATION_TYPES",
@@ -585,6 +666,7 @@ __all__ = [
     "_parse_contract_vintage",
     "_parse_derivation_section",
     "_parse_frontend_resources",
+    "_parse_islands",
     "_parse_managed_files",
     "_parse_operations",
     "_parse_project_blocks",
@@ -593,6 +675,7 @@ __all__ = [
     "_parse_retired_options",
     "_parse_retired_settings",
     "_parse_throttle_scopes",
+    "_parse_ui_contract",
     "_parse_yaml_content",
     "_selector_chain_yields_unhashable",
     "_validate_computed_template",
@@ -619,6 +702,7 @@ __all__ = [
     "option_type_matches",
     "posixpath",
     "re",
+    "require_ui_contract",
     "string",
     "yaml",
 ]

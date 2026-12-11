@@ -6,14 +6,14 @@ from __future__ import annotations
 from copy import deepcopy
 from pathlib import Path
 from quickscale_core.dr_engine._types import _RemoteDeleter
-from quickscale_core.dr_engine.primitives import BackupError
-from quickscale_core.dr_engine.primitives import BackupPolicySnapshot
+from quickscale_core.dr_engine._primitives import BackupError
+from quickscale_core.dr_engine._primitives import BackupPolicySnapshot
 from typing import Any
 
 
 import quickscale_core.dr_engine.persistence as _persistence
 import quickscale_core.dr_engine._remote as _remote
-import quickscale_core.dr_engine.primitives as _primitives
+import quickscale_core.dr_engine._primitives as _primitives
 import django.utils.timezone as _django_timezone
 
 
@@ -158,7 +158,7 @@ def _resolve_snapshot_database_local_path(
         return Path(str(artifact.local_path))
     return (
         Path(str(snapshot.local_root_path))
-        / _primitives._SNAPSHOT_DATABASE_DIRECTORY_NAME
+        / _primitives._SNAPSHOT_DB_DIRECTORY_NAME
         / str(artifact.filename)
     )
 
@@ -190,7 +190,7 @@ def _get_authoritative_snapshot_for_artifact(
 ) -> Any | None:
     """Return the linked snapshot for a dump artifact if one exists.
 
-    SA89b Phase 1: delegates to the persistence provider.
+    Delegates to the persistence provider.
     """
     return _persistence.get_authoritative_snapshot_for_artifact(artifact)
 
@@ -230,6 +230,6 @@ def _resolve_artifact_remote_policy(
 def get_backup_snapshot(snapshot_id: str) -> Any:
     """Return one stored snapshot addressed by the public snapshot locator.
 
-    SA89b Phase 1: delegates to the persistence provider.
+    Delegates to the persistence provider.
     """
     return _persistence.get_backup_snapshot(snapshot_id)

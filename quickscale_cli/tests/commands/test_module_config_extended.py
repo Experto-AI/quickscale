@@ -53,7 +53,8 @@ from quickscale_cli.utils._dependency_write import (
     _update_dependency_entries,
 )
 from quickscale_core.module_wiring import collect_throttle_scopes, collect_wiring
-from quickscale_core.generator.runtime_pins import QUICKSCALE_CORE_PIN
+from quickscale_core.generator.runtime_pins import QS_CORE_PIN
+from quickscale_core.version import __version__ as CORE_VERSION
 
 
 def _build_specs(
@@ -65,7 +66,7 @@ def _build_specs(
 
     Refreshes the managed-adapter registry on every call so that
     each invocation is self-contained regardless of prior suite
-    mutations to ``MANIFEST_ADAPTER_REGISTRY``.  Resolves CR-SA44-REV-001.
+    mutations to ``MANIFEST_ADAPTER_REGISTRY``.
     """
     refresh_managed_adapters()
     return {
@@ -163,6 +164,39 @@ class TestSharedModuleDependencySync:
             'quickscale-module-auth = {path = "./modules/auth", develop = true}'
             in pyproject_content
         )
+
+    def test_sync_resolves_a_module_kit_path_dependency_to_the_lockstep_pin(
+        self, tmp_path
+    ):
+        project = _make_project(tmp_path)
+        _write_module_package(
+            project,
+            "listings",
+            manifest_content=(
+                'name: listings\nversion: "0.90.0"\ndependencies:\n'
+                "  - quickscale-core\n  - quickscale-ui\n"
+            ),
+            pyproject_content=(
+                "[project]\n"
+                'name = "quickscale-module-listings"\n\n'
+                "[tool.poetry.dependencies]\n"
+                'python = "^3.14"\n'
+                'quickscale-core = {path = "../../quickscale_core", develop = true}\n'
+                'quickscale-ui = {path = "../../quickscale_ui", develop = true}\n'
+            ),
+        )
+
+        sync_project_module_dependencies(project, {"listings": {}})
+
+        major, minor, *_ = CORE_VERSION.split(".")
+        expected_ui_pin = f">={CORE_VERSION},<{major}.{int(minor) + 1}.0"
+        project_pyproject = (project / "pyproject.toml").read_text()
+        module_pyproject = (
+            project / "modules" / "listings" / "pyproject.toml"
+        ).read_text()
+        assert f'quickscale-ui = "{expected_ui_pin}"' in project_pyproject
+        assert f'quickscale-ui = "{expected_ui_pin}"' in module_pyproject
+        assert 'quickscale-ui = {path = "../../quickscale_ui"' not in module_pyproject
 
     def test_sync_adds_manifest_backed_stripe_dependency_for_billing(self, tmp_path):
         project = _make_project(tmp_path)
@@ -446,7 +480,7 @@ class TestUnpublishedCoreWheelhouseRegression:
 
     def test_sync_pins_published_range_without_wheelhouse(self, tmp_path, monkeypatch):
         """Without any wheelhouse the canonical lockstep pin is used."""
-        monkeypatch.delenv("QUICKSCALE_LOCAL_WHEELHOUSE", raising=False)
+        monkeypatch.delenv("QS_LOCAL_WHEELHOUSE", raising=False)
         monkeypatch.setattr(
             "sys.prefix",
             str(tmp_path / "no-wheelhouse"),
@@ -457,7 +491,7 @@ class TestUnpublishedCoreWheelhouseRegression:
         sync_project_module_dependencies(project, {"backups": {}})
 
         assert (
-            f'quickscale-core = "{QUICKSCALE_CORE_PIN}"'
+            f'quickscale-core = "{QS_CORE_PIN}"'
             in (project / "pyproject.toml").read_text()
         )
 
@@ -465,7 +499,7 @@ class TestUnpublishedCoreWheelhouseRegression:
         self, tmp_path, monkeypatch
     ):
         """A wheelhouse at sys.prefix/quickscale_wheels replaces the PyPI pin."""
-        monkeypatch.delenv("QUICKSCALE_LOCAL_WHEELHOUSE", raising=False)
+        monkeypatch.delenv("QS_LOCAL_WHEELHOUSE", raising=False)
         install_prefix = tmp_path / "install-venv"
         wheelhouse = install_prefix / "quickscale_wheels"
         wheelhouse.mkdir(parents=True)
@@ -485,7 +519,7 @@ class TestUnpublishedCoreWheelhouseRegression:
             project / "modules" / "backups" / "pyproject.toml"
         ).read_text()
 
-        assert f'quickscale-core = "{QUICKSCALE_CORE_PIN}"' not in project_pyproject
+        assert f'quickscale-core = "{QS_CORE_PIN}"' not in project_pyproject
         assert "quickscale_core-0.87.0-py3-none-any.whl" in project_pyproject
         assert "quickscale_core-0.87.0-py3-none-any.whl" in module_pyproject
         assert (
@@ -498,7 +532,7 @@ class TestUnpublishedCoreWheelhouseRegression:
     def test_env_wheelhouse_still_wins_over_install_wheelhouse(
         self, tmp_path, monkeypatch
     ):
-        """QUICKSCALE_LOCAL_WHEELHOUSE keeps priority for acceptance runs."""
+        """QS_LOCAL_WHEELHOUSE keeps priority for acceptance runs."""
         install_prefix = tmp_path / "install-venv"
         install_wheelhouse = install_prefix / "quickscale_wheels"
         install_wheelhouse.mkdir(parents=True)
@@ -509,7 +543,7 @@ class TestUnpublishedCoreWheelhouseRegression:
         env_wheelhouse.mkdir()
         (env_wheelhouse / "quickscale_core-0.87.1-py3-none-any.whl").write_bytes(b"new")
 
-        monkeypatch.setenv("QUICKSCALE_LOCAL_WHEELHOUSE", str(env_wheelhouse))
+        monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(env_wheelhouse))
         monkeypatch.setattr(
             "sys.prefix",
             str(install_prefix),
@@ -532,7 +566,7 @@ class TestUnpublishedCoreWheelhouseRegression:
         wheelhouse.mkdir()
         wheel_name = "QUICKSCALE_CORE-0.87.1-1-py3-none-any.whl"
         (wheelhouse / wheel_name).write_bytes(b"wheel")
-        monkeypatch.setenv("QUICKSCALE_LOCAL_WHEELHOUSE", str(wheelhouse))
+        monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(wheelhouse))
 
         project = _make_project(tmp_path)
         self._write_backups(project)
@@ -550,7 +584,7 @@ class TestUnpublishedCoreWheelhouseRegression:
         wheelhouse.mkdir()
         wheel_name = "quickscale_core-0.87.1-py3-none-any.whl"
         (wheelhouse / wheel_name).write_bytes(b"wheel")
-        monkeypatch.setenv("QUICKSCALE_LOCAL_WHEELHOUSE", str(wheelhouse))
+        monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(wheelhouse))
 
         project = _make_project(tmp_path)
         _write_module_package(
@@ -599,7 +633,7 @@ class TestUnpublishedCoreWheelhouseRegression:
             if wheelhouse_value == "absolute-missing"
             else wheelhouse_value
         )
-        monkeypatch.setenv("QUICKSCALE_LOCAL_WHEELHOUSE", explicit_value)
+        monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", explicit_value)
         project = _make_project(tmp_path)
         _write_module_package(
             project,
@@ -618,7 +652,7 @@ class TestUnpublishedCoreWheelhouseRegression:
 
         with pytest.raises(
             DependencySyncError,
-            match=r"QUICKSCALE_LOCAL_WHEELHOUSE must name an absolute wheelhouse",
+            match=r"QS_LOCAL_WHEELHOUSE must name an absolute wheelhouse",
         ):
             sync_project_module_dependencies(project, {"auth": {}})
 
@@ -630,7 +664,7 @@ class TestUnpublishedCoreWheelhouseRegression:
         wheelhouse.mkdir()
         wheel_name = "quickscale_core-0.87.1-py3-none-any.whl"
         (wheelhouse / wheel_name).write_bytes(b"wheel")
-        monkeypatch.setenv("QUICKSCALE_LOCAL_WHEELHOUSE", str(wheelhouse))
+        monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(wheelhouse))
         project = _make_project(tmp_path)
         self._write_backups(project)
 
@@ -648,7 +682,7 @@ class TestUnpublishedCoreWheelhouseRegression:
         """A valid override does not replace public auth dependency specs."""
         wheelhouse = tmp_path / "acceptance-wheels"
         wheelhouse.mkdir()
-        monkeypatch.setenv("QUICKSCALE_LOCAL_WHEELHOUSE", str(wheelhouse))
+        monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(wheelhouse))
         project = _make_project(tmp_path)
         _write_module_package(
             project,
@@ -674,7 +708,7 @@ class TestUnpublishedCoreWheelhouseRegression:
         self, tmp_path, monkeypatch
     ):
         """The intentional empty-selection no-op remains unchanged."""
-        monkeypatch.setenv("QUICKSCALE_LOCAL_WHEELHOUSE", "")
+        monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", "")
 
         result = sync_project_module_dependencies(tmp_path, {})
 
@@ -682,13 +716,13 @@ class TestUnpublishedCoreWheelhouseRegression:
 
     def test_empty_explicit_wheelhouse_is_rejected(self, tmp_path, monkeypatch):
         """A set-but-empty override is invalid rather than an implicit fallback."""
-        monkeypatch.setenv("QUICKSCALE_LOCAL_WHEELHOUSE", "")
+        monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", "")
         project = _make_project(tmp_path)
         self._write_backups(project)
 
         with pytest.raises(
             DependencySyncError,
-            match=r"QUICKSCALE_LOCAL_WHEELHOUSE must name an absolute wheelhouse",
+            match=r"QS_LOCAL_WHEELHOUSE must name an absolute wheelhouse",
         ):
             sync_project_module_dependencies(project, {"backups": {}})
 
@@ -699,7 +733,7 @@ class TestUnpublishedCoreWheelhouseRegression:
         wheelhouse = tmp_path / "acceptance-wheels"
         wheelhouse.mkdir()
         (wheelhouse / "unrelated-1.0.0-py3-none-any.whl").write_bytes(b"wheel")
-        monkeypatch.setenv("QUICKSCALE_LOCAL_WHEELHOUSE", str(wheelhouse))
+        monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(wheelhouse))
 
         project = _make_project(tmp_path)
         self._write_backups(project)
@@ -707,7 +741,7 @@ class TestUnpublishedCoreWheelhouseRegression:
         with pytest.raises(
             DependencySyncError,
             match=(
-                r"QUICKSCALE_LOCAL_WHEELHOUSE.*acceptance-wheels.*"
+                r"QS_LOCAL_WHEELHOUSE.*acceptance-wheels.*"
                 r"quickscale_core-\*\.whl.*unrelated-1\.0\.0"
             ),
         ):
@@ -720,7 +754,7 @@ class TestUnpublishedCoreWheelhouseRegression:
         wheelhouse = tmp_path / "acceptance-wheels"
         wheelhouse.mkdir()
         (wheelhouse / "unrelated-0.86.0-py3-none-any.whl").write_bytes(b"wheel")
-        monkeypatch.setenv("QUICKSCALE_LOCAL_WHEELHOUSE", str(wheelhouse))
+        monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(wheelhouse))
 
         project = _make_project(tmp_path)
         _write_module_package(
@@ -739,7 +773,7 @@ class TestUnpublishedCoreWheelhouseRegression:
         with pytest.raises(
             DependencySyncError,
             match=(
-                r"QUICKSCALE_LOCAL_WHEELHOUSE.*acceptance-wheels.*"
+                r"QS_LOCAL_WHEELHOUSE.*acceptance-wheels.*"
                 r"quickscale_core-\*\.whl.*unrelated-0\.86\.0"
             ),
         ):
@@ -849,20 +883,13 @@ class TestModuleWiringSpecs:
         apps, _, settings, _ = collect_wiring(specs)
 
         assert "quickscale_modules_analytics" in apps
-        assert settings["QUICKSCALE_ANALYTICS_ENABLED"] is True
-        assert settings["QUICKSCALE_ANALYTICS_PROVIDER"] == "posthog"
-        assert (
-            settings["QUICKSCALE_ANALYTICS_POSTHOG_API_KEY_ENV_VAR"]
-            == "OPS_POSTHOG_API_KEY"
-        )
-        assert (
-            settings["QUICKSCALE_ANALYTICS_POSTHOG_HOST_ENV_VAR"] == "OPS_POSTHOG_HOST"
-        )
-        assert (
-            settings["QUICKSCALE_ANALYTICS_POSTHOG_HOST"] == "https://eu.i.posthog.com"
-        )
-        assert settings["QUICKSCALE_ANALYTICS_EXCLUDE_STAFF"] is True
-        assert settings["QUICKSCALE_ANALYTICS_ANONYMOUS_BY_DEFAULT"] is False
+        assert settings["QS_ANALYTICS_ENABLED"] is True
+        assert settings["QS_ANALYTICS_PROVIDER"] == "posthog"
+        assert settings["QS_ANALYTICS_POSTHOG_API_KEY_ENV_VAR"] == "OPS_POSTHOG_API_KEY"
+        assert settings["QS_ANALYTICS_POSTHOG_HOST_ENV_VAR"] == "OPS_POSTHOG_HOST"
+        assert settings["QS_ANALYTICS_POSTHOG_HOST"] == "https://eu.i.posthog.com"
+        assert settings["QS_ANALYTICS_EXCLUDE_STAFF"] is True
+        assert settings["QS_ANALYTICS_ANONYMOUS_BY_DEFAULT"] is False
 
     def test_analytics_wiring_disabled_keeps_app_and_omits_public_urls(self):
         """Rule 1 (D3): disabled analytics keeps the app and drops its public URLs."""
@@ -872,8 +899,8 @@ class TestModuleWiringSpecs:
 
         assert "quickscale_modules_analytics" in apps
         assert specs["analytics"].url_includes == ()
-        assert settings["QUICKSCALE_ANALYTICS_ENABLED"] is False
-        assert settings["QUICKSCALE_ANALYTICS_POSTHOG_API_KEY"] == (
+        assert settings["QS_ANALYTICS_ENABLED"] is False
+        assert settings["QS_ANALYTICS_POSTHOG_API_KEY"] == (
             "__QS_ENV__:POSTHOG_API_KEY"
         )
 
@@ -928,8 +955,8 @@ class TestModuleWiringSpecs:
 
         _, _, settings, urls = collect_wiring(specs)
 
-        assert settings["QUICKSCALE_BLOG_RSS_ENABLED"] is False
-        assert settings["QUICKSCALE_BLOG_API_RATE_LIMIT"] == "15/minute"
+        assert settings["QS_BLOG_RSS_ENABLED"] is False
+        assert settings["QS_BLOG_API_RATE_LIMIT"] == "15/minute"
         assert ("blog/", "quickscale_modules_blog.urls") in urls
         assert ("markdownx/", "quickscale_modules_blog.markdownx_urls") not in urls
 
@@ -947,7 +974,7 @@ class TestModuleWiringSpecs:
 
         _, _, settings, _ = collect_wiring(specs)
 
-        assert settings["QUICKSCALE_STORAGE_BACKEND"] == "local"
+        assert settings["QS_STORAGE_BACKEND"] == "local"
         assert settings["MEDIA_URL"] == "/media/"
         assert "STORAGES" not in settings
 
@@ -958,7 +985,7 @@ class TestModuleWiringSpecs:
                 "storage": {
                     "backend": "s3",
                     "media_url": "/media/",
-                    "public_base_url": "",
+                    "public_base_url": "https://cdn.example.com/media",
                     "bucket_name": "assets",
                     "endpoint_url": "",
                     "region_name": "us-east-1",
@@ -972,7 +999,7 @@ class TestModuleWiringSpecs:
 
         _, _, settings, _ = collect_wiring(specs)
 
-        assert settings["QUICKSCALE_STORAGE_BACKEND"] == "s3"
+        assert settings["QS_STORAGE_BACKEND"] == "s3"
         assert (
             settings["STORAGES"]["default"]["BACKEND"]
             == "quickscale_modules_storage._backends.UniqueKeyS3Storage"
@@ -981,12 +1008,14 @@ class TestModuleWiringSpecs:
             settings["STORAGES"]["staticfiles"]["BACKEND"]
             == "whitenoise.storage.CompressedManifestStaticFilesStorage"
         )
-        assert settings["QUICKSCALE_STORAGE_PUBLIC_BASE_URL"] == ""
+        assert settings["QS_STORAGE_PUBLIC_BASE_URL"] == (
+            "https://cdn.example.com/media"
+        )
         assert settings["AWS_STORAGE_BUCKET_NAME"] == "assets"
         assert settings["AWS_QUERYSTRING_AUTH"] is False
 
     def test_storage_wiring_invalid_backend_raises_manifest_error(self):
-        """Storage wiring must fail closed on invalid backends (CR-SA27-001)."""
+        """Storage wiring must fail closed on invalid backends."""
         from quickscale_core.manifest.loader import ManifestError
 
         with pytest.raises(ManifestError, match="modules.storage.backend"):
@@ -1021,11 +1050,9 @@ class TestModuleWiringSpecs:
 
         _, _, settings, _ = collect_wiring(specs)
 
-        assert settings["QUICKSCALE_STORAGE_BACKEND"] == "r2"
+        assert settings["QS_STORAGE_BACKEND"] == "r2"
         assert settings["MEDIA_URL"] == "https://cdn.example.com/"
-        assert (
-            settings["QUICKSCALE_STORAGE_PUBLIC_BASE_URL"] == "https://cdn.example.com"
-        )
+        assert settings["QS_STORAGE_PUBLIC_BASE_URL"] == "https://cdn.example.com"
         assert (
             settings["AWS_S3_ENDPOINT_URL"]
             == "https://account.r2.cloudflarestorage.com"
@@ -1099,11 +1126,11 @@ class TestModuleWiringSpecs:
 
         _, _, settings, _ = collect_wiring(specs)
 
-        assert settings["QUICKSCALE_FORMS_SUBMISSIONS_PER_PAGE"] == 15
-        assert settings["QUICKSCALE_FORMS_SPAM_PROTECTION_ENABLED"] is False
-        assert settings["QUICKSCALE_FORMS_RATE_LIMIT"] == "10/minute"
-        assert settings["QUICKSCALE_FORMS_RETENTION_DAYS"] == 14
-        assert settings["QUICKSCALE_FORMS_API_ENABLED"] is False
+        assert settings["QS_FORMS_SUBMISSIONS_PER_PAGE"] == 15
+        assert settings["QS_FORMS_SPAM_PROTECTION_ENABLED"] is False
+        assert settings["QS_FORMS_RATE_LIMIT"] == "10/minute"
+        assert settings["QS_FORMS_RETENTION_DAYS"] == 14
+        assert settings["QS_FORMS_API_ENABLED"] is False
         assert "REST_FRAMEWORK" not in settings
         assert collect_throttle_scopes(specs) == {
             "quickscale_forms_submit": "10/minute",
@@ -1132,11 +1159,11 @@ class TestModuleWiringSpecs:
 
         assert "rest_framework" in apps
         assert "django_filters" in apps
-        assert settings["QUICKSCALE_CRM_API_ENABLED"] is True
-        assert settings["QUICKSCALE_CRM_DEALS_PER_PAGE"] == 10
-        assert settings["QUICKSCALE_CRM_CONTACTS_PER_PAGE"] == 20
-        assert settings["QUICKSCALE_FORMS_SUBMISSIONS_PER_PAGE"] == 15
-        assert settings["QUICKSCALE_FORMS_API_ENABLED"] is True
+        assert settings["QS_CRM_API_ENABLED"] is True
+        assert settings["QS_CRM_DEALS_PER_PAGE"] == 10
+        assert settings["QS_CRM_CONTACTS_PER_PAGE"] == 20
+        assert settings["QS_FORMS_SUBMISSIONS_PER_PAGE"] == 15
+        assert settings["QS_FORMS_API_ENABLED"] is True
         assert "REST_FRAMEWORK" not in settings
         assert collect_throttle_scopes(specs) == {
             "quickscale_forms_submit": "10/minute",
@@ -1176,20 +1203,20 @@ class TestModuleWiringSpecs:
             "quickscale_managed/social_views.py"
         ]
 
-        assert settings["QUICKSCALE_SOCIAL_LINK_TREE_PATH"] == SOCIAL_LINK_TREE_PATH
-        assert settings["QUICKSCALE_SOCIAL_EMBEDS_PATH"] == SOCIAL_EMBEDS_PATH
+        assert settings["QS_SOCIAL_LINK_TREE_PATH"] == SOCIAL_LINK_TREE_PATH
+        assert settings["QS_SOCIAL_EMBEDS_PATH"] == SOCIAL_EMBEDS_PATH
         assert (
-            settings["QUICKSCALE_SOCIAL_INTEGRATION_BASE_PATH"]
-            == SOCIAL_INTEGRATION_BASE_PATH
+            settings["QS_SOCIAL_INTEGRATION_BASE_PATH"] == SOCIAL_INTEGRATION_BASE_PATH
         )
         assert (
-            settings["QUICKSCALE_SOCIAL_INTEGRATION_EMBEDS_PATH"]
+            settings["QS_SOCIAL_INTEGRATION_EMBEDS_PATH"]
             == SOCIAL_INTEGRATION_EMBEDS_PATH
         )
-        assert settings["QUICKSCALE_SOCIAL_PROVIDER_ALLOWLIST"] == ["x", "youtube"]
-        assert settings["QUICKSCALE_SOCIAL_EMBED_PROVIDER_ALLOWLIST"] == ["youtube"]
+        assert settings["QS_SOCIAL_PROVIDER_ALLOWLIST"] == ["x", "youtube"]
+        assert settings["QS_SOCIAL_EMBED_PROVIDER_ALLOWLIST"] == ["youtube"]
         assert urls == [
-            ("_quickscale/social/", "myproject.quickscale_managed.social_urls")
+            ("social/", "quickscale_modules_social.urls"),
+            ("_quickscale/social/", "myproject.quickscale_managed.social_urls"),
         ]
         assert "quickscale_managed/__init__.py" in social_spec.managed_files
         assert "quickscale_managed/social_urls.py" in social_spec.managed_files
@@ -1207,10 +1234,9 @@ class TestModuleWiringSpecs:
 
     def test_build_specs_recovers_from_cleared_registry(self):
         """_build_specs() must recover when MANIFEST_ADAPTER_REGISTRY is
-        cleared by a prior test (regression for CR-SA44-REV-001).
+        cleared by a prior test.
 
-        The internal ``refresh_managed_adapters()`` call (inserted in
-        the SA44 continuation) should re-populate the *managed* adapter
+        The internal ``refresh_managed_adapters()`` call should re-populate the *managed* adapter
         entries for all twelve module-owned adapters so that every ``_build_specs()``
         invocation using a managed module is self-contained regardless
         of prior suite mutations.
@@ -1221,7 +1247,7 @@ class TestModuleWiringSpecs:
             specs = _build_specs({"billing": {"enabled": True, "currency": "usd"}})
             apps, _, settings, _ = collect_wiring(specs)
             assert "quickscale_modules_billing" in apps
-            assert settings["QUICKSCALE_BILLING_ENABLED"] is True
+            assert settings["QS_BILLING_ENABLED"] is True
         finally:
             MANIFEST_ADAPTER_REGISTRY.clear()
             MANIFEST_ADAPTER_REGISTRY.update(original)
@@ -1402,7 +1428,7 @@ class TestBillingModuleConfig:
         assert config["enabled"] is True
         assert config["publishable_key_env_var"] == "STRIPE_PUBLISHABLE_KEY"
         assert config["secret_key_env_var"] == "STRIPE_SECRET_KEY"
-        assert config["webhook_secret_env_var"] == "QUICKSCALE_BILLING_WEBHOOK_SECRET"
+        assert config["webhook_secret_env_var"] == "QS_BILLING_WEBHOOK_SECRET"
         assert config["currency"] == "usd"
         assert config["api_rate_limit"] == "30/hour"
 
@@ -1462,12 +1488,11 @@ class TestBackupsModuleConfig:
         assert config["naming_prefix"] == "db"
         assert config["target_mode"] == "local"
         assert (
-            config["remote_access_key_id_env_var"]
-            == "QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID"
+            config["remote_access_key_id_env_var"] == "QS_BACKUPS_REMOTE_ACCESS_KEY_ID"
         )
         assert (
             config["remote_secret_access_key_env_var"]
-            == "QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY"
+            == "QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY"
         )
         assert config["automation_enabled"] is False
 
@@ -1607,8 +1632,8 @@ class TestBackupsModuleConfig:
                     "remote_prefix": "ops/backups",
                     "remote_endpoint_url": "https://account.r2.example.com",
                     "remote_region_name": "auto",
-                    "remote_access_key_id_env_var": "QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID",
-                    "remote_secret_access_key_env_var": "QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY",
+                    "remote_access_key_id_env_var": "QS_BACKUPS_REMOTE_ACCESS_KEY_ID",
+                    "remote_secret_access_key_env_var": "QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY",
                     "automation_enabled": True,
                     "schedule": "0 2 * * *",
                 }
@@ -1617,15 +1642,15 @@ class TestBackupsModuleConfig:
 
         _, _, settings, _ = collect_wiring(specs)
 
-        assert settings["QUICKSCALE_BACKUPS_TARGET_MODE"] == "private_remote"
-        assert settings["QUICKSCALE_BACKUPS_REMOTE_BUCKET_NAME"] == "private-bucket"
-        assert settings["QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID_ENV_VAR"] == (
-            "QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID"
+        assert settings["QS_BACKUPS_TARGET_MODE"] == "private_remote"
+        assert settings["QS_BACKUPS_REMOTE_BUCKET_NAME"] == "private-bucket"
+        assert settings["QS_BACKUPS_REMOTE_ACCESS_KEY_ID_ENV_VAR"] == (
+            "QS_BACKUPS_REMOTE_ACCESS_KEY_ID"
         )
-        assert settings["QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY_ENV_VAR"] == (
-            "QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY"
+        assert settings["QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY_ENV_VAR"] == (
+            "QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY"
         )
-        assert "QUICKSCALE_STORAGE_PUBLIC_BASE_URL" not in settings
+        assert "QS_STORAGE_PUBLIC_BASE_URL" not in settings
         assert "MEDIA_URL" not in settings
 
 
@@ -1693,7 +1718,7 @@ class TestNotificationsModuleConfig:
             == "django.core.mail.backends.console.EmailBackend"
         )
         assert settings["DEFAULT_FROM_EMAIL"] == "noreply@example.com"
-        assert "QUICKSCALE_NOTIFICATIONS_ENABLED" in settings
+        assert "QS_NOTIFICATIONS_ENABLED" in settings
         assert ("notifications/", "quickscale_modules_notifications.urls") in urls
 
     def test_notifications_wiring_live_delivery_owns_email_backend(self):
@@ -1718,10 +1743,9 @@ class TestNotificationsModuleConfig:
 
         assert "anymail" in apps
         assert settings["EMAIL_BACKEND"] == "anymail.backends.resend.EmailBackend"
-        assert settings["QUICKSCALE_NOTIFICATIONS_RESEND_DOMAIN"] == "mg.example.com"
+        assert settings["QS_NOTIFICATIONS_RESEND_DOMAIN"] == "mg.example.com"
         assert (
-            settings["QUICKSCALE_NOTIFICATIONS_RESEND_API_KEY_ENV_VAR"]
-            == "OPS_RESEND_API_KEY"
+            settings["QS_NOTIFICATIONS_RESEND_API_KEY_ENV_VAR"] == "OPS_RESEND_API_KEY"
         )
 
     def test_notifications_wiring_disabled_retains_email_settings(self):
@@ -1843,7 +1867,7 @@ class TestCRMModuleConfig:
     def test_get_default_crm_config(self):
         """Test default CRM configuration"""
         config = MODULE_CONFIGURATOR_REGISTRY["crm"].get_defaults()
-        assert config["api_enabled"] is True
+        assert config["api_enabled"] is False
         assert config["deals_per_page"] == 25
         assert config["contacts_per_page"] == 50
         assert "default_pipeline_stages" not in config
@@ -1851,7 +1875,7 @@ class TestCRMModuleConfig:
     def test_configure_crm_non_interactive(self):
         """Test non-interactive CRM configuration"""
         config = MODULE_CONFIGURATOR_REGISTRY["crm"].configure(non_interactive=True)
-        assert config["api_enabled"] is True
+        assert config["api_enabled"] is False
         assert config["deals_per_page"] == 25
         assert config["contacts_per_page"] == 50
 
@@ -1893,7 +1917,7 @@ class TestCRMModuleConfig:
         assert "api_enabled" in config
 
 
-# SA9.1-REV-001: repin_existing mode and _update_dependency_entries
+# repin_existing mode and _update_dependency_entries
 # ============================================================================
 
 
@@ -1987,7 +2011,7 @@ class TestRepinExistingMode:
         declared package spec when repin_existing=True."""
         project = _make_project(tmp_path)
         # Pre-populate pyproject.toml with a path-style quickscale-core entry
-        # similar to what pre-SA9.1 applies would have produced.
+        # similar to what pre-change applies would have produced.
         (project / "pyproject.toml").write_text(
             "[tool.poetry.dependencies]\n"
             'python = "^3.14"\n'
@@ -2301,7 +2325,7 @@ class TestRepinExistingMode:
     ):
         """A patch-release floor survives root sync and path repair."""
         monkeypatch.setattr(_dependency_write, "CORE_VERSION", "0.89.1")
-        monkeypatch.delenv("QUICKSCALE_LOCAL_WHEELHOUSE", raising=False)
+        monkeypatch.delenv("QS_LOCAL_WHEELHOUSE", raising=False)
         monkeypatch.setattr("sys.prefix", str(tmp_path / "no-wheelhouse"))
         project = _make_project(tmp_path)
         _write_module_package(
@@ -2333,7 +2357,7 @@ class TestRepinExistingMode:
     def test_repin_with_options_skips_cloud_deps_for_local_storage(self, tmp_path):
         """Repin mode should respect module options (e.g., storage backend)."""
         project = _make_project(tmp_path)
-        # Already has django-storages and boto3 from pre-SA9.1
+        # Already has django-storages and boto3 from prior releases
         (project / "pyproject.toml").write_text(
             "[tool.poetry.dependencies]\n"
             'python = "^3.14"\n'
@@ -2426,10 +2450,10 @@ class TestRepinExistingMode:
     ):
         """When multiple installed modules share a dependency, update-time
         repinning must use the highest compatible version floor across all
-        modules, not just the last one processed (SA9.1-REV-004)."""
+        modules, not just the last one processed."""
         project = _make_project(tmp_path)
         # Pre-populate project with path-style entries for the shared deps,
-        # simulating pre-SA9.1 applies.
+        # simulating applies from before the change.
         (project / "pyproject.toml").write_text(
             "[tool.poetry.dependencies]\n"
             'python = "^3.14"\n'
@@ -2596,7 +2620,7 @@ class TestFacadePatchTargets:
         self, tmp_path, monkeypatch
     ) -> None:
         """Patching the shared sys prefix reaches wheelhouse resolution."""
-        monkeypatch.delenv("QUICKSCALE_LOCAL_WHEELHOUSE", raising=False)
+        monkeypatch.delenv("QS_LOCAL_WHEELHOUSE", raising=False)
         (tmp_path / "quickscale_wheels").mkdir()
         with patch("sys.prefix", str(tmp_path)):
             resolved = _dependency_io._resolve_wheelhouse_dir()
@@ -2633,10 +2657,10 @@ class TestFacadePatchTargets:
         with patch.object(
             _dependency_write,
             "_published_path_dependency_spec",
-            return_value=QUICKSCALE_CORE_PIN,
+            return_value=QS_CORE_PIN,
         ) as spec_helper:
             _dependency_write._patch_module_path_dependencies(tmp_path, {"auth": {}})
 
         spec_helper.assert_called_once_with("quickscale-core")
         updated = (module_dir / "pyproject.toml").read_text()
-        assert f'quickscale-core = "{QUICKSCALE_CORE_PIN}"' in updated
+        assert f'quickscale-core = "{QS_CORE_PIN}"' in updated

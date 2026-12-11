@@ -10,7 +10,7 @@ A sub-bullet is a **bold headline plus one sentence of observable behavior**, pr
 
 ```
 - **E2E memory guard.** Low-memory conditions override explicit xdist counts and force serial
-  execution unless `QS_E2E_NO_MEMORY_GUARD=1` is set.
+  execution unless `_QS_E2E_NO_MEMORY_GUARD=1` is set.
 ```
 
 Two sentences maximum. Name the setting, command, or file a reader would touch.
@@ -23,6 +23,996 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
 
 ## Releases
 
+- v0.90.0 — released 2026-12-10 — [Post-Cutover Maintenance](docs/releases/release-v0.90.0.md). Refreshes the generated React theme dependencies, moves every QuickScale-defined environment variable to `QS_`, and consolidates the post-0.89 fixes across the design system, contract adoption, media ownership and purge authority, disaster recovery, organizations, publication, and the CLI.
+  - **Deploys report every missing module credential up front.** `quickscale deploy railway`
+    refuses before the upload while an enabled module's vendor credential (for example
+    `POSTHOG_API_KEY`) is empty on the service or media would be container-local without
+    `QS_ALLOW_LOCAL_MEDIA`, and prints the `railway variable set ... --stdin` command for each gap.
+    The generated `predeploy.sh` runs `python -m quickscale_core.runtime.preflight` before
+    migrations, so a push-triggered deploy lists every refusal at once and leaves the previous
+    deployment serving.
+  - **Generated projects rehearse the production image locally.** `make prod-local` builds the
+    production image, runs `./predeploy.sh` and `./start.sh` against a disposable
+    `<package>_prodlocal` database on the Compose server, and fails unless `/ready/` answers 200;
+    `.env.prod.local` carries the local overrides and is git-ignored.
+  - **`make check` runs the repository gates concurrently.** Every registry gate starts in the
+    background beside lint, typecheck and the unit tests, its log is replayed in registry order, and
+    every failing gate is reported; `CHECK_PARALLEL=0` keeps the serial run.
+  - **Unit-test sections run concurrently.** `make test-unit` runs its core, CLI and UI sections
+    as concurrent worker pools with per-section coverage files and HTML reports, replaying each
+    section's log in order; focused runs and `PYTEST_XDIST_WORKERS=0` stay sequential.
+  - **`make test-cov` overlaps its measurement phases.** The core + CLI, UI kit and backups
+    coverage phases run concurrently with isolated coverage files, and the combine starts only
+    after every phase that owns coverage data has finished.
+  - **A change-aware inner-loop check.** `make check-fast` runs lint, typecheck and unit tests for
+    the sections a changed path touches plus the registry gates whose trigger inputs match, and
+    prints every skipped gate; a shared gate path, an unplaced path, a detached HEAD or a missing
+    Git repository runs the full local set.
+  - **`make ci` runs its harness suites once.** The local CI static fan-out runs
+    `scripts/test_ci_local_parallel.py`, `scripts/test_ci_coverage_policy.py`,
+    `scripts/test_integration_worker_pool.py` and `scripts/test_e2e_parallel.py` only through
+    `make check-gate-suites`; `make ci` no longer repeats them as a prerequisite or separate
+    workers, and the standalone harness targets remain.
+  - **`make ci` overlaps its database stages.** The coverage and integration stages run
+    concurrently after the static fan-out; the coverage phase runs the backups suite once and hands
+    its retained data to the integration stage, which rebuilds its module mean and per-file floor
+    from it, while `CI_PARALLEL=0` keeps the serial order and `make retry` replays the pair through
+    the wrapper, leaving the saved failures untouched when either stage's result is interrupted or
+    missing.
+  - **The orgs integration suite runs on four workers.** `make test-integration`
+    reads a module's declared pytest-xdist worker count from
+    `scripts/integration_workers.toml` and runs an unfocused module's pool with
+    `-n N --dist loadfile`, while every module not listed and every focused run
+    defaults to serial.
+  - **`make retry` keeps every stage's failures.** A coverage failure and an
+    integration failure stay replayable together, a retry keeps only the entries
+    that still fail, a green retry clears what it replayed, and a bookkeeping
+    read failure leaves the saved records untouched and fails the command.
+  - **Unit-test modules are split by theme.** The website-migration iterate and generator-template
+    cases keep their names and parametrizations but now live in focused sibling modules with shared
+    helpers, so a moved test's pytest selector names its new file.
+  - **Website migration renames the prod-local Makefile names.** Fresh-first migration rewrites the
+    generated `Makefile`'s prod-local image, database and container names to the donor identity.
+  - **The migration procedure carries the v0.90 site lessons.** Its checklist covers module
+    enablement, browser parity, deploy credentials and rehearsal, disposable browser fixtures,
+    restore-target prerequisites and interruption recovery, with each item naming the phase that
+    applies it.
+  - **The experto-ai-web migration closes the site swap.** The migrated checkout sits on its
+    migration branch, with the donor history joined and the pre-migration donor preserved as the
+    rollback copy.
+  - **Contract guidance avoids internal ticket references.** Restore adoption guidance describes the unfinished-runner boundary without an internal ticket number; adoption checks and identifiers remain unchanged.
+  - **UI kit docstrings avoid internal ticket references.** The settings, shell, theme toggle, and island docstrings describe their behavior without ticket numbers.
+  - **Core package prose avoids internal ticket references.** Comments and docstrings describe adoption, manifests, runtime interfaces, scaffold generation, project state, apply recovery, managed-output helpers and disaster-recovery persistence and restore without changing behavior or generated output.
+  - **CLI helper prose avoids internal ticket references.** Module management, status, disaster recovery and Railway helpers describe their behavior without internal citations.
+  - **CLI apply and migration-tool prose avoids internal ticket references.** Contract-vintage, apply context and website-migration helpers describe their behavior without internal citations.
+  - **Test modules use purpose-based names and behavior prose.** Test module names, fixtures and assertions describe the behavior they verify without internal ticket citations; contract identities remain unchanged.
+  - **Technical documentation avoids internal ticket references.** The technical guides under `docs/technical/` and the `.gitignore` comments describe behavior and adoption without ticket numbers; contract identities remain unchanged.
+  - **Generated React theme dependencies are patched.** The starter lock resolves zod 4.6.7,
+    undici 8.12.3 and minimatch 11.0.3, and the form schema uses the zod 4 API; a fresh
+    `showcase_react` project reports no known vulnerabilities from `pnpm audit`.
+  - **The generated theme builds with Tailwind 4.** A fresh `showcase_react` project compiles
+    through `@tailwindcss/vite` with `oklch()` design tokens mapped through CSS `@theme`, and a
+    managed `@source` list emits utilities written in project and embedded-module templates; an
+    existing project adopts the design-layer and token changes as a manual contract step.
+  - **The UI kit ships component classes.** A fresh `showcase_react` project emits the
+    version-stamped managed `frontend/src/quickscaleUi.css` with the kit's `@layer components`
+    classes for buttons, cards, forms, alerts, dialogs, tabs, tables and the app set, styled on
+    the design tokens through Radix state attributes; the theme entry imports it.
+  - **Modules declare custom-element islands.** A module manifest's `islands:` field lists
+    `{tag, entry}` pairs, the `{% qs_island %}` kit tag renders the element with its JSON
+    `data-qs-props` payload, and `quickscale check` refuses a malformed tag, a tag another
+    installed module declares, or an entry file that does not resolve inside its module.
+  - **The starter theme retires the SPA.** A fresh `showcase_react` project renders its
+    dashboard, profile, settings and module pages as Django templates on the QuickScale UI kit;
+    the React shell, its client seam and page tests are gone, and analytics loads as a static
+    build-time module from `base.html`.
+  - **The starter Profile follows the installed Auth routes.** A fresh `showcase_react` project's
+    Profile page renders each account card only while the Auth module is enabled and its named
+    route resolves, so a project without Auth shows no `/accounts/` destinations; an existing
+    project adopts the template through one manual contract step.
+  - **The starter landing page carries an explicit metadata classification.** A fresh
+    `showcase_react` project's shell enforces one kit-owned page-metadata policy: the landing page
+    is public and supplies a `seo` object, the profile and settings pages and every unclassified
+    page without usable metadata render `noindex`, and a public page that omits metadata fails
+    instead of emitting an indexable title-only document; an existing project adopts the shell
+    and views through one manual contract step.
+  - **Islands build and load per page.** A fresh `showcase_react` project emits the managed
+    `frontend/src/quickscaleIslands.ts` registry and one Vite shim per declared island, and a
+    page loads its own island entry through django-vite so a page without an island requests no
+    island bundle; a production image ships the built Vite manifest the loader reads. The kit
+    React components under `frontend/src/components/kit/` render on the same `qs-` classes as the
+    Django partials, and the blog post page ships the documented reading-progress example island.
+  - **The Vite dev proxy follows the module manifests.** A fresh `showcase_react` project emits
+    the managed `frontend/src/quickscaleRoutes.ts` from every installed module's declared URL
+    mount, and the user-owned `frontend/vite.config.ts` imports it for the module prefixes while
+    keeping only the core Django routes; a module mount written as a Vite proxy literal fails the
+    module-conventions gate.
+  - **The generated shell renders on the kit.** A fresh `showcase_react` project's
+    `templates/base.html` renders its header, main region, flash messages and footer through the
+    `qs_ui` partials with a project-owned navigation and no module slot, and `settings/base.py`
+    sets `FORM_RENDERER` so `{{ form }}` and allauth forms render on the kit field templates.
+  - **Modules declare the kit contract and the stylesheet is checked.** Every module manifest
+    declares `ui_contract: v1`, generation refuses a missing or unsupported contract, and
+    `quickscale check` fails while the managed `frontend/src/quickscaleUi.css` stamp differs from
+    the installed `quickscale-ui` version; `quickscale apply` rewrites the managed file.
+  - **Kit partials render the component set.** The `qs_ui` template tags and Alpine widgets
+    render buttons, badges, cards, alerts, form fields, pagination, header, footer, flash messages,
+    dialog, dropdown, tabs, toast, table, empty state, loading indicator, avatar and breadcrumb on
+    the kit classes, with Radix state attributes and WAI-ARIA keyboard behavior;
+    `QS_UI_EXTRA_VARIANTS` adds project-declared variants that a sync test checks against the
+    stylesheets.
+  - **The kit ships the dark-mode preference.** `{% qs_theme_toggle %}` renders an Alpine toggle
+    that stores the light/dark choice in `localStorage` (defaulting to the OS setting),
+    `{% qs_shell_head %}` and `{% qs_head %}` emit the same pre-paint bootstrap whose one CSP
+    hash `quickscale_ui.settings.kit_csp_script_sources()` adds to a project's `script-src`, and
+    a fresh `showcase_react` project renders the toggle in its header.
+  - **The kit owns the page-shell wiring.** A generated project's `templates/base.html` renders
+    the pre-paint theme bootstrap, the failure detector and the kit script tags through
+    `{% qs_shell_head %}` and `{% qs_shell_scripts %}`, and `settings/base.py` imports `KIT_APPS`,
+    `KIT_MIDDLEWARE` and `kit_csp_script_sources()` from `quickscale_ui.settings`, so a kit
+    release updates its own shell through the lockstep pin; an existing project adopts the
+    fragments through one manual contract step that reports an edited wiring block instead of
+    overwriting it.
+  - **The VIEW-AS warning renders on every shell page.** A generated project's `templates/base.html`
+    renders the orgs VIEW-AS banner through `{% qs_shell_banner %}`, which shows it once while a
+    superuser debug session is active and emits nothing without the orgs module, and the blog, CRM,
+    listings and orgs bases no longer include it themselves; an existing project adopts the tag
+    through one manual contract step.
+  - **The UI kit and generated pages guard component drift.** The kit's browser tests compare
+    every component partial's DOM, state attributes and light/dark computed styles, plus the
+    document head, against checked-in references, while `make ui-snapshots` compares light/dark PNG
+    screenshots of every partial and of a fresh project's dashboard, profile, settings and social
+    pages in the pinned Playwright image and checks that the kit React components an island reuses
+    match their Django partials; `make ui-snapshots-update` is the only regeneration path.
+  - **The module conventions gate guards the UI contract.** A module manifest without a supported
+    `ui_contract`, a module template writing a kit component class directly, or a module stylesheet
+    that is not a listed content stylesheet fails `make check-module-conventions`.
+  - **The UI kit's template tags live in private modules.** The `qs_ui` library keeps its name and
+    every tag, filter and signature while the implementation is split so each source file stays
+    under the quality gate's large-file limit.
+  - **The kit ships the htmx CSRF script and Alpine's CSP build.** `{% qs_shell_head %}` renders
+    a `meta[name="csrf-token"]` on pages the public-caching helper cannot serve, a static
+    `quickscale_ui` script fills htmx's `X-CSRFToken` header from it or the CSRF cookie, and a
+    cached page carries no token; generated projects declare `@alpinejs/csp` for the kit's
+    `Alpine.data()` widgets.
+  - **Generated projects send an enforcing Content Security Policy.** A fresh `showcase_react`
+    project installs Django's CSP middleware with an enforcing policy (`script-src 'self'` plus
+    the dark-mode bootstrap's hash, `style-src 'self' 'unsafe-inline'`, and a bounded `frame-src`
+    for the social gallery's YouTube and TikTok embeds) and keeps the same policy report-only
+    under `DEBUG` for the Vite dev server; it loads the kit's `qs-csrf.js`
+    and carries the SPA runtime seam in a non-executable JSON data block hydrated by
+    `frontend/src/lib/quickScaleConfig.ts` instead of a dynamic inline script; existing
+    projects adopt it as a manual contract step.
+  - **Configured cloud media loads under the enforcing image policy.** A generated project's
+    `img-src` adds the exact origin of the configured public media base or an absolute
+    `MEDIA_URL`, and helper-built media URLs keep the base's query and fragment after the joined
+    object key.
+  - **Generated projects check their public pages in a browser.** A fresh `showcase_react`
+    project ships Playwright checks that fail when a server-rendered public page's content or links
+    depend on JavaScript, when a page raises an uncaught exception or console error, when a
+    script or stylesheet URL returns non-200, when a page reports a CSP violation outside the
+    development asset server, or when the kit never marks the document `data-qs-ready`; the
+    generated shell loads the kit's failure-detection script and mounts its `/csp-report/` view,
+    and the generated CI runs the checks against a migrated database and a built frontend.
+  - **Generated projects budget public-page assets and queries.** A fresh `showcase_react`
+    project's pytest suite fails when a public page loads a script or stylesheet outside the
+    shell's first-party allowlist or exceeds its per-page SQL query cap, and it skips a module
+    page the project does not route.
+  - **Public pages opt into anonymous caching.** Setting `QS_PUBLIC_CACHING` and marking a
+    cache-safe view with `quickscale_ui.cache.public_cache` or `PublicCacheMixin` sends
+    `Cache-Control: public, max-age=300, stale-while-revalidate=86400` to anonymous visitors,
+    while authenticated and cookie-setting responses stay `private, no-store`; the setting is off
+    by default and the generated suite checks both states.
+  - **Billing pages render on the kit.** The billing pricing, dashboard, portal-return and
+    checkout-result pages use the `qs_ui` partials and kit classes instead of a module stylesheet,
+    so `quickscale_billing/css/billing.css` is no longer shipped.
+  - **CRM pages render on the kit.** The CRM dashboard uses the `qs_ui` partials and kit classes
+    instead of a module stylesheet, so `quickscale_crm/css/crm.css` is no longer shipped.
+  - **Listings pages render on the kit.** The listings index and detail pages use the `qs_ui`
+    partials and kit classes instead of a module stylesheet, so
+    `quickscale_listings/css/listings.css` is no longer shipped; the filter form stays a plain
+    GET form and htmx swaps the results fragment from the same URL with `hx-push-url`, and the
+    detail page renders its featured image through the kit's native `<dialog>` lightbox. A fresh
+    generated project's browser suite restores the full page after Back from a filtered listing
+    URL, checks the gallery dialog with axe and the keyboard, and lists the filtered listings
+    state among its JavaScript-off public pages.
+  - **Blog pages render on the kit.** The blog index, category, tag and detail pages use the
+    `qs_ui` partials and kit classes instead of a module stylesheet, so
+    `quickscale_blog/css/blog.css` is no longer shipped; rendered Markdown keeps its prose styling
+    through a content-only `quickscale_blog/css/prose.css`. Pagination and tag links swap the
+    blog page's content from the page URL with `hx-push-url`, and a plain GET still returns the
+    full page.
+  - **Social pages render server-side on the kit.** The public `/social` and `/social/embeds`
+    pages render the social module's curated links and embeds in the first HTML response through
+    the `qs_ui` kit, and an absent or switched-off module keeps the theme's inactive fallback.
+  - **Forms pages render on the kit.** The forms public page uses the `qs_ui` card and alert
+    partials inside the kit's Tailwind layout, and the project-owned form renderer mounts into
+    the preserved `#form-root` element.
+  - **Generated error pages render on the kit.** The generated `templates/404.html` and
+    `templates/500.html` render through the `qs_ui` card, alert and button partials with no
+    inline stylesheet, and the 500 handler renders without the request context so a database or
+    session failure cannot break the page.
+  - **Auth pages render on the kit.** The login, signup, logout, password and profile pages use
+    the `qs_ui` partials and the form renderer's kit field and error markup instead of a module
+    stylesheet, so `quickscale_auth/css/auth.css` is no longer shipped; an invalid or already-used
+    password-reset link renders the kit warning and a fresh-link action instead of a dead form. A
+    fresh generated project's browser suite drives signup, login, logout and both password-reset
+    and email-confirmation completion when a harness seeds those single-use links, with JavaScript
+    disabled and enabled.
+  - **Django forms render on the kit classes.** Setting
+    `FORM_RENDERER = "quickscale_ui.forms.QuickScaleFormRenderer"` renders `{{ form }}`,
+    `{{ form.as_p }}` and allauth forms with kit labels, controls, help text and error alerts;
+    `{% qs_icon %}` inlines the vendored Lucide icon set on `currentColor` and rejects an unknown
+    name.
+  - **Public pages carry SEO metadata and sitemaps.** The generated `templates/base.html` renders a
+    page's `seo` context through `{% qs_head %}` (title, description, Open Graph, canonical and
+    optional JSON-LD), while a page that supplies neither a classification nor a usable `seo`
+    object renders the shell's explicit `noindex` classification; blog and listings views pass
+    that context, filtered and page-2+ lists are `noindex` with a canonical to the unfiltered
+    page, and `/blog/sitemap.xml` and `/listings/sitemap.xml` list their public URLs.
+  - **Unpublished content returns real HTTP statuses.** A blog post or listing that was never
+    published returns 404, a previously published one returns 410 Gone, and a renamed slug
+    permanently redirects to the object's current URL.
+  - **Unmatched URLs return a real 404.** The generated URLconf serves the React shell only at
+    the declared shell routes and lets Django answer every other URL, so direct navigation to an
+    undeclared path returns the 404 page instead of the SPA document with 200; an existing project
+    adopts the public-entry change as a manual contract step.
+  - **Naming guards accept both stems.** The module-convention harness and the version-lock inventory
+    accept `quickscale_` and `qs_` module spellings, and the naming docs state the target `qs_` rules,
+    so the naming migration lands one slice at a time without breaking a gate.
+  - **The convention guards meet the complexity ceiling.** The ENV-naming, corpus-loading and
+    package-surface guard modules are split into focused helpers, so `make quality` reports no
+    function at cyclomatic complexity 21 or above while every guard keeps its exact findings.
+  - **Module settings use the `QS_` stem.** Analytics, auth, billing, blog, crm, forms,
+    listings, notifications, orgs, social and storage read `QS_ANALYTICS_*`, `QS_AUTH_*`,
+    `QS_BILLING_*`, `QS_BLOG_*`, `QS_CRM_*`, `QS_FORMS_*`, `QS_LISTINGS_*`,
+    `QS_NOTIFICATIONS_*`, `QS_ORGS_*`, `QS_SOCIAL_*` and `QS_STORAGE_*` settings and
+    environment variables; a leftover `QUICKSCALE_<MODULE>_*` setting refuses startup as
+    retired.
+  - **Module settings readers validate, never coerce.** The blog RSS route reads
+    `QS_BLOG_RSS_ENABLED` directly, the social error payload reports unavailable option values
+    as `null` instead of manifest defaults, and the module-convention gate rejects an
+    `isinstance()` branch over a declared setting and a conditional fallback that repeats a
+    manifest default.
+  - **Repo tooling leaves the product env-var namespace.** Runner scripts read `_QS_*`
+    variables, `make test-integration JOBS=N` and `make ci CI_PARALLEL=0` replace the
+    tooling `QS_*` knobs, and no tooling reads `QS_`; the shipped generator keeps its
+    product read of `QS_SKIP_POETRY_LOCK`.
+  - **The convention gate enforces the env-var split.** `make check` fails on a `_QS_`
+    environment read in shipped source and on a non-product `QS_` read in repo tooling, and it
+    refuses retired `QUICKSCALE_*`/`RUNTIME_*` reads, `_DATABASE_` database names and another
+    module's variable read from a module; `DATABASE_URL` stays the only platform-provided
+    exception.
+  - **Core, CLI and deploy variables use the `QS_` namespace.** Generated projects and the
+    CLI deploy read and write `QS_RUNTIME_DB_URL`, `QS_RUNTIME_DB_ROLE`,
+    `QS_RUNTIME_DB_PASSWORD`, `QS_PRIVILEGED_COMMAND`, `QS_NON_DB_COMMAND`,
+    `QS_ALLOW_BYPASSRLS` and the other core flags, and the retired `QUICKSCALE_*` and
+    `RUNTIME_*` names are never read; operators re-set each variable in every deployed
+    environment from the per-environment list in the Railway guide.
+  - **Backups settings and credentials use the `QS_` namespace.** The backups module reads
+    `QS_BACKUPS_*` settings and environment variables (including `QS_BACKUPS_ALLOW_RESTORE`),
+    and a leftover `QUICKSCALE_BACKUPS_*` setting refuses startup as retired. The dedicated
+    backup role reads `QS_BACKUPS_DB_URL`, and the retired `QUICKSCALE_BACKUP_DATABASE_URL`
+    and `QS_BACKUP_DATABASE_URL` spellings fail the backup instead of silently falling back to
+    `DATABASE_URL`.
+  - **Non-interactive CLI runs.** `quickscale plan`, `apply`, `update` and `remove` accept
+    `--yes`/`--non-interactive` and answer each prompt with its declared default, so CI and
+    upgrade automation run without keystrokes.
+  - **React shell routes take only the request.** The managed `profile`/`settings` and org-scoped
+    shell routes pass no captured path segment, so a project-owned request-only
+    `react_shell_view` serves those pages instead of raising `TypeError`.
+  - **Read-only admin change views render.** The shared read-only admin mixin honors a subscriber's
+    declared `readonly_fields` as well as `_extra_readonly_fields`, so a computed field such as a
+    notification message's recipient count renders read-only instead of raising `FieldError`.
+  - **Untracked webhook events are acknowledged.** The notifications webhook answers a verified
+    Resend event it does not track — a non-`email.*` type or an unknown message id — with
+    `200 {"status": "ignored"}` and records no delivery state, so the provider stops retrying it.
+  - **Tenant admin defaults to System.** A platform operator with no selected organization sees the
+    System organization's rows, or the sole non-personal organization's, with an "organization not
+    selected" notice instead of an empty changelist; non-operators stay fail-closed.
+  - **Tenant admin scope is authorized.** In SaaS mode only the platform owner can select or retain
+    an admin organization scope, while outside SaaS a non-owner staff account must belong to the
+    selected organization; a refused selection fails closed, a nonexistent or malformed retained
+    one is cleared, a valid SaaS workspace selection is preserved, and every switch or denial is
+    logged with the actor, organization, a redaction-safe reference and path. A non-superuser `is_staff`
+    account in SaaS mode fails `manage.py check` and the pre-deploy `migrate`.
+  - **Generated error mail never invents a domain.** Production settings derive
+    `DEFAULT_FROM_EMAIL`, `SERVER_EMAIL`, and `ADMINS` from the notifications sender when that
+    module is installed, and otherwise leave `ADMINS` empty unless `ADMIN_EMAIL` is set.
+  - **The website-migration smoke gate proves the 0.90.0 line.** Its declared source window moves to
+    `>=0.88.0,<0.91.0`: the 0.90.0 donor migrates, while 0.88.0 and 0.89.0 donors are refused
+    before mutation with the Tailwind 4 adoption step because their design source predates it, and
+    a donor that fails an earlier runtime check reports that failure beside the design refusal
+    instead of masking it.
+  - **Website-migration classification follows the landing-page identity text.** A generated donor's
+    landing-page SEO title and description in `views.py` and the starter test's rendered-title
+    assertion normalize as generated identity, so a fresh-first plan reports them as
+    generated-untouched instead of customized.
+  - **Website-migration verification owns its Compose project.** A database-backed verification run
+    starts the recipient's database under a unique tool-owned Compose project and removes only the
+    containers and networks whose Compose labels prove that run created them, plus volumes whose
+    Compose labels prove ownership and image-declared volumes the run-owned database container
+    mounted outside the model; incomplete cleanup keeps the run marker and reports the resources it
+    left in place instead of guessing.
+  - **Website-migration verification protects the database startup.** A database-backed
+    verification run replaces the recipient database's published ports with one reserved loopback
+    binding, allows only the generated init-script file mount on the `db` service, refuses a
+    persistent bind mount or declared anonymous database volume before the database starts, and
+    removes a volume the database image declares itself after the stack stops.
+  - **The generated-project automation gate runs in the publish preflight.** The publish workflow
+    provisions the restricted PostgreSQL profile and executes a fresh generated project's CI
+    test, migrate, and healthcheck commands before building or publishing, and the local make
+    target remains.
+  - **Contract adoption steps declare their ownership.** Each step in the generated-project
+    contract declaration carries `managed`, `region`, `manual`, or `informational` ownership,
+    and the vintage gate refuses a new manual step that names no content or hash check.
+  - **Managed and region contract steps upgrade themselves.** `quickscale apply` and
+    `quickscale update` rewrite a managed file or marker-paired region and record that contract
+    step without `--confirm-contract-adoption`, while `quickscale status` reports a missing
+    marker pair or a modified region body as region drift.
+  - **Manual contract steps are verified before adoption.** Every manual step declares one or more
+    targets with text or a SHA-256 digest; `quickscale apply` and `quickscale update` record the step
+    with no flag once every applicable target verifies, and `--confirm-contract-adoption` records
+    only the passing steps, proceeds for one invocation, and names each target that still fails. The
+    tenant-isolation step requires the generated tests, Makefile target, CI job, and production
+    serving contract when `orgs` is installed, is re-verified on later contract checks, and
+    `quickscale status` reports any recorded step whose targets no longer verify.
+  - **Package-only contract steps record from the installed pin.** A contract step whose change
+    ships entirely inside `quickscale-core` records itself when the project's lockstep
+    `quickscale-core` pin already carries it, with no `--confirm-contract-adoption`; the
+    request-only shell-route step is the end-to-end case, so a plain `quickscale update` on an
+    existing project serves those routes from the installed package with no project edit, while an
+    unchanged manual target still blocks adoption and stays unrecorded; a step that changes a
+    project-owned file is `informational` when it has no runtime behavior or `manual` with a
+    content check, never `package`.
+  - **Shared media helpers are published.** `quickscale_modules_storage.services` exposes the
+    decoded-image format, fixed-extension, and media-owner helpers that the blog and listings
+    fallbacks use, so the fallback and storage-backed paths share one implementation.
+  - **Informational steps record automatically.** A contract step that changes no generated-project
+    runtime behavior records itself on the next `quickscale apply` or `quickscale update` with no
+    confirmation flag.
+  - **A drifted managed region refreshes without a flag.** `quickscale status` still reports a
+    missing marker pair or a modified region body as region drift, and a plain `quickscale apply`
+    (or `quickscale update` when the project embeds modules) refreshes and records the region; the
+    region warnings no longer direct the operator to the adoption flag.
+  - **The docs index links the naming-conventions plan.** Every tracked document under `docs/` is
+    reachable from `docs/index.md`, including the naming census and its decided rules.
+  - **Uploaded media is owner-scoped.** New blog, listing, avatar, and Markdown editor uploads are
+    stored under an `org/<organization-uuid>/` or `user/<id>/` prefix, and object keys written
+    before this change remain readable.
+  - **Generated local media is writable by the host user.** A fresh `showcase_react` project's
+    Compose backend runs as the host `DOCKER_UID`/`DOCKER_GID`, the runtime image gives `/app/media`
+    that owner, and `quickscale up` refuses a launch whose resolved Compose model gives the backend
+    a different user; an existing project adopts the Dockerfile and Compose change through one
+    manual contract step.
+  - **An organization purge deletes its media.** Blog post images, blog media assets, and listing
+    images are removed from storage under the organization's owner prefix after the purge's row
+    transaction commits, and a failed object delete is retried by re-running the purge.
+  - **An organization purge records its history in the database.** The purge writes its
+    history row in the same transaction as the deletion, and the retired file journal is never
+    written; a failed write rolls the deletion back.
+  - **Purge history is the sole restore authority.** A database restore reads the target's, the
+    restored artifact's and every retained report's recorded purges and, for a copy, the source
+    database's, then re-applies their union, while a media sync refuses a recovery point at or
+    before a completed purge or its recorded file-effects completion, and a live tombstone with no
+    history row refuses both paths.
+  - **Purge and recovery operations exclude each other.** The organization purge, a database
+    restore and media sync take one PostgreSQL advisory lock on the target database over the direct
+    backup connection for the whole operation, so they exclude each other across hosts; a routed
+    media sync locks the target service's database when the target runtime supplies one, and a lease
+    file from an earlier release still blocks during the transition. Restore and media sync re-run
+    the purge-history preflight after acquiring the lock, so a completed erasure is not
+    resurrected by an overlapping recovery point, and a refused operation reports that another
+    lifecycle operation is running and asks the operator to wait.
+  - **A database restore verifies its lease before clearing pending replay.** The replay marker
+    and attempt evidence change in one transaction on the original PostgreSQL lock session,
+    so losing that session before commit leaves deployment blocked.
+  - **An interrupted restore can be reconciled without a second restore.** The restore records
+    each attempt and a target-database commit probe, and `quickscale_orgs_reconcile_restore`
+    reports the deploy blocker and clears the replay marker only when a recorded attempt's probe
+    proves `pg_restore` rolled back, every earlier attempt is resolved, and no live
+    purged organization remains; an ambiguous commit, stale or unproved attempt or unreconciled
+    cross-database history keeps the marker and every purge record.
+  - **A successful restore retry discharges a finished earlier interrupted attempt.** The retry
+    records every earlier attempt that finished as `committed` or `unknown` and started before it
+    as `superseded`, so `quickscale_orgs.E005` clears after the retry completes; an unfinished
+    attempt, a late-skewed attempt, a lost lease or a competing restore keeps the earlier evidence
+    and the marker, and `quickscale_orgs_reconcile_restore --clear` still refuses an attempt it
+    cannot prove rolled back.
+  - **Restore diagnostics withhold untrusted text.** A restore failure, stored attempt detail,
+    saved-report source identity and retained-report label are shown only when QuickScale authored
+    the message or the identity is provably plain; anything else becomes a fixed withheld message
+    or a withheld-identity marker, and a retained record with unreadable evidence keeps the restore
+    blocked and asks the operator to recover or corroborate it rather than delete it.
+  - **Purge-journal variables are retired.** Fresh projects declare neither
+    `QS_PURGE_AUTHORITY_DIRECTORY` nor `QS_ALLOW_LOCAL_PURGE_AUTHORITY`, a leftover name fails the
+    generated settings at startup, and an existing file journal imports once with
+    `quickscale_orgs_import_journal_history --directory <journal path>` after the retired names are
+    removed from the environment.
+  - **A no-op purge heal keeps the original completion time.** Re-running the organization purge on
+    an already-purged organization keeps the tombstone's original purge completion and writes a
+    missing history row for an older tombstone, so a backup captured between the purge and the heal
+    stays post-purge.
+  - **Media inventory reports unowned objects.** `quickscale_storage_media_inventory` lists the
+    configured local or S3-compatible backend's keys that no installed model's file field or text
+    content references and keys written before owner-scoped uploads, and deletes nothing; `--json`
+    emits the structured report.
+  - **A capture refuses unapplied migrations.** Backup capture stops before writing a dump while
+    the database has an unapplied migration, so the recorded migration identity always describes
+    the captured schema; a fully migrated capture is unchanged.
+  - **A backup URL cannot target another database.** Capture refuses a privileged backup URL that
+    names a different database than the running project, or reaches it through a different host or
+    port unless `QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1` declares a proxy alias; a malformed backup URL
+    reports its variable and parse-error class without echoing the URL or its credentials.
+  - **Restore refuses a backup URL that targets another database.** Restore and its post-restore
+    migration apply the same identity guard as capture: a different database name refuses, and a
+    different host or port refuses unless `QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1` declares a proxy
+    alias. The post-restore migration reuses the guarded connection instead of resolving it again.
+  - **Forward restore migrates under the privileged role and refuses a newer target.** A DR
+    snapshot restore runs its forward migration in a fresh privileged command bound to the
+    restored target, so a backup behind the installed modules applies its schema while the
+    serving connection stays restricted; an in-place target with schema objects the archive does
+    not define (control tables every capture preserves are exempt) is refused before `pg_restore`,
+    so after review remove those target-only objects and their migration-recorder rows and retry;
+    the forward migration recreates them.
+  - **Restore refuses a backup-catalog identity collision.** An artifact-backed database restore
+    reads the archive's backup-catalog rows before `pg_restore` and refuses, without replacing the
+    target, when the archive carries a different capture at the trusted artifact's id, when its
+    filename already exists under another id, or when the catalog cannot be read; the post-restore
+    catalog write only updates a row it can prove is the same capture.
+  - **Removing a module removes its dependency entry.** `quickscale remove <module>` deletes the
+    module's managed `pyproject.toml` path dependency and refreshes `poetry.lock`, and restores the
+    module tree and project files if the lock refresh fails; a same-named user replacement from
+    another path is left untouched.
+  - **A rolled-back restore request launches no child.** The backups restore dispatch registers its
+    `quickscale_backups_restore` child with `transaction.on_commit`, so a caller transaction that
+    rolls back starts no restore; the claim is still persisted immediately, the outermost commit
+    launches exactly one child, and a spawn failure is logged and rolls the claim back to its prior
+    recoverable state.
+  - **Restore permission is an explicit request value.** The backups module reads
+    `QS_BACKUPS_ALLOW_RESTORE` and passes `allow_restore` on every restore request; the DR engine
+    no longer reads the variable and refuses a request that omits the value outside local `DEBUG`.
+  - **Tenant scope cleanup keeps the prior context.** `org_scope()`, `org_scope_restored()` and
+    `tenant_context()` restore the prior organization ContextVar and PostgreSQL tenant setting when
+    setup, body, or cleanup fails; a later no-context query fails closed instead of retaining the
+    departed organization, and a cleanup that cannot run after a database error is logged rather
+    than replacing the original error.
+  - **Tenant many-to-many through tables are derived and gated.** The tenant-table conformance
+    gate derives every auto-created ManyToMany through table between tenant models from its
+    relation endpoints, records the three existing tables as reviewed deferrals until the
+    migration release adds organization scope or a same-org constraint, and fails a new one;
+    `quickscale_orgs.W008` lists each derived table.
+  - **Apply recovery records its desired intent.** The recovery ledger can carry a canonical,
+    nonsecret digest of the desired configuration and execution choices, keeps it across
+    checkpoints and recovery rewrites, and refuses an intent written by a newer QuickScale
+    rather than reading it.
+  - **Interrupted applies resume only for the same intent.** `quickscale apply` binds the
+    canonical desired configuration and invocation options before the first step and refuses a
+    changed, legacy, or newer-format recovery before embedding; `--discard-recovery` starts a
+    reviewed fresh apply and rolls back no local or remote effect, and refuses to reuse a
+    generated scaffold or an unresolved module prefix under a changed intent.
+  - **Module embeds keep recovery state and partial refs honest.** Each embed checkpoint commits
+    only the module subtree and the authoritative QuickScale files, leaving the transient
+    `.quickscale/apply-recovery*` ledger untracked and removing an already-tracked legacy copy
+    from the index without rewriting its history. A module's split commit is recorded only when
+    local subtree evidence proves it, a missing recorded ref is repaired from that evidence
+    rather than a moving branch, and a retry carries each completed embed's verified ref into
+    `state.yml` instead of re-adding it, refusing any scheduled module prefix it cannot prove.
+  - **Docker apply resumes verified checkpoints and separates startup from migrations.**
+    `quickscale apply` with Docker enabled runs startup without schema work, so the migration
+    stage is the only apply schema owner; a migration-only retry re-proves matching Compose,
+    daemon, volume and database evidence under the recorded namespace admission, while a changed,
+    missing or unsettled target refuses and names the settlement procedure. A first provision that
+    attempted startup without saved evidence keeps its vacancy guard, and `--discard-recovery`
+    rolls back no effect.
+  - **Apply wires only the installed module set.** `quickscale apply --no-modules` publishes
+    a fresh project and regenerates managed wiring from the modules recorded in
+    `.quickscale/state.yml`, so a module that is only in `quickscale.yml` stays pending instead of
+    reaching generated settings, URLs, or project scaffolding.
+  - **An unconfirmed volume teardown keeps its settlement marker.** `quickscale down --volumes`
+    keeps the namespace `.pending` marker and refuses a same-namespace start when Docker does not
+    confirm a removal, while a confirmed rejection clears it.
+  - **Desired configuration writes are atomic.** `quickscale plan` and `quickscale apply` stage the
+    selected configuration file beside its destination and publish it with one replacement, so a
+    failed write keeps the previous bytes, permissions, owner and access ACL and the file reopens
+    through the same parser. A force apply preserves the selected file, a supported configuration
+    link at the project root with its target-root link chain and alias, and an external or
+    project-root referent, and refuses a link inside a project directory or a chain the swap would
+    move.
+  - **Apply publication runs under the project lock.** `quickscale apply` stages a fresh project
+    beside its destination, admits the target under `.quickscale/state.lock`, and holds that one
+    lock through Git initialization and the step runner; before recording adoption or mutating,
+    it rechecks the update journal under the same lock, so an unfinished update blocks a sibling
+    apply and its owner resumes it. A force swap keeps a recovery copy of the replaced project;
+    an interrupted publication moves the original entries back where it can, retains the backup
+    when it cannot, preserves entries another writer added meanwhile, and a plain retry removes
+    apply-owned probe or staging entries left behind.
+  - **An account creates one organization.** Ordinary creation through `/orgs/new/` and
+    `/orgs/api/` succeeds only while the account has no organization membership; a second create
+    returns a shaped validation error, writes no organization or membership rows, and leaves the
+    active-organization session unchanged.
+  - **Organization selection keeps the server in sync.** The generated SaaS shell no longer
+    offers a workspace switcher or a second-organization create action; opening a workspace is a
+    full document navigation through `/orgs/<slug>/select/`, which records the active organization
+    before the SPA loads so flat blog, listings, and CRM content follow it.
+  - **Organization lists paginate.** `GET /orgs/api/` answers one bare page of the acting user's
+    memberships, sized by `QS_ORGS_ORGANIZATIONS_PER_PAGE` with a deterministic order and
+    an empty page past the end, and the generated theme follows pages so no organization is lost.
+  - **Every local and hosted gate re-runs before publication.** The gate registry rejects a gate
+    that declares local and hosted contexts without the publish context, and the publish workflow
+    runs the module app-declaration check and the registered script-gate suites.
+  - **Publish preparation keeps the original dependency files.** A failed, interrupted or repeated
+    `scripts/publish.sh` run restores each prepared `pyproject.toml` from its backup, so path
+    dependencies survive a retry; the prepare helper refuses to overwrite an outstanding backup that
+    matches neither the original file nor its prepared form.
+  - **Blank optional form fields submit.** An untouched optional email, URL, minimum-length or
+    regex field in the generated React form submits as an empty string instead of blocking
+    validation, while required blanks and invalid non-empty values still fail.
+  - **CRM lists batch their related reads.** Company, stage, contact and deal lists keep their
+    declared relation plan, annotate same-organization counts and deal-owner membership, and read
+    tags from the scoped prefetch cache, so a page's query count stays flat as it grows to 50 rows.
+  - **CRM writes run through module services.** CRM API writes, the organization-scoped rules
+    behind its validation and display fields, and its bulk deal transitions live in
+    `quickscale_modules_crm.services`, so serializers keep only input validation and output
+    shaping.
+  - **Forms writes and exports run through module services.** The public submission flow (spam
+    screening, field-value snapshots, notification and analytics), the admin submission update and
+    read boundary, and the CSV export rules live in `quickscale_modules_forms.services`, so the
+    API views keep only request validation and response rendering.
+  - **Organizations writes and member rules run through module services.** The organization,
+    membership, invitation, and settings rules behind the HTML pages and JSON API — including the
+    invitation acceptance transaction and its post-commit email — live in
+    `quickscale_modules_orgs.services`, so views and forms validate input and render results.
+  - **Private org views resolve services through their defining module.** The orgs module's
+    private view modules import each service name they call from the module that defines it,
+    so no private module imports the `services` facade as a module.
+  - **Contact recency only moves forward.** Creating a contact note advances `last_contacted_at`
+    only when the stored value is unset or older, so a delayed earlier note cannot overwrite a
+    newer interaction time.
+  - **CRM partial edits keep concurrent changes.** A contact or deal update writes only the
+    submitted fields inside one transaction with its tags, so a stale edit cannot revert a newer
+    `last_contacted_at` or a bulk stage move; deleting a stage that still holds deals answers
+    `409` instead of a server error.
+  - **Publication fields are bounded before persistence.** Blog and listing publish requests
+    validate titles, tag names, featured-image alt text, locations and generated slugs against
+    their model-declared lengths and answer a shaped `400` field error instead of a failed
+    database write; a duplicate slug still answers `409`.
+  - **Publication inputs answer field errors.** A listing price outside its decimal column's range
+    and a malformed submission date filter return shaped `400` errors, and a partial blog-post or
+    listing save persists the slug and excerpt it derives from the submitted fields.
+  - **A declined terminal prompt is a failure.** `quickscale push` and `quickscale deploy railway`
+    report a failed status when the operator declines a preflight or confirmation prompt, matching
+    the documented CLI contract; an optional choice or a completed no-op still succeeds.
+  - **Module admission guidance agrees with the loader.** The architecture and extension guides state
+    that a present module directory requires its manifest and adapter while an absent directory
+    remains a valid subset, and a named review step checks the linked guides against those four
+    admission cases.
+  - **Billing reconciliation reports provider failures.** `quickscale_billing_reconcile_checkouts`
+    keeps later organizations' progress and prints its summary before reporting a failed status
+    when a Stripe lookup fails or a malformed provider response occurs; live or pending
+    reservations and successful dry runs remain successful outcomes.
+  - **Partial social saves keep derived values current.** Saving a social link or embed with
+    `update_fields` that names `url` also writes the normalized URL, detected provider and refreshed
+    embed preview metadata, so the public payload never serves the previous destination.
+  - **Admin bulk deletes clear social caches.** Deleting social links or embeds from the Django
+    admin clears the affected organization's public cache keys on commit, so the public payload
+    never serves deleted entries.
+  - **A running stack is reconciled, not refused.** `quickscale up` and `quickscale apply` accept a
+    port already published by this project's own Compose backend and let Compose restart or
+    recreate it; a port held by an unrelated process still fails with the conflict guidance.
+  - **Compose teardown and container lookup prove their target.** `quickscale down` resolves the
+    effective Compose model once, stops only that model's declared services, removes its managed networks and
+    fails closed instead of running a name-only teardown when the model cannot
+    be resolved; the apply
+    stale-volume preflight releases containers from the same model; `quickscale down --volumes`
+    removes only volumes whose Compose project, logical key and physical name still match the
+    inspected model and refuses when that census cannot be proven; `quickscale shell`,
+    `manage` and the post-start Django commands refuse to guess a backend container when Compose
+    identity or its service labels cannot be verified, and one-off `compose run` containers are
+    never treated as a persistent service.
+  - **A first apply with modules embeds them.** The module embed check ignores QuickScale's own
+    `.quickscale/apply-recovery.yml`, so recording the apply intent no longer reports a false
+    "uncommitted changes" error before the first subtree embed.
+  - **Automated prompts and documentation are discovered.** The non-interactive CLI contract
+    derives the `plan`, `apply`, `update` and `remove` call trees, so a new direct prompt fails
+    unless it routes through the shared helper or a reviewed manifest-default owner; every tracked
+    content document under `docs/` is required to be linked from `docs/index.md`, with the release
+    directory and the Adaptive include documented as exceptions.
+  - **Backup tools receive the password exactly.** `pg_dump` and `pg_restore` receive the
+    configured PostgreSQL password byte-for-byte, so a role password whose leading or trailing
+    characters are whitespace authenticates instead of being silently altered.
+  - **The UI kit spike ships its widget pattern.** `quickscale_ui` provides button, badge and card
+    component classes with `qs_ui` template tags, plus an Alpine dropdown that follows the WAI-ARIA
+    menu-button pattern and passes axe at WCAG 2.2 AA on a scratch Tailwind 4 setup.
+  - **htmx responses follow the kit rulebook.** `quickscale_ui` ships `django-htmx` response
+    helpers and middleware for out-of-band flash messages, `HX-Redirect` completing submits and
+    login redirects, no-swap 403 permission messages, 422 invalid forms and parent-page
+    redirects for fragment URLs; a fresh generated project declares `django-htmx`, installs both
+    middleware entries in that order, and renders the shell's single `#qs-messages` region; a
+    kit script sets htmx's `responseHandling` table and `quickscale_ui.testing.htmx_request`
+    sends the browser's headers from tests. The shell loads the Django-shipped htmx build and
+    the theme's Alpine entry with the kit's widget and boot scripts, so htmx filters push
+    history and the kit's Alpine widgets initialize on server-rendered pages.
+  - **The UI kit detects JavaScript failures.** `quickscale_ui` ships a failure-detection script
+    that reports uncaught errors, unhandled rejections, CSP violations and htmx failures to the
+    new `csp_report` endpoint, shows a visible failure alert, gives islands a mount-failure state
+    and marks the document `data-qs-ready` after initialization; the endpoint accepts the kit's
+    JSON, legacy CSP and Reporting API payloads and logs them for the project's error tracker.
+  - **The CLI reports overlapping module URL prefixes.** `quickscale check` reads a project's
+    embedded module manifests and fails when a module adds an include target under another
+    module's prefix, or one module's mount sits inside another's, before `apply` writes the
+    managed URLconf.
+  - **The UI kit ships as a lockstep distribution.** Fresh generated projects pin
+    `quickscale-ui`, install `quickscale_ui`, and resolve the kit from declared dependencies;
+    auth, billing, blog, CRM, forms, listings and orgs declare the kit because their templates load
+    `qs_ui`.
+  - **Module surface answers are checked against the real dependency and override path.** The
+    conventions gate refuses a module whose templates load `qs_ui` without declaring
+    `quickscale-ui`, and a `templates` declaration whose README answer names no project override
+    path (`templates/<app label>/`) or explicit presentation surface; notifications' README names
+    `templates/quickscale_notifications/`.
+  - **Module manifests declare their extension surfaces.** Every shipped `module.yml` lists the
+    extension mechanisms its module documents — settings, templates, base classes, and, when
+    shipped, an extension class or signals — and `make check-module-conventions` refuses an
+    unknown value or a declaration that disagrees with the README or the module's files.
+  - **Modules resolve one cached extension class.** A module's `QS_<MODULE>_EXTENSION` setting
+    selects a subclass of the class its manifest declares, `get_extension()` returns one cached
+    instance per module and refreshes it when the setting changes, and a system check refuses an
+    unimportable path or a non-subclass.
+  - **Generated CI reports public-page performance.** The generated workflow audits its public
+    pages with Lighthouse three times each, reports LCP, CLS, total blocking time and TTFB against
+    their budgets as warnings, and uploads the reports as an artifact; module pages the shell does
+    not enable are skipped.
+  - **Notifications ship a behavior extension class.** A project subclasses `NotificationsExtension`
+    and names it in `QS_NOTIFICATIONS_EXTENSION` to replace the delivery backend; the default class
+    keeps sending through Django's configured email backend.
+  - **The module extension contract names four surfaces.** The contract describes settings,
+    templates, base classes, and the per-module extension class selected by `QS_<MODULE>_EXTENSION`,
+    with signals as the event companion; service APIs are the module's public API.
+  - **A fresh generated project passes its own lint.** The generated
+    `tests/test_public_caching.py` groups its kit import with the Django imports, so a new
+    `showcase_react` project's Ruff run reports no import-order error.
+  - **Generated lint leaves the managed wiring alone.** A fresh `showcase_react` project's Ruff
+    configuration and pre-commit hooks exclude the apply-managed `settings/modules.py` and
+    `urls_modules.py`, and `scripts/lint.sh` keeps the `--backend` alias while rejecting an
+    unknown flag.
+  - **The contract vintage gate binds each adopted step to its evidence.** A commit that changes an
+    existing generated-project step's class, content check, targets, optionality or package minimum
+    must issue a new step id, while a prose-only edit keeps its id only with an explicit
+    `prose_only` marker; steps that earlier releases rewrote in place are reissued —
+    `sa153e3-public-page-prerender-reverted-v2`, `sa219-discovery-seam-producer-v2`,
+    `sa219-foundation-enabled-flags-v2`, `sa219-module-enabled-flags-v2`,
+    `sa219-orgs-mode-setting-v2`, `sa223-billing-url-mount-v2`, `sa223-crm-forms-url-mount-v2`,
+    `sa223-orgs-url-mount-v2`, `sa223-theme-error-shape-v2`,
+    `sa223-theme-error-shape-social-v2`, `sa223-theme-error-shape-forms-v2`,
+    `sa226-org-role-back-offices-v2`, `sa235-module-shell-routes-v2`,
+    `sa258-runtime-seam-tag-v2`, `sa261-seam-module-api-paths-v2`, `sa274-crm-theme-stats-v2`,
+    `sa276-theme-seam-consumers-v2`, `sa289-theme-one-error-parser-v2`,
+    `sa289-theme-request-client-and-seam-paths-v2`, `sa320-managed-module-hooks-v2`,
+    `sa320b-theme-module-contracts-v2`, `sa333-react-theme-advisories-v2`,
+    `sa348c-session-backed-org-selection-v2`, `sa349-org-list-pagination-v2`,
+    `sa353-blank-optional-form-fields-v2`, `sa372a-env-var-rename-v2`,
+    `sa373-module-qs-settings-v2`, `sa373c-orgs-mode-setting-v2`,
+    `sa373c-sa372a-merged-theme-settings-v2`, `sa377b-strict-csp-report-only-v2`, and
+    `sa379c-generated-shell-failure-detection-v2` — so a recorded id always names the evidence the
+    project actually adopted.
+  - **Client failure reports and logs are bounded and redacted.** The report endpoint accepts an
+    allowlisted payload with a token-stripped path, logs a bounded entry count per request and
+    throttles a flood with `429`; the generated JSON log formatter removes token, query and email
+    shapes before any handler writes a record. Forms notification logs name the submission and
+    form and a recipient count instead of addresses.
+  - **The generated frontend test lane collects its tests.** A fresh `showcase_react` project's
+    `pnpm test:coverage` runs the island and kit component tests under `frontend/src/test/` and
+    passes the configured per-file thresholds instead of failing with "No test files found".
+  - **Gate tests derive their ledgers.** Closing a roadmap ticket no longer edits a test pin or a
+    count literal: the roadmap consistency test reads closed tickets from the roadmap itself, and
+    the generated-project     and module-wiring suites count each module's declared Django settings
+    from its `module.yml`, so adding a setting needs no count edit.
+  - **The UI kit joins every gate.** One workspace-package roster in
+    `scripts/gate_registry.json` derives the lint, typecheck, unit, Bandit, CSRF-exempt, coverage
+    and version roots, the kit suite runs in local and hosted CI, and `quickscale check` compares
+    the managed stylesheet stamp with the kit version installed in the project's own environment.
+  - **A retired manifest wiring field is refused.** A `module.yml` that declares the retired
+    `spa_routes` wiring field fails to load with an error naming it and the server-rendered
+    `url_includes` / `pre_home_url_includes` replacement.
+  - **Retired SPA references are cleaned and guarded.** The module authoring checklist names only
+    `_TEMPLATE_MODULE_URLS`, rule 31 is a retired stub, and `make check-module-conventions` refuses
+    a stale rule citation or a retired seam/client-hook identifier in an authoritative document.
+  - **Interrupted module updates resume safely.** `quickscale update` refuses to resume over a
+    commit or file change the interrupted transaction did not record, and `quickscale remove`
+    refuses while an update journal is pending, so recovery never restores over later operator work.
+  - **The release roster drives publishing.** Every publish station derives its package and
+    distribution list from `scripts/gate_registry.json` through
+    `scripts/workspace_packages.py --format=shell|json`, so adding or removing a released
+    distribution edits the roster only; a release test refuses a reintroduced hand-written list.
+  - **CI and install follow the release roster.** The hosted lint, typecheck, unit and codecov
+    stations, the E2E wheelhouse and the global install build derive their package and coverage
+    lists from `scripts/gate_registry.json` through `scripts/workspace_packages.py`, and a roster
+    test refuses a literal list at every known station; the hosted E2E jobs run in the shared
+    verification workflow on pushes to `main`, `develop` and release branches, on pull requests
+    targeting `main` or `develop`, and on release tags.
+  - **The full local build follows the release roster.** `make build` and `make clean` read the
+    coordinated-release directories in release order from `scripts/gate_registry.json`, route the
+    core wheel through the shared core-build step, and exclude a maintainer-only package with no
+    release order.
+  - **Bandit suppressions are keyed by file and rule.** The security ledger records each
+    `quickscale_ui` finding once per file and Bandit test ID, so shifting a suppressed line needs
+    no ledger edit while an unlisted finding still fails the gate.
+  - **Listing publish errors keep their cause.** A listings publish write that the payload price
+    cannot explain answers the generic `publish_failed` server error and logs the unexpected
+    database failure, while an out-of-range price or a price-column rejection stays a shaped
+    `price` field error.
+  - **A retired environment name fails startup.** A generated project refuses a leftover
+    `QUICKSCALE_*` or unprefixed `RUNTIME_*` variable — in the process environment or the
+    `settings.ini`/`.env` file decouple reads — and names the module-declared replacement where one
+    exists (`QUICKSCALE_MODE` becomes `QS_ORGS_MODE`) or the `QS_*` name otherwise; a custom
+    `*_env_var` name that uses the retired prefix or the `_DATABASE_` marker is refused at plan
+    time, and `quickscale deploy railway` applies the same refusal before it changes the service.
+  - **Module names in core and kit strings are gated.** `make check-module-conventions` scans
+    `quickscale_core` and `quickscale_ui` for a module's package, app label, template path or
+    `QS_*` setting name in string form, and each remaining site records its reason, revisit
+    trigger and conforming fix.
+  - **Log redaction covers every generated handler.** A generated project's adoption check
+    requires every handler in each settings file's `LOGGING` block to list the shared `redaction`
+    filter and refuses a block it cannot read; the generator test proves the same coverage.
+  - **A purge records its history in the database.** A completed organization purge writes the
+    organization UUID, purge ID and completion time to a purge-history table that every QuickScale
+    database dump excludes, so restoring an older recovery point cannot overwrite it.
+  - **An existing purge journal imports into the database history.**
+    `quickscale_orgs_import_journal_history` reads a legacy file purge journal without changing it
+    and records each terminal purge in `OrganizationPurgeHistory`; pass `--directory` to name the
+    journal explicitly. A missing or unreadable journal, a pending intent with no terminal intent
+    recorded after it, or another lifecycle operation running refuses with no rows written, a rerun
+    adds nothing, and `--dry-run` reports the counts.
+  - **An in-place restore re-applies recorded purges.** A database restore reads the target's purge
+    history before `pg_restore`, keeps it through the restore, and re-applies every recorded purge
+    inside the same lifecycle lease, so a restore cannot resurrect a purged organization; an
+    unreadable history refuses the restore.
+  - **An interrupted restore leaves a durable replay-pending mark.** A database restore writes a
+    restore-level replay-pending marker into the preserved purge history immediately before
+    `pg_restore` and clears it only after every recorded purge is re-applied; a process that stops
+    in between leaves the marker, so the orgs system check fails `manage.py check` and the next
+    deploy until a retry clears it.
+  - **A capture carries the source's purge history.** Capture stores the database's registered
+    purge history and a non-secret source database identity in the artifact metadata, and refuses
+    the capture when that history cannot be read, so a cross-database restore can prove which
+    recorded purges the dump predates.
+  - **A copy restore carries the source purge history.** A restore into a different database reads
+    the target's, the restored artifact's, every retained report's and the source database's
+    recorded purges over a declared read-only `QS_BACKUPS_SOURCE_DB_URL` connection and re-applies
+    their union, and refuses before replacing the target when that source history is unreachable.
+  - **Backups documents its source connection.** The backups README names the read-only
+    `QS_BACKUPS_SOURCE_DB_URL` declaration and `QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1`, which
+    relaxes only a connection's host and port comparison and never the database name.
+  - **A lost source no longer blocks disaster recovery.** A cross-database restore accepts a
+    typed `--source-lost` acknowledgement naming the recorded source database, applies the target's
+    and every retained report's purge history without reading the lost source, and names the
+    unrecoverable window: the newest readable retained capture of that source when it is strictly
+    newer than the restored capture, otherwise the restored capture.
+  - **Disaster-recovery guidance covers the purge window.** The Railway operations runbook documents
+    scheduled captures sized to accepted data loss and a verified capture after each completed
+    organization purge.
+  - **An older recovery point keeps newer purges.** A database restore unions the purge history
+    captured by every retained report of the same source, so restoring an older point in place, as
+    a copy, or with `--source-lost` keeps an organization purged after that point absent when the
+    purge is recorded in the target's or a retained report's history; an unreadable retained report
+    refuses the restore. The lost-source runbook states the window that remains when no such
+    evidence survives.
+  - **A lock-release error does not mask a completed restore.** When the restore lifecycle lock
+    cannot be released after the database was replaced, `quickscale_backups_restore` keeps the
+    restore's existing warnings, adds a `lifecycle_lock_release_failed` warning, and leaves the
+    artifact restored; only a restore failure marks it `failed`.
+  - **The user manual matches the shipped CLI.** The manual documents the interactive overwrite
+    prompt, all twelve modules, the prefixed backups commands, the required `QS_RUNTIME_DB_URL`,
+    the managed island registry and shims, and the supported update-recovery path; a docs check
+    resolves fenced `quickscale` flags through the Click tree and `manage.py` names through the
+    shipped commands.
+  - **Module pages keep one main landmark and name their role selectors.** The analytics dashboard
+    renders inside the shell's single `<main>`, every organization member row's role selector
+    carries a per-member accessible name through `qs_select aria_label`, and a module-template
+    check refuses a nested `<main>` or an unnamed kit form control.
+  - **The generated admin pages have one template source.** A fresh `showcase_react` project
+    renders its admin index and app-index overrides from the shared `common/templates/admin/`
+    files, and the generator no longer carries shadowed root copies.
+  - **Runtime contract changes bind their adoption evidence.** A new generated-project step for a
+    changed core or shipped-module runtime tree cannot be `informational`: a core runtime change
+    records from the lockstep pin as `package` or from a verified manual edit, while a
+    shipped-module runtime change must bind the embedded module evidence under `modules/<name>/`.
+    The reissued scheduled-command steps check each installed module's effective enabled setting
+    and the module service's read, so a core-only upgrade leaves a stale embedded checkout
+    unadopted.
+  - **Paged module lists keep a stable order.** CRM list endpoints end both their default and
+    `?ordering=` orderings on a unique key, and the forms admin lists end their default ordering
+    on `pk`, so rows that share a sort value cannot repeat or go missing across pages while the
+    result set is unchanged.
+  - **Public form submissions confirm the save.** The server-rendered form page states that the
+    submission was saved and that the submitter need not send it again or wait for a confirmation
+    email, beside any configured success message; the notification email names its purpose and
+    recipient role, and `notification_status` describes the best-effort email to the form's
+    configured recipients with no delivery promise.
+  - **Public forms redirect after submission.** A successful HTML POST follows the configured
+    `redirect_url` or shows a one-time confirmation on a GET, so refreshing does not resend the form.
+  - **Generated projects require a Poetry lockfile.** Generation exits nonzero when `poetry lock`
+    fails, times out, or Poetry is missing, and leaves no half-written project; `QS_SKIP_POETRY_LOCK=1`
+    remains only the offline probe path. The generated Dockerfile copies `poetry.lock` as a
+    required build input, so an image build fails rather than re-resolving dependencies.
+  - **Generated package names are validated.** `quickscale plan` and `quickscale apply` refuse an
+    explicit Python package name that would shadow a reserved import or a generated scaffold path,
+    such as `django` or `tests`, before writing project files.
+  - **Read-only previews and path-segment identity are checked.** A management command may default
+    to a read-only preview when an explicit flag selects writes, and rule 37 reads module names in
+    bare path-segment literals while recording the three legacy `.quickscale/backups/` sites until
+    a compatible move.
+  - **Gunicorn serves four concurrent requests per worker by default.** A fresh project's
+    `start.sh` runs its one worker with `GUNICORN_THREADS` threads (default 4), so a request
+    waiting on the database or a vendor API no longer blocks every other visitor, at up to one
+    PostgreSQL connection per thread; an existing project adopts the two launcher lines through
+    one manual contract step.
+  - **Generated image builds exclude nested `node_modules`.** A fresh project's `.dockerignore`
+    keeps the root `node_modules/` rule and adds `**/node_modules`, so a checkout with installed
+    frontend dependencies no longer sends `frontend/node_modules` into a Docker build and
+    `docker compose up --build`/`quickscale up` no longer aborts on pnpm's host store path; an
+    existing project adopts both lines through one manual contract step.
+  - **Local settings stay out of image builds.** A fresh project's `.dockerignore` and `.gitignore`
+    exclude both local configuration files the generated settings read (`settings.ini` and `.env`)
+    from the project, package and settings directories python-decouple searches, while every
+    deployment input, including Vite's `frontend/.env`, remains in the Docker build context.
+  - **Generated island shims are classified as generated output.** The migration audit recognizes a
+    donor's `frontend/src/islands/quickscale/*.ts` shim as generated output and compares it with the
+    recipient's managed copy instead of reporting it as project-owned, while a project's own
+    islands under `frontend/src/islands/` stay project-owned.
+  - **Privilege mode has one owner.** The runtime package owns the sanctioned privileged-command
+    set, the process-mode classification and the one-shot environment selected by the generated
+    launchers, `quickscale manage` and native `quickscale apply` migrations and cache-table
+    bootstrap, which run schema work under the superuser connection with the restricted runtime URL
+    cleared while ordinary serving keeps the runtime role; the settings facade, organizations boot
+    guard, CLI, DR adapter and migration tooling read that one source instead of keeping command
+    allowlist copies.
+  - **The web worker refuses maintenance credentials.** The generated `start.sh` marks the
+    serving process with `QS_SERVING_PROCESS=1`; the DR credential resolver and the backups admin
+    create/restore dispatch refuse it before reading `DATABASE_URL` or a project `.env`, and a
+    separate one-off operator job runs the capture or restore outside the serving process.
+  - **The serving process holds only the restricted database credential.** The generated
+    `predeploy.sh` creates or updates the runtime role before migrations, and `start.sh` strips
+    `DATABASE_URL`, `DATABASE_PUBLIC_URL`, `QS_BACKUPS_DB_URL` and `QS_BACKUPS_SOURCE_DB_URL` before
+    Gunicorn starts; production and local settings select their database URL through one runtime call.
+  - **The generated launcher env checks and settings reads are package-owned.** A fresh project's
+    `start.sh` and `predeploy.sh` ask `quickscale_core.runtime.env` for their critical-variable lists
+    and the restricted runtime database URL's name, and the generated settings read their QuickScale
+    values through the same package, so renaming those names changes the package and the operator
+    interface rather than each generated file; the website-migration preflight refuses a donor that
+    performs a direct `DATABASE_URL` lookup outside the serving-gated selection.
+  - **The roadmap board is derived from the schedule.** `scripts/roadmap_tool.py` reports each
+    track's next item, open dependencies and file overlaps, writes the board's queues, diagram,
+    next-ready line and track states back into the roadmap, owns the roadmap consistency controls,
+    and its `sync --check` rejects a board that no longer matches the written schedule, task bodies
+    and queue; live readiness remains a separate `ready` check.
+  - **Audit links are checked against the roadmap.** `scripts/roadmap_tool.py check-audits` fails
+    when an open audit finding or gap lacks a backticked citation in a task or the Deferred table,
+    and when a task audit field, decision source, Deferred table or audit section cites a slug
+    absent from every audit index or audit prose.
+  - **A failed DR surface fails the command.** `quickscale dr execute` stores and prints the
+    same aggregated report and reports failure when a selected surface ends `failed` or
+    `partial`, while completed surfaces and intentional skips keep their success status and
+    `manual_required` surfaces remain reported follow-ups.
+  - **M5 restores run under exclusive maintenance.** The operator runbook names the target and
+    rollback-point verifiers, drains serving writers, suspends scheduled retention and pin
+    changes, refuses a retry until the earlier writer is proved stopped and the report authorizes
+    it, and resumes traffic only after a verified finalization or a proved rollback, with both
+    paths rehearsed on disposable databases.
+  - **Required CI applies both coverage floors.** Local CI, branch CI and tag publication run the
+    combined 90% equal-weight package mean and 80% per-file check, hosted unit lanes report coverage
+    without enforcing their own thresholds, and the backups coverage phase runs serially so its
+    database matches the configured backup URL.
+  - **Manual release preparation follows the workspace roster.** `scripts/prepare_publish.py`
+    derives every coordinated sibling rewrite from the workspace roster, and
+    `scripts/check_release_wheel_metadata.py` rejects a built wheel that names a coordinated sibling
+    by path or whose dependency range excludes the released version.
+  - **Gunicorn access output follows the shared redaction policy.** The generated
+    `gunicorn.conf.py` writes access events through the same JSON formatter the application
+    logging uses, with method, path, status, bytes, request time and client address only; query
+    strings, full UUIDs and other token-shaped path segments, email addresses and referrers never
+    reach the output, and `start.sh` loads the config explicitly.
+  - **Tag publication runs the rendered frontend lint.** The publish gate invokes the same rendered
+    ESLint and TypeScript proof as branch CI on both theme variants before the generated-project
+    type-check and build, so a lint-only failure stops the tag before packages build.
+  - **Readiness waits for the database cache bootstrap.** The generated `/ready/` probe answers
+    `503` while the selected database cache table is missing, and `predeploy.sh` lets Django's
+    `createcachetable` create that table from the effective `CACHES` selection instead of
+    repeating a `REDIS_URL` check; an existing project adopts both through one manual contract
+    step.
+  - **The tag publish path ships one verified release candidate.** The hosted workflow builds every
+    release artifact once in an unprivileged job and records each file's size and SHA-256 in a
+    candidate manifest, then an isolated job verifies that manifest, builds each archived sdist and
+    installs exactly the recorded wheels before either index upload; a mutated or extra artifact is
+    refused.
+  - **Manual publication ships the same verified candidate.** `scripts/publish.sh build` writes one
+    fresh candidate in `dist/`, and `test`/`prod`/`full` either build that candidate or consume an
+    explicitly supplied `--manifest`/`--dist-dir` pair, smoke its exact files, and upload only the
+    manifest-listed wheel and sdist per distribution; a changed or stale artifact is refused.
+  - **Publication reconciles the indexed bytes.** After a PyPI upload, the release gate compares
+    every verified candidate filename and SHA-256 with the index before the GitHub Release is
+    created, including a file an earlier attempt already uploaded; a differing digest fails, and a
+    transient index error uses the same bounded retry budget as a slow index.
+  - **Production promotion follows a verified TestPyPI stage.** The tag publish path uploads the
+    one verified release candidate to TestPyPI, then promotes it to PyPI only after an unprivileged
+    job confirms every candidate filename and SHA-256 there; a failed staging upload, a changed
+    file or missing index evidence stops the promotion, while manual production-only publication
+    keeps its exact-file check and operator approval.
+  - **Release closeout verifies the published bytes.** Phase 7 runs
+    `scripts/check_release_closeout.py`, which re-verifies the candidate and its checksum companion,
+    re-runs the installed-artifact smoke on the exact wheels, and requires each release
+    distribution's TestPyPI and PyPI entries to carry exactly the candidate's filenames, versions
+    and SHA-256; it records the source revision, manifest, install result and each index's
+    filenames, versions and digests in one document.
+  - **Release-candidate package and generated-install coverage is recorded against the shared
+    manifest.** A candidate's manifest inventory, each wheel's coordinated dependency ranges and
+    the core wheel's bundled module manifests are checked, and audit coverage records the lockstep
+    pins and complete mapped output set of a generation from the installed candidate; the resolved
+    lockfile remains the normal generation path and is excluded from the offline probe.
+  - **Deploy holds the project operation lock through its remote phase.** `quickscale deploy
+    railway` refuses a competing project operation or a deployment input that changed after
+    preflight, and `.quickscale/state.yml` keeps the operator's umask and default ACL when it is
+    written.
+  - **Website-migration promotion keeps the prior recipient.** An iterate promotion stages the
+    replacement beside the recipient, publishes it with one no-replace rename, and preserves the
+    previous tree for recovery when publication fails, restoring it in place when it can and
+    retaining it otherwise; a report destination that aliases a promotion path by case is refused
+    on case-insensitive volumes.
+  - **Website migration reconciles the build-context ignore file.** A fresh-first migration rewrites
+    the scaffold project name in the recipient's `.dockerignore`, so the Docker build context no
+    longer carries the old package path.
+  - **Private modules import their defining siblings.** Disaster-recovery internals and CLI command
+    helpers import the sibling modules that define their collaborators, the runtime DR facade
+    resolves its primitives through the private defining module as a package-only contract step,
+    and `scripts/check_split_facade_imports.py` reports no private-module facade reach.
+  - **Serving credentials follow module declarations.** The generated launcher and its operator
+    guides render their serving-strip list from each module's `project_blocks.serving_strip_env`
+    declaration instead of a core template literal, and a closed backup restore gate reports
+    through `CommandError` while still recording the refusal on the artifact.
+  - **The quality gate passes.** `make quality` reports no dead code, no function above cyclomatic
+    complexity 20, no source file at 800 lines and no 20-line duplication block; its remaining
+    findings are advisory warnings only.
+  - **Apply and restore failure paths stay regression-tested.** The publication boundary's
+    replaced-stage, unreadable-marker and FIFO cleanup refusals, the purge-history registration and
+    restore-hook contracts, and DR capture's remote, sidecar and persistence failures now fail the
+    unit lane when regressed; no production behavior changes.
+
+  - **Railway settings are applied through the API.** `quickscale deploy railway` applies the
+    project contract's start command, pre-deploy command, readiness path and timeout, and restart
+    policy through Railway's public API, reads them back, refuses a mismatch, clears a legacy
+    Config File path, and deploys only afterward. Generated projects no longer emit
+    `railway.json`/`railway.toml`, and a root legacy file is refused; an existing project
+    records the new adoption step before a plain deploy proceeds.
+  - **Concurrent E2E Poetry installs are isolated.** `scripts/test_e2e.sh` runs generated-project
+    Poetry with the keyring disabled and bounded request retries, and each checkout, lane and xdist
+    worker keeps its own warm Poetry cache under `$XDG_CACHE_HOME/quickscale-e2e`, locked per run and
+    reclaimed after 14 days unused; lane logs list the slowest tests.
+  - **Security gates reuse verified scanner downloads.** The pinned Trivy, gitleaks and actionlint
+    archives are cached under `$XDG_CACHE_HOME/quickscale` (default `~/.cache/quickscale`) and
+    re-verified on every use, and the Trivy vulnerability database is shared behind one lock and a
+    24-hour freshness marker, so a warm `make check-dependency-vulnerabilities` run needs no
+    network.
+  - **The module seal check reads the current tree directly.** `make release-check-module-seals`
+    compares each module's tree at `HEAD` with its seal tag and computes a subtree split only to
+    name a stale module, so a clean check no longer splits every module.
+  - **E2E development-command tests run in parallel classes.** The CLI development-command E2E
+    cases are split into three workflow classes with runner-reserved per-worker ports, so
+    `--dist loadscope` spreads them across workers; `make test-e2e` forwards only `-k <expr>`,
+    ignores `PYTEST_ADDOPTS`, and skips a lane with no matching test.
+  - **Test-commons ownership is a standalone policy document.** The rule that places org-context
+    runtime helpers with the orgs module and cross-module test plumbing under `tests_shared/` now
+    lives in `docs/technical/decisions-test-commons.md`, indexed with the other authoritative docs.
+  - **The runtime settings facade is split below the quality cap.** `quickscale_core.runtime.settings`
+    keeps every public name while its correlation-id and log-redaction helpers move into a private
+    runtime module, keeping the facade under the 800-line file cap.
+  - **The orgs admin splits its scope resolver below the quality cap.** The organizations admin keeps
+    every public class, form and helper import while its organization-scope resolution helpers move
+    into a private sibling, keeping the admin module under the 800-line file cap.
+  - **Hosted E2E runs in the one shared verification workflow.** The E2E jobs run in
+    `.github/workflows/verify.yml` for branch, pull-request and tag verification, and
+    `make check-project-contract-vintage` bases its default range on the last release tag instead
+    of the previous commit.
 - v0.89.0 — released 2026-11-01 — [Development Maintenance](docs/releases/release-v0.89.0.md). Begins the post-v0.88 maintenance line with source-derived validation expectations.
   - **One module convention.** Every first-party module follows the numbered rules in
     `docs/technical/module_conventions.md` — `QUICKSCALE_<MODULE>_<NAME>` settings, one

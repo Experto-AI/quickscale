@@ -1,7 +1,5 @@
 """Dataclasses and validation for quickscale.yml configuration files."""
 
-import keyword
-import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -12,7 +10,10 @@ from quickscale_core.contracts import (
     get_module_readiness_reason,
     sanitize_module_options,
 )
-from quickscale_core.utils.file_utils import validate_project_name
+from quickscale_core.utils.file_utils import (
+    validate_package_name,
+    validate_project_name,
+)
 from quickscale_core.utils.theme_validation import (
     _CONFIG_LABEL,
     _validate_theme_value,
@@ -139,7 +140,7 @@ def _validate_version(data: dict, yaml_content: str) -> None:
 
 
 def _validate_package_name(package_name: str, yaml_content: str) -> None:
-    """Validate Python package name field."""
+    """Validate the Python package name with the shared package-name rule."""
     if not package_name:
         line = _find_line_number(yaml_content, "package")
         raise ConfigValidationError(
@@ -147,34 +148,13 @@ def _validate_package_name(package_name: str, yaml_content: str) -> None:
             line=line,
         )
 
-    if not package_name.isidentifier():
+    is_valid, package_error = validate_package_name(package_name)
+    if not is_valid:
         line = _find_line_number(yaml_content, "package")
         raise ConfigValidationError(
             f"Invalid package name '{package_name}'",
             line=line,
-            suggestion=(
-                "Package must be a valid Python identifier using lowercase letters, "
-                "numbers, and underscores"
-            ),
-        )
-
-    if keyword.iskeyword(package_name):
-        line = _find_line_number(yaml_content, "package")
-        raise ConfigValidationError(
-            f"Invalid package name '{package_name}'",
-            line=line,
-            suggestion=f"'{package_name}' is a Python keyword and cannot be used",
-        )
-
-    if not re.match(r"^[a-z][a-z0-9_]*$", package_name):
-        line = _find_line_number(yaml_content, "package")
-        raise ConfigValidationError(
-            f"Invalid package name '{package_name}'",
-            line=line,
-            suggestion=(
-                "Package must start with a lowercase letter and contain only "
-                "lowercase letters, numbers, and underscores"
-            ),
+            suggestion=package_error,
         )
 
 

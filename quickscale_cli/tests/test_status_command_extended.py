@@ -723,7 +723,7 @@ class TestStateFileHasConsolidatedSections:
         assert _state_file_has_consolidated_sections(state_dir) is True
 
     def test_consolidated_via_empty_modules_marker(self, tmp_path):
-        """An explicit empty modules key is authoritative (SA207)."""
+        """An explicit empty modules key is authoritative."""
         state_dir = tmp_path / ".quickscale"
         state_dir.mkdir()
         (state_dir / "state.yml").write_text(
@@ -784,6 +784,7 @@ class TestComputeDriftDiagnostics:
         assert "managed_files_consolidated" in result
         assert "filesystem_drift" in result
         assert "managed_file_drift" in result
+        assert "region_drift" in result
         assert "module_content_drift" in result
         assert "version_drift" in result
 
@@ -900,7 +901,7 @@ class TestDisplayDriftDiagnostics:
 
 
 # ============================================================================
-# SA10.2: Contract-vintage detection
+# Contract-vintage detection
 # ============================================================================
 
 
@@ -937,7 +938,7 @@ class TestCheckContractVintage:
         from quickscale_core.manifest.schema import ContractVintage
 
         vintage = ContractVintage(
-            id="sa999-backups-step",
+            id="sample-backups-step",
             minimum="0.87.0",
             manual_adoption_steps=["Step one: update Docker"],
         )
@@ -953,11 +954,11 @@ class TestCheckContractVintage:
         from unittest.mock import Mock
         from quickscale_core.manifest.schema import ContractVintage
 
-        vintage = ContractVintage(id="sa999-social-step", minimum="0.87.0")
+        vintage = ContractVintage(id="sample-social-step", minimum="0.87.0")
         manifest = Mock(spec=["contract_vintage"], contract_vintage=vintage)
         manifests = {"social": manifest}
         result = _check_contract_vintage(
-            "0.87.0", manifests, adopted_steps=["sa999-social-step"]
+            "0.87.0", manifests, adopted_steps=["sample-social-step"]
         )
         assert result["module_count"] == 1
         assert result["modules_behind_count"] == 0
@@ -967,7 +968,7 @@ class TestCheckContractVintage:
         from unittest.mock import Mock
         from quickscale_core.manifest.schema import ContractVintage
 
-        vintage = ContractVintage(id="sa999-social-step", minimum="0.87.0")
+        vintage = ContractVintage(id="sample-social-step", minimum="0.87.0")
         manifest = Mock(spec=["contract_vintage"], contract_vintage=vintage)
         manifests = {"social": manifest}
         result = _check_contract_vintage("0.89.0", manifests)
@@ -1001,7 +1002,7 @@ class TestCheckContractVintage:
 
         steps = ["Manual step A", "Manual step B"]
         vintage = ContractVintage(
-            id="sa999-billing-step", minimum="0.88.0", manual_adoption_steps=steps
+            id="sample-billing-step", minimum="0.88.0", manual_adoption_steps=steps
         )
         manifest = Mock(spec=["contract_vintage"], contract_vintage=vintage)
         manifests = {"billing": manifest}
@@ -1018,8 +1019,8 @@ class TestCheckContractVintage:
         from unittest.mock import Mock
         from quickscale_core.manifest.schema import ContractVintage
 
-        social_vintage = ContractVintage(id="sa999-social-step", minimum="0.86.0")
-        billing_vintage = ContractVintage(id="sa999-billing-step", minimum="0.88.0")
+        social_vintage = ContractVintage(id="sample-social-step", minimum="0.86.0")
+        billing_vintage = ContractVintage(id="sample-billing-step", minimum="0.88.0")
         social = Mock(spec=["contract_vintage"], contract_vintage=social_vintage)
         billing = Mock(spec=["contract_vintage"], contract_vintage=billing_vintage)
         no_vintage = Mock(spec=["contract_vintage"], contract_vintage=None)
@@ -1029,14 +1030,14 @@ class TestCheckContractVintage:
             "auth": no_vintage,
         }
         result = _check_contract_vintage(
-            "0.87.0", manifests, adopted_steps=["sa999-social-step"]
+            "0.87.0", manifests, adopted_steps=["sample-social-step"]
         )
         assert result["module_count"] == 2  # social + billing
         assert result["modules_behind_count"] == 1
         assert result["modules_behind"][0]["module"] == "billing"
 
     # ------------------------------------------------------------------ #
-    # has_state flag for UX distinction (CR-SA10.2-002)
+    # has_state flag for UX distinction
     # ------------------------------------------------------------------ #
 
     def test_contract_vintage_legacy_state_has_state_true(self) -> None:
@@ -1045,7 +1046,7 @@ class TestCheckContractVintage:
         from unittest.mock import Mock
         from quickscale_core.manifest.schema import ContractVintage
 
-        vintage = ContractVintage(id="sa999-social-step", minimum="0.87.0")
+        vintage = ContractVintage(id="sample-social-step", minimum="0.87.0")
         manifest = Mock(spec=["contract_vintage"], contract_vintage=vintage)
         manifests = {"social": manifest}
 
@@ -1075,12 +1076,12 @@ class TestCheckContractVintage:
         from unittest.mock import Mock
         from quickscale_core.manifest.schema import ContractVintage
 
-        vintage = ContractVintage(id="sa999-social-step", minimum="0.87.0")
+        vintage = ContractVintage(id="sample-social-step", minimum="0.87.0")
         manifest = Mock(spec=["contract_vintage"], contract_vintage=vintage)
         manifests = {"social": manifest}
 
         result = _check_contract_vintage(
-            "0.87.0", manifests, adopted_steps=["sa999-social-step"]
+            "0.87.0", manifests, adopted_steps=["sample-social-step"]
         )
         result["has_state"] = True
 
@@ -1114,7 +1115,7 @@ class TestContractVintageInDiagnostics:
         state = sm.load()
 
         vintage = ContractVintage(
-            id="sa999-social-step", minimum="0.87.0", manual_adoption_steps=["Do X"]
+            id="sample-social-step", minimum="0.87.0", manual_adoption_steps=["Do X"]
         )
         mock_manifest = Mock(spec=["contract_vintage"], contract_vintage=vintage)
         manifests = {"social": mock_manifest}
@@ -1129,6 +1130,139 @@ class TestContractVintageInDiagnostics:
         assert cv["module_count"] == 1
         assert cv["modules_behind_count"] == 1
         assert cv["modules_behind"][0]["module"] == "social"
+
+    def test_diagnostics_report_a_recorded_step_whose_check_fails(
+        self, tmp_path, monkeypatch
+    ):
+        """Membership is not proof; a recorded failing check is reported."""
+        import quickscale_cli.commands.contract_vintage as _contract_vintage
+        from quickscale_core.manifest.schema import (
+            ContentCheckTarget,
+            ContractContentCheck,
+            ProjectContractStep,
+        )
+
+        step = ProjectContractStep(
+            id="fixture-recorded",
+            minimum="0.89.0",
+            title="Temporary adoption step",
+            step_class="manual",
+            manual_adoption_steps=["Adopt the change."],
+            content_check=ContractContentCheck(
+                targets=(ContentCheckTarget(path="settings.py", contains="new shape"),)
+            ),
+        )
+        monkeypatch.setattr(
+            _contract_vintage, "load_declared_project_steps", lambda: (step,)
+        )
+        state_dir = tmp_path / ".quickscale"
+        state_dir.mkdir()
+        (state_dir / "state.yml").write_text(
+            "version: '1'\n"
+            "project:\n  slug: x\n  package: x\n  theme: showcase_react\n"
+            "  project_contract: '0.89.0'\n"
+            "  adopted_contract_steps: ['fixture-recorded']\n"
+            "modules: {}\n"
+        )
+        (tmp_path / "settings.py").write_text("old shape\n", encoding="utf-8")
+
+        from quickscale_core.schema.state_schema import StateManager
+
+        sm = StateManager(tmp_path)
+        psm = ProjectStateManager(tmp_path)
+        state = sm.load()
+
+        result = _compute_drift_diagnostics(tmp_path, state, psm, sm)
+
+        cv = result["contract_vintage"]
+        assert cv["content_check_failure_count"] == 1
+        assert cv["content_check_failures"] == [
+            {
+                "id": "fixture-recorded",
+                "targets": [
+                    {
+                        "path": "settings.py",
+                        "reason": "target does not contain the declared text",
+                    }
+                ],
+            }
+        ]
+
+    def test_display_names_a_recorded_failing_check(self, capsys):
+        """Text status names each recorded step and target that fails."""
+
+        _status_display._display_contract_vintage(
+            {
+                "contract_vintage": {
+                    "project_step_count": 1,
+                    "project_steps_behind": [],
+                    "module_count": 0,
+                    "content_check_failures": [
+                        {
+                            "id": "fixture-recorded",
+                            "targets": [
+                                {
+                                    "path": "settings.py",
+                                    "reason": "target does not contain the declared text",
+                                }
+                            ],
+                        }
+                    ],
+                }
+            }
+        )
+
+        output = capsys.readouterr().out
+        assert "Recorded steps failing their content check: 1" in output
+        assert "fixture-recorded" in output
+        assert "settings.py: target does not contain the declared text" in output
+
+    def test_diagnostics_report_no_content_failures_when_every_target_verifies(
+        self, tmp_path, monkeypatch
+    ):
+        """A recorded step whose target still verifies is not reported."""
+        import quickscale_cli.commands.contract_vintage as _contract_vintage
+        from quickscale_core.manifest.schema import (
+            ContentCheckTarget,
+            ContractContentCheck,
+            ProjectContractStep,
+        )
+
+        step = ProjectContractStep(
+            id="fixture-recorded",
+            minimum="0.89.0",
+            title="Temporary adoption step",
+            step_class="manual",
+            manual_adoption_steps=["Adopt the change."],
+            content_check=ContractContentCheck(
+                targets=(ContentCheckTarget(path="settings.py", contains="new shape"),)
+            ),
+        )
+        monkeypatch.setattr(
+            _contract_vintage, "load_declared_project_steps", lambda: (step,)
+        )
+        state_dir = tmp_path / ".quickscale"
+        state_dir.mkdir()
+        (state_dir / "state.yml").write_text(
+            "version: '1'\n"
+            "project:\n  slug: x\n  package: x\n  theme: showcase_react\n"
+            "  project_contract: '0.89.0'\n"
+            "  adopted_contract_steps: ['fixture-recorded']\n"
+            "modules: {}\n"
+        )
+        (tmp_path / "settings.py").write_text("new shape\n", encoding="utf-8")
+
+        from quickscale_core.schema.state_schema import StateManager
+
+        sm = StateManager(tmp_path)
+        psm = ProjectStateManager(tmp_path)
+        state = sm.load()
+
+        result = _compute_drift_diagnostics(tmp_path, state, psm, sm)
+
+        cv = result["contract_vintage"]
+        assert cv["content_check_failure_count"] == 0
+        assert cv["content_check_failures"] == []
 
 
 class TestFacadePatchTargets:

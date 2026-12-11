@@ -34,6 +34,7 @@ from quickscale_devtools.website_migration import (
     _iterate_stage_dir,
     run_website_migration,
 )
+from test_website_migration import _docker_verification_result
 
 
 def _write_project_config(project: Path, slug: str) -> None:
@@ -123,36 +124,8 @@ def _install_subprocess_stub(
         command_tuple = tuple(command)
         working_dir = Path(str(cwd)) if cwd is not None else Path.cwd()
         calls.append((command_tuple, working_dir))
-        if command_tuple[:2] == ("docker", "inspect"):
-            if command_tuple[3] == "{{.State.Health.Status}}":
-                return subprocess.CompletedProcess(
-                    command_tuple, 0, stdout="healthy", stderr=""
-                )
-            if "Config.Env" in command_tuple[3]:
-                return subprocess.CompletedProcess(
-                    command_tuple,
-                    0,
-                    stdout=json.dumps(
-                        [
-                            "POSTGRES_DB=app",
-                            "POSTGRES_USER=postgres",
-                            "POSTGRES_PASSWORD=postgres",
-                        ]
-                    ),
-                    stderr="",
-                )
-            if "NetworkSettings.Ports" in command_tuple[3]:
-                return subprocess.CompletedProcess(
-                    command_tuple,
-                    0,
-                    stdout=json.dumps(
-                        {"5432/tcp": [{"HostIp": "127.0.0.1", "HostPort": "55000"}]}
-                    ),
-                    stderr="",
-                )
-            return subprocess.CompletedProcess(
-                command_tuple, 0, stdout="true", stderr=""
-            )
+        if command_tuple[:1] == ("docker",):
+            return _docker_verification_result(command_tuple)
         if on_command is not None:
             on_command(command_tuple, working_dir)
         return subprocess.CompletedProcess(
@@ -209,21 +182,15 @@ def _add_project_app(project: Path, name: str, *, label: str | None = None) -> N
 
 
 def _mount_app_in_package_urls(project: Path, package: str, app_name: str) -> None:
-    """Add the app include to the generated package urls before its catch-all."""
+    """Add the app include to the generated package urls after its route list."""
     urls_path = project / package / "urls.py"
-    lines = urls_path.read_text().splitlines(keepends=True)
-    catch_all_index = next(
-        index for index, line in enumerate(lines) if 're_path(r".*"' in line
-    )
-    block_index = catch_all_index
-    while not lines[block_index].strip().startswith("urlpatterns += ["):
-        block_index -= 1
+    text = urls_path.read_text()
+    anchor = f'    path("", include("{package}.urls_modules")),\n]\n'
+    assert anchor in text
     include_line = (
-        f'urlpatterns += [path("api/{app_name}/", include("{app_name}.urls"))]\n'
+        f'\nurlpatterns += [path("api/{app_name}/", include("{app_name}.urls"))]\n'
     )
-    urls_path.write_text(
-        "".join(lines[:block_index] + [include_line] + lines[block_index:])
-    )
+    urls_path.write_text(text.replace(anchor, anchor + include_line, 1))
 
 
 def _add_frontend_dependencies(
@@ -259,12 +226,12 @@ def test_fresh_first_carries_app_and_merges_frontend_dependencies(
     _mount_app_in_package_urls(donor, "beta_site", "properties")
     _add_frontend_dependencies(
         donor,
-        dependencies={"axios": "^1.7.0", "zod": "^9.9.9"},
+        dependencies={"axios": "^1.7.0", "tailwind-merge": "^9.9.9"},
         dev_dependencies={"left-pad": "^1.3.0"},
     )
-    recipient_zod = json.loads((recipient / "frontend" / "package.json").read_text())[
-        "dependencies"
-    ]["zod"]
+    recipient_tailwind_merge = json.loads(
+        (recipient / "frontend" / "package.json").read_text()
+    )["dependencies"]["tailwind-merge"]
     recipient_wiring = (recipient / "beta_site" / "settings" / "modules.py").read_text()
     donor_manifest = (donor / "frontend" / "package.json").read_text()
 
@@ -311,11 +278,11 @@ def test_fresh_first_carries_app_and_merges_frontend_dependencies(
     merged = json.loads((recipient / "frontend" / "package.json").read_text())
     assert merged["dependencies"]["axios"] == "^1.7.0"
     assert merged["devDependencies"]["left-pad"] == "^1.3.0"
-    assert merged["dependencies"]["zod"] == recipient_zod
+    assert merged["dependencies"]["tailwind-merge"] == recipient_tailwind_merge
     assert report.frontend_dependency_merge is not None
     assert report.frontend_dependency_merge.donor_only == ["axios", "left-pad"]
     assert len(report.frontend_dependency_merge.conflicts) == 1
-    assert "zod" in report.frontend_dependency_merge.conflicts[0]
+    assert "tailwind-merge" in report.frontend_dependency_merge.conflicts[0]
 
     # Classification accepts the app files as project-owned, not unclassified.
     classification = report.donor_file_classification
@@ -1618,6 +1585,7 @@ def test_ledger_fixture_donor_carries_app_tokens_module_edit_and_pre_facade_sett
         "\n"
         'database_url = config("DATABASE_URL", default=None)\n'
         'DATABASES = {"default": dj_database_url.parse(database_url)}\n'
+        '_allow_local_media = config("QS_ALLOW_LOCAL_MEDIA", default=False, cast=bool)\n'
         "\n"
         'CUSTOM_SITE_SETTING = "donor-kept"\n'
     )

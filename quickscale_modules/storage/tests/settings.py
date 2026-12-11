@@ -20,6 +20,7 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "markdownx",
     "quickscale_modules_storage",
+    "tests.media_app.apps.MediaAppConfig",
 ]
 
 MIDDLEWARE = [
@@ -57,6 +58,7 @@ ROOT_URLCONF = "tests.urls"
 USE_TZ = True
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 MEDIA_URL = "/media/"
+MEDIA_URL_SUFFIX = ""
 
 # Rule 41: the settings the module's adapter writes for the one shared
 # staff-guarded Markdownx editor mount.
@@ -76,14 +78,14 @@ MARKDOWNX_UPLOAD_CONTENT_TYPES = [
 # so the generic startup check and the rule 35 vendor check both run against a
 # complete stub.  The credential values mirror what apply writes for unset
 # environment variables (empty strings from the env-var projection).
-QUICKSCALE_STORAGE_ENABLED = True
-QUICKSCALE_STORAGE_BACKEND = "local"
-QUICKSCALE_STORAGE_PUBLIC_BASE_URL = ""
+QS_STORAGE_ENABLED = True
+QS_STORAGE_BACKEND = "local"
+QS_STORAGE_PUBLIC_BASE_URL = ""
 AWS_STORAGE_BUCKET_NAME = ""
 AWS_S3_ENDPOINT_URL = ""
 AWS_S3_REGION_NAME = ""
-QUICKSCALE_STORAGE_ACCESS_KEY_ID_ENV_VAR = "AWS_ACCESS_KEY_ID"
-QUICKSCALE_STORAGE_SECRET_ACCESS_KEY_ENV_VAR = "AWS_SECRET_ACCESS_KEY"
+QS_STORAGE_ACCESS_KEY_ID_ENV_VAR = "AWS_ACCESS_KEY_ID"
+QS_STORAGE_SECRET_ACCESS_KEY_ENV_VAR = "AWS_SECRET_ACCESS_KEY"
 AWS_DEFAULT_ACL = ""
 AWS_QUERYSTRING_AUTH = False
 AWS_ACCESS_KEY_ID = ""

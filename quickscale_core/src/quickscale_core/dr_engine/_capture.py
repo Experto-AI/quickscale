@@ -9,8 +9,8 @@ from datetime import timezone
 from pathlib import Path
 from quickscale_core.dr_engine._types import _RemoteDeleter
 from quickscale_core.dr_engine._types import _RemoteUploader
-from quickscale_core.dr_engine.primitives import BackupPolicySnapshot
-from quickscale_core.dr_engine.primitives import ShellCommandRunner
+from quickscale_core.dr_engine._primitives import BackupPolicySnapshot
+from quickscale_core.dr_engine._primitives import ShellCommandRunner
 from typing import Any
 
 from typing import TYPE_CHECKING
@@ -20,19 +20,36 @@ if TYPE_CHECKING:
 
 
 import quickscale_core.dr_engine._connection as _connection
+from quickscale_core.dr_engine._safe_failures import safe_source_identity_text
 import quickscale_core.dr_engine._sidecar as _sidecar
 import quickscale_core.dr_engine._state as _state
 import quickscale_core.dr_engine._paths as _paths
 import quickscale_core.dr_engine._policy as _policy
 import quickscale_core.dr_engine._metadata as _metadata
 import quickscale_core.dr_engine._remote as _remote
-import quickscale_core.dr_engine.primitives as _primitives
+import quickscale_core.dr_engine._primitives as _primitives
 import quickscale_core.dr_engine.persistence as _persistence
 import quickscale_core.dr_engine._prune as _prune
 import quickscale_core.dr_engine._lock as _lock
-import quickscale_core.dr_engine.recovery as _recovery
+from quickscale_core.dr_engine.recovery import _collect_local_backup_validation_issues
 import django
 import shutil
+
+_SAFE_CAPTURE_EXCEPTIONS = (
+    _primitives.BackupStageError,
+    _primitives.BackupConfigurationError,
+    _primitives.BackupLookupError,
+)
+
+
+def _capture_refusal_with_snapshot(
+    snapshot: Any,
+    exc: BaseException,
+    *,
+    stage: str,
+) -> BaseException:
+    """Return the same safe refusal class with the snapshot identity added."""
+    return type(exc)(f"{stage} for snapshot '{snapshot.snapshot_id}': {exc}")
 
 
 def _complete_capture_after_dump(
@@ -270,35 +287,46 @@ def _validate_resume_preconditions(
         raise _primitives.BackupConfigurationError("; ".join(issues))
 
     if snapshot.status == "deleted":
-        raise _primitives.BackupError(
+        raise _primitives.BackupConfigurationError(
             f"Cannot resume snapshot '{snapshot.snapshot_id}' because it has already been deleted."
         )
 
     source_environment = _metadata._get_source_environment()
     if snapshot.source_environment != source_environment:
-        raise _primitives.BackupError(
+        stored_environment = safe_source_identity_text(snapshot.source_environment)
+        active_environment = safe_source_identity_text(source_environment)
+        if stored_environment is None or active_environment is None:
+            raise _primitives.BackupConfigurationError(
+                f"Cannot resume snapshot '{snapshot.snapshot_id}': its recorded "
+                "source environment does not match the active environment. "
+                "Capture a new snapshot instead."
+            )
+        raise _primitives.BackupConfigurationError(
             f"Cannot resume snapshot '{snapshot.snapshot_id}' from environment "
-            f"'{source_environment}' because it was captured from "
-            f"'{snapshot.source_environment}'."
+            f"'{active_environment}' because it was captured from "
+            f"'{stored_environment}'."
         )
 
     media_issue = _get_resume_media_issue(snapshot)
     if media_issue is not None:
-        raise _primitives.BackupError(
-            f"Cannot resume snapshot '{snapshot.snapshot_id}' because {media_issue}; "
-            "capture a new snapshot instead."
+        # The media issue's parenthetical lists inventory paths and filenames;
+        # keep the authored reason and drop the untrusted detail.
+        safe_reason = media_issue.split(" (", 1)[0]
+        raise _primitives.BackupConfigurationError(
+            f"Cannot resume snapshot '{snapshot.snapshot_id}' because "
+            f"{safe_reason}; capture a new snapshot instead."
         )
 
     if (
         _paths._snapshot_uses_private_remote(snapshot)
         and not snapshot.remote_root_key.strip()
     ):
-        raise _primitives.BackupError(
+        raise _primitives.BackupConfigurationError(
             f"Cannot resume snapshot '{snapshot.snapshot_id}' because its private remote root is missing."
         )
 
     if _paths._snapshot_capture_is_complete(snapshot):
-        raise _primitives.BackupError(
+        raise _primitives.BackupConfigurationError(
             f"Backup snapshot '{snapshot.snapshot_id}' is already complete; resume is not needed."
         )
     return resolved_policy
@@ -317,7 +345,15 @@ def _resume_new_artifact(
     now: datetime,
     backup_connection: _connection.ResolvedBackupConnection,
 ) -> tuple[Any, Path]:
-    """Build the dump artifact for one found on disk or captured during resume."""
+    """Build a new dump artifact during resume.
+
+    A dump left on disk without a recorded artifact is refused because its
+    capture-time migration identity cannot be proven.  The source purge
+    history is read before the new dump is written, so a refusal leaves the
+    database directory empty and a later resume can retry once the history is
+    readable; reading here also keeps the recorded history aligned with the
+    dump this attempt creates.
+    """
     candidate_dump_files = sorted(
         path for path in database_directory.iterdir() if path.is_file()
     )
@@ -326,27 +362,19 @@ def _resume_new_artifact(
             f"Cannot resume snapshot '{snapshot.snapshot_id}' because multiple database dump candidates were found."
         )
 
-    database_server_version: str | None = None
-    database_server_major: int | None = None
-    dump_client_version: str | None = None
-    dump_client_major: int | None = None
-
     if candidate_dump_files:
-        local_path = candidate_dump_files[0]
-        _primitives._ensure_private_file(local_path)
-        backup_format = _recovery._detect_restore_file_format(local_path)
-        if backup_format == "pg_dump_custom":
-            (
-                database_server_version,
-                database_server_major,
-                dump_client_version,
-                dump_client_major,
-            ) = _metadata._require_postgresql_18_contract(
-                database_engine=engine,
-                executable="pg_dump",
-                operation="backup capture resume",
-            )
-    else:
+        raise _primitives.BackupError(
+            f"Cannot resume snapshot '{snapshot.snapshot_id}' because its existing "
+            "database dump was created before its migration identity was recorded; "
+            "capture a new snapshot instead."
+        )
+
+    source_database_identity = _metadata._source_database_identity(
+        django.db.connections["default"].settings_dict
+    )
+    source_purge_history = _metadata._collect_source_purge_history()
+
+    try:
         (
             local_path,
             backup_format,
@@ -364,6 +392,13 @@ def _resume_new_artifact(
             operation="backup capture resume",
             backup_connection=backup_connection,
         )
+    except Exception as exc:
+        if isinstance(exc, _SAFE_CAPTURE_EXCEPTIONS):
+            # Keep the safe class and add the validated resume snapshot id.
+            raise _capture_refusal_with_snapshot(
+                snapshot, exc, stage="Snapshot resume failed"
+            ) from exc
+        raise
 
     checksum = _primitives._compute_sha256(local_path)
     size_bytes = local_path.stat().st_size
@@ -377,6 +412,8 @@ def _resume_new_artifact(
         database_server_major=database_server_major,
         dump_client_version=dump_client_version,
         dump_client_major=dump_client_major,
+        source_database_identity=source_database_identity,
+        source_purge_history=source_purge_history,
     )
     metadata["snapshot_id"] = snapshot.snapshot_id
     if snapshot.remote_root_key:
@@ -410,7 +447,13 @@ def _resume_new_artifact(
 def _resume_existing_artifact(
     artifact: Any, snapshot: Any, resolved_policy: BackupPolicySnapshot
 ) -> Path:
-    """Validate and refresh an existing authoritative dump artifact on resume."""
+    """Validate and refresh an existing authoritative dump artifact on resume.
+
+    A resumed artifact must already record the capture-carried source identity
+    and purge history.  A pre-feature artifact records neither, and resume-time
+    state cannot prove what the reused dump predates, so its reuse is refused
+    rather than relabeled with values read now.
+    """
     if artifact.status == "deleted":
         raise _primitives.BackupError(
             f"Cannot resume snapshot '{snapshot.snapshot_id}' because its authoritative dump artifact has been deleted."
@@ -422,7 +465,7 @@ def _resume_existing_artifact(
             f"Cannot resume snapshot '{snapshot.snapshot_id}' because the original authoritative dump file is missing."
         )
 
-    validation_issues = _recovery._collect_local_backup_validation_issues(
+    validation_issues = _collect_local_backup_validation_issues(
         local_path,
         backup_format=artifact.backup_format,
         expected_checksum=artifact.checksum_sha256,
@@ -446,6 +489,21 @@ def _resume_existing_artifact(
     ):
         artifact.status = "ready"
         update_fields.append("status")
+
+    metadata = (
+        artifact.metadata_json if isinstance(artifact.metadata_json, dict) else {}
+    )
+    if (
+        _metadata.SOURCE_DATABASE_IDENTITY_KEY not in metadata
+        or _metadata.SOURCE_PURGE_HISTORY_KEY not in metadata
+    ):
+        raise _primitives.BackupConfigurationError(
+            "Cannot resume snapshot "
+            f"'{snapshot.snapshot_id}' because its authoritative dump artifact "
+            "records no capture-time source database identity and purge history; "
+            "capture a new snapshot instead."
+        )
+
     if update_fields:
         _persistence.save_artifact(
             artifact, update_fields=[*update_fields, "updated_at"]
@@ -494,23 +552,18 @@ def _resume_backup_capture(
         snapshot_root = Path(snapshot.local_root_path)
         _primitives._ensure_private_directory(snapshot_root.parent)
         _primitives._ensure_private_directory(snapshot_root)
-        database_directory = (
-            snapshot_root / _primitives._SNAPSHOT_DATABASE_DIRECTORY_NAME
-        )
+        database_directory = snapshot_root / _primitives._SNAPSHOT_DB_DIRECTORY_NAME
         _primitives._ensure_private_directory(database_directory)
 
-        backup_connection = _connection._resolve_backup_connection(
-            django.db.connections["default"].settings_dict
-        )
-        engine = str(backup_connection.settings.get("ENGINE", ""))
-        database_name = str(backup_connection.settings.get("NAME", ""))
         artifact = snapshot.authoritative_dump
 
         if artifact is None:
-            _connection._ensure_backup_connection_is_privileged(
-                backup_connection,
+            backup_connection = _connection.resolve_guarded_backup_connection(
+                django.db.connections["default"].settings_dict,
                 operation="capture",
             )
+            engine = str(backup_connection.settings.get("ENGINE", ""))
+            database_name = str(backup_connection.settings.get("NAME", ""))
             artifact, local_path = _resume_new_artifact(
                 snapshot,
                 database_directory,
@@ -586,23 +639,19 @@ def create_backup(
     _primitives._ensure_private_directory(local_directory)
 
     with _lock._backup_creation_lock(local_directory, now=backup_started_at):
-        backup_connection = _connection._resolve_backup_connection(
-            django.db.connections["default"].settings_dict
+        default_connection_settings = django.db.connections["default"].settings_dict
+        backup_connection = _connection.resolve_guarded_backup_connection(
+            default_connection_settings,
+            operation="capture",
         )
         engine = str(backup_connection.settings.get("ENGINE", ""))
         database_name = str(backup_connection.settings.get("NAME", ""))
-        _connection._ensure_backup_connection_is_privileged(
-            backup_connection,
-            operation="capture",
-        )
         previous_failure_note = ""
         snapshot_id = _primitives._mint_snapshot_id()
         snapshot_root = _paths._build_snapshot_local_root(resolved_policy, snapshot_id)
         _primitives._ensure_private_directory(snapshot_root.parent)
         _primitives._ensure_private_directory(snapshot_root)
-        database_directory = (
-            snapshot_root / _primitives._SNAPSHOT_DATABASE_DIRECTORY_NAME
-        )
+        database_directory = snapshot_root / _primitives._SNAPSHOT_DB_DIRECTORY_NAME
         _primitives._ensure_private_directory(database_directory)
         snapshot = _persistence.create_snapshot(
             snapshot_id=snapshot_id,
@@ -618,6 +667,10 @@ def create_backup(
         )
 
         try:
+            source_database_identity = _metadata._source_database_identity(
+                default_connection_settings
+            )
+            source_purge_history = _metadata._collect_source_purge_history()
             (
                 local_path,
                 backup_format,
@@ -642,6 +695,11 @@ def create_backup(
                 snapshot,
                 failure_note=f"snapshot preparation failed: {exc}",
             )
+            if isinstance(exc, _SAFE_CAPTURE_EXCEPTIONS):
+                # Keep the classified stage/exit and add the snapshot identity.
+                raise _capture_refusal_with_snapshot(
+                    snapshot, exc, stage="Snapshot capture failed"
+                ) from exc
             raise _primitives.BackupError(
                 f"Snapshot capture failed for snapshot '{snapshot.snapshot_id}': {exc}"
             ) from exc
@@ -674,6 +732,8 @@ def create_backup(
                 database_server_major=database_server_major,
                 dump_client_version=dump_client_version,
                 dump_client_major=dump_client_major,
+                source_database_identity=source_database_identity,
+                source_purge_history=source_purge_history,
             )
             metadata["snapshot_id"] = snapshot.snapshot_id
             if snapshot.remote_root_key:

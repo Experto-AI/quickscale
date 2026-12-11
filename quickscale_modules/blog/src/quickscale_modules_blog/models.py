@@ -16,9 +16,10 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import slugify
 from markdownx.models import MarkdownxField
-from PIL import Image, UnidentifiedImageError
+from PIL import Image
 
-from quickscale_modules_orgs.models import TenantModel
+from quickscale_core.runtime import Seo, build_seo
+from quickscale_modules_orgs.models import TenantModel, prepare_publication_state
 
 from . import _storage
 
@@ -91,44 +92,21 @@ def _prepare_thumbnail_image(image: Image.Image, image_format: str) -> Image.Ima
     return image
 
 
-#: the fixed extension for each Pillow format, so the stored name never
-#: takes its extension from the client-supplied filename.  Mirrors storage's
-#: map, which the builder cannot use when storage is not installed.
-_IMAGE_EXTENSION_BY_FORMAT: dict[str, str] = {
-    "JPEG": ".jpg",
-    "PNG": ".png",
-    "WEBP": ".webp",
-    "GIF": ".gif",
-}
-
-
 def _content_image_format(content: Any) -> str | None:
     """Return the Pillow format of an incoming upload, or ``None`` if unreadable."""
-    if content is None:
-        return None
     try:
-        content.seek(0)
-        with Image.open(content) as image:
-            image_format = str(image.format or "").upper()
-    except (
-        Image.DecompressionBombError,
-        UnidentifiedImageError,
-        OSError,
-        ValueError,
-    ):
+        return _storage.media_helpers().detect_image_format(content)
+    except _storage.media_helpers().StorageError:
         return None
-    finally:
-        content.seek(0)
-    return image_format or None
 
 
-class _BlogMediaAssetFile(ImageFieldFile):
-    """FieldFile that records a new upload's validated format.
+class _BlogImageFieldFile(ImageFieldFile):
+    """FieldFile that records a new upload's decoded format.
 
     ``FieldFile.save`` receives the bytes in every flow — model assignment and
     a direct ``instance.file.save(name, content)`` — while ``upload_to``
     receives only the instance and the client filename.  This hook has the
-    bytes, so it records the format for the filename builder to map; an upload
+    bytes, so it records the format for the filename builders to map; an upload
     Pillow cannot read records ``None`` and is stored as ``.bin``.
     """
 
@@ -139,38 +117,157 @@ class _BlogMediaAssetFile(ImageFieldFile):
         super().save(name, content, save=save)
 
 
-class BlogMediaAssetImageField(models.ImageField):
-    """Public ``ImageField`` for ``BlogMediaAsset.file`` with the recording FieldFile.
+class BlogImageField(models.ImageField):
+    """Public image field that records each new upload's decoded format.
 
-    The module's ``0001_initial`` names this class, so its import path and
-    constructor surface are a stability promise; the recording FieldFile
-    supplies the upload's validated Pillow format to the filename builder.
+    The owner-aware path builders need a server-side validated format to pick
+    the stored extension; ``FieldFile`` is where the bytes are available, so
+    the field records them for ``upload_to``.  ``BlogMediaAssetImageField``
+    subclasses this field because ``0001_initial`` names that public class for
+    ``BlogMediaAsset.file`` and keeps it as a stability promise.
     """
 
-    attr_class = _BlogMediaAssetFile
+    attr_class = _BlogImageFieldFile
+
+
+class BlogMediaAssetImageField(BlogImageField):
+    """Public ``ImageField`` for ``BlogMediaAsset.file`` named by ``0001_initial``."""
+
+
+def _owner_identifier(owner: Any) -> str:
+    """Return a path-safe identity for a saved owner instance or primary key."""
+    try:
+        return _storage.media_helpers().media_owner_identifier(owner, strict=True)
+    except _storage.media_helpers().StorageError as error:
+        raise ValueError(str(error)) from error
+
+
+def _owner_reference(instance: Any, field_name: str) -> Any:
+    """Return the cached related owner, else the instance's foreign-key id."""
+    return _storage.media_helpers().media_owner_reference(
+        instance, field_name=field_name
+    )
+
+
+def _owner_segment(owner_kind: str, owner_id: Any) -> str:
+    """Return the leading ``org/<id>`` or ``user/<id>`` segment."""
+    try:
+        return _storage.media_helpers().media_owner_segment(
+            owner_kind=owner_kind, owner=owner_id, strict=True
+        )
+    except _storage.media_helpers().StorageError as error:
+        raise ValueError(str(error)) from error
+
+
+def _validated_image_format(instance: Any, field_name: str) -> str | None:
+    """Return the decoded format the field's ``FieldFile`` recorded, if any."""
+    return getattr(getattr(instance, field_name, None), "_validated_image_format", None)
+
+
+def _local_upload_path(
+    module_name: str,
+    asset_kind: str,
+    filename: str,
+    *,
+    owner_kind: str,
+    owner_id: Any,
+    image_format: str | None,
+) -> str:
+    """Build the owner-scoped path while storage is switched off.
+
+    Mirrors storage's builder layout so enabling storage does not move an
+    upload to a different owner prefix.
+    """
+    extension = _storage.media_helpers().image_extension_for_format(image_format)
+    stem = slugify(Path(filename).stem) or "image"
+    segment = _owner_segment(owner_kind, owner_id)
+    return (
+        f"{segment}/{module_name}/{asset_kind}/"
+        f"{timezone.now():%Y/%m}/{stem}-{uuid4().hex[:12]}{extension}"
+    )
+
+
+def _owner_aware_upload_path(
+    instance: Any,
+    filename: str,
+    *,
+    field_name: str,
+    module_name: str,
+    asset_kind: str,
+    owner_kind: str,
+    owner_id: Any,
+) -> str:
+    """Build one upload path through storage, or its local mirror when off."""
+    image_format = _validated_image_format(instance, field_name)
+    services = _storage.storage_services()
+    if services is not None:
+        if owner_kind == "org":
+            return services.build_upload_path(
+                module_name,
+                asset_kind=asset_kind,
+                filename=filename,
+                image_format=image_format,
+                organization=owner_id,
+            )
+        return services.build_user_upload_path(
+            module_name,
+            asset_kind=asset_kind,
+            filename=filename,
+            image_format=image_format,
+            user=owner_id,
+        )
+
+    return _local_upload_path(
+        module_name,
+        asset_kind,
+        filename,
+        owner_kind=owner_kind,
+        owner_id=owner_id,
+        image_format=image_format,
+    )
 
 
 def blog_media_upload_to(instance: "BlogMediaAsset", filename: str) -> str:
-    """Build a stable, collision-resistant upload path for blog media assets.
+    """Build an organization-owned upload path for blog media assets.
 
-    the stored extension is the fixed mapping of the format Pillow
-    read from the upload, never the client-supplied filename's suffix.
+    The stored extension is the fixed mapping of the format Pillow read from
+    the upload, never the client-supplied filename's suffix.
     """
-    image_format = getattr(
-        getattr(instance, "file", None), "_validated_image_format", None
+    return _owner_aware_upload_path(
+        instance,
+        filename,
+        field_name="file",
+        module_name="blog",
+        asset_kind="uploads",
+        owner_kind="org",
+        owner_id=_owner_reference(instance, "organization"),
     )
-    services = _storage.storage_services()
-    if services is not None:
-        return services.build_upload_path(
-            "blog",
-            asset_kind="uploads",
-            filename=filename,
-            image_format=image_format,
-        )
 
-    extension = _IMAGE_EXTENSION_BY_FORMAT.get(image_format or "", ".bin")
-    stem = slugify(Path(filename).stem) or "image"
-    return f"blog/uploads/{timezone.now():%Y/%m}/{stem}-{uuid4().hex[:12]}{extension}"
+
+def blog_featured_image_upload_to(instance: "Post", filename: str) -> str:
+    """Build an organization-owned upload path for a post's featured image."""
+    return _owner_aware_upload_path(
+        instance,
+        filename,
+        field_name="featured_image",
+        module_name="blog",
+        asset_kind="images",
+        owner_kind="org",
+        owner_id=_owner_reference(instance, "organization"),
+    )
+
+
+def blog_avatar_upload_to(instance: "AuthorProfile", filename: str) -> str:
+    """Build a user-owned upload path for an author avatar."""
+    return _owner_aware_upload_path(
+        instance,
+        filename,
+        field_name="avatar",
+        module_name="blog",
+        asset_kind="avatars",
+        owner_kind="user",
+        owner_id=_owner_reference(instance, "user"),
+    )
 
 
 class Category(TenantModel):
@@ -212,6 +309,14 @@ class Category(TenantModel):
         """Return the flat route URL for this category."""
         return reverse("quickscale_blog:category_list", kwargs={"slug": self.slug})
 
+    def get_seo(self) -> Seo:
+        """Return this category page's SEO context, canonical relative."""
+        return build_seo(
+            self.name,
+            description=self.description,
+            canonical=self.get_absolute_url(),
+        )
+
 
 class Tag(TenantModel):
     """Blog post tag"""
@@ -245,6 +350,10 @@ class Tag(TenantModel):
         """Return the flat route URL for this tag."""
         return reverse("quickscale_blog:tag_list", kwargs={"slug": self.slug})
 
+    def get_seo(self) -> Seo:
+        """Return this tag page's SEO context, canonical relative."""
+        return build_seo(self.name, canonical=self.get_absolute_url())
+
 
 class AuthorProfile(models.Model):
     """Extended profile for blog post authors
@@ -260,8 +369,8 @@ class AuthorProfile(models.Model):
         related_name="quickscale_blog_author_profile",
     )
     bio = models.TextField(blank=True, help_text="Author biography")
-    avatar = models.ImageField(
-        upload_to="blog/avatars/",
+    avatar = BlogImageField(
+        upload_to=blog_avatar_upload_to,
         blank=True,
         null=True,
         help_text="Author profile picture",
@@ -341,8 +450,8 @@ class Post(TenantModel):
         blank=True,
         help_text="Short excerpt (auto-generated from content if not provided)",
     )
-    featured_image = models.ImageField(
-        upload_to="blog/images/",
+    featured_image = BlogImageField(
+        upload_to=blog_featured_image_upload_to,
         blank=True,
         null=True,
         help_text="Featured image for the post",
@@ -366,6 +475,8 @@ class Post(TenantModel):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     published_at = models.DateTimeField(null=True, blank=True)
+    ever_published = models.BooleanField(default=False, editable=False)
+    slug_history = models.JSONField(default=list, editable=False)
 
     class Meta(TenantModel.Meta):
         ordering = ["-published_at", "-created_at"]
@@ -385,21 +496,53 @@ class Post(TenantModel):
         return self.title
 
     def save(self, *args, **kwargs) -> None:  # type: ignore[no-untyped-def]
-        """Auto-generate slug and excerpt if not provided"""
-        if not self.slug:
-            self.slug = slugify(self.title)
+        """Auto-generate slug and excerpt when their source is in this save."""
+        update_fields = kwargs.get("update_fields")
+        if update_fields is not None:
+            update_fields = set(update_fields)
+            if not update_fields:
+                # Django skips this save; leave the in-memory instance alone.
+                kwargs["update_fields"] = update_fields
+                super().save(*args, **kwargs)
+                return
 
-        # Set published_at when status changes to published
-        if self.status == self.Status.PUBLISHED and not self.published_at:
-            self.published_at = timezone.now()
+        if not self.slug and (
+            update_fields is None or "title" in update_fields or "slug" in update_fields
+        ):
+            generated_slug = slugify(self.title)
+            if generated_slug != self.slug:
+                self.slug = generated_slug
+                if update_fields is not None:
+                    update_fields.add("slug")
+
+        update_fields = prepare_publication_state(
+            self,
+            update_fields,
+            published_value=self.Status.PUBLISHED,
+        )
 
         # Auto-generate excerpt from content if not provided
-        if not self.excerpt and self.content:
+        if (
+            not self.excerpt
+            and self.content
+            and (
+                update_fields is None
+                or "content" in update_fields
+                or "excerpt" in update_fields
+            )
+        ):
             # Remove markdown formatting for excerpt
             plain_text = self.content.replace("#", "").replace("*", "").replace("`", "")
-            self.excerpt = (
+            generated_excerpt = (
                 plain_text[:300] + "..." if len(plain_text) > 300 else plain_text
             )
+            if generated_excerpt != self.excerpt:
+                self.excerpt = generated_excerpt
+                if update_fields is not None:
+                    update_fields.add("excerpt")
+
+        if update_fields is not None:
+            kwargs["update_fields"] = update_fields
 
         super().save(*args, **kwargs)
 
@@ -417,10 +560,30 @@ class Post(TenantModel):
             return ""
         return _build_public_media_url(str(self.featured_image.name))
 
+    def get_seo(self) -> Seo:
+        """Return this post's page SEO context, canonical relative."""
+        return build_seo(
+            self.title,
+            description=self.excerpt,
+            canonical=self.get_absolute_url(),
+            image=self.get_featured_image_url(),
+            og_type="article",
+        )
+
     def _get_thumbnail_name(self, size: str) -> str:
-        """Return the storage-relative thumbnail name for a given size."""
+        """Return the storage-relative thumbnail name for a given size.
+
+        A pre-owner original keeps its stored name and stays readable, but a
+        derivative written now is a new object, so it lands under the post's
+        organization prefix instead of recreating an unowned key.
+        """
         file_name = str(self.featured_image.name)
         directory, filename = posixpath.split(file_name)
+        if file_name.split("/", 1)[0] not in {"org", "user"}:
+            directory = posixpath.join(
+                _owner_segment("org", _owner_reference(self, "organization")),
+                "blog/images",
+            )
         stem, extension = posixpath.splitext(filename)
         return posixpath.join(
             directory,

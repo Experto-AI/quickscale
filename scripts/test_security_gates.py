@@ -8,10 +8,8 @@ requiring network access or rerunning the scanners.
 from __future__ import annotations
 
 import hashlib
-import io
 import json
 import sys
-import tarfile
 import tomllib
 from pathlib import Path
 
@@ -29,9 +27,22 @@ from scripts.check_security_gates import (
     _load_suppressions,
     _lock_inventory,
     _probe_lock,
-    _safe_archive_members,
     strict_json,
 )
+
+
+@pytest.fixture(autouse=True)
+def _isolated_cache(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Keep every security-gate cache write inside the test's temporary directory."""
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+
+
+def _prime_trivy_database() -> None:
+    """Write a fresh completion marker and database so no refresh is attempted."""
+    cache = trivy_module._database_cache_directory()
+    (cache / "db").mkdir(parents=True, exist_ok=True)
+    (cache / "db" / "trivy.db").write_bytes(b"database")
+    (cache / trivy_module.DATABASE_MARKER_NAME).touch()
 
 
 def test_strict_json_rejects_duplicate_keys() -> None:
@@ -44,34 +55,6 @@ def test_strict_json_rejects_trailing_data() -> None:
     """Trailing JSON data must fail closed."""
     with pytest.raises(GateError, match="malformed JSON"):
         strict_json('{"ok": true}\nfalse', source="probe")
-
-
-def test_archive_member_path_traversal_is_rejected(tmp_path: Path) -> None:
-    """Trivy archives may not write outside their extraction directory."""
-    archive = tarfile.open(fileobj=io.BytesIO(), mode="w")
-    member = tarfile.TarInfo("../../outside")
-    member.size = 1
-    archive.addfile(member, io.BytesIO(b"x"))
-    try:
-        with pytest.raises(GateError, match="escapes extraction directory"):
-            _safe_archive_members(archive, tmp_path)
-    finally:
-        archive.close()
-
-
-def test_archive_symlink_is_rejected(tmp_path: Path) -> None:
-    """Trivy archives may not install symlink members."""
-    archive = tarfile.open(fileobj=io.BytesIO(), mode="w")
-    archive.addfile(tarfile.TarInfo("trivy"))
-    member = tarfile.TarInfo("link")
-    member.type = tarfile.SYMTYPE
-    member.linkname = "/etc/passwd"
-    archive.addfile(member)
-    try:
-        with pytest.raises(GateError, match="unsafe Trivy archive member"):
-            _safe_archive_members(archive, tmp_path)
-    finally:
-        archive.close()
 
 
 def test_probe_lock_is_parseable_and_contains_exact_probe_package(tmp_path: Path) -> None:
@@ -92,7 +75,13 @@ def test_lock_inventory_uses_dev_only_sentinel() -> None:
 def test_source_roots_discover_every_shipped_module() -> None:
     """Bandit scan roots derive from the module workspace manifests (rule 37)."""
     roots = gates._source_roots()
-    for package in ("quickscale", "quickscale_cli", "quickscale_core", "quickscale_devtools"):
+    for package in (
+        "quickscale",
+        "quickscale_cli",
+        "quickscale_core",
+        "quickscale_devtools",
+        "quickscale_ui",
+    ):
         assert ROOT / package / "src" in roots
     discovered = {
         entry
@@ -114,25 +103,201 @@ def test_source_roots_reject_incomplete_module_directory(
         gates._discover_module_source_roots()
 
 
-def test_adjudication_ignores_unrelated_scanner_entries() -> None:
-    """A static run must not fail because dependency suppressions are unused."""
+def _bandit_finding_for_entry(entry: dict) -> dict:
+    """Return a realistic finding the ledger entry must account for."""
+    if entry["code_identity"] == adjudication.FILE_SCOPE:
+        line = 10_000
+        fingerprint = hashlib.sha256(
+            f"bandit|{entry['project']}|{entry['path']}|{entry['finding_id']}|line={line}".encode()
+        ).hexdigest()
+    else:
+        line = int(entry["code_identity"].removeprefix("line="))
+        fingerprint = entry["fingerprint"]
+    return {
+        "scanner": "bandit",
+        "finding_id": entry["finding_id"],
+        "project": entry["project"],
+        "path": entry["path"],
+        "code_identity": f"line={line}",
+        "fingerprint": fingerprint,
+    }
+
+
+def _kit_entry(finding_id: str = "B308") -> dict:
+    return next(
+        entry
+        for entry in _load_suppressions()
+        if entry["project"] == adjudication.KIT_PROJECT and entry["finding_id"] == finding_id
+    )
+
+
+def _write_ledger(path: Path, *entries: dict) -> None:
+    path.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "description": "probe",
+                "suppressions": list(entries),
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def test_adjudication_accounts_for_every_ledger_entry() -> None:
+    """Every ledger entry accounts for a realistic finding, file-keyed kit entries included."""
     findings = [
-        {
-            "scanner": entry["scanner"],
-            "finding_id": entry["finding_id"],
-            "project": entry["project"],
-            "path": entry["path"],
-            "package": entry["package"],
-            "installed_version": entry["installed_version"],
-            "code_identity": entry["code_identity"],
-            "fingerprint": entry["fingerprint"],
-        }
+        _bandit_finding_for_entry(entry)
         for entry in _load_suppressions()
         if entry["scanner"] == "bandit"
     ]
     unsuppressed, suppressed = _adjudicate(findings, executed_scanners={"bandit"})
     assert unsuppressed == []
     assert suppressed == findings
+
+
+def test_kit_suppressions_are_keyed_by_file_and_test_id() -> None:
+    """The kit ledger has one file-keyed entry per file and Bandit test ID."""
+    kit_entries = [
+        entry for entry in _load_suppressions() if entry["project"] == adjudication.KIT_PROJECT
+    ]
+    assert kit_entries
+    assert {entry["code_identity"] for entry in kit_entries} == {adjudication.FILE_SCOPE}
+    identities = [(entry["path"], entry["finding_id"]) for entry in kit_entries]
+    assert len(identities) == len(set(identities))
+
+
+def test_file_keyed_suppression_survives_a_line_shift(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Moving a suppressed kit line needs no ledger edit."""
+    entry = _kit_entry()
+    monkeypatch.setattr(adjudication, "_load_suppressions", lambda: [entry])
+    finding = {
+        "scanner": "bandit",
+        "finding_id": entry["finding_id"],
+        "project": entry["project"],
+        "path": entry["path"],
+        "code_identity": "line=9999",
+        "fingerprint": "shifted-line",
+    }
+    unsuppressed, suppressed = _adjudicate([finding], executed_scanners={"bandit"})
+    assert unsuppressed == []
+    assert suppressed == [finding]
+
+
+def test_file_keyed_suppression_accounts_for_multiple_findings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One file-keyed entry may cover several findings of its rule in the file."""
+    entry = _kit_entry()
+    monkeypatch.setattr(adjudication, "_load_suppressions", lambda: [entry])
+    findings = [
+        {
+            "scanner": "bandit",
+            "finding_id": entry["finding_id"],
+            "project": entry["project"],
+            "path": entry["path"],
+            "code_identity": f"line={line}",
+            "fingerprint": f"line-{line}",
+        }
+        for line in (10, 20, 30)
+    ]
+    unsuppressed, suppressed = _adjudicate(findings, executed_scanners={"bandit"})
+    assert unsuppressed == []
+    assert suppressed == findings
+
+
+def test_file_keyed_suppression_does_not_cover_a_new_test_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A finding of another Bandit rule in the same file is still unsuppressed."""
+    entry = _kit_entry()
+    monkeypatch.setattr(adjudication, "_load_suppressions", lambda: [entry])
+    suppressed_finding = {
+        "scanner": "bandit",
+        "finding_id": entry["finding_id"],
+        "project": entry["project"],
+        "path": entry["path"],
+        "code_identity": "line=1",
+        "fingerprint": "suppressed",
+    }
+    new_finding = {
+        "scanner": "bandit",
+        "finding_id": "B602",
+        "project": entry["project"],
+        "path": entry["path"],
+        "code_identity": "line=2",
+        "fingerprint": "new",
+    }
+    unsuppressed, suppressed = _adjudicate(
+        [suppressed_finding, new_finding], executed_scanners={"bandit"}
+    )
+    assert unsuppressed == [new_finding]
+    assert suppressed == [suppressed_finding]
+
+
+def test_static_gate_fails_on_a_new_finding_in_a_suppressed_file(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The gate reports an unledgered rule even beside a file-keyed suppression."""
+    entry = _kit_entry()
+    monkeypatch.setattr(adjudication, "_load_suppressions", lambda: [entry])
+    suppressed_finding = {
+        "scanner": "bandit",
+        "finding_id": entry["finding_id"],
+        "project": entry["project"],
+        "path": entry["path"],
+        "code_identity": "line=1",
+        "fingerprint": "suppressed",
+    }
+    new_finding = {
+        "scanner": "bandit",
+        "finding_id": "B602",
+        "project": entry["project"],
+        "path": entry["path"],
+        "code_identity": "line=2",
+        "fingerprint": "new",
+    }
+    monkeypatch.setattr(
+        bandit_module, "_bandit_scan", lambda: ([suppressed_finding, new_finding], {})
+    )
+    with pytest.raises(GateError, match="B602"):
+        gates.static_gate()
+
+
+def test_adjudication_rejects_a_stale_file_keyed_entry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A file-keyed suppression that matches no finding is an infrastructure failure."""
+    entry = _kit_entry()
+    monkeypatch.setattr(adjudication, "_load_suppressions", lambda: [entry])
+    with pytest.raises(GateError, match="suppression cardinality failure"):
+        _adjudicate([], executed_scanners={"bandit"})
+
+
+def test_load_suppressions_refuses_a_line_keyed_kit_entry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A new line-pinned quickscale_ui entry is refused in favor of the file form."""
+    entry = dict(_kit_entry(), code_identity="line=350")
+    path = tmp_path / "suppressions.json"
+    _write_ledger(path, entry)
+    monkeypatch.setattr(adjudication, "SUPPRESSIONS_PATH", path)
+    with pytest.raises(GateError, match="keyed by file and test ID"):
+        _load_suppressions()
+
+
+def test_load_suppressions_refuses_a_file_entry_with_a_foreign_fingerprint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A file-keyed entry's fingerprint must match its canonical file identity."""
+    entry = dict(_kit_entry(), fingerprint="foreign")
+    path = tmp_path / "suppressions.json"
+    _write_ledger(path, entry)
+    monkeypatch.setattr(adjudication, "SUPPRESSIONS_PATH", path)
+    with pytest.raises(GateError, match="fingerprint does not match"):
+        _load_suppressions()
 
 
 def test_adjudication_rejects_stale_entries(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -177,6 +342,7 @@ def test_adjudication_rejects_stale_entry_when_scanner_is_clean(
 
 def test_trivy_scan_accepts_clean_report(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """A valid clean report returns no findings and preserves scan evidence."""
+    _prime_trivy_database()
     report = {
         "SchemaVersion": 2,
         "Trivy": {"Version": "0.74.0"},
@@ -207,6 +373,7 @@ def test_trivy_scan_rejects_infrastructure_exit(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """Unexpected scanner exits are infrastructure failures, not findings."""
+    _prime_trivy_database()
     monkeypatch.setattr(trivy_module, "_lock_inventory", lambda _path: (set(), "sentinel", False))
     monkeypatch.setattr(
         support,
@@ -217,21 +384,30 @@ def test_trivy_scan_rejects_infrastructure_exit(
         gates._trivy_scan(Path("trivy"), "probe", tmp_path / "poetry.lock")
 
 
-def test_trivy_acquisition_rejects_wrong_checksum(
+def test_trivy_version_check_keeps_the_version_only_command(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Trivy bytes must match the committed release digest before extraction."""
-    payload = b"not a Trivy archive"
+    """The pinned CLI rejects scan flags on --version, so the check stays minimal."""
+    commands: list[list[str]] = []
+
+    def _run(argv: list[str], **_kwargs: object) -> support.Completed:
+        commands.append(list(argv))
+        return support.Completed(0, "Version: 0.74.0\n", "")
+
+    monkeypatch.setattr(support, "acquire_verified_archive", lambda **_kwargs: Path("archive"))
     monkeypatch.setattr(
-        trivy_module, "_download", lambda _url, destination: destination.write_bytes(payload)
+        support, "extract_archive_executable", lambda *_args, **_kwargs: Path("trivy")
     )
-    monkeypatch.setattr(
-        trivy_module,
-        "_trivy_asset",
-        lambda: ("trivy_0.74.0_Linux-64bit.tar.gz", hashlib.sha256(b"different").hexdigest()),
-    )
-    with pytest.raises(GateError, match="checksum mismatch"):
-        gates.acquire_trivy()
+    monkeypatch.setattr(support, "run_command", _run)
+    assert gates.acquire_trivy() == Path("trivy")
+    assert commands == [
+        [
+            "trivy",
+            "--version",
+            "--cache-dir",
+            str(trivy_module._database_cache_directory()),
+        ]
+    ]
 
 
 @pytest.mark.parametrize(

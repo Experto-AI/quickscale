@@ -31,8 +31,8 @@ _EXPECTED_DEFAULTS: dict[str, object] = {
     "remote_prefix": "backups/private",
     "remote_endpoint_url": "",
     "remote_region_name": "",
-    "remote_access_key_id_env_var": "QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID",
-    "remote_secret_access_key_env_var": "QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY",
+    "remote_access_key_id_env_var": "QS_BACKUPS_REMOTE_ACCESS_KEY_ID",
+    "remote_secret_access_key_env_var": "QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY",
     "automation_enabled": False,
     "schedule": "0 2 * * *",
 }
@@ -71,11 +71,8 @@ class TestManifestDeclaration:
 
     def test_env_var_defaults_name_the_conventional_variables(self) -> None:
         defaults = _manifest().get_defaults()
-        assert defaults[_ACCESS_KEY_OPTION] == "QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID"
-        assert (
-            defaults[_SECRET_KEY_OPTION]
-            == "QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY"
-        )
+        assert defaults[_ACCESS_KEY_OPTION] == "QS_BACKUPS_REMOTE_ACCESS_KEY_ID"
+        assert defaults[_SECRET_KEY_OPTION] == "QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY"
 
     def test_target_mode_choices_are_declared(self) -> None:
         option = _manifest().get_option("target_mode")
@@ -115,13 +112,40 @@ class TestManifestDeclaration:
         access_pattern = access_option.validation.get("pattern", "")
         # The access-key option keeps the literal-AWS-key guard in its pattern.
         assert "AKIA" in access_pattern and "ASIA" in access_pattern
-        assert secret_option.validation.get("pattern") == "^(?:[A-Z][A-Z0-9_]*)?$"
+        secret_pattern = secret_option.validation.get("pattern", "")
+        # A custom name may not use a shape the startup guard refuses.
+        assert "QUICKSCALE_" in secret_pattern
+        assert "_DATABASE_" in secret_pattern
 
     def test_retired_raw_secret_keys_are_declared(self) -> None:
         retired = _manifest().retired_options
         assert set(retired) == set(_RETIRED_OPTIONS)
         assert "remote_access_key_id_env_var" in retired["remote_access_key_id"]
         assert "remote_secret_access_key_env_var" in retired["remote_secret_access_key"]
+
+    def test_retired_credential_defaults_are_excluded(self) -> None:
+        access_option = _manifest().get_option(_ACCESS_KEY_OPTION)
+        secret_option = _manifest().get_option(_SECRET_KEY_OPTION)
+        assert access_option is not None
+        assert secret_option is not None
+        assert access_option.validation.get("excludes") == {
+            "values": ["QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID"]
+        }
+        assert secret_option.validation.get("excludes") == {
+            "values": ["QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY"]
+        }
+
+    def test_retired_setting_names_are_declared(self) -> None:
+        retired = _manifest().retired_settings
+        assert len(retired) == 15
+        assert "QUICKSCALE_BACKUPS_ENABLED" in retired
+        assert "QS_BACKUPS_ENABLED" in retired["QUICKSCALE_BACKUPS_ENABLED"]
+        assert "QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID" in retired
+        assert (
+            "QS_BACKUPS_REMOTE_ACCESS_KEY_ID"
+            in retired["QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID"]
+        )
+        assert "QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY" in retired
 
     def test_normalization_rules_are_declared(self) -> None:
         derivations = _manifest().option_derivations
@@ -258,6 +282,25 @@ class TestBackupsValidation:
         )
         assert len(issues) == 1
         assert "must match pattern" in issues[0]
+
+    @pytest.mark.parametrize(
+        ("option_name", "retired_name"),
+        [
+            (_ACCESS_KEY_OPTION, "QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID"),
+            (_SECRET_KEY_OPTION, "QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY"),
+        ],
+    )
+    def test_retired_credential_defaults_are_refused(
+        self, option_name: str, retired_name: str
+    ) -> None:
+        issues = validate_module_options(
+            _manifest(), {**_private_remote(), option_name: retired_name}
+        )
+        assert len(issues) == 2
+        assert any("must match pattern" in issue for issue in issues)
+        assert any(
+            "must not be one of" in issue and retired_name in issue for issue in issues
+        )
 
     def test_secret_option_accepts_an_aws_shaped_name(self) -> None:
         """The literal-key guard applies to the access-key option only."""

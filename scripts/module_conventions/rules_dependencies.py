@@ -36,7 +36,7 @@ from scripts.module_conventions._dependencies_manifests import (
     _required_module_findings,
 )
 from scripts.module_conventions._dependencies_secrets import (
-    CORE_RUNTIME_ROLE_ENV_VARS,
+    BACKUPS_RESTORE_GATE_ENV_VAR,
     _environ_references,
 )
 from scripts.module_conventions._dependencies_typecheck import (
@@ -89,7 +89,6 @@ from scripts.module_conventions.core import (
 __all__ = (
     "BASE_RUNTIME_DEPENDENCY_NAMES",
     "CORE_DEPENDENCY_NAME",
-    "CORE_RUNTIME_ROLE_ENV_VARS",
     "DEPENDENCY_NAME_PATTERN",
     "RULE_36_ALLOWED_DISABLED_CODES",
     "RULE_36_ALLOWED_RELAXATION_KEYS",
@@ -137,9 +136,11 @@ def rule_35_secrets(corpus: Corpus) -> list[str]:
     Rule 35: secrets reach module code as applied settings, not os.environ.
 
     The statically checkable clause: module code calls neither ``os.getenv``
-    nor ``os.environ``; orgs' RLS boot guard reading core's two runtime-role
-    variables in ``checks.py`` is the one listed exception (it runs before
-    settings load).
+    nor ``os.environ``.  The single listed exception is backups'
+    ``_restore_gate.py``, which reads the one-shot destructive-restore flag the
+    DR engine must not read itself.  Orgs' RLS boot guard reads core's
+    runtime-role selectors through :mod:`quickscale_core.runtime.privilege`
+    instead of the environment.
     """
     violations: list[str] = []
     for module in corpus.modules:
@@ -148,9 +149,9 @@ def rule_35_secrets(corpus: Corpus) -> list[str]:
                 continue
             for lineno, variable in _environ_references(_parse(text)):
                 if (
-                    module.name == "orgs"
-                    and rel == "checks.py"
-                    and variable in CORE_RUNTIME_ROLE_ENV_VARS
+                    module.name == "backups"
+                    and rel == "_restore_gate.py"
+                    and variable == BACKUPS_RESTORE_GATE_ENV_VAR
                 ):
                     continue
                 detail = f" ({variable})" if variable else ""

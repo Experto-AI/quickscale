@@ -3,13 +3,14 @@
 Dataclasses and operations for .quickscale/state.yml state tracking.
 Implements Terraform-style state management for incremental applies.
 
-Phase 2 (M2) extends the state schema with consolidated sub-sections for
+The state schema includes consolidated sections for
 module-tracking metadata (previously in ``config.yml``) and managed-file
 drift/hash records (previously in ``file_hashes.yml``).  The new fields
 are optional so that existing ``state.yml`` files without consolidated
 sections continue to load unchanged.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -19,19 +20,22 @@ import yaml
 
 from quickscale_core.config import normalize_installed_version
 from quickscale_core.contracts.module_options import sanitize_module_options
-
-
-class StateError(Exception):
-    """State file operation error"""
-
-    pass
+from quickscale_core.schema._state_writer import (
+    StateError,
+    StateVerificationError as StateVerificationError,
+    publish_payload,
+)
+from quickscale_core.utils.regular_file import (
+    ProjectInputError,
+    read_regular_bytes,
+)
 
 
 @dataclass
 class ModuleState:
     """State tracking for an embedded module.
 
-    Phase 2 adds optional tracking fields (``prefix``, ``branch``,
+    Optional tracking fields (``prefix``, ``branch``,
     ``installed_at``) that consolidate the module-tracking metadata
     previously stored only in ``.quickscale/config.yml``.  When these
     fields are present the state file is self-contained; when absent the
@@ -102,14 +106,60 @@ class ManagedFileRecord:
 
 
 @dataclass
+class ManagedRegionRecord:
+    """Hash of one marker-paired managed region's body in ``state.yml``.
+
+    The surrounding file stays user-owned: only the bytes between a region's
+    start and end markers are QuickScale-managed, so the record hashes that
+    body instead of the whole file.  A local edit inside a region is drift;
+    an edit to the user-authored lines around it is not.
+
+    Attributes:
+        path: Project-relative path of the region-bearing file.
+        region: The region's declared title (its marker identity).
+        hash: SHA-256 hex digest of the region body at capture time.
+        applied_at: ISO-8601 timestamp when the hash was recorded.
+    """
+
+    path: str
+    region: str
+    hash: str
+    applied_at: str = field(default_factory=lambda: datetime.now().isoformat())
+
+    @property
+    def key(self) -> str:
+        """Return the stable mapping key for this region record."""
+        return f"{self.path}::{self.region}"
+
+    def to_dict(self) -> dict[str, str]:
+        """Return a YAML-friendly dictionary representation."""
+        return {
+            "path": self.path,
+            "region": self.region,
+            "hash": self.hash,
+            "applied_at": self.applied_at,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "ManagedRegionRecord":
+        """Build a :class:`ManagedRegionRecord` from a YAML mapping."""
+        return cls(
+            path=str(data["path"]),
+            region=str(data["region"]),
+            hash=str(data["hash"]),
+            applied_at=str(data.get("applied_at", datetime.now().isoformat())),
+        )
+
+
+@dataclass
 class ProjectState:
     """State tracking for the generated project.
 
-    SA10.1 adds ``project_contract``: the QuickScale contract version that
+    ``project_contract`` is the QuickScale contract version that
     the project was generated (or last applied) against.  Absent on legacy
     state files — loaded as ``None`` for backward compatibility.
 
-    SA207 adds ``adopted_contract_steps``: the ids of the generated-project
+    ``adopted_contract_steps`` lists the ids of the generated-project
     contract steps this project has adopted.  A step that declares an id is
     satisfied only when its id is recorded here, so a project generated
     before the step existed cannot pass on a shared package version alone.
@@ -129,14 +179,18 @@ class ProjectState:
 class QuickScaleState:
     """Complete QuickScale applied state from .quickscale/state.yml.
 
-    Phase 2 adds an optional ``managed_files`` mapping that consolidates
+    The optional ``managed_files`` mapping consolidates
     the managed-file hash ledger into the authoritative state file.
+    ``managed_regions`` records the hash of each marker-paired managed region's
+    body, so ``quickscale status`` reports a local edit inside a region as
+    region drift while leaving the user-authored lines around it alone.
     """
 
     version: str
     project: ProjectState
     modules: dict[str, ModuleState] = field(default_factory=dict)
     managed_files: dict[str, ManagedFileRecord] = field(default_factory=dict)
+    managed_regions: dict[str, ManagedRegionRecord] = field(default_factory=dict)
 
     @property
     def has_consolidated_modules(self) -> bool:
@@ -244,7 +298,7 @@ def _parse_state_modules(data: dict[str, Any]) -> dict[str, ModuleState]:
                 module_name,
                 module_info.get("options") or {},
             ),
-            # Phase 2 consolidated tracking fields (optional).
+            # Consolidated tracking fields (optional).
             prefix=module_info.get("prefix"),
             branch=module_info.get("branch"),
             installed_at=module_info.get("installed_at"),
@@ -282,6 +336,42 @@ def _parse_state_managed_files(data: dict[str, Any]) -> dict[str, ManagedFileRec
     return managed_files
 
 
+def _state_managed_region_record(
+    entry: Any, *, key: str | None = None
+) -> ManagedRegionRecord | None:
+    """Return one validated managed-region record, or None when unusable."""
+    if not isinstance(entry, dict):
+        return None
+    if key is not None:
+        path, _, region = key.partition("::")
+        if not path or not region:
+            return None
+        entry = {**entry, "path": path, "region": region}
+    try:
+        return ManagedRegionRecord.from_dict(entry)
+    except KeyError, TypeError, ValueError:
+        return None
+
+
+def _parse_state_managed_regions(
+    data: dict[str, Any],
+) -> dict[str, ManagedRegionRecord]:
+    """Validate and build the managed-regions section of a state file."""
+    managed_regions: dict[str, ManagedRegionRecord] = {}
+    managed_regions_data = data.get("managed_regions")
+    if isinstance(managed_regions_data, list):
+        for entry in managed_regions_data:
+            record = _state_managed_region_record(entry)
+            if record is not None:
+                managed_regions[record.key] = record
+    elif isinstance(managed_regions_data, dict):
+        for key, entry in managed_regions_data.items():
+            record = _state_managed_region_record(entry, key=str(key))
+            if record is not None:
+                managed_regions[record.key] = record
+    return managed_regions
+
+
 def build_state_payload(
     state: QuickScaleState,
     *,
@@ -291,10 +381,10 @@ def build_state_payload(
 
     ``StateManager.save`` writes this mapping to ``state.yml``, the sole
     applied-state owner; the recovery ledger carries only the resume pointer
-    and diagnostic progress.  An explicit (even empty) ``modules`` key is the
-    authoritative-state marker that stops legacy read-through import (SA207);
-    ``include_empty_modules=False`` preserves the recovery ledger's historical
-    omit-when-empty form.
+    and diagnostic progress. An explicit ``modules: {}`` suppresses legacy
+    read-through import; a nonempty mapping alone does not.
+    ``include_empty_modules=False`` preserves
+    the recovery ledger's historical omit-when-empty form.
     """
     project_data: dict[str, Any] = {
         "slug": state.project.slug,
@@ -341,7 +431,33 @@ def build_state_payload(
             record.to_dict() for record in state.managed_files.values()
         ]
 
+    if state.managed_regions:
+        data["managed_regions"] = [
+            record.to_dict() for record in state.managed_regions.values()
+        ]
+
     return data
+
+
+def parse_state_document(data: Any) -> QuickScaleState:
+    """Build a state object from an already-read YAML mapping.
+
+    Callers that must read a recovery file once (so a path cannot be swapped
+    between a validation open and a second open) use this shared parser
+    instead of handing the path back to :meth:`StateManager.load`.
+
+    Raises:
+        StateError: When *data* is not a mapping or a section is malformed.
+    """
+    if not isinstance(data, dict):
+        raise StateError("State file must be a YAML mapping")
+    return QuickScaleState(
+        version=data.get("version", "1"),
+        project=_parse_state_project(data.get("project", {})),
+        modules=_parse_state_modules(data),
+        managed_files=_parse_state_managed_files(data),
+        managed_regions=_parse_state_managed_regions(data),
+    )
 
 
 class StateManager:
@@ -368,85 +484,86 @@ class StateManager:
             StateError: If state file exists but cannot be parsed
 
         """
-        if not self.state_file.exists():
-            return None
-
         try:
-            with open(self.state_file) as f:
-                data = yaml.safe_load(f)
-
-            if not isinstance(data, dict):
-                raise StateError("State file must be a YAML mapping")
-
-            project = _parse_state_project(data.get("project", {}))
-            modules = _parse_state_modules(data)
-            managed_files = _parse_state_managed_files(data)
-
-            return QuickScaleState(
-                version=data.get("version", "1"),
-                project=project,
-                modules=modules,
-                managed_files=managed_files,
-            )
+            payload = read_regular_bytes(self.state_file)
+            if payload is None:
+                return None
+            data = yaml.safe_load(payload.decode("utf-8"))
+            return parse_state_document(data)
         except yaml.YAMLError as e:
             raise StateError(f"Failed to parse state file: {e}") from e
+        except ProjectInputError as e:
+            raise StateError(f"Failed to load state: {e}") from e
         except Exception as e:
             raise StateError(f"Failed to load state: {e}") from e
 
-    def save(self, state: QuickScaleState) -> None:
-        """Save state to .quickscale/state.yml atomically
+    def save(
+        self,
+        state: QuickScaleState,
+        *,
+        payload: dict[str, Any] | None = None,
+        verify: Callable[[], None] | None = None,
+    ) -> bytes:
+        """Save state to .quickscale/state.yml atomically.
 
         Args:
-            state: QuickScaleState object to save
+            state: QuickScaleState object to save.
+            payload: The exact mapping to publish; defaults to the state's
+                canonical payload.
+            verify: Runs after the temporary file is staged and immediately
+                before its atomic replacement; a refusal leaves state.yml
+                untouched.
+
+        Returns:
+            The exact bytes published as state.yml.
 
         Raises:
-            StateError: If state cannot be saved
-
+            StateVerificationError: If *verify* refuses the publication.
+            StateError: If state cannot be saved or its stage was replaced or
+                modified before publication.
         """
-        try:
-            # Ensure .quickscale directory exists
-            self.state_dir.mkdir(parents=True, exist_ok=True)
+        data = payload if payload is not None else build_state_payload(state)
+        return self._publish_payload(data, verify=verify)
 
-            data = build_state_payload(state)
-
-            # Write atomically using temporary file
-            temp_file = self.state_file.with_suffix(".tmp")
-            try:
-                with open(temp_file, "w") as f:
-                    yaml.dump(data, f, default_flow_style=False, sort_keys=False)
-
-                # Atomic rename (POSIX guarantees atomicity)
-                temp_file.replace(self.state_file)
-            except Exception:
-                # Clean up temp file on error
-                if temp_file.exists():
-                    temp_file.unlink()
-                raise
-
-        except Exception as e:
-            raise StateError(f"Failed to save state: {e}") from e
+    def _publish_payload(
+        self,
+        data: dict[str, Any],
+        *,
+        verify: Callable[[], None] | None = None,
+    ) -> bytes:
+        """Stage *data* in an invocation-owned file and publish it atomically."""
+        return publish_payload(
+            self.state_dir,
+            self.state_file,
+            data,
+            verify=verify,
+        )
 
     def flush_empty_consolidated_sections(self) -> None:
         """Rewrite state.yml with explicit empty consolidated sections.
 
-        After a removal that empties ``modules`` or ``managed_files``,
-        :meth:`save` omits those keys (they are empty collections).  Downstream
-        readers use the *absence* of consolidated keys to decide whether
-        legacy ``config.yml`` / ``file_hashes.yml`` should be read-through
-        imported.  An empty-but-authoritative state file must therefore
-        write explicit ``modules: {}`` / ``managed_files: []`` markers so
-        that readers can distinguish "M2 has spoken — nothing tracked"
-        from "pre-M2 state that never had consolidated sections."
+        The default :meth:`save` payload includes an empty ``modules`` mapping
+        but omits empty ``managed_files``. This method adds ``modules: {}``
+        or ``managed_files: []`` only when the corresponding key is absent,
+        leaving any existing values untouched.
 
         This is a no-op when the state file already contains explicit
-        consolidated keys.
+        consolidated keys.  Its read uses the shared regular-file reader and
+        its write uses the same invocation-owned staging and filesystem
+        creation policy as :meth:`save`.
         """
-        if not self.state_file.exists():
+        try:
+            payload = read_regular_bytes(self.state_file)
+        except ProjectInputError as error:
+            raise StateError(
+                "Failed to read state file while flushing consolidated sections: "
+                f"{error}"
+            ) from error
+        if payload is None:
             return
         try:
-            with open(self.state_file) as fh:
-                data = yaml.safe_load(fh)
-        except (yaml.YAMLError, OSError) as error:
+            data = yaml.safe_load(payload.decode("utf-8"))
+        except yaml.YAMLError as error:
             raise StateError(
                 "Failed to read state file while flushing consolidated sections: "
                 f"{error}"
@@ -468,15 +585,7 @@ class StateManager:
         if not needs_write:
             return
 
-        temp_file = self.state_file.with_suffix(".tmp")
-        try:
-            with open(temp_file, "w") as fh:
-                yaml.dump(data, fh, default_flow_style=False, sort_keys=False)
-            temp_file.replace(self.state_file)
-        except Exception:
-            if temp_file.exists():
-                temp_file.unlink()
-            raise
+        self._publish_payload(data)
 
     def update(self, state: QuickScaleState) -> None:
         """Update state file with new last_applied timestamp and save

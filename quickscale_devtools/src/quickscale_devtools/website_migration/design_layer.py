@@ -1,8 +1,8 @@
 """Port the donor's design into the recipient's project-owned design layer.
 
-SA214 slice (d): the ``showcase_react`` theme ships ``frontend/design/`` as a
-project-owned layer that no upgrade or ``quickscale apply`` overwrites. This
-stage copies the donor's design into that layer before verification:
+The ``showcase_react`` theme ships ``frontend/design/`` as a project-owned
+layer that no upgrade or ``quickscale apply`` overwrites. This stage copies
+the donor's design into that layer before verification:
 
 * a donor that already carries a design layer has every eligible layer file
   copied across, so the donor's design wins wholesale; never-carried build
@@ -407,6 +407,37 @@ def _legacy_config_module_references(config_text: str) -> tuple[str, ...]:
     return _relative_module_references(config_text)
 
 
+#: Markers that identify a Tailwind 4 design entry.  The generated theme's
+#: ``frontend/design/tokens.css`` carries both; a Tailwind 3 entry carries the
+#: old ``@tailwind`` directives and an HSL-triplet ``:root`` block.
+_TAILWIND4_DESIGN_MARKERS = ('@import "tailwindcss"', "@theme")
+
+
+def _layer_entry_is_tailwind4(donor_path: Path) -> bool:
+    """Return whether the donor's design-layer entry is a Tailwind 4 stylesheet.
+
+    A donor with no design-layer entry has nothing incompatible to port (only
+    fonts/brand assets, or no design source at all), so it is not a blocker.
+    """
+    entry = donor_path / DESIGN_LAYER_RELATIVE_DIR / "tokens.css"
+    if not entry.is_file():
+        return True
+    try:
+        text = entry.read_text(encoding="utf-8")
+    except OSError, UnicodeDecodeError:
+        return False
+    return any(marker in text for marker in _TAILWIND4_DESIGN_MARKERS)
+
+
+def _tailwind4_adoption_failure() -> str:
+    """Return the preflight blocker for a pre-Tailwind-4 donor design."""
+    return (
+        "the donor's frontend design source predates Tailwind 4; adopt the "
+        "Tailwind 4 design-layer contract step `sa365-tailwind4-theme` before "
+        "migrating. Automatic donor-design conversion is not part of this tool yet"
+    )
+
+
 def _donor_design_failures(
     donor_path: Path, emission_paths: frozenset[str]
 ) -> tuple[str, ...]:
@@ -466,6 +497,8 @@ def _donor_design_failures(
                         label=relative,
                     )
                 )
+        if not _layer_entry_is_tailwind4(donor_path):
+            failures.append(_tailwind4_adoption_failure())
         return tuple(dict.fromkeys(failures))
 
     legacy_stylesheet = donor_path / _LEGACY_STYLESHEET_SOURCE
@@ -504,6 +537,7 @@ def _donor_design_failures(
                 "the legacy Tailwind config loads relative modules that relocation "
                 "to the design layer cannot preserve: " + ", ".join(module_references)
             )
+    failures.append(_tailwind4_adoption_failure())
     return tuple(dict.fromkeys(failures))
 
 
@@ -530,10 +564,10 @@ def _validate_donor_design_sources(
 
     Iterate mode deletes and replaces the previous recipient during
     regeneration, so a donor-side design failure must block before staged
-    apply, not after the recipient is already gone.
+    apply, not after the recipient is already gone.  The refusal is appended
+    beside any blocker recorded before it, so neither diagnosis hides the
+    other.
     """
-    if report.blockers:
-        return
     try:
         emission_paths = _theme_emission_paths(theme, package)
     except (OSError, ValueError) as exc:
@@ -577,10 +611,17 @@ def _validate_donor_design_sources(
 
 
 def _validate_design_port_targets(report: WebsiteMigrationReport) -> None:
-    """Block before mutation when the design port cannot run."""
-    if report.blockers or report.donor is None or report.recipient is None:
+    """Block before mutation when the design port cannot run.
+
+    The donor-design refusal is an independent diagnosis: it is appended beside
+    any blocker recorded before this check, and a recipient-side design failure
+    does not stop the donor-side check.  So an earlier runtime, snapshot or
+    recipient failure neither hides the design refusal nor is hidden by it.
+    """
+    if report.donor is None or report.recipient is None:
         return
 
+    recipient_failure = False
     recipient_layer = report.recipient.path / DESIGN_LAYER_RELATIVE_DIR
     if not recipient_layer.is_dir():
         detail = (
@@ -592,33 +633,38 @@ def _validate_design_port_targets(report: WebsiteMigrationReport) -> None:
             report, name="fresh-first-design-layer", status="failed", detail=detail
         )
         _append_blocker(report, detail)
-        return
+        recipient_failure = True
 
     sources = _design_port_sources(report.donor.path)
     if not sources:
-        _append_check(
-            report,
-            name="fresh-first-design-layer",
-            status="passed",
-            detail=(
-                "The donor exposes no design source; the recipient's fresh design "
-                "layer is kept."
-            ),
-        )
+        if not recipient_failure:
+            _append_check(
+                report,
+                name="fresh-first-design-layer",
+                status="passed",
+                detail=(
+                    "The donor exposes no design source; the recipient's fresh design "
+                    "layer is kept."
+                ),
+            )
         return
-    unsafe = _unsafe_recipient_ancestors(report.recipient.path, sources)
-    if unsafe:
-        detail = (
-            "Design-layer preflight failed: recipient design destination(s) contain "
-            "a symbolic link: " + ", ".join(unsafe) + ". Replace the link with a real "
-            "path before migrating; a linked destination could redirect the copy "
-            "outside the recipient or into the donor."
-        )
-        _append_check(
-            report, name="fresh-first-design-layer", status="failed", detail=detail
-        )
-        _append_blocker(report, detail)
-        return
+
+    if not recipient_failure:
+        unsafe = _unsafe_recipient_ancestors(report.recipient.path, sources)
+        if unsafe:
+            detail = (
+                "Design-layer preflight failed: recipient design destination(s) contain "
+                "a symbolic link: "
+                + ", ".join(unsafe)
+                + ". Replace the link with a real "
+                "path before migrating; a linked destination could redirect the copy "
+                "outside the recipient or into the donor."
+            )
+            _append_check(
+                report, name="fresh-first-design-layer", status="failed", detail=detail
+            )
+            _append_blocker(report, detail)
+            recipient_failure = True
 
     try:
         emission_paths = _donor_emission_paths(report.donor)
@@ -639,6 +685,8 @@ def _validate_design_port_targets(report: WebsiteMigrationReport) -> None:
             prefix="Design-layer preflight failed: ",
             failures=failures,
         )
+        return
+    if recipient_failure:
         return
 
     donor_has_layer = bool(_design_layer_files(report.donor.path))

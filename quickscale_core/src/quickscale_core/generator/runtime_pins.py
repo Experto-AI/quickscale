@@ -38,14 +38,16 @@ POSTGRES_PATCH_VERSION: str = "18.6"
 POSTGRES_DOCKER_TAG: str = f"{POSTGRES_PATCH_VERSION}-alpine"
 
 
-# ── QuickScale core (lockstep pin) ──────────────────────────────────
+# ── QuickScale lockstep pins ────────────────────────────────────────
 # Every generated project depends on the same major.minor line of
-# quickscale-core as the generator that produced it, so the runtime settings
-# facade ships with the project that imports it.
-def _core_lockstep_pin(version: str) -> str:
-    """Return the bounded lockstep pin for a QuickScale core version."""
+# quickscale-core and quickscale-ui as the generator that produced it, so the
+# runtime settings facade and the UI kit ship with the project that imports
+# them. Both distributions are released from this repository at one version.
+def _lockstep_pin(version: str) -> str:
+    """Return the bounded lockstep pin for a QuickScale distribution version."""
     major, minor, *_ = version.split(".")
     return f">={major}.{minor}.0,<{major}.{int(minor) + 1}.0"
 
 
-QUICKSCALE_CORE_PIN: str = _core_lockstep_pin(CORE_VERSION)
+QS_CORE_PIN: str = _lockstep_pin(CORE_VERSION)
+QS_UI_PIN: str = _lockstep_pin(CORE_VERSION)

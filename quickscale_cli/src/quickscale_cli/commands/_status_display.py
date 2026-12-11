@@ -279,6 +279,61 @@ def _display_managed_file_drift(diagnostics: dict) -> None:
         )
 
 
+def _display_region_drift(diagnostics: dict) -> None:
+    """Display managed-region marker and content drift."""
+    entries = diagnostics.get("region_drift", [])
+    if not entries:
+        click.secho("   Region drift: ✅ clean", fg="green")
+        return
+
+    labels = {
+        "markers_missing": "missing marker pair",
+        "markers_malformed": "malformed marker pair",
+        "modified": "modified since last apply",
+        "unreadable": "file unreadable",
+    }
+    missing = [entry for entry in entries if entry["state"] == "markers_missing"]
+    click.secho(
+        f"   Region drift: ⚠️  {len(entries)} region(s) drifted",
+        fg="yellow",
+    )
+    for entry in entries:
+        label = labels.get(str(entry["state"]), str(entry["state"]))
+        click.echo(f"     {entry['path']} [{entry['region']}]: {label}")
+    if missing:
+        click.echo(
+            "     Add each missing marker pair, then run 'quickscale apply' "
+            "(or 'quickscale update' when the project embeds modules) to "
+            "refresh and record the region; no adoption flag is needed. A "
+            "body modified since the last apply is refreshed by the same "
+            "plain run, and 'quickscale status' lists any pending manual step "
+            "that still needs your edit."
+        )
+    malformed = [entry for entry in entries if entry["state"] == "markers_malformed"]
+    if malformed:
+        click.echo(
+            "     Fix each malformed marker pair first: a region-bearing file "
+            "must carry exactly one start marker and one end marker, in that "
+            "order, and the sync refuses a malformed pair. Then run "
+            "'quickscale apply' (or 'quickscale update' when the project "
+            "embeds modules) to refresh and record the region."
+        )
+    unreadable = [entry for entry in entries if entry["state"] == "unreadable"]
+    if unreadable:
+        click.echo(
+            "     Make each unreadable region file readable, then run "
+            "'quickscale apply' (or 'quickscale update' when the project "
+            "embeds modules) to refresh and record the region."
+        )
+    refreshable = [entry for entry in entries if entry["state"] == "modified"]
+    if refreshable:
+        click.echo(
+            "     Run 'quickscale apply' (or 'quickscale update' when the "
+            "project embeds modules) to refresh and record the region; no "
+            "adoption flag is needed."
+        )
+
+
 def _display_module_content_drift(diagnostics: dict) -> None:
     """Display embedded module edits against each recorded commit tree."""
     entries = diagnostics.get("module_content_drift", [])
@@ -374,6 +429,19 @@ def _display_contract_vintage(diagnostics: dict) -> None:
             for step in entry.get("manual_adoption_steps", []):
                 click.echo(f"     {step}")
 
+    content_failures = cv.get("content_check_failures", [])
+    if content_failures:
+        click.secho(
+            f"\n   Recorded steps failing their content check: "
+            f"{len(content_failures)} ⚠️",
+            fg="yellow",
+        )
+        for entry in content_failures:
+            click.secho(f"     • {entry['id']}", fg="yellow")
+            for target in entry.get("targets", []):
+                target_path = target.get("path") or "<unresolved target>"
+                click.echo(f"       {target_path}: {target.get('reason', '')}")
+
     if module_count == 0:
         click.echo("   Module vintage requirements: none declared")
     elif behind_count == 0:
@@ -406,6 +474,7 @@ def _display_drift_diagnostics(diagnostics: dict) -> None:
     _display_managed_files(diagnostics)
     _display_filesystem_drift(diagnostics)
     _display_managed_file_drift(diagnostics)
+    _display_region_drift(diagnostics)
     _display_module_content_drift(diagnostics)
     _display_version_drift(diagnostics)
     _display_contract_vintage(diagnostics)

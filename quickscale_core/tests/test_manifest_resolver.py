@@ -1200,21 +1200,21 @@ class TestAnalyticsShapedResolution:
                     name="enabled",
                     option_type="boolean",
                     default=True,
-                    django_setting="QUICKSCALE_ANALYTICS_ENABLED",
+                    django_setting="QS_ANALYTICS_ENABLED",
                     mutability="mutable",
                 ),
                 "provider": ConfigOption(
                     name="provider",
                     option_type="string",
                     default="posthog",
-                    django_setting="QUICKSCALE_ANALYTICS_PROVIDER",
+                    django_setting="QS_ANALYTICS_PROVIDER",
                     mutability="mutable",
                 ),
                 "posthog_host": ConfigOption(
                     name="posthog_host",
                     option_type="string",
                     default="https://us.i.posthog.com",
-                    django_setting="QUICKSCALE_ANALYTICS_POSTHOG_HOST",
+                    django_setting="QS_ANALYTICS_POSTHOG_HOST",
                     mutability="mutable",
                 ),
             },
@@ -1734,7 +1734,9 @@ class TestListNormalization:
 #: ``_canonical_media_url`` helper that P2 deletes.  The table is captured
 #: from the pre-deletion source (root owns that version-control provenance)
 #: and is the oracle both normalization paths must reproduce; it is not
-#: generated from the new normalizer.
+#: generated from the new normalizer.  The query/fragment rows carry the
+#: corrected media contract: the appended slash belongs to the path, so the
+#: query and fragment text after it is preserved unchanged.
 _MEDIA_URL_CASE_TABLE: list[tuple[str, str]] = [
     ("", "/media/"),
     ("   ", "/media/"),
@@ -1747,18 +1749,22 @@ _MEDIA_URL_CASE_TABLE: list[tuple[str, str]] = [
     ("//uploads//", "//uploads//"),
     ("uploads//", "/uploads//"),
     ("media\npath", "/media\npath/"),
-    ("/uploads?x=1#f", "/uploads?x=1#f/"),
+    ("/uploads?x=1#f", "/uploads/?x=1#f"),
+    ("/uploads?x=1", "/uploads/?x=1"),
+    ("/uploads?x=/", "/uploads/?x=/"),
+    ("https://cdn.example/media#f", "https://cdn.example/media/#f"),
+    ("https://cdn.example/media#f/", "https://cdn.example/media/#f/"),
     ("https://cdn.example/media", "https://cdn.example/media/"),
     ("http://cdn.example/media/", "http://cdn.example/media/"),
     (" https://cdn.example/media/ ", "https://cdn.example/media/"),
-    ("https://cdn.example/media?x=1#f", "https://cdn.example/media?x=1#f/"),
+    ("https://cdn.example/media?x=1#f", "https://cdn.example/media/?x=1#f"),
     ("httpish", "httpish/"),
     ("HTTP://cdn.example/media", "/HTTP://cdn.example/media/"),
     ("ftp://cdn.example/media", "/ftp://cdn.example/media/"),
 ]
 
 #: A pattern that admits every canonical output the kind produces (rule 12).
-_MEDIA_URL_PATTERN = r"(?s)^/(?:.*/)?$|^http.*/$"
+_MEDIA_URL_PATTERN = r"(?s)^(?:/(?:.*/)?|http.*/)(?:[?#].*)?$"
 
 #: The raw per-option derivation a loaded manifest carries for the option.
 _MEDIA_URL_DERIVATION: dict[str, dict[str, object]] = {
@@ -1884,6 +1890,10 @@ class TestPathOrAbsoluteUrlNormalization:
         assert (
             _apply_normalization_rule("cdn.example.com/x/", url_rule)
             == "https://cdn.example.com/x"
+        )
+        assert (
+            _apply_normalization_rule("cdn.example.com/x/?token=abc/", url_rule)
+            == "https://cdn.example.com/x?token=abc/"
         )
 
         path_rule = NormalizationRule(

@@ -1,4 +1,4 @@
-"""Tests for the shared runtime convention helpers (SA218).
+"""Tests for the shared runtime convention helpers.
 
 Covers Module Conventions rules 4 (``AppConfig`` capabilities), 9 (the one
 DRF error shape), and 10 (startup checks run from ``ready()`` and registered
@@ -337,6 +337,7 @@ class TestCollectCapabilities:
             "account_deletion_handlers",
             "anonymize_handlers",
             "notification_templates",
+            "operator_read_scope_providers",
             "organization_cache_invalidation_hooks",
             "organization_cache_keys",
             "organization_pricing_url_hooks",
@@ -455,6 +456,50 @@ class TestRegisterModuleChecks:
         assert "ValueError: malformed declaration" in message
         assert broken_check not in system_check_registry.registered_checks
 
+    def test_collector_records_every_failing_module_instead_of_raising(
+        self, system_check_registry
+    ) -> None:
+        from django.core.checks import Error
+
+        def failing(label: str):
+            def check(app_configs: object = None, **kwargs: object) -> list:
+                return [Error(f"{label} key is empty.", id=f"{label}.E003")]
+
+            return check
+
+        with conventions.collect_startup_failures() as collected:
+            conventions.register_module_checks(
+                _FakeAppConfig("quickscale_first"), [failing("quickscale_first")]
+            )
+            conventions.register_module_checks(
+                _FakeAppConfig("quickscale_second"), [failing("quickscale_second")]
+            )
+
+        assert collected == [
+            (
+                "quickscale_first",
+                ("quickscale_first.E003: quickscale_first key is empty.",),
+            ),
+            (
+                "quickscale_second",
+                ("quickscale_second.E003: quickscale_second key is empty.",),
+            ),
+        ]
+
+    def test_collector_is_scoped_to_its_context(self, system_check_registry) -> None:
+        from django.core.checks import Error
+
+        def failing(app_configs: object = None, **kwargs: object) -> list:
+            return [Error("still refused", id="quickscale_test_module.E001")]
+
+        with conventions.collect_startup_failures():
+            pass
+
+        with pytest.raises(ImproperlyConfigured, match="still refused"):
+            conventions.register_module_checks(
+                _FakeAppConfig("quickscale_test_module"), [failing]
+            )
+
     def test_warning_alone_does_not_fail_startup(self, system_check_registry) -> None:
         from django.core.checks import Warning
 
@@ -518,7 +563,7 @@ class TestRegisterModuleChecks:
         def failing_check(app_configs: object = None, **kwargs: object) -> list:
             return [Error("boom", id="quickscale_test_module.E001")]
 
-        monkeypatch.setenv("QUICKSCALE_SKIP_MODULE_CHECKS", "all")
+        monkeypatch.setenv("QS_SKIP_MODULE_CHECKS", "all")
         monkeypatch.setattr(
             conventions.sys, "argv", ["manage.py", "collectstatic", "--noinput"]
         )
@@ -539,7 +584,7 @@ class TestRegisterModuleChecks:
             return [Error("boom", id="quickscale_test_module.E001")]
 
         monkeypatch.setenv(
-            "QUICKSCALE_SKIP_MODULE_CHECKS",
+            "QS_SKIP_MODULE_CHECKS",
             "quickscale_other_module, quickscale_test_module",
         )
         monkeypatch.setattr(
@@ -561,7 +606,7 @@ class TestRegisterModuleChecks:
         def failing_check(app_configs: object = None, **kwargs: object) -> list:
             return [Error("boom", id="quickscale_test_module.E001")]
 
-        monkeypatch.setenv("QUICKSCALE_SKIP_MODULE_CHECKS", "quickscale_other_module")
+        monkeypatch.setenv("QS_SKIP_MODULE_CHECKS", "quickscale_other_module")
         monkeypatch.setattr(
             conventions.sys, "argv", ["manage.py", "collectstatic", "--noinput"]
         )
@@ -580,7 +625,7 @@ class TestRegisterModuleChecks:
         def failing_check(app_configs: object = None, **kwargs: object) -> list:
             return [Error("boom", id="quickscale_test_module.E001")]
 
-        monkeypatch.setenv("QUICKSCALE_SKIP_MODULE_CHECKS", "all")
+        monkeypatch.setenv("QS_SKIP_MODULE_CHECKS", "all")
         monkeypatch.setattr(
             conventions.sys, "argv", ["gunicorn", "myproject.wsgi:application"]
         )
@@ -599,7 +644,7 @@ class TestRegisterModuleChecks:
         def failing_check(app_configs: object = None, **kwargs: object) -> list:
             return [Error("boom", id="quickscale_test_module.E001")]
 
-        monkeypatch.setenv("QUICKSCALE_SKIP_MODULE_CHECKS", "all")
+        monkeypatch.setenv("QS_SKIP_MODULE_CHECKS", "all")
         for argv in (
             ["gunicorn", "--name", "collectstatic", "myproject.wsgi:application"],
             ["/usr/local/bin/gunicorn", "collectstatic"],
@@ -619,7 +664,7 @@ class TestRegisterModuleChecks:
         def failing_check(app_configs: object = None, **kwargs: object) -> list:
             return [Error("boom", id="quickscale_test_module.E001")]
 
-        monkeypatch.setenv("QUICKSCALE_SKIP_MODULE_CHECKS", "all")
+        monkeypatch.setenv("QS_SKIP_MODULE_CHECKS", "all")
         monkeypatch.setattr(conventions.sys, "argv", ["django-admin", "collectstatic"])
 
         conventions.register_module_checks(app_config, [failing_check])
@@ -634,7 +679,7 @@ class TestRegisterModuleChecks:
 _LISTINGS_SCHEMA = {
     "listings": {
         "per_page": {
-            "setting": "QUICKSCALE_LISTINGS_PER_PAGE",
+            "setting": "QS_LISTINGS_PER_PAGE",
             "type": "integer",
             "validation": {"min": 1},
         }
@@ -664,7 +709,7 @@ class TestRegisterModuleSettingsCheck:
 
         with override_settings(
             MODULE_SETTINGS_SCHEMA=_LISTINGS_SCHEMA,
-            QUICKSCALE_LISTINGS_PER_PAGE=12,
+            QS_LISTINGS_PER_PAGE=12,
         ):
             conventions.register_module_settings_check(self._app_config(), "listings")
 
@@ -677,7 +722,7 @@ class TestRegisterModuleSettingsCheck:
 
         with override_settings(
             MODULE_SETTINGS_SCHEMA=_LISTINGS_SCHEMA,
-            QUICKSCALE_LISTINGS_PER_PAGE="12",
+            QS_LISTINGS_PER_PAGE="12",
         ):
             with pytest.raises(ImproperlyConfigured) as excinfo:
                 conventions.register_module_settings_check(
@@ -685,7 +730,7 @@ class TestRegisterModuleSettingsCheck:
                 )
 
         message = str(excinfo.value)
-        assert "QUICKSCALE_LISTINGS_PER_PAGE" in message
+        assert "QS_LISTINGS_PER_PAGE" in message
         assert "must be an integer" in message
         assert "quickscale apply" in message
 
@@ -696,7 +741,7 @@ class TestRegisterModuleSettingsCheck:
 
         with override_settings(
             MODULE_SETTINGS_SCHEMA=_LISTINGS_SCHEMA,
-            QUICKSCALE_LISTINGS_PER_PAGE=0,
+            QS_LISTINGS_PER_PAGE=0,
         ):
             with pytest.raises(ImproperlyConfigured) as excinfo:
                 conventions.register_module_settings_check(
@@ -704,7 +749,7 @@ class TestRegisterModuleSettingsCheck:
                 )
 
         message = str(excinfo.value)
-        assert "QUICKSCALE_LISTINGS_PER_PAGE" in message
+        assert "QS_LISTINGS_PER_PAGE" in message
         assert "must be >= 1" in message
         assert "quickscale apply" in message
 
@@ -720,7 +765,7 @@ class TestRegisterModuleSettingsCheck:
                 )
 
         message = str(excinfo.value)
-        assert "QUICKSCALE_LISTINGS_PER_PAGE is not set" in message
+        assert "QS_LISTINGS_PER_PAGE is not set" in message
         assert "quickscale apply" in message
 
     def test_missing_schema_fails_startup(self, system_check_registry) -> None:
@@ -799,8 +844,8 @@ class TestRegisterModuleSettingsCheck:
 
         with override_settings(
             MODULE_SETTINGS_SCHEMA=_LISTINGS_SCHEMA,
-            MODULE_SETTINGS={"QUICKSCALE_LISTINGS_PER_PAGE": 12},
-            QUICKSCALE_LISTINGS_PER_PAGE=12,
+            MODULE_SETTINGS={"QS_LISTINGS_PER_PAGE": 12},
+            QS_LISTINGS_PER_PAGE=12,
         ):
             conventions.register_module_settings_check(self._app_config(), "listings")
 
@@ -815,14 +860,14 @@ class TestRegisterModuleSettingsCheck:
         with override_settings(
             MODULE_SETTINGS_SCHEMA=_LISTINGS_SCHEMA,
             MODULE_SETTINGS={},
-            QUICKSCALE_LISTINGS_PER_PAGE=12,
+            QS_LISTINGS_PER_PAGE=12,
         ):
             with pytest.raises(ImproperlyConfigured) as excinfo:
                 conventions.register_module_settings_check(
                     self._app_config(), "listings"
                 )
 
-        assert "QUICKSCALE_LISTINGS_PER_PAGE is not set" in str(excinfo.value)
+        assert "QS_LISTINGS_PER_PAGE is not set" in str(excinfo.value)
 
     def test_library_default_does_not_satisfy_a_declared_setting(
         self, system_check_registry, monkeypatch: pytest.MonkeyPatch
@@ -894,7 +939,7 @@ class TestRegisterModuleSettingsCheck:
 
         with override_settings(
             MODULE_SETTINGS_SCHEMA=_LISTINGS_SCHEMA,
-            QUICKSCALE_LISTINGS_PER_PAGE=12,
+            QS_LISTINGS_PER_PAGE=12,
         ):
             assert conventions.module_settings_are_supplied("listings") is True
         with override_settings(MODULE_SETTINGS_SCHEMA=_LISTINGS_SCHEMA):
@@ -913,12 +958,12 @@ class TestRegisterModuleSettingsCheck:
         monkeypatch.setattr(
             conventions,
             "projected_setting_names",
-            lambda _name: ("QUICKSCALE_LISTINGS_PROJECTED",),
+            lambda _name: ("QS_LISTINGS_PROJECTED",),
         )
         with override_settings(
             MODULE_SETTINGS_SCHEMA=_LISTINGS_SCHEMA,
-            MODULE_SETTINGS={"QUICKSCALE_LISTINGS_PER_PAGE": 12},
-            QUICKSCALE_LISTINGS_PER_PAGE=12,
+            MODULE_SETTINGS={"QS_LISTINGS_PER_PAGE": 12},
+            QS_LISTINGS_PER_PAGE=12,
         ):
             with pytest.raises(ImproperlyConfigured) as excinfo:
                 conventions.register_module_settings_check(
@@ -926,7 +971,7 @@ class TestRegisterModuleSettingsCheck:
                 )
 
         message = str(excinfo.value)
-        assert "QUICKSCALE_LISTINGS_PROJECTED is not set" in message
+        assert "QS_LISTINGS_PROJECTED is not set" in message
         assert "quickscale apply" in message
 
     def test_managed_projection_present_registers_the_check(
@@ -938,16 +983,16 @@ class TestRegisterModuleSettingsCheck:
         monkeypatch.setattr(
             conventions,
             "projected_setting_names",
-            lambda _name: ("QUICKSCALE_LISTINGS_PROJECTED",),
+            lambda _name: ("QS_LISTINGS_PROJECTED",),
         )
         with override_settings(
             MODULE_SETTINGS_SCHEMA=_LISTINGS_SCHEMA,
             MODULE_SETTINGS={
-                "QUICKSCALE_LISTINGS_PER_PAGE": 12,
-                "QUICKSCALE_LISTINGS_PROJECTED": "value",
+                "QS_LISTINGS_PER_PAGE": 12,
+                "QS_LISTINGS_PROJECTED": "value",
             },
-            QUICKSCALE_LISTINGS_PER_PAGE=12,
-            QUICKSCALE_LISTINGS_PROJECTED="value",
+            QS_LISTINGS_PER_PAGE=12,
+            QS_LISTINGS_PROJECTED="value",
         ):
             conventions.register_module_settings_check(self._app_config(), "listings")
 
@@ -962,11 +1007,11 @@ class TestRegisterModuleSettingsCheck:
         monkeypatch.setattr(
             conventions,
             "projected_setting_names",
-            lambda _name: ("QUICKSCALE_LISTINGS_PROJECTED",),
+            lambda _name: ("QS_LISTINGS_PROJECTED",),
         )
         with override_settings(
             MODULE_SETTINGS_SCHEMA=_LISTINGS_SCHEMA,
-            QUICKSCALE_LISTINGS_PER_PAGE=12,
+            QS_LISTINGS_PER_PAGE=12,
         ):
             conventions.register_module_settings_check(self._app_config(), "listings")
 
@@ -983,27 +1028,27 @@ class TestRegisterModuleSettingsCheck:
         monkeypatch.setattr(
             _settings_supplied,
             "projected_setting_names",
-            lambda _name: ("QUICKSCALE_LISTINGS_PROJECTED",),
+            lambda _name: ("QS_LISTINGS_PROJECTED",),
         )
         with override_settings(
             MODULE_SETTINGS_SCHEMA=_LISTINGS_SCHEMA,
-            MODULE_SETTINGS={"QUICKSCALE_LISTINGS_PER_PAGE": 12},
-            QUICKSCALE_LISTINGS_PER_PAGE=12,
+            MODULE_SETTINGS={"QS_LISTINGS_PER_PAGE": 12},
+            QS_LISTINGS_PER_PAGE=12,
         ):
             assert conventions.module_settings_are_supplied("listings") is False
         with override_settings(
             MODULE_SETTINGS_SCHEMA=_LISTINGS_SCHEMA,
             MODULE_SETTINGS={
-                "QUICKSCALE_LISTINGS_PER_PAGE": 12,
-                "QUICKSCALE_LISTINGS_PROJECTED": "value",
+                "QS_LISTINGS_PER_PAGE": 12,
+                "QS_LISTINGS_PROJECTED": "value",
             },
-            QUICKSCALE_LISTINGS_PER_PAGE=12,
-            QUICKSCALE_LISTINGS_PROJECTED="value",
+            QS_LISTINGS_PER_PAGE=12,
+            QS_LISTINGS_PROJECTED="value",
         ):
             assert conventions.module_settings_are_supplied("listings") is True
         with override_settings(
             MODULE_SETTINGS_SCHEMA=_LISTINGS_SCHEMA,
-            QUICKSCALE_LISTINGS_PER_PAGE=12,
+            QS_LISTINGS_PER_PAGE=12,
         ):
             assert conventions.module_settings_are_supplied("listings") is True
 
@@ -1019,7 +1064,7 @@ class TestRegisterModuleSettingsCheck:
 
         with override_settings(
             MODULE_SETTINGS_SCHEMA=_LISTINGS_SCHEMA,
-            QUICKSCALE_LISTINGS_PER_PAGE=12,
+            QS_LISTINGS_PER_PAGE=12,
             LISTINGS_PER_PAGE=12,
         ):
             with pytest.raises(ImproperlyConfigured) as excinfo:
@@ -1029,7 +1074,7 @@ class TestRegisterModuleSettingsCheck:
 
         message = str(excinfo.value)
         assert "Legacy setting 'LISTINGS_PER_PAGE' is no longer supported" in message
-        assert "QUICKSCALE_LISTINGS_PER_PAGE" in message
+        assert "QS_LISTINGS_PER_PAGE" in message
 
     def test_control_unreadable_manifest_fails_hard(
         self, system_check_registry
@@ -1050,7 +1095,7 @@ class TestRegisterModuleSettingsCheck:
 
         with override_settings(
             MODULE_SETTINGS_SCHEMA=_LISTINGS_SCHEMA,
-            QUICKSCALE_LISTINGS_PER_PAGE=12,
+            QS_LISTINGS_PER_PAGE=12,
         ):
             conventions.register_module_settings_check(
                 self._app_config(),
@@ -1069,7 +1114,7 @@ class TestRegisterModuleSettingsCheck:
         retired = {
             "LISTINGS_PER_PAGE": (
                 "Legacy setting 'LISTINGS_PER_PAGE' is no longer supported. "
-                "Use 'QUICKSCALE_LISTINGS_PER_PAGE' instead."
+                "Use 'QS_LISTINGS_PER_PAGE' instead."
             )
         }
         with override_settings(MODULE_SETTINGS_SCHEMA=None, LISTINGS_PER_PAGE=12):
@@ -1124,37 +1169,37 @@ class TestRequireScheduledModuleEnabled:
     def test_scheduled_run_refuses_while_the_module_is_off(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        self._fake_settings(monkeypatch, QUICKSCALE_DEMO_ENABLED=False)
+        self._fake_settings(monkeypatch, QS_FORMS_ENABLED=False)
 
         with pytest.raises(CommandError) as excinfo:
             conventions.require_scheduled_module_enabled(
-                "scheduled", module_name="demo"
+                "scheduled", module_name="forms"
             )
 
         message = str(excinfo.value)
-        assert "QUICKSCALE_DEMO_ENABLED" in message
+        assert "QS_FORMS_ENABLED" in message
         assert "scheduled runs do not run" in message
 
     def test_scheduled_run_passes_while_the_module_is_on(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        self._fake_settings(monkeypatch, QUICKSCALE_DEMO_ENABLED=True)
+        self._fake_settings(monkeypatch, QS_FORMS_ENABLED=True)
 
-        conventions.require_scheduled_module_enabled("scheduled", module_name="demo")
+        conventions.require_scheduled_module_enabled("scheduled", module_name="forms")
 
     def test_manual_run_passes_while_the_module_is_off(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        self._fake_settings(monkeypatch, QUICKSCALE_DEMO_ENABLED=False)
+        self._fake_settings(monkeypatch, QS_FORMS_ENABLED=False)
 
-        conventions.require_scheduled_module_enabled("manual", module_name="demo")
+        conventions.require_scheduled_module_enabled("manual", module_name="forms")
 
     def test_admin_run_passes_while_the_module_is_off(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        self._fake_settings(monkeypatch, QUICKSCALE_DEMO_ENABLED=False)
+        self._fake_settings(monkeypatch, QS_FORMS_ENABLED=False)
 
-        conventions.require_scheduled_module_enabled("admin", module_name="demo")
+        conventions.require_scheduled_module_enabled("admin", module_name="forms")
 
     def test_control_missing_enabled_setting_refuses_a_scheduled_run(
         self, monkeypatch: pytest.MonkeyPatch
@@ -1162,15 +1207,15 @@ class TestRequireScheduledModuleEnabled:
         """A setting the module never supplied fails closed, never open."""
         self._fake_settings(monkeypatch)
 
-        with pytest.raises(CommandError, match="QUICKSCALE_DEMO_ENABLED is False"):
+        with pytest.raises(CommandError, match="QS_FORMS_ENABLED is False"):
             conventions.require_scheduled_module_enabled(
-                "scheduled", module_name="demo"
+                "scheduled", module_name="forms"
             )
 
     def test_control_empty_module_name_fails_loudly(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        self._fake_settings(monkeypatch, QUICKSCALE_DEMO_ENABLED=True)
+        self._fake_settings(monkeypatch, QS_FORMS_ENABLED=True)
 
         with pytest.raises(ValueError, match="non-empty module name"):
             conventions.require_scheduled_module_enabled("scheduled", module_name="")

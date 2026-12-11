@@ -10,6 +10,13 @@ packages = [{include = "{{ package_name }}"}]
 python = "{{ python_constraint }}"
 Django = "{{ django_constraint }}"
 quickscale-core = "{{ quickscale_core_pin }}"
+quickscale-ui = "{{ quickscale_ui_pin }}"
+# The kit's htmx helpers read ``request.htmx``; the pair of middleware
+# entries in settings/base.py imports this package.
+django-htmx = "^1.29.0"
+# Loads each island's Vite entry from the build manifest (or the dev server
+# while DEBUG) so only a page that renders an island requests its bundle.
+django-vite = "^3.2.0"
 psycopg2-binary = "^2.9.12"
 python-decouple = "^3.8"
 whitenoise = "^6.12.0"
@@ -60,6 +67,10 @@ exclude = [
     ".pytest_cache",
     "__pycache__",
     "migrations",
+    # Managed module wiring is rewritten by `quickscale apply`; formatting it
+    # would turn a clean applied state into managed-file drift.
+    "*/settings/modules.py",
+    "*/urls_modules.py",
 ]
 
 [tool.ruff.lint]

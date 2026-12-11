@@ -82,13 +82,6 @@ class ModuleWiringSpec:
     settings: Mapping[str, Any] = field(default_factory=dict)
     pre_home_url_includes: tuple[tuple[str, str], ...] = ()
     url_includes: tuple[tuple[str, str], ...] = ()
-    spa_routes: tuple[tuple[str, str], ...] = ()
-    """``(route, name)`` React shell routes for a module's UI paths (rule 41).
-
-    Each route is a root-anchored regex the project renders after the
-    module's own includes, and only while the module is installed and
-    enabled.
-    """
     managed_files: Mapping[str, str] = field(default_factory=dict)
     settings_schema: Mapping[str, Mapping[str, object]] = field(default_factory=dict)
     """Compiled ``MODULE_SETTINGS_SCHEMA`` entry for this module (rule 3)."""
@@ -333,22 +326,6 @@ def collect_url_wiring(
     return pre_home_urls, post_home_urls
 
 
-def collect_spa_routes(
-    module_specs: Mapping[str, ModuleWiringSpec],
-) -> list[tuple[str, str, str]]:
-    """Collect module React shell routes as ``(module, route, name)`` tuples.
-
-    Routes come from each spec's manifest-declared ``spa_routes``; a module
-    contributes routes only while it is installed and enabled, because its
-    adapter drops them with its other public URL wiring when it is off.
-    """
-    routes: list[tuple[str, str, str]] = []
-    for module_name, spec in _sort_module_items(module_specs):
-        for route, name in spec.spa_routes:
-            routes.append((module_name, route, name))
-    return routes
-
-
 def collect_settings_schema(
     module_specs: Mapping[str, ModuleWiringSpec],
 ) -> dict[str, dict[str, Mapping[str, object]]]:
@@ -451,7 +428,6 @@ def render_urls_modules_py(module_specs: Mapping[str, ModuleWiringSpec]) -> str:
     byte-identical to the generator's ``urls_modules.py.j2`` stub.
     """
     pre_home_urls, post_home_urls = collect_url_wiring(module_specs)
-    spa_routes = collect_spa_routes(module_specs)
 
     header = (
         '"""QuickScale managed module URL wiring.\n\n'
@@ -465,15 +441,6 @@ def render_urls_modules_py(module_specs: Mapping[str, ModuleWiringSpec]) -> str:
             for route, include_target in urls
         )
 
-    def _spa_route_lines(routes: list[tuple[str, str, str]]) -> str:
-        lines = []
-        for module_name, route, name in routes:
-            full_name = f"quickscale_{module_name}_{name}"
-            lines.append(
-                f"    re_path({route!r}, react_shell_view, name={full_name!r}),"
-            )
-        return "\n".join(lines)
-
     def _bucket(name: str, body: str) -> str:
         if not body:
             return f"{name}: list[ManagedURLPattern] = []\n"
@@ -482,22 +449,16 @@ def render_urls_modules_py(module_specs: Mapping[str, ModuleWiringSpec]) -> str:
     imports = "from django.urls import URLPattern, URLResolver"
     if pre_home_urls or post_home_urls:
         imports += ", include, path"
-    if spa_routes:
-        imports += ", re_path"
 
     return (
         header
         + imports
         + "\n"
-        + "from quickscale_core.runtime.urls import compose_managed_urlpatterns\n"
-        + "\n"
-        + "from .views import orgs_react_shell_view, react_shell_view\n\n"
+        + "from quickscale_core.runtime.urls import compose_managed_urlpatterns\n\n"
         + "ManagedURLPattern = URLPattern | URLResolver\n\n"
         + _bucket("PRE_HOME_MODULE_URLPATTERNS", _pattern_lines(pre_home_urls))
         + "\n"
         + _bucket("POST_HOME_MODULE_URLPATTERNS", _pattern_lines(post_home_urls))
-        + "\n"
-        + _bucket("SPA_MODULE_URLPATTERNS", _spa_route_lines(spa_routes))
         + "\n"
         + "MODULE_URLPATTERNS: list[ManagedURLPattern] = (\n"
         + "    PRE_HOME_MODULE_URLPATTERNS + POST_HOME_MODULE_URLPATTERNS\n"
@@ -505,9 +466,6 @@ def render_urls_modules_py(module_specs: Mapping[str, ModuleWiringSpec]) -> str:
         + "urlpatterns: list[ManagedURLPattern] = compose_managed_urlpatterns(\n"
         + "    pre_home=PRE_HOME_MODULE_URLPATTERNS,\n"
         + "    post_home=POST_HOME_MODULE_URLPATTERNS,\n"
-        + "    spa=SPA_MODULE_URLPATTERNS,\n"
-        + "    react_shell_view=react_shell_view,\n"
-        + "    orgs_shell_view=orgs_react_shell_view,\n"
         + ")\n"
     )
 

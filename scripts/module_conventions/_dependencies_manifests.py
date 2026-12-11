@@ -21,6 +21,18 @@ from scripts.module_conventions.core import (
 #: name is bare and its spec lives in the module's ``pyproject.toml``.
 CORE_DEPENDENCY_NAME = "quickscale-core"
 
+#: The UI kit's bare manifest name. A module whose own templates load the
+#: ``qs_ui`` tag library declares it (rule 39), even when the generated
+#: project also installs the kit.
+UI_KIT_DEPENDENCY_NAME = "quickscale-ui"
+
+#: The kit's Django template-tag library.
+UI_KIT_TAG_LIBRARY = "qs_ui"
+
+#: A Django ``{% load %}`` tag whose library list names ``qs_ui``, alone or
+#: beside another library (``{% load django_vite qs_ui %}``).
+UI_KIT_LOAD_PATTERN = re.compile(r"\{%\s*load\s+[^%]*\bqs_ui\b[^%]*%\}")
+
 #: Bare PEP 508 package names.  A version specifier belongs in the module's
 #: ``pyproject.toml``, never in the manifest (coherence proposal 18).
 DEPENDENCY_NAME_PATTERN = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$")
@@ -96,6 +108,15 @@ def _required_module_findings(module: Module, known: set[str]) -> list[str]:
     return violations
 
 
+def _template_kit_loads(module: Module) -> list[str]:
+    """Return the module templates that load the ``qs_ui`` tag library."""
+    return sorted(
+        relative
+        for relative, text in module.files.items()
+        if relative.startswith("templates/") and UI_KIT_LOAD_PATTERN.search(text)
+    )
+
+
 def _dependency_declaration_findings(module: Module) -> list[str]:
     """Return rule 39's findings for the manifest dependencies and their specs."""
     violations: list[str] = []
@@ -119,6 +140,13 @@ def _dependency_declaration_findings(module: Module) -> list[str]:
     if CORE_DEPENDENCY_NAME not in declared_names:
         violations.append(
             f"rule 39: {module.name}: manifest dependencies do not declare {CORE_DEPENDENCY_NAME}"
+        )
+    kit_templates = _template_kit_loads(module)
+    if kit_templates and UI_KIT_DEPENDENCY_NAME not in declared_names:
+        violations.append(
+            f"rule 39: {module.name}: template {kit_templates[0]} loads the "
+            f"{UI_KIT_TAG_LIBRARY} tag library but dependencies do not declare "
+            f"{UI_KIT_DEPENDENCY_NAME}"
         )
     runtime = _pyproject_runtime_dependencies(module)
     for name in sorted(declared_names - runtime.keys()):

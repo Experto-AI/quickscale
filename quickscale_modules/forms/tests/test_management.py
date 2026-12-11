@@ -75,7 +75,7 @@ class TestFormsSeedPresets:
         with operator_access(user=superuser, reason="test: verify idempotent count"):
             assert Form.all_objects.filter(slug="contact").count() == 1
 
-    @override_settings(QUICKSCALE_FORMS_RETENTION_DAYS=730)
+    @override_settings(QS_FORMS_RETENTION_DAYS=730)
     def test_seed_presets_use_settings_backed_data_retention_default(self, superuser):
         """Preset-created forms should inherit the configured retention default."""
         from quickscale_modules_orgs.current_org import (
@@ -101,7 +101,7 @@ class TestFormsSeedPresets:
                 )
             ) == {730}
 
-    @override_settings(QUICKSCALE_FORMS_RETENTION_DAYS=730)
+    @override_settings(QS_FORMS_RETENTION_DAYS=730)
     def test_seed_presets_preserve_existing_form_data_retention_days(self, superuser):
         """Existing forms should keep their stored retention days when presets rerun."""
         from quickscale_modules_orgs.current_org import (
@@ -240,17 +240,17 @@ class TestFormsSeedPresets:
 class TestFormsAnonymizeSubmissions:
     """Tests for the quickscale_forms_anonymize_submissions management command"""
 
-    @override_settings(QUICKSCALE_FORMS_ENABLED=False)
+    @override_settings(QS_FORMS_ENABLED=False)
     def test_disabled_module_refuses_the_retention_job(self):
         """Rule 1 (D3): a switched-off module runs none of its scheduled jobs."""
-        with pytest.raises(CommandError, match="QUICKSCALE_FORMS_ENABLED"):
+        with pytest.raises(CommandError, match="QS_FORMS_ENABLED"):
             call_command(
                 "quickscale_forms_anonymize_submissions",
                 trigger="scheduled",
                 verbosity=0,
             )
 
-    @override_settings(QUICKSCALE_FORMS_ENABLED=False)
+    @override_settings(QS_FORMS_ENABLED=False)
     def test_disabled_module_keeps_a_manual_retention_run(self):
         """An operator's manual run stays available while the module is off."""
         call_command("quickscale_forms_anonymize_submissions", verbosity=0)
@@ -537,13 +537,15 @@ class TestFormsAnonymizeSubmissionsOperatorPath:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 class TestPurgeOrganization:
     """quickscale_orgs_purge_organization must delete form rows owned by the purged org."""
 
     def test_purge_deletes_org_forms(self, superuser):
         """Form and FormSubmission rows are deleted by quickscale_orgs_purge_organization."""
         from io import StringIO
+
+        from django.db import transaction
 
         from quickscale_modules_orgs.current_org import (
             operator_access,
@@ -565,6 +567,7 @@ class TestPurgeOrganization:
         )
 
         assert not Organization.objects.filter(pk=org_id).exists()
-        with operator_access(user=superuser, reason="test: verify forms purged"):
-            assert Form.all_objects.filter(organization_id=org_id).count() == 0
+        with transaction.atomic():
+            with operator_access(user=superuser, reason="test: verify forms purged"):
+                assert Form.all_objects.filter(organization_id=org_id).count() == 0
         assert OrganizationTombstone.objects.filter(organization_id=org_id).exists()

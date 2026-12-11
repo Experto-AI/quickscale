@@ -12,8 +12,8 @@ from typing import Any
 
 import click
 
-import quickscale_core.apply as _apply
 import quickscale_core.schema.config_schema as _config_schema
+import quickscale_cli.commands._operation_admission as _operation_admission
 import quickscale_cli.commands.module_output as _module_output
 import quickscale_cli.utils.module_provenance as _module_provenance
 
@@ -28,27 +28,18 @@ allow_local_changes_option = click.option(
 
 
 def _load_update_recovery_ledger(project_path: Path) -> Any | None:
-    """Load the optional apply recovery ledger used by update guardrails.
+    """Load the optional apply recovery ledger through the shared admission query.
 
     Returns the :class:`~quickscale_core.apply.RecoveryLedger` when the file
     exists and is valid, or ``None`` when it does not.  The ledger carries the
     resume pointer only; applied state stays in ``.quickscale/state.yml``.
-    Malformed content raises :class:`LedgerError`, surfaced as a
-    :class:`RuntimeError`.
+    Malformed content raises :class:`RuntimeError`, preserving this guard's
+    existing failure contract.
     """
-    mgr = _apply.LedgerManager(project_path)
-    if not mgr.ledger_file.exists():
-        return None
-
     try:
-        ledger = mgr.load()
-    except _apply.LedgerError as error:
-        raise RuntimeError(
-            "Failed to load .quickscale/apply-recovery.yml: "
-            f"{error}. Fix or clear the recovery snapshot before updating modules."
-        ) from error
-
-    return ledger
+        return _operation_admission.pending_apply_recovery(project_path)
+    except _operation_admission.AdmissionError as error:
+        raise RuntimeError(str(error)) from error
 
 
 def _check_local_pre_pull_guard(
@@ -69,7 +60,18 @@ def _check_local_pre_pull_guard(
         )
         return False
 
-    recovery_ledger = _load_update_recovery_ledger(project_path)
+    try:
+        recovery_ledger = _load_update_recovery_ledger(project_path)
+    except RuntimeError as error:
+        _module_output._report_local_pre_pull_guard_block(
+            module_name,
+            [
+                "",
+                str(error),
+                "Fix or clear .quickscale/apply-recovery.yml before running 'quickscale update'.",
+            ],
+        )
+        return False
     if recovery_ledger is not None:
         _module_output._report_local_pre_pull_guard_block(
             module_name,

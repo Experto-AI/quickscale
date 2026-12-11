@@ -1,6 +1,6 @@
 [project]
 name = "quickscale-module-orgs"
-version = "0.89.0"
+version = "0.90.0"
 description = "QuickScale organizations module with core multi-tenant organization, membership, and invitation models"
 requires-python = ">=3.14,<3.15"
 readme = "README.md"
@@ -18,6 +18,7 @@ djangorestframework = "^3.18.2"
 django-allauth = ">=65.18.0,<66.0.0"
 sqlparse = ">=0.6.0"
 quickscale-core = {path = "../../quickscale_core", develop = true}
+quickscale-ui = {path = "../../quickscale_ui", develop = true}
 
 [tool.poetry.group.dev.dependencies]
 pytest-django = "^4.11.1"
@@ -62,7 +63,7 @@ python_files = ["test_*.py"]
 testpaths = ["tests"]
 addopts = "-v --cov=quickscale_modules_orgs --cov-report=html --cov-report=term-missing --cov-fail-under=90"
 markers = [
-    "bypass_rls: test requires BYPASSRLS database privilege (superuser / migration DDL). Deselected unless QUICKSCALE_ALLOW_BYPASSRLS is exactly 1.",
+    "bypass_rls: test requires BYPASSRLS database privilege (superuser / migration DDL). Deselected unless QS_ALLOW_BYPASSRLS is exactly 1.",
     "e2e: End-to-end integration tests that exercise the full user workflow",
     "isolation: cross-tenant isolation tests (roadmap Finding 14 / F11 rollout)",
 ]

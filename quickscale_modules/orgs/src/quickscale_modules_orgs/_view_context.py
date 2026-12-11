@@ -12,14 +12,15 @@ from django.conf import settings
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404
 
-from quickscale_modules_orgs.models import Organization, OrganizationMembership, OrgRole
+from quickscale_modules_orgs.models import Organization, OrganizationMembership
 from quickscale_modules_orgs.permissions import is_platform_operator
+from quickscale_modules_orgs.services import acting_membership, is_owner_like
 
 
 def _is_saas_mode() -> bool:
-    # QUICKSCALE_ORGS_MODE is guaranteed by the boot guard in
+    # QS_ORGS_MODE is guaranteed by the boot guard in
     # QuickscaleOrgsConfig.ready() — direct access, no fallback.
-    return settings.QUICKSCALE_ORGS_MODE == "saas"
+    return settings.QS_ORGS_MODE == "saas"
 
 
 class SaasModeRequiredMixin:
@@ -80,22 +81,22 @@ class OrganizationContextMixin:
         if self._acting_membership_loaded:
             return self._acting_membership
 
+        # A platform operator has no acting membership and must not resolve the
+        # route organization just to learn that; a non-operator needs it.
         if is_platform_operator(self.request.user):
             self._acting_membership_loaded = True
             self._acting_membership = None
             return None
 
-        self._acting_membership = OrganizationMembership.objects.filter(
-            user=self.request.user,
+        self._acting_membership = acting_membership(
             organization=self.get_organization(),
-        ).first()
+            user=self.request.user,
+        )
         self._acting_membership_loaded = True
         return self._acting_membership
 
     def acting_user_is_owner_like(self) -> bool:
-        if is_platform_operator(self.request.user):
-            return True
-        acting_membership = self.get_acting_membership()
-        return bool(
-            acting_membership is not None and acting_membership.role == OrgRole.OWNER
+        return is_owner_like(
+            user=self.request.user,
+            membership=self.get_acting_membership(),
         )

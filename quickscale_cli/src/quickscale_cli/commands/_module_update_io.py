@@ -16,6 +16,7 @@ import click
 from quickscale_cli.commands._module_shared import _UpdatePathSnapshot
 
 import quickscale_core.project_state_hashes as _project_state_hashes
+from quickscale_core.generator.island_entries import ISLAND_SHIM_DIRECTORY
 from quickscale_core.generator.project_blocks import (
     ProjectBlockRegionError,
     managed_region_paths,
@@ -206,7 +207,7 @@ def _regenerate_and_record_managed_wiring(
     a half-written settings file or a wiring/state mismatch.
 
     The managed-file hash records are refreshed in the caller's in-memory
-    *state* and saved by the set's single ``state.yml`` write (SA319 (b)), so
+    *state* and saved by the set's single ``state.yml`` write, so
     ``quickscale status`` does not report QuickScale's own regeneration as
     drift.
     """
@@ -215,6 +216,7 @@ def _regenerate_and_record_managed_wiring(
         package_root / "settings" / "modules.py",
         package_root / "urls_modules.py",
         package_root / "quickscale_managed",
+        project_path / ISLAND_SHIM_DIRECTORY,
         *(
             project_path / relative
             for relative in _project_state_hashes.DEFAULT_MANAGED_PROJECT_PATHS
@@ -297,10 +299,13 @@ def _record_managed_wiring_hashes(
     """Record the regenerated wiring's hashes in the caller's state object.
 
     The caller loads state once for the whole module set and saves it once
-    (SA319 (b)); this helper only refreshes the hash records in memory.
+    for the set; this helper only refreshes the hash records in memory.
     """
     _project_state_hashes.record_managed_file_hashes(
-        state.managed_files, project_path, project_package
+        state.managed_files,
+        project_path,
+        project_package,
+        managed_regions=state.managed_regions,
     )
 
 
@@ -373,7 +378,7 @@ def _commit_module_update_set(
     *,
     transaction_id: str | None = None,
 ) -> None:
-    """Commit the whole updated module set once (SA319 (b)).
+    """Commit the whole updated module set once.
 
     ``git subtree pull`` creates its own transport commit per module; this
     single commit carries the set's metadata: every pulled module prefix, the
@@ -396,6 +401,7 @@ def _commit_module_update_set(
                 package_root / "settings" / "modules.py",
                 package_root / "urls_modules.py",
                 package_root / "quickscale_managed",
+                Path(ISLAND_SHIM_DIRECTORY),
                 *(
                     Path(relative)
                     for relative in _project_state_hashes.DEFAULT_MANAGED_PROJECT_PATHS
@@ -452,29 +458,38 @@ def _commit_module_update_set(
         )
 
 
+def _managed_update_paths(project_package: str | None) -> list[str]:
+    """Return the managed wiring paths a module update may rewrite."""
+    if not project_package:
+        return []
+    return [
+        f"{project_package}/settings/modules.py",
+        f"{project_package}/urls_modules.py",
+        f"{project_package}/quickscale_managed",
+        ISLAND_SHIM_DIRECTORY,
+        *_project_state_hashes.DEFAULT_MANAGED_PROJECT_PATHS,
+    ]
+
+
+def _update_tracking_paths(project_package: str | None) -> list[str]:
+    """Return the tracking paths a resume restores from its baseline."""
+    return [
+        *_managed_update_paths(project_package),
+        ".quickscale/state.yml",
+        ".quickscale/config.yml",
+        "pyproject.toml",
+        "poetry.lock",
+    ]
+
+
 def _build_restore_paths(
     updated_modules: list[str], project_package: str | None
 ) -> list[str]:
     """Return the module and tracking paths a rollback restores."""
-    restore_paths = [f"modules/{name}" for name in updated_modules]
-    if project_package:
-        restore_paths.extend(
-            [
-                f"{project_package}/settings/modules.py",
-                f"{project_package}/urls_modules.py",
-                f"{project_package}/quickscale_managed",
-                *_project_state_hashes.DEFAULT_MANAGED_PROJECT_PATHS,
-            ]
-        )
-    restore_paths.extend(
-        [
-            ".quickscale/state.yml",
-            ".quickscale/config.yml",
-            "pyproject.toml",
-            "poetry.lock",
-        ]
-    )
-    return restore_paths
+    return [
+        *(f"modules/{name}" for name in updated_modules),
+        *_update_tracking_paths(project_package),
+    ]
 
 
 def _prepare_region_restorations(
@@ -513,7 +528,10 @@ def _restore_non_region_paths(
     # --ignore-unmatch`` leaves an untracked file in the worktree, so clear the
     # managed project paths first.  Paths the pre-update commit does track are
     # restored by the checkout below.
-    for relative in _project_state_hashes.DEFAULT_MANAGED_PROJECT_PATHS:
+    for relative in (
+        *_project_state_hashes.DEFAULT_MANAGED_PROJECT_PATHS,
+        ISLAND_SHIM_DIRECTORY,
+    ):
         _remove_update_path(project_path / relative)
     # A lockfile the pre-update commit does not track must disappear too;
     # ``git rm --ignore-unmatch`` leaves an untracked file in place.

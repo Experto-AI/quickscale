@@ -7,6 +7,7 @@ import quickscale_core.dr_engine._policy as _policy_2
 
 import os
 import stat
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -21,6 +22,7 @@ from quickscale_core.dr_engine.primitives import BackupPolicySnapshot
 
 _ORCH = "quickscale_core.dr_engine.orchestration"
 _NOW = datetime(2026, 6, 15, 14, 30, tzinfo=timezone.utc)
+_AUTHORITY_BASE = Path(tempfile.mkdtemp(prefix="qs-purge-barrier-media-a2a-"))
 
 
 def _policy(**overrides: object) -> BackupPolicySnapshot:
@@ -108,7 +110,7 @@ class TestMediaRuntimeAndCopy:
                 "quickscale_core.dr_engine._metadata._load_storage_helpers"
             ) as load_helpers,
             patch(
-                "quickscale_core.dr_engine._media._build_s3_storage_from_selection",
+                "quickscale_core.dr_engine._media_transfer._build_s3_storage_from_selection",
                 return_value="storage",
             ),
         ):
@@ -692,6 +694,14 @@ class TestMediaRuntimeAndCopy:
 
 
 class TestMediaSyncOrchestration:
+    @pytest.fixture(autouse=True)
+    def _authority_base(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Give the mocked sync the known-empty store a real capture creates."""
+        monkeypatch.setattr(
+            "django.conf.settings",
+            SimpleNamespace(BASE_DIR=_AUTHORITY_BASE),
+        )
+
     def test_sync_dry_run_reports_missing_paths_and_skips_copy(
         self, tmp_path: Path
     ) -> None:

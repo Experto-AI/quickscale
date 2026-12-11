@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 import stat
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
 
@@ -26,6 +26,45 @@ CORE_PACKAGE = Path("quickscale_core") / "src" / "quickscale_core"
 CLI_PACKAGE = Path("quickscale_cli") / "src" / "quickscale_cli"
 
 MYPY_INI_NAME = "mypy.ini"
+
+
+#: The two module identity spellings the naming migration accepts.  The target
+#: is ``qs`` (naming-conventions.md); a tree that still ships the
+#: ``quickscale_`` forms stays valid until its rename slice lands, so every
+#: detector comparing a name with a module's identity accepts either form.
+def module_stems(module_name: str) -> tuple[str, str]:
+    """Return the accepted shared-namespace stems for one module."""
+    return (f"quickscale_{module_name}", f"qs_{module_name}")
+
+
+def module_packages(module_name: str) -> tuple[str, str]:
+    """Return the accepted Python package and URL-include names for one module."""
+    return (f"quickscale_modules_{module_name}", f"qs_{module_name}")
+
+
+def module_setting_prefixes(module_name: str) -> tuple[str, str]:
+    """Return the accepted setting and env-var prefixes for one module."""
+    upper = module_name.upper()
+    return (f"QUICKSCALE_{upper}_", f"QS_{upper}_")
+
+
+def module_env_prefix(module_name: str) -> str:
+    """Return the target ``QS_<MODULE>_`` prefix for a module's environment variables."""
+    return f"QS_{module_name.upper()}_"
+
+
+def accepted_prefix(value: str, prefixes: tuple[str, str]) -> str | None:
+    """Return the first prefix in *prefixes* that *value* carries, if any."""
+    return next((prefix for prefix in prefixes if value.startswith(prefix)), None)
+
+
+def package_prefix(value: str, module_name: str) -> str | None:
+    """Return the accepted package *value* roots in, if any."""
+    for package in module_packages(module_name):
+        if value == package or value.startswith(f"{package}."):
+            return package
+    return None
+
 
 #: The document that declares rule 5's layer table.  The corpus carries its
 #: text so the harness can compare the declared table with ``MODULE_LAYERS``
@@ -102,6 +141,19 @@ class Corpus:
     #: capability vocabulary is parsed from (SA296 (d)); empty when the file
     #: is absent, which the rule reports as unreadable.
     core_conventions_text: str = ""
+    #: Shipped packages beyond core and the CLI (the UI kit, the devtools and
+    #: the umbrella package), keyed by repo-relative path.  The ENV-naming
+    #: guard reads them for environment references (SA372 (c)).
+    product_files: Mapping[str, str] = field(default_factory=dict)
+    #: Repo tooling populations for the ENV-naming guard (SA372 (c)): the
+    #: GitHub workflows and the root Makefile.  ``script_files`` completes the
+    #: tooling population.
+    workflow_files: Mapping[str, str] = field(default_factory=dict)
+    makefile_text: str = ""
+    #: The shipped packages' test populations, keyed by repo-relative path.
+    #: Tests are repo tooling for the ENV-naming guard; only their Python
+    #: environment reads are scanned, so fixture data keeps its old-name text.
+    test_files: Mapping[str, str] = field(default_factory=dict)
 
 
 def _credential_reference_options(module: Module) -> set[str]:
@@ -182,8 +234,8 @@ def _read_manifest(path: Path, root: Path) -> Mapping[str, Any]:
     return parsed
 
 
-def load_corpus(repo_root: Path) -> Corpus:
-    """Load the module, core, and CLI populations or fail closed."""
+def _modules_root(repo_root: Path) -> Path:
+    """Return the modules directory after proving it exists and is a directory."""
     modules_root = repo_root / MODULES_DIR_NAME
     try:
         modules_stat = modules_root.stat()
@@ -191,75 +243,127 @@ def load_corpus(repo_root: Path) -> Corpus:
         raise AuthorityError(f"Modules directory not found: {modules_root}: {exc}") from exc
     if not stat.S_ISDIR(modules_stat.st_mode):
         raise AuthorityError(f"Modules directory not found: {modules_root}")
+    return modules_root
 
+
+def _read_optional(path: Path) -> str:
+    """Return a text file's contents, or an empty string when it is absent."""
+    if not path.is_file():
+        return ""
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
+def _module_package_dir(module_dir: Path, name: str, repo_root: Path) -> Path:
+    """Return a module's one package directory or fail closed."""
+    candidates = [module_dir / "src" / package for package in module_packages(name)]
+    existing = [candidate for candidate in candidates if candidate.is_dir()]
+    if not existing:
+        raise AuthorityError(
+            "Module package missing: "
+            + " or ".join(_display(candidate, repo_root) for candidate in candidates)
+        )
+    if len(existing) > 1:
+        raise AuthorityError(
+            "Module package is ambiguous: "
+            + ", ".join(_display(candidate, repo_root) for candidate in existing)
+        )
+    return existing[0]
+
+
+def _module_root_files(module_dir: Path) -> dict[str, str]:
+    """Return a module directory's shipped root files."""
+    root_files: dict[str, str] = {}
+    for filename in ("pyproject.toml", "README.md", "poetry.toml"):
+        candidate = module_dir / filename
+        if candidate.is_file():
+            root_files[filename] = candidate.read_text(encoding="utf-8", errors="replace")
+    return root_files
+
+
+def _load_module(entry: os.DirEntry[str], repo_root: Path) -> Module | None:
+    """Return one modules-directory entry's module, or None when it has no manifest."""
+    manifest_path = Path(entry.path) / MANIFEST_NAME
+    if not manifest_path.is_file():
+        return None
+    module_dir = manifest_path.parent
+    manifest = _read_manifest(manifest_path, repo_root)
+    name = cast(str, manifest["name"])
+    if name != module_dir.name:
+        raise AuthorityError(
+            f"{_display(manifest_path, repo_root)} declares {name!r}, not its directory name"
+        )
+    package_dir = _module_package_dir(module_dir, name, repo_root)
+    return Module(
+        name=name,
+        manifest=manifest,
+        files=_read_tree(package_dir, repo_root),
+        root_files=_module_root_files(module_dir),
+        tests=_read_tree(module_dir / "tests", repo_root),
+        manifest_text=manifest_path.read_text(encoding="utf-8", errors="replace"),
+    )
+
+
+def _load_modules(modules_root: Path, repo_root: Path) -> tuple[list[Module], list[str]]:
+    """Return every module and every module directory name under ``modules_root``."""
     try:
         entries = sorted(os.scandir(modules_root), key=lambda entry: entry.name)
     except OSError as exc:
         raise AuthorityError(f"Cannot enumerate {modules_root}: {exc}") from exc
-
     modules: list[Module] = []
     dir_names: list[str] = []
     for entry in entries:
         if not entry.is_dir(follow_symlinks=True):
             continue
         dir_names.append(entry.name)
-        manifest_path = Path(entry.path) / MANIFEST_NAME
-        if not manifest_path.is_file():
-            continue
-        module_dir = manifest_path.parent
-        manifest = _read_manifest(manifest_path, repo_root)
-        name = cast(str, manifest["name"])
-        if name != module_dir.name:
-            raise AuthorityError(
-                f"{_display(manifest_path, repo_root)} declares {name!r}, not its directory name"
-            )
-        package_dir = module_dir / "src" / f"quickscale_modules_{name}"
-        if not package_dir.is_dir():
-            raise AuthorityError(f"Module package missing: {_display(package_dir, repo_root)}")
-        root_files: dict[str, str] = {}
-        for filename in ("pyproject.toml", "README.md", "poetry.toml"):
-            candidate = module_dir / filename
-            if candidate.is_file():
-                root_files[filename] = candidate.read_text(encoding="utf-8", errors="replace")
-        modules.append(
-            Module(
-                name=name,
-                manifest=manifest,
-                files=_read_tree(package_dir, repo_root),
-                root_files=root_files,
-                tests=_read_tree(module_dir / "tests", repo_root),
-                manifest_text=manifest_path.read_text(encoding="utf-8", errors="replace"),
-            )
-        )
-
+        module = _load_module(entry, repo_root)
+        if module is not None:
+            modules.append(module)
     if not modules:
         raise AuthorityError(f"No source manifests found under {modules_root}")
+    return modules, dir_names
 
-    mypy_ini_path = repo_root / MYPY_INI_NAME
-    mypy_ini = (
-        mypy_ini_path.read_text(encoding="utf-8", errors="replace")
-        if mypy_ini_path.is_file()
-        else ""
-    )
-    conventions_path_doc = repo_root / CONVENTIONS_DOC_RELATIVE_PATH
-    conventions_text = (
-        conventions_path_doc.read_text(encoding="utf-8", errors="replace")
-        if conventions_path_doc.is_file()
-        else ""
-    )
-    conventions_path = repo_root / CORE_PACKAGE / CORE_CONVENTIONS_RELATIVE_PATH
-    core_conventions_text = (
-        conventions_path.read_text(encoding="utf-8", errors="replace")
-        if conventions_path.is_file()
-        else ""
-    )
+
+def _read_product_files(repo_root: Path) -> dict[str, str]:
+    """Return the shipped non-core, non-CLI package sources keyed by repo path."""
+    product_files: dict[str, str] = {}
+    for package in ("quickscale_ui", "quickscale_devtools", "quickscale"):
+        package_src = repo_root / package / "src"
+        if not package_src.is_dir():
+            continue
+        for relative, text in _read_tree(package_src, repo_root).items():
+            product_files[f"{package}/src/{relative}"] = text
+    return product_files
+
+
+def _read_test_files(repo_root: Path) -> dict[str, str]:
+    """Return the shipped packages' test populations keyed by repo path."""
+    test_files: dict[str, str] = {}
+    for package in ("quickscale_core", "quickscale_cli", "quickscale_ui", "quickscale_devtools"):
+        tests_dir = repo_root / package / "tests"
+        if not tests_dir.is_dir():
+            continue
+        for relative, text in _read_tree(tests_dir, repo_root).items():
+            test_files[f"{package}/tests/{relative}"] = text
+    return test_files
+
+
+def load_corpus(repo_root: Path) -> Corpus:
+    """Load the module, core, and CLI populations or fail closed."""
+    modules_root = _modules_root(repo_root)
+    modules, dir_names = _load_modules(modules_root, repo_root)
     return Corpus(
         modules=tuple(modules),
         module_dir_names=tuple(dir_names),
         core_files=_read_tree(repo_root / CORE_PACKAGE, repo_root),
         cli_files=_read_tree(repo_root / CLI_PACKAGE, repo_root),
         script_files=_read_tree(repo_root / "scripts", repo_root),
-        mypy_ini=mypy_ini,
-        conventions_text=conventions_text,
-        core_conventions_text=core_conventions_text,
+        mypy_ini=_read_optional(repo_root / MYPY_INI_NAME),
+        conventions_text=_read_optional(repo_root / CONVENTIONS_DOC_RELATIVE_PATH),
+        core_conventions_text=_read_optional(
+            repo_root / CORE_PACKAGE / CORE_CONVENTIONS_RELATIVE_PATH
+        ),
+        product_files=_read_product_files(repo_root),
+        workflow_files=_read_tree(repo_root / ".github" / "workflows", repo_root),
+        makefile_text=_read_optional(repo_root / "Makefile"),
+        test_files=_read_test_files(repo_root),
     )

@@ -25,7 +25,7 @@ def check_media_url(
     """Fail startup when ``MEDIA_URL`` is not explicitly configured."""
     messages: list[CheckMessage] = []
 
-    if not bool(settings.QUICKSCALE_BLOG_ENABLED):
+    if not bool(settings.QS_BLOG_ENABLED):
         # Rule 1 (D3): a module switched off serves no media surfaces, so its
         # MEDIA_URL requirement does not apply while it is off.
         return messages

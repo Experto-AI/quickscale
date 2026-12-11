@@ -39,7 +39,7 @@ class GitRunner:
         return subprocess.run([self.executable, *args], **run_kwargs)  # noqa: S603 - fixed argv list, shell disabled
 
 
-_PUBLICATION_EXECUTABLE_ENV = "QUICKSCALE_GIT_EXECUTABLE"
+_PUBLICATION_EXECUTABLE_ENV = "QS_GIT_EXECUTABLE"
 _PUBLICATION_ENV_STRIP_EXACT = {
     "GIT_ALTERNATE_OBJECT_DIRECTORIES",
     "GIT_COMMON_DIR",

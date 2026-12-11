@@ -20,6 +20,11 @@ comparing the documents semantically with those path dependencies removed.
 The rewritten dependency's own value is environment-owned and is not compared
 (QuickScale regenerates it), while every other difference is reported as a
 changed path.
+
+The same local objects also validate a recorded embed ref:
+:func:`verify_local_module_ref` refuses a ref the project cannot prove, and
+:func:`find_local_module_ref` recovers a missing ref from the newest local
+``git-subtree-split``/``git-subtree-dir`` pair instead of a mutable branch tip.
 """
 
 from __future__ import annotations
@@ -123,6 +128,28 @@ def _is_split_commit(project_path: Path, commit_sha: str) -> bool:
     return manifest_result.returncode == 0
 
 
+def _parse_subtree_trailers(message: str) -> tuple[str | None, str | None]:
+    """Return the split ref and destination directory recorded in *message*."""
+    trailers = message.splitlines()
+    split = next(
+        (
+            line[len(_SUBTREE_SPLIT_TRAILER) :].strip()
+            for line in trailers
+            if line.startswith(_SUBTREE_SPLIT_TRAILER)
+        ),
+        None,
+    )
+    directory = next(
+        (
+            line[len(_SUBTREE_DIR_TRAILER) :].strip()
+            for line in trailers
+            if line.startswith(_SUBTREE_DIR_TRAILER)
+        ),
+        None,
+    )
+    return split, directory
+
+
 def _find_subtree_squash_commit(
     project_path: Path,
     module_name: str,
@@ -139,6 +166,7 @@ def _find_subtree_squash_commit(
         project_path,
         [
             "log",
+            "--topo-order",
             "--format=%H",
             "--fixed-strings",
             f"--grep={_SUBTREE_SPLIT_TRAILER}{commit_sha}",
@@ -157,26 +185,96 @@ def _find_subtree_squash_commit(
         )
         if message_result.returncode != 0:
             continue
-        trailers = message_result.stdout.decode("utf-8", "replace").splitlines()
-        split = next(
-            (
-                line[len(_SUBTREE_SPLIT_TRAILER) :].strip()
-                for line in trailers
-                if line.startswith(_SUBTREE_SPLIT_TRAILER)
-            ),
-            None,
-        )
-        directory = next(
-            (
-                line[len(_SUBTREE_DIR_TRAILER) :].strip()
-                for line in trailers
-                if line.startswith(_SUBTREE_DIR_TRAILER)
-            ),
-            None,
+        split, directory = _parse_subtree_trailers(
+            message_result.stdout.decode("utf-8", "replace")
         )
         if split == commit_sha and directory == expected_directory:
             return candidate.strip()
     return None
+
+
+def verify_local_module_ref(
+    project_path: Path,
+    module_name: str,
+    commit_sha: str | None,
+) -> bool:
+    """Return whether *commit_sha* is provable from local Git evidence.
+
+    A recorded ref is acceptable only when the project holds the split commit
+    itself (its root is the module content) or a squash commit whose
+    ``git-subtree-split``/``git-subtree-dir`` trailers name this module and
+    split.  A branch tip that happens to resolve elsewhere is not evidence.
+    """
+    if not isinstance(commit_sha, str):
+        return False
+    normalized_sha = commit_sha.strip().lower()
+    if not _FULL_SHA_PATTERN.fullmatch(normalized_sha):
+        return False
+    if not _is_git_repository(project_path):
+        return False
+    if _is_split_commit(project_path, normalized_sha):
+        return True
+    return (
+        _find_subtree_squash_commit(project_path, module_name, normalized_sha)
+        is not None
+    )
+
+
+def find_local_module_ref(
+    project_path: Path,
+    module_name: str,
+) -> tuple[str | None, str | None]:
+    """Return the newest local split ref recorded for ``modules/<module>``.
+
+    The squash commit that ``git subtree add|pull --squash`` creates carries
+    both the destination directory and the exact split commit in its message.
+    Reading that local pair gives a stable ref after the recorded state lost
+    its SHA, without re-resolving a mutable branch tip.  Topological order
+    makes a later pull supersede the add it descends from even when a
+    committer clock is skewed.  Returns the split ref and ``None`` on success,
+    or ``None`` and a refusal reason.
+    """
+    if not _is_git_repository(project_path):
+        return None, "the project is not a git repository"
+
+    expected_directory = f"{_MODULE_PREFIX}/{module_name}"
+    log_result = _run_git(
+        project_path,
+        [
+            "log",
+            "--topo-order",
+            "--format=%H",
+            "--fixed-strings",
+            f"--grep={_SUBTREE_DIR_TRAILER}{expected_directory}",
+            "HEAD",
+        ],
+    )
+    if log_result.returncode != 0:
+        return None, "the local subtree evidence could not be read"
+
+    for candidate in log_result.stdout.decode("utf-8", "replace").splitlines():
+        if not candidate.strip():
+            continue
+        message_result = _run_git(
+            project_path, ["show", "-s", "--format=%B", candidate.strip()]
+        )
+        if message_result.returncode != 0:
+            continue
+        split, directory = _parse_subtree_trailers(
+            message_result.stdout.decode("utf-8", "replace")
+        )
+        if (
+            directory == expected_directory
+            and split is not None
+            and _FULL_SHA_PATTERN.fullmatch(split)
+        ):
+            return split.lower(), None
+
+    return (
+        None,
+        f"no local {_SUBTREE_SPLIT_TRAILER.strip()} / "
+        f"{_SUBTREE_DIR_TRAILER.strip()} pair records {expected_directory}",
+    )
 
 
 def _resolve_baseline(

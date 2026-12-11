@@ -1,0 +1,1365 @@
+name: Verify
+
+on:
+  workflow_call:
+    secrets:
+      CODECOV_TOKEN:
+        required: false
+    outputs:
+      candidate-artifact-id:
+        description: Artifact ID of the one release candidate build
+        value: ${{ jobs.build.outputs.artifact_id }}
+
+permissions:
+  contents: read
+
+jobs:
+  bypassrls:
+    name: Run BYPASSRLS-privileged tests
+    uses: ./.github/workflows/nightly-bypassrls.yml
+
+  lint-frontend:
+    name: Lint Rendered Frontend (SA103)
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Set up Node.js
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: "24.22.1"
+
+    - name: Install pnpm
+      uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      with:
+        version: 11.18.0
+
+    - name: Get pnpm store directory
+      shell: bash
+      run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
+
+    - name: Setup pnpm cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ env.STORE_PATH }}
+        key: ${{ runner.os }}-pnpm-store-${{ hashFiles('quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/package.json.j2') }}
+        restore-keys: |
+          ${{ runner.os }}-pnpm-store-
+
+    - name: Set up Python 3.14.9
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.14.9"
+
+    - name: Install Poetry
+      uses: snok/install-poetry@a783c322200f0519c7926aa6faa857c4e23e9263 # v1.4.2
+      with:
+        version: 2.4.1
+        virtualenvs-create: true
+        virtualenvs-in-project: true
+
+    - name: Install dependencies
+      run: |
+        poetry install --with dev
+
+    - name: Run rendered frontend lint
+      run: |
+        make lint-frontend
+
+  backups-validation:
+    name: Fail Fast Backups PG18 Contract
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:18.6
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Set up Python 3.14.9
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.14.9"
+
+    - name: Install Poetry
+      uses: snok/install-poetry@a783c322200f0519c7926aa6faa857c4e23e9263 # v1.4.2
+      with:
+        version: 2.4.1
+        virtualenvs-create: true
+        virtualenvs-in-project: true
+
+    - name: Provision hosted PostgreSQL backups profile
+      run: scripts/provision_ci_postgres.sh hosted-setup --profile backups
+
+    - name: Install dependencies
+      run: |
+        poetry install --with dev
+
+    - name: Run backups module validation tests
+      run: |
+        PYTHONPATH="quickscale_modules/backups:quickscale_modules/backups/src" \
+          poetry run pytest quickscale_modules/backups/tests -q --no-cov \
+            -p pytest_django --ds=tests.settings
+
+  module-manifest-contract:
+    name: Fail Fast Ready Module Contract
+    runs-on: ubuntu-24.04
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Set up Python 3.14.9
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.14.9"
+
+    - name: Install Poetry
+      uses: snok/install-poetry@a783c322200f0519c7926aa6faa857c4e23e9263 # v1.4.2
+      with:
+        version: 2.4.1
+        virtualenvs-create: true
+        virtualenvs-in-project: true
+
+    - name: Install dependencies
+      run: |
+        poetry install --with dev
+
+    - name: Run ready-module manifest contract tests
+      run: |
+        poetry run pytest quickscale_cli/tests/test_module_manifest_contract.py -q
+
+
+  # BEGIN GENERATED: hosted-gate-jobs
+  module-core-compat:
+    name: Module-vs-Oldest-Core Compatibility
+    runs-on: ubuntu-24.04
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Set up Python 3.14.9
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.14.9"
+
+    - name: Install Poetry
+      uses: snok/install-poetry@a783c322200f0519c7926aa6faa857c4e23e9263 # v1.4.2
+      with:
+        version: 2.4.1
+        virtualenvs-create: true
+        virtualenvs-in-project: true
+
+    - name: Install dependencies
+      run: |
+        poetry install --with dev
+
+    - name: Run module-vs-core compatibility check (static analysis + install/import probe)
+      run: |
+        make check-core-compat
+
+  module-core-import-linter:
+    name: Module-Core Import Linter
+    runs-on: ubuntu-24.04
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Set up Python 3.14.9
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.14.9"
+
+    - name: Install Poetry
+      uses: snok/install-poetry@a783c322200f0519c7926aa6faa857c4e23e9263 # v1.4.2
+      with:
+        version: 2.4.1
+        virtualenvs-create: true
+        virtualenvs-in-project: true
+
+    - name: Install dependencies
+      run: |
+        poetry install --with dev
+
+    - name: Run module-core import linter
+      run: |
+        make check-module-core-imports
+
+  module-app-declaration-gate:
+    name: Module App Declaration Gate (SA167c)
+    runs-on: ubuntu-24.04
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Set up Python 3.14.9
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.14.9"
+
+    - name: Install Poetry
+      uses: snok/install-poetry@a783c322200f0519c7926aa6faa857c4e23e9263 # v1.4.2
+      with:
+        version: 2.4.1
+        virtualenvs-create: true
+        virtualenvs-in-project: true
+
+    - name: Install dependencies
+      run: |
+        poetry install --with dev
+
+    - name: Verify evidence-bearing modules declare Django apps wiring
+      run: |
+        make check-module-app-declaration
+
+  org-context-primitives-gate:
+    name: Org-Context Primitives Gate (SA13.4)
+    runs-on: ubuntu-24.04
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Set up Python 3.14.9
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.14.9"
+
+    - name: Install Poetry
+      uses: snok/install-poetry@a783c322200f0519c7926aa6faa857c4e23e9263 # v1.4.2
+      with:
+        version: 2.4.1
+        virtualenvs-create: true
+        virtualenvs-in-project: true
+
+    - name: Install dependencies
+      run: |
+        poetry install --with dev
+
+    - name: Verify no external use of privatized org-context primitives
+      run: |
+        make check-org-context-primitives
+
+  csrf-exempt-gate:
+    name: CSRF-Exempt Gate (SA46)
+    runs-on: ubuntu-24.04
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Set up Python 3.14.9
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.14.9"
+
+    - name: Install Poetry
+      uses: snok/install-poetry@a783c322200f0519c7926aa6faa857c4e23e9263 # v1.4.2
+      with:
+        version: 2.4.1
+        virtualenvs-create: true
+        virtualenvs-in-project: true
+
+    - name: Install dependencies
+      run: |
+        poetry install --with dev
+
+    - name: Verify every csrf_exempt callsite pairs with _enforce_csrf or signature verification
+      run: |
+        make check-csrf-exempt
+
+  commit-testimony-gate:
+    name: Behavioural Commit Testimony Gate (SA166)
+    runs-on: ubuntu-24.04
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+
+    - name: Set up Python 3.14.9
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.14.9"
+
+    - name: Install Poetry
+      uses: snok/install-poetry@a783c322200f0519c7926aa6faa857c4e23e9263 # v1.4.2
+      with:
+        version: 2.4.1
+        virtualenvs-create: true
+        virtualenvs-in-project: true
+
+    - name: Install dependencies
+      run: |
+        poetry install --with dev
+
+    - name: Verify behavioural commits carry a vNN roadmap reference
+      run: |
+        make check-commit-testimony
+
+  project-contract-vintage-gate:
+    name: Project Contract Vintage Gate (SA207)
+    runs-on: ubuntu-24.04
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+
+    - name: Set up Python 3.14.9
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.14.9"
+
+    - name: Install Poetry
+      uses: snok/install-poetry@a783c322200f0519c7926aa6faa857c4e23e9263 # v1.4.2
+      with:
+        version: 2.4.1
+        virtualenvs-create: true
+        virtualenvs-in-project: true
+
+    - name: Install dependencies
+      run: |
+        poetry install --with dev
+
+    - name: Verify generated-template, runtime-public-module, shipped-module-runtime, and module-manifest contract changes declare a new step id
+      run: |
+        make check-project-contract-vintage
+
+  check-gate-suites:
+    name: Registered Script Gate Suites
+    runs-on: ubuntu-24.04
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Set up Python 3.14.9
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.14.9"
+
+    - name: Install Poetry
+      uses: snok/install-poetry@a783c322200f0519c7926aa6faa857c4e23e9263 # v1.4.2
+      with:
+        version: 2.4.1
+        virtualenvs-create: true
+        virtualenvs-in-project: true
+
+    - name: Install dependencies
+      run: |
+        poetry install --with dev
+
+    - name: Run registered scripts test suites
+      run: |
+        make check-gate-suites
+
+  dependency-vulnerabilities-gate:
+    name: Dependency Vulnerability Gate (SA123)
+    runs-on: ubuntu-24.04
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Set up Python 3.14.9
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.14.9"
+
+    - name: Install Poetry
+      uses: snok/install-poetry@a783c322200f0519c7926aa6faa857c4e23e9263 # v1.4.2
+      with:
+        version: 2.4.1
+        virtualenvs-create: true
+        virtualenvs-in-project: true
+
+    - name: Install dependencies
+      run: |
+        poetry install --with dev
+
+    - name: Run dependency vulnerability gate
+      run: |
+        make check-dependency-vulnerabilities
+
+  security-static-analysis-gate:
+    name: Security Static Analysis Gate (SA123)
+    runs-on: ubuntu-24.04
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Set up Python 3.14.9
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.14.9"
+
+    - name: Install Poetry
+      uses: snok/install-poetry@a783c322200f0519c7926aa6faa857c4e23e9263 # v1.4.2
+      with:
+        version: 2.4.1
+        virtualenvs-create: true
+        virtualenvs-in-project: true
+
+    - name: Install dependencies
+      run: |
+        poetry install --with dev
+
+    - name: Run security static-analysis gate
+      run: |
+        make check-security-static-analysis
+
+  website-migration-smoke-gate:
+    name: Website Migration Smoke Gate (SA152)
+    runs-on: ubuntu-24.04
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+
+    - name: Set up Python 3.14.9
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.14.9"
+
+    - name: Install Poetry
+      uses: snok/install-poetry@a783c322200f0519c7926aa6faa857c4e23e9263 # v1.4.2
+      with:
+        version: 2.4.1
+        virtualenvs-create: true
+        virtualenvs-in-project: true
+
+    - name: Install dependencies
+      run: |
+        poetry install --with dev
+
+    - name: Run website migration smoke gate
+      run: |
+        make check-website-migration-smoke
+
+  generated-deploy-posture-gate:
+    name: Generated Deploy Posture Gate (SA200)
+    runs-on: ubuntu-24.04
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Set up Python 3.14.9
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.14.9"
+
+    - name: Install Poetry
+      uses: snok/install-poetry@a783c322200f0519c7926aa6faa857c4e23e9263 # v1.4.2
+      with:
+        version: 2.4.1
+        virtualenvs-create: true
+        virtualenvs-in-project: true
+
+    - name: Install dependencies
+      run: |
+        poetry install --with dev
+
+    - name: Run generated-project deploy posture gate
+      run: |
+        make check-generated-deploy-posture
+
+  workflow-security-gate:
+    name: Workflow Security Gate (SA202)
+    runs-on: ubuntu-24.04
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Set up Python 3.14.9
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.14.9"
+
+    - name: Install Poetry
+      uses: snok/install-poetry@a783c322200f0519c7926aa6faa857c4e23e9263 # v1.4.2
+      with:
+        version: 2.4.1
+        virtualenvs-create: true
+        virtualenvs-in-project: true
+
+    - name: Install dependencies
+      run: |
+        poetry install --with dev
+
+    - name: Run workflow security gate
+      run: |
+        make check-workflow-security
+
+  secret-scanning-gate:
+    name: Secret Scanning Gate (SA202)
+    runs-on: ubuntu-24.04
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+
+    - name: Set up Python 3.14.9
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.14.9"
+
+    - name: Install Poetry
+      uses: snok/install-poetry@a783c322200f0519c7926aa6faa857c4e23e9263 # v1.4.2
+      with:
+        version: 2.4.1
+        virtualenvs-create: true
+        virtualenvs-in-project: true
+
+    - name: Install dependencies
+      run: |
+        poetry install --with dev
+
+    - name: Run secret scanning gate
+      run: |
+        make check-secret-scanning
+
+  module-conventions-gate:
+    name: Module Conventions Gate (rule 40)
+    runs-on: ubuntu-24.04
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Set up Python 3.14.9
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.14.9"
+
+    - name: Install Poetry
+      uses: snok/install-poetry@a783c322200f0519c7926aa6faa857c4e23e9263 # v1.4.2
+      with:
+        version: 2.4.1
+        virtualenvs-create: true
+        virtualenvs-in-project: true
+
+    - name: Install dependencies
+      run: |
+        poetry install --with dev
+
+    - name: Run module conventions conformance check
+      run: |
+        make check-module-conventions
+
+  split-facade-gate:
+    name: Split-Facade Import Gate (SA234)
+    runs-on: ubuntu-24.04
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Set up Python 3.14.9
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.14.9"
+
+    - name: Install Poetry
+      uses: snok/install-poetry@a783c322200f0519c7926aa6faa857c4e23e9263 # v1.4.2
+      with:
+        version: 2.4.1
+        virtualenvs-create: true
+        virtualenvs-in-project: true
+
+    - name: Install dependencies
+      run: |
+        poetry install --with dev
+
+    - name: Reject a private module importing a facade in its distribution
+      run: |
+        make check-split-facade-imports
+
+  migration-freeze-gate:
+    name: Migration Freeze Gate (SA204)
+    runs-on: ubuntu-24.04
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Set up Python 3.14.9
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.14.9"
+
+    - name: Install Poetry
+      uses: snok/install-poetry@a783c322200f0519c7926aa6faa857c4e23e9263 # v1.4.2
+      with:
+        version: 2.4.1
+        virtualenvs-create: true
+        virtualenvs-in-project: true
+
+    - name: Install dependencies
+      run: |
+        poetry install --with dev
+
+    - name: Verify frozen module migrations keep their recorded content identity
+      run: |
+        make check-migration-freeze
+
+  security-negative-probes-gate:
+    name: Security Negative-Probes Gate (SA326)
+    runs-on: ubuntu-24.04
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Set up Python 3.14.9
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.14.9"
+
+    - name: Install Poetry
+      uses: snok/install-poetry@a783c322200f0519c7926aa6faa857c4e23e9263 # v1.4.2
+      with:
+        version: 2.4.1
+        virtualenvs-create: true
+        virtualenvs-in-project: true
+
+    - name: Install dependencies
+      run: |
+        poetry install --with dev
+
+    - name: Run security negative-probes gate
+      run: |
+        make check-security-negative-probes
+
+  generated-workflow-lint-gate:
+    name: Generated Workflow Lint Gate (SA326)
+    runs-on: ubuntu-24.04
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Set up Python 3.14.9
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.14.9"
+
+    - name: Install Poetry
+      uses: snok/install-poetry@a783c322200f0519c7926aa6faa857c4e23e9263 # v1.4.2
+      with:
+        version: 2.4.1
+        virtualenvs-create: true
+        virtualenvs-in-project: true
+
+    - name: Install dependencies
+      run: |
+        poetry install --with dev
+
+    - name: Run generated workflow actionlint gate
+      run: |
+        make check-generated-workflow-lint
+
+  migration-hashes-gate:
+    name: Migration Hash Manifest Gate (SA326)
+    runs-on: ubuntu-24.04
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Set up Python 3.14.9
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.14.9"
+
+    - name: Install Poetry
+      uses: snok/install-poetry@a783c322200f0519c7926aa6faa857c4e23e9263 # v1.4.2
+      with:
+        version: 2.4.1
+        virtualenvs-create: true
+        virtualenvs-in-project: true
+
+    - name: Install dependencies
+      run: |
+        poetry install --with dev
+
+    - name: Verify the module migration hash manifest is current
+      run: |
+        make check-migration-hashes
+
+  generated-project-automation-gate:
+    name: Generated-Project Automation Gate (SA337)
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:18.6
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Set up Python 3.14.9
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.14.9"
+
+    - name: Install Poetry
+      uses: snok/install-poetry@a783c322200f0519c7926aa6faa857c4e23e9263 # v1.4.2
+      with:
+        version: 2.4.1
+        virtualenvs-create: true
+        virtualenvs-in-project: true
+
+    - name: Install dependencies
+      run: |
+        poetry install --with dev
+
+    - name: Provision hosted PostgreSQL restricted profile
+      run: scripts/provision_ci_postgres.sh hosted-setup --profile restricted
+
+    - name: Execute the generated project's CI test, migrate, and healthcheck
+      run: |
+        make check-generated-project-automation
+  # END GENERATED: hosted-gate-jobs
+
+
+  test:
+    name: Run Tests
+    runs-on: ubuntu-latest
+    # BEGIN GENERATED: needs-test
+    needs: [backups-validation, module-manifest-contract, module-core-compat, module-core-import-linter, module-app-declaration-gate, org-context-primitives-gate, csrf-exempt-gate, commit-testimony-gate, project-contract-vintage-gate, check-gate-suites, dependency-vulnerabilities-gate, security-static-analysis-gate, website-migration-smoke-gate, generated-deploy-posture-gate, workflow-security-gate, secret-scanning-gate, module-conventions-gate, split-facade-gate, migration-freeze-gate, security-negative-probes-gate, generated-workflow-lint-gate, migration-hashes-gate, generated-project-automation-gate]
+    # END GENERATED: needs-test
+    services:
+      postgres:
+        image: postgres:18.6
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.14.9
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14.9"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24.22.1"
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.18.0
+
+      - name: Get pnpm store directory
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
+
+      - name: Setup pnpm cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/package.json.j2') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-store-
+
+      - name: Install Poetry
+        uses: snok/install-poetry@a783c322200f0519c7926aa6faa857c4e23e9263 # v1.4.2
+        with:
+          version: 2.4.1
+          virtualenvs-create: true
+          virtualenvs-in-project: true
+
+      - name: Cache Poetry dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/pypoetry
+            .venv
+          key: ${{ runner.os }}-poetry-${{ hashFiles('poetry.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-poetry-
+
+      - name: Install dependencies
+        run: |
+          poetry install --with dev
+
+      - name: Run gate parity check
+        run: |
+          make check-gate-parity
+
+      - name: Check for stale sub-package venvs
+        run: |
+          # Fail if any sub-package has a local .venv (should use root venv)
+          # This prevents version drift between packages
+          STALE_VENVS=$(find quickscale_core quickscale_cli quickscale quickscale_modules -maxdepth 2 -type d -name ".venv" 2>/dev/null || true)
+          if [ -n "$STALE_VENVS" ]; then
+            echo "ERROR: Found stale .venv directories in sub-packages:"
+            echo "$STALE_VENVS"
+            echo ""
+            echo "Sub-packages must use the root monorepo venv to prevent version drift."
+            echo "Delete these directories and use 'poetry install' from root instead."
+            exit 1
+          fi
+          echo "✓ No stale .venv directories found"
+
+      - name: Provision hosted PostgreSQL restricted profile
+        run: scripts/provision_ci_postgres.sh hosted-setup --profile restricted
+
+      # BEGIN GENERATED: publish-gate-steps
+      - name: Run rendered frontend proof
+        run: |
+          make frontend-proof
+
+      - name: Run module seal freshness check
+        if: github.ref_type == 'tag'
+        run: |
+          make release-check-module-seals
+
+      - name: Run UI and generated-page PNG snapshot check
+        run: |
+          make ui-snapshots
+      # END GENERATED: publish-gate-steps
+
+
+      - name: Upload UI snapshot failures
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-kit-snapshot-failures
+          path: .quickscale/ui-snapshots-failures/
+          retention-days: 7
+
+      - name: Run linting (ruff)
+        run: |
+          make lint
+
+
+      - name: Run worker pool harness tests (no PostgreSQL needed)
+        run: |
+          make test-integration-worker-pool
+
+      - name: Run local CI parallelism regression tests (no PostgreSQL needed)
+        run: |
+          make test-ci-local-parallel
+
+      - name: Run type checking (mypy)
+        run: |
+          make typecheck
+
+      - name: Run unit tests (core + CLI + UI, DB-free)
+        env:
+          UNIT_COVERAGE_REPORT_ONLY: "1"
+        run: |
+          make test-unit
+
+      - name: Run integration tests (modules, PostgreSQL NOBYPASSRLS gate)
+        run: |
+          ./scripts/test_integration.sh
+
+      - name: Enforce combined coverage policy
+        env:
+          _QS_BACKUPS_DB_NAME: ${{ env.QS_BACKUPS_DB_NAME }}
+          _QS_BACKUPS_DB_USER: ${{ env.QS_BACKUPS_DB_USER }}
+          _QS_BACKUPS_DB_HOST: ${{ env.QS_BACKUPS_DB_HOST }}
+          _QS_BACKUPS_DB_PORT: ${{ env.QS_BACKUPS_DB_PORT }}
+          _QS_BACKUPS_DB_PASSWORD: ${{ env.QS_BACKUPS_DB_PASSWORD }}
+        run: make test-cov REQUIRE_BACKUPS_COVERAGE=1
+
+      - name: Compute coverage file list
+        if: always()
+        run: |
+          COVERAGE_FILES="$(python3 scripts/workspace_packages.py --format=shell --field=coverage_file | tr ' ' ',')"
+          COVERAGE_FILES="${COVERAGE_FILES:+${COVERAGE_FILES},}./quickscale_modules/*/coverage.xml"
+          echo "COVERAGE_FILES=${COVERAGE_FILES}" >> "$GITHUB_ENV"
+
+      - name: Upload coverage reports
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        if: always() && (github.ref == 'refs/heads/main' || github.ref_type == 'tag')
+        with:
+          files: ${{ env.COVERAGE_FILES }}
+          flags: unittests,integration
+          name: codecov-umbrella
+        env:
+          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+        continue-on-error: true
+
+
+  isolation-conformance:
+    name: Isolation Conformance (AF10)
+    # BEGIN GENERATED: needs-isolation-conformance
+    needs: [backups-validation, module-manifest-contract, org-context-primitives-gate, csrf-exempt-gate, check-gate-suites]
+    # END GENERATED: needs-isolation-conformance
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18.6
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Set up Python 3.14.9
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.14.9"
+
+    - name: Install Poetry
+      id: install-poetry-iso
+      uses: snok/install-poetry@a783c322200f0519c7926aa6faa857c4e23e9263 # v1.4.2
+      with:
+        version: 2.4.1
+        virtualenvs-create: true
+        virtualenvs-in-project: true
+      continue-on-error: true
+
+    - name: Retry Poetry install (if failed)
+      if: steps.install-poetry-iso.outcome == 'failure'
+      run: |
+        for i in {1..3}; do
+          python3 -m pip install --user poetry==2.4.1 && break || sleep 5
+        done
+        echo "$HOME/.local/bin" >> $GITHUB_PATH
+
+    - name: Cache Poetry dependencies
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cache/pypoetry
+          .venv
+        key: ${{ runner.os }}-poetry-${{ hashFiles('poetry.lock') }}
+        restore-keys: |
+          ${{ runner.os }}-poetry-
+
+    - name: Install dependencies
+      run: |
+        poetry install --with dev
+
+    - name: Provision hosted PostgreSQL isolation profile
+      run: scripts/provision_ci_postgres.sh hosted-setup --profile isolation
+
+    - name: Run isolation-conformance suite
+      run: |
+        make isolation-conformance
+
+
+  lint-cli:
+    name: Lint CLI Package
+    # BEGIN GENERATED: needs-lint-cli
+    needs: [backups-validation, module-manifest-contract, org-context-primitives-gate, csrf-exempt-gate, check-gate-suites]
+    # END GENERATED: needs-lint-cli
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Set up Python 3.14.9
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.14.9"
+
+    - name: Install Poetry
+      id: install-poetry-cli
+      uses: snok/install-poetry@a783c322200f0519c7926aa6faa857c4e23e9263 # v1.4.2
+      with:
+        version: 2.4.1
+      # Retry on SSL/network failures
+      continue-on-error: true
+
+    - name: Retry Poetry install (if failed)
+      if: steps.install-poetry-cli.outcome == 'failure'
+      run: |
+        for i in {1..3}; do
+          python3 -m pip install --user poetry==2.4.1 && break || sleep 5
+        done
+        echo "$HOME/.local/bin" >> $GITHUB_PATH
+
+    - name: Install dependencies
+      run: poetry install --with dev
+
+    - name: Run linting
+      run: |
+        make lint -- --cli --devtools
+
+    - name: Run type checking
+      run: |
+        make typecheck -- --cli --devtools
+
+
+  build:
+    name: Build Packages
+    runs-on: ubuntu-latest
+    needs: test
+    outputs:
+      artifact_id: ${{ steps.candidate.outputs.artifact-id }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python 3.14.9
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14.9"
+
+      - name: Install Poetry
+        uses: snok/install-poetry@a783c322200f0519c7926aa6faa857c4e23e9263 # v1.4.2
+        with:
+          version: 2.4.1
+          virtualenvs-create: true
+          virtualenvs-in-project: true
+
+      - name: Build one release candidate
+        run: |
+          set -euo pipefail
+          VERSION="$(tr -d '\r' < VERSION)"
+
+          ROOT="$GITHUB_WORKSPACE"
+          BUILD_DIR="$ROOT/dist"
+          read -r -a PACKAGES <<< "$(python3 "$ROOT/scripts/workspace_packages.py" --format=shell)"
+          if [[ ${#PACKAGES[@]} -eq 0 ]]; then
+            echo "Release roster export is empty"
+            exit 1
+          fi
+
+          rm -rf "$BUILD_DIR"
+          mkdir -p "$BUILD_DIR"
+
+          restore_sources() {
+            python3 "$ROOT/scripts/prepare_publish.py" restore --all --repo-root "$ROOT" \
+              >/dev/null 2>&1 || true
+          }
+          trap restore_sources EXIT
+
+          # Canonical metadata preparation: the roster-derived dependency and
+          # README rewrites live in one owner, shared with the manual publisher.
+          python3 "$ROOT/scripts/prepare_publish.py" prepare --all \
+            --repo-root "$ROOT" --version "$VERSION"
+
+          for pkg in "${PACKAGES[@]}"; do
+            pkg_dir="$ROOT/$pkg"
+
+            echo "Building $pkg..."
+
+            if [[ ! -f "$pkg_dir/pyproject.toml" ]]; then
+              echo "pyproject.toml not found for $pkg"
+              exit 1
+            fi
+
+            rm -rf "$pkg_dir/dist"
+            if [[ "$pkg" == "quickscale_core" ]]; then
+              # The one shared core-build step materializes the bundled module
+              # manifests before the wheel build (SA285 (b)).
+              bash "$ROOT/scripts/build_core_wheel.sh" --root "$ROOT" --package-dir "$pkg_dir"
+            else
+              (cd "$pkg_dir" && poetry build)  # non-core wheel build
+            fi
+
+            cp "$pkg_dir"/dist/* "$BUILD_DIR"/
+          done
+
+          restore_sources
+          trap - EXIT
+          ls -la "$BUILD_DIR"
+
+      - name: Install release verification dependencies
+        run: |
+          python3 -m pip install --disable-pip-version-check packaging
+
+      - name: Check the built core wheel's bundled manifests
+        run: |
+          set -euo pipefail
+          python3 "$GITHUB_WORKSPACE/scripts/check_core_wheel_manifests.py" "$GITHUB_WORKSPACE"
+
+      - name: Write the release candidate manifest
+        run: |
+          set -euo pipefail
+          python3 "$GITHUB_WORKSPACE/scripts/release_candidate.py" write \
+            --repo-root "$GITHUB_WORKSPACE"
+
+      - name: Upload release candidate
+        id: candidate
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-candidate-${{ github.run_attempt }}
+          path: |
+            dist/
+            release-candidate.json
+            release-candidate.sha256
+
+
+  candidate-smoke:
+    name: Install Release Candidate
+    runs-on: ubuntu-latest
+    needs: build
+    env:
+      # Repo-internal tooling names use the reserved _QS_ prefix.  PYTHON keeps
+      # Make's parse-time gate-target derivation on this job's interpreter.
+      _QS_CANDIDATE_DIST_DIR: ${{ github.workspace }}/candidate/dist
+      _QS_CANDIDATE_MANIFEST: ${{ github.workspace }}/candidate/release-candidate.json
+      PYTHON: python
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python 3.14.9
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14.9"
+
+      - name: Install release verification dependencies
+        run: |
+          python -m pip install --disable-pip-version-check packaging poetry-core
+
+      - name: Download release candidate
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact_id }}
+          path: candidate/
+
+      # BEGIN GENERATED: publish-gate-steps-candidate-smoke
+      - name: Run installed-artifact smoke gate (SA110)
+        run: |
+          make smoke-install
+      # END GENERATED: publish-gate-steps-candidate-smoke
+
+
+  e2e-tests:
+    name: Full E2E Tests (PostgreSQL + Playwright)
+    runs-on: ubuntu-24.04
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Set up Python 3.14.9
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.14.9"
+
+    - name: Install Poetry
+      uses: snok/install-poetry@a783c322200f0519c7926aa6faa857c4e23e9263 # v1.4.2
+      with:
+        version: 2.4.1
+        virtualenvs-create: true
+        virtualenvs-in-project: true
+
+    - name: Provision hosted PostgreSQL client-only profile
+      run: scripts/provision_ci_postgres.sh hosted-setup --profile client-only
+
+    - name: Set up Node.js
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: "24.22.1"
+
+    - name: Install pnpm
+      uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      with:
+        version: 11.18.0
+
+    - name: Cache Poetry dependencies
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cache/pypoetry
+          .venv
+        key: ${{ runner.os }}-poetry-e2e-${{ hashFiles('**/poetry.lock') }}
+        restore-keys: |
+          ${{ runner.os }}-poetry-e2e-
+
+    - name: Install dependencies
+      run: |
+        poetry install --with dev
+
+    - name: Install Playwright browsers
+      run: |
+        poetry run playwright install --with-deps chromium
+
+
+    - name: Upload UI snapshot failures
+      if: failure()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ui-kit-snapshot-failures
+        path: .quickscale/ui-snapshots-failures/
+        retention-days: 7
+
+    - name: Run E2E tests (Core + CLI via maintained runner)
+      env:
+        # Playwright configuration
+        PLAYWRIGHT_BROWSERS_PATH: ~/.cache/ms-playwright
+      run: |
+        ./scripts/test_e2e.sh
+
+    - name: Upload E2E test screenshots
+      if: failure()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: e2e-screenshots
+        path: |
+          **/screenshots/
+          **/*screenshot*.png
+        retention-days: 7
+
+  docker-build-test:
+    name: Test Generated Project Docker Build
+    runs-on: ubuntu-24.04
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Set up Python 3.14.9
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.14.9"
+
+    - name: Install Poetry
+      uses: snok/install-poetry@a783c322200f0519c7926aa6faa857c4e23e9263 # v1.4.2
+      with:
+        version: 2.4.1
+
+    - name: Install QuickScale
+      run: |
+        poetry install
+
+    - name: Build local QuickScale wheels
+      # The release under test is unpublished until the tag's publish run, so
+      # the generated project resolves its quickscale-core and quickscale-ui
+      # lockstep pins from this wheelhouse.  The package list and build order
+      # come from the one workspace roster in scripts/gate_registry.json.
+      run: |
+        set -euo pipefail
+        mkdir -p /tmp/qs_wheelhouse
+        VERSION="$(tr -d '\r' < VERSION)"
+        read -r -a PACKAGES <<< "$(python3 scripts/workspace_packages.py --format=shell)"
+        if [[ ${#PACKAGES[@]} -eq 0 ]]; then
+          echo "Release roster export is empty"
+          exit 1
+        fi
+        for pkg in "${PACKAGES[@]}"; do
+          pkg_dir="$GITHUB_WORKSPACE/$pkg"
+          pyproject="$pkg_dir/pyproject.toml"
+          backup="$pyproject.backup"
+          readme_copied=0
+          cp "$pyproject" "$backup"
+          if [[ -f "$GITHUB_WORKSPACE/README.md" && ! -f "$pkg_dir/README.md" ]]; then
+            cp "$GITHUB_WORKSPACE/README.md" "$pkg_dir/README.md"
+            readme_copied=1
+          fi
+          sed -i 's|readme = "\.\./README\.md"|readme = "README.md"|' "$pyproject"
+          sed -Ei "s|^([A-Za-z0-9_.-]+) = \{path = \"\.\./[A-Za-z0-9_.-]+\"(, develop = true)?\}|\\1 = \"^${VERSION}\"|" "$pyproject"
+          rm -rf "$pkg_dir/dist"
+          if [[ "$pkg" == "quickscale_core" ]]; then
+            scripts/build_core_wheel.sh --root "$GITHUB_WORKSPACE" --package-dir "$pkg_dir"
+          else
+            (cd "$pkg_dir" && poetry build)  # non-core wheel build
+          fi
+          cp "$pkg_dir"/dist/*.whl /tmp/qs_wheelhouse/
+          mv "$backup" "$pyproject"
+          if [[ "$readme_copied" -eq 1 ]]; then
+            rm -f "$pkg_dir/README.md"
+          fi
+        done
+
+    - name: Generate test project
+      run: |
+        cd /tmp
+        poetry -P $GITHUB_WORKSPACE run quickscale plan test_docker_project --yes
+        cd /tmp/test_docker_project
+        QS_LOCAL_WHEELHOUSE=/tmp/qs_wheelhouse poetry -P $GITHUB_WORKSPACE run quickscale apply quickscale.yml --no-docker --yes
+
+    - name: Verify Dockerfile exists
+      run: |
+        test -f /tmp/test_docker_project/Dockerfile
+        test -f /tmp/test_docker_project/docker-compose.yml
+
+    - name: Verify generated CI workflow contract
+      run: |
+        # Action refs are asserted as parsed `uses:` pin shapes in
+        # quickscale_core/tests/test_generator/test_generated_project_release_artifacts.py;
+        # grepping a mutable tag here only goes stale when the pin is refreshed.
+        grep -qF "runs-on: ubuntu-24.04" /tmp/test_docker_project/.github/workflows/ci.yml
+        grep -qF "apt.postgresql.org" /tmp/test_docker_project/.github/workflows/ci.yml
+        grep -qF "apt.postgresql.org.asc" /tmp/test_docker_project/.github/workflows/ci.yml
+        grep -qF "postgresql-client-18" /tmp/test_docker_project/.github/workflows/ci.yml
+        grep -qF 'echo "/usr/lib/postgresql/18/bin" >> "$GITHUB_PATH"' /tmp/test_docker_project/.github/workflows/ci.yml
+        grep -qF 'test -x /usr/lib/postgresql/18/bin/pg_dump' /tmp/test_docker_project/.github/workflows/ci.yml
+        grep -qF 'test -x /usr/lib/postgresql/18/bin/pg_restore' /tmp/test_docker_project/.github/workflows/ci.yml
+        grep -qF 'test "$(command -v pg_dump)" = "/usr/lib/postgresql/18/bin/pg_dump"' /tmp/test_docker_project/.github/workflows/ci.yml
+        grep -qF 'test "$(command -v pg_restore)" = "/usr/lib/postgresql/18/bin/pg_restore"' /tmp/test_docker_project/.github/workflows/ci.yml
+        grep -qF '/usr/lib/postgresql/18/bin/pg_dump --version | grep -F "(PostgreSQL) 18"' /tmp/test_docker_project/.github/workflows/ci.yml
+        grep -qF '/usr/lib/postgresql/18/bin/pg_restore --version | grep -F "(PostgreSQL) 18"' /tmp/test_docker_project/.github/workflows/ci.yml
+        ! grep -qF "gpg --dearmor" /tmp/test_docker_project/.github/workflows/ci.yml
+
+    - name: Validate docker compose configuration
+      working-directory: /tmp/test_docker_project
+      run: |
+        docker compose config
+
+    - name: Build Docker image (no push)
+      working-directory: /tmp/test_docker_project
+      run: |
+        docker build -t test_docker_project:test .
+
+    - name: Verify image was created
+      run: |
+        docker images | grep test_docker_project
+
+    - name: Verify generated image includes PostgreSQL 18 client tooling
+      run: |
+        docker run --rm test_docker_project:test pg_dump --version | grep "PostgreSQL) 18"
+        docker run --rm test_docker_project:test pg_restore --version | grep "PostgreSQL) 18"

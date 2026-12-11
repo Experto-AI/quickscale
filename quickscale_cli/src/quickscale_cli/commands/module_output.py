@@ -42,7 +42,10 @@ def _print_installation_error(
     click.echo(f"   1. cd {project_path}", err=True)
     click.echo("   2. poetry lock", err=True)
     click.echo("   3. poetry install", err=True)
-    click.echo("   4. poetry run python manage.py migrate", err=True)
+    click.echo(
+        '   4. QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" poetry run python manage.py migrate',
+        err=True,
+    )
 
 
 def _report_local_pre_pull_guard_block(

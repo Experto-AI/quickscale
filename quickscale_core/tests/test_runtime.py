@@ -1,4 +1,4 @@
-"""Tests for quickscale_core.runtime — SA89b Phase 2 public re-export surface.
+"""Tests for quickscale_core.runtime — public re-export surface.
 
 Verifies that all expected symbols are importable through the facade, that
 the ``__all__`` export list matches the declared re-export surface, and that
@@ -50,6 +50,7 @@ class TestRuntimeAllExport:
     def test_all_contains_backup_orchestration_surface(self) -> None:
         backup_symbols = {
             "BackupLockError",
+            "BackupLockReleaseError",
             "StagedAdminRestoreUpload",
             "build_backup_filename",
             "build_backup_snapshot_report",
@@ -144,13 +145,17 @@ class TestRuntimeAllExport:
             "BackupConfigurationError",
             "BackupError",
             "BackupLockError",
+            "BackupLockReleaseError",
+            "BackupLookupError",
             "BackupPolicyPersistence",
             "BackupPolicySnapshot",
             "BackupRestoreBlocked",
+            "BackupStageError",
             "CAPABILITIES",
             "CapabilityDeclarationObserver",
             "CapabilityShape",
             "DELETED_ADDRESS",
+            "LegacyPurgeJournalState",
             "ModuleWiringSpec",
             "BACKUPS_REMOTE_ACCESS_KEY_ID_ENV_VAR_OPTION",
             "BACKUPS_REMOTE_SECRET_ACCESS_KEY_ENV_VAR_OPTION",
@@ -158,9 +163,29 @@ class TestRuntimeAllExport:
             "PersistedBackupPolicy",
             "PersistedBackupSnapshot",
             "PlainListPagination",
+            "PURGE_RECORD_SCHEMA_VERSION",
+            "PurgeAuthorityError",
+            "PurgeHistoryRecord",
+            "PurgeHistorySource",
+            "PurgeRecord",
+            "RecordedPurgeSource",
+            "RestoreAttempt",
+            "SAFE_DR_ERROR_MARKER",
+            "begin_restore_attempt",
+            "complete_restore_attempt",
+            "finish_restore_attempt",
+            "PurgeRecordError",
+            "PurgeRecordWrite",
             "QuickscaleScopedRateThrottle",
             "QuickscaleSessionAuthentication",
             "REDACTED",
+            "SAFE_RESTORE_DETAIL_PREFIX",
+            "mark_safe_restore_detail",
+            "redact_addresses",
+            "safe_backup_failure_message",
+            "safe_restore_detail",
+            "safe_restore_failure_message",
+            "StableOrderingFilter",
             "PersonalDataExclusion",
             "PersonalDataField",
             "PersonalDataTreatment",
@@ -177,11 +202,14 @@ class TestRuntimeAllExport:
             "SOCIAL_INTEGRATION_BASE_PATH",
             "SOCIAL_INTEGRATION_EMBEDS_PATH",
             "SOCIAL_LINK_TREE_PATH",
+            "Seo",
             "ShellCommandRunner",
             "STORAGE_ACCESS_KEY_ID_ENV_VAR_OPTION",
             "STORAGE_SECRET_ACCESS_KEY_ENV_VAR_OPTION",
             "STRIPE_API_VERSION",
             "StagedAdminRestoreUpload",
+            "lifecycle_lease",
+            "lifecycle_lease_directory",
             "_cleanup_admin_restore_upload_directory",
             "_get_authoritative_snapshot_for_artifact",
             "_resolve_admin_uploaded_restore_artifact",
@@ -189,15 +217,18 @@ class TestRuntimeAllExport:
             "assemble_wiring_spec",
             "build_generic_manifest_spec",
             "build_backup_filename",
+            "build_seo",
             "build_backup_snapshot_report",
             "build_database_plan",
             "capture_snapshot",
             "clear_backup_snapshot_rollback_pin",
             "collect_capabilities",
+            "commit_purge_record",
             "collect_resolved_option_validation_issues",
             "create_artifact",
             "create_backup",
             "create_snapshot",
+            "default_seo",
             "delete_artifact_files",
             "download_backup_path",
             "ensure_default_policy",
@@ -206,8 +237,10 @@ class TestRuntimeAllExport:
             "fetch_snapshot_report",
             "get_backup_artifact",
             "get_backup_snapshot",
+            "get_extension",
             "get_authoritative_snapshot_for_artifact",
             "get_local_backup_directory",
+            "get_purge_record_directory",
             "has_any_policy",
             "iter_expired_snapshots",
             "iter_expired_unlinked_artifacts",
@@ -215,15 +248,30 @@ class TestRuntimeAllExport:
             "load_module_manifest",
             "load_social_manifest",
             "module_settings_are_supplied",
+            "prepare_purge_history_restore",
             "projected_setting_names",
             "prune_expired_backups",
+            "read_legacy_purge_journal",
+            "read_purge_history",
+            "read_purge_records",
+            "reapply_purge_history",
             "redact_names",
+            "read_provisional_purge_records",
             "refresh_snapshot",
             "record_backup_snapshot_verification",
             "record_verification",
             "register_backup_persistence",
+            "register_dump_excluded_table",
+            "register_extension_check",
             "register_module_checks",
             "register_module_settings_check",
+            "register_purge_history_table",
+            "register_recorded_purge_table",
+            "registered_dump_excluded_tables",
+            "registered_purge_history_tables",
+            "registered_recorded_purge_sources",
+            "registered_recorded_purge_tables",
+            "remove_canonical_purge_record",
             "require_scheduled_module_enabled",
             "render_social_managed_init_module",
             "render_social_managed_urls_module",
@@ -247,6 +295,23 @@ class TestRuntimeAllExport:
             "update_artifact_after_restore",
             "validate_backup_artifact",
             "validate_module_options",
+            "write_canonical_purge_record",
+            "MAINTENANCE_JOB_ENV_VAR",
+            "PRIVILEGED_COMMANDS",
+            "PRIVILEGE_MODE_BYPASS",
+            "PRIVILEGE_MODE_NON_DB",
+            "PRIVILEGE_MODE_PRIVILEGED",
+            "PRIVILEGE_MODE_SERVING",
+            "SERVING_PROCESS_ENV_VAR",
+            "MaintenanceCredentialError",
+            "bypass_rls_enabled",
+            "maintenance_credentials_available",
+            "maintenance_job_selected",
+            "mark_maintenance_job",
+            "privilege_mode",
+            "privileged_command_environment",
+            "require_maintenance_credentials",
+            "serving_process_selected",
         }
         actual = set(runtime.__all__)
         assert actual == expected, (
@@ -422,6 +487,7 @@ class TestRuntimeImportable:
             "BackupError",
             "BackupPolicyPersistence",
             "DELETED_ADDRESS",
+            "LegacyPurgeJournalState",
             "ModuleWiringSpec",
             "PersistedBackupArtifact",
             "REDACTED",
@@ -440,6 +506,7 @@ class TestRuntimeImportable:
             "exception_handler",
             "execute_database_restore",
             "fetch_snapshot_report",
+            "get_extension",
             "iter_expired_snapshots",
             "iter_expired_unlinked_artifacts",
             "load_default_policy",
@@ -448,6 +515,7 @@ class TestRuntimeImportable:
             "redact_names",
             "record_verification",
             "register_backup_persistence",
+            "register_extension_check",
             "register_module_checks",
             "register_module_settings_check",
             "require_scheduled_module_enabled",
@@ -616,7 +684,7 @@ class TestManifestFacade:
 
 
 class TestRuntimeDrEagerSurface:
-    """SA89b Phase 2: dr sub-module uses direct eager imports — not lazy
+    """The DR sub-module uses direct eager imports — not lazy
     ``__getattr__``.
 
     All formerly-lazy symbols are now module-level names in
@@ -627,6 +695,7 @@ class TestRuntimeDrEagerSurface:
         """Key orchestration symbols exist as direct module attributes on dr."""
         for name in (
             "BackupLockError",
+            "BackupLockReleaseError",
             "StagedAdminRestoreUpload",
             "create_backup",
             "build_backup_filename",
@@ -700,7 +769,7 @@ class TestRuntimeDrEagerSurface:
 
 
 # ===================================================================
-# SA89b Phase 2 — Caller-Parity Pass
+# Caller-Parity Pass
 # ===================================================================
 
 
@@ -729,6 +798,7 @@ class TestCallerParityPassEagerSurface:
         [
             # Orchestration
             ("BackupLockError", "quickscale_core.dr_engine.orchestration"),
+            ("BackupLockReleaseError", "quickscale_core.dr_engine.orchestration"),
             ("StagedAdminRestoreUpload", "quickscale_core.dr_engine.orchestration"),
             ("build_backup_filename", "quickscale_core.dr_engine.orchestration"),
             ("build_backup_snapshot_report", "quickscale_core.dr_engine.orchestration"),
@@ -1035,7 +1105,7 @@ class TestCallerParityPassEagerSurface:
     # ------------------------------------------------------------------
 
     # ------------------------------------------------------------------
-    # Section 9: SA89b — modules-absent runtime proof.  Proves that
+    # Section 9: modules-absent runtime proof. Proves that
     # the full core DR surface loads cleanly with zero quickscale_modules
     # available, and fail-hard paths raise BackupConfigurationError.
     # ------------------------------------------------------------------
@@ -1157,7 +1227,7 @@ class TestCallerParityPassEagerSurface:
             "_RELEASE_METADATA_FILENAME",
             "_REQUIRED_POSTGRESQL_MAJOR",
             "_REQUIRED_SNAPSHOT_SIDECAR_FILENAMES",
-            "_SNAPSHOT_DATABASE_DIRECTORY_NAME",
+            "_SNAPSHOT_DB_DIRECTORY_NAME",
             "_SNAPSHOTS_DIRECTORY_NAME",
             "ArtifactLike",
             "BackupConfigurationError",

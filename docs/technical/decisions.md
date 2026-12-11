@@ -94,8 +94,14 @@ one-time scaffolding.
   target, pulls the rest, and finalizes the set (clearing a stale
   `.quickscale/state.lock` first, as for any killed command), so an interrupted
   update resumes to one coherent set instead of re-pulling an already merged
-  split commit. `quickscale apply` and `quickscale deploy railway` refuse while
-  the journal is pending.
+  split commit. The journal also records the digest of every tracking file and
+  module tree the transaction writes; a resume refuses a commit or an unrecorded
+  change to a path it would restore, so it never restores over later operator
+  work.
+  `quickscale apply`, `quickscale deploy railway` and `quickscale remove` refuse
+  while the journal is pending. Apply and deploy repeat that check under the
+  shared lock before any state write or remote dispatch, and deploy also refuses
+  a pending apply ledger there; `quickscale update` refuses it under that lock.
 - ✅ **A split tag becomes permanent at PyPI publication, not at push.** Before the
   core release for that version is published, `splits/<module>-module/<version>`
   has no external consumer, so a wrong tag is corrected by deleting it and
@@ -117,8 +123,10 @@ Branch and generated-project layouts:
 
 #### Themes — generator templates
 
-- ✅ `showcase_react` (React + TypeScript + shadcn/ui) is the **sole** supported
-  and configured theme; the plan/apply CLI offers no other theme selection
+- ✅ `showcase_react` (Django templates on the QuickScale UI kit, Tailwind 4,
+  Alpine, htmx and React islands; TypeScript/pnpm build-time only) is the
+  **sole** supported and configured theme; the plan/apply CLI offers no other
+  theme selection
 - ✅ Themes are copied once at generation time (Jinja2 rendering); the user owns
   the generated code completely
 - ✅ Any desired/state/recovery reference to `showcase_html` — or any other
@@ -130,26 +138,29 @@ Branch and generated-project layouts:
   user-owned files
 - ❌ Vertical themes (CRM and similar) are not part of the shipped generator
   surface until a release note and this file explicitly add them
+- Transition: the templates-first migration release (§[Frontend Rendering Decisions](#frontend-rendering-decisions))
+  is in progress: the SPA is retired, the island convention and dark mode landed, and the drift
+  guard follows; the naming release then renames `showcase_react` to `standard` ("QuickScale UI").
 
 Theme-owned fresh-generation scaffolding is enumerated in
 [generated_project_structure.md §React Starter Output](./generated_project_structure.md#react-starter-output);
 existing projects adopt equivalents manually; social transport stays theme-agnostic.
 
-The approved frontend stack (React 19+, TypeScript, Vite, pnpm, shadcn/ui,
-Tailwind, React Router v7, TanStack Query, Zustand, React Hook Form + Zod,
-Vitest, Playwright, ESLint + Prettier) is pinned in
+The approved frontend stack (2026-11-07, §[Frontend Rendering Decisions](#frontend-rendering-decisions)):
+Django templates on `quickscale_ui`, Tailwind 4, htmx, Alpine.js (CSP build), django-vite, Vite, pnpm,
+TypeScript, React 19+ and shadcn/ui inside islands only, Vitest, Playwright, ESLint + Prettier.
+React Router, TanStack Query, Zustand, and React Hook Form + Zod left with the SPA. Shipped pins are in
 [implementation_contract.md §Runtime Pins](./implementation_contract.md#runtime-pins-and-constraints).
 Adding or swapping a frontend dependency requires a decision entry here.
 
 #### Starter surface: billing and teams
 
-- ✅ Generated starter output surfaces billing as a module flag only
-  (`modules.billing`). Billing ships module-owned Django routes; QuickScale does
-  not generate a starter-owned billing React page and does not rewrite existing
-  project React files to adopt billing
+- ✅ Generated starter output surfaces billing through its module-owned Django
+  pages. QuickScale does not generate a starter-owned billing SPA page and does
+  not rewrite existing project files to adopt billing
 - ✅ Billing SPA entry points (dashboard cards, sidebar navigation,
-  `modulePaths.billing`, org-dashboard links) are restorable — restoring them is
-  separate implementation work, not a blocked item
+  `modulePaths.billing`, org-dashboard links) are not restored: the SPA is retired,
+  and billing keeps its Django pages
 - ❌ Teams routes, flags, dashboard cards, and navigation stay excluded until
   teams ships as a valid public `quickscale plan` / `quickscale.yml` /
   `quickscale apply` selection
@@ -201,61 +212,56 @@ its private siblings one way and re-exports public names only.
 
 ---
 
-### Frontend Rendering Decisions {#frontend-rendering-decisions-sa241}
+<a id="frontend-rendering-decisions"></a>
+### Frontend Rendering Decisions
 
-**Decision 1 — Frontend split.** React is the standard frontend for new
-application and public pages — including a public page whose crawlable first
-response Django fills in (Decision 2), where the React surface owns the
-interactive page. Django-rendered surfaces stay Django-rendered on
-the shared design: `auth` and `billing` keep their Django pages, the
-module-shipped Django pages (`blog`, `listings`, and the CRM dashboard) keep
-theirs until an SA154 item promotes a React replacement, and Django admin stays
-as shipped.
+Rewritten 2026-11-07: replaces the React-first split. Rationale and the options weighed:
+[shared-design-system.md](../planning/shared-design-system.md). Component and island rules:
+[design_system.md](design_system.md) (round 10: accessibility, scanning, island data, nav).
+The retired React SPA pages were known gaps; the retirement removed them.
 
-- ✅ A new application page, or a new public page, is built as a React surface
-  in the theme and reaches the browser through the one `window.__QUICKSCALE__`
-  seam or a DRF endpoint (§[Frontend Theme Source
-  De-Specialization](#frontend-theme-despecialization-dormant-files)).
-- ✅ A module-shipped Django page keeps its Django rendering and its existing
-  module base and block contract; promoting it to React is an SA154 inventory
-  item, not an incidental edit.
-- ❌ Rewriting a module's shipped Django page as a React page outside an SA154
-  promotion; a second frontend stack, a second seam, or a second design source.
+**Decision 1 — Templates first.** Every page, public and logged-in, is a Django template built
+on the `quickscale_ui` kit. Interactivity climbs a ladder and stops at the first step that fits:
+template; then htmx and Alpine.js; then a React island for one widget; then a screen island for a
+region that is an app.
 
-**Decision 2 — Django fills the SPA document's head and a crawler summary for
-public catalog and detail pages.** SA153's public catalog and detail pages stay
-the project's React surface. When Django serves the SPA document for one of
-those routes, it reads the same published, organization-scoped listing data the
-JSON read API serves and writes into that document the page's title,
-description, canonical link, Open Graph tags, and a plain-HTML summary of the
-content inside the React root. A client that runs no JavaScript receives that
-content; a browser mounts React as usual, which replaces the summary and fetches
-from the API.
+- ✅ A new page is a Django template view that calls module services
+  (§[Module Implementation Requirements](module_architecture.md#module-implementation-checklist)).
+- ✅ React runs only inside islands: custom elements in light DOM, loaded per page.
+- ✅ Logged-in pages carry `noindex`; navigation is ordinary page loads, never `hx-boost`.
+- ❌ A new React SPA page, a client-side router, or a SPA catch-all route.
+- ❌ A second component source for templates beside `quickscale_ui`.
 
-- ✅ The fill happens per request from the database, so a newly published or
-  edited listing is correct in previews and crawls without a rebuild or deploy.
-- ✅ `sitemap.xml` and `robots.txt` are Django views over the published
-  listings, never a hand-maintained list or a build artifact.
-- ✅ The JSON read API remains the React layer's data contract; the summary is
-  a fallback, not a second UI, and carries no interactive behavior.
-- ✅ The SPA document and the `window.__QUICKSCALE__` seam keep their shape; the
-  browser boot mounts with `createRoot`, with no hydration or dehydrated state.
-- ❌ A build-time or runtime React render (Vite SSR, a Node process, or a
-  headless browser); a committed content snapshot; Django-rendered property
-  pages that replace the React surface; a crawler-only document chosen by
-  user-agent detection.
+**Decision 2 — Public pages are complete HTML on the first response.** Django renders the full
+page per request from live data: body, title, description, canonical link, Open Graph tags, and
+JSON-LD, through one head partial. Sitemaps and `robots.txt` are Django views. Head data contract: [design_system.md](design_system.md#pages-and-seo).
 
-**Options considered for Decision 2:**
+- ✅ Content is correct in previews and crawls the moment it is published, with no rebuild.
+- ✅ Unmatched URLs and unpublished objects return a real 404; a renamed slug returns a 301.
+- ✅ Text meant to rank is rendered by the template, never only by an island.
+- ❌ A build-time or runtime React render (Vite SSR, prerender, a Node process, or a headless
+  browser); a committed content snapshot; a crawler-only document chosen by user-agent detection.
+
+**Decision 3 — Server HTML is the page; JS fails loudly (2026-11-09).** Public pages carry
+content, links and filter/pagination URLs in the server-rendered HTML; no page carries a no-JS
+widget fallback. JavaScript failures are detected in CI and production instead. Rules:
+[design_system.md](design_system.md#htmx).
+
+- ✅ Every htmx response follows the one rulebook in `quickscale_ui`.
+- ❌ A widget fallback, or an htmx or island error that fails silently.
+
+**Options considered:**
 
 | Option | Why not chosen |
 |---|---|
-| Prerender the React pages with Vite SSR in the image build | The build has no database, so documents and the sitemap come from a committed snapshot and stay stale until someone re-exports, commits, and redeploys; it also widens the theme seam with route and dehydrated state |
-| Runtime React SSR in a Node renderer | Adds a Node runtime and service to a Python-only, single-service deployment and a second data path |
-| On-demand headless-browser prerender (Playwright plus a cache) | A browser runtime in production plus cache invalidation; fragile |
-| Django-rendered property pages | Replaces the React public surface SA153 delivers |
-| Django fills the SPA document's head and a crawler summary (chosen) | Live data, no new runtime or build step, no seam change; the React page is unchanged |
+| React SPA with a Django-filled head and crawler summary (the 2026 React-first decision) | The body is empty until JavaScript runs; Django and React pages drift apart in look |
+| Prerender the React pages at build time | No database at build, so content is stale until a rebuild and redeploy |
+| Runtime React SSR in a Node renderer | Adds a Node runtime to a Python-only deployment |
+| Headless-browser or bot prerendering | A browser runtime or external service in production; serves crawlers a different document |
+| React SPA kept for logged-in pages only | Two stacks and two headers |
+| Django templates on one owned kit, React islands only (chosen) | Real HTML on every response, live data, one design source, no Node at runtime |
 
-**Related docs:** [frontend.md](frontend.md) | [roadmap.md](./roadmap.md)
+**Related docs:** [frontend.md](frontend.md) | [design_system.md](design_system.md) | [roadmap.md](./roadmap.md)
 
 ---
 
@@ -318,8 +324,12 @@ around an existing blogging package.
 - ❌ **django-blog-zinnia** — unmaintained (last release 2016), incompatible with Django 4.x+
 - ❌ **Puput** — Wagtail-based, so it inherits Wagtail's complexity
 
-**Scope boundary:** comments, advanced SEO (Open Graph, JSON-LD), related-posts
-algorithms, and scheduled publishing are deliberately **out of scope** — users
+**SEO (2026-11-07):** the blog's public pages provide their title, description, canonical
+link, Open Graph tags, and `BlogPosting` JSON-LD through the shared head partial, as
+§[Frontend Rendering Decisions](#frontend-rendering-decisions) Decision 2 requires.
+
+**Scope boundary:** comments, related-posts algorithms, and scheduled publishing are
+deliberately **out of scope** — users
 reach for a third party (Disqus/Commento, django-celery-beat). Adding any of them
 to the module requires a decision entry here.
 
@@ -327,47 +337,19 @@ to the module requires a decision entry here.
 
 #### Disaster Recovery Engine Boundary Contract {#disaster-recovery-engine-boundary-contract-f5--m10}
 
-**Rule:** Platform-level backup/restore orchestration lives in a centrally owned DR engine; the
-embeddable `backups` module keeps only thin Django-facing surfaces, reached through a typed adapter.
+**Ownership.** The central CLI/core DR engine owns custom-dump capture and archive packaging,
+restore validation and sequencing, destructive-operation gates, verification records, rollback
+pins, sidecar assembly, remote storage, route/environment resolution and cross-route promotion.
+The embeddable `backups` module owns Django-facing records and migrations (`BackupArtifact`,
+`BackupPolicy`), their admin UI including guarded local-file restore, and a single documented
+adapter exposing database connections/settings, `MEDIA_ROOT` and app/settings introspection.
 
-**Target ownership split:**
-
-1. **Centrally owned DR engine (CLI/core layer)** — owns all platform-level
-   orchestration:
-   - Snapshot and archive primitives (database custom-dump capture, archive
-     packaging).
-   - Restore and orchestration flow (validation, ordered execution sequencing,
-     destructive-operation gating).
-   - Verification logic and verification-record assembly.
-   - Rollback-pin lifecycle and pin handling.
-   - Sidecar payload assembly (environment-variable manifests, release metadata,
-     verification records).
-   - Remote-storage orchestration.
-   - Route/environment resolution and cross-route promotion sequencing.
-
-2. **Embeddable `backups` module (thin Django-facing surfaces)** — owns only what
-   genuinely requires Django/project context:
-   - ORM models `BackupArtifact` and `BackupPolicy` (project-local DR records) and
-     their migrations.
-   - Admin UI for those models, including the guarded local-file restore surface.
-   - A thin, explicitly documented Django adapter that exposes project-bound
-     capabilities the engine needs (database connection/settings, `MEDIA_ROOT`,
-     app/settings introspection).
-   - No platform-level orchestration logic.
-
-**Boundary interface:**
-- The engine MUST NOT be reached through implicit management-command +
-  environment-variable + stdout-JSON coupling. Replace it with an explicit
-  internal boundary:
-  - **Typed requests** (snapshot, restore — carrying an explicit destructive-op
-    flag —, media-sync, verification) instead of environment-variable passing.
-  - **Typed results** (snapshot descriptor, per-surface results, sidecar
-    payloads, rollback pin) instead of parsing stdout JSON.
-  - The embeddable module exposes a single documented adapter that the engine
-    calls for project-bound operations. Management commands, if retained, become
-    thin wrappers over this boundary rather than the protocol itself.
-- Destructive restore stays gated; the gate becomes an explicit parameter on the
-  restore request rather than the `QUICKSCALE_BACKUPS_ALLOW_RESTORE` env var.
+**Boundary.** Snapshot, restore, media sync and verification MUST use typed requests. The
+restore request MUST carry an explicit destructive-operation flag. Snapshot descriptors,
+per-surface results, sidecars and rollback pins MUST use typed results. Retained management
+commands are thin wrappers over the adapter. The engine MUST NOT use a management command,
+environment-variable exchange or stdout JSON as its protocol or read `QS_BACKUPS_ALLOW_RESTORE`
+as its gate.
 
 **Invariants preserved across the split:**
 - The Backups contract rule (above) remains authoritative: PostgreSQL 18 native
@@ -389,13 +371,39 @@ manifest; it and the dump's capture metadata record `manifest_version`, module `
 and `project_migration_hashes`. The media manifest records each captured file's snapshot-relative
 path and SHA-256 checksum, or an explicit empty capture when the project has no media root.
 
-A format change MUST bump `manifest_version`. Version 1 artifacts remain restorable as database-only
-recovery points and MUST warn that they carry no captured media. Restore MUST refuse a missing or
-unknown version, a manifest without project identity, any recorded migration file that is absent or
-changed, and a newer installed migration unless the caller completes the forward migration after
-restore. A restore MUST hold an advisory lock for its whole run. Media sync MUST copy the captured
-set and MUST refuse a damaged capture; only a version 1 snapshot may read live media and MUST name
-that source. Backup directories MUST be 0700; dump, media, sidecar and lock files MUST be 0600.
+A format change MUST bump `manifest_version`. Version 1 artifacts stay database-only and MUST warn they carry
+no media. Capture MUST refuse while the database has an unapplied migration, so the recorded identity matches
+the dump. Restore MUST refuse a missing or unknown version, a manifest without project identity, any recorded
+migration file absent or changed, and a newer installed migration unless the caller completes it through a fresh
+privileged command bound to the restored target, never elevating the serving connection, and MUST hold a restore
+lock for its whole run. A database restore MUST read the target's registered purge-history tables before it overwrites the database, MUST
+read the restored artifact's captured history, MUST read every retained report of the same recorded source and include
+its captured history, and, when captured from a different database, MUST read the source's current history over a
+connection the operator declares read-only, MUST apply that union, MUST reconcile a preserved history table with the
+restored migration state before any forward migration, MUST re-apply every recorded purge inside the same guarded
+operation, and MUST refuse an unreadable history or matching report, an unreachable cross-database source history, or
+a purge with no database history, unless the request explicitly acknowledges that the recorded source database is
+lost by typing its name; that acknowledgement MUST skip the source read, ignore any declared
+`QS_BACKUPS_SOURCE_DB_URL`, apply the target's, retained reports' and artifact's history, and record the
+latest recovery point supported by matching, readable evidence. When the source and its catalog
+are both gone and no matching retained report is available, the restored artifact's capture is
+the recovery point the operator can rely on. The acknowledgement MUST be explicit. Media sync MUST
+copy the captured set, refuse a damaged capture, and name version 1 live reads. Backup directories MUST be 0700; dump, media, sidecar and lock files MUST be 0600.
+
+**Disaster recovery policy.** The ability to restore after total database loss is the primary
+requirement. Apply all available, verified purge history. An acknowledged lost-source restore
+MAY proceed when deletion records newer than the available evidence were lost with the source.
+The operator MUST be told that the restore can bring back organizations deleted after the
+recovery point. A separate copy of every purge record is optional. Each recovery plan MUST
+define a frequent backup schedule based on its acceptable data-loss window and include
+event-driven backups, including a capture after a completed organization purge. Use the
+existing backup workflow for those captures. A restore MUST bring back account data as held in the selected backup and MUST NOT replay account deletion or anonymization completed after that recovery point; the operator MUST accept that recovery point for account data, every recorded organization purge MUST still be replayed under the rule above, and operator-facing restore records MUST NOT contain an account's email address, username or display name. QuickScale MUST NOT include raw `pg_dump`/`pg_restore` child diagnostics in operator output or persisted records; it MUST report the stage, exit status and recovery-point identity, MAY retain QuickScale-authored stage, preflight, lookup and tooling messages with email addresses redacted and, for a post-restore system check, only its verified object labels and check ids while the read-only check carries the reason and hint, MUST render any other exception or check text as a fixed withheld message, MUST mark a stored restore-attempt detail as safe only when the current code wrote it and MUST withhold an unmarked detail whole, MUST carry a classified bridge failure through an explicit transport frame and withhold unmarked or malformed child output whole, and the documented read-only checks carry the detailed diagnosis.
+
+**Interrupted restore recovery.** QuickScale MUST provide a documented, operator-run check and
+reconciliation tool. The tool MAY clear the deploy-blocking replay marker under the target
+lifecycle lease when it proves that the restore rolled back safely or that all required recovery
+steps completed. Deployment MUST stay blocked while the outcome is ambiguous or mandatory
+schema, history or replay work remains.
 
 ---
 
@@ -408,17 +416,19 @@ MUST / MUST NOT (enforced by `quickscale_core/tests/test_doc_phrasing.py`).
 | Document | Owns | |
 |---|---|---|
 | decisions.md | repo-wide policy, tie-breakers, prohibitions, this map | **A** |
+| decisions-test-commons.md | test-commons ownership: org-context runtime helpers and cross-module test plumbing | **A** |
 | implementation_contract.md | shipped contract, feature matrix, CLI surface | **A** |
 | module_architecture.md | plan/apply state rules, module config, manifest, derivation, wiring, implementation requirements, inventory and presence states | **A** |
-| module_conventions.md | numbered module conventions (rules 1–50) | **A** |
+| module_conventions.md | numbered module conventions (rules 1–52) | **A** |
+| design_system.md | UI kit, template component rules, island rules | **A** |
 | release_gates_policy.md | module version lockstep, gate coverage and budget, quality and file-size thresholds | **A** |
 | validation_policy.md | validation entrypoints and tiers, candidate integration, coverage, E2E | **A** |
 | generated_project_structure.md | generated-project layout, artifact placement, generation guardrails | **A** |
 | repository_layout.md | maintainer-repo layout, naming/import matrix | **A** |
 | module-extension.md | module extension contract, module-authoring checklist | **A** |
 | generated_file_ownership.md | website-migration generated-file ownership rules and `INTENTIONALLY_UNMANAGED` inventory | **A** |
-| migration_upgrade_path.md | website-migration two-stage upgrade path, boundary rule, revocation triggers, step count | **A** |
-| publish_procedure.md | pre-publish gate, ordered release phases, release-note format | **A** |
+| project_migration_procedure.md | project migration procedure: binding rules, route choice, phases as steps, slicing and review, edge cases, gap ledger, checklist | **A** |
+| publish_procedure.md | pre-publish gate, ordered release phases, release-note format, closeout attestation | **A** |
 | ai_hydration_topology.md | `adaptive.rules.md` include graph and its change rules | **A** |
 | GLOSSARY.md | terminology | **A** |
 | docs/contrib/rules.md | contributor engineering rules | **A** |
@@ -441,8 +451,7 @@ MUST / MUST NOT (enforced by `quickscale_core/tests/test_doc_phrasing.py`).
 
 **Rule:** Update the narrow owner first when changing its slice. Update decisions.md in the same change when the repository-wide ownership map, policy, or tie-breakers change.
 
-Other documents link to the roadmap scheduling table instead of repeating queue
-counts, lane readiness, or dependency prose. Consistency tests validate structural
+Other documents link to the roadmap scheduling table instead of repeating queue counts, lane readiness, or dependency prose. Consistency tests validate structural
 contracts such as task coverage, legal tracks, and valid dependencies; they must
 not hardcode current-status narrative wording. Keep durable execution rules in
 [validation_policy.md](validation_policy.md#candidate-review-and-integration),
@@ -460,17 +469,17 @@ and historical reviews and scheduling decisions in CHANGELOG.md.
 **Rule:** The test suite is split into two independent gates — a DB-free unit gate
 and a PostgreSQL 18 integration gate.
 
-- ✅ The unit gate (`make test-unit`) covers core + CLI only and requires no
-  PostgreSQL and no special database role
+- ✅ The unit gate (`make test-unit`) covers core + CLI + the UI kit only and
+  requires no PostgreSQL and no special database role
 - ✅ The integration gate (`make test-integration`) runs module suites against a
   restricted `NOBYPASSRLS NOSUPERUSER` role, in both `ci.yml` and `publish.yml`,
   with the RLS boot guard active — that restricted role *is* the tenant-isolation
   coverage. Each tenant module's `tests/settings.py` defaults to that role; `QS_<MODULE>_DB_USER` overrides it.
-- ✅ `QUICKSCALE_ALLOW_BYPASSRLS=1` is set explicitly per-suite by a developer when
+- ✅ `QS_ALLOW_BYPASSRLS=1` is set explicitly per-suite by a developer when
   a BYPASSRLS-dependent test needs it
 - ✅ Known restricted-role failures are quarantined **individually against a
   ticket**; quarantined entries are excluded from the exit code and coverage mean
-- ❌ No blanket `QUICKSCALE_ALLOW_BYPASSRLS=1` export on the unit path
+- ❌ No blanket `QS_ALLOW_BYPASSRLS=1` export on the unit path
 - ❌ Non-quarantined module-suite regressions never pass the gate
 
 Gate scopes, make targets, and role grants:
@@ -500,6 +509,8 @@ Which gate a given change owes is decided by tier, not by habit:
 replaces it; the generated artifact (pre-deploy migrations, `/ready/` readiness, `/healthcheck/`
 liveness, media refusal) is in [Generated Project Structure](./generated_project_structure.md#generated-production-deployment-contract).
 
+**Railway settings source:** The project contract's typed `railway` values are the one source of the service instance's start command, pre-deploy command, readiness path and timeout, and restart policy; `quickscale deploy railway` applies them through Railway's public API, reads them back, refuses a mismatch, clears a legacy Config File path, and only then deploys. Generated projects no longer emit `railway.json`/`railway.toml`, and a root legacy file is refused. **Retired contract step:** The declared `sa321-production-deploy-contract` step is removed; a project that recorded it keeps an inert id because the shipped checks iterate the currently declared steps, so an absent recorded id is neither drift nor a refusal and no step-retirement mechanism is added.
+
 ### Launcher One-Shot Command-Env Contract {#launcher-one-shot-command-env-contract}
 
 **Rule:** Generated project startup scripts
@@ -509,15 +520,15 @@ set as inline command prefixes — never as persistent environment configuration
 
 **Design:**
 
-1. **``QUICKSCALE_PRIVILEGED_COMMAND``** — Privileged DB operations that
+1. **``QS_PRIVILEGED_COMMAND``** — Privileged DB operations that
    require the superuser ``DATABASE_URL`` (``migrate`` and
    ``createcachetable``).
    The launcher sets this as an inline prefix *and* blanks
-   ``RUNTIME_DATABASE_URL=""`` so the superuser role is used for schema
+   ``QS_RUNTIME_DB_URL=""`` so the superuser role is used for schema
    changes (the runtime role has ``NOSUPERUSER``/``NOBYPASSRLS`` and cannot
    run DDL).
 
-2. **``QUICKSCALE_NON_DB_COMMAND``** — DB-free bootstrap operations
+2. **``QS_NON_DB_COMMAND``** — DB-free bootstrap operations
    (``collectstatic``, ``compilemessages``) that do not need a live
    ``DATABASE_URL``. ``production.py`` supplies a dummy ``postgresql://``
    URL when ``DATABASE_URL`` is unset, keeping the process importable
@@ -526,29 +537,31 @@ set as inline command prefixes — never as persistent environment configuration
 **Rules:**
 
 - ✅ Both variables are one-shot inline prefixes only (e.g.,
-  ``QUICKSCALE_PRIVILEGED_COMMAND=migrate RUNTIME_DATABASE_URL="" python manage.py migrate``).
+  ``QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" python manage.py migrate``).
   They are never exported, never set in ``.env``, never written to
   ``docker-compose.yml`` ``environment:`` blocks, never documented as
   persistent configuration, and never checked into version control.
 - ✅ They are mutually exclusive — the ``production.py`` seam raises
   ``ValueError`` if both are set simultaneously.
-- ✅ ``QUICKSCALE_PRIVILEGED_COMMAND`` requires ``RUNTIME_DATABASE_URL=""``
+- ✅ ``QS_PRIVILEGED_COMMAND`` requires ``QS_RUNTIME_DB_URL=""``
   (explicitly blank); omitting it raises ``ValueError``.
-- ✅ ``QUICKSCALE_NON_DB_COMMAND`` does not require a real ``DATABASE_URL``;
+- ✅ ``QS_NON_DB_COMMAND`` does not require a real ``DATABASE_URL``;
   a dummy URL is substituted when ``DATABASE_URL`` is absent.
 - ✅ The default serving path (neither command var set) uses
-  ``RUNTIME_DATABASE_URL`` when present, or raises ``ValueError`` (fail-closed).
+  ``QS_RUNTIME_DB_URL`` when present, or raises ``ValueError`` (fail-closed).
 
 **Implementation surface:**
 
 | Variable | Values | Set by | Connection selected |
 |---|---|---|---|
-| ``QUICKSCALE_PRIVILEGED_COMMAND`` | ``migrate``, ``createcachetable`` | ``predeploy.sh`` / ``quickscale manage`` (inline prefix) | ``DATABASE_URL`` (superuser) |
-| ``QUICKSCALE_NON_DB_COMMAND`` | ``collectstatic``, ``compilemessages`` | ``Dockerfile`` build step (inline prefix) | Dummy ``postgresql://`` URL |
+| ``QS_PRIVILEGED_COMMAND`` | ``migrate``, ``createcachetable`` | ``predeploy.sh`` / ``quickscale manage`` (inline prefix) | ``DATABASE_URL`` (superuser) |
+| ``QS_NON_DB_COMMAND`` | ``collectstatic``, ``compilemessages`` | ``Dockerfile`` build step (inline prefix) | Dummy ``postgresql://`` URL |
 
-The sanctioned privileged set is exactly the two Django built-ins above. Each of
-the four enforcing stations keeps an independent fail-closed refusal, and a
-cross-station regression test requires their declarations to agree.
+The sanctioned privileged set is exactly the two Django built-ins above. The
+runtime privilege module owns the set and the process-mode classification; the
+settings facade, the organizations boot guard, the CLI and the migration tooling
+import that owner, and the launcher names the commands it selects. The refusal
+stays fail-closed at each enforcement point.
 
 **Related:** [Fail-Hard Principle](#fail-hard-principle) (the mutual-exclusion
 check and missing-arg validation follow fail-hard); [Multi-tenant SaaS
@@ -576,9 +589,9 @@ and the structured-logging helpers.
 - ✅ Every generated project declares the bounded `quickscale-core` lockstep
   pin (`>=X.Y.0,<X.(Y+1).0`) in its `pyproject.toml`, including zero-module
   projects.
-- ✅ The privileged-command contract test holds the facade's
-  `KNOWN_PRIVILEGED_COMMANDS` declaration in place of the retired template
-  copy.
+- ✅ The runtime privilege module holds the one privileged-command set; the
+  settings facade re-exports it as `KNOWN_PRIVILEGED_COMMANDS` in place of the
+  retired template copy.
 - ✅ The website-migration tool checks that effective settings select their
   database through `resolve_runtime_database_url`: it rewrites a recognized
   pre-facade block onto the facade and refuses an unrecognized inline copy of
@@ -586,7 +599,7 @@ and the structured-logging helpers.
 - ❌ No generated settings module re-declares the contract inline.
 
 **Adoption:** existing projects adopt the facade through the declared
-generated-project contract step (SA207).
+generated-project contract step.
 
 ---
 
@@ -652,7 +665,7 @@ alias.
 - ❌ A plain-`View` + `@csrf_exempt` + manual `_enforce_csrf()` idiom is not a third sanctioned option and is not grandfathered as legacy — this project removes workarounds rather than permanently tolerating them alongside the sanctioned shape.
 - ✅ **Signature-verified webhooks** (Stripe, etc.) are a different trust class, exempt from this rule's authentication and CSRF requirements — the calling party cannot present a CSRF token. They are DRF `APIView`s without authentication, permission, or throttle classes (Module Conventions rule 26), which DRF does not CSRF-check; the signature is their authentication, rule 9's handler renders their errors, and the pairing gate (`scripts/check_csrf_exempt_gate.py`) carries no webhook helper.
 
-**SA215's change to this section has landed** (§[Module Conventions](module_conventions.md#module-conventions) rule 9):
+**The back-office authorization change to this section has landed** (§[Module Conventions](module_conventions.md#module-conventions) rule 9):
 `OrgApiBaseView` is a DRF `APIView`, so both bases are DRF views and the plain-`View` idiom is
 gone from modules. The blog module's function-view exception below is retired: both blog API
 endpoints are DRF views with session authentication only, and `BLOG_API_TOKENS` is removed.
@@ -679,6 +692,12 @@ every verb; only a per-handler `method_decorator(csrf_exempt, name='<handler>')`
 - Runtime backend selection stays on Django's console email backend until live Resend delivery is fully configured. If the live Resend backend is active anyway and the placeholder sender or resolved API key is still missing, queued deliveries fail explicitly rather than degrading silently.
 - Delivery tracking is recipient-granular. A multi-recipient send fans out into one tracked provider send/message ID per recipient delivery record.
 - **Post-commit sender failure policy.** A sender whose database write commits keeps that write when the send fails: it catches only `NotificationsError`, logs the failure without recipient PII, and surfaces it (a delivery status and, on the HTML surface, a warning); any other exception stays visible. Orgs' invitation flow is the first adopter; the recorded policy is best-effort (Q2).
+- **Public forms exception.** Forms keep best-effort notification behavior and the existing
+  `notification_status` values. The optional email tells the form's configured recipients
+  that a new submission arrived. Public confirmation copy MUST make clear that the submission
+  was saved and the submitter does not need to resubmit or wait for an email confirmation.
+  Any explanation of notification status MUST identify whose email it refers to and MUST avoid
+  promising delivery or a reply. Delivery failures remain available to operators through logs.
 - Provider-visible tags/metadata are optional and limited to a tiny non-sensitive allowlist. Internal correlation identifiers stay local to QuickScale-owned records.
 
 **Provider choice.** Resend is the only first-class sender, delivered through Django Anymail
@@ -706,21 +725,22 @@ disappears or a privacy-first/EU-only default becomes policy: Plausible, then Ma
 - ✅ Module access is differentiated by credits plus ORM-backed `Plan.features` gates
 
 **RLS enforcement rule (critical):**
-- RLS enforces only when the app connects as the restricted `NOSUPERUSER/NOBYPASSRLS` runtime role selected by `RUNTIME_DATABASE_URL`
-- Generated runtime serving now fails closed when `RUNTIME_DATABASE_URL` is unset; only the named privileged command paths intentionally use the superuser `DATABASE_URL`
-- **Always-on boot guard:** `orgs.QuickscaleOrgsConfig.ready()` asserts `rolbypassrls=false AND rolsuper=false` on every boot where `QUICKSCALE_PRIVILEGED_COMMAND` is unset or set to an unrecognised value — regardless of `QUICKSCALE_ORGS_MODE` or `DEBUG`. Raises `ImproperlyConfigured` if the connected role has BYPASSRLS and/or SUPERUSER unless one of the two explicit exemptions applies. Its `pg_roles` read is the one deliberate database access from `ready()`: no later hook is guaranteed before a gunicorn/WSGI process serves, so the eager guard stays and Django's generic app-initialization `RuntimeWarning` is suppressed around that single read:
-  1. `QUICKSCALE_PRIVILEGED_COMMAND` set to a sanctioned privileged DB command (`migrate` or `createcachetable`) — the deployment `predeploy.sh` and `quickscale manage` unset `RUNTIME_DATABASE_URL` so these operations run under the superuser role (correct and deliberate). The two-command contract is independently declared by the `orgs` module guard (`_PRIVILEGED_COMMANDS` in `checks.py`), the `quickscale_core.runtime.settings` facade, the CLI producer, and the generated `predeploy.sh` launcher; none is a single source of truth, and all four must remain fail-closed and aligned.
-  2. `QUICKSCALE_ALLOW_BYPASSRLS=1` — non-serving environment-variable escape hatch for intentional single-tenant/development use. Generated production settings refuse it while serving; it remains a development and test allowance only.
-- `predeploy.sh` deliberately unsets `RUNTIME_DATABASE_URL` for `migrate` and `createcachetable` and runs no serving process; supplied argv exits 2 without a privileged path. `start.sh` provisions the runtime role, runs no schema work, and `runserver`/`gunicorn` must still use the restricted runtime role
-- `quickscale manage` clears `RUNTIME_DATABASE_URL` only for those two sanctioned commands; every other management command (for example `createsuperuser`) runs under the restricted runtime role, which the boot guard requires
-- Runtime-role provisioning is not a third privileged Django command: when `RUNTIME_DB_PASSWORD` is set (as `quickscale deploy railway` does), `start.sh` creates or updates the `NOSUPERUSER/NOBYPASSRLS` role with a direct superuser `DATABASE_URL` connection *before* Django boots, so the guard and the two-command contract are untouched. It refuses a role that is the superuser login or an existing superuser
+- RLS enforces only when the app connects as the restricted `NOSUPERUSER/NOBYPASSRLS` runtime role selected by `QS_RUNTIME_DB_URL`
+- Generated runtime serving now fails closed when `QS_RUNTIME_DB_URL` is unset; only the named privileged command paths intentionally use the superuser `DATABASE_URL`
+- **Always-on boot guard:** `orgs.QuickscaleOrgsConfig.ready()` asserts `rolbypassrls=false AND rolsuper=false` on every boot where `QS_PRIVILEGED_COMMAND` is unset or set to an unrecognised value — regardless of `QS_ORGS_MODE` or `DEBUG`. Raises `ImproperlyConfigured` if the connected role has BYPASSRLS and/or SUPERUSER unless one of the two explicit exemptions applies. Its `pg_roles` read is the one deliberate database access from `ready()`: no later hook is guaranteed before a gunicorn/WSGI process serves, so the eager guard stays and Django's generic app-initialization `RuntimeWarning` is suppressed around that single read:
+  1. `QS_PRIVILEGED_COMMAND` set to a sanctioned privileged DB command (`migrate` or `createcachetable`) — the deployment `predeploy.sh` and `quickscale manage` unset `QS_RUNTIME_DB_URL` so these operations run under the superuser role (correct and deliberate). The sanctioned set and the process-mode classification are owned once by `quickscale_core.runtime.privilege`; the settings facade, the orgs boot guard, the CLI and the migration tooling import that owner, and the generated `predeploy.sh` launcher names the two commands it selects. The contract stays fail-closed and aligned.
+  2. `QS_ALLOW_BYPASSRLS=1` — non-serving environment-variable escape hatch for intentional single-tenant/development use. Generated production settings refuse it while serving; it remains a development and test allowance only.
+- `predeploy.sh` deliberately unsets `QS_RUNTIME_DB_URL` for `migrate` and `createcachetable` and runs no serving process; supplied argv exits 2 without a privileged path. It also provisions the runtime role before the schema steps. `start.sh` strips `DATABASE_URL`, `DATABASE_PUBLIC_URL`, `QS_BACKUPS_DB_URL` and `QS_BACKUPS_SOURCE_DB_URL`, runs no schema work, and serves only through the restricted runtime role
+- `quickscale manage` clears `QS_RUNTIME_DB_URL` only for those two sanctioned commands; every other management command (for example `createsuperuser`) runs under the restricted runtime role, which the boot guard requires
+- Runtime-role provisioning is not a third privileged Django command: when `QS_RUNTIME_DB_PASSWORD` is set (as `quickscale deploy railway` does), `predeploy.sh` creates or updates the `NOSUPERUSER/NOBYPASSRLS` role with a direct superuser `DATABASE_URL` connection *before* Django boots, so the guard and the two-command contract are untouched. It refuses a role that is the superuser login or an existing superuser, and the serving process holds only the restricted connection after the launcher strips the platform's superuser and dedicated backup URLs
 
 **Isolation architecture rules (permanent):**
 
-- Runtime tenant classification and membership: `is_classified_in_registry()` classifies installed concrete project models from explicit ``tenant_excluded`` markers, ``TenantModel`` inheritance, and implicit M2M-through inference. `is_tenant_model()` and `get_tenant_models()` derive only the positively enrolled tenant-model set from ``TenantModel`` inheritance; ``tenant_excluded`` wins over every enrollment signal, and a ``TenantManager`` on a model that does not inherit ``TenantModel`` fails startup through orgs' ``checks.py`` (Module Conventions rule 13). Classification and FORCE-RLS refresh must not fall back to or consult the literal ``TENANT_TABLE_REGISTRY``. The literal remains only a shipped-module CI parity oracle and is test-owned (Module Conventions rule 34 keeps it out of shipped source). Its 22 shipped ENROLLED models (CRM 7, Forms 4, Billing 4, Blog 4, Listings 1, Social 2) each carry a direct ``organization_id``, inherit the ``objects`` / ``all_objects`` ``TenantManager`` pair from ``TenantModel``, and ship the exact two-policy FORCE-RLS contract rendered by ``apply_force_rls``. Tenant-scoped relations are NOT NULL: a compatibility branch for a NULL organization is removed with its constraint and test, or backed by a named legacy-data decision and a reachable migration (coherence proposal 8; rule 13). Isolation evidence: each tenant module's RLS boundary queries every enrolled table under matching, non-matching and unset context, its isolation suite exercises a non-operator path, and its test narrative states the current contract.
+- Runtime tenant classification and membership: `is_classified_in_registry()` classifies installed concrete project models from explicit ``tenant_excluded`` markers, ``TenantModel`` inheritance, and implicit M2M-through inference. `is_tenant_model()` and `get_tenant_models()` derive only the positively enrolled tenant-model set from ``TenantModel`` inheritance; ``tenant_excluded`` wins over every enrollment signal, and a ``TenantManager`` on a model that does not inherit ``TenantModel`` fails startup through orgs' ``checks.py`` (Module Conventions rule 13). Auto-created M2M through tables between tenant models are derived from their relation endpoints and recorded as ``PENDING_REMEDIATION`` known-unprotected deferrals (currently `crm.Contact_tags`, `crm.Deal_tags` and `blog.Post_tags`) until the migration release adds an organization-scoped through model or a same-org constraint; the tenant-table conformance gate fails a new one. Classification and FORCE-RLS refresh must not fall back to or consult the literal ``TENANT_TABLE_REGISTRY``. The literal remains only a shipped-module CI parity oracle and is test-owned (Module Conventions rule 34 keeps it out of shipped source). Its 22 shipped ENROLLED models (CRM 7, Forms 4, Billing 4, Blog 4, Listings 1, Social 2) each carry a direct ``organization_id``, inherit the ``objects`` / ``all_objects`` ``TenantManager`` pair from ``TenantModel``, and ship the exact two-policy FORCE-RLS contract rendered by ``apply_force_rls``. Tenant-scoped relations are NOT NULL: a compatibility branch for a NULL organization is removed with its constraint and test, or backed by a named legacy-data decision and a reachable migration (coherence proposal 8; rule 13). Isolation evidence: each tenant module's RLS boundary queries every enrolled table under matching, non-matching and unset context, its isolation suite exercises a non-operator path, and its test narrative states the current contract.
 - Project-owned tenant extensions: a concrete model in an installed project app may join the runtime tenant set by inheriting ``TenantModel`` (directly or through a module's abstract base) without a shipped-registry entry or vendored-module edit. Its initial migration owns the table and calls ``apply_force_rls`` to install exactly one tenant-only ``FOR ALL`` base policy plus its ``<base>_select`` operator-read ``FOR SELECT`` policy. Both policies are permissive and apply to ``PUBLIC``; the base policy has identical current-organization ``USING`` and ``WITH CHECK`` predicates, while the select policy has the rendered current-organization-or-operator ``USING`` predicate and no ``WITH CHECK``. Runtime refresh resolves each existing table's unique base policy from ``pg_policies`` before any DDL; missing or ambiguous policy metadata fails before mutation. The base name remains migration-owned rather than inferred from model metadata, but the companion must be named ``<base>_select``. The isolation checks reject a missing, extra, misnamed companion, restrictive, role-limited, or predicate-weakened policy.
 - Child tables: every tenant-owned child/detail table must denormalize `organization_id` directly onto the row and use a direct FORCE-RLS policy referencing that column; parent-join RLS policies are not used. This is the project default for all future tables.
 - Ambient scoping: request-scoped tenant reads flow through `request.org` → ContextVar (`app.current_org_id`) → `TenantManager`; the authoritative tenant-facing API is ambient manager scoping, not `.for_org(...)` query chaining.
+- Admin organization scope: only a platform operator (an authenticated superuser) may select or retain an organization scope in Django admin in SaaS mode. Outside SaaS, an existing permitted staff path also requires membership in the selected organization. One selector authorizes explicit request selections and retained session scope before persisting or resolving them; a nonexistent or malformed retained selection is cleared, while a valid SaaS workspace selection remains available to the tenant routes even while the admin refuses its use. It audit-logs every successful switch and denied scope request with the actor, organization, a redaction-safe organization reference and the request path. A non-superuser account carrying `is_staff` in SaaS mode fails the `quickscale_orgs.E007` system check at `manage.py check` and the pre-deploy `migrate`.
 - Operator access: request paths use `operator_access(user=..., reason=...)` — the manager verifies the platform operator itself and refuses any other user — and management commands use the command-only `operator_access_for_command(command=..., reason=...)`, which records the command, for audited elevated access. When a command or admin path truly needs an unfiltered queryset, it may read from model `all_objects` explicitly under that contract. Self-service account removal does not receive or yield that context: the account row is retained, disabled, and anonymized in place; the orgs-owned `account_deletion_user_reference_organization_ids()` seam validates nullable user relations and returns only the organization IDs whose billing provider state the removal must reconcile, using one indexed query per matching tenant model, and the removal then locks those organizations and reconciles them under each one's ordinary write scope, nulling no reference. The control-plane invitation scrub runs only for an account address allauth verifies, matching it on the global invitation table without elevated scope; an unverified address selects nothing. A service that writes tenant-scoped rows takes an explicit `organization` parameter with no default and writes exactly that organization; it never selects the System organization or resolves the ambient context silently (coherence proposal 11; rule 23).
 - Account removal model: self-service account removal disables and anonymizes the user row instead of deleting it. The row keeps its primary key, so authored records stay attributed to the disabled account (Django admin shows "Deleted user #<id>"); the person's memberships are removed and their invitations scrubbed; the same address can register again, and the old credentials cannot sign in. No cross-tenant write scope is exposed and no reference is nulled. Operator hard delete (Django admin) still deletes the row, and rule 27's `SET_NULL` provenance contract applies to that path.
 - Org ownership: System org owns all published-public content (blog feed, public listings, social links). Anonymous visitors see System-org rows; solo authenticated = personal org; saas authenticated = active org. A module-owned `*PublicReadMixin` either inherits `PublicSystemOrgReadMixin`, which primes the public organization's context, or inherits `PublicReadPresentationMixin`, which declares the page reads no tenant-scoped row; a page that reads tenant data uses the priming mixin (coherence proposal 10; rule 19).
@@ -837,8 +857,9 @@ Rules and inventory: [generated_file_ownership.md](generated_file_ownership.md#r
 
 ### Website Migration Upgrade Path {#website-migration-upgrade-path}
 
-**Decision:** One upgrade path in two stages; the boundary rule, revocation trigger and step count
-are binding in [migration_upgrade_path.md](migration_upgrade_path.md).
+**Decision:** One upgrade path in two stages; the boundary rule and revocation trigger are binding
+in the [project migration procedure](project_migration_procedure.md#1-binding-rules), which also
+tracks the [adoption step count](project_migration_procedure.md#7-count-to-watch).
 
 ---
 
@@ -847,74 +868,37 @@ are binding in [migration_upgrade_path.md](migration_upgrade_path.md).
 **Decision:** Verifying the *deployed* state of `bap-web` — confirming a commit's changes
 reached the running site, checking its live Redis configuration, or patching its donor-owned
 `settings/production.py` — is **permanently out of scope for this monorepo's automated
-tooling and any coding-agent session inside it.** Neither the site's repository nor its
-Railway deployment is reachable from here; this is a structural property of the two-repo
-maintainer workflow (`quickscale_devtools/website_migration/`,
-[beta-site-migration.md](../planning/beta-site-migration.md)).
+tooling and any coding-agent session inside it.** A locally available site checkout may be
+inspected read-only for migration planning; this does not authorize site edits or access to
+the live deployment. This boundary belongs to the two-repo maintainer workflow
+(`quickscale_devtools/website_migration/`,
+[project migration procedure](project_migration_procedure.md)).
 
-**Why:** the beta sites are external maintainer-operated repositories; no tooling in this repo can reach their Railway shells or push to them.
+**Why:** the sites are maintainer-operated; a local checkout is not evidence of deployed state.
 
-**What stays in scope:** everything this repo verifies mechanically — the generator templates,
-the website-migration file taxonomy and its conformance gate, and the launcher env-pair
-contract's correctness in the templates it emits. This decision scopes out only confirming a
-human maintainer applied a fix to a live external deployment.
+**What stays in scope:** the generator templates, website-migration taxonomy and conformance gate, and the launcher env-pair
+contract's correctness in the templates it emits. Live inspection and patching remain excluded.
 
 **Standing rule for future findings:** any roadmap item, tech-audit finding, or arch-audit red
 flag whose acceptance criteria requires inspecting or patching the live `bap-web` deployment is
 closed on discovery with a pointer to this section. Record the manual-verification ask as a
-maintainer to-do in [beta-site-migration.md](../planning/beta-site-migration.md); the roadmap
+maintainer to-do in the project's `CUTOVER.md` and its roadmap ticket (see [Phase 7 — Record and close](project_migration_procedure.md#phase-7--record-and-close)); the roadmap
 tracks repo-local implementation work, not manual maintainer operations against external
 infrastructure.
 
-**Related docs:** [roadmap.md](./roadmap.md) | [arch-audit.md live findings](../others/arch-audit.md) | [beta-site-migration.md](../planning/beta-site-migration.md)
+**Related docs:** [roadmap.md](./roadmap.md) | [arch-audit.md live findings](../others/arch-audit.md) | [project_migration_procedure.md](project_migration_procedure.md)
 
 ---
 
-### Test-Commons Ownership Rule {#test-commons-ownership}
+### Test-Commons Ownership Rule
 
-**Rule:** Define the boundary between
-org-context runtime helpers and cross-module test plumbing, citing the
-`apply_force_rls`/`revert_force_rls` seam as the existing house pattern
-for a working shared-commons precedent.
-
-**Ownership:**
-
-1. **`quickscale_modules/orgs/` owns org-context runtime helpers** — the
-   `reset_current_org_id()`, `org_scope()`, `operator_access()`, and
-   `operator_access_for_command()` public
-   API surface is owned by the orgs module and lives in
-   `quickscale_modules_orgs.current_org`.  No test code may maintain a
-   private copy of these helpers.
-2. **`tests_shared/` owns cross-module test plumbing** — reusable fixture
-   modules (e.g. `isolation.py`, `reset_state.py`) and any future
-   cross-module test infrastructure live under `tests_shared/`.  No module
-   conftest may maintain a private copy of the per-test state-reset
-   contract or any sanctioned cross-module test utility that already exists
-   in `tests_shared/`.  The one core-shipped exception is the shared
-   test-settings base and conftest plugin (rule 18): they live in
-   `quickscale_core.testing`, because every module suite already depends on
-   core and a split module branch carries core while it cannot import the
-   repo-root `tests_shared/` package.
-
-**Precedent — `apply_force_rls`/`revert_force_rls`:** The
-`apply_force_rls`/`revert_force_rls` seam is the house pattern for a working
-shared-commons relationship.  Orgs owns the RLS policy-management helper,
-each tenant module calls it during its own migration, and no module
-maintains a private copy.  This same principle extends to the test
-plumbing layer.
-
-**Enforcement:** Any module conftest that defines a fixture whose
-documentation or identifier references resetting `app.current_org_id`,
-`SET ROLE`, execute-wrapper priming memo, or the Django cache MUST import
-the shared `reset_test_state` fixture from `tests_shared.reset_state`.
-New cross-module test utilities must be placed in `tests_shared/` rather
-than duplicated across module conftests.
-
-**Related docs:** [roadmap.md](./roadmap.md) | [CHANGELOG.md](../../CHANGELOG.md)
+**Rule:** The org-context runtime helper and cross-module test-plumbing boundary is owned by
+[decisions-test-commons.md](decisions-test-commons.md).
 
 ---
 
-### Rendered-Link Sanitization Ownership {#rendered-link-sanitization-ownership-sa98}
+<a id="rendered-link-sanitization-ownership"></a>
+### Rendered-Link Sanitization Ownership
 
 **Decision:** The orgs module owns the narrow shared rendered-link sanitization
 seam used by the blog and listings modules. The public API is
@@ -939,29 +923,28 @@ surface.
 
 ### Frontend Theme Source De-Specialization {#frontend-theme-despecialization-dormant-files}
 
+Applies to the build-time asset layer after the SPA retirement. The extension model is
+`base.html` named blocks (`head_extra`, `header`, `nav`, `content`, `footer`, `scripts`), normal
+template overriding, a project-owned nav template, and island `data-qs-props`
+([design_system.md](design_system.md#templates)).
+
 **Rule:** `frontend/src` must be project-agnostic and byte-identical across all projects on
-the same theme version. Project- and module-specific facts flow only through the existing
-`window.__QUICKSCALE__` runtime seam — never baked into frontend source at generation time.
-No second injection mechanism.
+the same theme version. Project- and module-specific facts reach a page through Django's
+server-rendered context and templates — never baked into frontend source at generation time.
+There is no client-side configuration object.
 
-**Module availability:** the generator emits **every** module's frontend files unconditionally;
-absence of a module is expressed only as a runtime flag (`false`), gating routes/rendering.
-Dormant module files in generated trees are accepted (tree-shaken from the built bundle). Do
-not narrow the emitted file set or the `QuickScaleModules` TS interface per project.
+**Module availability:** the generator emits the build-time stylesheet, Alpine runtime and
+dormant analytics module unconditionally; the server-rendered `enabled_modules` list carries the
+installed-and-enabled module names. A module page is a Django template.
 
-**Project identity** (name, etc.) is read from runtime config, not JSX/source literals. Jinja
-specialization is confined to Django-side templates and at most `package.json`.
+**Project identity** (name, etc.) is rendered by Django templates, not frontend source literals.
+Jinja specialization is confined to Django-side templates and at most `package.json`.
 
 Rejected: per-project source specialization plus an ownership-manifest overlay — it preserves
 the per-file migration merge and a second hand-synced list.
 
-Module Conventions rule 31 fixes what the seam's `modules` flags mean (installed and enabled) and
-has the `quickscale_seam` runtime template tag render them from the discovered module set at
-request time.
-
 ---
 
-<a id="af7-installed-wheel-module-discovery"></a>
 ## Prohibitions (Critical - DO NOT)
 
 Prohibitions stated in their owning section (database, packaging, tools, fail-hard, wiring,
@@ -979,21 +962,3 @@ lockstep, tenant isolation) are not repeated here. The rest:
 - ❌ Ad hoc or undocumented module HTTP APIs beyond the documented module routes and webhooks
 - ❌ Unpinned versions in production
 - ❌ Executable code or deep nesting in config files (pure, flat YAML only)
-
-## Package Structure
-
-Individual `quickscale_modules/*` packages are never installed or resolved outside the monorepo;
-they run wired together by `quickscale plan`/`quickscale apply`.
-
-- ✅ The root `pyproject.toml` is the single dependency-resolution source: every module is a
-  `path = "...", develop = true` dependency resolved into one `poetry.lock`
-- ✅ `quickscale_modules/` is a PEP 420 namespace (no `__init__.py` at the namespace root;
-  CI fails the build if one exists); `quickscale_core` is a regular package
-- ✅ `src/` layout, tests in a parallel `tests/` directory; no nested package names
-- ❌ Per-module `poetry.lock` files, sibling-module version-range dependencies, or any other
-  standalone-install machinery for a module package
-- ❌ Treating a package `README.md` as authoritative over root docs or decisions.md
-
-Layout and naming/import matrix: [repository_layout.md](./repository_layout.md).
-Module responsibility boundaries:
-[implementation_contract.md §Module Boundaries](./implementation_contract.md#module-boundaries).

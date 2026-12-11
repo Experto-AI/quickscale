@@ -20,18 +20,48 @@ import pytest
 import scripts.check_generated_project_automation as station
 
 
-def test_make_recipe_keeps_lifecycle_isolation() -> None:
-    """The recipe reuses an exported lease and provisions privately otherwise."""
+def test_make_recipe_runs_hosted_and_keeps_lifecycle_isolation() -> None:
+    """The recipe runs directly on hosted and reuses/provisions locally otherwise."""
     scripts_dir = Path(__file__).resolve().parent
     registry = json.loads((scripts_dir / "gate_registry.json").read_text(encoding="utf-8"))
     gate = next(
         entry for entry in registry["gates"] if entry["id"] == "check-generated-project-automation"
     )
     recipe = "\n".join(gate["make_recipe"])
-    assert '[ -n "$${QUICKSCALE_POSTGRES_LEASE:-}" ]' in recipe
-    assert "QS_PROVISION_SCOPE= scripts/provision_ci_postgres.sh run" in recipe
+    assert '[ "$${GITHUB_ACTIONS:-}" = "true" ]' in recipe
+    assert "$(PYTHON) scripts/check_generated_project_automation.py" in recipe
+    assert '[ -n "$${_QS_POSTGRES_LEASE:-}" ]' in recipe
+    assert "_QS_PROVISION_SCOPE= scripts/provision_ci_postgres.sh run" in recipe
     gates_mk = (scripts_dir / "gates.mk").read_text(encoding="utf-8")
-    assert "QS_PROVISION_SCOPE= scripts/provision_ci_postgres.sh run" in gates_mk
+    assert "_QS_PROVISION_SCOPE= scripts/provision_ci_postgres.sh run" in gates_mk
+    assert '[ "$${GITHUB_ACTIONS:-}" = "true" ]' in gates_mk
+
+
+def test_verify_station_runs_the_gate_after_provisioning() -> None:
+    """The verify station provisions PostgreSQL before executing the gate."""
+    repository_root = Path(__file__).resolve().parents[1]
+    registry = json.loads(
+        (repository_root / "scripts" / "gate_registry.json").read_text(encoding="utf-8")
+    )
+    gate = next(
+        entry for entry in registry["gates"] if entry["id"] == "check-generated-project-automation"
+    )
+    assert "publish" in gate["required_contexts"]
+    assert gate["publish"]["step_name"] == "Run generated-project automation gate"
+
+    workflow = (repository_root / ".github" / "workflows" / "verify.yml").read_text(
+        encoding="utf-8"
+    )
+    provisioning = workflow.index(
+        "    - name: Provision hosted PostgreSQL restricted profile\n"
+        "      run: scripts/provision_ci_postgres.sh hosted-setup --profile restricted"
+    )
+    gate_step = workflow.index(
+        "    - name: Execute the generated project's CI test, migrate, and healthcheck\n"
+        "      run: |\n"
+        "        make check-generated-project-automation"
+    )
+    assert provisioning < gate_step
 
 
 def test_poetry_run_command_maps_rendered_programs() -> None:
@@ -85,7 +115,7 @@ def test_database_url_requires_the_provisioned_lifecycle(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Without the provisioning lease the station names its make recipe."""
-    monkeypatch.delenv("QUICKSCALE_POSTGRES_LEASE_VALIDATED", raising=False)
+    monkeypatch.delenv("_QS_POSTGRES_LEASE_VALIDATED", raising=False)
     with pytest.raises(station.AutomationError, match="make recipe"):
         station._database_url()
 

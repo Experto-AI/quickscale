@@ -1,0 +1,1787 @@
+"""Verification of manual generated-project contract content checks."""
+
+from __future__ import annotations
+
+import hashlib
+import os
+from pathlib import Path
+
+import jinja2
+import pytest
+
+from quickscale_core.contracts.adoption_checks import (
+    CHECK_FAILED,
+    CHECK_NOT_APPLICABLE,
+    CHECK_PASSED,
+    ContentCheckResult,
+    check_contract_content,
+    check_manual_step_contents,
+    declared_core_version,
+    failed_content_checks,
+    package_step_satisfied,
+    recorded_content_check_failures,
+    satisfied_package_step_ids,
+)
+from quickscale_core.manifest import load_project_contract_vintage
+from quickscale_core.manifest.schema import (
+    ContentCheckTarget,
+    ContractContentCheck,
+    ProjectContractStep,
+)
+
+
+def _step(
+    *,
+    step_id: str = "fixture-manual",
+    step_class: str = "manual",
+    check: ContractContentCheck | None = None,
+) -> ProjectContractStep:
+    return ProjectContractStep(
+        id=step_id,
+        minimum="0.89.0",
+        title="Temporary adoption step",
+        step_class=step_class,
+        manual_adoption_steps=["Adopt the change."],
+        content_check=check,
+    )
+
+
+def _package_step(
+    *,
+    step_id: str = "fixture-package",
+    package_minimum: str | None = "0.90.0",
+    step_class: str = "package",
+) -> ProjectContractStep:
+    return ProjectContractStep(
+        id=step_id,
+        minimum="0.89.0",
+        title="Temporary package step",
+        step_class=step_class,
+        manual_adoption_steps=["Update the QuickScale dependency to this release."],
+        package_minimum=package_minimum,
+    )
+
+
+def _write_core_dependency(project_path: Path, value: str) -> None:
+    (project_path / "pyproject.toml").write_text(
+        "[tool.poetry.dependencies]\n"
+        'python = ">=3.14,<3.15"\n'
+        f"quickscale-core = {value}\n",
+        encoding="utf-8",
+    )
+
+
+def _check(
+    path: str,
+    *,
+    contains: str | None = None,
+    sha256: str | None = None,
+    logging_handlers_require_filter: str | None = None,
+    requires_modules: tuple[str, ...] = (),
+) -> ContractContentCheck:
+    """Build a single-target check for the verification tests."""
+    return ContractContentCheck(
+        targets=(
+            ContentCheckTarget(
+                path=path,
+                contains=contains,
+                sha256=sha256,
+                logging_handlers_require_filter=logging_handlers_require_filter,
+            ),
+        ),
+        requires_modules=requires_modules,
+    )
+
+
+def _result(
+    step: ProjectContractStep,
+    project_path: Path,
+    *,
+    package: str | None,
+    installed_modules: tuple[str, ...] = (),
+) -> ContentCheckResult:
+    """Return the only result of a single-target check."""
+    results = check_contract_content(
+        step,
+        project_path,
+        package=package,
+        installed_modules=installed_modules,
+    )
+    assert len(results) == 1
+    return results[0]
+
+
+def test_contains_check_passes_when_the_target_carries_the_change(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "settings.py").write_text("REST_FRAMEWORK = compose()\n")
+
+    result = _result(
+        _step(check=_check("settings.py", contains="REST_FRAMEWORK")),
+        tmp_path,
+        package="example",
+    )
+
+    assert result.outcome == CHECK_PASSED
+    assert result.passed
+    assert result.reason == ""
+    assert result.contains == "REST_FRAMEWORK"
+
+
+def test_contains_check_fails_on_an_unchanged_target(tmp_path: Path) -> None:
+    """The finding's acceptance: an unchanged manual target fails the contract."""
+    (tmp_path / "settings.py").write_text("REST_FRAMEWORK = {}\n")
+
+    result = _result(
+        _step(check=_check("settings.py", contains="compose_rest_framework(")),
+        tmp_path,
+        package="example",
+    )
+
+    assert result.outcome == CHECK_FAILED
+    assert not result.passed
+    assert "does not contain" in result.reason
+
+
+def test_missing_target_fails_closed(tmp_path: Path) -> None:
+    result = _result(
+        _step(check=_check("missing.py", contains="anything")),
+        tmp_path,
+        package="example",
+    )
+
+    assert result.outcome == CHECK_FAILED
+    assert result.reason == "target is missing"
+
+
+def test_manifest_enabled_setting_uses_the_read_content(tmp_path: Path) -> None:
+    """The manifest branch parses the already-read bytes, not a live reopen."""
+    from quickscale_core.contracts.adoption_checks import (
+        _manifest_enabled_setting_problem,
+    )
+
+    manifest_path = tmp_path / "modules" / "forms" / "module.yml"
+    manifest_path.mkdir(parents=True)
+    content = (
+        Path(__file__).parents[2] / "quickscale_modules" / "forms" / "module.yml"
+    ).read_bytes()
+
+    assert (
+        _manifest_enabled_setting_problem(
+            manifest_path, "QS_FORMS_ENABLED", content=content
+        )
+        is None
+    )
+
+
+def test_special_file_target_fails_closed_without_blocking(tmp_path: Path) -> None:
+    """A FIFO witness is refused instead of blocking the adoption check."""
+    os.mkfifo(tmp_path / "settings.py")
+
+    result = _result(
+        _step(check=_check("settings.py", contains="REST_FRAMEWORK")),
+        tmp_path,
+        package="example",
+    )
+
+    assert result.outcome == CHECK_FAILED
+    assert "not a regular file" in result.reason
+
+
+def test_sha256_check_matches_the_target_bytes(tmp_path: Path) -> None:
+    content = b"exact bytes\n"
+    (tmp_path / "file.txt").write_bytes(content)
+    digest = hashlib.sha256(content).hexdigest()
+
+    passing = _result(
+        _step(check=_check("file.txt", sha256=digest)),
+        tmp_path,
+        package="example",
+    )
+    failing = _result(
+        _step(check=_check("file.txt", sha256="0" * 64)),
+        tmp_path,
+        package="example",
+    )
+
+    assert passing.outcome == CHECK_PASSED
+    assert failing.outcome == CHECK_FAILED
+    assert "digest does not match" in failing.reason
+
+
+_REDACTED_LOGGING = (
+    "LOGGING = {\n"
+    '    "version": 1,\n'
+    '    "handlers": {\n'
+    '        "console": {"filters": ["correlation_id", "redaction"]},\n'
+    '        "mail_admins": {"filters": ["require_debug_false", "redaction"]},\n'
+    "    },\n"
+    "}\n"
+)
+_UNREDACTED_MAIL = _REDACTED_LOGGING.replace(
+    '["require_debug_false", "redaction"]',
+    '["require_debug_false"]',
+)
+
+
+def test_logging_handler_check_passes_when_every_handler_lists_the_filter(
+    tmp_path: Path,
+) -> None:
+    """The accepting control: every handler lists the shared filter."""
+    (tmp_path / "settings.py").write_text(_REDACTED_LOGGING, encoding="utf-8")
+
+    result = _result(
+        _step(check=_check("settings.py", logging_handlers_require_filter="redaction")),
+        tmp_path,
+        package="example",
+    )
+
+    assert result.outcome == CHECK_PASSED
+    assert result.reason == ""
+
+
+def test_logging_handler_check_rejects_a_handler_without_the_filter(
+    tmp_path: Path,
+) -> None:
+    """The rejecting control: a mail_admins handler without redaction fails."""
+    (tmp_path / "settings.py").write_text(_UNREDACTED_MAIL, encoding="utf-8")
+
+    result = _result(
+        _step(check=_check("settings.py", logging_handlers_require_filter="redaction")),
+        tmp_path,
+        package="example",
+    )
+
+    assert result.outcome == CHECK_FAILED
+    assert 'handler "mail_admins" does not list the "redaction" filter' in result.reason
+
+
+def test_logging_handler_check_rejects_an_empty_filter_list(tmp_path: Path) -> None:
+    """An empty filters list covers no handler."""
+    (tmp_path / "settings.py").write_text(
+        'LOGGING = {"handlers": {"console": {"filters": []}}}\n', encoding="utf-8"
+    )
+
+    result = _result(
+        _step(check=_check("settings.py", logging_handlers_require_filter="redaction")),
+        tmp_path,
+        package="example",
+    )
+
+    assert result.outcome == CHECK_FAILED
+    assert 'handler "console" does not list the "redaction" filter' in result.reason
+
+
+def test_logging_handler_check_checks_every_logging_block(tmp_path: Path) -> None:
+    """Each module-level LOGGING block must carry the filter on every handler."""
+    (tmp_path / "settings.py").write_text(
+        f"{_REDACTED_LOGGING}\n{_UNREDACTED_MAIL}", encoding="utf-8"
+    )
+
+    result = _result(
+        _step(check=_check("settings.py", logging_handlers_require_filter="redaction")),
+        tmp_path,
+        package="example",
+    )
+
+    assert result.outcome == CHECK_FAILED
+    assert "mail_admins" in result.reason
+
+
+def test_logging_handler_check_fails_closed_on_a_non_literal_logging_block(
+    tmp_path: Path,
+) -> None:
+    """A LOGGING value the checker cannot read proves nothing."""
+    (tmp_path / "settings.py").write_text(
+        "LOGGING = build_logging()\n", encoding="utf-8"
+    )
+
+    result = _result(
+        _step(check=_check("settings.py", logging_handlers_require_filter="redaction")),
+        tmp_path,
+        package="example",
+    )
+
+    assert result.outcome == CHECK_FAILED
+    assert "not a dict literal" in result.reason
+
+
+def test_logging_handler_check_fails_closed_when_logging_is_extended(
+    tmp_path: Path,
+) -> None:
+    """A handler added after the block would bypass a block-only check."""
+    (tmp_path / "settings.py").write_text(
+        f'{_REDACTED_LOGGING}LOGGING["handlers"]["sentry"] = {{}}\n',
+        encoding="utf-8",
+    )
+
+    result = _result(
+        _step(check=_check("settings.py", logging_handlers_require_filter="redaction")),
+        tmp_path,
+        package="example",
+    )
+
+    assert result.outcome == CHECK_FAILED
+    assert "referenced outside its assignment" in result.reason
+
+
+def test_logging_handler_check_fails_closed_on_an_aliased_assignment(
+    tmp_path: Path,
+) -> None:
+    """A chained assignment can mutate the mapping through the alias."""
+    (tmp_path / "settings.py").write_text(
+        "LOGGING = alias = {\n"
+        '    "handlers": {"console": {"filters": ["redaction"]}},\n'
+        "}\n"
+        'alias["handlers"]["mail_admins"] = {}\n',
+        encoding="utf-8",
+    )
+
+    result = _result(
+        _step(check=_check("settings.py", logging_handlers_require_filter="redaction")),
+        tmp_path,
+        package="example",
+    )
+
+    assert result.outcome == CHECK_FAILED
+    assert "assigned together with another name" in result.reason
+
+
+def test_logging_handler_check_fails_closed_without_a_logging_block(
+    tmp_path: Path,
+) -> None:
+    """A settings file with no module-level LOGGING block proves nothing."""
+    (tmp_path / "settings.py").write_text("DEBUG = False\n", encoding="utf-8")
+
+    result = _result(
+        _step(check=_check("settings.py", logging_handlers_require_filter="redaction")),
+        tmp_path,
+        package="example",
+    )
+
+    assert result.outcome == CHECK_FAILED
+    assert "no module-level LOGGING block" in result.reason
+
+
+def test_package_placeholder_resolves_from_project_state(tmp_path: Path) -> None:
+    package_dir = tmp_path / "example"
+    package_dir.mkdir()
+    (package_dir / "settings.py").write_text("MODULE_SETTINGS_SCHEMA\n")
+
+    result = _result(
+        _step(check=_check("{package}/settings.py", contains="MODULE_SETTINGS_SCHEMA")),
+        tmp_path,
+        package="example",
+    )
+
+    assert result.outcome == CHECK_PASSED
+    assert result.path == "example/settings.py"
+
+
+def test_package_placeholder_without_a_package_fails(tmp_path: Path) -> None:
+    result = _result(
+        _step(check=_check("{package}/settings.py", contains="MODULE_SETTINGS_SCHEMA")),
+        tmp_path,
+        package=None,
+    )
+
+    assert result.outcome == CHECK_FAILED
+    assert "cannot be resolved" in result.reason
+
+
+def test_target_may_not_leave_the_project(tmp_path: Path) -> None:
+    outside = tmp_path.parent / "outside.txt"
+    outside.write_text("REST_FRAMEWORK\n", encoding="utf-8")
+    project = tmp_path / "project"
+    project.mkdir()
+
+    escaping = _result(
+        _step(check=_check("../outside.txt", contains="REST")),
+        project,
+        package="example",
+    )
+    absolute = _result(
+        _step(check=_check(str(outside), contains="REST_FRAMEWORK")),
+        project,
+        package="example",
+    )
+
+    assert escaping.outcome == CHECK_FAILED
+    assert "leaves the project" in escaping.reason
+    assert absolute.outcome == CHECK_FAILED
+
+
+def test_requires_modules_skips_the_check_when_the_module_is_absent(
+    tmp_path: Path,
+) -> None:
+    """A project without orgs is not asked to carry the tenant lane."""
+    result = _result(
+        _step(
+            check=_check(
+                ".github/workflows/ci.yml",
+                contains="tenant-isolation:",
+                requires_modules=("orgs",),
+            )
+        ),
+        tmp_path,
+        package="example",
+        installed_modules=(),
+    )
+
+    assert result.outcome == CHECK_NOT_APPLICABLE
+    assert result.passed
+    assert not result.applicable
+
+
+def test_requires_modules_check_fails_when_the_lane_is_missing(
+    tmp_path: Path,
+) -> None:
+    """The finding's acceptance: an adopted tenant-lane step without the lane is rejected."""
+    (tmp_path / ".github").mkdir()
+    (tmp_path / ".github" / "workflows").mkdir()
+    (tmp_path / ".github" / "workflows" / "ci.yml").write_text(
+        "jobs:\n  test:\n    runs-on: ubuntu-24.04\n"
+    )
+
+    result = _result(
+        _step(
+            check=_check(
+                ".github/workflows/ci.yml",
+                contains="tenant-isolation:",
+                requires_modules=("orgs",),
+            )
+        ),
+        tmp_path,
+        package="example",
+        installed_modules=("orgs",),
+    )
+
+    assert result.outcome == CHECK_FAILED
+    assert "does not contain" in result.reason
+
+
+def test_a_manual_step_without_a_check_fails(tmp_path: Path) -> None:
+    result = _result(_step(), tmp_path, package="example")
+
+    assert result.outcome == CHECK_FAILED
+    assert result.reason == "declares no content/hash check"
+
+
+def test_adopted_steps_are_not_rechecked(tmp_path: Path) -> None:
+    steps = (
+        _step(step_id="fixture-kept", check=_check("kept.py", contains="kept")),
+        _step(
+            step_id="fixture-adopted", check=_check("missing.py", contains="adopted")
+        ),
+    )
+
+    results = check_manual_step_contents(
+        steps,
+        tmp_path,
+        package="example",
+        adopted_steps=("fixture-adopted",),
+    )
+
+    assert [result.step_id for result in results] == ["fixture-kept"]
+    assert (
+        failed_content_checks(
+            steps,
+            tmp_path,
+            package="example",
+            adopted_steps=("fixture-adopted",),
+        )[0].reason
+        == "target is missing"
+    )
+
+
+def test_informational_steps_are_not_content_checked(tmp_path: Path) -> None:
+    steps = (
+        _step(
+            step_id="fixture-informational",
+            step_class="informational",
+            check=_check("missing.py", contains="x"),
+        ),
+    )
+
+    assert check_manual_step_contents(steps, tmp_path, package="example") == ()
+
+
+def test_an_adopted_module_scoped_check_is_reverified(tmp_path: Path) -> None:
+    """An adopted safety check cannot hide a missing tenant lane (F-001)."""
+    step = _step(
+        step_id="sa318-generated-tenant-isolation-lane",
+        check=_check(
+            ".github/workflows/ci.yml",
+            contains="tenant-isolation:",
+            requires_modules=("orgs",),
+        ),
+    )
+    (tmp_path / ".github").mkdir()
+    (tmp_path / ".github" / "workflows").mkdir()
+    (tmp_path / ".github" / "workflows" / "ci.yml").write_text(
+        "jobs: {}\n", encoding="utf-8"
+    )
+
+    results = failed_content_checks(
+        (step,),
+        tmp_path,
+        package="example",
+        installed_modules=("orgs",),
+        adopted_steps=(step.id,),
+        include_adopted_module_checks=True,
+    )
+
+    assert results and results[0].step_id == step.id
+
+
+def test_contains_placeholder_resolves_from_project_state(tmp_path: Path) -> None:
+    """A check may name the package inside its expected text too."""
+    package_dir = tmp_path / "example"
+    package_dir.mkdir()
+    (package_dir / "urls.py").write_text(
+        'path("", include("example.urls_modules")),\n', encoding="utf-8"
+    )
+
+    result = _result(
+        _step(
+            check=_check(
+                "{package}/urls.py",
+                contains='include("{package}.urls_modules")',
+            )
+        ),
+        tmp_path,
+        package="example",
+    )
+
+    assert result.outcome == CHECK_PASSED
+
+
+def test_a_multi_target_check_passes_only_when_every_target_verifies(
+    tmp_path: Path,
+) -> None:
+    """A lane check proves each file, not one representative file."""
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "conftest.py").write_text(
+        'TENANT_ISOLATION_REQUIRED_ENV_VAR = "QS_REQUIRE_TENANT_ISOLATION"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "Makefile").write_text(
+        "test-tenant-isolation: ## Run the isolation test\n",
+        encoding="utf-8",
+    )
+    check = ContractContentCheck(
+        targets=(
+            ContentCheckTarget(
+                path="tests/conftest.py",
+                contains=(
+                    'TENANT_ISOLATION_REQUIRED_ENV_VAR = "QS_REQUIRE_TENANT_ISOLATION"'
+                ),
+            ),
+            ContentCheckTarget(path="Makefile", contains="test-tenant-isolation:"),
+        ),
+        requires_modules=("orgs",),
+    )
+
+    passing = check_contract_content(
+        _step(check=check),
+        tmp_path,
+        package="example",
+        installed_modules=("orgs",),
+    )
+
+    assert [result.outcome for result in passing] == [CHECK_PASSED, CHECK_PASSED]
+
+    (tmp_path / "Makefile").write_text("test: ## Changed target\n", encoding="utf-8")
+    failing = check_contract_content(
+        _step(check=check),
+        tmp_path,
+        package="example",
+        installed_modules=("orgs",),
+    )
+
+    assert failing[0].outcome == CHECK_PASSED
+    assert failing[1].outcome == CHECK_FAILED
+
+
+def test_an_absent_optional_target_proves_nothing_to_migrate(tmp_path: Path) -> None:
+    """A user-owned page a project never emitted is skipped, not failed."""
+    (tmp_path / "base.html").write_text(
+        "settings.QS_SOCIAL_ENABLED\n", encoding="utf-8"
+    )
+    check = ContractContentCheck(
+        targets=(
+            ContentCheckTarget(path="base.html", contains="settings.QS_SOCIAL_ENABLED"),
+            ContentCheckTarget(
+                path="social/link_tree.html",
+                contains="settings.QS_SOCIAL_ENABLED",
+                optional=True,
+            ),
+        )
+    )
+
+    results = check_contract_content(_step(check=check), tmp_path, package="example")
+
+    assert [result.outcome for result in results] == [
+        CHECK_PASSED,
+        CHECK_NOT_APPLICABLE,
+    ]
+    assert all(result.passed for result in results)
+
+
+def test_a_present_optional_target_is_still_checked(tmp_path: Path) -> None:
+    """Optionality skips absence only; a stale present page still fails."""
+    (tmp_path / "base.html").write_text(
+        "settings.QS_SOCIAL_ENABLED\n", encoding="utf-8"
+    )
+    (tmp_path / "social").mkdir()
+    (tmp_path / "social" / "link_tree.html").write_text(
+        "settings.QUICKSCALE_SOCIAL_ENABLED\n", encoding="utf-8"
+    )
+    check = ContractContentCheck(
+        targets=(
+            ContentCheckTarget(path="base.html", contains="settings.QS_SOCIAL_ENABLED"),
+            ContentCheckTarget(
+                path="social/link_tree.html",
+                contains="settings.QS_SOCIAL_ENABLED",
+                optional=True,
+            ),
+        )
+    )
+
+    failures = failed_content_checks((_step(check=check),), tmp_path, package="example")
+
+    assert [(failure.path, failure.reason) for failure in failures] == [
+        ("social/link_tree.html", "target does not contain the declared text")
+    ]
+
+
+def test_step_requires_the_operator_cache_command(tmp_path: Path) -> None:
+    """A stale operator guide cannot certify the native cache example."""
+    step = next(
+        step
+        for step in load_project_contract_vintage().steps
+        if step.id == "sa516-native-migration-privileged-mode"
+    )
+    (tmp_path / "example" / "settings").mkdir(parents=True)
+    (tmp_path / "example" / "settings" / "production.py").write_text(
+        "follow the privileged one-shot cache command in OPERATIONS.md\n",
+        encoding="utf-8",
+    )
+    (tmp_path / ".env.example").write_text(
+        "The non-serving development and test allowance\n", encoding="utf-8"
+    )
+    (tmp_path / "README.md").write_text(
+        'QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL=""\n', encoding="utf-8"
+    )
+    # The production comment points at OPERATIONS.md, so a stale guide cannot pass.
+    failures = failed_content_checks((step,), tmp_path, package="example")
+    assert {failure.path for failure in failures} == {"OPERATIONS.md"}
+
+    (tmp_path / "OPERATIONS.md").write_text(
+        "DJANGO_SETTINGS_MODULE=example.settings.local "
+        'QS_PRIVILEGED_COMMAND=createcachetable QS_RUNTIME_DB_URL="" '
+        "python manage.py createcachetable\n",
+        encoding="utf-8",
+    )
+    wrong_settings = failed_content_checks((step,), tmp_path, package="example")
+    assert {failure.path for failure in wrong_settings} == {"OPERATIONS.md"}
+
+    (tmp_path / "OPERATIONS.md").write_text(
+        "DJANGO_SETTINGS_MODULE=example.settings.production "
+        'QS_PRIVILEGED_COMMAND=createcachetable QS_RUNTIME_DB_URL=""\n'
+        "python manage.py createcachetable\n",
+        encoding="utf-8",
+    )
+    detached_command = failed_content_checks((step,), tmp_path, package="example")
+    assert {failure.path for failure in detached_command} == {"OPERATIONS.md"}
+
+    (tmp_path / "OPERATIONS.md").write_text(
+        "DJANGO_SETTINGS_MODULE=example.settings.production "
+        'QS_PRIVILEGED_COMMAND=createcachetable QS_RUNTIME_DB_URL="" '
+        "python manage.py createcachetable\n",
+        encoding="utf-8",
+    )
+    assert failed_content_checks((step,), tmp_path, package="example") == ()
+
+
+def test_step_rejects_a_stale_present_social_page(tmp_path: Path) -> None:
+    """Adopting base.html alone cannot certify the current social pages."""
+    step = next(
+        step
+        for step in load_project_contract_vintage().steps
+        if step.id == "sa373-module-qs-settings-v2"
+    )
+    (tmp_path / "templates" / "social").mkdir(parents=True)
+    (tmp_path / "templates" / "base.html").write_text(
+        "settings.QS_SOCIAL_ENABLED\n", encoding="utf-8"
+    )
+    (tmp_path / "templates" / "index.html").write_text(
+        "settings.QS_ORGS_MODE\n", encoding="utf-8"
+    )
+    (tmp_path / "templates" / "social" / "link_tree.html").write_text(
+        "settings.QS_SOCIAL_ENABLED\n", encoding="utf-8"
+    )
+    stale_page = tmp_path / "templates" / "social" / "embeds.html"
+    stale_page.write_text("settings.QUICKSCALE_SOCIAL_ENABLED\n", encoding="utf-8")
+
+    failures = failed_content_checks((step,), tmp_path, package=None)
+
+    assert [failure.path for failure in failures] == ["templates/social/embeds.html"]
+
+    stale_page.unlink()
+    assert failed_content_checks((step,), tmp_path, package=None) == ()
+
+    stale_page.write_text("settings.QS_SOCIAL_ENABLED\n", encoding="utf-8")
+    assert failed_content_checks((step,), tmp_path, package=None) == ()
+
+
+def test_a_multi_target_check_names_each_failing_target(tmp_path: Path) -> None:
+    """Every failing target is reported with its own path and reason."""
+    (tmp_path / "first.py").write_text("old shape\n", encoding="utf-8")
+    check = ContractContentCheck(
+        targets=(
+            ContentCheckTarget(path="first.py", contains="new shape"),
+            ContentCheckTarget(path="missing.py", contains="new shape"),
+        )
+    )
+
+    results = failed_content_checks(
+        (_step(check=check),),
+        tmp_path,
+        package="example",
+    )
+
+    assert [(result.path, result.reason) for result in results] == [
+        ("first.py", "target does not contain the declared text"),
+        ("missing.py", "target is missing"),
+    ]
+
+
+def test_a_multi_target_check_applies_as_one_module_scope(tmp_path: Path) -> None:
+    """requires_modules governs the whole check, not one target."""
+    check = ContractContentCheck(
+        targets=(
+            ContentCheckTarget(path="tests/conftest.py", contains="lane"),
+            ContentCheckTarget(path="Makefile", contains="test-tenant-isolation:"),
+        ),
+        requires_modules=("orgs",),
+    )
+
+    results = check_contract_content(
+        _step(check=check),
+        tmp_path,
+        package="example",
+        installed_modules=(),
+    )
+
+    assert len(results) == 1
+    assert results[0].outcome == CHECK_NOT_APPLICABLE
+    assert results[0].passed
+
+
+def test_recorded_failures_report_only_adopted_manual_steps(tmp_path: Path) -> None:
+    """Status reports a recorded step whose target regressed."""
+    (tmp_path / "recorded.py").write_text("old shape\n", encoding="utf-8")
+    (tmp_path / "behind.py").write_text("old shape\n", encoding="utf-8")
+    steps = (
+        _step(step_id="fixture-recorded", check=_check("recorded.py", contains="new")),
+        _step(step_id="fixture-behind", check=_check("behind.py", contains="new")),
+        _step(
+            step_id="fixture-informational",
+            step_class="informational",
+            check=_check("missing.py", contains="x"),
+        ),
+        _step(
+            step_id="fixture-other-module",
+            check=_check("missing.py", contains="x", requires_modules=("billing",)),
+        ),
+    )
+
+    failures = recorded_content_check_failures(
+        steps,
+        tmp_path,
+        package="example",
+        installed_modules=("orgs",),
+        adopted_steps=(
+            "fixture-recorded",
+            "fixture-informational",
+            "fixture-other-module",
+        ),
+    )
+
+    assert [(failure.step_id, failure.path) for failure in failures] == [
+        ("fixture-recorded", "recorded.py")
+    ]
+
+
+def test_recorded_failures_are_empty_when_every_target_still_verifies(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "recorded.py").write_text("new shape\n", encoding="utf-8")
+    steps = (
+        _step(step_id="fixture-recorded", check=_check("recorded.py", contains="new")),
+    )
+
+    assert (
+        recorded_content_check_failures(
+            steps,
+            tmp_path,
+            package="example",
+            adopted_steps=("fixture-recorded",),
+        )
+        == ()
+    )
+
+
+@pytest.mark.parametrize(
+    ("spec", "expected"),
+    [
+        ('">=0.90.0,<0.91.0"', "0.90.0"),
+        ('"^0.89.0"', "0.89.0"),
+        ('"~0.90"', "0.90.0"),
+        ('"0.90.0"', "0.90.0"),
+        ('">=0.89.0"', "0.89.0"),
+        ('">=0.90.0,!=0.90.5,<0.91.0"', "0.90.0"),
+        ('">=0.89.0,>0.90.0,<0.91.0"', "0.90.0"),
+    ],
+)
+def test_declared_core_version_reads_the_lockstep_pin_floor(
+    tmp_path: Path,
+    spec: str,
+    expected: str,
+) -> None:
+    _write_core_dependency(tmp_path, spec)
+
+    assert declared_core_version(tmp_path) == expected
+
+
+@pytest.mark.parametrize("spec", ['"<0.91.0"', '"*"', '"!=0.90.0"'])
+def test_declared_core_version_rejects_a_floorless_pin(
+    tmp_path: Path,
+    spec: str,
+) -> None:
+    """An upper bound, wildcard, or exclusion proves no installed version."""
+    _write_core_dependency(tmp_path, spec)
+
+    assert declared_core_version(tmp_path) is None
+
+
+def test_declared_core_version_pads_a_short_floor(tmp_path: Path) -> None:
+    _write_core_dependency(tmp_path, '">=0.89"')
+
+    assert declared_core_version(tmp_path) == "0.89.0"
+
+
+def test_declared_core_version_reads_a_wheel_path(tmp_path: Path) -> None:
+    _write_core_dependency(
+        tmp_path,
+        '{path = ".quickscale/wheels/quickscale_core-0.90.0-py3-none-any.whl"}',
+    )
+
+    assert declared_core_version(tmp_path) == "0.90.0"
+
+
+def test_declared_core_version_reads_a_source_path(tmp_path: Path) -> None:
+    version_file = (
+        tmp_path
+        / "vendor"
+        / "quickscale_core"
+        / "src"
+        / "quickscale_core"
+        / "version.py"
+    )
+    version_file.parent.mkdir(parents=True)
+    version_file.write_text('__version__ = "0.90.1"\n', encoding="utf-8")
+    _write_core_dependency(tmp_path, '{path = "vendor/quickscale_core"}')
+
+    assert declared_core_version(tmp_path) == "0.90.1"
+
+
+def test_declared_core_version_returns_none_without_a_readable_pin(
+    tmp_path: Path,
+) -> None:
+    assert declared_core_version(tmp_path) is None
+
+    (tmp_path / "pyproject.toml").write_text("not toml = [\n", encoding="utf-8")
+    assert declared_core_version(tmp_path) is None
+
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.poetry.dependencies]\nDjango = ">=6.0.8,<6.1.0"\n',
+        encoding="utf-8",
+    )
+    assert declared_core_version(tmp_path) is None
+
+
+def test_package_step_satisfied_compares_the_pin_floor(tmp_path: Path) -> None:
+    _write_core_dependency(tmp_path, '">=0.90.0,<0.91.0"')
+
+    assert package_step_satisfied(_package_step(), tmp_path)
+    assert not package_step_satisfied(_package_step(package_minimum="0.90.1"), tmp_path)
+    assert not package_step_satisfied(_package_step(step_class="manual"), tmp_path)
+    assert not package_step_satisfied(_package_step(package_minimum=None), tmp_path)
+
+
+def test_satisfied_package_step_ids_ignores_other_classes(tmp_path: Path) -> None:
+    """The pin proves package steps only; a project-file step stays out."""
+    _write_core_dependency(tmp_path, '">=0.90.0,<0.91.0"')
+    steps = (
+        _package_step(step_id="fixture-package"),
+        _package_step(step_id="fixture-informational", step_class="informational"),
+        _package_step(step_id="fixture-manual", step_class="manual"),
+    )
+
+    assert satisfied_package_step_ids(steps, tmp_path) == ("fixture-package",)
+
+
+def _write_env_name_targets(
+    root: Path,
+    *,
+    make_test_env: str = "QS_TEST_ENV",
+    vite_port: str = "QS_FRONTEND_HOST_PORT",
+    base_template_origin: str = "QS_FRONTEND_ORIGIN",
+    index_template_origin: str = "QS_FRONTEND_ORIGIN",
+    frontend_port: str = "5173",
+    frontend_origin: str = "http://localhost:5173",
+) -> None:
+    """Write every operator-interface target of the env-name adoption step."""
+    (root / "tests").mkdir(exist_ok=True)
+    (root / "templates").mkdir(exist_ok=True)
+    (root / "frontend").mkdir(exist_ok=True)
+    (root / ".env.example").write_text(
+        "QS_RUNTIME_DB_URL=postgresql://runtime\n"
+        f"QS_FRONTEND_HOST_PORT={frontend_port}\n",
+        encoding="utf-8",
+    )
+    (root / "Dockerfile").write_text(
+        "QS_NON_DB_COMMAND=collectstatic python manage.py collectstatic\n",
+        encoding="utf-8",
+    )
+    (root / "docker-compose.yml").write_text(
+        "QS_RUNTIME_DB_URL=postgresql://runtime:password@db/app\n"
+        f"QS_FRONTEND_HOST_PORT={frontend_port}\n",
+        encoding="utf-8",
+    )
+    (root / "tests" / "conftest.py").write_text(
+        'TENANT_ISOLATION_REQUIRED_ENV_VAR = "QS_REQUIRE_TENANT_ISOLATION"\n',
+        encoding="utf-8",
+    )
+    (root / "Makefile").write_text(
+        ".PHONY: test test-backend $(QS_MODULE_PHONY)\n"
+        "test-backend:\n"
+        f"\t$({make_test_env}) poetry run pytest\n",
+        encoding="utf-8",
+    )
+    template_line = (
+        "<link href='{{ settings.__ORIGIN__|default:\"__DEFAULT__\" }}' />\n"
+    ).replace("__DEFAULT__", frontend_origin)
+    (root / "templates" / "base.html").write_text(
+        template_line.replace("__ORIGIN__", base_template_origin), encoding="utf-8"
+    )
+    (root / "templates" / "index.html").write_text(
+        template_line.replace("__ORIGIN__", index_template_origin), encoding="utf-8"
+    )
+    (root / "frontend" / "vite.config.ts").write_text(
+        f"const port = environment.{vite_port}\n", encoding="utf-8"
+    )
+
+
+def test_env_name_adoption_requires_the_operator_consumers(tmp_path: Path) -> None:
+    """A project that keeps old Makefile or frontend names cannot record."""
+    from quickscale_core.manifest.loader import load_project_contract_vintage
+
+    declaration = load_project_contract_vintage()
+    step = next(
+        step for step in declaration.steps if step.id == "sa486-env-var-rename-v3"
+    )
+
+    _write_env_name_targets(tmp_path)
+    assert all(
+        result.outcome == CHECK_PASSED
+        for result in check_contract_content(step, tmp_path, package="example")
+    )
+
+    _write_env_name_targets(
+        tmp_path, frontend_port="6200", frontend_origin="http://localhost:6200"
+    )
+    assert all(
+        result.outcome == CHECK_PASSED
+        for result in check_contract_content(step, tmp_path, package="example")
+    )
+
+    _write_env_name_targets(
+        tmp_path,
+        make_test_env="QUICKSCALE_TEST_ENV",
+        vite_port="QUICKSCALE_FRONTEND_HOST_PORT",
+        base_template_origin="QUICKSCALE_FRONTEND_ORIGIN",
+    )
+    failed = {
+        result.path
+        for result in check_contract_content(step, tmp_path, package="example")
+        if result.outcome == CHECK_FAILED
+    }
+    assert failed == {
+        "Makefile",
+        "templates/base.html",
+        "frontend/vite.config.ts",
+    }
+
+
+def test_adoption_requires_the_renamed_backups_wiring(
+    tmp_path: Path,
+) -> None:
+    """A project still on QUICKSCALE_BACKUPS_* cannot record the step."""
+    declaration = load_project_contract_vintage()
+    step = next(
+        step for step in declaration.steps if step.id == "sa372b-backups-qs-settings"
+    )
+    wiring = tmp_path / "example" / "settings" / "modules.py"
+    wiring.parent.mkdir(parents=True)
+
+    wiring.write_text(
+        "MODULE_SETTINGS = {'QS_BACKUPS_ENABLED': True}\n", encoding="utf-8"
+    )
+    assert all(
+        result.outcome == CHECK_PASSED
+        for result in check_contract_content(
+            step, tmp_path, package="example", installed_modules=("backups",)
+        )
+    )
+
+    wiring.write_text(
+        "MODULE_SETTINGS = {'QUICKSCALE_BACKUPS_ENABLED': True}\n", encoding="utf-8"
+    )
+    assert any(
+        result.outcome == CHECK_FAILED
+        for result in check_contract_content(
+            step, tmp_path, package="example", installed_modules=("backups",)
+        )
+    )
+
+    assert all(
+        result.outcome == CHECK_NOT_APPLICABLE
+        for result in check_contract_content(step, tmp_path, package="example")
+    )
+
+
+_MEDIA_OWNERSHIP_STEP_ID = "release-2026-11-30-compose-media-ownership-v3"
+
+_MEDIA_BUILD_ARGS = (
+    "    build:\n"
+    "      args:\n"
+    '        DOCKER_UID: "${DOCKER_UID:-1000}"\n'
+    '        DOCKER_GID: "${DOCKER_GID:-1000}"\n'
+)
+
+_MEDIA_BACKEND_USER_BLOCK = (
+    '    user: "${DOCKER_UID:-1000}:${DOCKER_GID:-1000}"\n'
+    "    volumes:\n"
+    "      - .:/app\n"
+    "      - static_volume:/app/staticfiles\n"
+    "      - media_volume:/app/media\n"
+)
+
+# The full literal anchor the old check accepted, supplied under `frontend`
+# so a regression to a file-wide text match cannot pass these controls.
+_MEDIA_FRONTEND_ONLY = (
+    "  frontend:\n"
+    "    image: node:24\n"
+    '    user: "${DOCKER_UID:-1000}:${DOCKER_GID:-1000}"\n'
+    "    volumes:\n"
+    "      - .:/app\n"
+    "      - static_volume:/app/staticfiles\n"
+    "      - media_volume:/app/media\n"
+)
+
+
+def _media_ownership_step() -> ProjectContractStep:
+    return next(
+        step
+        for step in load_project_contract_vintage().steps
+        if step.id == _MEDIA_OWNERSHIP_STEP_ID
+    )
+
+
+def _write_media_ownership_targets(root: Path, compose: str) -> None:
+    (root / "Dockerfile").write_text(
+        "ARG DOCKER_UID=1000\n"
+        "ARG DOCKER_GID=1000\n"
+        'RUN chown "${DOCKER_UID}:${DOCKER_GID}" /app/media\n',
+        encoding="utf-8",
+    )
+    (root / "docker-compose.yml").write_text(compose, encoding="utf-8")
+
+
+def test_media_ownership_check_requires_the_backend_user(tmp_path: Path) -> None:
+    """The shared frontend user line cannot certify the backend media owner."""
+    compose_prefix = "services:\n  backend:\n    image: busybox\n" + _MEDIA_BUILD_ARGS
+
+    _write_media_ownership_targets(tmp_path, compose_prefix + _MEDIA_FRONTEND_ONLY)
+    failures = failed_content_checks((_media_ownership_step(),), tmp_path, package=None)
+    assert [failure.path for failure in failures] == ["docker-compose.yml"]
+    assert "services.backend.user" in failures[0].reason
+
+    _write_media_ownership_targets(tmp_path, compose_prefix + _MEDIA_BACKEND_USER_BLOCK)
+    assert (
+        failed_content_checks((_media_ownership_step(),), tmp_path, package=None) == ()
+    )
+
+
+def test_media_ownership_check_rejects_a_commented_backend_user(
+    tmp_path: Path,
+) -> None:
+    """A commented-out backend user does not satisfy the YAML value check."""
+    _write_media_ownership_targets(
+        tmp_path,
+        "services:\n  backend:\n    image: busybox\n"
+        + _MEDIA_BUILD_ARGS
+        + '    # user: "${DOCKER_UID:-1000}:${DOCKER_GID:-1000}"\n'
+        "    volumes:\n"
+        "      - .:/app\n"
+        "      - static_volume:/app/staticfiles\n"
+        "      - media_volume:/app/media\n" + _MEDIA_FRONTEND_ONLY,
+    )
+
+    failures = failed_content_checks((_media_ownership_step(),), tmp_path, package=None)
+    assert [failure.path for failure in failures] == ["docker-compose.yml"]
+    assert "services.backend.user" in failures[0].reason
+
+
+def test_media_ownership_check_rejects_a_custom_backend_user(
+    tmp_path: Path,
+) -> None:
+    """The matching frontend user cannot stand in for a different backend user."""
+    _write_media_ownership_targets(
+        tmp_path,
+        "services:\n  backend:\n    image: busybox\n"
+        + _MEDIA_BUILD_ARGS
+        + '    user: "2000:2000"\n'
+        + _MEDIA_FRONTEND_ONLY,
+    )
+
+    failures = failed_content_checks((_media_ownership_step(),), tmp_path, package=None)
+    assert [failure.path for failure in failures] == ["docker-compose.yml"]
+    assert "services.backend.user" in failures[0].reason
+
+
+def test_media_ownership_check_matches_the_generated_compose_template(
+    tmp_path: Path,
+) -> None:
+    """The adoption witness matches the backend block the generator emits."""
+    template = (
+        Path(__file__).parents[1]
+        / "src"
+        / "quickscale_core"
+        / "generator"
+        / "templates"
+        / "docker-compose.yml.j2"
+    ).read_text(encoding="utf-8")
+    rendered = jinja2.Template(template).render(
+        postgres_docker_tag="18",
+        project_name="testproject",
+        package_name="testproject",
+        theme="showcase_react",
+        runtime_db_role="quickscale_runtime",
+        runtime_db_password="runtime-password",
+        module_compose_environment="",
+    )
+    _write_media_ownership_targets(tmp_path, rendered)
+
+    assert (
+        failed_content_checks((_media_ownership_step(),), tmp_path, package=None) == ()
+    )
+
+
+def test_yaml_value_check_reads_the_active_mapping(tmp_path: Path) -> None:
+    """A YAML path compares the active mapping value, not a literal line."""
+    (tmp_path / "config.yml").write_text(
+        "services:\n  backend:\n    user: '1000:1000'\n", encoding="utf-8"
+    )
+    check = ContractContentCheck(
+        targets=(
+            ContentCheckTarget(
+                path="config.yml",
+                yaml_path="services.backend.user",
+                yaml_equals="1000:1000",
+            ),
+        )
+    )
+
+    result = check_contract_content(_step(check=check), tmp_path, package=None)[0]
+
+    assert result.outcome == CHECK_PASSED
+
+
+def test_yaml_value_check_rejects_a_commented_mapping_entry(tmp_path: Path) -> None:
+    """A commented-out mapping entry is absent from the parsed YAML."""
+    (tmp_path / "config.yml").write_text(
+        "services:\n  backend:\n    # user: '1000:1000'\n", encoding="utf-8"
+    )
+    check = ContractContentCheck(
+        targets=(
+            ContentCheckTarget(
+                path="config.yml",
+                yaml_path="services.backend.user",
+                yaml_equals="1000:1000",
+            ),
+        )
+    )
+
+    result = check_contract_content(_step(check=check), tmp_path, package=None)[0]
+
+    assert result.outcome == CHECK_FAILED
+    assert "no YAML value" in result.reason
+
+
+def test_yaml_value_check_ignores_an_unconstructible_scalar(tmp_path: Path) -> None:
+    """A date-like scalar Compose accepts cannot abort the adoption check."""
+    (tmp_path / "config.yml").write_text(
+        "services:\n  backend:\n    user: '1000:1000'\n"
+        "x-maintenance-date: 2026-02-30\n",
+        encoding="utf-8",
+    )
+    check = ContractContentCheck(
+        targets=(
+            ContentCheckTarget(
+                path="config.yml",
+                yaml_path="services.backend.user",
+                yaml_equals="1000:1000",
+            ),
+        )
+    )
+
+    result = check_contract_content(_step(check=check), tmp_path, package=None)[0]
+
+    assert result.outcome == CHECK_PASSED
+
+
+def test_yaml_value_check_fails_closed_on_malformed_yaml(tmp_path: Path) -> None:
+    """A malformed target returns a failed check instead of raising."""
+    (tmp_path / "config.yml").write_text("services: [\n", encoding="utf-8")
+    check = ContractContentCheck(
+        targets=(
+            ContentCheckTarget(
+                path="config.yml",
+                yaml_path="services.backend.user",
+                yaml_equals="1000:1000",
+            ),
+        )
+    )
+
+    result = check_contract_content(_step(check=check), tmp_path, package=None)[0]
+
+    assert result.outcome == CHECK_FAILED
+    assert "not valid YAML" in result.reason
+
+
+def test_yaml_value_check_rejects_an_explicit_tag(tmp_path: Path) -> None:
+    """A tagged value Compose would reinterpret is not a plain string."""
+    (tmp_path / "config.yml").write_text(
+        "services:\n  backend:\n    user: !reset '1000:1000'\n", encoding="utf-8"
+    )
+    check = ContractContentCheck(
+        targets=(
+            ContentCheckTarget(
+                path="config.yml",
+                yaml_path="services.backend.user",
+                yaml_equals="1000:1000",
+            ),
+        )
+    )
+
+    result = check_contract_content(_step(check=check), tmp_path, package=None)[0]
+
+    assert result.outcome == CHECK_FAILED
+    assert "not a plain string value" in result.reason
+
+
+def test_yaml_value_check_rejects_a_tagged_mapping(tmp_path: Path) -> None:
+    """A tag on an enclosing mapping can change the meaning of the path."""
+    (tmp_path / "config.yml").write_text(
+        "services:\n  backend: !reset\n    user: '1000:1000'\n", encoding="utf-8"
+    )
+    check = ContractContentCheck(
+        targets=(
+            ContentCheckTarget(
+                path="config.yml",
+                yaml_path="services.backend.user",
+                yaml_equals="1000:1000",
+            ),
+        )
+    )
+
+    result = check_contract_content(_step(check=check), tmp_path, package=None)[0]
+
+    assert result.outcome == CHECK_FAILED
+    assert "no YAML value" in result.reason
+
+
+def test_gunicorn_access_log_step_requires_the_formatter_binding(
+    tmp_path: Path,
+) -> None:
+    """An import and format without the logger class do not certify adoption."""
+    step = next(
+        step
+        for step in load_project_contract_vintage().steps
+        if step.id == "sa493-gunicorn-access-log-policy"
+    )
+    (tmp_path / "start.sh").write_text(
+        "--config ./gunicorn.conf.py\n", encoding="utf-8"
+    )
+    (tmp_path / "gunicorn.conf.py").write_text(
+        "from quickscale_core.runtime.settings import JsonFormatter\n"
+        'access_log_format = "%(m)s %(U)s %(s)s %(b)s %(L)s %(h)s"\n',
+        encoding="utf-8",
+    )
+
+    assert any(
+        result.outcome == CHECK_FAILED
+        for result in check_contract_content(step, tmp_path, package=None)
+    )
+
+
+def _write_ignore_files(root: Path, *, dockerignore: str, gitignore: str) -> None:
+    """Write the two user-owned ignore files the adoption witness inspects."""
+    (root / ".dockerignore").write_text(dockerignore, encoding="utf-8")
+    (root / ".gitignore").write_text(gitignore, encoding="utf-8")
+
+
+def test_adoption_requires_effective_local_settings_rules(tmp_path: Path) -> None:
+    """Root-only Docker rules and comment-only Git names cannot record the step."""
+    declaration = load_project_contract_vintage()
+    step = next(
+        step
+        for step in declaration.steps
+        if step.id == "sa494-local-settings-build-exclusions"
+    )
+
+    fresh_dockerignore = (
+        "# Local configuration and environment variables\n"
+        "settings.ini\n"
+        "example/settings.ini\n"
+        "example/settings/settings.ini\n"
+        ".env\n"
+        "example/.env\n"
+        "example/settings/.env\n"
+        ".env.local\n"
+        ".env.*.local\n"
+        "*.env\n"
+    )
+    fresh_gitignore = (
+        "# Local configuration and environment variables\n"
+        "settings.ini\n"
+        ".env\n"
+        ".env.local\n"
+        ".env.*.local\n"
+        "*.env\n"
+    )
+    _write_ignore_files(
+        tmp_path, dockerignore=fresh_dockerignore, gitignore=fresh_gitignore
+    )
+    assert all(
+        result.outcome == CHECK_PASSED
+        for result in check_contract_content(step, tmp_path, package="example")
+    )
+
+    # A CRLF checkout carries the same rules and still verifies.
+    _write_ignore_files(
+        tmp_path,
+        dockerignore=fresh_dockerignore.replace("\n", "\r\n"),
+        gitignore=fresh_gitignore.replace("\n", "\r\n"),
+    )
+    assert all(
+        result.outcome == CHECK_PASSED
+        for result in check_contract_content(step, tmp_path, package="example")
+    )
+
+    # A bare-CR file is not a line-separated rules file for Docker or Git.
+    _write_ignore_files(
+        tmp_path,
+        dockerignore=fresh_dockerignore.replace("\n", "\r"),
+        gitignore=fresh_gitignore.replace("\n", "\r"),
+    )
+    assert [
+        result.outcome
+        for result in check_contract_content(step, tmp_path, package="example")
+    ] == [CHECK_FAILED, CHECK_FAILED, CHECK_FAILED]
+
+    # A root-only Docker .env rule leaves the nested input in the context even
+    # when the settings.ini group and the Git witness are correct.
+    _write_ignore_files(
+        tmp_path,
+        dockerignore=(
+            "# Local configuration and environment variables\n"
+            "settings.ini\n"
+            "example/settings.ini\n"
+            "example/settings/settings.ini\n"
+            ".env\n"
+        ),
+        gitignore=fresh_gitignore,
+    )
+    assert [
+        result.outcome
+        for result in check_contract_content(step, tmp_path, package="example")
+    ] == [CHECK_PASSED, CHECK_FAILED, CHECK_PASSED]
+
+    # An old root-only Docker rule or a commented-out Git line leaves the
+    # supported local inputs in the build context or the source tree.
+    _write_ignore_files(
+        tmp_path,
+        dockerignore=(
+            "# settings.ini\n"
+            "example/settings.ini\n"
+            "example/settings/settings.ini\n"
+            ".env\n"
+            "example/.env\n"
+            "example/settings/.env\n"
+        ),
+        gitignore="# settings.ini\n.env\n",
+    )
+    failed = {
+        result.path
+        for result in check_contract_content(step, tmp_path, package="example")
+        if result.outcome == CHECK_FAILED
+    }
+    assert failed == {".dockerignore", ".gitignore"}
+
+
+def test_adoption_requires_the_nested_node_modules_exclusion(
+    tmp_path: Path,
+) -> None:
+    """A root-only Docker rule cannot certify the nested build-context fix."""
+    declaration = load_project_contract_vintage()
+    step = next(
+        step
+        for step in declaration.steps
+        if step.id == "dockerignore-nested-node-modules"
+    )
+
+    fresh_dockerignore = (
+        "# Other\n*.bak\n*.tmp\nnode_modules/\n**/node_modules\nnpm-debug.log*\n"
+    )
+    (tmp_path / ".dockerignore").write_text(fresh_dockerignore, encoding="utf-8")
+    assert all(
+        result.outcome == CHECK_PASSED
+        for result in check_contract_content(step, tmp_path, package="example")
+    )
+
+    # A CRLF checkout carries the same rules and still verifies.
+    (tmp_path / ".dockerignore").write_text(
+        fresh_dockerignore.replace("\n", "\r\n"), encoding="utf-8"
+    )
+    assert all(
+        result.outcome == CHECK_PASSED
+        for result in check_contract_content(step, tmp_path, package="example")
+    )
+
+    # The pre-fix root-only rule leaves frontend/node_modules in the context.
+    (tmp_path / ".dockerignore").write_text(
+        fresh_dockerignore.replace("**/node_modules\n", ""), encoding="utf-8"
+    )
+    assert [
+        result.outcome
+        for result in check_contract_content(step, tmp_path, package="example")
+    ] == [CHECK_PASSED, CHECK_FAILED]
+
+    # Dropping the root rule also leaves the step outstanding: the generator
+    # derives its scaffold-owned top-level names from that line.
+    (tmp_path / ".dockerignore").write_text(
+        fresh_dockerignore.replace("node_modules/\n", ""), encoding="utf-8"
+    )
+    assert [
+        result.outcome
+        for result in check_contract_content(step, tmp_path, package="example")
+    ] == [CHECK_FAILED, CHECK_PASSED]
+
+
+def test_adoption_requires_the_prod_local_rehearsal(tmp_path: Path) -> None:
+    """A Makefile without the target or an env example without the marker fails."""
+    declaration = load_project_contract_vintage()
+    step = next(
+        step for step in declaration.steps if step.id == "makefile-prod-local-rehearsal"
+    )
+
+    makefile = (
+        "PROD_LOCAL_IMAGE ?= example-prod-local:latest\n"
+        "PROD_LOCAL_DB ?= example_prodlocal\n"
+        "\n.PHONY: prod-local\n"
+        "prod-local: ## Build the production image and rehearse pre-deploy, serving and /ready/\n"
+        "\t@docker compose up -d --wait db; ./predeploy.sh; ./start.sh; /ready/\n"
+    )
+    env_example = (
+        "# Production-image rehearsal (make prod-local)\n"
+        "QS_RUNTIME_DB_PASSWORD=example\n"
+    )
+    (tmp_path / "Makefile").write_text(makefile, encoding="utf-8")
+    (tmp_path / ".env.example").write_text(env_example, encoding="utf-8")
+    assert all(
+        result.outcome == CHECK_PASSED
+        for result in check_contract_content(step, tmp_path, package="example")
+    )
+
+    # A CRLF checkout carries the same lines and still verifies.
+    (tmp_path / "Makefile").write_text(makefile.replace("\n", "\r\n"), encoding="utf-8")
+    (tmp_path / ".env.example").write_text(
+        env_example.replace("\n", "\r\n"), encoding="utf-8"
+    )
+    assert all(
+        result.outcome == CHECK_PASSED
+        for result in check_contract_content(step, tmp_path, package="example")
+    )
+
+    # The pre-fix Makefile keeps the variables but has no rehearsal target.
+    (tmp_path / "Makefile").write_text(
+        makefile.replace(
+            "prod-local: ## Build the production image and rehearse pre-deploy, "
+            "serving and /ready/\n"
+            "\t@docker compose up -d --wait db; ./predeploy.sh; ./start.sh; /ready/\n",
+            "",
+        ),
+        encoding="utf-8",
+    )
+    assert [
+        result.outcome
+        for result in check_contract_content(step, tmp_path, package="example")
+    ] == [CHECK_FAILED, CHECK_PASSED, CHECK_PASSED]
+
+    # The target alone is not enough: the env guidance must carry the marker.
+    (tmp_path / "Makefile").write_text(makefile, encoding="utf-8")
+    (tmp_path / ".env.example").write_text("# no rehearsal marker\n", encoding="utf-8")
+    assert [
+        result.outcome
+        for result in check_contract_content(step, tmp_path, package="example")
+    ] == [CHECK_PASSED, CHECK_PASSED, CHECK_FAILED]
+
+
+def test_adoption_requires_the_threaded_gunicorn_launcher(tmp_path: Path) -> None:
+    """A launcher without the thread setting or its flag cannot record the step."""
+    declaration = load_project_contract_vintage()
+    step = next(
+        step for step in declaration.steps if step.id == "gunicorn-threaded-default"
+    )
+
+    fresh_launcher = (
+        'gunicorn_workers="${GUNICORN_WORKERS:-${WEB_CONCURRENCY:-1}}"\n'
+        'gunicorn_threads="${GUNICORN_THREADS:-4}"\n'
+        "exec gunicorn example.wsgi:application \\\n"
+        '    --workers "${gunicorn_workers}" \\\n'
+        '    --threads "${gunicorn_threads}" \\\n'
+        "    --timeout 60\n"
+    )
+    (tmp_path / "start.sh").write_text(fresh_launcher, encoding="utf-8")
+    assert all(
+        result.outcome == CHECK_PASSED
+        for result in check_contract_content(step, tmp_path, package="example")
+    )
+
+    # The pre-change launcher passes only --workers and stays single-threaded.
+    (tmp_path / "start.sh").write_text(
+        fresh_launcher.replace(
+            'gunicorn_threads="${GUNICORN_THREADS:-4}"\n', ""
+        ).replace('    --threads "${gunicorn_threads}" \\\n', ""),
+        encoding="utf-8",
+    )
+    assert [
+        result.outcome
+        for result in check_contract_content(step, tmp_path, package="example")
+    ] == [CHECK_FAILED, CHECK_FAILED]
+
+    # Declaring the variable without passing the flag leaves Gunicorn at 1 thread.
+    (tmp_path / "start.sh").write_text(
+        fresh_launcher.replace('    --threads "${gunicorn_threads}" \\\n', ""),
+        encoding="utf-8",
+    )
+    assert [
+        result.outcome
+        for result in check_contract_content(step, tmp_path, package="example")
+    ] == [CHECK_PASSED, CHECK_FAILED]
+
+
+def test_adoption_requires_both_social_templates(tmp_path: Path) -> None:
+    """A project that adopts only one social template cannot record the step."""
+    from quickscale_core.manifest.loader import load_project_contract_vintage
+
+    declaration = load_project_contract_vintage()
+    step = next(
+        step for step in declaration.steps if step.id == "sa367-kit-component-classes"
+    )
+
+    (tmp_path / "frontend" / "src").mkdir(parents=True)
+    (tmp_path / "frontend" / "src" / "index.css").write_text(
+        '@import "./quickscaleUi.css";\n', encoding="utf-8"
+    )
+    (tmp_path / "templates" / "social").mkdir(parents=True)
+    (tmp_path / "templates" / "base.html").write_text(
+        '<main class="qs-shell-main"></main>\n', encoding="utf-8"
+    )
+    (tmp_path / "templates" / "social" / "link_tree.html").write_text(
+        '<section class="qs-social-card"></section>\n', encoding="utf-8"
+    )
+    (tmp_path / "templates" / "social" / "embeds.html").write_text(
+        '<section class="qs-card"></section>\n', encoding="utf-8"
+    )
+
+    partial = check_contract_content(step, tmp_path, package="example")
+    assert {result.path for result in partial if result.outcome == CHECK_FAILED} == {
+        "templates/social/embeds.html"
+    }
+
+    (tmp_path / "templates" / "social" / "embeds.html").write_text(
+        '<section class="qs-social-card"></section>\n', encoding="utf-8"
+    )
+    assert all(
+        result.outcome == CHECK_PASSED
+        for result in check_contract_content(step, tmp_path, package="example")
+    )
+
+
+def _write_island_targets(root: Path, *, tsconfig_paths: str) -> None:
+    """Write every island target with the given tsconfig paths body."""
+    (root / "frontend" / "src" / "islands" / "quickscale").mkdir(
+        parents=True, exist_ok=True
+    )
+    (root / "frontend" / "src" / "components" / "kit").mkdir(
+        parents=True, exist_ok=True
+    )
+    (root / "example" / "settings").mkdir(parents=True, exist_ok=True)
+    (root / "frontend" / "vite.config.ts").write_text(
+        "quickscale-island-dependencies\n", encoding="utf-8"
+    )
+    (root / "frontend" / "src" / "islands" / "_defineIsland.tsx").write_text(
+        "export function defineIsland() {}\n", encoding="utf-8"
+    )
+    (root / "frontend" / "src" / "components" / "kit" / "button.tsx").write_text(
+        "qs-btn-primary\n", encoding="utf-8"
+    )
+    (root / "example" / "settings" / "base.py").write_text(
+        "INSTALLED_APPS = [*KIT_APPS]\n", encoding="utf-8"
+    )
+    (root / "pyproject.toml").write_text('django-vite = "^3.2.0"\n', encoding="utf-8")
+    (root / "frontend" / "src" / "quickscaleIslands.ts").write_text(
+        "export const QS_ISLAND_ENTRIES = []\n", encoding="utf-8"
+    )
+    (root / "frontend" / "tsconfig.json").write_text(tsconfig_paths, encoding="utf-8")
+    (root / "Dockerfile").write_text(
+        "COPY /app/static/frontend/.vite /app/static/frontend/.vite\n",
+        encoding="utf-8",
+    )
+
+
+def test_adoption_requires_the_island_typescript_paths(
+    tmp_path: Path,
+) -> None:
+    """A pre-island tsconfig keeps the island step outstanding."""
+    declaration = load_project_contract_vintage()
+    step = next(
+        step for step in declaration.steps if step.id == "sa391b-island-convention-v2"
+    )
+
+    _write_island_targets(
+        tmp_path,
+        tsconfig_paths='{"compilerOptions": {"paths": {"@/*": ["./src/*"]}}}',
+    )
+    failed = [
+        result
+        for result in check_contract_content(step, tmp_path, package="example")
+        if result.outcome == CHECK_FAILED
+    ]
+    assert [result.path for result in failed] == ["frontend/tsconfig.json"]
+
+    _write_island_targets(
+        tmp_path,
+        tsconfig_paths=(
+            '{"compilerOptions": {"paths": {"@/*": ["./src/*"], '
+            '"react-dom": ["./node_modules/@types/react-dom"]}}}'
+        ),
+    )
+    assert all(
+        result.outcome == CHECK_PASSED
+        for result in check_contract_content(step, tmp_path, package="example")
+    )
+
+
+def test_single_target_manifest_enabled_setting_declaration_loads() -> None:
+    """A path plus manifest_enabled_setting is the single-target form."""
+    from quickscale_core.manifest.loader_sections import _parse_project_contract_vintage
+
+    declaration = _parse_project_contract_vintage(
+        {
+            "steps": [
+                {
+                    "id": "fixture-single-target",
+                    "class": "manual",
+                    "content_check": {
+                        "path": "modules/forms/module.yml",
+                        "manifest_enabled_setting": "QS_FORMS_ENABLED",
+                    },
+                    "minimum": "0.90.0",
+                    "title": "Adopt the enabled setting",
+                    "adoption_steps": ["Adopt it."],
+                }
+            ]
+        }
+    )
+
+    check = declaration.steps[0].content_check
+    assert check is not None
+    assert check.targets[0].manifest_enabled_setting == "QS_FORMS_ENABLED"
+
+
+def test_mixed_manifest_enabled_setting_declaration_is_refused() -> None:
+    """The single-target mode cannot sit beside a targets list."""
+    from quickscale_core.manifest import ManifestError
+    from quickscale_core.manifest.loader_sections import _parse_project_contract_vintage
+
+    with pytest.raises(ManifestError):
+        _parse_project_contract_vintage(
+            {
+                "steps": [
+                    {
+                        "id": "fixture-mixed-target",
+                        "class": "manual",
+                        "content_check": {
+                            "targets": [
+                                {
+                                    "path": "modules/forms/module.yml",
+                                    "manifest_enabled_setting": "QS_FORMS_ENABLED",
+                                }
+                            ],
+                            "manifest_enabled_setting": "QS_FORMS_ENABLED",
+                        },
+                        "minimum": "0.90.0",
+                        "title": "Adopt the enabled setting",
+                        "adoption_steps": ["Adopt it."],
+                    }
+                ]
+            }
+        )
+
+
+def test_runtime_database_selection_accepts_any_database_binding(
+    tmp_path: Path,
+) -> None:
+    """The serving-gated read is not tied to the generated database_url name."""
+    declaration = load_project_contract_vintage()
+    step = next(
+        step
+        for step in declaration.steps
+        if step.id == "sa486-runtime-database-selection-v3"
+    )
+    settings = tmp_path / "example" / "settings"
+    settings.mkdir(parents=True)
+    (settings / "production.py").write_text(
+        'admin_url = None if process_serves_requests() else config("DATABASE_URL", default=None)\n',
+        encoding="utf-8",
+    )
+    (settings / "local.py").write_text(
+        "_db_url = resolve_runtime_database_url(\n"
+        "    runtime_database_url=runtime_database_url(config),\n"
+        '    database_url=config("DATABASE_URL", default=None),\n'
+        "    allow_database_url_fallback=True,\n"
+        ")\n",
+        encoding="utf-8",
+    )
+
+    assert all(
+        result.outcome == CHECK_PASSED
+        for result in check_contract_content(step, tmp_path, package="example")
+    )

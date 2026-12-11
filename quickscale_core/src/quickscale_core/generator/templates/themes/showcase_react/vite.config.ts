@@ -1,8 +1,13 @@
+import fs from 'node:fs'
 import type { IncomingMessage } from 'node:http'
 import { isIP, type Socket } from 'node:net'
 import path from 'path'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
+import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
+
+import { QS_ISLAND_ENTRIES } from './src/quickscaleIslands'
+import { QS_DEV_PROXY_ROUTES } from './src/quickscaleRoutes'
 
 function quickscaleManualChunks(id: string): string | undefined {
   const normalizedId = id.replace(/\\/g, '/')
@@ -11,18 +16,9 @@ function quickscaleManualChunks(id: string): string | undefined {
     return undefined
   }
 
-  if (normalizedId.includes('/posthog-js/')) {
-    return 'analytics'
-  }
-
-  if (normalizedId.includes('/react-router')) {
-    return 'router'
-  }
-
   if (
     normalizedId.includes('/@radix-ui/') ||
     normalizedId.includes('/lucide-react/') ||
-    normalizedId.includes('/motion/') ||
     normalizedId.includes('/class-variance-authority/') ||
     normalizedId.includes('/clsx/') ||
     normalizedId.includes('/tailwind-merge/')
@@ -30,15 +26,105 @@ function quickscaleManualChunks(id: string): string | undefined {
     return 'ui'
   }
 
-  if (normalizedId.includes('/@tanstack/') || normalizedId.includes('/zustand/')) {
-    return 'data'
-  }
-
   if (normalizedId.includes('/react-dom/') || normalizedId.includes('/react/')) {
     return 'react-vendor'
   }
 
   return 'vendor'
+}
+
+// Module island sources live under ../modules/<name>/, outside this Vite
+// root. A bare package import from such a file cannot resolve through this
+// project's node_modules by directory walk, so ask Vite to resolve the bare
+// import as if the frontend's own entry imported it. Returning a raw
+// require.resolve path instead would bypass Vite's dependency optimizer and
+// serve React's CommonJS files to the browser. Relative imports and virtual
+// ids keep their normal resolution.
+function quickscaleIslandDependencies(): Plugin {
+  return {
+    name: 'quickscale-island-dependencies',
+    enforce: 'pre',
+    async resolveId(source, importer) {
+      if (
+        !importer ||
+        source.startsWith('.') ||
+        source.startsWith('/') ||
+        source.includes(':')
+      ) {
+        return null
+      }
+
+      if (!path.relative(__dirname, importer).startsWith('..')) {
+        return null
+      }
+
+      return this.resolve(source, path.join(__dirname, 'src/main.tsx'), {
+        skipSelf: true,
+      })
+    },
+  }
+}
+
+// One build entry per declared module island. The generated registry carries
+// the tag and its managed shim, so a manifest that adds an island needs no
+// hand edit here.
+function quickscaleModuleIslandInputs(): Record<string, string> {
+  return Object.fromEntries(
+    QS_ISLAND_ENTRIES.map((island) => [
+      `island-${island.tag}`,
+      path.resolve(__dirname, island.shim),
+    ]),
+  )
+}
+
+// Project islands are ordinary files under src/islands/; one entry per file.
+// A shared helper is prefixed with an underscore and is not an entry. The
+// managed shim directory sits below this one and is not matched.
+function quickscaleProjectIslandInputs(): Record<string, string> {
+  const islandDirectory = path.resolve(__dirname, 'src/islands')
+  if (!fs.existsSync(islandDirectory)) {
+    return {}
+  }
+
+  return Object.fromEntries(
+    fs
+      .readdirSync(islandDirectory, { withFileTypes: true })
+      .filter(
+        (entry) =>
+          entry.isFile() &&
+          !entry.name.startsWith('_') &&
+          /\.(?:ts|tsx)$/.test(entry.name),
+      )
+      .map((entry) => [
+        `island-${entry.name.replace(/\.[^.]+$/, '')}`,
+        path.resolve(islandDirectory, entry.name),
+      ]),
+  )
+}
+
+const QS_BACKEND_DEV_ORIGIN = 'http://localhost:8000'
+
+// The Django-owned prefixes every generated project serves regardless of its
+// module set. Module mounts are not listed here: the managed
+// `src/quickscaleRoutes.ts` names each installed module's manifest-declared
+// mount, so a module that joins or leaves the project needs no edit in this
+// file (SA487).
+const QS_CORE_DEV_PROXY_ROUTES = ['/_quickscale', '/admin', '/healthcheck'] as const
+const QS_STATIC_DEV_PROXY_PATTERN = '^/static(?:$|/(?!frontend(?:/|$)))'
+
+function quickscaleDevProxy(): Record<
+  string,
+  { target: string; changeOrigin: boolean }
+> {
+  const proxy: Record<string, { target: string; changeOrigin: boolean }> = {}
+  for (const route of [
+    ...QS_CORE_DEV_PROXY_ROUTES,
+    QS_STATIC_DEV_PROXY_PATTERN,
+    ...QS_DEV_PROXY_ROUTES,
+  ]) {
+    proxy[route] = { target: QS_BACKEND_DEV_ORIGIN, changeOrigin: true }
+  }
+  return proxy
 }
 
 function quickscaleCanonicalHostname(hostname: string): boolean {
@@ -60,7 +146,7 @@ function quickscaleFrontendHostPort(configuredPort: string | undefined): number 
     hostPort < 1 ||
     hostPort > 65535
   ) {
-    throw new Error('QUICKSCALE_FRONTEND_HOST_PORT must be between 1 and 65535')
+    throw new Error('QS_FRONTEND_HOST_PORT must be between 1 and 65535')
   }
   return hostPort
 }
@@ -75,7 +161,7 @@ function quickscaleFrontendOrigin(
   try {
     origin = new URL(originText)
   } catch {
-    throw new Error('QUICKSCALE_FRONTEND_ORIGIN must be an HTTP(S) origin')
+    throw new Error('QS_FRONTEND_ORIGIN must be an HTTP(S) origin')
   }
 
   if (
@@ -89,7 +175,7 @@ function quickscaleFrontendOrigin(
     !quickscaleCanonicalHostname(origin.hostname) ||
     ![origin.origin, `${origin.origin}/`].includes(originText)
   ) {
-    throw new Error('QUICKSCALE_FRONTEND_ORIGIN must be an HTTP(S) origin')
+    throw new Error('QS_FRONTEND_ORIGIN must be an HTTP(S) origin')
   }
 
   return origin
@@ -139,15 +225,20 @@ export default defineConfig(({ mode }) => {
     ...loadEnv(mode, path.resolve(__dirname, '..'), ''),
     ...process.env,
   }
-  const frontendHostPort = quickscaleFrontendHostPort(environment.QUICKSCALE_FRONTEND_HOST_PORT)
+  const frontendHostPort = quickscaleFrontendHostPort(environment.QS_FRONTEND_HOST_PORT)
   const frontendOrigin = quickscaleFrontendOrigin(
-    environment.QUICKSCALE_FRONTEND_ORIGIN,
+    environment.QS_FRONTEND_ORIGIN,
     frontendHostPort,
   )
   const frontendAllowedHosts = [frontendOrigin.hostname]
 
   return {
-    plugins: [quickscaleExactHostPlugin(frontendOrigin), react()],
+    plugins: [
+      quickscaleIslandDependencies(),
+      quickscaleExactHostPlugin(frontendOrigin),
+      tailwindcss(),
+      react(),
+    ],
     base: '/static/frontend/',
     resolve: {
       alias: {
@@ -158,27 +249,27 @@ export default defineConfig(({ mode }) => {
       port: 5173,
       strictPort: true,
       allowedHosts: frontendAllowedHosts,
-      proxy: {
-        '/_quickscale': { target: 'http://localhost:8000', changeOrigin: true },
-        '/admin': { target: 'http://localhost:8000', changeOrigin: true },
-        '/accounts': { target: 'http://localhost:8000', changeOrigin: true },
-        '/blog': { target: 'http://localhost:8000', changeOrigin: true },
-        '/listings': { target: 'http://localhost:8000', changeOrigin: true },
-        '/crm': { target: 'http://localhost:8000', changeOrigin: true },
-        '/healthcheck': { target: 'http://localhost:8000', changeOrigin: true },
-        '^/static(?:$|/(?!frontend(?:/|$)))': {
-          target: 'http://localhost:8000',
-          changeOrigin: true,
-        },
-        '/markdownx': { target: 'http://localhost:8000', changeOrigin: true },
-        '/social': { target: 'http://localhost:8000', changeOrigin: true },
+      fs: {
+        // A module island entry is imported from ../modules/<name>/; the dev
+        // server must serve that file outside its frontend root.
+        allow: [__dirname, path.resolve(__dirname, '..')],
       },
+      proxy: quickscaleDevProxy(),
     },
     build: {
       outDir: '../static/frontend',
       emptyOutDir: true,
       manifest: true,
       rollupOptions: {
+        // Django templates load every entry by its stable name: the compiled
+        // stylesheet, the Alpine kit runtime and the dormant analytics module.
+        input: {
+          index: path.resolve(__dirname, 'src/index.css'),
+          alpine: path.resolve(__dirname, 'src/alpine.ts'),
+          analytics: path.resolve(__dirname, 'src/analytics.ts'),
+          ...quickscaleModuleIslandInputs(),
+          ...quickscaleProjectIslandInputs(),
+        },
         output: {
           manualChunks: quickscaleManualChunks,
           // Use consistent filenames for Django template compatibility

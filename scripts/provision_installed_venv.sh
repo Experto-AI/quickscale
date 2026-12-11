@@ -4,7 +4,7 @@
 # Thin standalone entrypoint around the sourceable seam
 # quickscale_provision_installed_venv (see scripts/_installed_wheel_venv.sh).
 # On success stdout is exactly the absolute OUTPUT_DIR plus normal line
-# termination; progress/tool chatter and the six [installed-wheel] markers go
+# termination; progress/tool chatter and the eight [installed-wheel] markers go
 # to stderr.  Usage/argument errors exit 2 with a diagnostic on stderr;
 # provisioning failures exit non-zero (signal exits are 129/130/143 for
 # HUP/INT/TERM).

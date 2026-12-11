@@ -1,11 +1,11 @@
 services:
   db:
     image: postgres:{{ postgres_docker_tag }}
-    container_name: "${QUICKSCALE_RESOURCE_PREFIX:-{{ project_name }}}_db"
+    container_name: "${QS_RESOURCE_PREFIX:-{{ project_name }}}_db"
     labels:
       com.quickscale.owner: "quickscale"
       com.quickscale.lifecycle: "e2e"
-      com.quickscale.scope: "${QUICKSCALE_RESOURCE_PREFIX:-{{ project_name }}}"
+      com.quickscale.scope: "${QS_RESOURCE_PREFIX:-{{ project_name }}}"
     environment:
       POSTGRES_DB: {{ package_name }}
       POSTGRES_USER: postgres
@@ -27,18 +27,18 @@ services:
 {% if theme == 'showcase_react' %}
   frontend:
     image: node:24.22.1-slim
-    container_name: "${QUICKSCALE_RESOURCE_PREFIX:-{{ project_name }}}_frontend"
+    container_name: "${QS_RESOURCE_PREFIX:-{{ project_name }}}_frontend"
     labels:
       com.quickscale.owner: "quickscale"
       com.quickscale.lifecycle: "e2e"
-      com.quickscale.scope: "${QUICKSCALE_RESOURCE_PREFIX:-{{ project_name }}}"
+      com.quickscale.scope: "${QS_RESOURCE_PREFIX:-{{ project_name }}}"
     # Map to host user to prevent root-owned files in mounted volumes
     user: "${DOCKER_UID:-1000}:${DOCKER_GID:-1000}"
     working_dir: /app/frontend
     environment:
       - HOME=/tmp
-      - QUICKSCALE_FRONTEND_HOST_PORT=${QUICKSCALE_FRONTEND_HOST_PORT:-5173}
-      - QUICKSCALE_FRONTEND_ORIGIN=${QUICKSCALE_FRONTEND_ORIGIN:-}
+      - QS_FRONTEND_HOST_PORT=${QS_FRONTEND_HOST_PORT:-5173}
+      - QS_FRONTEND_ORIGIN=${QS_FRONTEND_ORIGIN:-}
     # Use corepack without `enable` because this container runs as non-root.
     # `corepack enable` writes to /usr/local/bin and fails with EACCES.
     #
@@ -51,9 +51,9 @@ services:
       - .:/app
     ports:
       # Test lanes override only the host publication to avoid cross-run collisions.
-      - "${QUICKSCALE_FRONTEND_HOST_PORT:-5173}:5173"
+      - "${QS_FRONTEND_HOST_PORT:-5173}:5173"
     healthcheck:
-      test: ["CMD-SHELL", "node -e \"const {request}=require('node:http');const port=process.env.QUICKSCALE_FRONTEND_HOST_PORT||'5173';const host=new URL(process.env.QUICKSCALE_FRONTEND_ORIGIN||('http://localhost:'+port)).host;const probe=request({hostname:'127.0.0.1',port:5173,path:'/static/frontend/src/index.css',headers:{Host:host}},response=>process.exit(response.statusCode===200?0:1));probe.on('error',()=>process.exit(1));probe.end()\""]
+      test: ["CMD-SHELL", "node -e \"const {request}=require('node:http');const port=process.env.QS_FRONTEND_HOST_PORT||'5173';const host=new URL(process.env.QS_FRONTEND_ORIGIN||('http://localhost:'+port)).host;const probe=request({hostname:'127.0.0.1',port:5173,path:'/static/frontend/src/index.css',headers:{Host:host}},response=>process.exit(response.statusCode===200?0:1));probe.on('error',()=>process.exit(1));probe.end()\""]
       interval: 5s
       timeout: 3s
       # Cold dependency downloads can exceed two minutes on constrained links.
@@ -62,19 +62,23 @@ services:
 {% endif %}
 
   backend:
-    image: "${QUICKSCALE_BACKEND_IMAGE:-quickscale-backend:{{ project_name }}}"
+    image: "${QS_BACKEND_IMAGE:-quickscale-backend:{{ project_name }}}"
     build:
       context: .
       dockerfile: Dockerfile
       args:
         INSTALL_DEV: "true"  # Install dev dependencies for local development
-        QUICKSCALE_BACKEND_IMAGE_DIGEST: "${QUICKSCALE_BACKEND_IMAGE_DIGEST:-direct-compose}"
-        QUICKSCALE_IMAGE_CONTRACT: "sa142"
-    container_name: "${QUICKSCALE_RESOURCE_PREFIX:-{{ project_name }}}_backend"
+        # The image chowns /app/media to this identity so the host-UID backend
+        # can write local uploads through the named media volume.
+        DOCKER_UID: "${DOCKER_UID:-1000}"
+        DOCKER_GID: "${DOCKER_GID:-1000}"
+        QS_BACKEND_IMAGE_DIGEST: "${QS_BACKEND_IMAGE_DIGEST:-direct-compose}"
+        QS_IMAGE_CONTRACT: "sa142"
+    container_name: "${QS_RESOURCE_PREFIX:-{{ project_name }}}_backend"
     labels:
       com.quickscale.owner: "quickscale"
       com.quickscale.lifecycle: "e2e"
-      com.quickscale.scope: "${QUICKSCALE_RESOURCE_PREFIX:-{{ project_name }}}"
+      com.quickscale.scope: "${QS_RESOURCE_PREFIX:-{{ project_name }}}"
     command: python manage.py runserver 0.0.0.0:${PORT:-8000}
     # Map to host user to prevent root-owned files in mounted volumes
     user: "${DOCKER_UID:-1000}:${DOCKER_GID:-1000}"
@@ -94,14 +98,14 @@ services:
     environment:
       - DJANGO_SETTINGS_MODULE={{ package_name }}.settings.local
       - DATABASE_URL=postgresql://postgres:postgres@db:5432/{{ package_name }}
-      - RUNTIME_DATABASE_URL=postgresql://{{ runtime_db_role }}:{{ runtime_db_password }}@db:5432/{{ package_name }}
+      - QS_RUNTIME_DB_URL=postgresql://{{ runtime_db_role }}:{{ runtime_db_password }}@db:5432/{{ package_name }}
       - PORT=${PORT:-8000}
-      - QUICKSCALE_FRONTEND_HOST_PORT=${QUICKSCALE_FRONTEND_HOST_PORT:-5173}
-      - QUICKSCALE_FRONTEND_ORIGIN=${QUICKSCALE_FRONTEND_ORIGIN:-}
+      - QS_FRONTEND_HOST_PORT=${QS_FRONTEND_HOST_PORT:-5173}
+      - QS_FRONTEND_ORIGIN=${QS_FRONTEND_ORIGIN:-}
       # Clear the build-only check skip: environment entries take precedence
       # over env_file, so a skip value left in .env can never reach a serving
       # process.
-      - QUICKSCALE_SKIP_MODULE_CHECKS=
+      - QS_SKIP_MODULE_CHECKS=
       # QuickScale module environment (managed)
 {{ module_compose_environment | default("") | indent(6, true) }}      # End QuickScale module environment
     depends_on:
@@ -117,21 +121,21 @@ volumes:
     labels:
       com.quickscale.owner: "quickscale"
       com.quickscale.lifecycle: "e2e"
-      com.quickscale.scope: "${QUICKSCALE_RESOURCE_PREFIX:-{{ project_name }}}"
+      com.quickscale.scope: "${QS_RESOURCE_PREFIX:-{{ project_name }}}"
   static_volume:
     labels:
       com.quickscale.owner: "quickscale"
       com.quickscale.lifecycle: "e2e"
-      com.quickscale.scope: "${QUICKSCALE_RESOURCE_PREFIX:-{{ project_name }}}"
+      com.quickscale.scope: "${QS_RESOURCE_PREFIX:-{{ project_name }}}"
   media_volume:
     labels:
       com.quickscale.owner: "quickscale"
       com.quickscale.lifecycle: "e2e"
-      com.quickscale.scope: "${QUICKSCALE_RESOURCE_PREFIX:-{{ project_name }}}"
+      com.quickscale.scope: "${QS_RESOURCE_PREFIX:-{{ project_name }}}"
 
 networks:
   default:
     labels:
       com.quickscale.owner: "quickscale"
       com.quickscale.lifecycle: "e2e"
-      com.quickscale.scope: "${QUICKSCALE_RESOURCE_PREFIX:-{{ project_name }}}"
+      com.quickscale.scope: "${QS_RESOURCE_PREFIX:-{{ project_name }}}"

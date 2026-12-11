@@ -18,10 +18,12 @@ PostgreSQL GUC ``app.current_org_id`` from the ContextVar on the live
 cursor before tenant SQL executes.  The ContextVar seam and the wrapper stay
 in ``_current_org_priming``; this facade re-exports their public names and
 keeps private names on the module that defines them (Module Conventions
-rule 28).  The request-scoped scopes, the request/session accessors, the
-canonical client-IP resolver, and the operator-access context manager stay on
-this module, so the ``_get_operator_access``, ``_set_operator_access``,
-``logger``, and ``set_db_current_org_id`` patch seams keep resolving.
+rule 28).  The request-scoped scopes, the request/session accessors, and the
+operator-access context manager stay on this module, so the
+``_get_operator_access``, ``_set_operator_access``, ``logger``, and
+``set_db_current_org_id`` patch seams keep resolving.  The canonical
+client-IP resolver lives in ``_current_org_client_ip`` and is re-exported
+here.
 """
 
 from __future__ import annotations
@@ -41,7 +43,13 @@ from quickscale_modules_orgs._current_org_priming import (
     reset_current_org_id as reset_current_org_id,
     set_current_org_id as set_current_org_id,
 )
+from quickscale_modules_orgs._current_org_client_ip import (
+    ClientIPThrottleMixin as ClientIPThrottleMixin,
+    get_client_ip as get_client_ip,
+)
 from quickscale_modules_orgs.exceptions import CurrentOrgError
+
+logger = logging.getLogger(__name__)
 
 
 def set_current_org(request: Any, org: Any) -> None:
@@ -156,7 +164,7 @@ def _set_current_org_for_context(*, org_id: uuid.UUID) -> None:
             # ... tenant-scoped queries and DB SET LOCAL are in sync ...
     """
     set_current_org_id(org_id)
-    _set_db_current_org_id(org_id)
+    set_db_current_org_id(org_id)
 
 
 # ---------------------------------------------------------------------------
@@ -202,16 +210,26 @@ def org_scope_restored() -> Iterator[None]:
     This is the seam modules use for their own write scopes; it keeps the
     GUC, priming-memo, and vendor details on the module that owns them.  For
     a scope that also opens the transaction, use :func:`org_scope`.
+
+    Cleanup is failure-safe: the Python ContextVar is restored in an outer
+    ``finally``, and the database GUC is restored only while the live
+    transaction can accept SQL.  When the scope's body raises, a skipped or
+    failed cleanup is logged and the original exception is preserved.
     """
     prior = get_current_org_id()
     try:
-        yield
+        try:
+            yield
+        except BaseException:
+            set_current_org_id(prior)
+            _restore_tenant_context_after_error(prior)
+            raise
+        else:
+            set_current_org_id(prior)
+            if _scope_transaction_usable():
+                _restore_current_org_id(prior)
     finally:
         set_current_org_id(prior)
-        from django.db import connection
-
-        if connection.vendor == "postgresql" and connection.in_atomic_block:
-            _restore_current_org_id(prior)
 
 
 @contextlib.contextmanager
@@ -237,6 +255,11 @@ def _tenant_context(org_id: uuid.UUID | None) -> Iterator[None]:
     so that nested ``_tenant_context()`` use never leaves the DB
     ``app.current_org_id`` desynchronized from the Python-level scope.
 
+    Cleanup is failure-safe: the Python ContextVar is restored in an outer
+    ``finally``, and database state is restored only while the live
+    transaction can accept SQL.  When the scope's body raises, a skipped or
+    failed cleanup is logged and the original exception is preserved.
+
     Examples
     --------
     Inside an admin view with explicit transaction management::
@@ -253,36 +276,101 @@ def _tenant_context(org_id: uuid.UUID | None) -> Iterator[None]:
     """
     prior = get_current_org_id()
     if org_id is None:
-        set_current_org_id(None)
         try:
-            reset_db_current_org_id()
-            yield
+            try:
+                set_current_org_id(None)
+                reset_db_current_org_id()
+                yield
+            except BaseException:
+                set_current_org_id(prior)
+                _restore_tenant_context_after_error(prior, fail_closed_scope=True)
+                raise
+            else:
+                set_current_org_id(prior)
+                # Restore the DB GUC so nested _tenant_context() stays in sync.
+                if _scope_transaction_usable():
+                    if prior is None:
+                        reset_db_current_org_id()
+                    else:
+                        set_db_current_org_id(prior)
         finally:
             set_current_org_id(prior)
-            # Restore the DB GUC so nested _tenant_context() stays in sync.
-            if prior is None:
-                reset_db_current_org_id()
-            else:
-                _set_db_current_org_id(prior)
         return
 
     set_current_org_id(org_id)
     try:
-        _set_db_current_org_id(org_id)
-        yield
+        try:
+            set_db_current_org_id(org_id)
+            yield
+        except BaseException:
+            set_current_org_id(prior)
+            _restore_tenant_context_after_error(prior)
+            raise
+        else:
+            set_current_org_id(prior)
+            # Restore the DB GUC so nested _tenant_context() stays in sync.
+            # Use SET LOCAL with DEFAULT when prior was None so we reset the
+            # transaction-scoped GUC without affecting the session default
+            # (regression: RESET is session-scoped and can
+            # interact unexpectedly with connection-level state).
+            if _scope_transaction_usable():
+                _restore_current_org_id(prior)
     finally:
         set_current_org_id(prior)
-        # Restore the DB GUC so nested _tenant_context() stays in sync.
-        # Use SET LOCAL with DEFAULT when prior was None so we reset the
-        # transaction-scoped GUC without affecting the session default
-        # (regression: RESET is session-scoped and can
-        # interact unexpectedly with connection-level state).
-        _restore_current_org_id(prior)
 
 
 # ---------------------------------------------------------------------------
 # unified org_scope context manager
 # ---------------------------------------------------------------------------
+
+
+def _scope_transaction_usable() -> bool:
+    """Return whether the live transaction can accept tenant cleanup SQL."""
+    from django.db import connection
+
+    return (
+        connection.vendor == "postgresql"
+        and connection.in_atomic_block
+        and not connection.needs_rollback
+        and not connection.closed_in_transaction
+    )
+
+
+def _restore_tenant_context_after_error(
+    prior: uuid.UUID | None,
+    *,
+    fail_closed_scope: bool = False,
+) -> None:
+    """Restore the tenant GUC after a scope error without replacing that error.
+
+    The cleanup SQL runs only while the live transaction can accept it.  A
+    skipped or failed cleanup is logged: the rollback clears the
+    transaction-scoped GUC anyway, and the caller's original exception must
+    be the one that surfaces.
+
+    ``fail_closed_scope`` keeps :func:`_tenant_context`'s ``org_id=None``
+    branch on the same ``RESET``/restore primitive it uses on a normal exit.
+    """
+    if not _scope_transaction_usable():
+        logger.warning(
+            "Tenant context database cleanup skipped after an org scope error "
+            "because the transaction is no longer usable; the original error "
+            "is preserved."
+        )
+        return
+    try:
+        if fail_closed_scope:
+            if prior is None:
+                reset_db_current_org_id()
+            else:
+                set_db_current_org_id(prior)
+        else:
+            _restore_current_org_id(prior)
+    except Exception:
+        logger.warning(
+            "Tenant context database restore failed after an org scope "
+            "error; the original error is preserved."
+        )
 
 
 @contextlib.contextmanager
@@ -300,6 +388,11 @@ def org_scope(organization: Any) -> Iterator[None]:
     boundaries, even under nested ``org_scope`` use (fail-closed
     contract).
 
+    Cleanup is failure-safe: the Python ContextVar reset lives in an outer
+    ``finally`` covering setup, the body, cleanup and transaction exit.
+    Activation follows savepoint creation and cleanup clears the ContextVar
+    first, so rollback cannot re-establish the departing tenant.
+
     Parameters
     ----------
     organization : object or None
@@ -312,145 +405,41 @@ def org_scope(organization: Any) -> Iterator[None]:
     None
     """
     prior = get_current_org_id()
-    if organization is None:
-        # Reset both ContextVar and DB so that RLS fail-closed behavior
-        # is enforced even under a nested scope.
-        set_current_org_id(None)
-        from django.db import transaction
-
-        with transaction.atomic():
-            reset_db_current_org_id()
-            try:
-                yield
-            finally:
-                # Restore DB side first, then ContextVar — both inside the
-                # atomic so SET LOCAL takes effect in the same transaction.
-                if prior is None:
-                    reset_db_current_org_id()
-                else:
-                    set_db_current_org_id(prior)
-                set_current_org_id(prior)
-        return
-
-    # DB-backed path: set both ContextVar and DB inside an atomic block,
-    # and restore both before the atomic exits so that nested scopes do
-    # not leave the DB side desynchronized.
-    set_current_org_id(organization.pk)
     from django.db import transaction
 
-    with transaction.atomic():
-        set_db_current_org_id(organization.pk)
+    try:
         try:
-            yield
-        finally:
-            # Restore DB side first, then ContextVar — both inside the
-            # atomic so SET LOCAL takes effect in the same transaction.
-            if prior is None:
-                reset_db_current_org_id()
-            else:
-                set_db_current_org_id(prior)
-            set_current_org_id(prior)
-
-
-# ---------------------------------------------------------------------------
-# shared canonical client-IP resolver for module/runtime code
-# ---------------------------------------------------------------------------
-# Provides the importable live runtime resolver ``get_client_ip(request)`` for
-# forms and other module callers.  Generated settings supply
-# ``USE_X_FORWARDED_FOR``/``TRUSTED_PROXY_COUNT`` for this resolver and DRF
-# ``NUM_PROXIES``. Fresh projects normalize XFF in project middleware before
-# both paths; this resolver consumes the uppercase proxy settings dynamically
-# and still fails closed when called without that boundary.
-#
-# Semantics:
-# * When ``USE_X_FORWARDED_FOR`` is truthy and ``TRUSTED_PROXY_COUNT > 0``,
-#   resolve the real client IP from the ``X-Forwarded-For`` chain (counting
-#   ``-TRUSTED_PROXY_COUNT`` from the right, matching DRF NUM_PROXIES).
-# * Otherwise fall back to ``request.META.get("REMOTE_ADDR", "")``.
-# * A chain shorter than the declared proxy count also falls back to
-#   REMOTE_ADDR (fail-closed — never trust a potentially spoofed leftmost
-#   address).
-# ---------------------------------------------------------------------------
-
-
-def _trusted_proxy_settings() -> tuple[bool, int]:
-    """Read and validate the trusted-proxy settings, failing loud when absent."""
-    from django.conf import settings
-    from django.core.exceptions import ImproperlyConfigured
-
-    try:
-        use_xff = settings.USE_X_FORWARDED_FOR
-    except AttributeError as exc:
-        raise ImproperlyConfigured("USE_X_FORWARDED_FOR setting is required.") from exc
-
-    if not isinstance(use_xff, bool):
-        raise ImproperlyConfigured(
-            f"USE_X_FORWARDED_FOR must be a bool, got {use_xff!r}"
-        )
-
-    try:
-        proxy_count = settings.TRUSTED_PROXY_COUNT
-    except AttributeError as exc:
-        raise ImproperlyConfigured("TRUSTED_PROXY_COUNT setting is required.") from exc
-
-    if isinstance(proxy_count, bool) or not isinstance(proxy_count, int):
-        raise ImproperlyConfigured(
-            f"TRUSTED_PROXY_COUNT must be a non-negative integer, got {proxy_count!r}"
-        )
-    if proxy_count < 0:
-        raise ImproperlyConfigured(
-            f"TRUSTED_PROXY_COUNT must be a non-negative integer, got {proxy_count}"
-        )
-    return use_xff, proxy_count
-
-
-def _forwarded_client_ip(request: object, proxy_count: int) -> str:
-    """Resolve the client IP from the X-Forwarded-For chain, counting from the right."""
-    x_forwarded_for: str = (
-        request.META.get("HTTP_X_FORWARDED_FOR", "")  # type: ignore[attr-defined]
-    ).strip()
-    if not x_forwarded_for:
-        return request.META.get("REMOTE_ADDR", "")  # type: ignore[attr-defined]
-
-    ips = [ip.strip() for ip in x_forwarded_for.split(",") if ip.strip()]
-    if len(ips) >= proxy_count:
-        return ips[-proxy_count]
-
-    return request.META.get("REMOTE_ADDR", "")  # type: ignore[attr-defined]
-
-
-def get_client_ip(request: object) -> str:
-    """Return the canonical client IP address for *request*.
-
-    When ``USE_X_FORWARDED_FOR`` is enabled and a positive
-    ``TRUSTED_PROXY_COUNT`` is configured, resolves the real
-    client IP from the ``X-Forwarded-For`` header chain.
-
-    In all other cases — including the default configuration of
-    ``USE_X_FORWARDED_FOR=False`` and/or ``TRUSTED_PROXY_COUNT=0`` —
-    returns ``request.META.get("REMOTE_ADDR", "")``, preserving
-    single-host behaviour with no configuration change.
-
-    Raises ``ImproperlyConfigured`` when either trusted-proxy setting is
-    missing or invalid instead of silently defaulting.
-    """
-    use_xff, proxy_count = _trusted_proxy_settings()
-    if not use_xff or proxy_count <= 0:
-        return request.META.get("REMOTE_ADDR", "")  # type: ignore[attr-defined]
-    return _forwarded_client_ip(request, proxy_count)
-
-
-class ClientIPThrottleMixin:
-    """Provide the canonical client identity hook for request throttles.
-
-    The mixin intentionally has no framework dependency.  A framework-specific
-    throttle can combine it with its own throttle base class while keeping
-    client-IP selection and fail-loud proxy-setting validation in this module.
-    """
-
-    def get_ident(self, request: object) -> str:
-        """Return the client identity selected by :func:`get_client_ip`."""
-        return get_client_ip(request)
+            with transaction.atomic():
+                # Activate inside the savepoint so rollback restores the prior GUC.
+                set_current_org_id(None if organization is None else organization.pk)
+                try:
+                    if organization is None:
+                        reset_db_current_org_id()
+                    else:
+                        set_db_current_org_id(organization.pk)
+                    yield
+                finally:
+                    # Clear the context before cleanup SQL so the priming
+                    # wrapper cannot re-establish the departing tenant.
+                    set_current_org_id(None)
+                _restore_current_org_id(prior)
+                set_current_org_id(prior)
+        except BaseException:
+            # The inner atomic has rolled back, so a usable outer transaction
+            # can accept cleanup again; the savepoint protects it if cleanup
+            # fails, and a failing cleanup must never replace the error.
+            if _scope_transaction_usable():
+                try:
+                    with transaction.atomic():
+                        _restore_current_org_id(prior)
+                except Exception:
+                    logger.warning(
+                        "Tenant context database restore failed after an org "
+                        "scope error; the original error is preserved."
+                    )
+            raise
+    finally:
+        set_current_org_id(prior)
 
 
 # ---------------------------------------------------------------------------
@@ -460,8 +449,6 @@ class ClientIPThrottleMixin:
 # Temporarily sets the PostgreSQL GUC ``app.operator_access`` to ``'on'``
 # so FORCE RLS policies allow queries matching any ``organization_id``.
 # ---------------------------------------------------------------------------
-
-logger = logging.getLogger(__name__)
 
 _OPERATOR_ACCESS_GUC = "app.operator_access"
 """PostgreSQL GUC that signals operator-access mode to RLS policies."""
@@ -633,6 +620,23 @@ def operator_access(*, user: object, reason: str) -> Iterator[None]:
 
 
 @contextlib.contextmanager
+def _command_audited_read_scope(*, command: str, reason: str) -> Iterator[None]:
+    """Activate the audited cross-tenant read scope for a command caller.
+
+    The one body behind :func:`operator_access_for_command` and orgs'
+    ``command_operator_read_scope`` capability hook, so both record the same
+    ``command`` and ``reason`` audit fields.  It stays private: the public
+    command-only entry remains the one rule 44 allows outside
+    ``management/commands/``.
+    """
+    with _audited_cross_tenant_read(
+        reason=reason,
+        audit_extra={"command": command},
+    ):
+        yield
+
+
+@contextlib.contextmanager
 def operator_access_for_command(*, command: str, reason: str) -> Iterator[None]:
     """Command-only variant of :func:`operator_access` for management commands.
 
@@ -669,10 +673,7 @@ def operator_access_for_command(*, command: str, reason: str) -> Iterator[None]:
     Yields:
         None
     """
-    with _audited_cross_tenant_read(
-        reason=reason,
-        audit_extra={"command": command},
-    ):
+    with _command_audited_read_scope(command=command, reason=reason):
         yield
 
 

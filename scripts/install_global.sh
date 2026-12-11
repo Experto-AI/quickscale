@@ -21,6 +21,8 @@ INSTALL_BIN_DIR=""
 INSTALL_SHIM_PATH=""
 INSTALL_PENDING_VENV=""
 PREVIOUS_INSTALL_VENV=""
+ROSTER_EXPORTER="$ROOT/scripts/workspace_packages.py"
+RELEASE_PACKAGES=()
 
 ensure_compatible_python_available() {
     if PYTHON_BIN="$(quickscale_find_compatible_python "$ROOT")"; then
@@ -65,11 +67,11 @@ PY
 }
 
 configure_user_install_paths() {
-    INSTALL_BASE_DIR="${QUICKSCALE_HOME:-$HOME/.local/share/quickscale}"
+    INSTALL_BASE_DIR="${_QS_HOME:-$HOME/.local/share/quickscale}"
     INSTALL_VENVS_DIR="$INSTALL_BASE_DIR/venvs"
     INSTALL_VENV_DIR="$INSTALL_VENVS_DIR/quickscale-${VERSION}-$(date +%Y%m%d%H%M%S)"
     INSTALL_CURRENT_LINK="$INSTALL_BASE_DIR/current"
-    INSTALL_BIN_DIR="${QUICKSCALE_BIN_DIR:-$HOME/.local/bin}"
+    INSTALL_BIN_DIR="${_QS_BIN_DIR:-$HOME/.local/bin}"
     INSTALL_SHIM_PATH="$INSTALL_BIN_DIR/quickscale"
 }
 
@@ -155,6 +157,26 @@ read_version() {
     fi
 }
 
+# Read the coordinated-release package directories from the one workspace
+# roster; the install station keeps no package list of its own.
+load_release_packages() {
+    local exported
+
+    if [[ ! -f "$ROSTER_EXPORTER" ]]; then
+        echo "ERROR: workspace roster export not found at $ROSTER_EXPORTER" >&2
+        exit 1
+    fi
+    if ! exported="$("$PYTHON_BIN" "$ROSTER_EXPORTER" --format=shell)"; then
+        echo "ERROR: workspace roster export failed" >&2
+        exit 1
+    fi
+    read -r -a RELEASE_PACKAGES <<< "$exported"
+    if [[ ${#RELEASE_PACKAGES[@]} -eq 0 ]]; then
+        echo "ERROR: workspace roster export is empty" >&2
+        exit 1
+    fi
+}
+
 copy_readme() {
     local pkg_dir="$1"
     if [[ -f "$ROOT/README.md" ]] && [[ ! -f "$pkg_dir/README.md" ]]; then
@@ -204,10 +226,14 @@ restore_pyproject() {
 }
 
 cleanup_build_state() {
-    restore_pyproject "$ROOT/quickscale_core" || true
-    restore_pyproject "$ROOT/quickscale_cli" || true
-    remove_readme "$ROOT/quickscale_core" || true
-    remove_readme "$ROOT/quickscale_cli" || true
+    local pkg
+
+    if [[ ${#RELEASE_PACKAGES[@]} -gt 0 ]]; then
+        for pkg in "${RELEASE_PACKAGES[@]}"; do
+            restore_pyproject "$ROOT/$pkg" || true
+            remove_readme "$ROOT/$pkg" || true
+        done
+    fi
 
     if [[ -n "${INSTALL_PENDING_VENV:-}" ]] && [[ -d "$INSTALL_PENDING_VENV" ]]; then
         rm -rf "$INSTALL_PENDING_VENV"
@@ -218,14 +244,16 @@ cleanup_build_state() {
     fi
 }
 
-replace_path_deps_cli() {
+# Replace every repository-local path dependency with its release pin so the
+# wheel builds without the sibling source tree.
+replace_path_dependencies() {
     local pkg_dir="$1"
     local version="$2"
     local pyproject="$pkg_dir/pyproject.toml"
 
-    # Replace path dependency with a versioned dependency for wheel build
-    # With:    quickscale-core = "^VERSION"
-    sed -Ei "s|quickscale-core = \{path = \"\.\./quickscale_core\"(, develop = true)?\}|quickscale-core = \"^${version}\"|" "$pyproject"
+    sed -Ei \
+        "s|^([A-Za-z0-9_.-]+) = \{path = \"\.\./[A-Za-z0-9_.-]+\"(, develop = true)?\}|\\1 = \"^${version}\"|" \
+        "$pyproject"
 }
 
 pip_install_isolated() {
@@ -265,11 +293,14 @@ stage_install_wheelhouse() {
     # version that does not exist yet and `quickscale apply` fails at
     # `poetry lock`.  Read by quickscale_cli.utils.module_dependency_sync
     # via sys.prefix/quickscale_wheels.
+    local pkg
     local wheelhouse="$INSTALL_VENV_DIR/quickscale_wheels"
 
     rm -rf "$wheelhouse"
     mkdir -p "$wheelhouse"
-    cp "$ROOT/quickscale_core/dist/quickscale_core-"*.whl "$wheelhouse/"
+    for pkg in "${RELEASE_PACKAGES[@]}"; do
+        cp "$ROOT/$pkg/dist/$pkg-"*.whl "$wheelhouse/"
+    done
     echo "📦 Staged local wheelhouse: $wheelhouse"
 }
 
@@ -300,35 +331,36 @@ POETRY_BUILD_VENVS_DIR="$(mktemp -d)"
 
 echo "🚀 Installing QuickScale globally (version $VERSION)..."
 
-# Build quickscale_core first, through the one shared core-build step
-# (SA285 (b)): the step materializes the bundled module manifests and builds
-# the wheel in the selected compatible-Python Poetry environment.
-echo "📦 Building quickscale_core..."
-cd "$ROOT/quickscale_core"
-ensure_poetry_uses_compatible_python "$ROOT/quickscale_core"
-copy_readme "$ROOT/quickscale_core"
-backup_pyproject "$ROOT/quickscale_core"
-fix_readme_path "$ROOT/quickscale_core"
-rm -rf dist/
-build_core_with_shared_step "$ROOT/quickscale_core"
+load_release_packages
 
-# Build quickscale_cli (with path dependency replaced)
-echo "📦 Building quickscale_cli..."
-cd "$ROOT/quickscale_cli"
-ensure_poetry_uses_compatible_python "$ROOT/quickscale_cli"
-copy_readme "$ROOT/quickscale_cli"
-backup_pyproject "$ROOT/quickscale_cli"
-fix_readme_path "$ROOT/quickscale_cli"
-replace_path_deps_cli "$ROOT/quickscale_cli" "$VERSION"
-rm -rf dist/
-build_with_poetry_compatible_python "$ROOT/quickscale_cli"
+# Build every coordinated-release package from the roster.  quickscale_core
+# routes through the one shared core-build step (SA285 (b)); every other
+# package builds with Poetry.
+for pkg in "${RELEASE_PACKAGES[@]}"; do
+    pkg_dir="$ROOT/$pkg"
 
-# Install both packages into an isolated user environment
+    echo "📦 Building $pkg..."
+    ensure_poetry_uses_compatible_python "$pkg_dir"
+    copy_readme "$pkg_dir"
+    backup_pyproject "$pkg_dir"
+    fix_readme_path "$pkg_dir"
+    replace_path_dependencies "$pkg_dir" "$VERSION"
+    rm -rf "$pkg_dir/dist"
+    if [[ "$pkg" == "quickscale_core" ]]; then
+        build_core_with_shared_step "$pkg_dir"
+    else
+        build_with_poetry_compatible_python "$pkg_dir"
+    fi
+done
+
+# Install the packages into an isolated user environment
 echo "📦 Installing into isolated user environment: $INSTALL_VENV_DIR"
 create_install_venv
-pip_install_isolated "$INSTALL_VENV_DIR" \
-    "$ROOT/quickscale_core/dist/quickscale_core-"*.whl \
-    "$ROOT/quickscale_cli/dist/quickscale_cli-"*.whl
+WHEEL_PATHS=()
+for pkg in "${RELEASE_PACKAGES[@]}"; do
+    WHEEL_PATHS+=("$ROOT/$pkg/dist/$pkg-"*.whl)
+done
+pip_install_isolated "$INSTALL_VENV_DIR" "${WHEEL_PATHS[@]}"
 stage_install_wheelhouse
 activate_installed_command
 

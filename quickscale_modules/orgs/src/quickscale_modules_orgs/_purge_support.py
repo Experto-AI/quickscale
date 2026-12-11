@@ -15,13 +15,24 @@ own (Module Conventions rule 17) and stays inside the file-length contract
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from django.apps import apps
+from django.conf import settings
 from django.core.exceptions import FieldDoesNotExist
 from django.core.management.base import CommandError
-from django.db import models, transaction
+from django.db import connection, models, transaction
+from django.utils import timezone
 
+from quickscale_core.runtime import (
+    BackupError,
+    PurgeHistoryRecord,
+    lifecycle_lease,
+)
 from quickscale_modules_orgs._current_org_priming import reset_current_org_id
 from quickscale_modules_orgs._purge_plan import (
     _carries_provider_value as _carries_provider_value,
@@ -35,6 +46,7 @@ from quickscale_modules_orgs.models import (
     Organization,
     OrganizationInvitation,
     OrganizationMembership,
+    OrganizationPurgeHistory,
     OrganizationTombstone,
 )
 from quickscale_modules_orgs.removal import RemovalCoordinator
@@ -63,6 +75,13 @@ class _PurgeSupportMixin:
         ) -> None: ...
 
         def _guard_provider_backed_fields(self, organization: Organization) -> None: ...
+
+        def _delete_organization_media(
+            self,
+            org_id: uuid.UUID,
+            *,
+            coordinator: RemovalCoordinator,
+        ) -> None: ...
 
         def _invalidate_organization_caches(
             self,
@@ -103,16 +122,34 @@ class _PurgeSupportMixin:
         self,
         org_id: uuid.UUID,
         *,
-        heal_social_cache: bool,
+        heal_post_commit_effects: bool,
         coordinator: RemovalCoordinator,
     ) -> None:
-        """Check for a tombstone when the org does not exist."""
+        """Report a recorded purge, retrying its missing post-commit effects.
+
+        A normal purge writes its tombstone and database purge-history row in
+        the destructive transaction.  A re-run that finds a tombstone re-attempts
+        media deletion and cache invalidation, and writes a missing history row
+        for an older tombstone that predates the history table.  The heal
+        preserves the tombstone's original completion time, so a recovery point
+        captured between the purge and the heal is still treated as post-purge.
+        A dry run passes ``False`` because it never performed a purge.
+        """
         try:
             tombstone = OrganizationTombstone.objects.get(organization_id=org_id)
         except OrganizationTombstone.DoesNotExist:
             return
 
-        if heal_social_cache:
+        if heal_post_commit_effects:
+            # The retried media deletion and cache invalidation run at the
+            # commit boundary; cache invalidation is safe to run immediately.
+            transaction.on_commit(
+                lambda: self._heal_purged_organization(
+                    org_id,
+                    purged_at=tombstone.purged_at,
+                    coordinator=coordinator,
+                )
+            )
             self._invalidate_organization_caches(org_id, coordinator=coordinator)
 
         self.stdout.write(
@@ -128,6 +165,167 @@ class _PurgeSupportMixin:
         )
 
     # ------------------------------------------------------------------
+    # Durable purge intent
+    # ------------------------------------------------------------------
+
+    def _base_dir(self) -> Path:
+        """Return the configured project state root."""
+        try:
+            base_dir = settings.BASE_DIR
+        except AttributeError as exc:
+            raise CommandError(
+                "BASE_DIR must be configured to take the shared lifecycle lease."
+            ) from exc
+        if base_dir is None or not str(base_dir).strip():
+            raise CommandError(
+                "BASE_DIR must be configured to take the shared lifecycle lease."
+            )
+        return Path(base_dir)
+
+    @contextmanager
+    def _lifecycle_lease(self) -> Iterator[None]:
+        """Hold the purge/restore/media-sync lock shared across the project.
+
+        The target-database advisory lock excludes a concurrent restore or
+        media sync, so a recovery point cannot overwrite the rows this purge
+        erases.  A second operation is refused with the shared busy message and
+        the operator is told to wait, rather than the purge mutating while the
+        other operation runs.  Acquisition and release failures keep the
+        command's ``CommandError`` boundary; a post-completion release failure
+        reports the completed purge instead of pretending the purge was
+        refused.
+        """
+        lease = lifecycle_lease(
+            self._base_dir(),
+            connection.settings_dict,
+        )
+        try:
+            lease.__enter__()
+        except (BackupError, OSError) as exc:
+            raise CommandError(f"The organization purge was refused: {exc}") from exc
+        try:
+            yield
+        except BaseException as body_error:
+            try:
+                lease.__exit__(
+                    type(body_error),
+                    body_error,
+                    body_error.__traceback__,
+                )
+            except (BackupError, OSError) as release_error:
+                body_error.add_note(
+                    f"The lifecycle lease could not be released: {release_error}"
+                )
+            raise
+        try:
+            lease.__exit__(None, None, None)
+        except (BackupError, OSError) as exc:
+            engine = str(connection.settings_dict.get("ENGINE") or "").lower()
+            release_guidance = (
+                "The lock session is closed, so PostgreSQL releases the "
+                "advisory lock with it."
+                if "postgresql" in engine
+                else "The lease clears after the stale timeout."
+            )
+            raise CommandError(
+                "The organization purge completed, but its lifecycle lease "
+                f"could not be released: {exc}. {release_guidance}"
+            ) from exc
+
+    def _record_purge_history_values(
+        self,
+        org_id: uuid.UUID,
+        *,
+        purge_id: uuid.UUID,
+        completed_at: datetime,
+        effects_completed_at: datetime | None = None,
+    ) -> None:
+        """Write one purge-history row from its recorded values.
+
+        The row is written in the same transaction as the destructive work, so
+        it commits or rolls back with the deletion it records, and its table is
+        excluded from every DR dump.  The restore re-application and the
+        tombstone heal also use it to put a missing row back in place.
+        """
+        OrganizationPurgeHistory.objects.update_or_create(
+            organization_id=org_id,
+            defaults={
+                "purge_id": purge_id,
+                "completed_at": completed_at,
+                "effects_completed_at": effects_completed_at,
+            },
+        )
+
+    def _record_purge_effects_completion(
+        self,
+        org_id: uuid.UUID,
+        *,
+        completed_at: datetime,
+    ) -> None:
+        """Record the purge's deferred file-effects completion.
+
+        The row is updated after the media deletion succeeds, so a media sync
+        can prove that a capture made between the row transaction and the
+        retried deletion is not free of purged objects.  A missing row is
+        created only when the tombstone heal already established the purge
+        completion; a normal purge always wrote its row in the transaction.
+        """
+        updated = OrganizationPurgeHistory.objects.filter(
+            organization_id=org_id
+        ).update(effects_completed_at=completed_at)
+        if updated:
+            return
+        raise CommandError(
+            f"Organization {org_id} has no purge-history row to mark with its "
+            "file-effects completion; re-run the purge to heal it."
+        )
+
+    def _ensure_purge_history(
+        self,
+        org_id: uuid.UUID,
+        *,
+        completed_at: datetime,
+    ) -> None:
+        """Write the history row for a purge that predates the history table.
+
+        A tombstone from an earlier release may have no history row.  The heal
+        creates one with a new purge identity while keeping the tombstone's
+        original completion time, so a later restore still refuses to resurrect
+        the organization.
+        """
+        OrganizationPurgeHistory.objects.get_or_create(
+            organization_id=org_id,
+            defaults={
+                "purge_id": uuid.uuid4(),
+                "completed_at": completed_at,
+            },
+        )
+
+    def _heal_purged_organization(
+        self,
+        org_id: uuid.UUID,
+        *,
+        purged_at: datetime,
+        coordinator: RemovalCoordinator,
+    ) -> None:
+        """Retry the deferred effects and keep a missing history row.
+
+        The media deletion is idempotent: a failure fails the command and the
+        next tombstone retry repeats it.  The tombstone keeps the original
+        purge completion, so a recovery point captured between the purge and
+        the heal stays post-purge.  The history row is the authority the
+        restore reads and is created only when an older tombstone lacks one;
+        its effects completion is marked only after this retry's media deletion
+        succeeds.
+        """
+        self._ensure_purge_history(org_id, completed_at=purged_at)
+        self._delete_organization_media(org_id, coordinator=coordinator)
+        self._record_purge_effects_completion(
+            org_id,
+            completed_at=timezone.now(),
+        )
+
+    # ------------------------------------------------------------------
     # Transactional execution (rule 17)
     #
     # The transaction opens below the command module: the command routes the
@@ -140,14 +338,26 @@ class _PurgeSupportMixin:
         org_id: uuid.UUID,
         *,
         confirm: str | None,
-    ) -> tuple[Organization, dict[str, int]]:
-        """Irrevocably delete the organization and all owned rows in one transaction.
+        replay_history: PurgeHistoryRecord | None = None,
+    ) -> tuple[
+        Organization,
+        dict[str, int],
+        OrganizationTombstone,
+    ]:
+        """Delete the organization and all owned rows in one transaction.
 
         Locks the organization row, re-checks the reserved-org guard and the
         confirmation under that lock, establishes the RLS context, runs the
-        refusal guards, builds the pre-delete ownership map, deletes the
-        tenant plan and the org-level rows, and records the tombstone; a
-        failure rolls all of it back together.
+        refusal guards, builds the pre-delete ownership map, deletes the tenant
+        plan and the org-level rows, then records the tombstone and the
+        database purge-history row.  The history row commits or rolls back with
+        the deletion it records, and its table is excluded from every DR dump.
+
+        *replay_history* is the restore re-application mode: an in-place
+        restore is enforcing a purge that already completed, so the provider
+        guards and their reconciliation are skipped and the original history
+        row is written back instead of recording a new purge.  The caller
+        holds the lifecycle lease, so the replay takes none.
         """
         with transaction.atomic():
             # This row is the per-organization billing mutation mutex.
@@ -172,8 +382,9 @@ class _PurgeSupportMixin:
             # app.current_org_id set.
             set_current_org_for_context(org_id=organization.pk)
             try:
-                self._guard_boundary_provider_state(organization)
-                self._guard_provider_backed_fields(organization)
+                if replay_history is None:
+                    self._guard_boundary_provider_state(organization)
+                    self._guard_provider_backed_fields(organization)
 
                 # Build the map inside the atomic block so counts match
                 # the pre-delete snapshot with org context already active.
@@ -202,12 +413,33 @@ class _PurgeSupportMixin:
                     Organization.objects.db
                 )
 
-                OrganizationTombstone.objects.create(
-                    organization_id=org_id,
-                )
+                if replay_history is None:
+                    tombstone = OrganizationTombstone.objects.create(
+                        organization_id=org_id,
+                    )
+                    # The history row commits with the deletion it records.
+                    # Its table is excluded from every DR dump, so a restore of
+                    # an older recovery point cannot erase it.
+                    self._record_purge_history_values(
+                        org_id,
+                        purge_id=uuid.uuid4(),
+                        completed_at=tombstone.purged_at,
+                    )
+                else:
+                    tombstone, _ = OrganizationTombstone.objects.get_or_create(
+                        organization_id=org_id,
+                    )
+                    # Enforce the recorded purge: the row that survived the
+                    # restore names the completed purge, not this replay.
+                    self._record_purge_history_values(
+                        org_id,
+                        purge_id=replay_history.purge_id,
+                        completed_at=replay_history.completed_at,
+                        effects_completed_at=replay_history.effects_completed_at,
+                    )
             finally:
                 reset_current_org_id()
-        return organization, ownership_map
+        return organization, ownership_map, tombstone
 
     def _execute_dry_run_transaction(
         self,

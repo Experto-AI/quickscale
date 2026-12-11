@@ -2,9 +2,18 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from quickscale_core.dr_engine.primitives import BackupError
+from quickscale_core.dr_engine.primitives import (
+    BackupConfigurationError,
+    BackupError,
+    BackupStageError,
+)
+from quickscale_core.runtime.privilege import privileged_command_environment
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -48,12 +57,14 @@ def capture_snapshot(
             trigger=trigger,
             resume_snapshot_id=resume_snapshot_id,
         )
-    except BackupError as exc:
-        raise BackupError(str(exc)) from exc
+    except BackupError:
+        # Preserve the owning class so the bridge can distinguish a safe
+        # stage or preflight refusal from raw exception text.
+        raise
 
     snapshot = getattr(artifact, "authoritative_snapshot", None)
     if snapshot is None:
-        raise BackupError("Created backup is missing its stored snapshot record.")
+        raise BackupStageError("Created backup is missing its stored snapshot record.")
 
     report = build_backup_snapshot_report(snapshot)
     return report
@@ -145,6 +156,34 @@ def set_rollback_pin(
 # ---------------------------------------------------------------------------
 
 
+def _recorded_source_metadata_from_report(
+    snapshot_report: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Return the dump's capture-time source identity, history and start.
+
+    The snapshot report carries the artifact capture-metadata contract for a
+    restore that has no artifact row.  The dump's capture start is read
+    separately from its row creation time, so a resumed dump's own report is
+    compared with retained reports on the same capture-time basis.  A report
+    that records neither capture key returns ``None`` so a pre-feature artifact
+    keeps the in-place behavior.
+    """
+    authoritative_dump = snapshot_report.get("authoritative_dump")
+    if not isinstance(authoritative_dump, dict):
+        return None
+    metadata: dict[str, Any] = {}
+    identity = authoritative_dump.get("source_database_identity")
+    if isinstance(identity, dict):
+        metadata["source_database_identity"] = identity
+    history = authoritative_dump.get("source_purge_history")
+    if isinstance(history, list):
+        metadata["source_purge_history"] = history
+    capture_started_at = authoritative_dump.get("capture_started_at")
+    if isinstance(capture_started_at, str) and capture_started_at.strip():
+        metadata["created_at"] = capture_started_at
+    return metadata or None
+
+
 def _recorded_migration_hashes_from_report(
     snapshot_report: dict[str, Any],
 ) -> dict[str, dict[str, str]]:
@@ -216,6 +255,29 @@ def _recorded_manifest_identity_from_report(
     return manifest_version, collected
 
 
+def _recovery_point_from_report(
+    snapshot_report: dict[str, Any],
+) -> datetime | None:
+    """Return the report's conservative database-capture time.
+
+    Only the snapshot's creation time starts the capture before the dump is
+    written.  The authoritative dump's row creation time is later than the
+    captured state and must not stand in for it; an absent or malformed
+    snapshot time stays unknown so the purge-authority preflight fails closed.
+    """
+    candidates: list[object] = [snapshot_report.get("created_at")]
+    for candidate in candidates:
+        if not isinstance(candidate, str) or not candidate.strip():
+            continue
+        try:
+            parsed = datetime.fromisoformat(candidate)
+        except ValueError:
+            continue
+        if parsed.tzinfo is not None and parsed.utcoffset() is not None:
+            return parsed
+    return None
+
+
 @_register
 def build_database_plan(
     snapshot_report: dict[str, Any],
@@ -231,9 +293,8 @@ def build_database_plan(
     restore_file = str(authoritative_dump.get("local_path") or "").strip()
     confirmation_value = str(snapshot_report.get("confirmation_value") or "").strip()
     if not restore_file or not confirmation_value:
-        raise BackupError(
-            f"Snapshot '{snapshot_report.get('snapshot_id', 'unknown')}' "
-            "is missing its authoritative restore file metadata."
+        raise BackupConfigurationError(
+            "Snapshot report is missing its authoritative restore file metadata."
         )
 
     (
@@ -249,6 +310,8 @@ def build_database_plan(
         ),
         recorded_manifest_version=recorded_manifest_version,
         recorded_project_migration_hashes=recorded_project_migration_hashes,
+        recorded_source_metadata=_recorded_source_metadata_from_report(snapshot_report),
+        recovery_point=_recovery_point_from_report(snapshot_report),
         allow_forward=True,
     )
 
@@ -275,56 +338,251 @@ def build_database_plan(
 # ---------------------------------------------------------------------------
 
 
+def _resolve_post_restore_target(guarded_connections: Sequence[Any]) -> Any:
+    """Return the guarded connection the restore used for the post-restore steps.
+
+    The restore resolves its target through the one guarded entry point.  The
+    post-restore migration must run on that same database, so re-resolving the
+    environment here would let a changed ``QS_BACKUPS_DB_URL`` bind the
+    migration to another target after the restore already wrote the first one.
+    """
+    if not guarded_connections:
+        raise BackupError(
+            "Post-restore steps require the guarded connection the restore resolved."
+        )
+    return guarded_connections[0]
+
+
+def _restore_target_identity(connection: Any) -> str:
+    """Describe a restore target without exposing its credentials."""
+    settings_dict = connection.settings
+    engine = str(settings_dict.get("ENGINE") or "unknown engine").strip()
+    host = str(settings_dict.get("HOST") or "").strip() or "local"
+    port = str(settings_dict.get("PORT") or "").strip()
+    name = str(settings_dict.get("NAME") or "").strip() or "default database"
+    location = f"{host}:{port}" if port else host
+    return f"{engine} {location}/{name}"
+
+
+def _run_post_restore_migration(
+    connection: Any,
+    *,
+    target_identity: str,
+) -> str:
+    """Run the post-restore forward migration in a fresh child process.
+
+    The child is bound to the same restore target.  When the backup
+    connection resolved a privileged URL, the launcher command mode
+    (:func:`quickscale_core.runtime.privilege.privileged_command_environment`
+    selects ``QS_PRIVILEGED_COMMAND=migrate`` and an explicitly blank
+    ``QS_RUNTIME_DB_URL``) selects it.  A project that configures its
+    already-privileged default connection directly inherits the same settings
+    and connection configuration in the child instead.  Django's long-lived
+    serving connection is never elevated or switched.
+    """
+    environment = os.environ.copy()
+    environment.pop("QS_NON_DB_COMMAND", None)
+    database_url = str(connection.url or "").strip()
+    if database_url:
+        environment.update(privileged_command_environment("migrate"))
+        environment["DATABASE_URL"] = database_url
+    else:
+        # The project's own settings already define this privileged default
+        # target; inherit them unchanged rather than inventing a URL.
+        environment.pop("QS_PRIVILEGED_COMMAND", None)
+
+    try:
+        completed = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            [
+                sys.executable,
+                "-m",
+                "django",
+                "migrate",
+                "--noinput",
+                # The durable purge replay-pending marker is deliberately
+                # present while this recovery migration runs, so the
+                # deploy-blocking check that reports it must not stop the
+                # restore's own schema step.  The post-restore system check
+                # below runs the full check set once the purges are re-applied.
+                "--skip-checks",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            env=environment,
+        )
+    except OSError as exc:
+        raise BackupStageError(
+            f"Unable to launch the post-restore forward migration for target "
+            f"{target_identity}; check the runtime's Python and PostgreSQL "
+            "tooling."
+        ) from exc
+
+    if completed.returncode != 0:
+        raise BackupStageError(
+            f"Post-restore forward migration failed for target {target_identity} "
+            f"(exit {completed.returncode}); raw diagnostics are withheld."
+        )
+    return "Post-restore forward migration completed."
+
+
+def _safe_object_label(obj: Any) -> str:
+    """Return verified Django model/field metadata, never an instance's text."""
+    from django.db import models
+
+    if isinstance(obj, models.Field):
+        model = getattr(obj, "model", None)
+        if model is None:
+            # An unbound field (a check fixture, for example) has no verified
+            # model label.  Omit the prefix and keep the check id.
+            return ""
+        meta = model._meta
+        return f"{meta.app_label}.{meta.object_name}.{obj.name}"
+    if isinstance(obj, models.Model):
+        meta = obj._meta
+        return f"{meta.app_label}.{meta.object_name}"
+    if isinstance(obj, type) and issubclass(obj, models.Model):
+        # Django's standard model checks (for example models.E015) pass the
+        # model class itself, not an instance.
+        meta = obj._meta
+        return f"{meta.app_label}.{meta.object_name}"
+    return ""
+
+
+def _format_post_restore_check_message(message: Any) -> str:
+    """Render only the structural object/code; the read-only check has the text."""
+    label = _safe_object_label(message.obj)
+    prefix = f"{label}: " if label else ""
+    return (
+        f"{prefix}({message.id}) see the documented read-only check output "
+        "for the reason."
+    )
+
+
+def _run_post_restore_check(*, target_identity: str) -> str:
+    """Run Django's system checks under the serving connection and return output."""
+    from io import StringIO
+
+    from django.core.management import call_command
+    from django.core.management.base import SystemCheckError
+
+    check_stdout = StringIO()
+    check_stderr = StringIO()
+    try:
+        call_command(
+            "check",
+            stdout=check_stdout,
+            stderr=check_stderr,
+        )
+    except SystemCheckError:
+        # The exception carries rendered check text, not structured evidence.
+        # Re-run the framework and render only structural object/id fields;
+        # the read-only check carries the reason text.
+        from django.core import checks
+
+        try:
+            issues = checks.run_checks()
+        except Exception:
+            issues = []
+        serious = [
+            message
+            for message in issues
+            if message.is_serious() and not message.is_silenced()
+        ]
+        message = f"Post-restore system check failed for target {target_identity}."
+        if serious:
+            message += "\n" + "\n".join(
+                _format_post_restore_check_message(item) for item in serious
+            )
+        raise BackupStageError(message) from None
+    except Exception:
+        raise BackupStageError(
+            f"Post-restore system check failed for target {target_identity}; "
+            "run the documented read-only checks for the diagnosis."
+        ) from None
+    # Warning-only output is not rendered: a check's free text is untrusted
+    # even when the command exits successfully.
+    return "System check passed; run `manage.py check` for any warnings."
+
+
 @_register
 def execute_database_restore(
     snapshot_report: dict[str, Any],
     *,
     allow_production: bool = False,
+    allow_restore: bool = False,
+    source_lost_confirmation: str | None = None,
 ) -> dict[str, Any]:
-    """Execute a guarded database restore, then run migrate and check.
+    """Execute a guarded database restore, advance it, replay purges, then check.
 
+    The forward migration runs inside the restore's lifecycle lease, in a fresh
+    privileged command process bound to the restored target, before the DR
+    engine re-applies the target's recorded purges and persists the artifact
+    metadata against the restored schema.  The system check runs in the serving
+    process under the restricted runtime role after the restore returns.
     Returns a dict with restore/migrate/check status messages.
-    """
-    from django.core.management import call_command
 
+    *allow_restore* is the owning module's destructive-restore decision for
+    this request; omitting it refuses execution outside local ``DEBUG``.
+    *source_lost_confirmation* is the typed acknowledgement of the recorded
+    source database's name when that database is permanently lost; it is never
+    implied by another flag.
+    """
     from quickscale_core.dr_engine.orchestration import restore_backup_source
 
     authoritative_dump = snapshot_report.get("authoritative_dump") or {}
     restore_file = str(authoritative_dump.get("local_path") or "").strip()
     confirmation_value = str(snapshot_report.get("confirmation_value") or "").strip()
     if not restore_file or not confirmation_value:
-        raise BackupError(
-            f"Snapshot '{snapshot_report.get('snapshot_id', 'unknown')}' "
-            "is missing its authoritative restore file metadata."
+        raise BackupConfigurationError(
+            "Snapshot report is missing its authoritative restore file metadata."
         )
 
     (
         recorded_manifest_version,
         recorded_project_migration_hashes,
     ) = _recorded_manifest_identity_from_report(snapshot_report)
+    guarded_connections: list[Any] = []
+    post_restore: dict[str, str] = {}
+
+    def _advance_restored_schema() -> None:
+        """Migrate the restored target before purge replay touches its models."""
+        target_connection = _resolve_post_restore_target(guarded_connections)
+        target_identity = _restore_target_identity(target_connection)
+        post_restore["target_identity"] = target_identity
+        post_restore["migrate_message"] = _run_post_restore_migration(
+            target_connection,
+            target_identity=target_identity,
+        )
+
     restore_result = restore_backup_source(
         file_path=restore_file,
         confirmation=confirmation_value,
         dry_run=False,
         allow_production=allow_production,
+        allow_restore=allow_restore,
         recorded_migration_hashes=_recorded_migration_hashes_from_report(
             snapshot_report
         ),
         recorded_manifest_version=recorded_manifest_version,
         recorded_project_migration_hashes=recorded_project_migration_hashes,
+        recorded_source_metadata=_recorded_source_metadata_from_report(snapshot_report),
+        recovery_point=_recovery_point_from_report(snapshot_report),
         allow_forward=True,
+        source_lost_confirmation=source_lost_confirmation,
+        guarded_connection_observer=guarded_connections.append,
+        post_restore=_advance_restored_schema,
     )
 
-    # Run post-restore migration and health check.
-    from io import StringIO
-
-    migrate_buffer = StringIO()
-    call_command("migrate", "--noinput", stdout=migrate_buffer)
-    migrate_message = migrate_buffer.getvalue().strip()
-
-    check_buffer = StringIO()
-    call_command("check", stdout=check_buffer)
-    check_message = check_buffer.getvalue().strip()
+    # The forward migration already ran inside the restore, so purge replay and
+    # artifact persistence saw the advanced schema.  The health check runs in
+    # the serving process under the intended role, bound to the same target.
+    target_identity = post_restore.get("target_identity")
+    if target_identity is None:
+        target_connection = _resolve_post_restore_target(guarded_connections)
+        target_identity = _restore_target_identity(target_connection)
+    check_message = _run_post_restore_check(target_identity=target_identity)
+    migrate_message = post_restore.get("migrate_message", "")
 
     return {
         "status": "completed",
@@ -451,7 +709,9 @@ def restore_backup(
     confirmation: str,
     dry_run: bool = False,
     allow_production: bool = False,
+    allow_restore: bool = False,
     resolution_mode: Any | None = None,
+    source_lost_confirmation: str | None = None,
 ) -> dict[str, Any]:
     """Validate or execute a guarded restore from one of three source types.
 
@@ -460,7 +720,11 @@ def restore_backup(
     When *resolution_mode* is ``None`` (the default), the underlying
     ``restore_backup_source`` uses its own default
     (``REMOTE_FALLBACK``).  Pass ``LOCAL_ONLY`` to forbid remote
-    materialization.
+    materialization.  *allow_restore* is the owning module's
+    destructive-restore decision for this request; omitting it refuses
+    execution outside local ``DEBUG``.  *source_lost_confirmation* is the
+    typed acknowledgement of the recorded source database's name when that
+    database is permanently lost.
     """
     from quickscale_core.dr_engine.recovery import RestoreSourceResolutionMode
     from quickscale_core.dr_engine.orchestration import restore_backup_source
@@ -480,7 +744,9 @@ def restore_backup(
         confirmation=confirmation,
         dry_run=dry_run,
         allow_production=allow_production,
+        allow_restore=allow_restore,
         resolution_mode=resolution_mode,
+        source_lost_confirmation=source_lost_confirmation,
     )
 
     return {

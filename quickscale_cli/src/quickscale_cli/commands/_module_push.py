@@ -12,6 +12,7 @@ import click
 from quickscale_cli.cli_help import QuickScaleCommand
 from quickscale_cli.commands._module_shared import _LazyModuleChoice
 
+import quickscale_cli.commands.interaction as _interaction
 import quickscale_core.utils.git_errors as _git_errors
 import quickscale_core.project_state_manager as _project_state_manager
 import quickscale_core.utils.git_subtree as _git_subtree
@@ -113,9 +114,11 @@ def push(module: str, branch: str, remote: str) -> None:
         click.echo(f"   Remote: {remote}")
 
         # Confirm push
-        if not click.confirm("\n❓ Continue with push?"):
-            click.echo("❌ Push cancelled")
-            return
+        _interaction.confirm_or_cancel(
+            "\n❓ Continue with push?",
+            default=False,
+            cancelled_message="❌ Push cancelled",
+        )
 
         # Push subtree
         click.echo(f"\n🚀 Pushing to {branch}...")
@@ -129,6 +132,8 @@ def push(module: str, branch: str, remote: str) -> None:
         click.echo("  2. Describe your changes and submit for review")
         click.echo("  3. After merge, the split branch will auto-update")
 
+    except click.Abort:
+        raise
     except _git_errors.GitError as e:
         click.secho(f"❌ Git error: {e}", fg="red", err=True)
         click.echo(

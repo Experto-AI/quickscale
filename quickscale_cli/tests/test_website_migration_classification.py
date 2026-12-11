@@ -1,6 +1,6 @@
 """Behavioral tests for the donor-file classification preflight.
 
-SA214 slice (b): every donor file must land in exactly one migration class
+slice: every donor file must land in exactly one migration class
 before any mutation, and an unmatched file blocks the run. The recipient is
 the current-release reference scaffold; generated identity text is normalized
 before content comparison.
@@ -32,15 +32,18 @@ from quickscale_devtools.website_migration import (
     run_website_migration,
     run_website_migration_cli,
 )
+from test_website_migration import _docker_verification_result
 
 
-def _generate_project(root: Path, slug: str) -> Path:
+def _generate_project(root: Path, slug: str, modules: list[str] | None = None) -> Path:
     """Generate a real QuickScale project with applied-state records."""
     project = root / slug
     previous_skip_lock = os.environ.get("QS_SKIP_POETRY_LOCK")
     os.environ["QS_SKIP_POETRY_LOCK"] = "1"
     try:
-        ProjectGenerator(theme="showcase_react").generate(slug, project)
+        ProjectGenerator(theme="showcase_react", selected_modules=modules).generate(
+            slug, project
+        )
     finally:
         if previous_skip_lock is None:
             os.environ.pop("QS_SKIP_POETRY_LOCK", None)
@@ -140,12 +143,82 @@ def test_pristine_generated_donor_classifies_every_file(tmp_path, generated_pair
     assert {
         "manage.py",
         "beta_site/settings/base.py",
-        "frontend/src/App.tsx",
-        "templates/index.html",
+        "frontend/src/analytics.ts",
+        "templates/dashboard.html",
     } <= set(classification.generated_untouched)
     check = _classification_check(report)
     assert check.status == "passed"
     assert "generated-untouched" in check.detail
+
+
+_ISLAND_SHIM = "frontend/src/islands/quickscale/qs-blog-reading-progress.ts"
+
+
+def test_generated_island_shim_classifies_as_generated_output(tmp_path):
+    """A generated donor shim is generated output, never project-owned."""
+    donor = _generate_project(tmp_path / "donor-root", "beta-site", modules=["blog"])
+    recipient = _generate_project(
+        tmp_path / "recipient-root", "beta-site", modules=["blog"]
+    )
+
+    report = _plan(donor, recipient)
+
+    assert report.status == "ready", report.blockers
+    classification = _classification(report)
+    assert _ISLAND_SHIM in classification.generated_untouched
+    assert _ISLAND_SHIM not in classification.project_owned
+    assert classification.generated_customized == []
+    assert classification.unclassified == []
+
+
+def test_edited_island_shim_classifies_generated_customized(tmp_path):
+    """A donor edit to a managed shim is generated-customized, not project-owned."""
+    donor = _generate_project(tmp_path / "donor-root", "beta-site", modules=["blog"])
+    recipient = _generate_project(
+        tmp_path / "recipient-root", "beta-site", modules=["blog"]
+    )
+    shim = donor / _ISLAND_SHIM
+    shim.write_text(shim.read_text() + "\n// donor edit\n")
+
+    report = _plan(donor, recipient)
+
+    assert report.status == "ready", report.blockers
+    classification = _classification(report)
+    assert _ISLAND_SHIM in classification.generated_customized
+    assert _ISLAND_SHIM not in classification.project_owned
+
+
+def test_island_shim_without_a_recipient_counterpart_is_generated_customized(
+    tmp_path,
+):
+    """A donor shim the recipient no longer generates still stays generated."""
+    donor = _generate_project(tmp_path / "donor-root", "beta-site", modules=["blog"])
+    recipient = _generate_project(tmp_path / "recipient-root", "beta-site")
+
+    report = _plan(donor, recipient)
+
+    assert report.status == "ready", report.blockers
+    classification = _classification(report)
+    assert _ISLAND_SHIM in classification.generated_customized
+    assert _ISLAND_SHIM not in classification.project_owned
+
+
+def test_project_owned_island_stays_project_owned(tmp_path, generated_pair):
+    """A project's own island is not a managed dynamic output."""
+    donor, recipient = _copy_pair(tmp_path, generated_pair)
+    project_island = donor / "frontend" / "src" / "islands" / "property-map.tsx"
+    project_island.write_text("export const propertyMap = true\n")
+
+    report = _plan(donor, recipient)
+
+    assert report.status == "ready", report.blockers
+    classification = _classification(report)
+    assert "frontend/src/islands/property-map.tsx" in classification.project_owned
+    assert (
+        "frontend/src/islands/property-map.tsx"
+        not in classification.generated_untouched
+    )
+    assert classification.unclassified == []
 
 
 def test_modified_generated_file_classifies_generated_customized(
@@ -169,6 +242,7 @@ def test_donor_only_package_and_frontend_files_classify_project_owned(
 ):
     """Donor-only files under recognized roots are project-owned, never blocked."""
     donor, recipient = _copy_pair(tmp_path, generated_pair)
+    (donor / "frontend" / "src" / "lib").mkdir(parents=True)
     (donor / "frontend" / "src" / "lib" / "propertyApi.ts").write_text(
         "export const api = '/api/properties/';\n"
     )
@@ -252,6 +326,8 @@ def test_donor_documentation_and_tooling_paths_classify(tmp_path, generated_pair
         ".tmp": donor / ".tmp" / "test_unit" / "coverage.xml",
         ".claude": donor / ".claude" / "settings.local.json",
         "coverage.xml": donor / "coverage.xml",
+        "logs": donor / "logs" / "django.log",
+        ".migration_diff.json": donor / ".migration_diff.json",
     }
     for relative, path in artifacts.items():
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -267,9 +343,14 @@ def test_donor_documentation_and_tooling_paths_classify(tmp_path, generated_pair
         "docs/design.md",
         "roadmap.md",
     } <= set(classification.project_owned)
-    assert {"coverage.xml", ".tmp", ".pnpm-store", ".claude"} <= set(
-        classification.build_artifacts
-    )
+    assert {
+        "coverage.xml",
+        ".tmp",
+        ".pnpm-store",
+        ".claude",
+        "logs",
+        ".migration_diff.json",
+    } <= set(classification.build_artifacts)
 
 
 def test_build_artifacts_are_never_classified_as_content(tmp_path, generated_pair):
@@ -320,6 +401,31 @@ def test_identity_normalization_keeps_generated_files_untouched(
     assert "manage.py" in classification.generated_untouched
     assert "beta_site/settings/base.py" in classification.generated_untouched
     assert classification.unclassified == []
+
+
+def test_identity_normalization_keeps_fixed_seo_prose_named_like_the_slug(
+    tmp_path,
+):
+    """A slug equal to the fixed SEO prose does not hide or invent an edit."""
+    donor = _generate_project(tmp_path / "donor-root", "donor")
+    recipient = _generate_project(tmp_path / "recipient-root", "starter")
+
+    report = _plan(donor, recipient)
+
+    assert report.status == "ready", report.blockers
+    classification = _classification(report)
+    assert classification.generated_customized == []
+
+    donor_views = donor / "donor" / "views.py"
+    donor_views.write_text(
+        donor_views.read_text().replace(
+            "The starter dashboard for donor.",
+            "A tailored dashboard for donor.",
+        )
+    )
+    report = _plan(donor, recipient)
+    classification = _classification(report)
+    assert "donor/views.py" in classification.generated_customized
 
 
 def test_directory_symlink_in_donor_blocks_the_inventory(tmp_path, generated_pair):
@@ -390,34 +496,6 @@ def test_iterate_inventory_blocks_before_replacing_the_recipient(
     def fake_run(argv: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
         command = tuple(argv)  # type: ignore[arg-type]
         calls.append(command)
-        if command[:2] == ("docker", "inspect"):
-            if command[3] == "{{.State.Health.Status}}":
-                return subprocess.CompletedProcess(
-                    command, 0, stdout="healthy", stderr=""
-                )
-            if "Config.Env" in command[3]:
-                return subprocess.CompletedProcess(
-                    command,
-                    0,
-                    stdout=json.dumps(
-                        [
-                            "POSTGRES_DB=app",
-                            "POSTGRES_USER=postgres",
-                            "POSTGRES_PASSWORD=postgres",
-                        ]
-                    ),
-                    stderr="",
-                )
-            if "NetworkSettings.Ports" in command[3]:
-                return subprocess.CompletedProcess(
-                    command,
-                    0,
-                    stdout=json.dumps(
-                        {"5432/tcp": [{"HostIp": "127.0.0.1", "HostPort": "55000"}]}
-                    ),
-                    stderr="",
-                )
-            return subprocess.CompletedProcess(command, 0, stdout="true", stderr="")
         return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
@@ -507,34 +585,8 @@ def test_iterate_execution_classifies_the_regenerated_recipient(
         command = tuple(argv)  # type: ignore[arg-type]
         if command[:2] == ("quickscale", "apply"):
             shutil.copytree(template, Path(str(kwargs["cwd"])), dirs_exist_ok=True)
-        if command[:2] == ("docker", "inspect"):
-            if command[3] == "{{.State.Health.Status}}":
-                return subprocess.CompletedProcess(
-                    command, 0, stdout="healthy", stderr=""
-                )
-            if "Config.Env" in command[3]:
-                return subprocess.CompletedProcess(
-                    command,
-                    0,
-                    stdout=json.dumps(
-                        [
-                            "POSTGRES_DB=app",
-                            "POSTGRES_USER=postgres",
-                            "POSTGRES_PASSWORD=postgres",
-                        ]
-                    ),
-                    stderr="",
-                )
-            if "NetworkSettings.Ports" in command[3]:
-                return subprocess.CompletedProcess(
-                    command,
-                    0,
-                    stdout=json.dumps(
-                        {"5432/tcp": [{"HostIp": "127.0.0.1", "HostPort": "55000"}]}
-                    ),
-                    stderr="",
-                )
-            return subprocess.CompletedProcess(command, 0, stdout="true", stderr="")
+        if command[:1] == ("docker",):
+            return _docker_verification_result(command)
         return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
@@ -558,6 +610,8 @@ def test_artifact_path_rules_keep_env_example_as_emitted_content():
     assert _is_build_artifact("frontend/dist/assets/app.js")
     assert _is_build_artifact("modules/auth/__pycache__/apps.cpython-314.pyc")
     assert _is_build_artifact("media/photo.jpg")
+    assert _is_build_artifact("logs/django.log")
+    assert _is_build_artifact(".migration_diff.json")
     assert not _is_build_artifact("frontend/src/lib/utils.ts")
     assert not _is_build_artifact("quickscale.yml")
     assert not _is_build_artifact("beta_site/settings/base.py")

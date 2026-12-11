@@ -17,6 +17,7 @@ from scripts.module_conventions.core import (
     _literal,
     _parse,
     _string_assignments,
+    module_stems,
 )
 
 
@@ -63,39 +64,50 @@ def _session_literal_keys(tree: ast.Module) -> list[tuple[int, str]]:
     return found
 
 
-def _shared_stem_file_violations(module: Module, tree: ast.Module, stem: str) -> list[str]:
+def _shared_stem_file_violations(
+    module: Module, tree: ast.Module, stems: tuple[str, str]
+) -> list[str]:
     """Return rule 33's database-function and session-constant violations."""
     violations: list[str] = []
+    function_prefixes = tuple(f"{stem}_" for stem in stems)
+    session_prefixes = tuple(f"{stem}:" for stem in stems)
     for name, value in _string_assignments(tree).items():
-        if name.endswith("FUNC_NAME") and not value.startswith(f"{stem}_"):
+        if name.endswith("FUNC_NAME") and not value.startswith(function_prefixes):
             violations.append(
-                f"rule 33: {module.name}: database function {name} lacks the {stem}_ stem"
+                f"rule 33: {module.name}: database function {name} lacks the {stems[0]}_ stem"
             )
-        if name.endswith("SESSION_KEY") and not value.startswith(f"{stem}:"):
-            violations.append(f"rule 33: {module.name}: session key {name} lacks the {stem}: stem")
+        if name.endswith("SESSION_KEY") and not value.startswith(session_prefixes):
+            violations.append(
+                f"rule 33: {module.name}: session key {name} lacks the {stems[0]}: stem"
+            )
         match = re.search(r"CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+([A-Za-z0-9_]+)", value)
-        if match and not match.group(1).startswith(f"{stem}_"):
+        if match and not match.group(1).startswith(function_prefixes):
             violations.append(
                 f"rule 33: {module.name}: database function {match.group(1)!r} "
-                f"lacks the {stem}_ stem"
+                f"lacks the {stems[0]}_ stem"
             )
     return violations
 
 
-def _session_literal_violations(module: Module, rel: str, tree: ast.Module, stem: str) -> list[str]:
+def _session_literal_violations(
+    module: Module, rel: str, tree: ast.Module, stems: tuple[str, str]
+) -> list[str]:
     """Return rule 33's violations for literal session keys."""
     violations: list[str] = []
+    prefixes = tuple(f"{stem}:" for stem in stems)
     for lineno, key in _session_literal_keys(tree):
-        if not key.startswith(f"{stem}:"):
+        if not key.startswith(prefixes):
             violations.append(
-                f"rule 33: {module.name}: {rel}:{lineno} session key {key!r} lacks the {stem}: stem"
+                f"rule 33: {module.name}: {rel}:{lineno} session key {key!r} "
+                f"lacks the {stems[0]}: stem"
             )
     return violations
 
 
-def _lock_key_violations(module: Module, tree: ast.Module, stem: str) -> list[str]:
+def _lock_key_violations(module: Module, tree: ast.Module, stems: tuple[str, str]) -> list[str]:
     """Return rule 33's violations for advisory-lock key prefixes."""
     violations: list[str] = []
+    prefixes = tuple(f"{stem}:" for stem in stems)
     for node in ast.walk(tree):
         if not isinstance(node, ast.FunctionDef):
             continue
@@ -108,10 +120,10 @@ def _lock_key_violations(module: Module, tree: ast.Module, stem: str) -> list[st
             if not isinstance(first, ast.Constant) or not isinstance(first.value, str):
                 continue
             prefix = first.value.split("{", 1)[0]
-            if prefix and not prefix.startswith(f"{stem}:"):
+            if prefix and not prefix.startswith(prefixes):
                 violations.append(
                     f"rule 33: {module.name}: advisory-lock key prefix {prefix!r} "
-                    f"lacks the {stem}: stem"
+                    f"lacks the {stems[0]}: stem"
                 )
     return violations
 
@@ -119,12 +131,12 @@ def _lock_key_violations(module: Module, tree: ast.Module, stem: str) -> list[st
 def rule_33_shared_stems(corpus: Corpus) -> list[str]:
     violations: list[str] = []
     for module in corpus.modules:
-        stem = f"quickscale_{module.name}"
+        stems = module_stems(module.name)
         for rel, text in module.files.items():
             if not rel.endswith(".py") or rel.startswith("migrations/"):
                 continue
             tree = _parse(text)
-            violations.extend(_shared_stem_file_violations(module, tree, stem))
-            violations.extend(_session_literal_violations(module, rel, tree, stem))
-            violations.extend(_lock_key_violations(module, tree, stem))
+            violations.extend(_shared_stem_file_violations(module, tree, stems))
+            violations.extend(_session_literal_violations(module, rel, tree, stems))
+            violations.extend(_lock_key_violations(module, tree, stems))
     return violations

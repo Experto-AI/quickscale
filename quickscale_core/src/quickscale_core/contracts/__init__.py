@@ -31,6 +31,21 @@ from quickscale_core.contracts.module_discovery import (
     discover_shipped_module_paths,
     validate_active_module_subset,
 )
+from quickscale_core.contracts.adoption_checks import (
+    CHECK_FAILED,
+    CHECK_NOT_APPLICABLE,
+    CHECK_PASSED,
+    ContentCheckResult,
+    check_applies,
+    check_contract_content,
+    check_manual_step_contents,
+    declared_core_version,
+    failed_content_checks,
+    logging_handler_filter_problems,
+    package_step_satisfied,
+    recorded_content_check_failures,
+    satisfied_package_step_ids,
+)
 from quickscale_core.contracts.module_options import (
     ANALYTICS_PROVIDER_POSTHOG,
     BACKUPS_REMOTE_ACCESS_KEY_ID_ENV_VAR_OPTION,
@@ -100,4 +115,18 @@ __all__ = [
     "STORAGE_SECRET_ACCESS_KEY_ENV_VAR_OPTION",
     # Sanitize dispatcher
     "sanitize_module_options",
+    # Contract content/hash adoption checks
+    "CHECK_FAILED",
+    "CHECK_NOT_APPLICABLE",
+    "CHECK_PASSED",
+    "ContentCheckResult",
+    "check_applies",
+    "check_contract_content",
+    "check_manual_step_contents",
+    "declared_core_version",
+    "failed_content_checks",
+    "logging_handler_filter_problems",
+    "package_step_satisfied",
+    "recorded_content_check_failures",
+    "satisfied_package_step_ids",
 ]

@@ -2,7 +2,7 @@
 # Do not edit by hand; `make check` fails when this file is not current.
 # Refresh with `poetry run python scripts/sync_ci_gate_jobs.py --write`.
 
-.PHONY: check-core-compat check-module-core-imports check-module-app-declaration check-org-context-primitives check-csrf-exempt check-commit-testimony check-project-contract-vintage frontend-proof smoke-install check-dependency-vulnerabilities check-security-static-analysis check-website-migration-smoke check-generated-deploy-posture check-generated-project-automation check-workflow-security check-secret-scanning check-module-conventions check-split-facade-imports quality check-migration-freeze check-security-negative-probes check-generated-workflow-lint check-migration-hashes release-check-module-seals
+.PHONY: check-core-compat check-module-core-imports check-module-app-declaration check-org-context-primitives check-csrf-exempt check-commit-testimony check-project-contract-vintage frontend-proof smoke-install check-dependency-vulnerabilities check-security-static-analysis check-website-migration-smoke check-generated-deploy-posture check-generated-project-automation check-workflow-security check-secret-scanning check-module-conventions check-split-facade-imports quality check-migration-freeze check-security-negative-probes check-generated-workflow-lint check-migration-hashes release-check-module-seals ui-snapshots
 
 # Check each module's quickscale_core imports against the current core API.
 # This verifies that every import from quickscale_core in a module's source
@@ -46,22 +46,26 @@ check-commit-testimony:
 # to any template the generator emits (the watched set derives from the
 # generator's emission mapping), a generator change that alters the emitted
 # file set, a change to a public module of quickscale_core.runtime (the runtime
-# surface every generated project imports), or a module manifest step whose
-# text changes without a new id requires a fresh adoption step id in the same
-# commit (the project declaration or the module manifest), so a generated-project
-# contract change cannot ship without its adoption steps.  A private
-# (underscore-prefixed) runtime module is an internal refactor and stays
-# outside the rule.
+# surface every generated project imports), a change under a shipped module's
+# runtime tree (quickscale_modules/<name>/src/, which reaches a project through
+# the embedded copy), or a module manifest step whose text changes without a
+# new id requires a fresh adoption step id in the same commit (the project
+# declaration or the module manifest), so a generated-project contract change
+# cannot ship without its adoption steps.  A runtime change may not declare
+# `informational`: a core runtime change is `package` or `manual`, while a
+# shipped module runtime change is `manual` and binds the module update through
+# a modules/<name>/ content target.  A private (underscore-prefixed) runtime
+# module is an internal refactor and stays outside the rule.
 check-project-contract-vintage:
 	@$(PYTHON) scripts/check_project_contract_vintage.py
 
-# Render showcase_react and prove the generated frontend toolchain without Docker
+# Render showcase_react, run the rendered lint proof used by branch CI, then prove the generated frontend toolchain without Docker
 frontend-proof:
+	@scripts/lint_frontend.sh
 	@scripts/frontend_proof.sh
 
-# Build wheels, install into throwaway venv outside source tree, and run
-# non-mutating CLI smoke tests (SA110 installed-artifact smoke gate).
-# Must run from the repository root with Poetry and a compatible Python.
+# Build wheels and install them into a throwaway venv, or install a verified release candidate from _QS_CANDIDATE_DIST_DIR/_QS_CANDIDATE_MANIFEST, then run non-mutating CLI smoke tests (SA110 installed-artifact smoke gate).
+# Source mode runs from the repository root with Poetry; candidate mode needs absolute paths plus packaging and poetry-core.
 smoke-install:
 	@scripts/smoke_install.sh
 
@@ -90,7 +94,7 @@ check-generated-deploy-posture:
 
 # Execute a freshly generated project's rendered CI test and migrate commands and image healthcheck inside the provisioned PostgreSQL profile
 check-generated-project-automation:
-	@if [ -n "$${QUICKSCALE_POSTGRES_LEASE:-}" ]; then scripts/provision_ci_postgres.sh run --profile restricted -- $(PYTHON) scripts/check_generated_project_automation.py; else QS_PROVISION_SCOPE= scripts/provision_ci_postgres.sh run --profile restricted -- $(PYTHON) scripts/check_generated_project_automation.py; fi
+	@if [ "$${GITHUB_ACTIONS:-}" = "true" ]; then $(PYTHON) scripts/check_generated_project_automation.py; elif [ -n "$${_QS_POSTGRES_LEASE:-}" ]; then scripts/provision_ci_postgres.sh run --profile restricted -- $(PYTHON) scripts/check_generated_project_automation.py; else _QS_PROVISION_SCOPE= scripts/provision_ci_postgres.sh run --profile restricted -- $(PYTHON) scripts/check_generated_project_automation.py; fi
 
 # Fail on any zizmor finding at medium severity and confidence or above: an
 # unpinned third-party `uses:` ref, or a workflow with no top-level
@@ -155,3 +159,7 @@ check-migration-hashes:
 # manual release-gate entry because seals are provisional until a release is cut.
 release-check-module-seals:
 	@$(PYTHON) scripts/check_module_seals.py
+
+# Compare every light/dark kit and generated-page PNG reference in the Playwright image pinned by quickscale_ui/tests/visual/pinned_image.txt. A seeded pixel drift fails; regenerate only with make ui-snapshots-update.
+ui-snapshots:
+	@scripts/ui_snapshots.sh check

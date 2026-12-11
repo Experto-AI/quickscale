@@ -19,6 +19,24 @@ declares, so no rule can be silently omitted.
 Each covered rule is enforced over the statically checkable clauses of the
 rule; SA215 extends the harness to the rules and clauses still open.
 
+The check also runs the ENV-naming guard (SA372 (c)): every environment read in
+shipped ``src/`` and in repo tooling follows the decided ``QS_`` product /
+``_QS_`` tooling split, retired ``QUICKSCALE_``, ``RUNTIME_*`` and
+``_DATABASE_`` names are refused outside refusal declarations, and
+``DATABASE_URL`` stays the only platform-provided exception.  The guard is
+repository-population code, not a Module Conventions rule number, so it runs
+beside the numbered rules and carries its own control cases in
+``scripts/tests_module_conventions/test_env_names.py``.
+
+The check also runs the retired-reference guard: each ``rule N`` citation in an
+authoritative document resolves to a heading in ``module_conventions.md`` (a
+retired rule is refused unless the line marks it retired), and the retired
+seam/client-hook identifiers are refused unless their paragraph marks them
+retired or compatibility-only.  The population is the **A**-marked documents
+``docs/index.md`` lists plus the index itself; historical contract text and
+release notes stay outside it.  Its control cases live in
+``scripts/tests_module_conventions/test_docs_references.py``.
+
 Exit codes:
     0: every covered rule's detector found no violation.
     1: one or more violations were found.
@@ -37,10 +55,13 @@ from pathlib import Path
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from scripts.module_conventions._env_names import (
+    env_name_violations,
+)
 from scripts.module_conventions.core import (
     CREDENTIAL_REFERENCE_NAMES,
     MODULE_LAYERS,
-    QUICKSCALE_ENV_VAR_DEFAULT_EXCEPTIONS,
+    QS_ENV_VAR_DEFAULT_EXCEPTIONS,
     AuthorityError,
     Corpus,
     Module,
@@ -71,7 +92,13 @@ from scripts.module_conventions.rules_dependencies import (
     rule_39_module_dependencies,
 )
 from scripts.module_conventions.rules_docs import (
+    DOCS_INDEX_RELATIVE_PATH,
+    RETIRED_IDENTIFIERS,
+    docs_reference_violations,
     rule_38_readme_content,
+)
+from scripts.module_conventions.rules_extensions import (
+    rule_52_extension_surfaces,
 )
 from scripts.module_conventions.rules_identity import (
     rule_2_identity_names,
@@ -110,13 +137,10 @@ from scripts.module_conventions.rules_redaction import (
     rule_48_replacement_values,
 )
 from scripts.module_conventions.rules_routes import (
-    THEME_SEAM_TEMPLATE,
-    THEME_SEAM_TEMPLATES,
     rule_7_urls,
     rule_8_templates,
     rule_9_http_apis,
     rule_19_authorization,
-    rule_31_theme_seam,
     rule_32_throttles,
 )
 from scripts.module_conventions.rules_settings import (
@@ -126,6 +150,9 @@ from scripts.module_conventions.rules_settings import (
     rule_30_settings_composition,
     rule_42_settings_snapshots,
     rule_43_optional_senders,
+)
+from scripts.module_conventions.rules_ui import (
+    rule_51_module_ui,
 )
 from scripts.module_conventions.rules_webhooks import (
     rule_26_webhooks,
@@ -138,17 +165,19 @@ __all__ = [
     "Corpus",
     "CONVENTIONS_DOC_RELATIVE_PATH",
     "DELEGATED_RULES",
+    "DOCS_INDEX_RELATIVE_PATH",
     "MODULE_LAYERS",
     "Module",
     "OPEN_RULES",
-    "QUICKSCALE_ENV_VAR_DEFAULT_EXCEPTIONS",
+    "QS_ENV_VAR_DEFAULT_EXCEPTIONS",
+    "RETIRED_IDENTIFIERS",
     "RULES",
-    "THEME_SEAM_TEMPLATE",
-    "THEME_SEAM_TEMPLATES",
     "check_conventions",
     "core_capabilities",
     "conventions_layer_table",
     "conventions_rule_numbers",
+    "docs_reference_violations",
+    "env_name_violations",
     "layer_table_findings",
     "load_corpus",
     "main",
@@ -173,7 +202,6 @@ __all__ = [
     "rule_28_file_names",
     "rule_29_test_names",
     "rule_2_identity_names",
-    "rule_31_theme_seam",
     "rule_32_throttles",
     "rule_33_shared_stems",
     "rule_34_name_references",
@@ -192,6 +220,8 @@ __all__ = [
     "rule_48_replacement_values",
     "rule_4_public_surface",
     "rule_50_notification_links",
+    "rule_51_module_ui",
+    "rule_52_extension_surfaces",
     "rule_5_dependency_direction",
     "rule_6_no_legacy_names",
     "rule_7_urls",
@@ -219,7 +249,8 @@ def main(argv: list[str] | None = None) -> int:
     delegated = "; ".join(f"{number} ({carrier})" for number, carrier in DELEGATED_RULES)
     print(
         f"All {len(RULES)} covered module conventions pass (rules {covered}); "
-        f"delegated: {delegated}."
+        f"delegated: {delegated}; the ENV-naming guard passes; the "
+        "retired-reference guard passes."
     )
     return 0
 

@@ -28,9 +28,12 @@ from quickscale_core.project_state import (
 )
 from quickscale_core.project_state_hashes import (
     DEFAULT_MANAGED_PROJECT_PATHS,
+    detect_managed_region_drift,
+    record_managed_region_hashes,
     resolve_managed_file_paths,
 )
 from quickscale_core.schema.state_schema import (
+    ManagedRegionRecord,
     ModuleState,
     ProjectState,
     QuickScaleState,
@@ -564,7 +567,7 @@ class TestDefaultManagedProjectPaths:
     def test_resolve_managed_file_paths_includes_module_outputs(
         self, tmp_path: Path
     ) -> None:
-        """Every module output under quickscale_managed/ is hash-tracked (SA316)."""
+        """Every module output under quickscale_managed/ is hash-tracked."""
         managed_root = tmp_path / "myapp" / "quickscale_managed"
         managed_root.mkdir(parents=True)
         (managed_root / "__init__.py").write_text("")
@@ -595,7 +598,7 @@ class TestDefaultManagedProjectPaths:
         assert not any("__pycache__" in path for path in paths)
 
     def test_every_manifest_output_falls_under_the_managed_root(self) -> None:
-        """A module's declared outputs are all inside the hashed directory (SA316)."""
+        """A module's declared outputs are all inside the hashed directory."""
         from quickscale_core.contracts.module_discovery import (
             discover_shipped_module_names,
         )
@@ -760,6 +763,48 @@ class TestStateManagerConsolidatedSections:
         assert record.hash == "abc123"
         assert record.applied_at == "2025-01-01T10:00:00"
 
+    def test_save_and_load_managed_regions(self, tmp_path: Path) -> None:
+        manager = StateManager(tmp_path)
+        state = QuickScaleState(
+            version="1",
+            project=ProjectState(slug="myapp", package="myapp", theme="showcase_react"),
+            managed_regions={
+                "Makefile::module make targets": ManagedRegionRecord(
+                    path="Makefile",
+                    region="module make targets",
+                    hash="abc123",
+                    applied_at="2025-01-01T10:00:00",
+                ),
+            },
+        )
+        manager.save(state)
+        loaded = manager.load()
+
+        assert loaded is not None
+        record = loaded.managed_regions["Makefile::module make targets"]
+        assert record.path == "Makefile"
+        assert record.region == "module make targets"
+        assert record.hash == "abc123"
+        assert record.applied_at == "2025-01-01T10:00:00"
+
+    def test_load_managed_regions_as_list(self, tmp_path: Path) -> None:
+        manager = StateManager(tmp_path)
+        manager.state_dir.mkdir(parents=True, exist_ok=True)
+        manager.state_file.write_text(
+            'version: "1"\n'
+            "project:\n"
+            "  slug: myapp\n"
+            "  package: myapp\n"
+            "  theme: showcase_react\n"
+            "managed_regions:\n"
+            "  - path: Makefile\n"
+            "    region: module make targets\n"
+            "    hash: abc123\n"
+        )
+        loaded = manager.load()
+        assert loaded is not None
+        assert loaded.managed_regions["Makefile::module make targets"].hash == "abc123"
+
     def test_load_legacy_state_without_consolidated_sections(
         self, tmp_path: Path
     ) -> None:
@@ -885,7 +930,7 @@ class TestProjectStateManagerReadThroughImport:
         manager = ProjectStateManager(tmp_path)
 
         # Write a legacy state.yml by hand: a save from the current CLI always
-        # writes the consolidated ``modules`` marker (SA207).
+        # writes the consolidated ``modules`` marker.
         quickscale_dir = tmp_path / ".quickscale"
         quickscale_dir.mkdir()
         (quickscale_dir / "state.yml").write_text(
@@ -918,7 +963,7 @@ class TestProjectStateManagerReadThroughImport:
         manager = ProjectStateManager(tmp_path)
 
         # Write a legacy state.yml by hand: a save from the current CLI always
-        # writes the consolidated ``modules`` marker (SA207).
+        # writes the consolidated ``modules`` marker.
         quickscale_dir = tmp_path / ".quickscale"
         quickscale_dir.mkdir()
         (quickscale_dir / "state.yml").write_text(
@@ -1322,7 +1367,7 @@ class TestStateManagerErrorPaths:
             del args, kwargs
             raise OSError("state read unavailable")
 
-        monkeypatch.setattr("builtins.open", _fail_open)
+        monkeypatch.setattr("quickscale_core.utils.regular_file.os.open", _fail_open)
 
         with pytest.raises(
             StateError, match="flushing consolidated sections"
@@ -1528,7 +1573,7 @@ class TestResolveAuthoritativeProjectMetadata:
     def test_raises_when_quickscale_yml_is_invalid(self, tmp_path: Path) -> None:
         """Raises ConfigValidationError when quickscale.yml is malformed.
 
-        SA18.6: validation errors propagate instead of returning None,
+        Validation errors propagate instead of returning None,
         making invalid config distinguishable from "no project here."
         """
         (tmp_path / "quickscale.yml").write_text("- invalid\n- list\n")
@@ -1573,7 +1618,7 @@ class TestMaterializeAuthoritativeState:
     def test_materialization_preserves_contract_and_adopted_steps(
         self, tmp_path: Path
     ) -> None:
-        """SA207: materialization must carry the recorded contract forward."""
+        """Materialization must carry the recorded contract forward."""
         (tmp_path / "quickscale.yml").write_text(
             "version: '1'\n"
             "project:\n"
@@ -2060,3 +2105,72 @@ class TestReadRawProjectTimestamps:
         )
         manager = ProjectStateManager(tmp_path)
         assert manager._read_raw_project_timestamps() is None
+
+
+class TestManagedRegionHashes:
+    """The managed-region hash surface mirrors managed-file drift."""
+
+    @staticmethod
+    def _write_makefile(root: Path, body: str = "RENDERED := content\n") -> None:
+        (root / "Makefile").write_text(
+            "USER_LINE := original\n"
+            "# QuickScale module make targets (managed)\n"
+            f"{body}"
+            "# End QuickScale module make targets\n"
+            "USER_TAIL := original\n",
+            encoding="utf-8",
+        )
+
+    def test_record_and_detect_region_body_drift(self, tmp_path: Path) -> None:
+        self._write_makefile(tmp_path)
+        records: dict[str, ManagedRegionRecord] = {}
+
+        recorded = record_managed_region_hashes(records, tmp_path)
+
+        key = "Makefile::module make targets"
+        assert recorded[key] == hashlib.sha256(b"RENDERED := content").hexdigest()
+        assert detect_managed_region_drift(tmp_path, records) == []
+
+        # An edit outside the managed region is user-owned, not drift.
+        makefile = tmp_path / "Makefile"
+        makefile.write_text(
+            makefile.read_text().replace("USER_LINE := original", "USER_LINE := edited")
+        )
+        assert detect_managed_region_drift(tmp_path, records) == []
+
+        # An edit inside the managed body is drift.
+        self._write_makefile(tmp_path, body="RENDERED := edited\n")
+        drift = detect_managed_region_drift(tmp_path, records)
+        assert [(entry.relative_path, entry.state) for entry in drift] == [
+            ("Makefile", "modified")
+        ]
+
+    def test_detect_reports_missing_and_malformed_markers(self, tmp_path: Path) -> None:
+        self._write_makefile(tmp_path)
+        records: dict[str, ManagedRegionRecord] = {}
+        record_managed_region_hashes(records, tmp_path)
+
+        (tmp_path / "Makefile").write_text("USER_LINE := original\n")
+        drift = detect_managed_region_drift(tmp_path, records)
+        assert [(entry.relative_path, entry.state) for entry in drift] == [
+            ("Makefile", "markers_missing")
+        ]
+
+        (tmp_path / "Makefile").write_text(
+            "# QuickScale module make targets (managed)\n"
+        )
+        drift = detect_managed_region_drift(tmp_path, records)
+        assert [(entry.relative_path, entry.state) for entry in drift] == [
+            ("Makefile", "markers_malformed")
+        ]
+
+    def test_record_drops_a_region_whose_pair_is_absent(self, tmp_path: Path) -> None:
+        self._write_makefile(tmp_path)
+        records: dict[str, ManagedRegionRecord] = {}
+        record_managed_region_hashes(records, tmp_path)
+        assert records
+
+        (tmp_path / "Makefile").write_text("USER_LINE := original\n")
+
+        assert record_managed_region_hashes(records, tmp_path) == {}
+        assert records == {}

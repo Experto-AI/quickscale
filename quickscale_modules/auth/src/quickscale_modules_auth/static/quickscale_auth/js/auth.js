@@ -4,8 +4,12 @@
  */
 
 document.addEventListener('DOMContentLoaded', function() {
-    // Auto-dismiss messages after 5 seconds
-    const messages = document.querySelectorAll('.alert');
+    // Auto-dismiss flash messages after 5 seconds. The legacy shell class and
+    // the kit message region are both matched so an older user-owned base.html
+    // and the kit partials behave the same.
+    const messages = document.querySelectorAll(
+        '.qs-shell-alert, #qs-messages .qs-alert'
+    );
     messages.forEach(function(message) {
         setTimeout(function() {
             message.style.opacity = '0';
@@ -43,6 +47,15 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         });
     }
+
+    // Confirm removal of a secondary email address
+    document.querySelectorAll('form[data-qs-auth-email-remove]').forEach(function(form) {
+        form.addEventListener('submit', function(e) {
+            if (!confirm('Do you really want to remove the selected email address?')) {
+                e.preventDefault();
+            }
+        });
+    });
 });
 
 /**
@@ -62,10 +75,14 @@ function calculatePasswordStrength(password) {
 
 /**
  * Update password strength indicator
+ *
+ * The colour states are token-backed Tailwind utilities, so the indicator
+ * needs no module stylesheet; ``@source`` scans this module folder and emits
+ * them for the generated project.
  */
 function updatePasswordStrength(field, strength) {
     // Remove existing indicator
-    let indicator = field.parentElement.querySelector('.password-strength');
+    let indicator = field.parentElement.querySelector('[data-qs-auth-strength]');
     if (indicator) {
         indicator.remove();
     }
@@ -73,17 +90,18 @@ function updatePasswordStrength(field, strength) {
     // Add new indicator
     if (field.value.length > 0) {
         indicator = document.createElement('div');
-        indicator.className = 'password-strength';
+        indicator.dataset.qsAuthStrength = '';
+        indicator.className = 'mt-2 text-sm';
 
         if (strength < 2) {
             indicator.textContent = '⚠️ Weak password';
-            indicator.classList.add('password-strength--weak');
+            indicator.classList.add('text-destructive');
         } else if (strength < 4) {
             indicator.textContent = '✓ Moderate password';
-            indicator.classList.add('password-strength--moderate');
+            indicator.classList.add('text-accent-foreground');
         } else {
             indicator.textContent = '✓ Strong password';
-            indicator.classList.add('password-strength--strong');
+            indicator.classList.add('text-primary');
         }
 
         field.parentElement.appendChild(indicator);

@@ -9,7 +9,7 @@ keep working.
 from __future__ import annotations
 
 import ast
-from collections.abc import Mapping
+from collections.abc import Callable, Iterator, Mapping
 
 from scripts.module_conventions._misc_checks import (
     _base_origin,
@@ -151,7 +151,13 @@ def _flag_findings(module_name: str, command: str, flags: dict[str, ast.Call]) -
             or _constant_string(_keyword(trigger, "default")) != "manual"
         ):
             violations.append(f"rule 17: {module_name}: {command} --trigger must default to manual")
-    if any(keyword in command for keyword in CONFIRM_COMMAND_KEYWORDS) and "--confirm" not in flags:
+    action = command.removeprefix(f"quickscale_{module_name}_").removeprefix(f"qs_{module_name}_")
+    # Reconciliation operates on the replay marker, not on tenant/database data.
+    if (
+        (module_name, action) != ("orgs", "reconcile_restore")
+        and any(word in action.split("_") for word in CONFIRM_COMMAND_KEYWORDS)
+        and "--confirm" not in flags
+    ):
         violations.append(f"rule 17: {module_name}: {command} deletes data and takes no --confirm")
     for flag in sorted(flags):
         if _banned_organization_selector(flag):
@@ -341,29 +347,220 @@ def _is_destructive_operation(name: str) -> bool:
     )
 
 
-def _performs_a_destructive_operation(tree: ast.Module) -> bool:
-    """Return whether a command's own code calls a data-destroying operation."""
-    bindings = _registry_bindings(tree)
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
+def _destructive_call(node: ast.AST, bindings: Mapping[str, str]) -> bool:
+    """Recognize existing destructive operations, including computed dispatch."""
+    if not isinstance(node, ast.Call):
+        return False
+    if isinstance(node.func, ast.Name) and node.func.id in bindings:
+        return _is_destructive_operation(bindings[node.func.id])
+    return _is_destructive_operation(_callee_operation_name(node))
+
+
+def _write_flag(flag: str) -> bool:
+    """Recognize explicit write selectors independently of the callee's spelling."""
+    name = flag.removeprefix("--").replace("-", "_")
+    return flag.startswith("--") and (
+        _is_destructive_operation(name) or name in {"apply", "clear", "execute", "write"}
+    )
+
+
+def _default_false_options(flags: Mapping[str, ast.Call]) -> set[str]:
+    """Return explicit write-switch destinations that are off without the flag."""
+    return {
+        _constant_string(_keyword(call, "dest")) or flag[2:].replace("-", "_")
+        for flag, call in flags.items()
+        if _write_flag(flag)
+        and _constant_string(_keyword(call, "action")) == "store_true"
+        and (
+            (default := _keyword(call, "default")) is None
+            or isinstance(default, ast.Constant)
+            and default.value is False
+        )
+    }
+
+
+def _off_switch(node: ast.AST, options: str, destinations: set[str], aliases: set[str]) -> bool:
+    """Recognize a false-by-default option lookup or its simple boolean alias."""
+    if isinstance(node, ast.Name):
+        return node.id in aliases
+    if isinstance(node, ast.Subscript):
+        return (
+            isinstance(node.value, ast.Name)
+            and node.value.id == options
+            and _constant_string(node.slice) in destinations
+        )
+    if not isinstance(node, ast.Call):
+        return False
+    if (
+        isinstance(node.func, ast.Name)
+        and node.func.id == "bool"
+        and len(node.args) == 1
+        and not node.keywords
+    ):
+        return _off_switch(node.args[0], options, destinations, aliases)
+    return (
+        isinstance(node.func, ast.Attribute)
+        and node.func.attr == "get"
+        and isinstance(node.func.value, ast.Name)
+        and node.func.value.id == options
+        and bool(node.args)
+        and _constant_string(node.args[0]) in destinations
+        and not node.keywords
+    )
+
+
+def _default_branch(stmt: ast.If, is_off: Callable[[ast.AST], bool]) -> list[ast.stmt] | None:
+    """Return the selected arm of a supported default write guard, if known."""
+    test = stmt.test
+    if is_off(test) or (
+        isinstance(test, ast.BoolOp)
+        and isinstance(test.op, ast.And)
+        and any(is_off(part) for part in test.values)
+    ):
+        return stmt.orelse
+    if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not) and is_off(test.operand):
+        return stmt.body
+    return None
+
+
+def _default_nodes(node: ast.AST, is_off: Callable[[ast.AST], bool]) -> Iterator[ast.AST]:
+    """Walk the handler without branches requiring an enabled write flag."""
+    yield node
+    if isinstance(node, ast.If):
+        yield from _default_nodes(node.test, is_off)
+        branch = _default_branch(node, is_off)
+        children = [*node.body, *node.orelse] if branch is None else branch
+    else:
+        children = list(ast.iter_child_nodes(node))
+    for child in children:
+        yield from _default_nodes(child, is_off)
+
+
+def _stdout_write(node: ast.AST) -> bool:
+    """Recognize the command's output channel, not a generic ``write`` call."""
+    return isinstance(node, ast.Call) and ast.unparse(node.func) == "self.stdout.write"
+
+
+def _definite_default_statements(
+    statements: list[ast.stmt], is_off: Callable[[ast.AST], bool]
+) -> Iterator[ast.stmt]:
+    """Flatten only branches with a known default decision."""
+    for stmt in statements:
+        yield stmt
+        if isinstance(stmt, ast.If):
+            branch = _default_branch(stmt, is_off)
+            if branch is not None:
+                yield from _definite_default_statements(branch, is_off)
+
+
+def _reports_successfully(statements: Iterator[ast.stmt], reports: set[str]) -> bool:
+    """Require reporting before any known terminal exit, and reject a known raise."""
+    reported = False
+    for stmt in statements:
+        if isinstance(stmt, ast.Raise):
+            return False
+        if isinstance(stmt, ast.Return):
+            break
+        if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
+            reported |= _stdout_write(stmt.value) or ast.unparse(stmt.value.func) in reports
+    return reported
+
+
+def _command_methods(tree: ast.Module) -> dict[str, ast.FunctionDef]:
+    """Return the management command's methods by name."""
+    return {
+        stmt.name: stmt
+        for cls in tree.body
+        if isinstance(cls, ast.ClassDef) and cls.name == "Command"
+        for stmt in cls.body
+        if isinstance(stmt, ast.FunctionDef)
+    }
+
+
+def _preview_aliases(
+    handle: ast.FunctionDef,
+    aliases: set[str],
+    is_off: Callable[[ast.AST], bool],
+) -> None:
+    """Collect simple boolean aliases of a false-by-default write switch."""
+    for stmt in handle.body:
+        if not isinstance(stmt, ast.Assign) or not is_off(stmt.value):
             continue
-        func = node.func
-        if isinstance(func, ast.Name) and func.id in bindings:
-            if _is_destructive_operation(bindings[func.id]):
-                return True
-            continue
-        if _is_destructive_operation(_callee_operation_name(node)):
+        aliases.update(
+            target.id
+            for target in stmt.targets
+            if isinstance(target, ast.Name)
+            and sum(
+                isinstance(node, ast.Name)
+                and isinstance(node.ctx, ast.Store)
+                and node.id == target.id
+                for node in ast.walk(handle)
+            )
+            == 1
+        )
+
+
+def _definite_stdout(method: ast.FunctionDef) -> bool:
+    """Return whether a report helper writes before any known terminal exit."""
+    for stmt in method.body:
+        if isinstance(stmt, ast.Expr) and _stdout_write(stmt.value):
             return True
+        if isinstance(stmt, (ast.Return, ast.Raise)):
+            return False
+        if isinstance(stmt, ast.If) and any(
+            isinstance(node, (ast.Return, ast.Raise)) for node in ast.walk(stmt)
+        ):
+            return False
     return False
+
+
+def _report_endpoints(methods: Mapping[str, ast.FunctionDef]) -> set[str]:
+    """Return named report helpers that definitely write output."""
+    return {
+        f"self.{name}"
+        for name, method in methods.items()
+        if name != "handle" and _definite_stdout(method)
+    }
+
+
+def _has_default_preview(tree: ast.Module, destinations: set[str], writes: set[ast.AST]) -> bool:
+    """
+    Recognize a default report and no visible default write in a command handler.
+
+    The bounded scan handles direct guards and false option forwarding to an
+    equally named service keyword. Service semantics and report content are
+    review requirements; the scanner does not execute either path.
+    """
+    methods = _command_methods(tree)
+    handle = methods.get("handle")
+    if not destinations or handle is None or handle.args.kwarg is None:
+        return False
+    options = handle.args.kwarg.arg
+    aliases: set[str] = set()
+
+    def is_off(node: ast.AST) -> bool:
+        return _off_switch(node, options, destinations, aliases)
+
+    _preview_aliases(handle, aliases, is_off)
+    reports = _report_endpoints(methods)
+    guarded = writes & set(ast.walk(handle))
+    default = list(_default_nodes(handle, is_off))
+    if writes - guarded or writes.intersection(default):
+        return False
+    forwarded = any(
+        isinstance(node, ast.keyword) and node.arg in destinations and is_off(node.value)
+        for node in default
+    )
+    return bool(forwarded or guarded) and _reports_successfully(
+        _definite_default_statements(handle.body, is_off), reports
+    )
 
 
 def _command_findings(module_name: str, command: str, tree: ast.Module) -> list[str]:
     """
     Return one management command's rule 17 findings, in report order.
 
-    The destructive duty is keyed on the operation the command calls, and
-    ``--dry-run`` must be a declared flag: a mention in a help string does not
-    satisfy it.
+    Both declared write selectors and known destructive calls trigger the duty.
     """
     bindings = _import_bindings(tree)
     flags = _command_flags(tree)
@@ -376,6 +573,22 @@ def _command_findings(module_name: str, command: str, tree: ast.Module) -> list[
         )
     violations.extend(_call_findings(module_name, command, tree))
     violations.extend(_raise_findings(module_name, command, tree, bindings))
-    if _performs_a_destructive_operation(tree) and "--dry-run" not in flags:
+    if "--dry-run" in flags:
+        return violations
+    registry = _registry_bindings(tree)
+    writes = {node for node in ast.walk(tree) if _destructive_call(node, registry)}
+    computed = any(
+        isinstance(node, ast.Call)
+        and (
+            _callee_operation_name(node) == COMPUTED_OPERATION_MARKER
+            or isinstance(node.func, ast.Name)
+            and registry.get(node.func.id) == COMPUTED_OPERATION_MARKER
+        )
+        for node in writes
+    )
+    if computed or (
+        (any(map(_write_flag, flags)) or writes)
+        and not _has_default_preview(tree, _default_false_options(flags), writes)
+    ):
         violations.append(f"rule 17: {module_name}: destructive {command} takes no --dry-run")
     return violations

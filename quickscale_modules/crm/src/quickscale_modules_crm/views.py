@@ -5,14 +5,26 @@ from typing import Any, cast
 from django.conf import settings
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
-from django.db.models import Case, CharField, Count, F, Q, QuerySet, Sum, Value, When
+from django.db.models import (
+    Case,
+    CharField,
+    Count,
+    Exists,
+    F,
+    OuterRef,
+    Q,
+    QuerySet,
+    Sum,
+    Value,
+    When,
+)
 from django.http import Http404, HttpRequest, HttpResponse
 from django.urls import reverse
 from django.views.generic import TemplateView
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
-from rest_framework.filters import OrderingFilter, SearchFilter
+from rest_framework.filters import SearchFilter
 from rest_framework.permissions import IsAuthenticated, SAFE_METHODS
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -22,10 +34,12 @@ from rest_framework.views import APIView
 from quickscale_core.runtime import (
     PlainListPagination,
     QuickscaleSessionAuthentication,
+    StableOrderingFilter,
 )
-from quickscale_modules_orgs.models import OrgRole
+from quickscale_modules_orgs.models import OrgRole, OrganizationMembership
 from quickscale_modules_orgs.permissions import HasOrgRole, OrgRoleMixin
 
+from . import services
 from .models import Company, Contact, ContactNote, Deal, DealNote, Stage, Tag
 from .serializers import (
     BulkMarkSerializer,
@@ -60,62 +74,6 @@ def _resolve_active_org(request: Request | HttpRequest) -> Any:
         return org
 
     raise PermissionDenied("Organization context is required for this route.")
-
-
-def _get_bulk_deal_queryset(
-    request: Request | HttpRequest, deal_ids: list[int]
-) -> QuerySet:
-    """Return the deal queryset for bulk actions, scoped to the active org."""
-    org = _resolve_active_org(request)
-    return Deal.all_objects.filter(organization_id=org.id, id__in=deal_ids)
-
-
-_TERMINAL_STAGE_DEFAULTS: dict[str, tuple[str, int]] = {
-    Stage.TerminalSemantic.WON: ("Closed-Won", 3),
-    Stage.TerminalSemantic.LOST: ("Closed-Lost", 4),
-}
-
-
-def _resolve_terminal_stage(
-    terminal_semantic: str, organization_id: int
-) -> Stage | None:
-    """Return the terminal stage for a semantic, scoped to the active org.
-
-    Phase 2 post-0006 contract — strictly same-org resolution:
-    1. Prefer a same-org row with a matching ``terminal_semantic``.
-    2. Fall back to a same-org row with the canonical stage name.
-    3. Return ``None`` (safe no-op) when no same-org target exists.
-    No NULL-owned or foreign-org fallback is used.
-    """
-    org_filter = Q(organization_id=organization_id)
-
-    # Step 1: same-org terminal stage by semantic.
-    terminal_stage = (
-        Stage.objects.filter(
-            org_filter,
-            terminal_semantic=terminal_semantic,
-        )
-        .order_by("order", "id")
-        .first()
-    )
-    if terminal_stage is not None:
-        return terminal_stage
-
-    # Step 2: same-org canonical stage name (no terminal_semantic required).
-    stage_name = _TERMINAL_STAGE_DEFAULTS[terminal_semantic][0]
-    terminal_stage = (
-        Stage.objects.filter(
-            org_filter,
-            name=stage_name,
-        )
-        .order_by("order", "id")
-        .first()
-    )
-    if terminal_stage is not None:
-        return terminal_stage
-
-    # Step 3: safe no-op — no same-org target available.
-    return None
 
 
 class CRMDashboardView(LoginRequiredMixin, OrgRoleMixin, TemplateView):
@@ -204,51 +162,51 @@ class CRMApiEnabledMixin:
     def initial(self, request: Request, *args: Any, **kwargs: Any) -> None:
         # Rule 3: the startup check has validated the declared value, so the
         # view reads it directly (and is never reached while it is missing).
-        if not settings.QUICKSCALE_CRM_API_ENABLED:
+        if not settings.QS_CRM_API_ENABLED:
             raise Http404
         APIView.initial(self, request, *args, **kwargs)
 
 
 class ContactPagination(PlainListPagination):
-    """Contact page size driven by QUICKSCALE_CRM_CONTACTS_PER_PAGE."""
+    """Contact page size driven by QS_CRM_CONTACTS_PER_PAGE."""
 
-    page_size_setting = "QUICKSCALE_CRM_CONTACTS_PER_PAGE"
+    page_size_setting = "QS_CRM_CONTACTS_PER_PAGE"
 
 
 class DealPagination(PlainListPagination):
-    """Deal page size driven by QUICKSCALE_CRM_DEALS_PER_PAGE."""
+    """Deal page size driven by QS_CRM_DEALS_PER_PAGE."""
 
-    page_size_setting = "QUICKSCALE_CRM_DEALS_PER_PAGE"
+    page_size_setting = "QS_CRM_DEALS_PER_PAGE"
 
 
 class TagPagination(PlainListPagination):
-    """Tag page size driven by QUICKSCALE_CRM_TAGS_PER_PAGE."""
+    """Tag page size driven by QS_CRM_TAGS_PER_PAGE."""
 
-    page_size_setting = "QUICKSCALE_CRM_TAGS_PER_PAGE"
+    page_size_setting = "QS_CRM_TAGS_PER_PAGE"
 
 
 class CompanyPagination(PlainListPagination):
-    """Company page size driven by QUICKSCALE_CRM_COMPANIES_PER_PAGE."""
+    """Company page size driven by QS_CRM_COMPANIES_PER_PAGE."""
 
-    page_size_setting = "QUICKSCALE_CRM_COMPANIES_PER_PAGE"
+    page_size_setting = "QS_CRM_COMPANIES_PER_PAGE"
 
 
 class StagePagination(PlainListPagination):
-    """Stage page size driven by QUICKSCALE_CRM_STAGES_PER_PAGE."""
+    """Stage page size driven by QS_CRM_STAGES_PER_PAGE."""
 
-    page_size_setting = "QUICKSCALE_CRM_STAGES_PER_PAGE"
+    page_size_setting = "QS_CRM_STAGES_PER_PAGE"
 
 
 class ContactNotePagination(PlainListPagination):
-    """Contact note page size driven by QUICKSCALE_CRM_CONTACT_NOTES_PER_PAGE."""
+    """Contact note page size driven by QS_CRM_CONTACT_NOTES_PER_PAGE."""
 
-    page_size_setting = "QUICKSCALE_CRM_CONTACT_NOTES_PER_PAGE"
+    page_size_setting = "QS_CRM_CONTACT_NOTES_PER_PAGE"
 
 
 class DealNotePagination(PlainListPagination):
-    """Deal note page size driven by QUICKSCALE_CRM_DEAL_NOTES_PER_PAGE."""
+    """Deal note page size driven by QS_CRM_DEAL_NOTES_PER_PAGE."""
 
-    page_size_setting = "QUICKSCALE_CRM_DEAL_NOTES_PER_PAGE"
+    page_size_setting = "QS_CRM_DEAL_NOTES_PER_PAGE"
 
 
 class CRMModelViewSet(CRMApiEnabledMixin, viewsets.ModelViewSet):
@@ -268,6 +226,13 @@ class CRMModelViewSet(CRMApiEnabledMixin, viewsets.ModelViewSet):
         )
         return [IsAuthenticated(), HasOrgRole(min_role)]
 
+    def perform_destroy(self, instance: Any) -> None:
+        """Delete through the module's service layer."""
+        services.delete_record(
+            organization=_resolve_active_org(self.request),
+            record=instance,
+        )
+
 
 class OrgScopedReadMixin(CRMModelViewSet):
     """Read-scoping seam for CRM primary resource querysets.
@@ -282,22 +247,15 @@ class OrgScopedReadMixin(CRMModelViewSet):
     _org_scope_field: str = "organization"
 
     def get_queryset(self) -> QuerySet:  # type: ignore[override]
-        """Return the queryset, scoped to the active org."""
-        # Use all_objects for the base queryset (operator escape hatch) when
-        # available.  Parent-derived models (ContactNote, DealNote) use the
-        # default manager.
-        model = self.queryset.model
-        base_manager = getattr(model, "all_objects", model.objects)
-        base_qs = base_manager.all()
+        """Return the queryset, scoped to the active org.
 
-        # Apply any select_related/prefetch_related from the original queryset.
-        if self.queryset.query.select_related:
-            base_qs = base_qs.select_related(*self.queryset.query.select_related)
-
-        # Scope to active org.
+        Clones the viewset's declared queryset (built from ``all_objects``)
+        so its full ``select_related``/``prefetch_related`` plan survives
+        scoping; the explicit tenant filter is the boundary.
+        """
         organization = _resolve_active_org(self.request)
         scope_filter = {f"{self._org_scope_field}_id": organization.id}
-        return base_qs.filter(**scope_filter)
+        return self.queryset.all().filter(**scope_filter)
 
 
 class CRMApiRootView(CRMApiEnabledMixin, APIRootView):
@@ -343,7 +301,7 @@ class TagViewSet(OrgScopedReadMixin):
     queryset = Tag.all_objects.all()
     serializer_class = TagSerializer
     pagination_class = TagPagination
-    filter_backends = [SearchFilter, OrderingFilter]
+    filter_backends = [SearchFilter, StableOrderingFilter]
     search_fields = ["name"]
     ordering_fields = ["name", "created_at"]
     ordering = ["name"]
@@ -355,11 +313,22 @@ class CompanyViewSet(OrgScopedReadMixin):
     queryset = Company.all_objects.all()
     serializer_class = CompanySerializer
     pagination_class = CompanyPagination
-    filter_backends = [SearchFilter, DjangoFilterBackend, OrderingFilter]
+    filter_backends = [SearchFilter, DjangoFilterBackend, StableOrderingFilter]
     search_fields = ["name", "industry"]
     filterset_fields = ["industry"]
     ordering_fields = ["name", "created_at"]
-    ordering = ["name"]
+    ordering = ["name", "pk"]
+
+    def get_queryset(self) -> QuerySet:  # type: ignore[override]
+        """Scope companies and annotate their same-org contact counts."""
+        organization_id = _resolve_active_org(self.request).id
+        queryset = super().get_queryset()
+        return queryset.annotate(
+            contact_count=Count(
+                "contacts",
+                filter=Q(contacts__organization_id=organization_id),
+            )
+        )
 
 
 class ContactViewSet(OrgScopedReadMixin):
@@ -367,11 +336,24 @@ class ContactViewSet(OrgScopedReadMixin):
 
     queryset = Contact.all_objects.select_related("company").prefetch_related("tags")
     pagination_class = ContactPagination
-    filter_backends = [SearchFilter, DjangoFilterBackend, OrderingFilter]
+    filter_backends = [SearchFilter, DjangoFilterBackend, StableOrderingFilter]
     search_fields = ["first_name", "last_name", "email", "company__name"]
     filterset_fields = ["status", "company", "tags"]
     ordering_fields = ["last_name", "first_name", "created_at", "last_contacted_at"]
-    ordering = ["last_name", "first_name"]
+    ordering = ["last_name", "first_name", "pk"]
+
+    def get_queryset(self) -> QuerySet:  # type: ignore[override]
+        """Scope contacts and annotate their same-org deal count on detail."""
+        queryset = super().get_queryset()
+        if getattr(self, "action", None) != "retrieve":
+            return queryset
+        organization_id = _resolve_active_org(self.request).id
+        return queryset.annotate(
+            deal_count=Count(
+                "deals",
+                filter=Q(deals__organization_id=organization_id),
+            )
+        )
 
     def get_serializer_class(self):
         """Use different serializers for list vs detail views"""
@@ -385,7 +367,7 @@ class ContactViewSet(OrgScopedReadMixin):
         contact = self.get_object()
 
         if request.method in SAFE_METHODS:
-            notes = contact.notes.all()
+            notes = contact.notes.all().order_by("-created_at", "pk")
             paginator = ContactNotePagination()
             page = paginator.paginate_queryset(notes, request, view=self)
             serializer = ContactNoteSerializer(page, many=True)
@@ -407,18 +389,20 @@ class StageViewSet(OrgScopedReadMixin):
     queryset = Stage.all_objects.all()
     serializer_class = StageSerializer
     pagination_class = StagePagination
-    filter_backends = [OrderingFilter]
+    filter_backends = [StableOrderingFilter]
     ordering_fields = ["order", "name"]
-    ordering = ["order"]
+    ordering = ["order", "pk"]
 
     def get_queryset(self) -> QuerySet:  # type: ignore[override]
-        """Scope stages to the active org.
-
-        The ``OrgScopedReadMixin.get_queryset`` already resolves the active org,
-        but ``StageViewSet`` overrides it to avoid the ``all_objects`` base.
-        """
-        organization = _resolve_active_org(self.request)
-        return Stage.all_objects.filter(organization_id=organization.id)
+        """Scope stages and annotate their same-org deal counts."""
+        organization_id = _resolve_active_org(self.request).id
+        queryset = super().get_queryset()
+        return queryset.annotate(
+            deal_count=Count(
+                "deals",
+                filter=Q(deals__organization_id=organization_id),
+            )
+        )
 
 
 class DealViewSet(OrgScopedReadMixin):
@@ -428,11 +412,26 @@ class DealViewSet(OrgScopedReadMixin):
         "contact", "contact__company", "stage", "owner"
     ).prefetch_related("tags")
     pagination_class = DealPagination
-    filter_backends = [SearchFilter, DjangoFilterBackend, OrderingFilter]
+    filter_backends = [SearchFilter, DjangoFilterBackend, StableOrderingFilter]
     search_fields = ["title", "contact__first_name", "contact__last_name"]
     filterset_fields = ["stage", "owner", "tags", "contact__company"]
     ordering_fields = ["title", "amount", "created_at", "expected_close_date"]
-    ordering = ["-created_at"]
+    ordering = ["-created_at", "pk"]
+
+    def get_queryset(self) -> QuerySet:  # type: ignore[override]
+        """Scope deals and annotate same-org owner membership for lists."""
+        queryset = super().get_queryset()
+        if getattr(self, "action", None) != "list":
+            return queryset
+        organization_id = _resolve_active_org(self.request).id
+        return queryset.annotate(
+            owner_is_member=Exists(
+                OrganizationMembership.objects.filter(
+                    organization_id=organization_id,
+                    user=OuterRef("owner"),
+                )
+            )
+        )
 
     def get_serializer_class(self):
         """Use different serializers for list vs detail views"""
@@ -446,7 +445,7 @@ class DealViewSet(OrgScopedReadMixin):
         deal = self.get_object()
 
         if request.method in SAFE_METHODS:
-            notes = deal.notes.all()
+            notes = deal.notes.all().order_by("-created_at", "pk")
             paginator = DealNotePagination()
             page = paginator.paginate_queryset(notes, request, view=self)
             serializer = DealNoteSerializer(page, many=True)
@@ -477,8 +476,11 @@ class DealViewSet(OrgScopedReadMixin):
         deal_ids = serializer.validated_data["deal_ids"]
         stage = serializer.validated_data["stage_id"]
 
-        scoped_qs = _get_bulk_deal_queryset(request, deal_ids)
-        updated = scoped_qs.update(stage=stage)
+        updated = services.update_deal_stages(
+            organization=_resolve_active_org(request),
+            deal_ids=deal_ids,
+            stage=stage,
+        )
 
         return Response(
             {"updated": updated, "stage": stage.name},
@@ -498,13 +500,10 @@ class DealViewSet(OrgScopedReadMixin):
 
         deal_ids = serializer.validated_data["deal_ids"]
 
-        org = _resolve_active_org(request)
-        won_stage = _resolve_terminal_stage(Stage.TerminalSemantic.WON, org.id)
-        if won_stage is None:
-            return Response({"updated": 0}, status=status.HTTP_200_OK)
-
-        scoped_qs = _get_bulk_deal_queryset(request, deal_ids)
-        updated = scoped_qs.update(stage=won_stage, probability=100)
+        updated = services.mark_deals_won(
+            organization=_resolve_active_org(request),
+            deal_ids=deal_ids,
+        )
 
         return Response({"updated": updated}, status=status.HTTP_200_OK)
 
@@ -521,13 +520,10 @@ class DealViewSet(OrgScopedReadMixin):
 
         deal_ids = serializer.validated_data["deal_ids"]
 
-        org = _resolve_active_org(request)
-        lost_stage = _resolve_terminal_stage(Stage.TerminalSemantic.LOST, org.id)
-        if lost_stage is None:
-            return Response({"updated": 0}, status=status.HTTP_200_OK)
-
-        scoped_qs = _get_bulk_deal_queryset(request, deal_ids)
-        updated = scoped_qs.update(stage=lost_stage, probability=0)
+        updated = services.mark_deals_lost(
+            organization=_resolve_active_org(request),
+            deal_ids=deal_ids,
+        )
 
         return Response({"updated": updated}, status=status.HTTP_200_OK)
 
@@ -537,13 +533,13 @@ class ContactNoteViewSet(OrgScopedReadMixin):
 
     _org_scope_field = "organization"
 
-    queryset = ContactNote.objects.select_related("contact", "created_by")
+    queryset = ContactNote.all_objects.select_related("contact", "created_by")
     serializer_class = ContactNoteSerializer
     pagination_class = ContactNotePagination
-    filter_backends = [DjangoFilterBackend, OrderingFilter]
+    filter_backends = [DjangoFilterBackend, StableOrderingFilter]
     filterset_fields = ["contact"]
     ordering_fields = ["created_at"]
-    ordering = ["-created_at"]
+    ordering = ["-created_at", "pk"]
 
 
 class DealNoteViewSet(OrgScopedReadMixin):
@@ -551,10 +547,10 @@ class DealNoteViewSet(OrgScopedReadMixin):
 
     _org_scope_field = "organization"
 
-    queryset = DealNote.objects.select_related("deal", "created_by")
+    queryset = DealNote.all_objects.select_related("deal", "created_by")
     serializer_class = DealNoteSerializer
     pagination_class = DealNotePagination
-    filter_backends = [DjangoFilterBackend, OrderingFilter]
+    filter_backends = [DjangoFilterBackend, StableOrderingFilter]
     filterset_fields = ["deal"]
     ordering_fields = ["created_at"]
-    ordering = ["-created_at"]
+    ordering = ["-created_at", "pk"]

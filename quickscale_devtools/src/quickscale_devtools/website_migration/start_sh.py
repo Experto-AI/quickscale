@@ -2,6 +2,7 @@
 
 from .constants import (
     _EXEC_SHELL_WORD,
+    _RUNTIME_URL_ALIAS_ASSIGNMENT,
     _SHELL_ENV_ASSIGNMENT,
     _SHELL_TEST_CLOSE,
     _SHELL_TEST_OPEN,
@@ -16,6 +17,10 @@ from .constants import (
     _START_SH_INLINE_FROM_IMPORTS,
     _START_SH_INLINE_IMPORTS,
     _STATIC_MANAGE_COMMAND,
+)
+from ._start_sh_env_contract import (
+    _PACKAGE_OWNED_SUBSTITUTION_ASSIGNMENT,
+    _is_package_owned_env_command,
 )
 from .settings_facade import _static_string_expression
 from .shell import (
@@ -49,7 +54,7 @@ def _validate_unmarked_manage_command(
     if _has_dynamic_env_assignment_name(launcher_path, line_number, active_line):
         raise ValueError(
             f"{launcher_path}:{line_number}: unable to verify a static literal "
-            "QUICKSCALE_PRIVILEGED_COMMAND/QUICKSCALE_NON_DB_COMMAND selector "
+            "QS_PRIVILEGED_COMMAND/QS_NON_DB_COMMAND selector "
             "because the manage.py environment prefix uses shell construction."
         )
 
@@ -59,7 +64,7 @@ def _validate_unmarked_manage_command(
         if command in selector_commands:
             raise ValueError(
                 f"{launcher_path}:{line_number}: python manage.py {command} must use "
-                "its required one-shot QUICKSCALE_*_COMMAND environment prefix."
+                "its required one-shot QS_*_COMMAND environment prefix."
             )
 
 
@@ -167,7 +172,7 @@ def _start_sh_logical_lines(
 def _validate_start_sh_command_substitutions(
     launcher_path: Path, line_number: int, logical_line: str
 ) -> None:
-    """Allow only the generated, read-only ``$(which python)`` substitution."""
+    """Allow only the generated read-only substitutions the launcher needs."""
     cursor = 0
     while True:
         start = logical_line.find("$(", cursor)
@@ -176,17 +181,29 @@ def _validate_start_sh_command_substitutions(
         if logical_line.startswith("$((", start):
             raise ValueError(
                 f"{launcher_path}:{line_number}: shell arithmetic expansion is outside "
-                "the static literal start.sh grammar for QUICKSCALE_PRIVILEGED_COMMAND/"
-                "QUICKSCALE_NON_DB_COMMAND validation."
+                "the static literal start.sh grammar for QS_PRIVILEGED_COMMAND/"
+                "QS_NON_DB_COMMAND validation."
             )
         depth = 1
         index = start + 2
+        quote_character: str | None = None
+        escaped = False
         while index < len(logical_line) and depth:
-            if logical_line.startswith("$(", index):
+            character = logical_line[index]
+            if escaped:
+                escaped = False
+            elif character == "\\" and quote_character != "'":
+                escaped = True
+            elif quote_character is not None:
+                if character == quote_character:
+                    quote_character = None
+            elif character in {'"', "'"}:
+                quote_character = character
+            elif logical_line.startswith("$(", index):
                 depth += 1
                 index += 2
                 continue
-            if logical_line[index] == ")":
+            elif character == ")":
                 depth -= 1
             index += 1
         if depth:
@@ -195,11 +212,11 @@ def _validate_start_sh_command_substitutions(
                 "outside the static literal start.sh grammar."
             )
         command = logical_line[start + 2 : index - 1].strip()
-        if command != "which python":
+        if command != "which python" and not _is_package_owned_env_command(command):
             raise ValueError(
                 f"{launcher_path}:{line_number}: command substitution {command!r} is "
                 "outside the static literal start.sh grammar for "
-                "QUICKSCALE_PRIVILEGED_COMMAND/QUICKSCALE_NON_DB_COMMAND validation."
+                "QS_PRIVILEGED_COMMAND/QS_NON_DB_COMMAND validation."
             )
         cursor = index
 
@@ -233,7 +250,7 @@ def _start_sh_segments(
                 raise ValueError(
                     f"{launcher_path}:{line_number}: shell operator {token!r} is "
                     "outside the static literal start.sh grammar for "
-                    "QUICKSCALE_PRIVILEGED_COMMAND/QUICKSCALE_NON_DB_COMMAND validation."
+                    "QS_PRIVILEGED_COMMAND/QS_NON_DB_COMMAND validation."
                 )
             if segment:
                 segments.append(segment)
@@ -286,8 +303,8 @@ def _validate_start_sh_python_import(
         raise ValueError(
             f"{launcher_path}:{line_number}: embedded Python import "
             f"{', '.join(rejected)!r} is outside the generated static payload "
-            "grammar for QUICKSCALE_PRIVILEGED_COMMAND/"
-            "QUICKSCALE_NON_DB_COMMAND validation."
+            "grammar for QS_PRIVILEGED_COMMAND/"
+            "QS_NON_DB_COMMAND validation."
         )
 
 
@@ -304,7 +321,7 @@ def _validate_start_sh_python_payload(
     except SyntaxError as exc:
         raise ValueError(
             f"{launcher_path}:{line_number}: embedded Python must parse statically; "
-            "QUICKSCALE_PRIVILEGED_COMMAND/QUICKSCALE_NON_DB_COMMAND validation "
+            "QS_PRIVILEGED_COMMAND/QS_NON_DB_COMMAND validation "
             f"cannot inspect the payload: {exc}"
         ) from exc
 
@@ -330,7 +347,7 @@ def _validate_start_sh_python_payload(
             raise ValueError(
                 f"{launcher_path}:{line_number}: embedded Python constructs a manage.py "
                 "operand outside a directly inspectable static literal "
-                "QUICKSCALE_PRIVILEGED_COMMAND/QUICKSCALE_NON_DB_COMMAND prefix."
+                "QS_PRIVILEGED_COMMAND/QS_NON_DB_COMMAND prefix."
             )
         if not isinstance(node, ast.Call):
             continue
@@ -347,8 +364,8 @@ def _validate_start_sh_python_payload(
             raise ValueError(
                 f"{launcher_path}:{line_number}: embedded Python call {call_name!r} "
                 "is outside the generated static payload grammar for "
-                "QUICKSCALE_PRIVILEGED_COMMAND/"
-                "QUICKSCALE_NON_DB_COMMAND validation."
+                "QS_PRIVILEGED_COMMAND/"
+                "QS_NON_DB_COMMAND validation."
             )
 
 
@@ -436,7 +453,7 @@ def _validate_start_sh_python_command(
     raise ValueError(
         f"{launcher_path}:{line_number}: Python script operand {rendered_operand!r} is "
         "outside the directly inspectable static literal start.sh grammar for "
-        "QUICKSCALE_PRIVILEGED_COMMAND/QUICKSCALE_NON_DB_COMMAND validation."
+        "QS_PRIVILEGED_COMMAND/QS_NON_DB_COMMAND validation."
     )
 
 
@@ -513,13 +530,41 @@ def _start_sh_executable_index(tokens: list[str], command_index: int) -> int | N
         command_index += 1
         while command_index < len(tokens):
             token = tokens[command_index]
-            if token.startswith("-") or _SHELL_ENV_ASSIGNMENT.fullmatch(token):
+            if (
+                token.startswith("-")
+                or _SHELL_ENV_ASSIGNMENT.fullmatch(token)
+                or token == _RUNTIME_URL_ALIAS_ASSIGNMENT
+            ):
                 command_index += 1
                 continue
             break
     if command_index >= len(tokens):
         return None
     return command_index
+
+
+_START_SH_UNSET_VARIABLES = frozenset(
+    {
+        "DATABASE_URL",
+        "DATABASE_PUBLIC_URL",
+        "QS_BACKUPS_DB_URL",
+        "QS_BACKUPS_SOURCE_DB_URL",
+    }
+)
+
+
+def _validate_start_sh_unset_command(
+    launcher_path: Path, line_number: int, tokens: list[str], executable_index: int
+) -> None:
+    """Accept only the shipped literal superuser-credential strip."""
+    variables = tokens[executable_index + 1 :]
+    if not variables or any(
+        variable not in _START_SH_UNSET_VARIABLES for variable in variables
+    ):
+        raise ValueError(
+            f"{launcher_path}:{line_number}: unset arguments {variables!r} are "
+            "outside the shipped credential-strip grammar."
+        )
 
 
 def _validate_start_sh_segment(
@@ -546,12 +591,16 @@ def _validate_start_sh_segment(
     if "$" in command or "`" in command or command_name not in _START_SH_COMMANDS:
         raise ValueError(
             f"{launcher_path}:{line_number}: command {command!r} is outside the static "
-            "literal start.sh grammar; QUICKSCALE_PRIVILEGED_COMMAND/"
-            "QUICKSCALE_NON_DB_COMMAND selectors and executable command positions "
+            "literal start.sh grammar; QS_PRIVILEGED_COMMAND/"
+            "QS_NON_DB_COMMAND selectors and executable command positions "
             "must be directly inspectable."
         )
     if command_name in {"python", "python3"}:
         _validate_start_sh_python_command(
+            launcher_path, line_number, tokens, executable_index
+        )
+    elif command_name == "unset":
+        _validate_start_sh_unset_command(
             launcher_path, line_number, tokens, executable_index
         )
 
@@ -567,9 +616,22 @@ def _validate_start_sh_grammar(launcher_path: Path, launcher_text: str) -> None:
                 f"{launcher_path}:{line_number}: backtick execution is outside the "
                 "static literal start.sh grammar."
             )
+        if logical_line.rstrip().endswith(("&&", "||", "|")):
+            raise ValueError(
+                f"{launcher_path}:{line_number}: a line ending in a shell control "
+                "operator is outside the static literal start.sh grammar for "
+                "QS_PRIVILEGED_COMMAND/QS_NON_DB_COMMAND validation."
+            )
         _validate_start_sh_command_substitutions(
             launcher_path, line_number, logical_line
         )
+        substitution_assignment = _PACKAGE_OWNED_SUBSTITUTION_ASSIGNMENT.fullmatch(
+            logical_line.strip()
+        )
+        if substitution_assignment is not None and _is_package_owned_env_command(
+            substitution_assignment.group("command")
+        ):
+            continue
         if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=\([^;&|`$]*\)", logical_line):
             continue
         if re.fullmatch(

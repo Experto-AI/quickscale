@@ -18,6 +18,7 @@ from scripts.module_conventions.core import (
     _literal,
     _parse,
     _string_assignments,
+    module_stems,
 )
 
 AMBIGUOUS_BINDING: tuple[str, ...] = ("*",)
@@ -368,15 +369,16 @@ def _datetime_now_violations(module: Module) -> list[str]:
 def _cache_key_violations(module: Module) -> list[str]:
     """Return rule 24's violations for cache keys outside the module prefix."""
     violations: list[str] = []
+    stems = module_stems(module.name)
+    prefixes = tuple(f"{stem}:" for stem in stems)
     for rel, text in module.files.items():
         if not rel.endswith(".py"):
             continue
         tree = _parse(text)
         for name, value in _string_assignments(tree).items():
-            if name.endswith("_CACHE_KEY") and not value.startswith(f"quickscale_{module.name}:"):
+            if name.endswith("_CACHE_KEY") and not value.startswith(prefixes):
                 violations.append(
-                    f"rule 24: {module.name}: cache key {name} lacks the "
-                    f"quickscale_{module.name}: stem"
+                    f"rule 24: {module.name}: cache key {name} lacks the {stems[0]}: stem"
                 )
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
@@ -390,7 +392,7 @@ def _cache_key_violations(module: Module) -> list[str]:
             if node.func.value.id != "cache" or not node.args:
                 continue
             key = _literal(node.args[0])
-            if isinstance(key, str) and not key.startswith(f"quickscale_{module.name}:"):
+            if isinstance(key, str) and not key.startswith(prefixes):
                 violations.append(
                     f"rule 24: {module.name}: {rel} cache key {key!r} lacks the module prefix"
                 )

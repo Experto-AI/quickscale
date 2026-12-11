@@ -8,7 +8,59 @@ from quickscale_core.generator import ProjectGenerator
 from quickscale_core.generator.generator import (
     REACT_THEME_SHARED_DJANGO_TEMPLATES,
 )
-from quickscale_core.runtime.seam import seam_modules, seam_path_names
+
+
+def _template_root() -> Path:
+    """Return the installed generator's template root."""
+    import quickscale_core
+
+    return Path(quickscale_core.__file__).parent / "generator" / "templates"
+
+
+def _shadowed_root_templates(template_dir: Path) -> list[str]:
+    """Return root templates whose emitted path a ``common/`` copy already claims.
+
+    Root templates under ``project_name/`` and ``github/`` emit to the package
+    and workflow directories, so a same-named ``common/`` copy is not a shadow.
+    """
+    common_dir = template_dir / "common"
+    shadowed: list[str] = []
+    for path in sorted(template_dir.rglob("*.j2")):
+        rel = path.relative_to(template_dir)
+        if rel.parts[0] in {"themes", "common", "project_name", "github"}:
+            continue
+        if (common_dir / rel).is_file():
+            shadowed.append(str(rel))
+    return shadowed
+
+
+def _admin_emit_path(source: str) -> str:
+    """Return the emitted project path for a shared admin source."""
+    return str(Path(source).relative_to("common").with_suffix(""))
+
+
+def _assert_admin_sources_resolve(template_root: Path) -> None:
+    """Assert the mapping prefers a theme copy, then the common source."""
+    from quickscale_core.generator import get_generator_emission_mapping
+
+    mapping = get_generator_emission_mapping(template_root, theme="showcase_react")
+    for source in REACT_THEME_SHARED_DJANGO_TEMPLATES:
+        relative = Path(source).relative_to("common")
+        theme_source = Path("themes/showcase_react") / relative
+        expected = (
+            str(theme_source) if (template_root / theme_source).is_file() else source
+        )
+        assert mapping[_admin_emit_path(source)] == expected
+
+
+def _assert_admin_source_layout(template_root: Path) -> None:
+    """Assert the common sources exist and no root copy shadows them."""
+    for source in REACT_THEME_SHARED_DJANGO_TEMPLATES:
+        assert (template_root / source).is_file(), source
+
+    root_admin_dir = template_root / "templates" / "admin"
+    assert not (root_admin_dir / "index.html.j2").exists()
+    assert not (root_admin_dir / "app_index.html.j2").exists()
 
 
 class TestThemeInitialization:
@@ -53,15 +105,17 @@ class TestThemeValidation:
 class TestThemeTemplateResolution:
     """Test theme-specific template path resolution"""
 
-    def test_common_template_fallback(self) -> None:
+    def test_common_template_fallback(self, tmp_path: Path) -> None:
         """_get_theme_template_path should fall back to common templates"""
-        generator = ProjectGenerator(theme="showcase_react")
+        template_dir = tmp_path / "templates"
+        (template_dir / "themes" / "showcase_react").mkdir(parents=True)
+        common_dir = template_dir / "common" / "templates" / "admin"
+        common_dir.mkdir(parents=True)
+        (common_dir / "index.html.j2").write_text("common")
 
-        # This template lives in common/templates/admin/ (not in any theme dir),
-        # so _get_theme_template_path should resolve it via the common fallback.
+        generator = ProjectGenerator(theme="showcase_react", template_dir=template_dir)
         path = generator._get_theme_template_path("templates/admin/index.html.j2")
-        assert "common" in path
-        assert "index.html.j2" in path
+        assert path == "common/templates/admin/index.html.j2"
 
 
 class TestProjectGenerationWithTheme:
@@ -75,12 +129,13 @@ class TestProjectGenerationWithTheme:
 
         generator.generate(project_name, output_path)
 
-        # Verify React frontend and templates exist
+        # Verify the build-time frontend and Django templates exist
         assert (output_path / "frontend" / "package.json").exists()
         assert (output_path / "frontend" / "vite.config.ts").exists()
-        assert (output_path / "frontend" / "src" / "App.tsx").exists()
+        assert (output_path / "frontend" / "src" / "analytics.ts").exists()
         assert (output_path / "templates" / "base.html").exists()
-        assert (output_path / "templates" / "index.html").exists()
+        assert (output_path / "templates" / "dashboard.html").exists()
+        assert not (output_path / "templates" / "index.html").exists()
 
         # Verify backend files exist
         assert (output_path / "manage.py").exists()
@@ -94,19 +149,16 @@ class TestProjectGenerationWithTheme:
 
         generator.generate(project_name, output_path)
 
-        # Verify frontend structure
+        # Verify the build-time frontend structure
         assert (output_path / "frontend" / "package.json").exists()
         assert (output_path / "frontend" / "vite.config.ts").exists()
-        assert (output_path / "frontend" / "src" / "App.tsx").exists()
+        assert (output_path / "frontend" / "src" / "index.css").exists()
+        assert (output_path / "frontend" / "src" / "alpine.ts").exists()
+        assert not (output_path / "frontend" / "src" / "App.tsx").exists()
 
-        # Verify utils.ts exists (CRITICAL for build)
-        assert (output_path / "frontend" / "src" / "lib" / "utils.ts").exists()
-
-        # Verify Django template for React exists (serves built assets)
-        assert (output_path / "templates" / "index.html").exists()
-        index_html = (output_path / "templates" / "index.html").read_text()
-        assert "{% load static quickscale_seam %}" in index_html
-        assert "{% static 'frontend/assets/index.js' %}" in index_html
+        # Verify the Django-rendered theme pages exist
+        assert (output_path / "templates" / "dashboard.html").exists()
+        assert not (output_path / "templates" / "index.html").exists()
 
         # Verify base.html exists (required by auth module and error pages)
         assert (output_path / "templates" / "base.html").exists()
@@ -207,11 +259,10 @@ class TestReactThemeBuildCompatibility:
 
         generator.generate(project_name, output_path)
 
-        # Check key files that commonly have unused import issues
+        # Check the emitted TypeScript modules for unused imports
         tsx_files = [
-            "frontend/src/components/layout/Sidebar.tsx",
-            "frontend/src/components/layout/Navbar.tsx",
-            "frontend/src/App.tsx",
+            "frontend/src/alpine.ts",
+            "frontend/src/analytics.ts",
         ]
 
         for tsx_file in tsx_files:
@@ -250,7 +301,9 @@ class TestReactThemeBuildCompatibility:
         """Verify Dockerfile copies frontend assets correctly.
 
         The Dockerfile must copy built assets with correct ownership
-        to avoid permission errors during collectstatic.
+        to avoid permission errors during collectstatic, and it must carry
+        Vite's build manifest: django-vite reads it at runtime to resolve each
+        page's island entry to its built filename.
         """
         generator = ProjectGenerator(theme="showcase_react")
         project_name = "testproject_react"
@@ -263,375 +316,63 @@ class TestReactThemeBuildCompatibility:
         # Should have --chown for frontend assets
         assert "--chown=django:django" in dockerfile
         assert "/app/static/frontend/assets" in dockerfile
+        assert "/app/static/frontend/.vite" in dockerfile
 
         # Should NOT copy index.html to templates (we generate Django template)
         assert "index.html /app/templates/index.html" not in dockerfile
 
 
-class TestSelectedModulesReactTheme:
-    """Verify that SA105 removed selected_modules-driven frontend source omission.
+class TestSelectedModulesFrontendLayer:
+    """``selected_modules`` no longer filters the build-time frontend layer."""
 
-    After SA105, all module source files are emitted as dormant files regardless
-    of the selected_modules parameter. Runtime gating via window.__QUICKSCALE__.
-    """
-
-    OPTIONAL_REL_PATHS: tuple[str, ...] = (
-        "src/pages/BlogPage.tsx",
-        "src/pages/CrmPage.tsx",
-        "src/pages/FormsPage.tsx",
-        "src/pages/ListingsPage.tsx",
-        "src/pages/SocialLinkTreePublicPage.tsx",
-        "src/pages/SocialEmbedsPublicPage.tsx",
-        "src/components/forms/FormRenderer.tsx",
-        "src/components/forms/FormFieldRenderer.tsx",
-        "src/components/forms/FormSuccess.tsx",
-        "src/hooks/useFormSchema.ts",
+    LAYER_FILES: tuple[str, ...] = (
+        "src/index.css",
+        "src/alpine.ts",
+        "src/analytics.ts",
     )
 
-    # Authoritative path-to-module mapping for dormant files.
-    PATH_TO_MODULE: dict[str, str] = {
-        "src/pages/BlogPage.tsx": "blog",
-        "src/pages/CrmPage.tsx": "crm",
-        "src/pages/FormsPage.tsx": "forms",
-        "src/pages/ListingsPage.tsx": "listings",
-        "src/pages/SocialLinkTreePublicPage.tsx": "social",
-        "src/pages/SocialEmbedsPublicPage.tsx": "social",
-        "src/components/forms/FormRenderer.tsx": "forms",
-        "src/components/forms/FormFieldRenderer.tsx": "forms",
-        "src/components/forms/FormSuccess.tsx": "forms",
-        "src/hooks/useFormSchema.ts": "forms",
-    }
-
-    # Expected first-line banner for each dormant file.
-    # Each banner is module-specific, static (no Jinja interpolation), and
-    # explains the file is inert unless the corresponding module flag is true
-    # at runtime — React.lazy-loaded, tree-shaken when unused, safe to leave.
-    _BANNER_PREFIX_BLOG = "// DORMANT: Blog module surface. Inert unless modules.blog is true at runtime. React.lazy-loaded, tree-shaken when unused. Safe to leave dormant."
-    _BANNER_PREFIX_CRM = "// DORMANT: CRM module surface. Inert unless modules.crm is true at runtime. React.lazy-loaded, tree-shaken when unused. Safe to leave dormant."
-    _BANNER_PREFIX_FORMS = "// DORMANT: Forms module surface. Inert unless modules.forms is true at runtime. React.lazy-loaded, tree-shaken when unused. Safe to leave dormant."
-    _BANNER_PREFIX_LISTINGS = "// DORMANT: Listings module surface. Inert unless modules.listings is true at runtime. React.lazy-loaded, tree-shaken when unused. Safe to leave dormant."
-    _BANNER_PREFIX_SOCIAL_LINK_TREE = "// DORMANT: Social link-tree surface. Inert unless modules.social is true and publicPage.surface === 'link_tree' at runtime. React.lazy-loaded, tree-shaken when unused. Safe to leave dormant."
-    _BANNER_PREFIX_SOCIAL_EMBEDS = "// DORMANT: Social embeds surface. Inert unless modules.social is true and publicPage.surface === 'embeds' at runtime. React.lazy-loaded, tree-shaken when unused. Safe to leave dormant."
-    _BANNER_PREFIX_FORMS_COMPONENT = "// DORMANT: Forms module component. Inert unless modules.forms is true at runtime. React.lazy-loaded, tree-shaken when unused. Safe to leave dormant."
-    _BANNER_PREFIX_FORMS_HOOK = "// DORMANT: Forms module hook. Inert unless modules.forms is true at runtime. React.lazy-loaded, tree-shaken when unused. Safe to leave dormant."
-
-    BANNER_PREFIXES: dict[str, str] = {
-        "src/pages/BlogPage.tsx": _BANNER_PREFIX_BLOG,
-        "src/pages/CrmPage.tsx": _BANNER_PREFIX_CRM,
-        "src/pages/FormsPage.tsx": _BANNER_PREFIX_FORMS,
-        "src/pages/ListingsPage.tsx": _BANNER_PREFIX_LISTINGS,
-        "src/pages/SocialLinkTreePublicPage.tsx": _BANNER_PREFIX_SOCIAL_LINK_TREE,
-        "src/pages/SocialEmbedsPublicPage.tsx": _BANNER_PREFIX_SOCIAL_EMBEDS,
-        "src/components/forms/FormRenderer.tsx": _BANNER_PREFIX_FORMS_COMPONENT,
-        "src/components/forms/FormFieldRenderer.tsx": _BANNER_PREFIX_FORMS_COMPONENT,
-        "src/components/forms/FormSuccess.tsx": _BANNER_PREFIX_FORMS_COMPONENT,
-        "src/hooks/useFormSchema.ts": _BANNER_PREFIX_FORMS_HOOK,
-    }
-
-    def test_default_selected_modules_emits_all_dormant_surfaces(
-        self, tmp_path: Path
-    ) -> None:
-        """When ``selected_modules`` is not provided every module surface is rendered."""
+    def test_default_selected_modules_emits_the_layer(self, tmp_path: Path) -> None:
+        """The default generation carries the stylesheet, Alpine and analytics."""
         generator = ProjectGenerator(theme="showcase_react")
-        output_path = tmp_path / "react_default_modules"
-        generator.generate("react_default_modules", output_path)
+        output_path = tmp_path / "react_default_layer"
+        generator.generate("react_default_layer", output_path)
 
-        for rel_path in self.OPTIONAL_REL_PATHS:
-            absolute = output_path / "frontend" / rel_path
-            assert absolute.exists(), (
-                f"Expected default React theme to render {rel_path}."
-            )
+        for rel_path in self.LAYER_FILES:
+            assert (output_path / "frontend" / rel_path).exists(), rel_path
 
-    def test_empty_selected_modules_emits_all_dormant_files(
-        self, tmp_path: Path
-    ) -> None:
-        """After SA105, an empty ``selected_modules`` list still emits all module files as dormant."""
+    def test_empty_selected_modules_emits_the_layer(self, tmp_path: Path) -> None:
+        """An empty selection still emits the build-time frontend layer."""
         generator = ProjectGenerator(theme="showcase_react", selected_modules=[])
-        output_path = tmp_path / "react_empty_modules"
-        generator.generate("react_empty_modules", output_path)
+        output_path = tmp_path / "react_empty_layer"
+        generator.generate("react_empty_layer", output_path)
 
-        # All optional files are emitted as dormant files regardless of selection
-        for rel_path in self.OPTIONAL_REL_PATHS:
-            absolute = output_path / "frontend" / rel_path
-            assert absolute.exists(), (
-                f"Dormant file {rel_path} should be generated even when "
-                "selected_modules is empty after SA105."
-            )
+        for rel_path in self.LAYER_FILES:
+            assert (output_path / "frontend" / rel_path).exists(), rel_path
 
-        # All modules appear in the generated seam declaration
-        declaration = (
-            output_path / "frontend" / "src" / "quickscaleSeam.d.ts"
-        ).read_text()
-        modules_interface = declaration.split(
-            "export interface QuickScaleModules {", 1
-        )[1].split("\n}", 1)[0]
-        for module_key in ("auth", "blog", "crm", "listings", "social", "analytics"):
-            assert f"{module_key}: boolean" in modules_interface, (
-                f"Module '{module_key}' must appear in QuickScaleModules after SA105."
-            )
-
-        # The declaration's paths interface includes all known paths
-        module_paths_interface = declaration.split(
-            "export interface QuickScaleModulePaths {", 1
-        )[1].split("\n}", 1)[0]
-        assert "blog: string" in module_paths_interface
-        assert "listings: string" in module_paths_interface
-        assert "crm: string" in module_paths_interface
-        assert "social: string" in module_paths_interface
-        assert "analytics: string" in module_paths_interface
-
-        # The hook imports the declaration's types instead of naming modules
-        use_modules = (
-            output_path / "frontend" / "src" / "hooks" / "useModules.ts"
-        ).read_text()
-        assert "from '@/quickscaleSeam'" in use_modules
-
-        # Core pages are always generated
-        for rel_path in (
-            "frontend/src/pages/Dashboard.tsx",
-            "frontend/src/pages/SettingsPage.tsx",
-            "frontend/src/pages/ProfilePage.tsx",
-            "frontend/src/pages/NotFound.tsx",
+        # No SPA page or seam file is ever emitted.
+        for retired in (
+            "src/App.tsx",
+            "src/main.tsx",
+            "src/renderQuickScaleRoot.tsx",
+            "src/quickscaleSeam.d.ts",
+            "src/pages/Dashboard.tsx",
+            "src/test/App.test.tsx",
         ):
-            assert (output_path / rel_path).exists(), (
-                f"Core page {rel_path} must still be generated."
-            )
+            assert not (output_path / "frontend" / retired).exists(), retired
 
-    def test_partial_selected_modules_also_emits_dormant_files(
-        self, tmp_path: Path
-    ) -> None:
-        """After SA105, partial selection still emits all dormant module files."""
+    def test_partial_selected_modules_emits_the_layer(self, tmp_path: Path) -> None:
+        """A partial selection still emits the same frontend layer."""
         generator = ProjectGenerator(
             theme="showcase_react", selected_modules=["blog", "crm"]
         )
-        output_path = tmp_path / "react_blog_crm"
-        generator.generate("react_blog_crm", output_path)
+        output_path = tmp_path / "react_blog_crm_layer"
+        generator.generate("react_blog_crm_layer", output_path)
 
-        # All module pages exist as dormant files
-        for rel_path in self.OPTIONAL_REL_PATHS:
-            absolute = output_path / "frontend" / rel_path
-            assert absolute.exists(), (
-                f"Optional file {rel_path} should be generated as dormant "
-                "regardless of selected_modules after SA105."
-            )
+        for rel_path in self.LAYER_FILES:
+            assert (output_path / "frontend" / rel_path).exists(), rel_path
 
-    def test_seam_declaration_always_types_all_modules(self, tmp_path: Path) -> None:
-        """After SA105, the generated seam declaration types every module."""
-        generator = ProjectGenerator(
-            theme="showcase_react", selected_modules=["blog", "crm", "billing"]
-        )
-        output_path = tmp_path / "react_use_modules"
-        generator.generate("react_use_modules", output_path)
-
-        declaration = (
-            output_path / "frontend" / "src" / "quickscaleSeam.d.ts"
-        ).read_text()
-
-        modules_block = declaration.split("export interface QuickScaleModules {", 1)[
-            1
-        ].split("\n}", 1)[0]
-        module_paths_block = declaration.split(
-            "export interface QuickScaleModulePaths {", 1
-        )[1].split("\n}", 1)[0]
-
-        # All modules always present in the interface
-        for module_key in (
-            "auth",
-            "blog",
-            "crm",
-            "listings",
-            "forms",
-            "storage",
-            "backups",
-            "notifications",
-            "analytics",
-            "billing",
-            "social",
-        ):
-            assert f"{module_key}: boolean" in modules_block, (
-                f"Module '{module_key}' must always appear in QuickScaleModules after SA105."
-            )
-
-        # All known module paths are always present
-        assert "blog: string" in module_paths_block
-        assert "listings: string" in module_paths_block
-        assert "crm: string" in module_paths_block
-        assert "social: string" in module_paths_block
-        assert "analytics: string" in module_paths_block
-        # D1 Option B: billing path removed from module paths until session-sync contract exists
-        assert "billing: string" not in module_paths_block
-
-    def test_always_all_modules_in_the_seam_declaration(self, tmp_path: Path) -> None:
-        """After SA105, all modules are unconditionally typed in the declaration."""
-        # --- Empty selection ---
-        empty_gen = ProjectGenerator(theme="showcase_react", selected_modules=[])
-        empty_out = tmp_path / "react_all_modules_empty"
-        empty_gen.generate("react_all_modules_empty", empty_out)
-
-        declaration = (
-            empty_out / "frontend" / "src" / "quickscaleSeam.d.ts"
-        ).read_text()
-
-        modules_iface = declaration.split("export interface QuickScaleModules {", 1)[
-            1
-        ].split("\n}", 1)[0]
-        for module_key in ("auth", "blog", "crm", "listings", "analytics"):
-            assert f"{module_key}: boolean" in modules_iface, (
-                f"Module '{module_key}' must be typed in QuickScaleModules "
-                "even when selected_modules=[] after SA105."
-            )
-
-        # After SA107, defaultConfig is removed — validation is fail-hard at runtime.
-
-    def test_app_tsx_always_includes_all_imports_and_routes(
-        self, tmp_path: Path
-    ) -> None:
-        """After SA105, App.tsx uses React.lazy for module pages and gates routes on runtime flags."""
-        generator = ProjectGenerator(
-            theme="showcase_react", selected_modules=["blog", "crm"]
-        )
-        output_path = tmp_path / "react_app_routes"
-        generator.generate("react_app_routes", output_path)
-
-        app_tsx = (output_path / "frontend" / "src" / "App.tsx").read_text()
-
-        # Module pages use React.lazy (dynamic import, not static import)
-        for page in ("BlogPage", "CrmPage", "ListingsPage", "FormsPage"):
-            assert f"const {page} = lazy(() => import(" in app_tsx, (
-                f"App.tsx should use React.lazy for {page} after SA105."
-            )
-        # Core pages are still statically imported
-        assert "import { Dashboard }" in app_tsx
-        assert "import { NotFound }" in app_tsx
-        assert "import { SettingsPage }" in app_tsx
-        assert "import { ProfilePage }" in app_tsx
-
-        # Routes are conditionally gated with runtime flags, and each module
-        # page path comes from the seam (rule 31), never a literal.
-        assert "{modules.blog && <Route path={modulePaths.blog}" in app_tsx
-        assert "{modules.crm && <Route path={modulePaths.crm}" in app_tsx
-        assert "{modules.listings && <Route path={modulePaths.listings}" in app_tsx
-        assert '{modules.forms && <Route path="/forms"' in app_tsx
-        assert "path={modulePaths.blog}" in app_tsx
-        assert 'path="/blog"' not in app_tsx
-
-        # Suspense wrapper is used
-        assert "<Suspense fallback={<div>Loading…</div>}>" in app_tsx
-
-        # useModules hook is imported
-        assert "useModules" in app_tsx
-
-    def test_sidebar_always_includes_all_nav_items(self, tmp_path: Path) -> None:
-        """After SA105, all nav items are always present (runtime gating via modules.* flags)."""
-        generator = ProjectGenerator(theme="showcase_react", selected_modules=["blog"])
-        output_path = tmp_path / "react_sidebar"
-        generator.generate("react_sidebar", output_path)
-
-        sidebar = (
-            output_path / "frontend" / "src" / "components" / "layout" / "Sidebar.tsx"
-        ).read_text()
-
-        # All nav items always present in the template
-        assert "name: 'Blog'" in sidebar
-        assert "name: 'Listings'" in sidebar
-        assert "name: 'CRM'" in sidebar
-        assert "name: 'Forms'" in sidebar
-        assert "name: 'Social'" in sidebar
-        # Billing nav entry excluded (D1 Option B)
-        assert "name: 'Billing'" not in sidebar
-
-    def test_social_imports_and_render_always_present(self, tmp_path: Path) -> None:
-        """After SA105, renderQuickScaleRoot is imported from the extracted seam."""
-        # --- Empty selection still has social dispatch ---
-        empty_gen = ProjectGenerator(theme="showcase_react", selected_modules=[])
-        empty_out = tmp_path / "react_no_social_main"
-        empty_gen.generate("react_no_social_main", empty_out)
-
-        empty_main = (empty_out / "frontend" / "src" / "main.tsx").read_text()
-
-        # main.tsx imports renderQuickScaleRoot from the extracted seam
-        assert (
-            "import { renderQuickScaleRoot } from './renderQuickScaleRoot'"
-            in empty_main
-        ), "main.tsx must import renderQuickScaleRoot from extracted seam after SA105."
-
-        # renderQuickScaleRoot is used in the render tree with surface
-        # After SA107, surface is read from the validated config, not directly from the seam.
-        assert (
-            "renderQuickScaleRoot(quickScaleConfig.publicPage?.surface)" in empty_main
-        ), "renderQuickScaleRoot must be called with surface from validated config."
-
-    def test_window_config_always_renders_the_runtime_seam(
-        self, tmp_path: Path
-    ) -> None:
-        """The Django-rendered index.html renders the runtime seam for every module."""
-        generator = ProjectGenerator(
-            theme="showcase_react", selected_modules=["blog", "crm"]
-        )
-        output_path = tmp_path / "react_window_config"
-        generator.generate("react_window_config", output_path)
-
-        index_html = (output_path / "templates" / "index.html").read_text()
-        window_config = index_html.split("window.__QUICKSCALE__ = {", 1)[1].split(
-            "};", 1
-        )[0]
-
-        # SA258: the flags and paths render through the runtime seam tags, so
-        # the emitted file stays free of per-module lines while the rendered
-        # page still reports every shipped module.
-        assert "{% seam_module_flags %}" in window_config
-        module_paths_section = window_config.split("modulePaths:", 1)[1]
-        assert "{% seam_module_paths %}" in module_paths_section
-        document_paths_section = window_config.split("moduleDocumentPaths:", 1)[1]
-        assert "{% seam_module_document_paths %}" in document_paths_section
-
-        seam_names = {module.name for module in seam_modules()}
-        for module in (
-            "auth",
-            "blog",
-            "crm",
-            "listings",
-            "forms",
-            "storage",
-            "backups",
-            "notifications",
-            "analytics",
-            "billing",
-            "social",
-        ):
-            assert module in seam_names, (
-                f"the runtime seam should report {module} after SA105."
-            )
-        assert set(seam_path_names()) == {
-            "blog",
-            "listings",
-            "crm",
-            "social",
-            "analytics",
-        }
-
-    # ── Dormant-file banner verification ───────────────────────────────
-
-    def test_generated_dormant_file_banners(self, tmp_path: Path) -> None:
-        """Every generated dormant file starts with its module-specific banner."""
-        generator = ProjectGenerator(
-            theme="showcase_react", selected_modules=["blog", "crm"]
-        )
-        output_path = tmp_path / "react_banners"
-        generator.generate("react_banners", output_path)
-
-        for rel_path, expected_banner in self.BANNER_PREFIXES.items():
-            absolute = output_path / "frontend" / rel_path
-            assert absolute.exists(), f"Expected dormant file {rel_path} to exist."
-            first_line = absolute.read_text().splitlines()[0]
-            assert first_line == expected_banner, (
-                f"File {rel_path} expected first-line banner:\n"
-                f"  {expected_banner!r}\n"
-                f"  got {first_line!r}"
-            )
-
-    def test_dormant_file_byte_identity_across_selections(self, tmp_path: Path) -> None:
-        """Dormant files are byte-identical regardless of selected_modules."""
+    def test_layer_bytes_are_identical_across_selections(self, tmp_path: Path) -> None:
+        """Selection does not change the stylesheet, Alpine or analytics bytes."""
         selections = [
             (None, "default"),
             ([], "empty"),
@@ -643,149 +384,113 @@ class TestSelectedModulesReactTheme:
             gen = ProjectGenerator(
                 theme="showcase_react", selected_modules=selected_modules
             )
-            out = tmp_path / f"react_byte_id_{label}"
-            gen.generate(f"react_byte_id_{label}", out)
-            files: dict[str, bytes] = {}
-            for rel_path in self.OPTIONAL_REL_PATHS:
-                files[rel_path] = (out / "frontend" / rel_path).read_bytes()
-            variants[label] = files
+            out = tmp_path / f"react_layer_bytes_{label}"
+            gen.generate(f"react_layer_bytes_{label}", out)
+            variants[label] = {
+                rel_path: (out / "frontend" / rel_path).read_bytes()
+                for rel_path in self.LAYER_FILES
+            }
 
-        # All variants must produce identical byte content for every dormant file
         baseline = variants["default"]
         for label, files in variants.items():
-            for rel_path in self.OPTIONAL_REL_PATHS:
-                assert files[rel_path] == baseline[rel_path], (
-                    f"Dormant file {rel_path} differs between selected_modules="
-                    f"{label!r} and selected_modules=None (baseline)."
-                )
-
-    # ── Static main.tsx source-shape assertions ───────────────────────
-    # Moved from test_templates.py TestSelectedModulesTemplateSafety (SA105).
-
-    _MAIN_REACT_LAZY_PAGES = {
-        "SocialEmbedsPublicPage",
-        "SocialLinkTreePublicPage",
-    }
-
-    def test_generated_main_tsx_imports_render_quick_scale_root(
-        self, tmp_path: Path
-    ) -> None:
-        """After SA105, generated main.tsx imports renderQuickScaleRoot from the extracted seam."""
-        generator = ProjectGenerator(theme="showcase_react", selected_modules=[])
-        output_path = tmp_path / "react_main_src"
-        generator.generate("react_main_src", output_path)
-
-        content = (output_path / "frontend" / "src" / "main.tsx").read_text()
-
-        # Imports from the extracted seam
-        assert (
-            "import { renderQuickScaleRoot } from './renderQuickScaleRoot'" in content
-        ), (
-            "Generated main.tsx must import renderQuickScaleRoot from the extracted seam."
-        )
-        # Uses it with surface (from validated config after SA107)
-        assert (
-            "renderQuickScaleRoot(quickScaleConfig.publicPage?.surface)" in content
-        ), (
-            "Generated main.tsx must call renderQuickScaleRoot with surface from validated config."
-        )
-        # No inline lazy social variable declarations remain in main.tsx
-        assert "const SocialEmbedsPublicPage" not in content, (
-            "Generated main.tsx must not define lazy social imports inline."
-        )
-        assert "const SocialLinkTreePublicPage" not in content, (
-            "Generated main.tsx must not define lazy social imports inline."
-        )
-
-    def test_generated_render_quick_scale_root_tsx_social_lazy_imports(
-        self, tmp_path: Path
-    ) -> None:
-        """Generated renderQuickScaleRoot.tsx has lazy imports and dispatch logic."""
-        generator = ProjectGenerator(theme="showcase_react", selected_modules=[])
-        output_path = tmp_path / "react_root_dispatch"
-        generator.generate("react_root_dispatch", output_path)
-
-        content = (
-            output_path / "frontend" / "src" / "renderQuickScaleRoot.tsx"
-        ).read_text()
-
-        # React.lazy used for social pages
-        for page in self._MAIN_REACT_LAZY_PAGES:
-            assert f"const {page} = lazy(() => import(" in content, (
-                f"renderQuickScaleRoot.tsx must use React.lazy for {page} after SA105."
-            )
-            assert ".then((m) => ({ default: m." in content, (
-                "renderQuickScaleRoot.tsx must use the then/default pattern for lazy imports."
-            )
-
-        # Surface dispatch logic
-        assert (
-            "function renderQuickScaleRoot(surface?: PublicSocialSurface)" in content
-        ), "renderQuickScaleRoot must take the surface parameter."
-        assert (
-            "const Page = surface === 'link_tree' ? SocialLinkTreePublicPage : SocialEmbedsPublicPage"
-            in content
-        ), "renderQuickScaleRoot must dispatch based on surface value."
-        assert "<Suspense fallback={<div>Loading…</div>}>" in content, (
-            "renderQuickScaleRoot must wrap lazy pages in Suspense."
-        )
+            for rel_path in self.LAYER_FILES:
+                assert files[rel_path] == baseline[rel_path], (label, rel_path)
 
 
 class TestSharedAdminTemplates:
-    """Both themes should reuse the consolidated admin override templates."""
+    """The admin overrides have one source under ``common/``."""
+
+    def test_emission_mapping_resolves_the_admin_overrides(self) -> None:
+        """Theme precedence wins, otherwise the mapping falls back to common/."""
+        _assert_admin_sources_resolve(_template_root())
 
     def test_react_missing_shared_template_not_in_mapping(self, tmp_path: Path) -> None:
         """A missing template file simply won't appear in the emission mapping.
 
-        With the SA90 mapping-driven approach, templates are discovered via
+        With the mapping-driven approach, templates are discovered via
         filesystem enumeration, not hardcoded lists, so a missing file is
         simply absent from the mapping and never rendered.
         """
-        # The mapping for the React theme should NOT include a path for a
-        # nonexistent template — it will be absent without error.
-        from pathlib import Path
-
-        import quickscale_core
         from quickscale_core.generator import get_generator_emission_mapping
 
-        template_dir = Path(quickscale_core.__file__).parent / "generator" / "templates"
-        mapping = get_generator_emission_mapping(template_dir, theme="showcase_react")
+        mapping = get_generator_emission_mapping(
+            _template_root(), theme="showcase_react"
+        )
 
         # A nonexistent template path is simply absent from the mapping
         assert "templates/admin/nonexistent_template.html" not in mapping
 
     def test_react_theme_renders_shared_admin_overrides(self, tmp_path: Path) -> None:
-        """Admin index and app_index templates should appear for React theme."""
+        """Admin index and app_index templates should render from common/."""
         generator = ProjectGenerator(theme="showcase_react")
         output_path = tmp_path / "react_admin_shared"
         generator.generate("react_admin_shared", output_path)
 
-        for rel_template in REACT_THEME_SHARED_DJANGO_TEMPLATES:
-            output_rel = Path(rel_template).with_suffix("")  # Strip .j2
+        for source in REACT_THEME_SHARED_DJANGO_TEMPLATES:
+            output_rel = Path(_admin_emit_path(source))
             assert (output_path / output_rel).exists(), (
-                f"Expected shared Django template {rel_template} to render to "
+                f"Expected shared Django template {source} to render to "
                 f"{output_rel} for theme showcase_react."
             )
 
-    def test_shared_admin_templates_live_in_root_templates_dir(
+    def test_shared_admin_templates_live_in_common_templates_dir(self) -> None:
+        """The admin overrides fall back to the shared ``common/`` tree."""
+        _assert_admin_source_layout(_template_root())
+
+    def test_source_assertions_accept_an_intentional_theme_override(
         self, tmp_path: Path
     ) -> None:
-        """The source admin templates should live once in the shared location."""
-        generator = ProjectGenerator(theme="showcase_react")
-        template_dir = generator.template_dir
-
-        shared_admin_dir = template_dir / "templates" / "admin"
-        assert (shared_admin_dir / "index.html.j2").exists()
-        assert (shared_admin_dir / "app_index.html.j2").exists()
-
-        # Theme directory should not keep duplicate admin copies.
-        theme_admin_dir = (
-            template_dir / "themes" / "showcase_react" / "templates" / "admin"
+        """The same source assertions pass when a theme override exists."""
+        template_root = tmp_path / "templates"
+        common_admin = template_root / "common" / "templates" / "admin"
+        theme_admin = (
+            template_root / "themes" / "showcase_react" / "templates" / "admin"
         )
-        assert not theme_admin_dir.exists(), (
-            "Theme showcase_react should not have its own admin template "
-            "directory after consolidation."
-        )
+        common_admin.mkdir(parents=True)
+        theme_admin.mkdir(parents=True)
+        for name in ("index.html.j2", "app_index.html.j2"):
+            (common_admin / name).write_text("common")
+            (theme_admin / name).write_text("theme")
+
+        _assert_admin_sources_resolve(template_root)
+        _assert_admin_source_layout(template_root)
+
+    def test_no_root_template_is_shadowed_by_a_common_copy(self) -> None:
+        """No root template may duplicate a common template's emitted path."""
+        assert _shadowed_root_templates(_template_root()) == []
+
+    def test_shadowing_guard_rejects_root_copy_and_accepts_theme_override(
+        self, tmp_path: Path
+    ) -> None:
+        """The structural guard rejects a shadowed root copy only."""
+        common_admin = tmp_path / "common" / "templates" / "admin"
+        root_admin = tmp_path / "templates" / "admin"
+        common_admin.mkdir(parents=True)
+        root_admin.mkdir(parents=True)
+        for name in ("index.html.j2", "app_index.html.j2"):
+            (common_admin / name).write_text("winner")
+            (root_admin / name).write_text("shadowed")
+
+        assert _shadowed_root_templates(tmp_path) == [
+            "templates/admin/app_index.html.j2",
+            "templates/admin/index.html.j2",
+        ]
+
+        # A theme-specific copy is an intentional override, not a shadow.
+        theme_admin = tmp_path / "themes" / "showcase_react" / "templates" / "admin"
+        theme_admin.mkdir(parents=True)
+        for name in ("index.html.j2", "app_index.html.j2"):
+            (theme_admin / name).write_text("override")
+        assert _shadowed_root_templates(tmp_path) == [
+            "templates/admin/app_index.html.j2",
+            "templates/admin/index.html.j2",
+        ]
+
+        # Removing the shadows clears the violation; a root-only template is fine.
+        (root_admin / "index.html.j2").unlink()
+        (root_admin / "app_index.html.j2").unlink()
+        (root_admin / "solo.html.j2").write_text("root only")
+        assert _shadowed_root_templates(tmp_path) == []
 
     def test_admin_override_is_module_owned(self, tmp_path: Path) -> None:
         """Generated admin templates name no module; a module owns the block."""

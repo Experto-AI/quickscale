@@ -85,6 +85,57 @@ def test_dependency_manifest_surface_controls() -> None:
     )
 
 
+def _with_kit_dependency(module):
+    """Declare the kit in the manifest and its pyproject runtime table."""
+    return replace(
+        module,
+        manifest={
+            **module.manifest,
+            "dependencies": [*module.manifest["dependencies"], "quickscale-ui"],
+        },
+        root_files={
+            **module.root_files,
+            "pyproject.toml": module.root_files["pyproject.toml"].replace(
+                "quickscale-core = {path = '../../quickscale_core', develop = true}",
+                "quickscale-core = {path = '../../quickscale_core', develop = true}\n"
+                "quickscale-ui = {path = '../../quickscale_ui', develop = true}",
+            ),
+        },
+    )
+
+
+def test_kit_loading_template_needs_the_dependency() -> None:
+    """A module template loading ``qs_ui`` declares the kit (coherence item 2)."""
+    module = _with_files(
+        _golden_module(),
+        **{
+            "templates/quickscale_demo/kit.html": (
+                "{% load qs_ui %}\n{% qs_button %}OK{% end_qs_button %}\n"
+            )
+        },
+    )
+    violations = _violations(checker.rule_39_module_dependencies, module)
+    assert any("loads the qs_ui tag library" in violation for violation in violations)
+    assert any("quickscale-ui" in violation for violation in violations)
+
+
+def test_declared_kit_dependency_accepts_a_kit_loading_template() -> None:
+    """The six shipped peers' shape passes, including a multi-library load."""
+    module = _with_kit_dependency(
+        _with_files(
+            _golden_module(),
+            **{"templates/quickscale_demo/kit.html": "{% load django_vite qs_ui %}\n"},
+        )
+    )
+    assert _violations(checker.rule_39_module_dependencies, module) == []
+
+
+def test_declared_kit_dependency_without_kit_tags_passes() -> None:
+    """A module may declare the kit for its Python API without kit template tags."""
+    module = _with_kit_dependency(_golden_module())
+    assert _violations(checker.rule_39_module_dependencies, module) == []
+
+
 def test_upward_import_control() -> None:
     auth = _golden_module("auth")
     broken = _with_files(auth, views="from quickscale_modules_blog.models import Post\n")
@@ -113,9 +164,7 @@ def test_core_module_setting_name_control() -> None:
     corpus = replace(
         _corpus(module),
         core_files={
-            "runtime.py": (
-                "from django.conf import settings\n\nMODE = settings.QUICKSCALE_ORGS_MODE\n"
-            )
+            "runtime.py": ("from django.conf import settings\n\nMODE = settings.QS_ORGS_MODE\n")
         },
     )
     assert any(
@@ -129,9 +178,7 @@ def test_aliased_core_setting_read_control() -> None:
     corpus = replace(
         _corpus(module),
         core_files={
-            "runtime.py": (
-                "from django.conf import settings as cfg\n\nMODE = cfg.QUICKSCALE_ORGS_MODE\n"
-            )
+            "runtime.py": ("from django.conf import settings as cfg\n\nMODE = cfg.QS_ORGS_MODE\n")
         },
     )
     assert any(
@@ -209,13 +256,62 @@ def test_secrets_control() -> None:
     orgs = _golden_module("orgs")
     boot_guard = _with_files(
         orgs,
-        checks=('import os\n\nBYPASS = os.environ.get("QUICKSCALE_ALLOW_BYPASSRLS")\n'),
+        checks=('import os\n\nBYPASS = os.environ.get("QS_ALLOW_BYPASSRLS")\n'),
     )
-    assert _violations(checker.rule_35_secrets, boot_guard) == []
+    assert any(
+        "uses os.getenv/os.environ (QS_ALLOW_BYPASSRLS)" in violation
+        for violation in _violations(checker.rule_35_secrets, boot_guard)
+    )
+    delegated = _with_files(
+        orgs,
+        checks=("from quickscale_core.runtime import privilege_mode\n\nMODE = privilege_mode()\n"),
+    )
+    assert _violations(checker.rule_35_secrets, delegated) == []
     other_variable = _with_files(orgs, checks='import os\n\nKEY = os.environ.get("DEMO_KEY")\n')
     assert any(
         "uses os.getenv/os.environ" in violation
         for violation in _violations(checker.rule_35_secrets, other_variable)
+    )
+    backups = _golden_module("backups")
+    restore_gate = _with_files(
+        backups,
+        **{
+            "_restore_gate.py": (
+                "import os\n\n"
+                'RESTORE_GATE_ENV_VAR = "QS_BACKUPS_ALLOW_RESTORE"\n\n\n'
+                'def allowed():\n    return os.getenv(RESTORE_GATE_ENV_VAR, "") == "true"\n'
+            )
+        },
+    )
+    assert _violations(checker.rule_35_secrets, restore_gate) == []
+    other_gate = _with_files(
+        backups,
+        **{
+            "_restore_gate.py": (
+                "import os\n\n"
+                'RESTORE_GATE_ENV_VAR = "QS_BACKUPS_OTHER_GATE"\n\n\n'
+                'def allowed():\n    return os.getenv(RESTORE_GATE_ENV_VAR, "") == "true"\n'
+            )
+        },
+    )
+    assert any(
+        "uses os.getenv/os.environ (QS_BACKUPS_OTHER_GATE)" in violation
+        for violation in _violations(checker.rule_35_secrets, other_gate)
+    )
+    other_module = _golden_module("demo")
+    copied_gate = _with_files(
+        other_module,
+        **{
+            "_restore_gate.py": (
+                "import os\n\n"
+                'RESTORE_GATE_ENV_VAR = "QS_BACKUPS_ALLOW_RESTORE"\n\n\n'
+                'def allowed():\n    return os.getenv(RESTORE_GATE_ENV_VAR, "") == "true"\n'
+            )
+        },
+    )
+    assert any(
+        "uses os.getenv/os.environ" in violation
+        for violation in _violations(checker.rule_35_secrets, copied_gate)
     )
 
 

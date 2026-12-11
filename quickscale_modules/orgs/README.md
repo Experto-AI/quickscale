@@ -7,8 +7,8 @@ PostgreSQL row-level security, and org-scoped billing.
 ## Overview
 
 - **Models**: `Organization`, `OrganizationMembership`, `OrganizationInvitation`,
-  `OrganizationTombstone`, and the abstract `TenantModel` base that every organization-scoped
-  model inherits.
+  `OrganizationTombstone`, `OrganizationPurgeHistory`, and the abstract `TenantModel` base that
+  every organization-scoped model inherits.
 - **Runtime modes**: `solo` (single-tenant; each user gets a personal organization
   automatically) and `saas` (explicit organizations with a selected active organization).
 - **Tenant scoping**: `TenantManager` filters by the current organization and fails closed when
@@ -27,10 +27,11 @@ write it to the generated settings, and `quickscale.yml` carries the desired val
 
 | Option | Type | Default | Django setting | Description |
 |--------|------|---------|----------------|-------------|
-| `enabled` | boolean | `true` | `QUICKSCALE_ORGS_ENABLED` | Mount the module's organization pages and API. Off keeps the app, its data, the tenant middleware, and the admin installed but mounts none of its organization URLs in either mode; an installed module that lists `orgs` in `required_modules` (auth, billing, blog, crm, listings, social) makes `apply` refuse the switch. |
-| `mode` | string | `solo` | `QUICKSCALE_ORGS_MODE` | Organization runtime mode: `solo` or `saas`. |
-| `invite_rate_limit` | string | `20/day` | `QUICKSCALE_ORGS_INVITE_RATE_LIMIT` | Throttle rate for organization invitation sends, per sender and per organization, through the `quickscale_orgs_invite` and `quickscale_orgs_invite_organization` DRF scopes. Format: `<count>/<period>`. |
-| `pending_invitation_limit` | integer | `50` | `QUICKSCALE_ORGS_PENDING_INVITATION_LIMIT` | Maximum active pending invitations one organization may hold; further invitations are refused until older ones are revoked or expire. |
+| `enabled` | boolean | `true` | `QS_ORGS_ENABLED` | Mount the module's organization pages and API. Off keeps the app, its data, the tenant middleware, and the admin installed but mounts none of its organization URLs in either mode; an installed module that lists `orgs` in `required_modules` (auth, billing, blog, crm, listings, social) makes `apply` refuse the switch. |
+| `mode` | string | `solo` | `QS_ORGS_MODE` | Organization runtime mode: `solo` or `saas`. |
+| `invite_rate_limit` | string | `20/day` | `QS_ORGS_INVITE_RATE_LIMIT` | Throttle rate for organization invitation sends, per sender and per organization, through the `quickscale_orgs_invite` and `quickscale_orgs_invite_organization` DRF scopes. Format: `<count>/<period>`. |
+| `pending_invitation_limit` | integer | `50` | `QS_ORGS_PENDING_INVITATION_LIMIT` | Maximum active pending invitations one organization may hold; further invitations are refused until older ones are revoked or expire. |
+| `organizations_per_page` | integer | `50` | `QS_ORGS_ORGANIZATIONS_PER_PAGE` | Number of organizations per page in the organization list API. |
 
 Both invite paths (the HTML members surface and the JSON API) are throttled through two scopes
 fed by `invite_rate_limit`: the sender bucket does not reset on revoke and re-invite and spans
@@ -57,8 +58,8 @@ project's home route, in saas mode after it.
 
 ### Models and managers
 
-- `Organization`, `OrganizationMembership`, `OrganizationInvitation`, and
-  `OrganizationTombstone`.
+- `Organization`, `OrganizationMembership`, `OrganizationInvitation`,
+  `OrganizationTombstone`, and `OrganizationPurgeHistory`.
 - `TenantModel`, the abstract base that owns the `organization` foreign key, the
   `objects` / `all_objects` `TenantManager` pair, and `base_manager_name`.
 - `TenantManager` fails closed (`none()`) when no organization is in context;
@@ -84,16 +85,19 @@ org-scoped views and APIs:
 - `resolve_request_org(request, route_kwargs)`, which returns the request's organization from
   the active context or the routed `org_slug`.
 
-Per-action minimums: organization reads (the organization API detail and the dashboard) require
-the `viewer` role; member, settings, and invitation management require the `admin` role.
+Per-action minimums: organization reads (the organization API detail, the dashboard, and the document
+selection route) require the `viewer` role; member, settings, and invitation management require the
+`admin` role.
 
 ### Tenancy helpers
 
 `tenancy.py` publishes the migration and runtime helpers tenant modules use:
 `tenant_org_fk()`, `apply_force_rls()`, `revert_force_rls()`, `refresh_force_rls_policies()`,
-and `get_tenant_models()`. The module also installs the always-on RLS boot guard through its
-`checks.py`; the shipped-module parity registry `TENANT_TABLE_REGISTRY` is test-owned
-(Module Conventions rule 34).
+`get_tenant_models()`, and `get_tenant_m2m_through_models()`. The module also installs the
+always-on RLS boot guard through its `checks.py`; a tenant-to-tenant ManyToMany through table is
+derived from its endpoints rather than a hand exclusion, and `tenant_m2m_through_gaps()` is the
+reviewed-deferral filter behind the tenant-table conformance gate. The shipped-module parity
+registry `TENANT_TABLE_REGISTRY` is test-owned (Module Conventions rule 34).
 
 ### Current organization
 
@@ -134,12 +138,25 @@ and `get_tenant_models()`. The module also installs the always-on RLS boot guard
   `RemovalCoordinator`, `OrganizationRemovalObligation`, and `ExternalProviderField`, with the
   declaration helpers each owning app uses.
 - `apps.py` declares orgs' own capabilities (Module Conventions rule 4): the organization-aware
-  post-login and post-signup redirect hooks auth's allauth adapter collects, and the
+  post-login and post-signup redirect hooks auth's allauth adapter collects, the
   `quickscale_orgs:cache-state` obligation executor, which clears the organization-scoped cache
-  keys installed modules declare through `organization_cache_keys`.
-- `services.py` re-exports `OrgsError` and `CurrentOrgError`, the module's error surface
-  (Module Conventions rules 4 and 23); the org lifecycle operations stay in the module's own
-  views and forms.
+  keys installed modules declare through `organization_cache_keys`, and the
+  `operator_read_scope_providers` provider a management command enters through
+  `command_operator_read_scope` when it must read every tenant's rows; a switched-off module
+  refuses the scope.
+- `services.py` is the module's public service surface (Module Conventions rules 4 and 23): it
+  owns the organization, membership, invitation, and settings rules and writes behind the HTML
+  pages and the JSON API, including the invitation acceptance transaction and its post-commit
+  email. The views and forms validate input and render or serialize its results.
+
+### Services
+
+`services.py` publishes the operations behind the pages and API: `create_organization`,
+`user_organizations`, `organization_members`, `pending_invitations`, `change_member_role`,
+`remove_member`, `create_invitation`, `revoke_invitation`, `accept_invitation`, and
+`update_organization_settings`, plus the permission helpers `acting_membership`,
+`is_owner_like`, and `can_manage_member`. A service that cannot do what it was asked raises the
+module's `OrgsError` surface.
 
 ## URLs
 
@@ -154,6 +171,7 @@ refused.
 | `quickscale_orgs:new` | `orgs/new/` | Create an organization (saas only) |
 | `quickscale_orgs:invitation_accept` | `orgs/invitations/<uuid:token>/accept/` | Accept an invitation |
 | `quickscale_orgs:detail` | `orgs/<slug>/` | Organization dashboard (saas only) |
+| `quickscale_orgs:select` | `orgs/<slug>/select/` | Record the session's active organization and redirect (saas only) |
 | `quickscale_orgs:members` | `orgs/<slug>/members/` | Member list (saas only) |
 | `quickscale_orgs:members_invite` | `orgs/<slug>/members/invite/` | Invite a member (saas only) |
 | `quickscale_orgs:members_invitation_revoke` | `orgs/<slug>/members/invitations/<uuid>/revoke/` | Revoke an invitation (saas only) |
@@ -161,7 +179,7 @@ refused.
 | `quickscale_orgs:debug_view_as` | `orgs/<slug>/debug/view-as/` | Superuser VIEW-AS entry |
 | `quickscale_orgs:debug_exit` | `orgs/<slug>/debug/exit/` | Exit VIEW-AS |
 | `quickscale_orgs:debug_exit_root` | `orgs/debug/exit/` | Exit VIEW-AS from the root |
-| `quickscale_orgs:api_list_create` | `orgs/api/` | Organization list/create API (saas only) |
+| `quickscale_orgs:api_list_create` | `orgs/api/` | Paged organization list/create API (saas only) |
 | `quickscale_orgs:api_detail` | `orgs/api/<slug>/` | Organization detail API (saas only) |
 | `quickscale_orgs:api_members` | `orgs/api/<slug>/members/` | Member list API (saas only) |
 | `quickscale_orgs:api_members_invite` | `orgs/api/<slug>/members/invite/` | Invite API (saas only) |
@@ -183,8 +201,24 @@ refused.
   (`__system__` and personal organizations). Destructive execution and `--dry-run` are refused
   while a current Stripe-backed subscription, a pending subscription checkout, or a
   preparing/open one-time purchase checkout exists.
+- `quickscale_orgs_import_journal_history` — import the terminal purges a legacy file purge journal
+  records into `OrganizationPurgeHistory` so a project can retire the journal. Pass
+  `--directory <journal path>` to name the journal explicitly. The journal is read-only; a missing
+  or unreadable journal, a pending intent with no terminal intent recorded after it, or another
+  lifecycle operation running refuses with no rows written, a rerun adds nothing, and `--dry-run`
+  reports the counts without writing.
+- `quickscale_orgs_reconcile_restore` — inspect an interrupted restore's replay marker without
+  writing state. It reports the marker, the recorded restore-attempt chain and outcomes, the
+  target-database commit probe, the recorded purge history and the live-organization (E006)
+  invariant. `--clear --attempt-id <uuid>` takes the shared lifecycle lease, rechecks the latest
+  attempt and every earlier attempt in the chain, and clears the marker and probes only when the
+  latest attempt is a proved rollback, every earlier attempt is resolved (`rolled_back`,
+  `completed`, `not_started` or `superseded`) and the latest probe survives. An ambiguous or
+  committed attempt, an unconfirmed or unreadable probe, a stale attempt, lease contention, a live
+  purged organization or an unreconciled cross-database history refuses and preserves every purge
+  record.
 - `quickscale_orgs_promote_to_saas` — normalize every personal organization to a valid unique
-  slug and print the required `QUICKSCALE_ORGS_MODE` SaaS setting change. `--dry-run` reports
+  slug and print the required `QS_ORGS_MODE` SaaS setting change. `--dry-run` reports
   the slug changes without saving them.
 - `quickscale_orgs_check_tenant_isolation` — discover tenant models by `TenantModel`
   inheritance across all installed apps and verify each has `organization_id` plus conformant
@@ -226,6 +260,55 @@ declaration without its executor hook fails the orgs system check. Account delet
 billing outside its database transaction and records the data-removal obligations deliberately
 skipped when organization data is retained.
 
+The purge also writes its history in the database. The same transaction that deletes the
+organization's rows writes an `OrganizationPurgeHistory` row with the organization UUID, the purge
+ID and the purge completion time; its table is excluded from every database dump, so a restore of
+an older recovery point does not overwrite the live history. A failed history write rolls back the
+deletion. A destructive purge must be a top-level transaction; the command refuses a caller-owned
+outer transaction or disabled autocommit before any provider or destructive work. A tombstone heal
+writes a missing history row for an older tombstone and keeps the original purge completion. The
+retired file journal is never written; existing `.quickscale/backups/purge-records/` entries remain
+readable as legacy terminal history. Media sync refuses a purge whose file-effects completion is
+missing or later than the capture.
+
+`quickscale_orgs_import_journal_history` moves a legacy journal's terminal purges into the database
+history without changing the journal file, so a project can retire the journal after the import
+records its history. Pass `--directory <journal path>` to name the journal explicitly. The command
+takes the shared purge/restore/media-sync lease and refuses a missing or unreadable journal, a
+pending intent with no terminal intent recorded after it, or another lifecycle operation running;
+it writes no rows on a refusal, and a rerun adds nothing.
+
+A database restore writes a restore-level replay-pending row into the preserved purge history
+(plus a flag on every known row) immediately before `pg_restore`, even when no purge row is known,
+and clears it only after every recorded purge is re-applied. If the restore stops in between — a
+process death, a failed forward migration or an unreachable source on the re-read — the mark stays
+set even when a fallback replay applied the purges already known, and the orgs system check reports
+`quickscale_orgs.E005` from `manage.py check` and the pre-deploy `migrate` runs, blocking the deploy
+until a resolved retry or the reconciliation command clears it. The same check reports `quickscale_orgs.E006` when a live organization
+still has a completed purge-history row.
+
+The restore also records additive per-attempt evidence and a target-database commit probe: a
+migration-recorder row that the archive's `pg_restore --clean --single-transaction` replaces only
+when it commits. A surviving probe proves an attempt did not commit, provided the archive's table
+of contents carries the exact schema-qualified migration-recorder definition; otherwise the report
+marks the probe unsupported and the marker stays; an unsupported probe blocks `--clear`, not
+necessarily a full retry, so the report's next-step guidance decides whether to retry or escalate. The restore records the attempt as `rolled_back` only when the probe write completed
+and the runner failure was handled; each retry is a separate attempt. A fully successful retry
+under the lifecycle lease supersedes every earlier attempt that finished as `committed` or `unknown`
+and started before it: it records those rows `superseded` by the completing attempt before clearing
+the marker. An unfinished `started`/`preparing` attempt, a late-skewed attempt, a lost lease or a
+competing restore keeps the earlier evidence and the marker; an unresolved copy keeps the
+marker and deployment blocked until source identity is bound, so escalate it.
+`quickscale_orgs_reconcile_restore` reports the marker and the attempt chain without writing state.
+Its explicit `--clear --attempt-id` action takes the lifecycle lease and clears only when the latest
+attempt is a terminal `rolled_back`, its probe survives, every earlier attempt in the chain is
+resolved (`rolled_back`, `completed`, `not_started` or `superseded`), the recorded history is
+unchanged and no live organization still has a purge row; an ambiguous or committed attempt, an
+unconfirmed or unreadable probe, a stale attempt, a live purged organization or an unreconciled
+cross-database history keeps the marker and every purge record. The
+[Railway operations runbook](../../docs/deployment/railway-operations.md#interrupted-or-failed-restore)
+records the failed-restore outcomes and the operator action.
+
 ### Tenant isolation
 
 Run `quickscale_orgs_check_tenant_isolation` in CI or before a release: it fails when a tenant
@@ -237,7 +320,7 @@ connection except for the guarded one-shot `migrate` command; serve under a rest
 ### Mode changes
 
 Promote a solo project to saas with `quickscale_orgs_promote_to_saas`, then set
-`QUICKSCALE_ORGS_MODE` to `saas` as the command's output directs. Purging an organization is the
+`QS_ORGS_MODE` to `saas` as the command's output directs. Purging an organization is the
 supported removal path; organization data cannot be silently dropped.
 
 ## Extending
@@ -272,6 +355,9 @@ obligations on its `AppConfig`, and a module that owns organization-scoped cache
 its keys through `organization_cache_keys`, so purge and account deletion discharge them
 without orgs naming the app. See
 [module-extension.md](../../docs/technical/module-extension.md#project-owned-tenant-models).
+The manifest's `settings` options configure the module, project overrides under
+`templates/quickscale_orgs/` are the presentation surface, and `signals.organization_created` is
+the documented signal.
 
 ### Upgrade expectations
 

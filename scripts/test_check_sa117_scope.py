@@ -6,6 +6,7 @@ import ast
 import json
 import pathlib
 import shlex
+import shutil
 import subprocess
 import sys
 
@@ -88,7 +89,9 @@ def _lock(version: str, *, content_hash: str = "stable", duplicate: bool = False
     return "\n".join(lines)
 
 
-def _write_inventory(root: pathlib.Path, version: str, *, lock_hash: str = "stable") -> None:
+def _write_inventory(
+    root: pathlib.Path, version: str, *, lock_hash: str = "stable", target: bool = False
+) -> None:
     shim = root / "quickscale_core/src/quickscale_core/contracts/module_discovery.py"
     shim.parent.mkdir(parents=True, exist_ok=True)
     shim.write_bytes(
@@ -113,8 +116,11 @@ def _write_inventory(root: pathlib.Path, version: str, *, lock_hash: str = "stab
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(f'__version__ = "{version}"\n', encoding="utf-8")
     for module in [name.removeprefix("quickscale-module-") for name in _LOCKED_MODULE_PACKAGES]:
+        package = f"qs_{module}" if target else f"quickscale_modules_{module}"
+        for other in (f"quickscale_modules_{module}", f"qs_{module}"):
+            shutil.rmtree(root / f"quickscale_modules/{module}/src/{other}", ignore_errors=True)
         project = root / f"quickscale_modules/{module}/pyproject.toml"
-        init = root / f"quickscale_modules/{module}/src/quickscale_modules_{module}/__init__.py"
+        init = root / f"quickscale_modules/{module}/src/{package}/__init__.py"
         source = root / f"quickscale_modules/{module}/module.yml"
         snapshot = root / f"quickscale_core/src/quickscale_core/data/manifests/{module}/module.yml"
         project.parent.mkdir(parents=True, exist_ok=True)
@@ -132,17 +138,43 @@ def _write_inventory(root: pathlib.Path, version: str, *, lock_hash: str = "stab
     (root / "poetry.lock").write_text(_lock(version, content_hash=lock_hash), encoding="utf-8")
 
 
+def _git(root: pathlib.Path, *args: str) -> subprocess.CompletedProcess[str]:
+    hooks = root.parent / f"{root.name}-empty-hooks"
+    hooks.mkdir(parents=True, exist_ok=True)
+    return subprocess.run(
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={hooks}",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "tag.gpgsign=false",
+            *args,
+        ],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+
+def _git_init_commit(root: pathlib.Path, message: str = "baseline") -> None:
+    """Initialize *root* and commit its current tree."""
+    _git(root, "init", "-q")
+    _git(root, "config", "user.email", "test@example.invalid")
+    _git(root, "config", "user.name", "SA117 tests")
+    _git(root, "add", ".")
+    _git(root, "commit", "-qm", message)
+
+
 @pytest.fixture
 def version_fixture(tmp_path: pathlib.Path) -> dict[str, pathlib.Path | str]:
     """Create a complete A-version baseline and B-version candidate repo."""
     root = tmp_path / "repo with spaces"
     root.mkdir()
     _write_inventory(root, "1.2.3")
-    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
-    subprocess.run(["git", "config", "user.email", "test@example.invalid"], cwd=root, check=True)
-    subprocess.run(["git", "config", "user.name", "SA117 tests"], cwd=root, check=True)
-    subprocess.run(["git", "add", "."], cwd=root, check=True)
-    subprocess.run(["git", "commit", "-qm", "baseline"], cwd=root, check=True)
+    _git_init_commit(root)
     _write_inventory(root, "2.3.4")
     return {"root": root, "candidate": root / "poetry.lock", "version": "2.3.4"}
 
@@ -581,13 +613,11 @@ class TestInventoryContract:
         root.mkdir()
         _write_inventory(root, "1.2.3")
         (root / "quickscale_modules/auth/module.yml").unlink()
-        subprocess.run(["git", "init", "-q"], cwd=root, check=True)
-        subprocess.run(
-            ["git", "config", "user.email", "test@example.invalid"], cwd=root, check=True
-        )
-        subprocess.run(["git", "config", "user.name", "SA117 tests"], cwd=root, check=True)
-        subprocess.run(["git", "add", "."], cwd=root, check=True)
-        subprocess.run(["git", "commit", "-qm", "partial baseline"], cwd=root, check=True)
+        _git(root, "init", "-q")
+        _git(root, "config", "user.email", "test@example.invalid")
+        _git(root, "config", "user.name", "SA117 tests")
+        _git(root, "add", ".")
+        _git(root, "commit", "-qm", "partial baseline")
         _write_inventory(root, "2.3.4")
 
         output = tmp_path / "evidence.json"
@@ -621,6 +651,61 @@ class TestInventoryContract:
             == 2
         )
         assert not output.exists()
+
+
+class TestStemAgnosticInventory:
+    def test_target_baseline_and_target_candidate_are_clean(self, tmp_path: pathlib.Path) -> None:
+        root = tmp_path / "target both"
+        root.mkdir()
+        _write_inventory(root, "1.2.3", target=True)
+        _git_init_commit(root)
+        _write_inventory(root, "2.3.4", target=True)
+        output = tmp_path / "evidence.json"
+        assert (
+            mode_verify_lock_diff(
+                root / "poetry.lock",
+                baseline_ref="HEAD",
+                expected_version="2.3.4",
+                output_path=output,
+            )
+            == 0
+        )
+        evidence = json.loads(output.read_text(encoding="utf-8"))
+        assert evidence["status"] == "clean"
+        assert evidence["inventory"]["baseline_paths"] == evidence["inventory"]["paths"]
+        assert "quickscale_modules/auth/src/qs_auth/__init__.py" in evidence["inventory"]["paths"]
+        assert (
+            "quickscale_modules/auth/src/quickscale_modules_auth/__init__.py"
+            not in evidence["inventory"]["paths"]
+        )
+
+    def test_classic_baseline_against_target_candidate_is_clean(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        root = tmp_path / "classic baseline"
+        root.mkdir()
+        _write_inventory(root, "1.2.3")
+        _git_init_commit(root)
+        _write_inventory(root, "2.3.4", target=True)
+        output = tmp_path / "evidence.json"
+        assert (
+            mode_verify_lock_diff(
+                root / "poetry.lock",
+                baseline_ref="HEAD",
+                expected_version="2.3.4",
+                output_path=output,
+            )
+            == 0
+        )
+        evidence = json.loads(output.read_text(encoding="utf-8"))
+        assert evidence["status"] == "clean"
+        assert (
+            "quickscale_modules/auth/src/quickscale_modules_auth/__init__.py"
+            in evidence["inventory"]["baseline_paths"]
+        )
+        assert "quickscale_modules/auth/src/qs_auth/__init__.py" in evidence["inventory"]["paths"]
+        assert evidence["inventory"]["baseline_version_value_count"] == 66
+        assert evidence["inventory"]["candidate_version_value_count"] == 66
 
 
 class TestStrictParsers:
@@ -715,13 +800,11 @@ class TestStrictParsers:
         _write_inventory(root, "1.2.3")
         (root / "quickscale_modules/auth/module.yml").unlink()
         (root / "quickscale_modules/auth/module.yml").symlink_to("../blog/module.yml")
-        subprocess.run(["git", "init", "-q"], cwd=root, check=True)
-        subprocess.run(
-            ["git", "config", "user.email", "test@example.invalid"], cwd=root, check=True
-        )
-        subprocess.run(["git", "config", "user.name", "SA117 tests"], cwd=root, check=True)
-        subprocess.run(["git", "add", "."], cwd=root, check=True)
-        subprocess.run(["git", "commit", "-qm", "bad baseline"], cwd=root, check=True)
+        _git(root, "init", "-q")
+        _git(root, "config", "user.email", "test@example.invalid")
+        _git(root, "config", "user.name", "SA117 tests")
+        _git(root, "add", ".")
+        _git(root, "commit", "-qm", "bad baseline")
         (root / "quickscale_modules/auth/module.yml").unlink()
         (root / "quickscale_modules/auth/module.yml").write_text(
             'name: auth\nversion: "2.3.4"\n', encoding="utf-8"
@@ -1055,30 +1138,20 @@ class TestBundledSnapshotDerivation:
         assert snapshots
         for snapshot in snapshots:
             (root / snapshot).unlink()
-        subprocess.run(["git", "init", "-q"], cwd=root, check=True)
-        subprocess.run(["git", "add", "-A"], cwd=root, check=True)
-        subprocess.run(
-            [
-                "git",
-                "-c",
-                "user.name=fixture",
-                "-c",
-                "user.email=fixture@example.com",
-                "commit",
-                "-q",
-                "-m",
-                "fixture",
-            ],
-            cwd=root,
-            check=True,
+        _git(root, "init", "-q")
+        _git(root, "add", "-A")
+        _git(
+            root,
+            "-c",
+            "user.name=fixture",
+            "-c",
+            "user.email=fixture@example.com",
+            "commit",
+            "-q",
+            "-m",
+            "fixture",
         )
-        sha = subprocess.run(
-            ["git", "rev-parse", "HEAD"],
-            cwd=root,
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout.strip()
+        sha = _git(root, "rev-parse", "HEAD").stdout.strip()
 
         contents = sa117_scope._git_baseline_contents(root, sha, paths)
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 import quickscale_cli.commands._module_update_guard as _module_update_guard
 import quickscale_cli.commands._module_update_io as _module_update_io
 import quickscale_cli.commands._module_update_journal as _module_update_journal
+import quickscale_cli.commands._module_update_ownership as _module_update_ownership
 import quickscale_cli.commands._module_update as _module_update
 import quickscale_core.project_state_manager as _project_state_manager
 
@@ -25,6 +26,7 @@ from unittest.mock import Mock, patch
 import pytest
 import yaml
 from click.testing import CliRunner
+from jinja2 import Environment, FileSystemLoader
 
 from quickscale_core import __version__ as CORE_VERSION
 from quickscale_core.contracts.module_options import STRIPE_API_VERSION
@@ -32,6 +34,7 @@ from quickscale_core.project_state import (
     ProjectStateManager,
     hash_managed_file,
 )
+from quickscale_core.runtime._env_retirement import LOCAL_SETTINGS_FILENAMES
 from quickscale_core.schema.state_schema import StateError, StateManager
 from quickscale_core.utils.git_utils import GitError
 from quickscale_cli.commands._module_update_io import (
@@ -48,7 +51,7 @@ MODULE_MANIFEST_ROOT = REPO_ROOT / "quickscale_modules"
 
 @pytest.fixture(autouse=True)
 def _stub_module_content_drift(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep these update-mechanics tests independent of SA305 provenance.
+    """Keep these update-mechanics tests independent of adoption provenance.
 
     Their fixtures embed modules without a real subtree history, so the
     hand-edit guard would refuse every update; the guard has dedicated
@@ -61,8 +64,9 @@ def _stub_module_content_drift(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-#: The emitted generated-project ``.gitignore`` template, verbatim (it holds
-#: no Jinja constructs), so the update fixture carries the real ignore rules.
+#: The emitted generated-project ``.gitignore`` template, rendered with the
+#: generator's local-settings list, so the update fixture carries the real
+#: ignore rules.
 _GITIGNORE_TEMPLATE = (
     REPO_ROOT
     / "quickscale_core"
@@ -73,11 +77,22 @@ _GITIGNORE_TEMPLATE = (
     / ".gitignore.j2"
 )
 
+
+def _rendered_gitignore() -> str:
+    """Render the emitted ``.gitignore`` with the generator's context."""
+    environment = Environment(
+        loader=FileSystemLoader(str(_GITIGNORE_TEMPLATE.parent)),
+    )
+    return environment.get_template(_GITIGNORE_TEMPLATE.name).render(
+        local_settings_filenames=LOCAL_SETTINGS_FILENAMES
+    )
+
+
 STALE_MODULES_PY = (
     '"""QuickScale managed module settings."""\n'
     "\n"
     "MODULE_SETTINGS: dict[str, object] = {\n"
-    '    "QUICKSCALE_BILLING_ENABLED": True,\n'
+    '    "QS_BILLING_ENABLED": True,\n'
     '    "REST_FRAMEWORK": {\n'
     '        "DEFAULT_THROTTLE_RATES": {\n'
     '            "billing_checkout": "30/hour",\n'
@@ -128,10 +143,11 @@ def _write_project(
         '[tool.poetry.dependencies]\npython = "^3.14"\n'
     )
     # The generated project's actual ignore rules (the emitted .gitignore is
-    # this template verbatim) exclude local secret files.  The managed CI
-    # environment file must not match them, or the update flow's explicit
-    # staging of the managed paths is refused (SA286).
-    (tmp_path / ".gitignore").write_text(_GITIGNORE_TEMPLATE.read_text())
+    # this template rendered with the generator's local-settings list) exclude
+    # local secret files.  The managed CI environment file must not match
+    # them, or the update flow's explicit staging of the managed paths is
+    # refused.
+    (tmp_path / ".gitignore").write_text(_rendered_gitignore())
     quickscale_dir = tmp_path / ".quickscale"
     quickscale_dir.mkdir()
     (quickscale_dir / "state.yml").write_text(
@@ -314,22 +330,19 @@ def test_update_regenerates_wiring_once_every_module_is_pulled(
     ).stdout.split()
     assert "myapp/settings/modules.py" in committed_paths
     assert "myapp/urls_modules.py" in committed_paths
-    assert "frontend/src/quickscaleSeam.d.ts" in committed_paths
-    assert "frontend/src/quickscaleSeam.keys.ts" in committed_paths
-    assert "frontend/src/quickscaleSeam.hooks.ts" in committed_paths
     assert ".github/quickscale-ci-env" in committed_paths
     assert "quickscale-operations.md" in committed_paths
 
     # The managed CI environment file renders from the freshly pulled
-    # embedded manifests' ci_env declarations (SA286).
+    # embedded manifests' ci_env declarations.
     ci_environment = (project / ".github" / "quickscale-ci-env").read_text()
     assert "POSTHOG_API_KEY=ph_test_ci" in ci_environment
     assert "STRIPE_SECRET_KEY=sk_test_ci" in ci_environment
-    assert "QUICKSCALE_BILLING_WEBHOOK_SECRET=whsec_test_ci" in ci_environment
+    assert "QS_BILLING_WEBHOOK_SECRET=whsec_test_ci" in ci_environment
     assert "RESEND_API_KEY=re_test_ci" in ci_environment
 
     # The managed operations page renders from the freshly pulled embedded
-    # manifests' operations declarations (SA286), with the core contract
+    # manifests' operations declarations, with the core contract
     # token resolved.
     operations_page = (project / "quickscale-operations.md").read_text()
     assert "## Stripe Billing" in operations_page
@@ -341,9 +354,6 @@ def test_update_regenerates_wiring_once_every_module_is_pulled(
     for path_str in (
         "myapp/settings/modules.py",
         "myapp/urls_modules.py",
-        "frontend/src/quickscaleSeam.d.ts",
-        "frontend/src/quickscaleSeam.keys.ts",
-        "frontend/src/quickscaleSeam.hooks.ts",
         ".github/quickscale-ci-env",
         "quickscale-operations.md",
     ):
@@ -987,7 +997,7 @@ def test_journal_dirty_paths_allows_only_region_changes(
     makefile.write_text(
         "USER_LINE := keep-me\n"
         "# QuickScale module make targets (managed)\n"
-        "QUICKSCALE_MODULE_PHONY := old\n"
+        "QS_MODULE_PHONY := old\n"
         "# End QuickScale module make targets\n"
         "USER_TAIL := keep-me-too\n"
     )
@@ -1007,13 +1017,14 @@ def test_journal_dirty_paths_allows_only_region_changes(
         text=True,
     ).stdout.strip()
     journal = SimpleNamespace(
-        targets=[SimpleNamespace(name="auth")], pre_update_head=head
+        targets=[SimpleNamespace(name="auth", commit_sha="a" * 40)],
+        pre_update_head=head,
     )
 
     makefile.write_text(
         "USER_LINE := keep-me\n"
         "# QuickScale module make targets (managed)\n"
-        "QUICKSCALE_MODULE_PHONY := new\n"
+        "QS_MODULE_PHONY := new\n"
         "# End QuickScale module make targets\n"
         "USER_TAIL := keep-me-too\n"
     )
@@ -1022,11 +1033,119 @@ def test_journal_dirty_paths_allows_only_region_changes(
     makefile.write_text(
         "USER_LINE := changed-by-operator\n"
         "# QuickScale module make targets (managed)\n"
-        "QUICKSCALE_MODULE_PHONY := new\n"
+        "QS_MODULE_PHONY := new\n"
         "# End QuickScale module make targets\n"
         "USER_TAIL := keep-me-too\n"
     )
     assert _journal_dirty_paths(tmp_path, journal, "myapp") == ["Makefile"]
+
+    # A staged outside-region edit the worktree no longer shows would be
+    # replaced when recovery stages the restored file.
+    makefile.write_text(
+        "USER_LINE := staged-operator\n"
+        "# QuickScale module make targets (managed)\n"
+        "QS_MODULE_PHONY := new\n"
+        "# End QuickScale module make targets\n"
+        "USER_TAIL := keep-me-too\n"
+    )
+    subprocess.run(
+        ["git", "add", "Makefile"],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+    )
+    makefile.write_text(
+        "USER_LINE := keep-me\n"
+        "# QuickScale module make targets (managed)\n"
+        "QS_MODULE_PHONY := newer\n"
+        "# End QuickScale module make targets\n"
+        "USER_TAIL := keep-me-too\n"
+    )
+    assert _journal_dirty_paths(tmp_path, journal, "myapp") == ["Makefile"]
+
+
+def test_journal_dirty_paths_allows_recorded_island_outputs(
+    tmp_path: Path,
+) -> None:
+    """A resumed update accepts its own recorded island registry and shims."""
+    from quickscale_cli.commands._module_update import _journal_dirty_paths
+
+    (tmp_path / "README.md").write_text("baseline\n")
+    (tmp_path / ".gitignore").write_text("*.bak\n")
+    for command in (
+        ["git", "init", "-q"],
+        ["git", "config", "user.name", "Test User"],
+        ["git", "config", "user.email", "test@example.invalid"],
+        ["git", "add", "-A"],
+        ["git", "commit", "-qm", "baseline"],
+    ):
+        subprocess.run(command, cwd=tmp_path, check=True, capture_output=True)
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    _module_update_journal._write_update_journal(
+        tmp_path,
+        pre_update_head=head,
+        targets=(
+            _module_update_journal._ModuleUpdateTarget(
+                "auth", CORE_VERSION, "splits/auth-module", "a" * 40
+            ),
+        ),
+    )
+
+    shim = (
+        tmp_path
+        / "frontend"
+        / "src"
+        / "islands"
+        / "quickscale"
+        / "qs-blog-reading-progress.ts"
+    )
+    shim.parent.mkdir(parents=True)
+    shim.write_text("// regenerated shim\n")
+    registry = tmp_path / "frontend" / "src" / "quickscaleIslands.ts"
+    registry.write_text("// regenerated registry\n")
+    _module_update_ownership._record_update_journal_outputs(
+        tmp_path,
+        ["frontend/src/quickscaleIslands.ts", "frontend/src/islands/quickscale"],
+    )
+    recorded = _module_update_journal._load_update_journal(tmp_path)
+    assert recorded is not None
+    assert _journal_dirty_paths(tmp_path, recorded, "myapp") == []
+
+    (tmp_path / "frontend" / "src" / "islands" / "operator.ts").write_text(
+        "// operator island\n"
+    )
+    recorded = _module_update_journal._load_update_journal(tmp_path)
+    assert recorded is not None
+    assert _journal_dirty_paths(tmp_path, recorded, "myapp") == [
+        "frontend/src/islands/operator.ts"
+    ]
+
+    # An ignored backup is invisible to ``git status`` but is still operator
+    # content the recursive restore would delete.
+    (tmp_path / "frontend" / "src" / "islands" / "operator.ts").unlink()
+    ignored = (
+        tmp_path / "frontend" / "src" / "islands" / "quickscale" / "operator.ts.bak"
+    )
+    ignored.write_text("// operator backup\n")
+    status = subprocess.run(
+        ["git", "status", "--porcelain", "--untracked-files=all"],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    assert "operator.ts.bak" not in status
+    recorded = _module_update_journal._load_update_journal(tmp_path)
+    assert recorded is not None
+    assert _journal_dirty_paths(tmp_path, recorded, "myapp") == [
+        "frontend/src/islands/quickscale"
+    ]
 
 
 def test_recovery_preserves_committed_outside_region_edit(tmp_path: Path) -> None:
@@ -1042,7 +1161,7 @@ def test_recovery_preserves_committed_outside_region_edit(tmp_path: Path) -> Non
     makefile.write_text(
         "USER_LINE := original\n"
         "# QuickScale module make targets (managed)\n"
-        "QUICKSCALE_MODULE_PHONY := old\n"
+        "QS_MODULE_PHONY := old\n"
         "# End QuickScale module make targets\n"
     )
     for command in (
@@ -1061,13 +1180,14 @@ def test_recovery_preserves_committed_outside_region_edit(tmp_path: Path) -> Non
         text=True,
     ).stdout.strip()
     journal = SimpleNamespace(
-        targets=[SimpleNamespace(name="auth")], pre_update_head=baseline
+        targets=[SimpleNamespace(name="auth", commit_sha="a" * 40)],
+        pre_update_head=baseline,
     )
 
     makefile.write_text(
         "USER_LINE := committed-operator-edit\n"
         "# QuickScale module make targets (managed)\n"
-        "QUICKSCALE_MODULE_PHONY := new\n"
+        "QS_MODULE_PHONY := new\n"
         "# End QuickScale module make targets\n"
     )
     for command in (
@@ -1080,5 +1200,5 @@ def test_recovery_preserves_committed_outside_region_edit(tmp_path: Path) -> Non
     assert _roll_back_partial_module_update(tmp_path, baseline, [], "myapp")
     restored = makefile.read_text()
     assert "USER_LINE := committed-operator-edit" in restored
-    assert "QUICKSCALE_MODULE_PHONY := old" in restored
-    assert "QUICKSCALE_MODULE_PHONY := new" not in restored
+    assert "QS_MODULE_PHONY := old" in restored
+    assert "QS_MODULE_PHONY := new" not in restored

@@ -1,4 +1,4 @@
-"""Manifest-declared option validation (SA217).
+"""Manifest-declared option validation.
 
 Covers the option-validation engine, the loader's required-field contract for
 the per-option ``validation`` block, the shipped manifests' conformance to the
@@ -66,12 +66,12 @@ class TestOptionValidationEngine:
                 "per_page",
                 option_type="integer",
                 default=12,
-                setting="QUICKSCALE_LISTINGS_PER_PAGE",
+                setting="QS_LISTINGS_PER_PAGE",
             )
         )
         issues = validate_module_options(manifest, {"per_page": "twelve"})
         assert issues == [
-            "QUICKSCALE_LISTINGS_PER_PAGE (modules.demo.per_page) must be an integer"
+            "QS_LISTINGS_PER_PAGE (modules.demo.per_page) must be an integer"
         ]
 
     def test_boolean_is_not_an_integer(self) -> None:
@@ -86,14 +86,12 @@ class TestOptionValidationEngine:
             _option(
                 "mode",
                 default="solo",
-                setting="QUICKSCALE_ORGS_MODE",
+                setting="QS_ORGS_MODE",
                 validation={"choices": ["solo", "saas"]},
             )
         )
         issues = validate_module_options(manifest, {"mode": "team"})
-        assert issues == [
-            "QUICKSCALE_ORGS_MODE (modules.demo.mode) must be one of: solo, saas"
-        ]
+        assert issues == ["QS_ORGS_MODE (modules.demo.mode) must be one of: solo, saas"]
 
     def test_range_enforces_minimum_and_maximum(self) -> None:
         manifest = _manifest(
@@ -716,7 +714,7 @@ class TestRetiredOptionRefusal:
 
 
 class TestShippedManifestConformance:
-    """Every shipped manifest conforms to the schema SA217 makes live."""
+    """Every shipped manifest conforms to the live schema."""
 
     @staticmethod
     def _manifest_paths() -> list[Path]:
@@ -792,12 +790,12 @@ class TestPlanApplyEnforcement:
     def test_wrong_type_fails_with_the_setting_name(self) -> None:
         with pytest.raises(ConfigValidationError) as exc_info:
             validate_config(self._config('  listings:\n    per_page: "twelve"\n'))
-        assert "QUICKSCALE_LISTINGS_PER_PAGE" in str(exc_info.value)
+        assert "QS_LISTINGS_PER_PAGE" in str(exc_info.value)
 
     def test_violated_range_fails_with_the_setting_name(self) -> None:
         with pytest.raises(ConfigValidationError) as exc_info:
             validate_config(self._config("  listings:\n    per_page: 0\n"))
-        assert "QUICKSCALE_LISTINGS_PER_PAGE" in str(exc_info.value)
+        assert "QS_LISTINGS_PER_PAGE" in str(exc_info.value)
 
     def test_violated_required_when_fails_with_the_setting_name(self) -> None:
         body = (
@@ -809,7 +807,7 @@ class TestPlanApplyEnforcement:
         )
         with pytest.raises(ConfigValidationError) as exc_info:
             validate_config(self._config(body))
-        assert "QUICKSCALE_BACKUPS_REMOTE_BUCKET_NAME" in str(exc_info.value)
+        assert "QS_BACKUPS_REMOTE_BUCKET_NAME" in str(exc_info.value)
 
     def test_retired_option_fails_with_its_declared_message(self) -> None:
         body = "  crm:\n    default_pipeline_stages:\n      - lead\n"
@@ -818,6 +816,35 @@ class TestPlanApplyEnforcement:
         assert "default_pipeline_stages" in str(exc_info.value)
         assert "no longer supported" in str(exc_info.value)
 
+    def test_retired_webhook_env_var_defaults_are_refused(self) -> None:
+        """A persisted old webhook-variable default must be updated, not read."""
+        for module, old, new in (
+            (
+                "billing",
+                "QUICKSCALE_BILLING_WEBHOOK_SECRET",
+                "QS_BILLING_WEBHOOK_SECRET",
+            ),
+            (
+                "notifications",
+                "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET",
+                "QS_NOTIFICATIONS_WEBHOOK_SECRET",
+            ),
+        ):
+            with pytest.raises(ConfigValidationError) as exc_info:
+                validate_config(
+                    self._config(f"  {module}:\n    webhook_secret_env_var: {old}\n")
+                )
+            assert "webhook_secret_env_var" in str(exc_info.value)
+            assert "must match pattern" in str(exc_info.value)
+            validate_config(
+                self._config(f"  {module}:\n    webhook_secret_env_var: {new}\n")
+            )
+            validate_config(
+                self._config(
+                    f"  {module}:\n    webhook_secret_env_var: CUSTOM_HOOK_SECRET\n"
+                )
+            )
+
     def test_valid_options_pass(self) -> None:
         config = validate_config(self._config("  listings:\n    per_page: 24\n"))
         assert config.modules["listings"].options["per_page"] == 24
@@ -825,7 +852,7 @@ class TestPlanApplyEnforcement:
     def test_null_value_fails_with_the_setting_name(self) -> None:
         with pytest.raises(ConfigValidationError) as exc_info:
             validate_config(self._config("  analytics:\n    enabled: null\n"))
-        assert "QUICKSCALE_ANALYTICS_ENABLED" in str(exc_info.value)
+        assert "QS_ANALYTICS_ENABLED" in str(exc_info.value)
 
     def test_supplied_type_is_checked_before_canonicalization(self) -> None:
         with pytest.raises(ConfigValidationError) as exc_info:
@@ -840,7 +867,7 @@ class TestPlanApplyEnforcement:
     def test_billing_wrong_type_names_the_setting(self) -> None:
         with pytest.raises(ConfigValidationError) as exc_info:
             validate_config(self._config('  billing:\n    enabled: "true"\n'))
-        assert "QUICKSCALE_BILLING_ENABLED" in str(exc_info.value)
+        assert "QS_BILLING_ENABLED" in str(exc_info.value)
 
     def test_canonicalizable_values_pass(self) -> None:
         """An accepted spelling loads in the manifest's canonical form."""
@@ -884,7 +911,7 @@ class TestPlanApplyEnforcement:
             validate_config(
                 self._config("  notifications:\n    allowed_tags: {ops: true}\n")
             )
-        assert "QUICKSCALE_NOTIFICATIONS_ALLOWED_TAGS" in str(exc_info.value)
+        assert "QS_NOTIFICATIONS_ALLOWED_TAGS" in str(exc_info.value)
         assert "must be a list" in str(exc_info.value)
 
     def test_nested_mapping_item_for_a_list_option_is_refused(self) -> None:
@@ -896,7 +923,7 @@ class TestPlanApplyEnforcement:
                     "    allowed_tags: [quickscale, transactional, {ops: true}]\n"
                 )
             )
-        assert "QUICKSCALE_NOTIFICATIONS_ALLOWED_TAGS" in str(exc_info.value)
+        assert "QS_NOTIFICATIONS_ALLOWED_TAGS" in str(exc_info.value)
         assert "unsupported items" in str(exc_info.value)
 
     def test_empty_set_item_for_a_list_option_is_dropped(self) -> None:

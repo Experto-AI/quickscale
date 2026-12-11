@@ -24,6 +24,11 @@ class UniqueKeyS3Storage(S3Storage):
     appends a random token to every allocated name before the check, so two
     concurrent saves of the same filename necessarily choose different keys.
 
+    Only the filename stem is tokenised: every directory segment the caller
+    allocated is preserved, including the leading ``org/<uuid>/`` or
+    ``user/<id>/`` owner segment, so a later purge can still scope an
+    organization's objects by prefix.
+
     The caller's ``max_length`` contract is preserved.  A normal extension is
     kept when it fits; a pathological suffix is truncated, and the original
     stem is shortened as needed, so the token always survives at Django's

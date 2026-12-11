@@ -10,6 +10,7 @@ siblings import the defining names directly.
 
 from __future__ import annotations
 
+import difflib
 import os
 import re
 import tempfile
@@ -30,6 +31,7 @@ except ImportError:  # pragma: no cover - direct script execution supplies scrip
 
 from _sync_ci_gate_catalog import (
     EXPECTED_UNOWNED_JOB_IDS,
+    EXPECTED_VERIFY_UNOWNED_JOB_IDS,
     FIXED_NEEDS,
     JOB_BEGIN,
     JOB_END,
@@ -38,11 +40,12 @@ from _sync_ci_gate_catalog import (
     NEEDS_END,
     NEEDS_GATE_IDS,
     UNOWNED_JOB_RATIONALES,
+    VERIFY_UNOWNED_JOB_RATIONALES,
 )
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
-DEFAULT_E2E_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "e2e.yml"
+DEFAULT_VERIFY_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "verify.yml"
 DEFAULT_PUBLISH_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "publish.yml"
 DEFAULT_REGISTRY = REPO_ROOT / "scripts" / "gate_registry.json"
 DEFAULT_MAKE_INCLUDE = REPO_ROOT / "scripts" / "gates.mk"
@@ -65,6 +68,20 @@ def _validate_unowned_job_rationales() -> None:
         for reason in UNOWNED_JOB_RATIONALES.values()
     ):
         raise GeneratorError("every unowned hosted job must have a nonempty rationale")
+
+
+def _validate_verify_unowned_job_rationales() -> None:
+    if frozenset(VERIFY_UNOWNED_JOB_RATIONALES) != (
+        EXPECTED_VERIFY_UNOWNED_JOB_IDS - EXPECTED_UNOWNED_JOB_IDS
+    ):
+        raise GeneratorError(
+            "verify unowned-job rationale keys do not match the verify exemption set"
+        )
+    if any(
+        not isinstance(reason, str) or not reason.strip()
+        for reason in VERIFY_UNOWNED_JOB_RATIONALES.values()
+    ):
+        raise GeneratorError("every unowned verify job must have a nonempty rationale")
 
 
 class _DuplicateYamlKeyError(ValueError):
@@ -154,11 +171,11 @@ def _any_marker_present(lines: list[str]) -> bool:
     return any(_line_index(lines, marker) for marker in markers)
 
 
-def _top_level_job_headers(lines: list[str]) -> list[tuple[int, str]]:
+def _top_level_job_headers(lines: list[str], label: str = "ci.yml") -> list[tuple[int, str]]:
     """Find job headers beneath ``jobs:`` without interpreting YAML scalars."""
     jobs_line = next((i for i, line in enumerate(lines) if line.rstrip() == "jobs:"), None)
     if jobs_line is None:
-        raise GeneratorError("ci.yml: jobs section is missing")
+        raise GeneratorError(f"{label}: jobs section is missing")
     headers: list[tuple[int, str]] = []
     header_re = re.compile(r"^  ([A-Za-z][A-Za-z0-9_-]*):\s*$")
     for index in range(jobs_line + 1, len(lines)):
@@ -326,8 +343,10 @@ def _locate_hosted_job_headers(
     return starts
 
 
-def _sync_needs_markers(lines: list[str], gates: list[dict[str, Any]]) -> list[str]:
-    headers = _top_level_job_headers(lines)
+def _sync_needs_markers(
+    lines: list[str], gates: list[dict[str, Any]], label: str = "ci.yml"
+) -> list[str]:
+    headers = _top_level_job_headers(lines, label)
     locations = {job_id: index for index, job_id in headers}
     for consumer in NEEDS_BEGIN:
         if consumer not in locations:
@@ -348,7 +367,7 @@ def _sync_needs_markers(lines: list[str], gates: list[dict[str, Any]]) -> list[s
             NEEDS_END[consumer] + "\n",
         ]
         lines = lines[:line_index] + replacement + lines[line_index + 1 :]
-        headers = _top_level_job_headers(lines)
+        headers = _top_level_job_headers(lines, label)
         locations = {job_id: index for index, job_id in headers}
     return lines
 
@@ -370,3 +389,27 @@ def _atomic_write(path: Path, content: str) -> None:
     except BaseException:
         temporary.unlink(missing_ok=True)
         raise
+
+
+def _check_gate_targets(gates: list[dict[str, Any]]) -> str:
+    """Return registry-bound ``check-*`` targets for Make's parse-time use."""
+    targets = tuple(
+        gate["bindings"]["make_target"]
+        for gate in gates
+        if isinstance(gate.get("bindings"), dict)
+        and isinstance(gate["bindings"].get("make_target"), str)
+        and gate["bindings"]["make_target"].startswith("check-")
+    )
+    if not targets:
+        raise GeneratorError("registry: no check-* Make targets are declared")
+    return " ".join(targets)
+
+
+def _print_drift(current: str, expected: str, label: str = "verify.yml") -> None:
+    diff = difflib.unified_diff(
+        current.splitlines(keepends=True),
+        expected.splitlines(keepends=True),
+        fromfile=label,
+        tofile=f"{label}.generated",
+    )
+    print("".join(diff), end="")

@@ -143,7 +143,7 @@ def main() -> int:
             spy_log = root / "verification-subprocesses.log"
             shim_dir = _install_verification_shims(root, spy_log)
             environment = dict(os.environ)
-            environment["QS_SMOKE_SPY_LOG"] = str(spy_log)
+            environment["_QS_SMOKE_SPY_LOG"] = str(spy_log)
             environment["PATH"] = os.pathsep.join((str(shim_dir), environment["PATH"]))
 
             print("  🔍 fresh-first compatibility, provenance, skew, and execution")
@@ -155,8 +155,9 @@ def main() -> int:
             )
             _case_supported_source_versions(root / "source-versions", environment, spy_log)
             print(
-                "    ✅ every declared source version generated and migrated "
-                "with its prompt version"
+                "    ✅ every declared source version generated; the current "
+                "release migrated, pre-Tailwind-4 donors refused with adoption "
+                "guidance"
             )
             print("  🔍 iterate regeneration and execution")
             _case_iterate(root / "iterate", environment, spy_log)

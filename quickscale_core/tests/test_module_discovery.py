@@ -4,7 +4,7 @@ These tests verify that the discovery functions correctly enumerate shipped
 modules by scanning the repository's ``quickscale_modules/*/module.yml``
 files and provide the expected fail-closed rejection path.
 
-Phase 1 (SA109) adds explicit bundled-manifest discovery and resolution-source
+Phase 1 adds explicit bundled-manifest discovery and resolution-source
 observability.
 """
 
@@ -175,6 +175,15 @@ class TestDiscoverModulePresence:
         assert records[0].path == (tmp_path / "active").resolve()
         assert records[-1].path is None
 
+    def test_runtime_bytecode_cache_is_ignored(self, tmp_path: Path) -> None:
+        (tmp_path / "active" / "module.yml").parent.mkdir()
+        (tmp_path / "active" / "module.yml").write_text("name: active\n")
+        (tmp_path / "__pycache__").mkdir()
+
+        records = discover_module_presence(tmp_path)
+
+        assert [record.name for record in records] == ["active"]
+
     def test_incomplete_directory_is_observable(self, tmp_path: Path) -> None:
         (tmp_path / "half_installed").mkdir()
 
@@ -238,7 +247,7 @@ class TestResolutionSource:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Returns BUNDLED when monorepo is absent but bundled manifests exist
-        and are usable (SA109-CR-002)."""
+        and are usable."""
         from quickscale_core.contracts import module_discovery as _md
 
         original_override = _md._modules_base_path
@@ -261,7 +270,7 @@ class TestResolutionSource:
 
     def test_raises_when_bundled_empty(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Raises ImproperlyConfigured when bundled manifests directory exists
-        but is empty (SA109-CR-002)."""
+        but is empty."""
         import tempfile
 
         from quickscale_core.contracts import module_discovery as _md
@@ -303,7 +312,7 @@ class TestResolutionSource:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Preserves root cause when importlib.resources.files raises
-        (SA109-CR-002 — no broad exception swallowing)."""
+        (no broad exception swallowing)."""
         from quickscale_core.contracts import module_discovery as _md
 
         original_override = _md._modules_base_path

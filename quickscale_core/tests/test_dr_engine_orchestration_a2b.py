@@ -2,7 +2,14 @@
 
 from __future__ import annotations
 import quickscale_core.dr_engine._restore as _restore
+from quickscale_core.dr_engine._lock import (
+    _LIFECYCLE_LOCK_FILENAME,
+    _release_backup_lock,
+    lifecycle_lease_directory,
+)
 
+import hashlib
+import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,6 +19,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from quickscale_core.dr_engine.primitives import (
+    BackupConfigurationError,
     BackupError,
     ShellCommandRunner,
 )
@@ -27,6 +35,8 @@ from quickscale_core.dr_engine.recovery import (
 
 _ORCH = "quickscale_core.dr_engine.orchestration"
 _NOW = datetime(2026, 6, 22, 12, 0, tzinfo=timezone.utc)
+#: A project state root for the mocked restore settings.
+_AUTHORITY_BASE = Path(tempfile.mkdtemp(prefix="qs-purge-barrier-base-"))
 
 
 def _artifact(**overrides: object) -> SimpleNamespace:
@@ -62,13 +72,69 @@ def _snapshot(**overrides: object) -> SimpleNamespace:
     return SimpleNamespace(**(values | overrides))
 
 
+def _materialize_archive(path: Path, artifact: object | None) -> None:
+    """Write the archive the restore wrapper validates and copies."""
+    content = b"PGDMP" + b"\x00" * 16
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content)
+    if artifact is not None:
+        artifact.local_path = str(path)  # type: ignore[attr-defined]
+        artifact.checksum_sha256 = hashlib.sha256(content).hexdigest()  # type: ignore[attr-defined]
+        artifact.size_bytes = len(content)  # type: ignore[attr-defined]
+
+
 def _source(path: Path, artifact: object | None = None) -> ResolvedRestoreSource:
+    _materialize_archive(path, artifact)
     return ResolvedRestoreSource(
         confirmation_value=path.name,
         local_path=path,
         backup_format="pg_dump_custom",
         artifact=cast(ArtifactLike | None, artifact),
     )
+
+
+def test_restore_accepts_a_materialized_path_that_differs_from_the_catalog(
+    tmp_path: Path,
+) -> None:
+    """The pre-copy check follows the resolved path, not the catalog path."""
+    content = b"PGDMP" + b"\x00" * 16
+    materialized = tmp_path / "materialized.dump"
+    materialized.write_bytes(content)
+    artifact = _artifact(
+        local_path=str(tmp_path / "missing.dump"),
+        checksum_sha256=hashlib.sha256(content).hexdigest(),
+        size_bytes=len(content),
+    )
+    source = ResolvedRestoreSource(
+        confirmation_value="materialized.dump",
+        local_path=materialized,
+        backup_format="pg_dump_custom",
+        artifact=cast(ArtifactLike, artifact),
+    )
+
+    _restore._validated_restore_source(source, "materialized.dump")
+
+
+def test_restore_refuses_a_non_regular_artifact_path(tmp_path: Path) -> None:
+    """The pre-copy check refuses a directory-backed artifact."""
+    directory = tmp_path / "archive-dir"
+    directory.mkdir()
+    artifact = _artifact(local_path=str(directory))
+    source = ResolvedRestoreSource(
+        confirmation_value="archive-dir",
+        local_path=directory,
+        backup_format="pg_dump_custom",
+        artifact=cast(ArtifactLike, artifact),
+    )
+
+    with pytest.raises(BackupRestoreBlocked, match="not a regular file"):
+        _restore._execute_restore_for_resolved_source(
+            source,
+            confirmation="archive-dir",
+            dry_run=False,
+            allow_production=False,
+            shell_runner=None,
+        )
 
 
 class TestRestoreResolutionAndGuards:
@@ -90,7 +156,7 @@ class TestRestoreResolutionAndGuards:
                 },
             ),
             patch(
-                "quickscale_core.dr_engine.recovery._get_restore_compatibility_issues",
+                "quickscale_core.dr_engine._restore._core_get_restore_compatibility_issues",
                 return_value=["issue"],
             ) as checker,
         ):
@@ -148,28 +214,36 @@ class TestRestoreResolutionAndGuards:
 
     def test_restore_execution_allowed_delegates_debug_setting(self) -> None:
         with (
-            patch("django.conf.settings", SimpleNamespace(DEBUG=False)),
             patch(
-                "quickscale_core.dr_engine.recovery._restore_execution_allowed",
+                "django.conf.settings",
+                SimpleNamespace(DEBUG=False, BASE_DIR=_AUTHORITY_BASE),
+            ),
+            patch(
+                "quickscale_core.dr_engine._restore._core_restore_execution_allowed",
                 return_value=False,
             ) as allowed,
         ):
-            assert _restore._restore_execution_allowed() is False
-        allowed.assert_called_once_with(is_debug=False)
+            assert _restore._restore_execution_allowed(allow_restore=True) is False
+        allowed.assert_called_once_with(is_debug=False, allow_restore=True)
 
     def test_resolve_restore_source_wrapper_passes_snapshot_and_materializer(
         self,
     ) -> None:
         artifact = _artifact(local_path="/tmp/source.dump")
         with (
-            patch("quickscale_core.dr_engine.recovery._resolve_restore_source") as core,
+            patch(
+                "quickscale_core.dr_engine._restore._core_resolve_restore_source"
+            ) as core,
             patch(
                 "quickscale_core.dr_engine._policy._load_active_policy_snapshot",
                 return_value="policy",
             ),
         ):
-            core.return_value.__enter__.return_value = _source(
-                Path("/tmp/source.dump"), artifact
+            core.return_value.__enter__.return_value = ResolvedRestoreSource(
+                confirmation_value="source.dump",
+                local_path=Path("/tmp/source.dump"),
+                backup_format="pg_dump_custom",
+                artifact=cast(ArtifactLike, artifact),
             )
             core.return_value.__exit__.return_value = None
             with _restore._resolve_restore_source(snapshot_id="snap-b2") as result:
@@ -197,7 +271,10 @@ class TestRestoreResolutionAndGuards:
                     }
                 ),
             ),
-            patch("django.conf.settings", SimpleNamespace(DEBUG=True)),
+            patch(
+                "django.conf.settings",
+                SimpleNamespace(DEBUG=True, BASE_DIR=_AUTHORITY_BASE),
+            ),
             patch(
                 "quickscale_core.dr_engine._metadata._collect_module_migration_hashes",
                 return_value={},
@@ -211,11 +288,7 @@ class TestRestoreResolutionAndGuards:
                 return_value=restore_snapshot,
             ) as resolve_snapshot,
             patch(
-                "quickscale_core.dr_engine._restore._resolve_restore_lock_directory",
-                return_value=tmp_path,
-            ),
-            patch(
-                "quickscale_core.dr_engine.recovery._execute_restore_for_resolved_source",
+                "quickscale_core.dr_engine._restore._core_execute_restore_for_resolved_source",
                 return_value=result,
             ) as core,
             patch(
@@ -236,7 +309,10 @@ class TestRestoreResolutionAndGuards:
             )
         assert executed.warnings == (warning,)
         persist.assert_called_once_with(
-            source.artifact, restored_at=_NOW, snapshot=restore_snapshot
+            source.artifact,
+            restored_at=_NOW,
+            snapshot=restore_snapshot,
+            metadata_updates=None,
         )
         assert core.call_args.kwargs["current_engine"] == "pg"
         assert core.call_args.kwargs["connection_settings"] == {"ENGINE": "pg"}
@@ -258,7 +334,10 @@ class TestRestoreResolutionAndGuards:
                     connections={"default": SimpleNamespace(settings_dict={})}
                 ),
             ),
-            patch("django.conf.settings", SimpleNamespace(DEBUG=True)),
+            patch(
+                "django.conf.settings",
+                SimpleNamespace(DEBUG=True, BASE_DIR=_AUTHORITY_BASE),
+            ),
             patch(
                 "quickscale_core.dr_engine._metadata._collect_module_migration_hashes",
                 return_value={},
@@ -272,7 +351,7 @@ class TestRestoreResolutionAndGuards:
                 return_value=None,
             ),
             patch(
-                "quickscale_core.dr_engine.recovery._execute_restore_for_resolved_source",
+                "quickscale_core.dr_engine._restore._core_execute_restore_for_resolved_source",
                 return_value=result,
             ),
             patch(
@@ -304,7 +383,10 @@ class TestRestoreResolutionAndGuards:
                     }
                 ),
             ),
-            patch("django.conf.settings", SimpleNamespace(DEBUG=True)),
+            patch(
+                "django.conf.settings",
+                SimpleNamespace(DEBUG=True, BASE_DIR=_AUTHORITY_BASE),
+            ),
             patch(
                 "quickscale_core.dr_engine._metadata._collect_module_migration_hashes",
                 return_value={
@@ -320,7 +402,7 @@ class TestRestoreResolutionAndGuards:
                 return_value=None,
             ),
             patch(
-                "quickscale_core.dr_engine.recovery._execute_restore_for_resolved_source",
+                "quickscale_core.dr_engine._restore._core_execute_restore_for_resolved_source",
                 return_value=result,
             ) as core,
         ):
@@ -339,7 +421,12 @@ class TestRestoreResolutionAndGuards:
         }
 
     def test_restore_backup_source_resolves_then_executes_in_order(self) -> None:
-        source = _source(Path("/tmp/file.dump"))
+        source = ResolvedRestoreSource(
+            confirmation_value="file.dump",
+            local_path=Path("/tmp/file.dump"),
+            backup_format="pg_dump_custom",
+            artifact=None,
+        )
         result = RestoreResult(executed=False, dry_run=True, message="ok")
         with (
             patch(
@@ -357,6 +444,7 @@ class TestRestoreResolutionAndGuards:
                     file_path="/tmp/file.dump",
                     confirmation="file.dump",
                     dry_run=True,
+                    allow_restore=True,
                     shell_runner=cast(ShellCommandRunner, "runner"),
                 )
                 is result
@@ -367,16 +455,56 @@ class TestRestoreResolutionAndGuards:
             confirmation="file.dump",
             dry_run=True,
             allow_production=False,
+            allow_restore=True,
             shell_runner="runner",
             recorded_migration_hashes=None,
             recorded_manifest_version=None,
             recorded_project_migration_hashes=None,
+            recorded_source_metadata=None,
+            recovery_point=None,
             allow_forward=False,
+            source_lost_confirmation=None,
             policy=None,
+            guarded_connection_observer=None,
+            post_restore=None,
         )
 
+    def test_restore_backup_source_forwards_the_source_lost_acknowledgement(
+        self,
+    ) -> None:
+        source = ResolvedRestoreSource(
+            confirmation_value="file.dump",
+            local_path=Path("/tmp/file.dump"),
+            backup_format="pg_dump_custom",
+            artifact=None,
+        )
+        result = RestoreResult(executed=False, dry_run=True, message="ok")
+        with (
+            patch(
+                "quickscale_core.dr_engine._restore._resolve_restore_source"
+            ) as resolver,
+            patch(
+                "quickscale_core.dr_engine._restore._execute_restore_for_resolved_source",
+                return_value=result,
+            ) as execute,
+        ):
+            resolver.return_value.__enter__.return_value = source
+            resolver.return_value.__exit__.return_value = None
+            _restore.restore_backup_source(
+                file_path="/tmp/file.dump",
+                confirmation="file.dump",
+                dry_run=True,
+                source_lost_confirmation="source_db",
+            )
+        assert execute.call_args.kwargs["source_lost_confirmation"] == "source_db"
+
     def test_restore_backup_source_passes_recorded_migration_hashes(self) -> None:
-        source = _source(Path("/tmp/file.dump"))
+        source = ResolvedRestoreSource(
+            confirmation_value="file.dump",
+            local_path=Path("/tmp/file.dump"),
+            backup_format="pg_dump_custom",
+            artifact=None,
+        )
         result = RestoreResult(executed=False, dry_run=True, message="ok")
         with (
             patch(
@@ -416,6 +544,87 @@ class TestRestoreResolutionAndGuards:
             )
         assert restore.call_args.kwargs["artifact"] is artifact
         assert restore.call_args.kwargs["confirmation"] == "trusted.dump"
+
+    def _expect_restore_refusal(
+        self,
+        tmp_path: Path,
+        match: str,
+        *,
+        dry_run: bool = False,
+    ) -> None:
+        from unittest.mock import patch
+
+        source = _source(tmp_path / "trusted.dump")
+        with (
+            patch(
+                "django.db",
+                SimpleNamespace(
+                    connections={
+                        "default": SimpleNamespace(
+                            settings_dict={
+                                "ENGINE": "django.db.backends.postgresql",
+                                "NAME": "serving",
+                                "HOST": "db.internal",
+                                "PORT": "5432",
+                            }
+                        )
+                    }
+                ),
+            ),
+            patch(
+                "django.conf.settings",
+                SimpleNamespace(DEBUG=True, BASE_DIR=_AUTHORITY_BASE),
+            ),
+            patch("quickscale_core.dr_engine._lock.lifecycle_lease") as lifecycle_lease,
+            patch(
+                "quickscale_core.dr_engine._restore._core_execute_restore_for_resolved_source"
+            ) as core,
+        ):
+            with pytest.raises(BackupConfigurationError, match=match):
+                _restore._execute_restore_for_resolved_source(
+                    source,
+                    confirmation="trusted.dump",
+                    dry_run=dry_run,
+                    allow_production=False,
+                    shell_runner=None,
+                )
+        core.assert_not_called()
+        lifecycle_lease.assert_not_called()
+
+    def test_restore_refuses_a_backup_url_naming_another_database(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv(
+            "QS_BACKUPS_DB_URL",
+            "postgresql://backup:secret@db.internal:5432/other",
+        )
+
+        self._expect_restore_refusal(tmp_path, "names database 'other'")
+
+    def test_restore_refuses_a_backup_host_without_the_alias(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("QS_BACKUPS_ALLOW_DB_HOST_ALIAS", raising=False)
+        monkeypatch.setenv(
+            "QS_BACKUPS_DB_URL",
+            "postgresql://backup:secret@proxy.internal:5432/serving",
+        )
+
+        self._expect_restore_refusal(tmp_path, "documented proxy aliases")
+
+    def test_dry_run_restore_still_refuses_a_different_database(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv(
+            "QS_BACKUPS_DB_URL",
+            "postgresql://backup:secret@db.internal:5432/other",
+        )
+
+        self._expect_restore_refusal(
+            tmp_path,
+            "names database 'other'",
+            dry_run=True,
+        )
 
 
 class TestAdminUploadStaging:
@@ -508,7 +717,12 @@ class TestAdminUploadStaging:
                 artifact, restored_at=_NOW, snapshot=snapshot
             ) == (warning,)
         resolve.assert_called_once_with(checksum_sha256="sum", size_bytes=4)
-        persist.assert_called_once_with(artifact, restored_at=_NOW, snapshot=snapshot)
+        persist.assert_called_once_with(
+            artifact,
+            restored_at=_NOW,
+            snapshot=snapshot,
+            metadata_updates=None,
+        )
 
 
 class TestAdminUploadRestore:
@@ -530,11 +744,11 @@ class TestAdminUploadRestore:
         with (
             patch("tempfile.mkdtemp", return_value=str(stage_dir)),
             patch(
-                "quickscale_core.dr_engine._restore._stage_admin_restore_upload",
+                "quickscale_core.dr_engine._restore_admin._stage_admin_restore_upload",
                 return_value=staged,
             ),
             patch(
-                "quickscale_core.dr_engine._restore._resolve_admin_uploaded_restore_artifact",
+                "quickscale_core.dr_engine._restore_admin._resolve_admin_uploaded_restore_artifact",
                 return_value=artifact,
             ),
             patch(
@@ -542,7 +756,7 @@ class TestAdminUploadRestore:
                 return_value=result,
             ) as execute,
             patch(
-                "quickscale_core.dr_engine._restore._cleanup_admin_restore_upload_directory",
+                "quickscale_core.dr_engine._restore_admin._cleanup_admin_restore_upload_directory",
                 return_value=None,
             ) as cleanup,
         ):
@@ -572,16 +786,16 @@ class TestAdminUploadRestore:
         with (
             patch("tempfile.mkdtemp", return_value=str(tmp_path / "stage")),
             patch(
-                "quickscale_core.dr_engine._restore._stage_admin_restore_upload",
+                "quickscale_core.dr_engine._restore_admin._stage_admin_restore_upload",
                 return_value=staged,
             ),
             patch(
-                "quickscale_core.dr_engine._restore._resolve_admin_uploaded_restore_artifact",
+                "quickscale_core.dr_engine._restore_admin._resolve_admin_uploaded_restore_artifact",
                 return_value=artifact,
             ),
             patch("django.utils.timezone.now", return_value=_NOW),
             patch(
-                "quickscale_core.dr_engine._restore._cleanup_admin_restore_upload_directory",
+                "quickscale_core.dr_engine._restore_admin._cleanup_admin_restore_upload_directory",
                 return_value=None,
             ) as cleanup,
         ):
@@ -598,11 +812,11 @@ class TestAdminUploadRestore:
         with (
             patch("tempfile.mkdtemp", return_value=str(tmp_path / "stage")),
             patch(
-                "quickscale_core.dr_engine._restore._stage_admin_restore_upload",
+                "quickscale_core.dr_engine._restore_admin._stage_admin_restore_upload",
                 return_value=staged,
             ),
             patch(
-                "quickscale_core.dr_engine._restore._resolve_admin_uploaded_restore_artifact",
+                "quickscale_core.dr_engine._restore_admin._resolve_admin_uploaded_restore_artifact",
                 return_value=artifact,
             ),
             patch(
@@ -610,7 +824,7 @@ class TestAdminUploadRestore:
                 side_effect=BackupError("blocked"),
             ) as execute,
             patch(
-                "quickscale_core.dr_engine._restore._cleanup_admin_restore_upload_directory",
+                "quickscale_core.dr_engine._restore_admin._cleanup_admin_restore_upload_directory",
                 return_value=None,
             ) as cleanup,
         ):
@@ -632,11 +846,11 @@ class TestAdminUploadRestore:
         with (
             patch("tempfile.mkdtemp", return_value=str(tmp_path / "stage")),
             patch(
-                "quickscale_core.dr_engine._restore._stage_admin_restore_upload",
+                "quickscale_core.dr_engine._restore_admin._stage_admin_restore_upload",
                 return_value=staged,
             ),
             patch(
-                "quickscale_core.dr_engine._restore._resolve_admin_uploaded_restore_artifact",
+                "quickscale_core.dr_engine._restore_admin._resolve_admin_uploaded_restore_artifact",
                 return_value=artifact,
             ),
             patch(
@@ -644,7 +858,7 @@ class TestAdminUploadRestore:
                 return_value=result,
             ),
             patch(
-                "quickscale_core.dr_engine._restore._cleanup_admin_restore_upload_directory",
+                "quickscale_core.dr_engine._restore_admin._cleanup_admin_restore_upload_directory",
                 return_value="permission denied",
             ),
         ):
@@ -666,6 +880,12 @@ class TestRestoreLeaseAndMediaWarnings:
             ),
         )
         return _source(tmp_path / "trusted.dump", artifact), tmp_path
+
+    def _legacy_lock_path(self) -> Path:
+        return (
+            lifecycle_lease_directory(_AUTHORITY_BASE, {"ENGINE": "pg"})
+            / _LIFECYCLE_LOCK_FILENAME
+        )
 
     def _patched_environment(
         self,
@@ -689,7 +909,12 @@ class TestRestoreLeaseAndMediaWarnings:
                 ),
             )
         )
-        stack.enter_context(patch("django.conf.settings", SimpleNamespace(DEBUG=True)))
+        stack.enter_context(
+            patch(
+                "django.conf.settings",
+                SimpleNamespace(DEBUG=True, BASE_DIR=_AUTHORITY_BASE),
+            )
+        )
         stack.enter_context(patch("django.utils.timezone.now", return_value=_NOW))
         stack.enter_context(
             patch(
@@ -711,13 +936,7 @@ class TestRestoreLeaseAndMediaWarnings:
         )
         stack.enter_context(
             patch(
-                "quickscale_core.dr_engine._restore._resolve_restore_lock_directory",
-                return_value=tmp_path,
-            )
-        )
-        stack.enter_context(
-            patch(
-                "quickscale_core.dr_engine.recovery._execute_restore_for_resolved_source",
+                "quickscale_core.dr_engine._restore._core_execute_restore_for_resolved_source",
                 return_value=result,
             )
         )
@@ -735,18 +954,17 @@ class TestRestoreLeaseAndMediaWarnings:
         stack.enter_context(persist_patch)
         return stack
 
-    def test_execute_restore_holds_the_restore_lock_for_the_run(
+    def test_execute_restore_holds_the_lifecycle_lease_for_the_run(
         self, tmp_path: Path
     ) -> None:
         source, lock_directory = self._locked_source(tmp_path)
         snapshot = _snapshot(local_root_path=str(tmp_path / "snapshots" / "snap-1"))
         result = RestoreResult(executed=True, dry_run=False, message="done")
+        lock_path = self._legacy_lock_path()
         observed_lock_states: list[bool] = []
 
         def persist_side_effect(*_args: Any, **_kwargs: Any) -> tuple[()]:
-            observed_lock_states.append(
-                (lock_directory / ".quickscale-backup-restore.lock").exists()
-            )
+            observed_lock_states.append(lock_path.exists())
             return ()
 
         with self._patched_environment(
@@ -765,24 +983,138 @@ class TestRestoreLeaseAndMediaWarnings:
 
         assert executed.executed is True
         assert observed_lock_states == [True]
-        assert not (lock_directory / ".quickscale-backup-restore.lock").exists()
+        assert not lock_path.exists()
 
-    def test_execute_restore_refuses_while_another_restore_holds_the_lock(
+    def test_release_only_failure_keeps_warnings_and_reports_completion(
+        self, tmp_path: Path
+    ) -> None:
+        source = _source(
+            tmp_path / "trusted.dump",
+            _artifact(
+                local_path=str(
+                    tmp_path / "snapshots" / "snap-1" / "database" / "trusted.dump"
+                ),
+                metadata_json={"manifest_version": 2},
+            ),
+        )
+        result = RestoreResult(
+            executed=True,
+            dry_run=False,
+            message="Restore executed for trusted.dump.",
+            warnings=(RestoreWarning(code="purge_replay", message="replayed"),),
+        )
+        lock_path = self._legacy_lock_path()
+
+        with (
+            self._patched_environment(
+                restore_snapshot=None,
+                result=result,
+                tmp_path=tmp_path,
+            ),
+            patch(
+                "quickscale_core.dr_engine._lock._release_backup_lock",
+                side_effect=BackupError("lease file could not be removed"),
+            ),
+        ):
+            executed = _restore._execute_restore_for_resolved_source(
+                source,
+                confirmation="trusted.dump",
+                dry_run=False,
+                allow_production=False,
+                shell_runner=None,
+            )
+
+        try:
+            _release_backup_lock(lock_path)
+        finally:
+            lock_path.unlink(missing_ok=True)
+
+        codes = [warning.code for warning in executed.warnings]
+        assert executed.message == "Restore executed for trusted.dump."
+        assert "purge_replay" in codes
+        assert "media_not_captured" in codes
+        assert "lifecycle_lock_release_failed" in codes
+        lifecycle_warning = next(
+            warning
+            for warning in executed.warnings
+            if warning.code == "lifecycle_lock_release_failed"
+        )
+        assert "database was replaced" in lifecycle_warning.message
+        assert "Do not re-run" in lifecycle_warning.message
+
+    def test_execute_restore_rechecks_the_purge_barrier_inside_the_lease(
+        self, tmp_path: Path
+    ) -> None:
+        from unittest.mock import patch
+
+        from quickscale_core.dr_engine.purge_barrier import (
+            PurgeReplayPlan,
+            PurgeRestoreBarrierDecision,
+        )
+
+        source, lock_directory = self._locked_source(tmp_path)
+        snapshot = _snapshot(local_root_path=str(tmp_path / "snapshots" / "snap-1"))
+        result = RestoreResult(executed=True, dry_run=False, message="done")
+        calls: list[str] = []
+
+        def barrier(
+            *, recovery_point: Any, operation: str, **_kwargs: Any
+        ) -> PurgeRestoreBarrierDecision:
+            calls.append(operation)
+            if len(calls) == 2:
+                raise BackupRestoreBlocked(
+                    "Restore blocked because a purge completed after the preflight."
+                )
+            return PurgeRestoreBarrierDecision(
+                plan=PurgeReplayPlan(recovery_point=recovery_point),
+                replay_allowed=True,
+            )
+
+        with (
+            self._patched_environment(
+                restore_snapshot=snapshot,
+                result=result,
+                tmp_path=lock_directory,
+            ),
+            patch(
+                "quickscale_core.dr_engine._restore._purge_barrier"
+                "._require_restore_purge_barrier",
+                side_effect=barrier,
+            ),
+            patch(
+                "quickscale_core.dr_engine._restore"
+                "._core_execute_restore_for_resolved_source"
+            ) as execute,
+        ):
+            with pytest.raises(BackupRestoreBlocked, match="after the preflight"):
+                _restore._execute_restore_for_resolved_source(
+                    source,
+                    confirmation="trusted.dump",
+                    dry_run=False,
+                    allow_production=False,
+                    shell_runner=None,
+                )
+
+        assert calls == ["Restore", "Restore"]
+        execute.assert_not_called()
+        assert not self._legacy_lock_path().exists()
+
+    def test_execute_restore_refuses_while_another_lifecycle_operation_holds_the_lease(
         self, tmp_path: Path
     ) -> None:
         from quickscale_core.dr_engine._lock import (
             BackupLockError,
             _acquire_backup_lock,
             _release_backup_lock,
-            _RESTORE_LOCK_FILENAME,
+            _LIFECYCLE_LOCK_FILENAME,
         )
 
         source, lock_directory = self._locked_source(tmp_path)
         snapshot = _snapshot(local_root_path=str(tmp_path / "snapshots" / "snap-1"))
         result = RestoreResult(executed=True, dry_run=False, message="done")
         lock_path = _acquire_backup_lock(
-            lock_directory,
-            lock_filename=_RESTORE_LOCK_FILENAME,
+            self._legacy_lock_path().parent,
+            lock_filename=_LIFECYCLE_LOCK_FILENAME,
         )
         try:
             with self._patched_environment(
@@ -790,7 +1122,9 @@ class TestRestoreLeaseAndMediaWarnings:
                 result=result,
                 tmp_path=lock_directory,
             ):
-                with pytest.raises(BackupLockError, match="backup restore is already"):
+                with pytest.raises(
+                    BackupLockError, match="purge, restore or media sync is already"
+                ):
                     _restore._execute_restore_for_resolved_source(
                         source,
                         confirmation="trusted.dump",
@@ -883,7 +1217,7 @@ class TestRestoreLeaseAndMediaWarnings:
         ]
         assert "blog/hero.png" in executed.warnings[0].message
 
-    def test_dry_run_validates_media_without_taking_the_restore_lock(
+    def test_dry_run_validates_media_without_taking_the_lifecycle_lease(
         self, tmp_path: Path
     ) -> None:
         snapshot_root = tmp_path / "snapshots" / "snap-1"
@@ -913,124 +1247,38 @@ class TestRestoreLeaseAndMediaWarnings:
             )
 
         assert [warning.code for warning in executed.warnings] == ["media_not_captured"]
-        assert not (lock_directory / ".quickscale-backup-restore.lock").exists()
+        assert not self._legacy_lock_path().exists()
 
 
-class TestRestoreLockDirectory:
-    def test_role_differences_share_the_database_lock(self) -> None:
-        from quickscale_core.dr_engine import _restore as restore_module
-
-        serving_role = {
-            "ENGINE": "django.db.backends.postgresql",
-            "HOST": "db.internal",
-            "PORT": "5432",
-            "NAME": "app",
-            "USER": "serving_role",
-        }
-        backup_role = {
-            "ENGINE": "django.db.backends.postgresql",
-            "HOST": "db.internal",
-            "PORT": "5432",
-            "NAME": "app",
-            "USER": "backup_role",
-        }
-
-        assert restore_module._resolve_restore_lock_directory(
-            serving_role
-        ) == restore_module._resolve_restore_lock_directory(backup_role)
-        assert "quickscale-backup-restore" in str(
-            restore_module._resolve_restore_lock_directory(serving_role)
-        )
-
-    def test_privileged_url_target_drives_the_lock_identity(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        from quickscale_core.dr_engine import _restore as restore_module
-        from quickscale_core.dr_engine._connection import _resolve_backup_connection
-
-        monkeypatch.delenv("QUICKSCALE_BACKUP_DATABASE_URL", raising=False)
-        monkeypatch.setenv(
-            "DATABASE_URL",
-            "postgresql://backup_role:secret@db.internal:5432/app",
-        )
-        resolved = _resolve_backup_connection(
-            {
-                "ENGINE": "django.db.backends.postgresql",
-                "HOST": "serving.internal",
-                "PORT": "5432",
-                "NAME": "serving",
-                "USER": "serving_role",
-            }
-        )
-
-        directory = restore_module._resolve_restore_lock_directory(resolved.settings)
-
-        assert directory.name == restore_module._restore_lock_identity(
-            {
-                "ENGINE": "django.db.backends.postgresql",
-                "HOST": "db.internal",
-                "PORT": "5432",
-                "NAME": "app",
-            }
-        )
-
-    def test_default_port_matches_an_explicit_default_port(self) -> None:
-        from quickscale_core.dr_engine import _restore as restore_module
-
-        base = {
-            "ENGINE": "django.db.backends.postgresql",
-            "HOST": "DB.internal",
-            "NAME": "app",
-        }
-
-        assert restore_module._restore_lock_identity(
-            base
-        ) == restore_module._restore_lock_identity({**base, "PORT": "5432"})
-
-    def test_a_different_target_database_uses_a_different_lock(self) -> None:
-        from quickscale_core.dr_engine import _restore as restore_module
-
-        first = restore_module._resolve_restore_lock_directory(
-            {
-                "ENGINE": "django.db.backends.postgresql",
-                "HOST": "db.internal",
-                "PORT": "5432",
-                "NAME": "app_one",
-                "USER": "app",
-            }
-        )
-        second = restore_module._resolve_restore_lock_directory(
-            {
-                "ENGINE": "django.db.backends.postgresql",
-                "HOST": "db.internal",
-                "PORT": "5432",
-                "NAME": "app_two",
-                "USER": "app",
-            }
-        )
-
-        assert first != second
-
-    def test_wrapper_lease_follows_the_privileged_target(
+class TestRestoreLockIntegration:
+    def test_restore_lease_receives_serving_settings_and_guarded_connection(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         from contextlib import contextmanager
 
         from quickscale_core.dr_engine import _restore as restore_module
 
+        monkeypatch.delenv("QS_BACKUPS_DB_URL", raising=False)
         monkeypatch.delenv("QUICKSCALE_BACKUP_DATABASE_URL", raising=False)
-        monkeypatch.setenv(
-            "DATABASE_URL",
-            "postgresql://backup_role:secret@db.internal:5432/app",
-        )
-        observed: list[Path] = []
+        monkeypatch.delenv("QS_BACKUP_DATABASE_URL", raising=False)
+        observed: list[tuple[Any, dict[str, Any], Any]] = []
 
         @contextmanager
-        def fake_restore_lock(directory: Path, **_kwargs: Any) -> Any:
-            observed.append(directory)
-            yield
+        def fake_restore_lock(
+            base_dir: Any,
+            settings: dict[str, Any],
+            **kwargs: Any,
+        ) -> Any:
+            observed.append(
+                (base_dir, dict(settings), kwargs.get("resolved_connection"))
+            )
+            yield object()
 
         def run_with_serving_host(serving_host: str) -> None:
+            monkeypatch.setenv(
+                "DATABASE_URL",
+                f"postgresql://backup_role:secret@{serving_host}:5432/serving",
+            )
             source = _source(tmp_path / "file.dump")
             result = RestoreResult(executed=False, dry_run=False, message="ok")
             with (
@@ -1050,9 +1298,13 @@ class TestRestoreLockDirectory:
                         }
                     ),
                 ),
-                patch("django.conf.settings", SimpleNamespace(DEBUG=True)),
                 patch(
-                    "quickscale_core.dr_engine._connection._ensure_backup_connection_is_privileged"
+                    "django.conf.settings",
+                    SimpleNamespace(DEBUG=True, BASE_DIR=_AUTHORITY_BASE),
+                ),
+                patch(
+                    "quickscale_core.dr_engine._connection"
+                    "._ensure_backup_connection_is_privileged"
                 ),
                 patch(
                     "quickscale_core.dr_engine._metadata._collect_module_migration_hashes",
@@ -1063,11 +1315,11 @@ class TestRestoreLockDirectory:
                     return_value={},
                 ),
                 patch(
-                    "quickscale_core.dr_engine.recovery._execute_restore_for_resolved_source",
+                    "quickscale_core.dr_engine._restore._core_execute_restore_for_resolved_source",
                     return_value=result,
                 ),
                 patch(
-                    "quickscale_core.dr_engine._lock._restore_advisory_lock",
+                    "quickscale_core.dr_engine._lock.lifecycle_lease",
                     fake_restore_lock,
                 ),
             ):
@@ -1083,15 +1335,43 @@ class TestRestoreLockDirectory:
         run_with_serving_host("serving-one.internal")
         run_with_serving_host("serving-two.internal")
 
-        assert observed[0] == observed[1]
-        assert observed[0].name == restore_module._restore_lock_identity(
+        first_base, first_settings, first_connection = observed[0]
+        second_base, second_settings, second_connection = observed[1]
+        assert first_base == _AUTHORITY_BASE
+        assert second_base == _AUTHORITY_BASE
+        assert first_settings["NAME"] == second_settings["NAME"] == "serving"
+        assert first_settings["HOST"] == "serving-one.internal"
+        assert second_settings["HOST"] == "serving-two.internal"
+        assert first_connection.settings["NAME"] == "serving"
+        assert second_connection.settings["NAME"] == "serving"
+        assert first_connection.source == "DATABASE_URL"
+
+    def test_advisory_key_is_the_same_for_two_serving_hosts(self) -> None:
+        from quickscale_core.dr_engine._lock import _lifecycle_advisory_lock_key
+
+        first = _lifecycle_advisory_lock_key(
             {
                 "ENGINE": "django.db.backends.postgresql",
-                "HOST": "db.internal",
-                "PORT": "5432",
-                "NAME": "app",
+                "NAME": "serving",
+                "HOST": "one",
             }
         )
+        second = _lifecycle_advisory_lock_key(
+            {
+                "ENGINE": "django.db.backends.postgresql",
+                "NAME": "serving",
+                "HOST": "two",
+            }
+        )
+
+        assert first == second
+
+    def test_a_different_target_database_uses_a_different_key(self) -> None:
+        from quickscale_core.dr_engine._lock import _lifecycle_advisory_lock_key
+
+        assert _lifecycle_advisory_lock_key(
+            {"NAME": "app_one"}
+        ) != _lifecycle_advisory_lock_key({"NAME": "app_two"})
 
     def test_v2_artifact_without_a_snapshot_warns_database_only(
         self, tmp_path: Path

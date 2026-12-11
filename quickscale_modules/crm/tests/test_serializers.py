@@ -716,7 +716,7 @@ class TestF115Phase2SerializerHelperOrgScoping:
         assert "Org-A-Deal-Tag" in serializer.data["tag_names"]
         assert "Org-B-Deal-Tag" not in serializer.data["tag_names"]
 
-    @override_settings(QUICKSCALE_ORGS_MODE="solo")
+    @override_settings(QS_ORGS_MODE="solo")
     def test_solo_route_serializer_helpers_scope_to_personal_org(
         self, staff_user, org_a
     ):
@@ -931,7 +931,7 @@ class TestCRMRev001ForeignRelatedObjectIsolation:
         """ContactDetailSerializer filters out foreign-org tags on org-scoped reads.
 
         T1.19: The contextvar is now set by middleware ``org_scope()``, not
-        by ``_read_org_id``.  Tests that bypass middleware must set the
+        by ``_read_org``.  Tests that bypass middleware must set the
         contextvar explicitly so that TenantManager auto-scoping works for
         M2M reverse queries (``instance.tags.all()``).
         """
@@ -1131,7 +1131,7 @@ class TestCRMRev001ForeignRelatedObjectIsolation:
         """DealDetailSerializer filters out foreign-org tags on org-scoped reads.
 
         T1.19: The contextvar is now set by middleware ``org_scope()``, not
-        by ``_read_org_id``.  Tests that bypass middleware must set the
+        by ``_read_org``.  Tests that bypass middleware must set the
         contextvar explicitly so that TenantManager auto-scoping works for
         M2M reverse queries (``instance.tags.all()``).
         """
@@ -1257,7 +1257,7 @@ class TestCRMRev001ForeignRelatedObjectIsolation:
         assert not serializer.is_valid()
         assert "stage_id" in serializer.errors
 
-    @override_settings(QUICKSCALE_ORGS_MODE="solo")
+    @override_settings(QS_ORGS_MODE="solo")
     def test_solo_route_contact_update_rejects_foreign_org_company(
         self, staff_user, org_b
     ):
@@ -1300,7 +1300,7 @@ class TestCRMRev001ForeignRelatedObjectIsolation:
         assert not serializer.is_valid()
         assert "company_id" in serializer.errors
 
-    @override_settings(QUICKSCALE_ORGS_MODE="solo")
+    @override_settings(QS_ORGS_MODE="solo")
     def test_solo_route_deal_update_rejects_foreign_org_contact(
         self, staff_user, org_b
     ):
@@ -1359,7 +1359,7 @@ class TestCRMRev001ForeignRelatedObjectIsolation:
         assert not serializer.is_valid()
         assert "contact_id" in serializer.errors
 
-    @override_settings(QUICKSCALE_ORGS_MODE="solo")
+    @override_settings(QS_ORGS_MODE="solo")
     def test_solo_route_deal_update_rejects_foreign_org_stage(self, staff_user, org_b):
         """DealDetailSerializer rejects foreign-org stage_id on solo-route update."""
         from decimal import Decimal
@@ -1692,7 +1692,7 @@ class TestF118SerializerCreatePathRelatedFieldValidation:
         assert not serializer.is_valid()
         assert "tag_ids" in serializer.errors
 
-    @override_settings(QUICKSCALE_ORGS_MODE="solo")
+    @override_settings(QS_ORGS_MODE="solo")
     def test_solo_route_rejects_foreign_org_related_ids_on_create(
         self, staff_user, org_a, org_b
     ):
@@ -1895,7 +1895,7 @@ class TestF119Phase1BulkUpdateStageSerializerOrgScoping:
         )
         assert serializer.is_valid(), serializer.errors
 
-    @override_settings(QUICKSCALE_ORGS_MODE="solo")
+    @override_settings(QS_ORGS_MODE="solo")
     def test_solo_route_rejects_foreign_org_stage(self, staff_user, org_b):
         """BulkUpdateStageSerializer rejects foreign-org stage_id on solo route (Phase 2)."""
         from rest_framework.test import APIRequestFactory

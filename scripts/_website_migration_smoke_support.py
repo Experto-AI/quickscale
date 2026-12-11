@@ -13,6 +13,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -271,34 +272,76 @@ def _install_verification_shims(root: Path, spy_log: Path) -> Path:
     spy_log.write_text("")
     script = (
         "#!/bin/sh\n"
-        'printf "%s\\n" "$0 $*" >> "$QS_SMOKE_SPY_LOG"\n'
+        'printf "%s\\n" "$0 $*" >> "$_QS_SMOKE_SPY_LOG"\n'
         'printf "notifications_secret=%s\\n" '
-        '"${QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET:-}" >> "$QS_SMOKE_SPY_LOG"\n'
-        'printf "runtime_url=%s\\n" "${RUNTIME_DATABASE_URL:-}" >> "$QS_SMOKE_SPY_LOG"\n'
+        '"${QS_NOTIFICATIONS_WEBHOOK_SECRET:-}" >> "$_QS_SMOKE_SPY_LOG"\n'
+        'printf "runtime_url=%s\\n" "${QS_RUNTIME_DB_URL:-}" >> "$_QS_SMOKE_SPY_LOG"\n'
         'if [ "${0##*/}" = "docker" ]; then\n'
-        "  # The recipient service lifecycle polls the database state and reads the\n"
-        "  # container's credentials and published port; report them so the\n"
-        "  # hermetic gate never touches a real daemon.\n"
+        "  # The recipient service lifecycle resolves the run-owned Compose model,\n"
+        "  # starts the database, polls its state, reads its credentials and\n"
+        "  # published port, verifies its labels and stops the frozen model; report\n"
+        "  # each answer so the hermetic gate never touches a real daemon.\n"
+        '  if [ "${1:-}" = "compose" ]; then\n'
+        '    project=""\n'
+        '    override=""\n'
+        '    previous=""\n'
+        '    for argument in "$@"; do\n'
+        '      if [ "$previous" = "--project-name" ]; then project="$argument"; fi\n'
+        '      if [ "$previous" = "-f" ]; then override="$argument"; fi\n'
+        '      previous="$argument"\n'
+        "    done\n"
+        '    case " $* " in\n'
+        '      *" config --format json "*)\n'
+        '        port=""\n'
+        '        if [ -f "$override" ]; then\n'
+        "          port=$(sed -n 's/.*127\\.0\\.0\\.1:\\([0-9][0-9]*\\):5432.*/\\1/p' "
+        '"$override" | head -n 1)\n'
+        "        fi\n"
+        '        printf \'{"name":"%s","services":{"db":{"container_name":"%s_db",'
+        '"ports":[{"mode":"ingress","host_ip":"127.0.0.1","target":5432,'
+        '"published":"%s","protocol":"tcp"}]}},"volumes":{}}\\n\' '
+        '"$project" "$project" "$port" ;;\n'
+        "    esac\n"
+        "    exit 0\n"
+        "  fi\n"
+        '  if [ "${1:-}" = "volume" ]; then\n'
+        "    exit 0\n"
+        "  fi\n"
         '  if [ "${1:-}" = "inspect" ]; then\n'
         '    case "$*" in\n'
         '      *Health.Status*) printf "healthy\\n" ;;\n'
+        "      *Config.Labels*)\n"
+        '        container=""\n'
+        '        for argument in "$@"; do container="$argument"; done\n'
+        '        printf \'{"com.docker.compose.project":"%s",'
+        '"com.docker.compose.service":"db"}\\n\' "${container%_db}" ;;\n'
         "      *Config.Env*) printf '%s\\n' "
         '\'["POSTGRES_DB=bap_web","POSTGRES_USER=postgres","POSTGRES_PASSWORD=postgres"]\' ;;\n'
-        "      *NetworkSettings.Ports*) printf '%s\\n' "
-        '\'{"5432/tcp":[{"HostIp":"127.0.0.1","HostPort":"55000"}]}\' ;;\n'
+        '      *Mounts*) printf "[]\\n" ;;\n'
+        "      *NetworkSettings.Ports*)\n"
+        '        container=""\n'
+        '        for argument in "$@"; do container="$argument"; done\n'
+        '        override="../.${container%_db}.verification.yml"\n'
+        '        port=""\n'
+        '        if [ -f "$override" ]; then\n'
+        "          port=$(sed -n 's/.*127\\.0\\.0\\.1:\\([0-9][0-9]*\\):5432.*/\\1/p' "
+        '"$override" | head -n 1)\n'
+        "        fi\n"
+        '        printf \'{"5432/tcp":[{"HostIp":"127.0.0.1","HostPort":"%s"}]}\\n\' '
+        '"$port" ;;\n'
         '      *) printf "true\\n" ;;\n'
         "    esac\n"
         "  fi\n"
         "  exit 0\n"
         "fi\n"
         'if [ "${0##*/}" = "quickscale" ] && [ "${1:-}" = "apply" ]; then\n'
-        '  if [ -n "${QS_SMOKE_APPLY_FIXTURE:-}" ]; then\n'
-        '    cp -R "$QS_SMOKE_APPLY_FIXTURE"/. "$PWD"/\n'
+        '  if [ -n "${_QS_SMOKE_APPLY_FIXTURE:-}" ]; then\n'
+        '    cp -R "$_QS_SMOKE_APPLY_FIXTURE"/. "$PWD"/\n'
         "  fi\n"
         "  exit 0\n"
         "fi\n"
         'if [ "${0##*/}" = "pnpm" ] && [ "${1:-}" = "build" ] '
-        '&& [ "${QS_SMOKE_FAIL_PNPM_BUILD:-}" = "1" ]; then\n'
+        '&& [ "${_QS_SMOKE_FAIL_PNPM_BUILD:-}" = "1" ]; then\n'
         '  printf "TS2305: pre-port surface\\n" >&2\n'
         "  exit 1\n"
         "fi\n"
@@ -348,16 +391,16 @@ def _probe_generated_runtime(project: Path) -> None:
     )
     probe_environment = dict(os.environ)
     for variable in (
-        "QUICKSCALE_PRIVILEGED_COMMAND",
-        "RUNTIME_DATABASE_URL",
-        "QUICKSCALE_ALLOW_BYPASSRLS",
+        "QS_PRIVILEGED_COMMAND",
+        "QS_RUNTIME_DB_URL",
+        "QS_ALLOW_BYPASSRLS",
     ):
         probe_environment.pop(variable, None)
     probe_environment.update(
         {
             "ALLOWED_HOSTS": "localhost",
             "DJANGO_SETTINGS_MODULE": f"{package}.settings.production",
-            "QUICKSCALE_NON_DB_COMMAND": "collectstatic",
+            "QS_NON_DB_COMMAND": "collectstatic",
             "SECRET_KEY": "quickscale-smoke-secret-key-not-for-production",
         }
     )
@@ -541,15 +584,33 @@ def _assert_successful_execution(
 def _assert_recipient_services_lifecycle(
     report: dict[str, Any], spy_log: Path, *, label: str
 ) -> None:
-    """Assert the tool started and stopped the recipient Docker stack."""
+    """Assert the tool started and stopped one run-owned Docker Compose project."""
     spy = spy_log.read_text()
+    project_names = re.findall(r"--project-name (\S+)", spy)
+    _require(project_names, f"{label} did not use a run-owned Compose project:\n{spy}")
+    _require(
+        len(set(project_names)) == 1,
+        f"{label} used more than one Compose project: {sorted(set(project_names))}\n{spy}",
+    )
+    _require(
+        re.fullmatch(r"qs-website-verify-[0-9a-f]{32}", project_names[0]) is not None,
+        f"{label} used a non-tool-owned Compose project {project_names[0]!r}:\n{spy}",
+    )
+    _require(
+        "config --format json" in spy,
+        f"{label} did not resolve the effective Compose identity:\n{spy}",
+    )
     _require(
         "up -d db" in spy,
         f"{label} did not start the recipient database service:\n{spy}",
     )
     _require(
-        "down --remove-orphans --volumes" in spy,
-        f"{label} did not stop the recipient Docker Compose stack:\n{spy}",
+        "-f - down" in spy,
+        f"{label} did not stop the run-owned Compose project from its frozen model:\n{spy}",
+    )
+    _require(
+        "--volumes" not in spy,
+        f"{label} used a destructive Compose volume teardown:\n{spy}",
     )
     _require(
         "poetry run python manage.py migrate" in spy,

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Railway deployment startup script
-# This script provisions the restricted runtime role and starts Gunicorn.
-# Schema work (migrations and the database cache table) runs in
-# ./predeploy.sh before the deployment starts; railway.json invokes it as
-# deploy.preDeployCommand, and the readiness endpoint fails closed while
+# This script starts Gunicorn under the restricted runtime role.
+# Schema work and runtime-role provisioning run in ./predeploy.sh before the
+# deployment starts; the deploy applies it as the service's pre-deploy command
+# through the Railway API, and the readiness endpoint fails closed while
 # migrations are pending.
 
 set -e  # Exit on error
@@ -19,17 +19,39 @@ if [[ "$#" -gt 0 ]]; then
   exit 2
 fi
 
+# Gunicorn applies GUNICORN_CMD_ARGS after the config file, so a service-level
+# --access-logformat, --logger-class or --log-config (including every
+# unambiguous abbreviation, such as --logg) would replace the generated
+# access-log policy. Match a whole option token at the start of the string or
+# after whitespace, so an unrelated value that contains the same text is left
+# alone. Refuse the override instead of silently logging raw request targets.
+if [[ "${GUNICORN_CMD_ARGS:-}" == "--access-logfo"* || "${GUNICORN_CMD_ARGS:-}" == *[[:space:]]--access-logfo* || "${GUNICORN_CMD_ARGS:-}" == "--logg"* || "${GUNICORN_CMD_ARGS:-}" == *[[:space:]]--logg* || "${GUNICORN_CMD_ARGS:-}" == "--log-c"* || "${GUNICORN_CMD_ARGS:-}" == *[[:space:]]--log-c* ]]; then
+  echo "ERROR: GUNICORN_CMD_ARGS must not override the generated access-log policy" >&2
+  exit 2
+fi
+
+# This process is the serving web service, never a maintenance job. The DR
+# credential resolver and the backups admin dispatch refuse to resolve a
+# privileged maintenance credential here, even when DATABASE_URL is inherited
+# from the platform. A separate operator job runs outside this process and may
+# label itself with QS_MAINTENANCE_JOB; the serving marker always wins, so
+# backup capture and restore stay outside the web worker.
+export QS_SERVING_PROCESS=1
+
 echo "========================================"
 echo "🚀 Starting deployment..."
 echo "========================================"
 echo ""
 
-echo "📋 Step 1/6: Environment check"
+echo "📋 Step 1/5: Environment check"
 echo "Checking critical environment variables..."
-critical_vars=(DATABASE_URL SECRET_KEY DEBUG DJANGO_SETTINGS_MODULE ALLOWED_HOSTS PORT RUNTIME_DATABASE_URL)
+critical_vars_output="$(env -i PATH="$PATH" python -m quickscale_core.runtime.env launcher-env start)"
+if [[ -z "$critical_vars_output" ]]; then
+  echo "ERROR: quickscale-core did not return the launcher environment list" >&2
+  exit 2
+fi
 missing_critical_var=0
-
-for var_name in "${critical_vars[@]}"; do
+for var_name in $critical_vars_output; do
   if [[ -n "${!var_name:-}" ]]; then
     echo "${var_name}: set"
   else
@@ -37,13 +59,19 @@ for var_name in "${critical_vars[@]}"; do
     missing_critical_var=1
   fi
 done
-
 if [[ "$missing_critical_var" -eq 1 ]]; then
   echo "⚠️  Some variables may be missing"
 fi
 echo ""
 
-echo "📋 Step 2/6: Python environment"
+# The serving process holds only the restricted runtime credential. The
+# pre-deploy bootstrap already ran the privileged work, and a separate
+# operator maintenance job is the only process that resolves the superuser
+# or dedicated backup connections. Strip the platform-injected values before
+# any Django import or the server starts; nothing below reads them.
+{{ serving_strip_env_commands }}
+
+echo "📋 Step 2/5: Python environment"
 python --version
 echo "Python location: $(which python)"
 echo "Installed packages:"
@@ -53,58 +81,7 @@ echo "Django configuration check:"
 python -c "from django.conf import settings; print(f'ALLOWED_HOSTS: {settings.ALLOWED_HOSTS}')" || echo "⚠️  Could not load Django settings"
 echo ""
 
-echo "📋 Step 3/6: Runtime database role"
-# When RUNTIME_DB_PASSWORD is set (quickscale deploy railway sets it), create or
-# update the restricted NOSUPERUSER/NOBYPASSRLS role that RUNTIME_DATABASE_URL
-# logs in as, using the superuser DATABASE_URL. Idempotent: every boot re-syncs
-# the password and grants. Credentials are read from the environment inside
-# Python, never passed on a command line. Without RUNTIME_DB_PASSWORD the role
-# is operator-managed and this step is skipped.
-if [[ -n "${RUNTIME_DB_PASSWORD:-}" ]]; then
-  python - <<'PY'
-import os
-
-import psycopg2
-from psycopg2 import sql
-
-role = os.environ.get("RUNTIME_DB_ROLE") or "{{ runtime_db_role }}"
-password = os.environ["RUNTIME_DB_PASSWORD"]
-ident = sql.Identifier(role)
-attributes = sql.SQL("{{ runtime_db_role_attributes | join(' ') }} PASSWORD {}").format(
-    sql.Literal(password)
-)
-
-connection = psycopg2.connect(os.environ["DATABASE_URL"])
-connection.autocommit = True
-with connection.cursor() as cursor:
-    cursor.execute("SELECT current_user")
-    if cursor.fetchone()[0] == role:
-        raise SystemExit(
-            f"RUNTIME_DB_ROLE {role!r} is the DATABASE_URL login; the runtime role must be a separate role"
-        )
-    cursor.execute("SELECT rolsuper FROM pg_roles WHERE rolname = %s", (role,))
-    existing = cursor.fetchone()
-    if existing is not None and existing[0]:
-        raise SystemExit(f"RUNTIME_DB_ROLE {role!r} is a superuser; refusing to repurpose it")
-    verb = "ALTER" if existing is not None else "CREATE"
-    cursor.execute(sql.SQL(verb + " ROLE {} WITH {}").format(ident, attributes))
-    cursor.execute("SELECT current_database()")
-    database = sql.Identifier(cursor.fetchone()[0])
-    for statement in (
-{% for statement in runtime_db_grant_statement_templates %}
-        {{ statement | tojson }},
-{% endfor %}
-    ):
-        cursor.execute(sql.SQL(statement).format(database=database, role=ident))
-connection.close()
-print(f"✅ Runtime role {role!r} {'updated' if verb == 'ALTER' else 'created'} (NOSUPERUSER/NOBYPASSRLS)")
-PY
-else
-  echo "ℹ️  RUNTIME_DB_PASSWORD not set — runtime role is operator-managed, skipping."
-fi
-echo ""
-
-echo "📋 Step 4/6: Superuser setup"
+echo "📋 Step 3/5: Superuser setup"
 DJANGO_SUPERUSER_USERNAME="${DJANGO_SUPERUSER_USERNAME:-}"
 DJANGO_SUPERUSER_EMAIL="${DJANGO_SUPERUSER_EMAIL:-}"
 DJANGO_SUPERUSER_PASSWORD="${DJANGO_SUPERUSER_PASSWORD:-}"
@@ -126,22 +103,34 @@ else
 fi
 echo ""
 
-echo "📋 Step 5/6: WSGI application check"
+echo "📋 Step 4/5: WSGI application check"
 python -c "from {{ package_name }}.wsgi import application; print(f'✅ WSGI app loaded: {type(application).__name__}')"
 echo ""
 
 gunicorn_workers="${GUNICORN_WORKERS:-${WEB_CONCURRENCY:-1}}"
+# Threads inside each worker: a request waiting on the database or a vendor API
+# releases the GIL, so one worker serves several requests concurrently for a few
+# megabytes per thread instead of a full process per extra request. More than one
+# thread selects Gunicorn's gthread worker, where --timeout restarts a worker whose
+# main loop stalls but does not cut off one slow request. Size the server with
+# these variables: the flags below come after GUNICORN_CMD_ARGS, so a --workers
+# or --threads value placed there is overridden.
+gunicorn_threads="${GUNICORN_THREADS:-4}"
 
-echo "📋 Step 6/6: Starting Gunicorn"
-echo "Binding to 0.0.0.0:${PORT:-8000} with ${gunicorn_workers} workers"
+echo "📋 Step 5/5: Starting Gunicorn"
+echo "Binding to 0.0.0.0:${PORT:-8000} with ${gunicorn_workers} workers x ${gunicorn_threads} threads"
 echo "Gunicorn will log all requests below..."
 echo "========================================"
 echo ""
 
-# Start Gunicorn with detailed logging
+# Start Gunicorn with detailed logging. The generated gunicorn.conf.py binds
+# access output to the same JSON formatter and redaction policy as the
+# application log, so a line carries bounded route data only.
 exec gunicorn {{ package_name }}.wsgi:application \
+    --config ./gunicorn.conf.py \
     --bind "0.0.0.0:${PORT:-8000}" \
-  --workers "${gunicorn_workers}" \
+    --workers "${gunicorn_workers}" \
+    --threads "${gunicorn_threads}" \
     --timeout 60 \
     --log-level info \
     --access-logfile - \

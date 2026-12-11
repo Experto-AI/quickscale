@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 import click
 
 from quickscale_cli.cli_help import QuickScaleCommand
+from quickscale_core.generator.island_entries import ISLAND_SHIM_DIRECTORY
 from quickscale_core.generator.project_blocks import managed_region_paths
 from quickscale_core.schema.config_schema import (
     QuickScaleConfig,
@@ -39,6 +40,9 @@ from quickscale_cli.commands.remove_output import (
     _show_removal_warning,
     _show_success_message,
 )
+import quickscale_cli.commands._module_update_journal as _module_update_journal
+import quickscale_cli.commands._remove_dependency as _remove_dependency
+import quickscale_cli.commands.interaction as _interaction
 from quickscale_core.project_state import ProjectStateManager
 from quickscale_core.utils.theme_validation import (
     ThemeValidationError,
@@ -69,6 +73,7 @@ class RemovalPlan:
     legacy_tracking_needs_update: bool
     project_package: str
     remaining_modules: list[str]
+    managed_dependency: _remove_dependency.ManagedModuleDependency | None
 
 
 def _load_quickscale_config(project_path: Path) -> QuickScaleConfig | None:
@@ -228,6 +233,7 @@ def _managed_wiring_paths(project_path: Path, project_package: str) -> list[Path
         package_dir / "settings" / "modules.py",
         package_dir / "urls_modules.py",
         package_dir / "quickscale_managed",
+        project_path / ISLAND_SHIM_DIRECTORY,
         *(
             project_path / relative
             for relative in _project_state_hashes.DEFAULT_MANAGED_PROJECT_PATHS
@@ -306,6 +312,7 @@ def _record_mutation_snapshots(
             project_path / plan.project_package / "urls_modules.py",
         ),
         ("managed-package", project_path / plan.project_package / "quickscale_managed"),
+        ("managed-island-shims", project_path / ISLAND_SHIM_DIRECTORY),
         *(
             (f"managed-project-{index}", project_path / relative)
             for index, relative in enumerate(
@@ -316,6 +323,9 @@ def _record_mutation_snapshots(
             (f"module-region-{index}", project_path / relative)
             for index, relative in enumerate(managed_region_paths())
         ),
+        ("pyproject-toml", project_path / "pyproject.toml"),
+        ("poetry-lock", project_path / "poetry.lock"),
+        ("dotenv", project_path / ".env"),
     ]
 
     if plan.config_needs_update:
@@ -354,6 +364,23 @@ def _update_quickscale_yml(
 
     config_path = project_path / "quickscale.yml"
     config_path.write_text(generate_yaml(updated_config))
+
+
+def _refuse_pending_update_journal(project_path: Path) -> None:
+    """Refuse removal while an interrupted update owns the module set.
+
+    The next ``quickscale update`` restores the journal's pre-removal baseline,
+    so a removal that ran while the journal was pending would be silently
+    undone by that resume.
+
+    Raises:
+        click.ClickException: When an update journal is pending.
+    """
+    if _module_update_journal._update_journal_path(project_path).exists():
+        raise click.ClickException(
+            "An interrupted module update is pending. Run 'quickscale update' "
+            "to restore the recorded module set before removing modules."
+        )
 
 
 def _remove_module_directory(project_path: Path, module_name: str) -> tuple[bool, str]:
@@ -411,7 +438,10 @@ def _record_regenerated_managed_hashes(
         return
 
     _project_state_hashes.record_managed_file_hashes(
-        state.managed_files, project_path, project_package
+        state.managed_files,
+        project_path,
+        project_package,
+        managed_regions=state.managed_regions,
     )
     project_state_manager.save_state(state)
 
@@ -482,6 +512,9 @@ def _build_removal_plan(
         updated_state,
         module_name,
     )
+    managed_dependency = _remove_dependency._resolve_managed_module_dependency(
+        project_path, module_name
+    )
 
     return RemovalPlan(
         state=state,
@@ -493,6 +526,7 @@ def _build_removal_plan(
         legacy_tracking_needs_update=module_name in legacy_modules,
         project_package=project_package,
         remaining_modules=remaining_modules,
+        managed_dependency=managed_dependency,
     )
 
 
@@ -529,6 +563,7 @@ def _perform_removal_steps(
             Path(temp_dir),
         )
 
+        dependency_removed = False
         try:
             if plan.config_needs_update:
                 _update_quickscale_yml(project_path, plan.updated_qs_config)
@@ -537,6 +572,20 @@ def _perform_removal_steps(
             if plan.state_needs_update:
                 _update_state_for_removal(plan.updated_state, state_manager)
                 _log_step_result(True, "Updated .quickscale/state.yml", is_error=True)
+
+            if plan.managed_dependency is not None:
+                dependency_removed = (
+                    _remove_dependency._remove_managed_module_dependency(
+                        project_path,
+                        plan.managed_dependency,
+                    )
+                )
+                if dependency_removed:
+                    _log_step_result(
+                        True,
+                        "Removed the module's managed dependency from pyproject.toml",
+                        is_error=True,
+                    )
 
             success, message = _remove_module_directory(project_path, module_name)
             if not success:
@@ -558,6 +607,13 @@ def _perform_removal_steps(
                 "Recorded regenerated managed file hashes",
                 is_error=True,
             )
+
+            if dependency_removed and not _remove_dependency._refresh_poetry_lock(
+                project_path
+            ):
+                raise RuntimeError(
+                    "Failed to refresh poetry.lock after removing the module dependency"
+                )
         except Exception as error:
             raise _rollback_failed_removal(snapshots, error) from error
 
@@ -575,16 +631,24 @@ def _perform_removal_steps(
     is_flag=True,
     help="Keep database tables (don't run reverse migrations)",
 )
-def remove(module_name: str, force: bool, keep_data: bool) -> None:
+@_interaction.non_interactive_option
+def remove(
+    module_name: str,
+    force: bool,
+    keep_data: bool,
+    non_interactive: bool,
+) -> None:
     """
     Remove an embedded module from the project.
 
     \b
     This command will:
       1. Remove the module directory from modules/
-      2. Update .quickscale/state.yml
-      3. Update quickscale.yml (if exists)
-      4. Regenerate managed module wiring files
+      2. Remove the module's managed path dependency from pyproject.toml
+      3. Refresh poetry.lock
+      4. Update .quickscale/state.yml
+      5. Update quickscale.yml (if exists)
+      6. Regenerate managed module wiring files
 
     \b
     ⚠️  WARNING: This may cause data loss!
@@ -594,7 +658,11 @@ def remove(module_name: str, force: bool, keep_data: bool) -> None:
     """
     project_path = Path.cwd()
 
-    # CR-SA94-REV-A-003: Run read-only theme preflight before any
+    # An interrupted update's resume restores the full pre-removal baseline;
+    # refuse before the prompt so a removal never races that recovery.
+    _refuse_pending_update_journal(project_path)
+
+    # Run read-only theme preflight before any
     # state loading, filesystem probe, or mutation.  The shared
     # regenerate_managed_wiring guard also runs preflight internally.
     try:
@@ -636,9 +704,11 @@ def remove(module_name: str, force: bool, keep_data: bool) -> None:
     _show_removal_warning(module_name, keep_data)
 
     if not force:
-        if not click.confirm(f"\n❓ Remove module '{module_name}'?", default=False):
-            click.echo("❌ Cancelled")
-            raise click.Abort()
+        _interaction.confirm_or_cancel(
+            f"\n❓ Remove module '{module_name}'?",
+            default=False,
+            non_interactive=non_interactive,
+        )
 
     # Acquire advisory lock after confirmation but before mutation.
     lock = AdvisoryLock(project_path, operation="remove")
@@ -649,6 +719,10 @@ def remove(module_name: str, force: bool, keep_data: bool) -> None:
         raise click.Abort() from error
 
     try:
+        # An update that started before this command acquired the shared lock
+        # leaves a journal; re-check under the lock before rebuilding the plan.
+        _refuse_pending_update_journal(project_path)
+
         # Rebuild the removal plan after acquiring the lock so that
         # state reads and plan computations use fresh authoritative
         # data, not a stale pre-lock snapshot.

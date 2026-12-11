@@ -14,6 +14,8 @@ Private operational database backups for QuickScale projects.
 - Captured media sets stored inside the snapshot, so a restore covers the database, the media
   bytes and the project schema from one recovery point.
 - A restore advisory lock that serializes destructive restores.
+- A purge-history preflight that refuses a recovery point the registered database deletion history
+  cannot reconcile, before any destructive step.
 - JSON export artifacts for non-PostgreSQL development/test fixture export or operator
   inspection.
 
@@ -34,6 +36,10 @@ metadata carries the same fields. `media-sync-manifest.json` records the capture
 each file's snapshot-relative path and SHA-256 checksum, and `capture.status` (`captured` or
 `empty`). An empty capture is explicit: the project has no media root to freeze.
 
+Capture refuses while the database has an unapplied migration, so the recorded identity always
+describes the dump; run `quickscale manage migrate` locally or `./predeploy.sh` on a deployment,
+then capture again. The refusal runs before the dump, so it creates no artifact.
+
 Media capture copies every inventoried object into the snapshot before the snapshot is marked
 ready, verifies the recorded checksum, and fails the capture when an object is unreadable or
 changed. Private-remote target mode uploads the captured media next to the dump and sidecars.
@@ -41,9 +47,32 @@ changed. Private-remote target mode uploads the captured media next to the dump 
 A missing or unknown manifest version, a manifest without project identity, or any recorded module
 or project migration file that changed or is not installed blocks restore before `pg_restore` runs.
 A version 1 artifact still restores as a database-only recovery point and reports that it has no
-captured media. Restore execution holds a lease keyed to the target database's connection identity
-in the runtime's temporary directory, so artifact- and file-backed entrypoints contend for the same
-database and two operators cannot replace it concurrently. Backup directories are created owner-only
+captured media.
+
+Before a destructive restore or media sync, the engine reconciles the project's
+registered database purge history with the recovery point. A database restore reads that history
+before `pg_restore` and re-applies every recorded purge through its owning module's registered
+replayer inside the same lifecycle lease, so a recovery point captured before a completed purge
+restores without resurrecting the organization; a forward restore reconciles a preserved history
+table with the archive's migration recorder and advances the restored schema inside the lease
+before replay. An in-place forward restore also refuses before `pg_restore` when the target has
+schema objects the archive does not define (tables every capture excludes are preserved by
+design); after review, remove those target-only objects and their migration-recorder rows, then
+retry the forward restore so the migration recreates them. A target whose objects are all defined
+by the archive keeps working. A purge with no database history, an unreadable history, or a live
+purge tombstone
+with no history row still refuses. A media sync keeps the refusal for a recovery point at or before
+a completed purge or its recorded file-effects completion and does not re-apply history; a row with
+no effects completion is unproven. A refusal lists the affected
+`org/<organization-hex>/` prefixes and the discovered `DELETE_FILE` obligations. The first capture
+no longer creates a journal store; remove the retired names from the environment, then import an
+existing file journal once with `quickscale_orgs_import_journal_history --directory <journal path>`,
+and the retired
+`QS_PURGE_AUTHORITY_DIRECTORY` and `QS_ALLOW_LOCAL_PURGE_AUTHORITY` names fail the generated
+settings at startup. A snapshot captured after the latest completed purge passes this preflight.
+Restore execution holds a lease keyed to the target database's connection identity in the runtime's
+temporary directory, so artifact- and file-backed entrypoints contend for the same database and two
+operators cannot replace it concurrently. Backup directories are created owner-only
 (0700), dump, media and sidecar files owner-only (0600), and filenames carry a short random token so
 two captures in the same second never collide.
 
@@ -58,10 +87,22 @@ not add root dependency constraints.
 ## Database connection
 
 Dump and restore never use the restricted runtime role. The DR engine resolves a privileged
-connection for the one command that needs it: `QUICKSCALE_BACKUP_DATABASE_URL` when a dedicated
+connection for the one command that needs it: `QS_BACKUPS_DB_URL` when a dedicated
 backup role is configured, otherwise the superuser `DATABASE_URL` the deployment already uses for
-migrations. The URL reaches only the `pg_dump`/`pg_restore` child process; it is never written into
-Django's `DATABASES` or exported to the serving process.
+migrations. That URL travels only to child processes — the `pg_dump`/`pg_restore` child, and after
+a DR snapshot restore the fresh privileged Django migration child bound to the same target. The
+serving process keeps its restricted connection; the URL is never written into the serving
+process's `DATABASES`. That process declares itself with `QS_SERVING_PROCESS=1` in the generated
+`start.sh`, so the DR resolver refuses capture, restore and lifecycle resolution before it reads
+`QS_BACKUPS_DB_URL`, `DATABASE_URL` or the project `.env`. A one-off operator job runs outside
+the serving process; `QS_MAINTENANCE_JOB` labels it, and the serving declaration always wins.
+`quickscale_backups_create`, `quickscale_backups_restore`,
+`quickscale_backups_sync_media` and the DR adapter bridge set that label automatically.
+
+A cross-database restore reads the source database's recorded purge history over the read-only
+`QS_BACKUPS_SOURCE_DB_URL` declaration. `QS_BACKUPS_ALLOW_DB_HOST_ALIAS=1` accepts a documented
+proxy alias for a connection's host and port comparison, never a different database name; it
+relaxes the privileged backup connection and the source comparison alike.
 
 A PostgreSQL role with `NOBYPASSRLS` cannot dump a FORCE-RLS tenant table (`pg_dump` disables row
 security), and a role that does not own the tables cannot recreate them with
@@ -75,21 +116,26 @@ superuser or has `BYPASSRLS` needs no extra configuration.
 The module declares the options below in `module.yml`; `quickscale plan` and `quickscale apply`
 write them to the generated settings, and `quickscale.yml` carries the desired values.
 
+The 0.90 rename moves every backups setting and environment variable to `QS_BACKUPS_*`; a leftover
+`QUICKSCALE_BACKUPS_*` setting refuses startup as retired, and the retired
+`QUICKSCALE_BACKUP_DATABASE_URL` and `QS_BACKUP_DATABASE_URL` are refused in favor of
+`QS_BACKUPS_DB_URL`.
+
 | Option | Type | Default | Django setting | Description |
 |--------|------|---------|----------------|-------------|
-| `enabled` | boolean | `true` | `QUICKSCALE_BACKUPS_ENABLED` | Run the module's scheduled jobs. Off keeps the app, its data, and the admin available, refuses the scheduled create/prune runs (operator and admin invocations stay), and skips the private-remote credential startup check. |
-| `retention_days` | integer | `14` | `QUICKSCALE_BACKUPS_RETENTION_DAYS` | Number of days backup artifacts are retained before pruning. |
-| `naming_prefix` | string | `db` | `QUICKSCALE_BACKUPS_NAMING_PREFIX` | Prefix used when generating backup filenames. |
-| `target_mode` | string | `local` | `QUICKSCALE_BACKUPS_TARGET_MODE` | Backup target mode: `local` or `private_remote`. |
-| `local_directory` | string | `.quickscale/backups` | `QUICKSCALE_BACKUPS_LOCAL_DIRECTORY` | Private local directory used for stored backup artifacts. |
-| `remote_bucket_name` | string | `""` | `QUICKSCALE_BACKUPS_REMOTE_BUCKET_NAME` | Private S3-compatible bucket used when `private_remote` mode is enabled. |
-| `remote_prefix` | string | `backups/private` | `QUICKSCALE_BACKUPS_REMOTE_PREFIX` | Object-key prefix for private remote backup artifacts. |
-| `remote_endpoint_url` | string | `""` | `QUICKSCALE_BACKUPS_REMOTE_ENDPOINT_URL` | Optional custom S3-compatible endpoint URL. |
-| `remote_region_name` | string | `""` | `QUICKSCALE_BACKUPS_REMOTE_REGION_NAME` | Cloud provider region (or `auto` for endpoint-driven providers). |
-| `remote_access_key_id_env_var` | string | `QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID` | `QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID_ENV_VAR` | Environment-variable name containing the private remote access key id. |
-| `remote_secret_access_key_env_var` | string | `QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY` | `QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY_ENV_VAR` | Environment-variable name containing the private remote secret access key. |
-| `automation_enabled` | boolean | `false` | `QUICKSCALE_BACKUPS_AUTOMATION_ENABLED` | Document whether cron or platform schedulers should invoke backup commands. |
-| `schedule` | string | `0 2 * * *` | `QUICKSCALE_BACKUPS_SCHEDULE` | Cron-like schedule documentation for command-driven backup automation. |
+| `enabled` | boolean | `true` | `QS_BACKUPS_ENABLED` | Run the module's scheduled jobs. Off keeps the app, its data, and the admin available, refuses the scheduled create/prune runs (operator and admin invocations stay), and skips the private-remote credential startup check. |
+| `retention_days` | integer | `14` | `QS_BACKUPS_RETENTION_DAYS` | Number of days backup artifacts are retained before pruning. |
+| `naming_prefix` | string | `db` | `QS_BACKUPS_NAMING_PREFIX` | Prefix used when generating backup filenames. |
+| `target_mode` | string | `local` | `QS_BACKUPS_TARGET_MODE` | Backup target mode: `local` or `private_remote`. |
+| `local_directory` | string | `.quickscale/backups` | `QS_BACKUPS_LOCAL_DIRECTORY` | Private local directory used for stored backup artifacts. |
+| `remote_bucket_name` | string | `""` | `QS_BACKUPS_REMOTE_BUCKET_NAME` | Private S3-compatible bucket used when `private_remote` mode is enabled. |
+| `remote_prefix` | string | `backups/private` | `QS_BACKUPS_REMOTE_PREFIX` | Object-key prefix for private remote backup artifacts. |
+| `remote_endpoint_url` | string | `""` | `QS_BACKUPS_REMOTE_ENDPOINT_URL` | Optional custom S3-compatible endpoint URL. |
+| `remote_region_name` | string | `""` | `QS_BACKUPS_REMOTE_REGION_NAME` | Cloud provider region (or `auto` for endpoint-driven providers). |
+| `remote_access_key_id_env_var` | string | `QS_BACKUPS_REMOTE_ACCESS_KEY_ID` | `QS_BACKUPS_REMOTE_ACCESS_KEY_ID_ENV_VAR` | Environment-variable name containing the private remote access key id. |
+| `remote_secret_access_key_env_var` | string | `QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY` | `QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY_ENV_VAR` | Environment-variable name containing the private remote secret access key. |
+| `automation_enabled` | boolean | `false` | `QS_BACKUPS_AUTOMATION_ENABLED` | Document whether cron or platform schedulers should invoke backup commands. |
+| `schedule` | string | `0 2 * * *` | `QS_BACKUPS_SCHEDULE` | Cron-like schedule documentation for command-driven backup automation. |
 
 The same desired state in `quickscale.yml`:
 
@@ -104,8 +150,8 @@ modules:
     remote_prefix: backups/private
     remote_endpoint_url: ""
     remote_region_name: ""
-    remote_access_key_id_env_var: QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID
-    remote_secret_access_key_env_var: QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY
+    remote_access_key_id_env_var: QS_BACKUPS_REMOTE_ACCESS_KEY_ID
+    remote_secret_access_key_env_var: QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY
     automation_enabled: false
     schedule: "0 2 * * *"
 ```
@@ -114,7 +160,7 @@ Remote mode uses private S3-compatible API calls only. It requires `remote_bucke
 `remote_access_key_id_env_var`, `remote_secret_access_key_env_var`, and at least one of
 `remote_region_name` or `remote_endpoint_url`. The referenced environment variables must be
 set in the runtime environment; the default references expect
-`QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID` and `QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY`.
+`QS_BACKUPS_REMOTE_ACCESS_KEY_ID` and `QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY`.
 Raw private-remote credentials are never stored in `quickscale.yml`,
 `.quickscale/state.yml`, or `BackupArtifact` rows.
 
@@ -135,6 +181,9 @@ The admin registers two models:
 - Restore either a row-backed eligible artifact already present on disk or a staff-uploaded
   PostgreSQL custom dump from the `BackupPolicy` admin page, when the operator satisfies exact
   filename confirmation plus the environment gate.
+- Admin create and restore dispatch run only outside the serving web process: the generated
+  `start.sh` declares `QS_SERVING_PROCESS=1`, and both dispatches refuse before an artifact is
+  claimed or a child starts. Run the CLI from a separate one-off operator job instead.
 - Prune expired artifacts.
 - Delete artifacts while removing private files first.
 - No admin materialization path for remote-only artifacts: private remote offload only happens
@@ -177,6 +226,12 @@ This module ships no URLs.
   and must exactly match the backup filename or the supplied file basename; `--dry-run`
   validates without executing; `--local-only` forbids remote materialization, and
   `--allow-production` records explicit destructive-restore intent.
+  `--source-lost SOURCE_DATABASE` acknowledges that the recorded source database is
+  permanently lost by typing its exact recorded name; it skips the source read, applies the
+  target's and every retained report's captured history, and warns which capture starts the
+  unrecoverable window: the newest readable retained capture of that source when it is strictly
+  newer than the restored capture, otherwise the restored capture. It is never implied by another
+  flag.
 - `quickscale_backups_sync_media` — dry-run or execute media sync for a stored backup
   snapshot. It copies the captured media set from the snapshot; a version 1 snapshot without
   captured media falls back to the live source and reports `"source": "live"`. `--dry-run`
@@ -191,7 +246,13 @@ path and does not use `--confirm`. Only restore uses `--confirm`, which must exa
 backup filename or the supplied file basename.
 
 `quickscale_backups_restore` requires exactly one restore source: either the positional
-`artifact_id` or `--snapshot-id SNAPSHOT_ID`. The guarded restore surfaces
+`artifact_id` or `--snapshot-id SNAPSHOT_ID`. A restore unions the purge history captured by
+the restored artifact and by every retained report of the same recorded source, so restoring
+an older point keeps purges recorded only in newer captures; an unreadable retained report
+refuses. A cross-database restore normally requires the
+read-only `QS_BACKUPS_SOURCE_DB_URL` declaration; when the source is permanently lost,
+`--source-lost SOURCE_DATABASE` records the acknowledgement instead and the restored
+artifact's `metadata_json` carries `source_lost_acknowledgement`. The guarded restore surfaces
 include the `BackupPolicy` admin for row-backed local artifacts already present on disk or a
 staff-uploaded PostgreSQL custom dump, and the CLI entrypoint for a stored artifact id or a
 snapshot id. `--file PATH` stays a declared option, but an operator-supplied `--file` restore
@@ -211,7 +272,7 @@ Production-style restores, including the `BackupPolicy` admin action, require an
 environment gate:
 
 ```bash
-export QUICKSCALE_BACKUPS_ALLOW_RESTORE=true
+export QS_BACKUPS_ALLOW_RESTORE=true
 python manage.py quickscale_backups_restore 12 --confirm BACKUP_FILENAME.dump
 python manage.py quickscale_backups_restore --snapshot-id snap-restore-123 --confirm BACKUP_FILENAME.dump
 ```
@@ -223,7 +284,7 @@ the backend container, and paths are resolved there (typically
 guard explicitly inside the container:
 
 ```bash
-quickscale shell -c 'QUICKSCALE_BACKUPS_ALLOW_RESTORE=true python manage.py quickscale_backups_restore 12 --confirm BACKUP_FILENAME.dump'
+quickscale shell -c 'QS_BACKUPS_ALLOW_RESTORE=true python manage.py quickscale_backups_restore 12 --confirm BACKUP_FILENAME.dump'
 ```
 
 ## Operations
@@ -251,18 +312,27 @@ Guardrails:
   scheduled` and `quickscale_backups_prune --trigger scheduled` on the declared `schedule` (default
   `0 2 * * *`) so artifacts past `retention_days` do not accumulate; the module ships no
   scheduler, so the operator's cron or platform scheduler runs both. While the module is switched
-  off, those scheduled runs refuse with `QUICKSCALE_BACKUPS_ENABLED` named; the admin action and
+  off, those scheduled runs refuse with `QS_BACKUPS_ENABLED` named; the admin action and
   `--trigger manual` runs stay available.
 - Destructive restore execution is guarded. BackupPolicy-admin restore accepts either a
   row-backed eligible artifact already present on disk or a staff-uploaded PostgreSQL custom
   dump that first resolves through quarantined trusted-match validation; it never materializes
   remote-only artifacts and requires exact filename confirmation plus the existing environment
-  gate.
+  gate. The background launch is bound to the caller's database commit: a rolled-back request
+  starts no restore child, the outermost commit launches exactly one, and a spawn failure is
+  logged and rolls the claim back to its prior recoverable state.
 - A PostgreSQL restore runs as one `pg_restore --single-transaction`; stop application writes
   for the maintenance window before executing it. A successful restore re-records the restored
   backup's artifact and snapshot rows in the restored database, and a metadata failure fails the
   command visibly instead of reporting a clean restore. The restore holds a dedicated advisory
-  lock, so a second restore waits or fails instead of replacing the database concurrently.
+  lock, so a second restore waits or fails instead of replacing the database concurrently; when
+  the restore completed and only the lock release failed, the command reports success with its
+  existing warnings plus a `lifecycle_lock_release_failed` warning, and the restore must not be
+  re-run.
+- The QuickScale repository's `docs/deployment/railway-operations.md` carries the M5
+  exclusive-maintenance procedure — target and rollback-point verification, writer drain,
+  suspended retention, retry refusal and resume. Use the module commands and guards it names;
+  this README describes their behavior, not the operator sequence.
 - Media sync restores the captured set, not live media: a missing or changed captured file blocks
   the sync, and only a version 1 snapshot reads live media. Dry-run checks the captured checksums
   before any copy.
@@ -271,14 +341,22 @@ Guardrails:
 - A resume never replaces a recorded captured media set: a damaged capture is refused with
   guidance to capture a new snapshot, while an interrupted capture that never recorded a
   completed set remains resumable.
+- A resume continues a snapshot only after its authoritative dump artifact was recorded. A
+  dump left by an interrupted pre-artifact capture is refused with guidance to capture a new
+  snapshot, because its captured migration identity cannot be proven.
+- A capture refuses while any installed migration is unapplied: run
+  `quickscale manage migrate` locally or `./predeploy.sh` on a deployment, then capture again.
+  The refusal happens before the dump, so no artifact is created.
 - Restore compatibility uses the recorded migration content identity, not a version label:
   every capture records the SHA-256 hashes of each installed module's applied migration files,
   and a restore refuses a backup whose recorded migration file is missing or has changed
   content — naming each differing module migration — before `pg_restore` runs, as well as a
   source that records no identity at all. A backup whose recorded files are still installed
-  byte-identical restores; one that is behind the installed modules (newer installed
-  migrations) restores and migrates forward through the DR snapshot route, while the direct
-  restore surfaces refuse it because they do not run migrations. The DR snapshot route compares
+  byte-identical restores; a fully migrated capture that later falls behind newer installed
+  migrations restores and migrates forward through the DR snapshot route, while the direct
+  restore surfaces refuse it because they do not run migrations. That forward migration runs as
+  a fresh privileged command bound to the restored database, and the post-restore system check
+  still runs under the restricted serving role. The DR snapshot route compares
   the identity recorded with the snapshot's authoritative dump, so a resumed snapshot is judged
   by the dump it restores rather than by recaptured sidecars.
 - Repo-relative `local_directory` values are added to `.gitignore` during `quickscale apply`;
@@ -311,7 +389,7 @@ backup-persistence port, and the managed wiring `quickscale apply` writes
 ### What the project owns
 
 `quickscale.yml` values for the options above, the backup destination and retention policy
-operators choose, the privileged `DATABASE_URL`/`QUICKSCALE_BACKUP_DATABASE_URL` deployment
+operators choose, the privileged `DATABASE_URL`/`QS_BACKUPS_DB_URL` deployment
 secret, the external scheduler, and every project-owned app's migrations and media.
 
 ### Update-safe customizations
@@ -325,7 +403,8 @@ them automatically. Project-owned media paths and `MEDIA_ROOT` stay project conf
 `quickscale_backups_dr_adapter_call` is the CLI bridge for core's DR engine, and the module
 registers that engine's persistence port from `ready()`. A project app joins backup identity by
 shipping ordinary migrations and placing its media under the project's media root; there is no
-per-artifact plugin registry or custom backup format to implement.
+per-artifact plugin registry or custom backup format to implement. The manifest's `settings`
+options are the configuration surface.
 
 ### Upgrade expectations
 

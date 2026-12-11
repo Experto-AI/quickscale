@@ -147,9 +147,9 @@ def test_create_site_org_does_not_dispatch_on_rerun() -> None:
 
 def test_create_site_org_is_not_a_privileged_command() -> None:
     """The command runs under the runtime role, not the privileged path."""
-    from quickscale_modules_orgs.checks import _PRIVILEGED_COMMANDS
+    from quickscale_core.runtime.privilege import PRIVILEGED_COMMANDS
 
-    assert "quickscale_orgs_create_site_org" not in _PRIVILEGED_COMMANDS
+    assert "quickscale_orgs_create_site_org" not in PRIVILEGED_COMMANDS
 
 
 @pytest.mark.skipif(

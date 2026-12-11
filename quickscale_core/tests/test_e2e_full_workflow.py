@@ -21,12 +21,18 @@ import selectors
 import shlex
 import shutil
 import subprocess
+import sys
 import time
 import tomllib
 import urllib.parse
 from pathlib import Path
 
 import pytest
+from e2e_poetry import (
+    POETRY_TIMEOUT_EXIT_CODE,
+    run_poetry_install,
+    run_poetry_lock,
+)
 from quickscale_cli.utils.docker_utils import get_docker_compose_command
 from quickscale_core.generator.runtime_pins import (
     DJANGO_CI_MATRIX_VERSION,
@@ -63,11 +69,11 @@ REPO_LOCAL_ARTIFACT_SUFFIXES = (".egg-info", ".pyc", ".pyo")
 
 def _e2e_host_ports(find_free_port: Callable[[], int]) -> tuple[int, int]:
     """Return distinct parent-reserved app/frontend ports for one E2E lane."""
-    app_port = int(os.environ.get("QS_E2E_APP_PORT") or find_free_port())
-    configured_frontend_port = os.environ.get("QS_E2E_FRONTEND_PORT")
+    app_port = int(os.environ.get("_QS_E2E_APP_PORT") or find_free_port())
+    configured_frontend_port = os.environ.get("_QS_E2E_FRONTEND_PORT")
     frontend_port = int(configured_frontend_port or find_free_port())
     if configured_frontend_port and frontend_port == app_port:
-        raise ValueError("QS_E2E_FRONTEND_PORT must differ from QS_E2E_APP_PORT")
+        raise ValueError("_QS_E2E_FRONTEND_PORT must differ from _QS_E2E_APP_PORT")
     while frontend_port == app_port:
         frontend_port = find_free_port()
     return app_port, frontend_port
@@ -252,8 +258,8 @@ def test_generated_project_copytree_ignores_repo_local_artifacts(tmp_path):
 def test_e2e_host_ports_preserve_parent_reservations_under_xdist(monkeypatch):
     """Core workers must retain the runner's collision-free lane ports."""
     monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw0")
-    monkeypatch.setenv("QS_E2E_APP_PORT", "42001")
-    monkeypatch.setenv("QS_E2E_FRONTEND_PORT", "42002")
+    monkeypatch.setenv("_QS_E2E_APP_PORT", "42001")
+    monkeypatch.setenv("_QS_E2E_FRONTEND_PORT", "42002")
 
     def unexpected_allocation() -> int:
         raise AssertionError("parent-reserved ports must not be replaced")
@@ -324,17 +330,13 @@ class TestGeneratedProjectDependencyInstallSmoke:
         # bounded lockstep pin cannot resolve from PyPI.  Pin it to the local
         # wheel (the development-install path) before refreshing the lock.
         _pin_project_core_dependency(project_path)
-        lock_result = subprocess.run(
-            ["poetry", "lock"],
-            cwd=project_path,
-            capture_output=True,
-            text=True,
-            timeout=120,
+        lock_result = run_poetry_lock(
+            project_path,
             env=build_isolated_poetry_env(),
         )
         assert lock_result.returncode == 0, (
             "Poetry lock failed after pinning core to the local wheel: "
-            f"{lock_result.stderr}"
+            f"{lock_result.stdout}\n{lock_result.stderr}"
         )
         assert (project_path / "poetry.lock").exists()
 
@@ -501,6 +503,34 @@ class TestGeneratedProjectDependencyInstallSmoke:
         core_path_dependency = (
             f'quickscale-core = {{path = "{core_path_value}", develop = true}}'
         )
+        # The kit's lockstep pin is unpublished for the same reason; rewrite
+        # the project entry and each embedded module's patched entry to the
+        # maintainer-side package for the E2E duration only.
+        ui_ceiling = f"{core_major}.{int(core_minor) + 1}.0"
+        synced_ui_constraint = f'quickscale-ui = ">={core_version},<{ui_ceiling}"'
+        ui_path_value = str(REPO_ROOT / "quickscale_ui").replace("\\", "\\\\")
+        ui_path_dependency = (
+            f'quickscale-ui = {{path = "{ui_path_value}", develop = true}}'
+        )
+        ui_pyproject_paths = [
+            project_path / "pyproject.toml",
+            *(
+                module_path / "pyproject.toml"
+                for module_path in sorted((project_path / "modules").iterdir())
+                if (module_path / "pyproject.toml").is_file()
+            ),
+        ]
+        for ui_pyproject_path in ui_pyproject_paths:
+            ui_pyproject_content = ui_pyproject_path.read_text()
+            if synced_ui_constraint not in ui_pyproject_content:
+                continue
+            ui_pyproject_path.write_text(
+                ui_pyproject_content.replace(
+                    synced_ui_constraint,
+                    ui_path_dependency,
+                )
+            )
+
         for core_pyproject_path in (
             project_path / "pyproject.toml",
             project_path / "modules" / "backups" / "pyproject.toml",
@@ -638,15 +668,13 @@ class TestFullE2EWorkflow:
 
         config = json.loads(result.stdout)
         services = config["services"]
-        expected_scope = os.environ.get("QUICKSCALE_RESOURCE_PREFIX", project_name)
+        expected_scope = os.environ.get("QS_RESOURCE_PREFIX", project_name)
         assert services["backend"]["image"] == "quickscale-backend:docker_test"
         assert (
-            services["backend"]["build"]["args"]["QUICKSCALE_BACKEND_IMAGE_DIGEST"]
+            services["backend"]["build"]["args"]["QS_BACKEND_IMAGE_DIGEST"]
             == "direct-compose"
         )
-        assert (
-            services["backend"]["build"]["args"]["QUICKSCALE_IMAGE_CONTRACT"] == "sa142"
-        )
+        assert services["backend"]["build"]["args"]["QS_IMAGE_CONTRACT"] == "sa142"
         for service_name in ("db", "frontend", "backend"):
             labels = services[service_name]["labels"]
             assert labels["com.quickscale.owner"] == "quickscale"
@@ -669,11 +697,11 @@ class TestFullE2EWorkflow:
 
         injected_env = {
             **os.environ,
-            "QUICKSCALE_BACKEND_IMAGE": "quickscale-backend:sha256-bound",
-            "QUICKSCALE_BACKEND_IMAGE_DIGEST": "bound-digest",
-            "QUICKSCALE_FRONTEND_HOST_PORT": "45173",
-            "QUICKSCALE_FRONTEND_ORIGIN": "https://vite.example.test",
-            "QUICKSCALE_RESOURCE_PREFIX": "run-bound",
+            "QS_BACKEND_IMAGE": "quickscale-backend:sha256-bound",
+            "QS_BACKEND_IMAGE_DIGEST": "bound-digest",
+            "QS_FRONTEND_HOST_PORT": "45173",
+            "QS_FRONTEND_ORIGIN": "https://vite.example.test",
+            "QS_RESOURCE_PREFIX": "run-bound",
         }
         injected = subprocess.run(
             [*get_docker_compose_command(), "config", "--format", "json"],
@@ -691,9 +719,7 @@ class TestFullE2EWorkflow:
             injected_services["backend"]["image"] == "quickscale-backend:sha256-bound"
         )
         assert (
-            injected_services["backend"]["build"]["args"][
-                "QUICKSCALE_BACKEND_IMAGE_DIGEST"
-            ]
+            injected_services["backend"]["build"]["args"]["QS_BACKEND_IMAGE_DIGEST"]
             == "bound-digest"
         )
         assert injected_services["backend"]["container_name"] == "run-bound_backend"
@@ -706,7 +732,7 @@ class TestFullE2EWorkflow:
             for port in injected_services["frontend"]["ports"]
         )
         assert (
-            injected_services["backend"]["environment"]["QUICKSCALE_FRONTEND_ORIGIN"]
+            injected_services["backend"]["environment"]["QS_FRONTEND_ORIGIN"]
             == "https://vite.example.test"
         )
 
@@ -947,7 +973,7 @@ class TestFullE2EWorkflow:
         from quickscale_core.generator import ProjectGenerator
 
         generator = ProjectGenerator(theme="showcase_react")
-        project_name = "sa15_conformance"
+        project_name = "conformance_project"
         project_path = tmp_path / project_name
 
         generator.generate(project_name, project_path)
@@ -973,27 +999,15 @@ class TestFullE2EWorkflow:
 
         # Regenerate lock and install with the new path dependencies
         poetry_env = build_isolated_poetry_env()
-        lock_result = subprocess.run(
-            ["poetry", "lock"],
-            cwd=project_path,
-            capture_output=True,
-            text=True,
-            timeout=120,
-            env=poetry_env,
-        )
+        lock_result = run_poetry_lock(project_path, env=poetry_env)
         assert lock_result.returncode == 0, (
-            f"poetry lock failed after adding orgs dep: {lock_result.stderr}"
+            "poetry lock failed after adding orgs dep: "
+            f"{lock_result.stdout}\n{lock_result.stderr}"
         )
-        install_result = subprocess.run(
-            ["poetry", "install", "--no-interaction"],
-            cwd=project_path,
-            capture_output=True,
-            text=True,
-            timeout=180,
-            env=poetry_env,
-        )
+        install_result = run_poetry_install(project_path, env=poetry_env)
         assert install_result.returncode == 0, (
-            f"poetry install failed after adding orgs dep: {install_result.stderr}"
+            "poetry install failed after adding orgs dep: "
+            f"{install_result.stdout}\n{install_result.stderr}"
         )
 
         # ── Create an app with the forbidden manager-only model ────────
@@ -1029,7 +1043,7 @@ class TestFullE2EWorkflow:
             f'"""E2E conformance test settings — includes orgs + unprotected test app."""\n'
             f"from .base import *\n"
             f"\n"
-            f"QUICKSCALE_ORGS_MODE = 'solo'\n"
+            f"QS_ORGS_MODE = 'solo'\n"
             f"\n"
             # The managed wiring already installs quickscale_modules_orgs;
             # only the stray-manager test app is added here.
@@ -1096,8 +1110,8 @@ class TestFullE2EWorkflow:
             env=build_isolated_poetry_env(
                 {
                     "DJANGO_SETTINGS_MODULE": f"{project_name}.settings.test_e2e",
-                    "QUICKSCALE_ALLOW_BYPASSRLS": "1",
-                    "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET": (
+                    "QS_ALLOW_BYPASSRLS": "1",
+                    "QS_NOTIFICATIONS_WEBHOOK_SECRET": (
                         "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
                     ),
                 }
@@ -1126,8 +1140,8 @@ class TestFullE2EWorkflow:
             env=build_isolated_poetry_env(
                 {
                     "DJANGO_SETTINGS_MODULE": f"{project_name}.settings.test_e2e",
-                    "QUICKSCALE_ALLOW_BYPASSRLS": "1",
-                    "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET": (
+                    "QS_ALLOW_BYPASSRLS": "1",
+                    "QS_NOTIFICATIONS_WEBHOOK_SECRET": (
                         "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
                     ),
                 }
@@ -1536,35 +1550,27 @@ class TestFullE2EWorkflow:
         _pin_project_core_dependency(project_path)
         # First, regenerate lock file to match current Python version
         poetry_env = build_isolated_poetry_env()
-        lock_result = subprocess.run(
-            ["poetry", "lock"],
-            cwd=project_path,
-            capture_output=True,
-            text=True,
-            timeout=120,  # 2 minutes timeout for lock
-            env=poetry_env,
-        )
+        lock_result = run_poetry_lock(project_path, env=poetry_env)
         lock_output = f"{lock_result.stdout}\n{lock_result.stderr}"
-        if lock_result.returncode != 0 and _is_poetry_network_failure(lock_output):
+        if (
+            lock_result.returncode != 0
+            and lock_result.returncode != POETRY_TIMEOUT_EXIT_CODE
+            and _is_poetry_network_failure(lock_output)
+        ):
             pytest.skip("PyPI is unreachable in this environment")
-        assert lock_result.returncode == 0, f"Poetry lock failed: {lock_result.stderr}"
+        assert lock_result.returncode == 0, f"Poetry lock failed:\n{lock_output}"
 
         # Then install dependencies from the updated lock file
-        install_result = subprocess.run(
-            ["poetry", "install", "--no-interaction"],
-            cwd=project_path,
-            capture_output=True,
-            text=True,
-            timeout=180,  # 3 minutes timeout for installation
-            env=poetry_env,
-        )
+        install_result = run_poetry_install(project_path, env=poetry_env)
         install_output = f"{install_result.stdout}\n{install_result.stderr}"
-        if install_result.returncode != 0 and _is_poetry_network_failure(
-            install_output
+        if (
+            install_result.returncode != 0
+            and install_result.returncode != POETRY_TIMEOUT_EXIT_CODE
+            and _is_poetry_network_failure(install_output)
         ):
             pytest.skip("PyPI is unreachable in this environment")
         assert install_result.returncode == 0, (
-            f"Poetry install failed: {install_result.stderr}"
+            f"Poetry install failed:\n{install_output}"
         )
 
     def _get_local_repo_branch(self) -> str:
@@ -2074,26 +2080,32 @@ LOGGING = {{
                 assert response.status == 200, f"CSS file failed to load: {href}"
 
     def _test_react_routes_render(self, port: int = 8000):
-        """Test React SPA routes return index template and built asset references."""
+        """The theme routes render Django templates; an undeclared URL returns 404."""
+        import urllib.error
         import urllib.request
 
-        urls = [
-            f"http://localhost:{port}/",
-            f"http://localhost:{port}/settings",
-            f"http://localhost:{port}/this-route-does-not-exist",
-        ]
-
-        for url in urls:
+        for path in ("/", "/settings"):
+            url = f"http://localhost:{port}{path}"
             response = urllib.request.urlopen(url, timeout=10)
             assert response.status == 200, f"Route failed: {url}"
 
             html = response.read().decode("utf-8")
-            assert '<div id="root"></div>' in html, (
-                f"React root missing for route: {url}"
+            assert "<!doctype html>" in html.lower(), f"Full document missing: {url}"
+            assert '<div id="root"></div>' not in html, (
+                f"Retired SPA root rendered for route: {url}"
             )
-            assert "frontend/assets/index" in html, (
-                f"React JS bundle not referenced for route: {url}"
+            assert "frontend/assets/index.css" in html, (
+                f"Compiled stylesheet not referenced for route: {url}"
             )
+            assert "frontend/assets/index.js" not in html, (
+                f"Retired SPA bundle referenced for route: {url}"
+            )
+
+        with pytest.raises(urllib.error.HTTPError) as excinfo:
+            urllib.request.urlopen(
+                f"http://localhost:{port}/this-route-does-not-exist", timeout=10
+            )
+        assert excinfo.value.code == 404
 
 
 def test_collect_static_uses_isolated_poetry_env(
@@ -2118,6 +2130,44 @@ def test_collect_static_uses_isolated_poetry_env(
     assert f"{fake_venv}/bin" not in passed_env["PATH"].split(os.pathsep)
     assert passed_env["POETRY_VIRTUALENVS_IN_PROJECT"] == "true"
     assert passed_env["DJANGO_SETTINGS_MODULE"] == f"{tmp_path.name}.settings.test_e2e"
+
+
+def test_lifecycle_install_timeout_is_not_a_network_skip(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A lifecycle command deadline fails with both streams instead of skipping."""
+    import test_generated_project_runtime
+
+    monkeypatch.setattr(
+        test_generated_project_runtime,
+        "_pin_project_core_dependency",
+        lambda _path: None,
+    )
+    lock_success = subprocess.CompletedProcess(
+        ["poetry", "lock"], 0, stdout="", stderr=""
+    )
+    install_timeout = subprocess.CompletedProcess(
+        ["poetry", "install", "--no-interaction"],
+        POETRY_TIMEOUT_EXIT_CODE,
+        stdout="install progress",
+        stderr="install timed out after 600 s\nConnection error; retrying",
+    )
+    monkeypatch.setattr(
+        sys.modules[__name__], "run_poetry_lock", lambda *_args, **_kwargs: lock_success
+    )
+    monkeypatch.setattr(
+        sys.modules[__name__],
+        "run_poetry_install",
+        lambda *_args, **_kwargs: install_timeout,
+    )
+
+    with pytest.raises(AssertionError) as failure:
+        TestFullE2EWorkflow()._install_project_dependencies(tmp_path)
+
+    message = str(failure.value)
+    assert "install progress" in message
+    assert "Connection error; retrying" in message
+    assert "timed out after 600 s" in message
 
 
 def test_repo_poetry_command_remains_ambient() -> None:
@@ -2238,16 +2288,14 @@ class TestModuleEmbedE2E(TestFullE2EWorkflow):
         self._configure_test_database(project_path, project_name, postgres_url)
         # The generated-project test PostgreSQL role is a bootstrap superuser
         # with BYPASSRLS, so ``quickscale_modules_orgs.checks.check_rls_role()``
-        # aborts unless QUICKSCALE_ALLOW_BYPASSRLS is set. Pass the escape-hatch
+        # aborts unless QS_ALLOW_BYPASSRLS is set. Pass the escape-hatch
         # env var to both the migration and dev-server subprocesses, scoped
         # per-call so no ambient env leakage occurs.
         self._run_migrations(
             project_path,
             env_overrides={
-                "QUICKSCALE_ALLOW_BYPASSRLS": "1",
-                "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET": (
-                    "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
-                ),
+                "QS_ALLOW_BYPASSRLS": "1",
+                "QS_NOTIFICATIONS_WEBHOOK_SECRET": ("whsec_YWFhYWFhYWFhYWFhYWFhYQ=="),
             },
         )
 
@@ -2256,10 +2304,8 @@ class TestModuleEmbedE2E(TestFullE2EWorkflow):
             project_path,
             port=server_port,
             env_overrides={
-                "QUICKSCALE_ALLOW_BYPASSRLS": "1",
-                "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET": (
-                    "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
-                ),
+                "QS_ALLOW_BYPASSRLS": "1",
+                "QS_NOTIFICATIONS_WEBHOOK_SECRET": ("whsec_YWFhYWFhYWFhYWFhYWFhYQ=="),
             },
         )
 
@@ -2334,28 +2380,45 @@ class TestDockerIntegration:
     """Test Docker-related functionality."""
 
     @pytest.mark.e2e
-    def test_sa142_backend_image_reuse_and_warm_build(self, tmp_path, docker_available):
+    def test_backend_image_reuse_and_warm_build(self, tmp_path, docker_available):
         """Measure one cold/no-cache start against two plain warm starts."""
         from quickscale_core.generator import ProjectGenerator
         from test_generated_project_runtime import _pin_project_core_dependency
 
         helper = TestFullE2EWorkflow()
-        project_name = "sa142_warm_build"
+        project_name = "retention_warm_build"
         project_path = tmp_path / project_name
         ProjectGenerator(theme="showcase_react").generate(project_name, project_path)
         # The checkout's core version is unpublished, so the lockstep pin must
         # resolve from the local wheel before the image build can install it.
         _pin_project_core_dependency(project_path)
+        # The core test lane sets QS_SKIP_POETRY_LOCK=1 for hermetic generation.
+        # A production generation always writes poetry.lock and the emitted
+        # Dockerfile copies it without a wildcard, so create the lock here
+        # before the image build reads the project.
+        lock_result = run_poetry_lock(
+            project_path,
+            env=build_isolated_poetry_env(),
+        )
+        assert lock_result.returncode == 0, (
+            "poetry lock failed after pinning the local lockstep wheels: "
+            f"{lock_result.stdout}\n{lock_result.stderr}"
+        )
 
-        scope = os.environ.get("QS_E2E_RESOURCE_SCOPE", "sa142-warm-build")
+        scope = os.environ.get("_QS_E2E_RESOURCE_SCOPE", "retention-warm-build")
+        # The lane scope labels every resource for cleanup, but the Compose
+        # namespace must be unique per checkout: the namespace owner guard
+        # refuses a second checkout using the same name, and each test is its
+        # own generated project.
+        compose_project = f"{scope[:40]}-{project_name}"[:63]
         port, frontend_port = _e2e_host_ports(helper._find_free_port)
         env = {
             **os.environ,
-            "COMPOSE_PROJECT_NAME": scope,
-            "QUICKSCALE_RESOURCE_PREFIX": scope,
-            "QS_E2E_RESOURCE_SCOPE": scope,
+            "COMPOSE_PROJECT_NAME": compose_project,
+            "QS_RESOURCE_PREFIX": scope,
+            "_QS_E2E_RESOURCE_SCOPE": scope,
             "PORT": str(port),
-            "QUICKSCALE_FRONTEND_HOST_PORT": str(frontend_port),
+            "QS_FRONTEND_HOST_PORT": str(frontend_port),
         }
 
         def run_cli(*args: str) -> subprocess.CompletedProcess[str]:
@@ -2387,7 +2450,7 @@ class TestDockerIntegration:
                 if iteration > 0:
                     assert "--build" not in up.stdout
             assert len(durations) == 3
-            if os.environ.get("QS_SA142_TIMING_ACCEPTANCE") == "1":
+            if os.environ.get("_QS_TIMING_ACCEPTANCE") == "1":
                 cold, warm_one, warm_two = durations
                 warm_variability = abs(warm_one - warm_two)
                 assert warm_one < cold and warm_two < cold
@@ -2395,31 +2458,48 @@ class TestDockerIntegration:
         finally:
             # Retained for diagnosis in no-cleanup mode; the per-iteration
             # resets above are measurement steps and always run.
-            if os.environ.get("QS_E2E_NO_CLEANUP") != "1":
+            if os.environ.get("_QS_E2E_NO_CLEANUP") != "1":
                 reset()
 
     @pytest.mark.e2e
-    def test_sa142_no_cleanup_diagnostic_probe(self, tmp_path, docker_available):
+    def test_no_cleanup_diagnostic_probe(self, tmp_path, docker_available):
         """Retain labelled resources and readable logs only in no-cleanup mode."""
         from quickscale_core.generator import ProjectGenerator
         from test_generated_project_runtime import _pin_project_core_dependency
 
         helper = TestFullE2EWorkflow()
-        project_name = "sa142_no_cleanup_probe"
+        project_name = "retention_no_cleanup_probe"
         project_path = tmp_path / project_name
         ProjectGenerator(theme="showcase_react").generate(project_name, project_path)
         # The checkout's core version is unpublished, so the lockstep pin must
         # resolve from the local wheel before the image build can install it.
         _pin_project_core_dependency(project_path)
-        scope = os.environ.get("QS_E2E_RESOURCE_SCOPE", "sa142-no-cleanup")
+        # The core test lane sets QS_SKIP_POETRY_LOCK=1 for hermetic generation.
+        # A production generation always writes poetry.lock and the emitted
+        # Dockerfile copies it without a wildcard, so create the lock here
+        # before the image build reads the project.
+        lock_result = run_poetry_lock(
+            project_path,
+            env=build_isolated_poetry_env(),
+        )
+        assert lock_result.returncode == 0, (
+            "poetry lock failed after pinning the local lockstep wheels: "
+            f"{lock_result.stdout}\n{lock_result.stderr}"
+        )
+        scope = os.environ.get("_QS_E2E_RESOURCE_SCOPE", "retention-no-cleanup")
+        # The lane scope labels every resource for cleanup, but the Compose
+        # namespace must be unique per checkout: the namespace owner guard
+        # refuses a second checkout using the same name, and each test is its
+        # own generated project.
+        compose_project = f"{scope[:40]}-{project_name}"[:63]
         port, frontend_port = _e2e_host_ports(helper._find_free_port)
         env = {
             **os.environ,
-            "COMPOSE_PROJECT_NAME": scope,
-            "QUICKSCALE_RESOURCE_PREFIX": scope,
-            "QS_E2E_RESOURCE_SCOPE": scope,
+            "COMPOSE_PROJECT_NAME": compose_project,
+            "QS_RESOURCE_PREFIX": scope,
+            "_QS_E2E_RESOURCE_SCOPE": scope,
             "PORT": str(port),
-            "QUICKSCALE_FRONTEND_HOST_PORT": str(frontend_port),
+            "QS_FRONTEND_HOST_PORT": str(frontend_port),
         }
         up = subprocess.run(
             ["poetry", "run", "quickscale", "up"],
@@ -2439,7 +2519,7 @@ class TestDockerIntegration:
             )
             assert logs.returncode == 0, logs.stderr
         finally:
-            if os.environ.get("QS_E2E_NO_CLEANUP") != "1":
+            if os.environ.get("_QS_E2E_NO_CLEANUP") != "1":
                 down = subprocess.run(
                     ["poetry", "run", "quickscale", "down", "--volumes"],
                     cwd=project_path,

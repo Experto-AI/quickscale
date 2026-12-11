@@ -38,13 +38,13 @@ class SocialRuntimeSettingsSnapshot:
         provider.  Apply writes canonical values, so no coercion happens here.
         """
         return cls(
-            link_tree_enabled=settings.QUICKSCALE_SOCIAL_LINK_TREE_ENABLED,
-            layout_variant=settings.QUICKSCALE_SOCIAL_LAYOUT_VARIANT,
-            embeds_enabled=settings.QUICKSCALE_SOCIAL_EMBEDS_ENABLED,
-            provider_allowlist=tuple(settings.QUICKSCALE_SOCIAL_PROVIDER_ALLOWLIST),
-            cache_ttl_seconds=settings.QUICKSCALE_SOCIAL_CACHE_TTL_SECONDS,
-            links_per_page=settings.QUICKSCALE_SOCIAL_LINKS_PER_PAGE,
-            embeds_per_page=settings.QUICKSCALE_SOCIAL_EMBEDS_PER_PAGE,
+            link_tree_enabled=settings.QS_SOCIAL_LINK_TREE_ENABLED,
+            layout_variant=settings.QS_SOCIAL_LAYOUT_VARIANT,
+            embeds_enabled=settings.QS_SOCIAL_EMBEDS_ENABLED,
+            provider_allowlist=tuple(settings.QS_SOCIAL_PROVIDER_ALLOWLIST),
+            cache_ttl_seconds=settings.QS_SOCIAL_CACHE_TTL_SECONDS,
+            links_per_page=settings.QS_SOCIAL_LINKS_PER_PAGE,
+            embeds_per_page=settings.QS_SOCIAL_EMBEDS_PER_PAGE,
         )
 
 

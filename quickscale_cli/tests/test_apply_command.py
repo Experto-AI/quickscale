@@ -186,11 +186,11 @@ modules:
         [
             (
                 "publishable_key_env_var: stripe-publishable-key",
-                "QUICKSCALE_BILLING_PUBLISHABLE_KEY_ENV_VAR",
+                "QS_BILLING_PUBLISHABLE_KEY_ENV_VAR",
             ),
             (
                 "currency: credits",
-                "QUICKSCALE_BILLING_CURRENCY",
+                "QS_BILLING_CURRENCY",
             ),
         ],
     )
@@ -251,7 +251,7 @@ modules:
         _validate_module_prerequisites(qs_config)  # no raise
 
     # ------------------------------------------------------------------
-    # SA27 — blog, forms, storage, orgs option validation
+    # blog, forms, storage, orgs option validation
     # ------------------------------------------------------------------
 
     @pytest.mark.parametrize(
@@ -332,11 +332,11 @@ modules:
         [
             (
                 {"backend": "invalid"},
-                "QUICKSCALE_STORAGE_BACKEND (modules.storage.backend) must be one of",
+                "QS_STORAGE_BACKEND (modules.storage.backend) must be one of",
             ),
             (
                 {"backend": "s3", "access_key_id_env_var": ""},
-                "QUICKSCALE_STORAGE_ACCESS_KEY_ID_ENV_VAR",
+                "QS_STORAGE_ACCESS_KEY_ID_ENV_VAR",
             ),
             (
                 {"access_key_id": "raw-secret"},
@@ -373,7 +373,7 @@ modules:
         [
             (
                 {"mode": "invalid"},
-                "QUICKSCALE_ORGS_MODE (modules.orgs.mode) must be one of: solo, saas",
+                "QS_ORGS_MODE (modules.orgs.mode) must be one of: solo, saas",
             ),
         ],
     )
@@ -415,7 +415,7 @@ modules:
 
         error_output = capsys.readouterr().err
         assert "Blog module configuration is incomplete for apply" in error_output
-        assert "QUICKSCALE_BLOG_POSTS_PER_PAGE" in error_output
+        assert "QS_BLOG_POSTS_PER_PAGE" in error_output
 
     def test_apply_adapter_guidance_replaces_the_shared_hint(self, capsys):
         """The notifications adapter supplies its live-delivery remediation."""
@@ -453,7 +453,7 @@ modules:
 
 
 # ---------------------------------------------------------------------------
-# SA7.4 — required-module version-floor validation wrapper
+# required-module version-floor validation wrapper
 # ---------------------------------------------------------------------------
 
 
@@ -565,7 +565,7 @@ docker:
         with pytest.raises(ConfigValidationError) as excinfo:
             validate_config(yaml_content)
 
-        assert "QUICKSCALE_CRM_API_ENABLED" in str(excinfo.value)
+        assert "QS_CRM_API_ENABLED" in str(excinfo.value)
         assert "api_enabled" in str(excinfo.value)
 
     def test_abort_for_not_ready_modules_reports_reason(self, capsys, monkeypatch):
@@ -865,7 +865,8 @@ docker:
             assert result.exit_code == 0
             assert os.path.exists("myapp/frontend")
             assert os.path.exists("myapp/frontend/package.json")
-            assert os.path.exists("myapp/frontend/src/main.tsx")
+            assert os.path.exists("myapp/frontend/src/analytics.ts")
+            assert os.path.exists("myapp/templates/dashboard.html")
 
 
 class TestApplyDefaultConfig:
@@ -1014,14 +1015,14 @@ docker:
             # Second apply with identical config: no pending recovery
             # (AF5-CR-001 removed the leftover step-16 checkpoint) and
             # no changes.  The no-op gate emits "Nothing to do" and
-            # aborts cleanly — correct idempotent behavior.
+            # exits successfully — correct idempotent behavior.
             result2 = runner.invoke(
                 apply,
                 ["testapp/quickscale.yml", "--no-modules", "--no-docker"],
                 input="y\ny\n",
             )
 
-            assert result2.exit_code != 0
+            assert result2.exit_code == 0
             assert "Nothing to do" in result2.output
 
     def test_apply_shows_delta_for_existing_project(self):
@@ -1067,7 +1068,7 @@ docker:
                 )
 
             # Second apply should show delta.  Adding auth requires orgs, whose
-            # SA208 provider-ID adoption step this fixture has not recorded, so
+            # provider-ID adoption step this fixture has not recorded, so
             # acknowledge the contract-vintage boundary to reach the delta.
             result2 = runner.invoke(
                 apply,
@@ -1290,11 +1291,13 @@ git_index_checkpoint: "deadbeefcafebabedeadbeefcafebabedeadbeef"
         # auth now requires orgs→notifications, so the delta has changes
         # and the recovery path proceeds through normal apply with required
         # modules instead of the dedicated recovery no-op gate message.
-        assert "Added required module config to quickscale.yml" in result.output
         assert "Pending post-embed apply recovery detected" not in result.output
         mock_execute.assert_called_once()
-        assert mock_execute.call_args.args[0].has_pending_post_embed_recovery is True
-        assert mock_execute.call_args.args[0].existing_state is not None
+        applied_ctx = mock_execute.call_args.args[0]
+        assert "orgs" in applied_ctx.qs_config.modules
+        assert "notifications" in applied_ctx.qs_config.modules
+        assert applied_ctx.has_pending_post_embed_recovery is True
+        assert applied_ctx.existing_state is not None
 
 
 class TestApplyManagedWiringStrictContext:
@@ -1309,7 +1312,7 @@ class TestApplyManagedWiringStrictContext:
         ctx = _make_apply_context(project)
 
         assert (
-            _regenerate_managed_wiring_for_apply(ctx, embedded_modules=["auth"])
+            _regenerate_managed_wiring_for_apply(ctx, effective_modules=["auth"])
             is False
         )
 
@@ -1338,7 +1341,7 @@ class TestApplyManagedWiringStrictContext:
         ctx = _make_apply_context(project)
 
         assert (
-            _regenerate_managed_wiring_for_apply(ctx, embedded_modules=["auth"])
+            _regenerate_managed_wiring_for_apply(ctx, effective_modules=["auth"])
             is False
         )
 
@@ -1374,7 +1377,7 @@ class TestApplyManagedWiringStrictContext:
         ):
             assert (
                 _regenerate_managed_wiring_for_apply(
-                    ctx, embedded_modules=["auth", "notifications", "orgs"]
+                    ctx, effective_modules=["auth", "notifications", "orgs"]
                 )
                 is False
             )
@@ -1519,13 +1522,13 @@ class TestApplyDriftDetection:
         (project / "myapp" / "settings" / "modules.py").write_text("A = 1\n")
         (project / "myapp" / "urls_modules.py").write_text("URLS = []\n")
         (project / "frontend" / "src").mkdir(parents=True)
-        (project / "frontend" / "src" / "quickscaleSeam.d.ts").write_text("// seam\n")
-        (project / "frontend" / "src" / "quickscaleSeam.keys.ts").write_text(
-            "// keys\n"
+        (project / ".github").mkdir(parents=True)
+        (project / ".github" / "quickscale-ci-env").write_text("CI_ENV=1\n")
+        (project / "quickscale-operations.md").write_text("# Operations\n")
+        (project / "frontend" / "src" / "quickscaleSources.css").write_text(
+            "/* sources */\n"
         )
-        (project / "frontend" / "src" / "quickscaleSeam.hooks.ts").write_text(
-            "// hooks\n"
-        )
+        (project / "frontend" / "src" / "quickscaleUi.css").write_text("/* kit */\n")
         managed_root = project / "myapp" / "quickscale_managed"
         managed_root.mkdir(parents=True)
         (managed_root / "__init__.py").write_text("")
@@ -1543,9 +1546,10 @@ class TestApplyDriftDetection:
         assert state.managed_files, "Expected managed_files to be populated"
         assert "myapp/settings/modules.py" in state.managed_files
         assert "myapp/urls_modules.py" in state.managed_files
-        assert "frontend/src/quickscaleSeam.d.ts" in state.managed_files
-        assert "frontend/src/quickscaleSeam.keys.ts" in state.managed_files
-        assert "frontend/src/quickscaleSeam.hooks.ts" in state.managed_files
+        assert ".github/quickscale-ci-env" in state.managed_files
+        assert "quickscale-operations.md" in state.managed_files
+        assert "frontend/src/quickscaleSources.css" in state.managed_files
+        assert "frontend/src/quickscaleUi.css" in state.managed_files
         assert "myapp/quickscale_managed/__init__.py" in state.managed_files
         assert "myapp/quickscale_managed/social_urls.py" in state.managed_files
 
@@ -1593,9 +1597,10 @@ class TestApplyDriftDetection:
         paths = _resolve_managed_wiring_paths(config, tmp_path)
         assert "myapp/settings/modules.py" in paths
         assert "myapp/urls_modules.py" in paths
-        assert "frontend/src/quickscaleSeam.d.ts" in paths
-        assert "frontend/src/quickscaleSeam.keys.ts" in paths
-        assert "frontend/src/quickscaleSeam.hooks.ts" in paths
+        assert ".github/quickscale-ci-env" in paths
+        assert "quickscale-operations.md" in paths
+        assert "frontend/src/quickscaleSources.css" in paths
+        assert "frontend/src/quickscaleUi.css" in paths
         assert all("\\" not in p for p in paths)
 
 
@@ -1704,3 +1709,32 @@ class TestApplyAF5ResumeCheckpointPreserved:
         assert "resume_checkpoint" not in rewritten, (
             "resume_checkpoint was incorrectly introduced during save"
         )
+
+
+def test_capture_prunes_retired_seam_records(tmp_path):
+    """A pre-change ledger loses its seam records on the next capture."""
+    from quickscale_cli.commands._state import _capture_managed_file_hashes_after_apply
+    from quickscale_core.project_state_hashes import RETIRED_MANAGED_PROJECT_PATHS
+    from quickscale_core.schema.state_schema import (
+        ManagedFileRecord,
+        ProjectState,
+        QuickScaleState,
+    )
+
+    project = tmp_path / "myapp"
+    project.mkdir()
+    (project / "myapp" / "settings").mkdir(parents=True)
+    (project / "myapp" / "settings" / "modules.py").write_text("A = 1\n")
+    (project / "myapp" / "urls_modules.py").write_text("URLS = []\n")
+    state = QuickScaleState(
+        version="1",
+        project=ProjectState(slug="myapp", package="myapp", theme="showcase_react"),
+    )
+    for retired in RETIRED_MANAGED_PROJECT_PATHS:
+        state.managed_files[retired] = ManagedFileRecord(path=retired, hash="old")
+
+    config = SimpleNamespace(project=SimpleNamespace(package="myapp"))
+    _capture_managed_file_hashes_after_apply(project, config, state)
+
+    assert not set(RETIRED_MANAGED_PROJECT_PATHS) & set(state.managed_files)
+    assert "myapp/settings/modules.py" in state.managed_files

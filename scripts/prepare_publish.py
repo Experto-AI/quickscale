@@ -13,38 +13,28 @@ preparation that the legacy script attempted, but it:
   writing it to disk, so a broken edit can never overwrite a working
   ``pyproject.toml``.
 * Keeps the original file as a ``.backup`` sibling so the workflow stays
-  reversible via :func:`restore_pyproject` / :func:`restore_all`.
+  reversible via :func:`restore_pyproject` / :func:`restore_all`, and never
+  overwrites an outstanding backup: a retried prepare either reuses it or
+  refuses a file that no longer matches the backed-up original.
 
 The helper only relies on the Python standard library. The publish script
 is expected to invoke it as ``python scripts/prepare_publish.py ...``.
 
 Maintainer-only publishing contract
 -----------------------------------
-This helper, together with ``scripts/publish.sh``, publishes ONLY the
-coordinated public release packages listed in :data:`DEFAULT_PACKAGES`
-(``quickscale_core`` → ``quickscale_cli`` → ``quickscale``).
+This helper, with ``scripts/publish.sh``, stages only the coordinated public
+release packages from the workspace roster (``scripts/gate_registry.json``):
+entries with a ``release_order``, lowest first.  :data:`DEFAULT_PACKAGES` is
+derived from that roster, so membership edits the roster only.
 
-The maintainer-only package ``quickscale_devtools`` is **intentionally
-excluded** from this flow:
-
-* It is consumed from the monorepo via the root ``pyproject.toml`` path
-  dependency, not distributed to end users.
-* It is not present in :data:`DEFAULT_PACKAGES` or in
-  :data:`PATH_DEPENDENCY_REWRITES`, so the publish flow can never
-  silently include it.
-* If a maintainer ever needs to distribute it separately (one-off
-  share, isolated backport), do NOT add it here. Publish it directly
-  from ``quickscale_devtools/`` using ``poetry build`` and
-  ``poetry publish``; resolve the ``quickscale-core`` path dependency
-  to a version constraint manually if needed. See
-  ``quickscale_devtools/README.md`` and the inline comments in
-  ``quickscale_devtools/pyproject.toml`` for the full out-of-band
-  procedure.
-* If a one-off distribution becomes recurring, promote it to the
-  coordinated flow by adding the package to
-  :data:`DEFAULT_PACKAGES` and the matching entry to
-  :data:`PATH_DEPENDENCY_REWRITES`, and update the maintainer
-  publishing contract documentation in the same change.
+``quickscale_devtools`` is intentionally excluded: its roster entry has no
+``release_order``, so no station selects or rewrites it.  Distribute it alone
+from ``quickscale_devtools/`` with ``poetry build`` and ``poetry publish``,
+resolving its ``quickscale-core`` path dependency manually as
+``quickscale_devtools/README.md`` and its ``pyproject.toml`` comment describe.
+A recurring need means giving its roster entry a ``release_order`` and updating
+that documentation; the rewrite policy then follows the roster with no edit
+here.
 """
 
 from __future__ import annotations
@@ -54,60 +44,52 @@ import re
 import shutil
 import sys
 import tomllib
+from collections.abc import Iterable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
+
+import workspace_packages
 
 # ---------------------------------------------------------------------------
 # Public constants
 # ---------------------------------------------------------------------------
 
-# Publish packages in dependency order. The first package has no internal
-# path dependencies, the second depends on the first, and the third depends
-# on the first two. The order matches the existing ``scripts/publish.sh``
-# PACKAGES array so the rewritten graph is identical to the previous flow.
-#
-# NOTE: ``quickscale_devtools`` is intentionally NOT in this tuple. It is
-# a maintainer-only package consumed from the monorepo via the root
-# ``pyproject.toml`` path dependency; it is not part of the coordinated
-# public release. If you need to distribute it separately, do so out of
-# band (see the module docstring "Maintainer-only publishing contract"
-# section and ``quickscale_devtools/README.md``). Do not add it here
-# without also adding the matching entry to
-# :data:`PATH_DEPENDENCY_REWRITES` and updating the documentation in
-# ``quickscale_devtools/README.md`` and
-# ``quickscale_devtools/pyproject.toml`` in the same change.
-DEFAULT_PACKAGES: Final[tuple[str, ...]] = (
-    "quickscale_core",
-    "quickscale_cli",
-    "quickscale",
-)
+# Publish packages in dependency order, derived from the workspace roster.
+# ``release_order`` owns membership and sequencing; ``quickscale_devtools`` is
+# not here because its roster entry has none.  See the module docstring's
+# "Maintainer-only publishing contract" section before giving it one.
+DEFAULT_PACKAGES: Final[tuple[str, ...]] = workspace_packages.release_directories()
 
-# Mapping from a publish package directory to the path-based poetry
-# dependency entries that must be rewritten to version constraints before
-# publishing. Keys are the distribution names that appear in
-# ``[tool.poetry.dependencies]``; values are the relative path directories
-# that the original entry points to. Only entries present in this map are
-# rewritten — unknown path dependencies are left untouched so the helper
-# can never silently drop a user-managed dependency.
-#
-# The maintainer-only ``quickscale_devtools`` package is intentionally
-# absent from this map. Keeping it absent is part of the contract: it
-# means the helper has no rewrite rule for ``quickscale-core``'s path
-# dependency when viewed from the ``quickscale_devtools`` side, which
-# is one of the reasons ``quickscale_devtools`` is not a coordinated
-# publish target. See the module docstring "Maintainer-only publishing
-# contract" section for the full rationale and one-off distribution
-# guidance.
-PATH_DEPENDENCY_REWRITES: Final[dict[str, dict[str, str]]] = {
-    "quickscale_core": {},
-    "quickscale_cli": {
-        "quickscale-core": "quickscale_core",
-    },
-    "quickscale": {
-        "quickscale-core": "quickscale_core",
-        "quickscale-cli": "quickscale_cli",
-    },
-}
+
+@dataclass(frozen=True)
+class CoordinatedPackage:
+    """One release-roster package and the sibling path dependants may name."""
+
+    directory: str
+    distribution: str
+
+
+def coordinated_packages(
+    packages: Iterable[workspace_packages.Package] | None = None,
+) -> tuple[CoordinatedPackage, ...]:
+    """
+    Return the coordinated-dependency policy derived from the release roster.
+
+    Membership, directory and distribution names come from the workspace
+    roster (``scripts/gate_registry.json``); no publish-time sibling list is
+    kept here.  A ``{path = "../<directory>"}`` dependency that names one of
+    these entries is a coordinated sibling, so :func:`prepare_pyproject`
+    rewrites it to the released caret constraint.  A path dependency that
+    names no roster entry is left untouched, exactly like every other
+    maintainer-managed dependency.
+    """
+    selected = tuple(packages) if packages is not None else workspace_packages.release_packages()
+    return tuple(
+        CoordinatedPackage(directory=package.name, distribution=package.distribution)
+        for package in selected
+    )
+
 
 # Filename used for the ``.backup`` shadow copy of an original
 # ``pyproject.toml`` during prepare. Matches the legacy script so existing
@@ -121,18 +103,8 @@ BACKUP_SUFFIX: Final[str] = ".backup"
 README_COPY_MARKER: Final[str] = ".prepare_publish_readme_copy"
 
 
-# ---------------------------------------------------------------------------
-# Exceptions
-# ---------------------------------------------------------------------------
-
-
 class PreparePublishError(RuntimeError):
     """Raised when a ``pyproject.toml`` file cannot be prepared or restored."""
-
-
-# ---------------------------------------------------------------------------
-# Helpers: I/O
-# ---------------------------------------------------------------------------
 
 
 def read_version(version_file: Path) -> str:
@@ -180,29 +152,26 @@ def backup_path_for(pyproject_path: Path) -> Path:
 # ---------------------------------------------------------------------------
 
 
-# Match a single-line poetry dependency entry that points at a sibling
-# path. We deliberately match the whole line so we can be sure we are
-# rewriting the exact line that was emitted by the project maintainers,
-# and so we leave comments and unrelated entries alone.
-#
-# Recognised shapes (whitespace tolerant):
-#
-#     quickscale-core = {path = "../quickscale_core"}
-#     quickscale-core = {path = "../quickscale_core", develop = true}
-#     "quickscale-core" = {path = "../quickscale_core", develop = true}
-#
-# The inline table is anchored to the start of the line and to the closing
-# brace on the same line, so multi-line inline tables are not matched —
-# they were never produced by the publish packages in the first place.
-_PATH_DEP_LINE_PATTERN: Final[re.Pattern[str]] = re.compile(
+# Header of the table that owns published runtime dependencies. The text
+# edit below is scoped to this table, so a same-shaped key in a plugin or
+# development table is never rewritten.
+_POETRY_DEPENDENCIES_HEADER: Final[str] = "[tool.poetry.dependencies]"
+_TABLE_HEADER_RE: Final[re.Pattern[str]] = re.compile(r"^\s*\[")
+_DEPENDENCY_KEY_RE: Final[re.Pattern[str]] = re.compile(
     r"""^(?P<indent>\s*)
-        (?P<key>"?(?P<bare>[A-Za-z0-9_.\-]+)"?)
+        (?P<key>"[^"]+"|'[^']+'|[A-Za-z0-9_.-]+)
+        \s*=
+    """,
+    re.VERBOSE,
+)
+# A dependency declared on one line as an inline table. The parsed TOML
+# already proves the value is a path dependency; this matcher only locates
+# the exact line to replace and keeps its comment.
+_INLINE_DEPENDENCY_LINE_RE: Final[re.Pattern[str]] = re.compile(
+    r"""^(?P<indent>\s*)
+        (?P<key>"[^"]+"|'[^']+'|[A-Za-z0-9_.-]+)
         \s*=\s*
-        \{
-            \s*path\s*=\s*"(?P<path>[^"]+)"
-            (?:\s*,\s*develop\s*=\s*(?:true|false))?
-            [^}]*
-        \}
+        \{[^{}]*\}
         \s*(?P<comment>\#.*)?$
     """,
     re.VERBOSE,
@@ -231,51 +200,189 @@ def _validate_toml_text(pyproject_path: Path, content: str) -> None:
         ) from exc
 
 
+def _parse_toml_content(content: str, package: str) -> dict[str, Any]:
+    """Parse *content* and return the document, refusing invalid TOML."""
+    try:
+        return tomllib.loads(content)
+    except tomllib.TOMLDecodeError as exc:
+        raise PreparePublishError(f"{package}: pyproject.toml is not valid TOML: {exc}") from exc
+
+
+def _poetry_dependencies(document: dict[str, Any], package: str) -> dict[str, Any] | None:
+    """Return the parsed ``[tool.poetry.dependencies]`` table, if declared."""
+    tool = document.get("tool")
+    poetry = tool.get("poetry") if isinstance(tool, dict) else None
+    dependencies = poetry.get("dependencies") if isinstance(poetry, dict) else None
+    if dependencies is None:
+        return None
+    if not isinstance(dependencies, dict):
+        raise PreparePublishError(f"{package}: [tool.poetry.dependencies] is not a table")
+    return dependencies
+
+
+def _coordinated_rewrite_targets(
+    dependencies: dict[str, Any],
+    package: str,
+    coordinated: Iterable[CoordinatedPackage],
+) -> dict[str, CoordinatedPackage]:
+    """Return the parsed path dependencies that must become release pins."""
+    by_directory = {entry.directory: entry for entry in coordinated}
+    by_distribution = {entry.distribution: entry for entry in coordinated}
+    targets: dict[str, CoordinatedPackage] = {}
+    for key, value in dependencies.items():
+        if not isinstance(key, str) or not isinstance(value, dict):
+            continue
+        path_value = value.get("path")
+        if not isinstance(path_value, str):
+            continue
+        target = (
+            by_directory.get(path_value[len("../") :]) if path_value.startswith("../") else None
+        )
+        if target is not None:
+            if key != target.distribution:
+                raise PreparePublishError(
+                    f"{package}: dependency {key!r} points at {path_value!r}, "
+                    "but the release roster names that package "
+                    f"{target.distribution!r}"
+                )
+            targets[key] = target
+            continue
+        expected = by_distribution.get(key)
+        if expected is not None:
+            raise PreparePublishError(
+                f"{package}: coordinated dependency {key!r} points at {path_value!r}, "
+                f"not at its release-roster sibling '../{expected.directory}'"
+            )
+    return targets
+
+
+def _dependency_table_span(lines: list[str]) -> tuple[int, int] | None:
+    """Return the line span of ``[tool.poetry.dependencies]`` and its successor."""
+    header = None
+    for index, line in enumerate(lines):
+        if line.split("#", 1)[0].strip() == _POETRY_DEPENDENCIES_HEADER:
+            header = index
+            break
+    if header is None:
+        return None
+    end = len(lines)
+    for index in range(header + 1, len(lines)):
+        if _TABLE_HEADER_RE.match(lines[index]):
+            end = index
+            break
+    return header, end
+
+
+def _rewrite_dependency_line(
+    line: str,
+    target: CoordinatedPackage,
+    version: str,
+    package: str,
+) -> str:
+    """Return one inline path-dependency line as a caret version pin."""
+    match = _INLINE_DEPENDENCY_LINE_RE.match(line)
+    if match is None:
+        raise PreparePublishError(
+            f"{package}: cannot rewrite the {target.distribution!r} path dependency; "
+            'declare it on one line as {path = "../<package>"}'
+        )
+    comment = match.group("comment") or ""
+    if comment:
+        comment = " " + comment
+    ending = "\r\n" if line.endswith("\r\n") else "\n" if line.endswith("\n") else ""
+    indent = match.group("indent") or ""
+    return f'{indent}{target.distribution} = "^{version}"{comment}{ending}'
+
+
+def _without_target_dependencies(document: dict[str, Any], targets: set[str]) -> dict[str, Any]:
+    """Return a copy of *document* without the target dependency entries."""
+    copied = dict(document)
+    tool = copied.get("tool")
+    if isinstance(tool, dict):
+        tool = dict(tool)
+        poetry = tool.get("poetry")
+        if isinstance(poetry, dict):
+            poetry = dict(poetry)
+            dependencies = poetry.get("dependencies")
+            if isinstance(dependencies, dict):
+                poetry["dependencies"] = {
+                    key: value for key, value in dependencies.items() if key not in targets
+                }
+            tool["poetry"] = poetry
+        copied["tool"] = tool
+    return copied
+
+
 def _replace_path_dependency_lines(
+    document: dict[str, Any],
     content: str,
     package: str,
     version: str,
+    coordinated: Iterable[CoordinatedPackage],
 ) -> tuple[str, list[str]]:
     """
-    Rewrite path-based inter-package deps to caret version constraints.
+    Rewrite parsed path-based coordinated-sibling deps to caret pins.
 
     Returns the rewritten content and a list of human-readable change
-    descriptions. Only entries listed in :data:`PATH_DEPENDENCY_REWRITES`
-    for ``package`` are considered. Unrecognised path dependencies are
-    preserved as-is to avoid silently dropping a dependency the maintainer
-    may have added manually.
+    descriptions. The parsed ``[tool.poetry.dependencies]`` table selects the
+    entries: a ``{path = "../<directory>"}`` value that names a roster package
+    is rewritten to that package's distribution and ``^<version>``. A key that
+    disagrees with the roster, or a coordinated name that points outside its
+    roster sibling, is refused rather than shipped. A path dependency that
+    names no roster entry is preserved as-is so the helper can never silently
+    drop a dependency the maintainer may have added manually.
     """
-    rewrites = PATH_DEPENDENCY_REWRITES.get(package, {})
-    if not rewrites:
+    dependencies = _poetry_dependencies(document, package)
+    targets = _coordinated_rewrite_targets(dependencies or {}, package, coordinated)
+    if not targets:
         return content, []
 
+    lines = content.splitlines(keepends=True)
+    span = _dependency_table_span(lines)
+    if span is None:
+        raise PreparePublishError(
+            f"{package}: cannot locate [tool.poetry.dependencies] for {', '.join(sorted(targets))}"
+        )
+    start, end = span
+    remaining = dict(targets)
     changes: list[str] = []
     new_lines: list[str] = []
-    for line in content.splitlines(keepends=True):
-        match = _PATH_DEP_LINE_PATTERN.match(line)
-        rewritten = line
-        if match is not None:
-            bare_key = match.group("bare")
-            path_value = match.group("path")
-            for dist_name, package_dir in rewrites.items():
-                if bare_key != dist_name:
+    for index, line in enumerate(lines):
+        if start < index < end:
+            key_match = _DEPENDENCY_KEY_RE.match(line)
+            if key_match is not None:
+                key = key_match.group("key")
+                if key[:1] in {'"', "'"}:
+                    key = key[1:-1]
+                target = remaining.get(key)
+                if target is not None:
+                    new_lines.append(_rewrite_dependency_line(line, target, version, package))
+                    changes.append(f'rewrote {target.distribution} path dep -> "^{version}"')
+                    del remaining[key]
                     continue
-                expected_path = f"../{package_dir}"
-                if path_value != expected_path:
-                    # The dep is for this package but points somewhere we
-                    # did not expect — leave it alone and let the operator
-                    # handle it manually.
-                    continue
-                indent = match.group("indent") or ""
-                comment = match.group("comment") or ""
-                if comment:
-                    comment = " " + comment
-                rewritten = f'{indent}{dist_name} = "^{version}"{comment}\n'
-                changes.append(f'rewrote {dist_name} path dep -> "^{version}"')
-                break
-        new_lines.append(rewritten)
+        new_lines.append(line)
 
-    return "".join(new_lines), changes
+    if remaining:
+        raise PreparePublishError(
+            f"{package}: cannot locate the dependency line(s) for "
+            f"{', '.join(sorted(remaining))}; refusing to publish a path reference"
+        )
+    rewritten_content = "".join(new_lines)
+    rewritten_document = _parse_toml_content(rewritten_content, package)
+    rewritten_dependencies = _poetry_dependencies(rewritten_document, package) or {}
+    for key, target in targets.items():
+        if rewritten_dependencies.get(key) != f"^{version}":
+            raise PreparePublishError(
+                f"{package}: refusing to publish {target.distribution}; the staged "
+                "text still parses to a path dependency"
+            )
+    if _without_target_dependencies(document, set(targets)) != _without_target_dependencies(
+        rewritten_document, set(targets)
+    ):
+        raise PreparePublishError(
+            f"{package}: the dependency rewrite changed an unrelated TOML value"
+        )
+    return rewritten_content, changes
 
 
 def _replace_readme_path(content: str) -> tuple[str, list[str]]:
@@ -297,6 +404,21 @@ def _replace_readme_path(content: str) -> tuple[str, list[str]]:
     return "".join(new_lines), changes
 
 
+def _prepare_toml_content(
+    content: str,
+    package: str,
+    version: str,
+    coordinated: Iterable[CoordinatedPackage],
+) -> tuple[str, list[str]]:
+    """Return the published form of ``content`` and its change descriptions."""
+    document = _parse_toml_content(content, package)
+    rewritten, dep_changes = _replace_path_dependency_lines(
+        document, content, package, version, coordinated
+    )
+    rewritten, readme_changes = _replace_readme_path(rewritten)
+    return rewritten, dep_changes + readme_changes
+
+
 # ---------------------------------------------------------------------------
 # Public prepare / restore API
 # ---------------------------------------------------------------------------
@@ -306,37 +428,61 @@ def prepare_pyproject(
     package: str,
     pyproject_path: Path,
     version: str,
+    *,
+    coordinated: Iterable[CoordinatedPackage] | None = None,
 ) -> list[str]:
     """
     Prepare ``pyproject_path`` for publish and return change descriptions.
 
+    Coordinated-sibling rewrites follow the release roster; pass *coordinated*
+    only to override that policy (the focused tests use it to prove a new
+    roster member reaches the rewrite without a code edit).
+
     The original file is preserved as a ``.backup`` sibling before any edit
-    is applied. The rewritten content is parsed with :mod:`tomllib` to
-    confirm it is still well-formed before being written; if validation
-    fails, the file is left untouched and a :class:`PreparePublishError`
-    is raised.
+    is applied. An existing backup is never overwritten: a file that still
+    needs preparation is rewritten in place while the backup is kept, an
+    already-prepared file is left untouched, and a file that matches neither
+    the backed-up original nor its prepared form is refused with a
+    :class:`PreparePublishError`. The rewritten content is parsed with
+    :mod:`tomllib` to confirm it is still well-formed before being written;
+    if validation fails, the file is left untouched and a
+    :class:`PreparePublishError` is raised.
     """
     if not pyproject_path.is_file():
         raise PreparePublishError(f"pyproject.toml not found: {pyproject_path}")
 
-    # Confirm the original is valid before we start editing.
+    # Confirm the current file is valid before we start editing.
     read_pyproject(pyproject_path)
+    policy = tuple(coordinated) if coordinated is not None else coordinated_packages()
 
     backup = backup_path_for(pyproject_path)
-    # Match the legacy behaviour: always refresh the backup, so the most
-    # recent unedited copy wins if prepare is re-invoked.
-    shutil.copyfile(pyproject_path, backup)
-
     content = pyproject_path.read_text(encoding="utf-8")
-    new_content, dep_changes = _replace_path_dependency_lines(content, package, version)
-    new_content, readme_changes = _replace_readme_path(new_content)
 
+    if backup.is_file():
+        original_content = backup.read_text(encoding="utf-8")
+        if content != original_content:
+            prepared_original, _ = _prepare_toml_content(original_content, package, version, policy)
+            if content != prepared_original:
+                raise PreparePublishError(
+                    f"Refusing to overwrite outstanding backup {backup}: "
+                    f"{pyproject_path} matches neither the backed-up original "
+                    f"nor its prepared form for version {version}. Restore or "
+                    "remove the backup before preparing again."
+                )
+            # The file is already prepared from the preserved original.
+            return []
+    else:
+        # First prepare for this recovery window: keep the original bytes so
+        # a failed or interrupted publish remains reversible.
+        shutil.copyfile(pyproject_path, backup)
+
+    new_content, changes = _prepare_toml_content(content, package, version, policy)
     if new_content == content:
         return []
 
     _validate_toml_text(pyproject_path, new_content)
     pyproject_path.write_text(new_content, encoding="utf-8")
-    return dep_changes + readme_changes
+    return changes
 
 
 def restore_pyproject(pyproject_path: Path) -> bool:
@@ -351,6 +497,49 @@ def restore_pyproject(pyproject_path: Path) -> bool:
     backup = backup_path_for(pyproject_path)
     if not backup.is_file():
         return False
+    shutil.move(str(backup), str(pyproject_path))
+    return True
+
+
+def restore_pyproject_if_safe(
+    package: str,
+    pyproject_path: Path,
+    version: str,
+    *,
+    coordinated: Iterable[CoordinatedPackage] | None = None,
+) -> bool:
+    """
+    Restore ``pyproject_path`` only when its current bytes are recognized.
+
+    Returns ``True`` when a backup existed and was restored, ``False``
+    when no backup was present. Raises :class:`PreparePublishError` when
+    the current file matches neither the backed-up original nor the form
+    :func:`prepare_pyproject` produces for ``version``, so failure cleanup
+    cannot discard an unexpected local edit or an unrecognized partial
+    write.  The recognized prepared form follows the same roster policy as
+    :func:`prepare_pyproject`; pass *coordinated* only to override it.
+    """
+    backup = backup_path_for(pyproject_path)
+    if not backup.is_file():
+        return False
+    if not pyproject_path.is_file():
+        raise PreparePublishError(
+            f"Cannot restore missing pyproject.toml from backup: {pyproject_path}"
+        )
+
+    policy = tuple(coordinated) if coordinated is not None else coordinated_packages()
+    current = pyproject_path.read_bytes()
+    original = backup.read_bytes()
+    if current != original:
+        prepared_original, _ = _prepare_toml_content(
+            backup.read_text(encoding="utf-8"), package, version, policy
+        )
+        if current != prepared_original.encode("utf-8"):
+            raise PreparePublishError(
+                f"Refusing to restore {pyproject_path} from outstanding backup "
+                f"{backup}: the current file matches neither the backed-up "
+                f"original nor its prepared form for version {version}."
+            )
     shutil.move(str(backup), str(pyproject_path))
     return True
 
@@ -432,19 +621,23 @@ def prepare_all(
     repo_root: Path,
     version: str,
     packages: tuple[str, ...] = DEFAULT_PACKAGES,
+    *,
+    coordinated: Iterable[CoordinatedPackage] | None = None,
 ) -> dict[str, list[str]]:
     """
     Prepare every publish package in dependency order.
 
     Returns a mapping of package name to the list of change descriptions
     produced for that package. The order matches ``packages`` so the
-    caller can rely on deterministic sequencing.
+    caller can rely on deterministic sequencing. Coordinated-sibling
+    rewrites follow the release roster unless *coordinated* overrides it.
     """
+    policy = tuple(coordinated) if coordinated is not None else coordinated_packages()
     results: dict[str, list[str]] = {}
     for package in packages:
         pyproject = repo_root / package / "pyproject.toml"
         copy_readme(repo_root, package)
-        results[package] = prepare_pyproject(package, pyproject, version)
+        results[package] = prepare_pyproject(package, pyproject, version, coordinated=policy)
     return results
 
 
@@ -517,10 +710,22 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Version string to embed in the rewritten dependency entries.",
     )
 
-    subparsers.add_parser(
+    restore = subparsers.add_parser(
         "restore",
         parents=[common],
         help="Restore a package's pyproject.toml from its .backup sibling.",
+    )
+    restore.add_argument(
+        "--if-safe",
+        action="store_true",
+        help=(
+            "Restore only when the current file is the backed-up original or "
+            "its prepared form; otherwise refuse and preserve the backup."
+        ),
+    )
+    restore.add_argument(
+        "--version",
+        help="Version used to recognize the prepared form; required with --if-safe.",
     )
 
     return parser
@@ -556,6 +761,25 @@ def main(argv: list[str] | None = None) -> int:
         for package in packages:
             for change in prepare_results[package]:
                 print(f"prepare_publish: {package}: {change}")
+    elif args.if_safe:
+        if not args.version:
+            print(
+                "prepare_publish: restore --if-safe requires --version",
+                file=sys.stderr,
+            )
+            return 2
+        failed = False
+        for package in packages:
+            pyproject = repo_root / package / "pyproject.toml"
+            try:
+                restored = restore_pyproject_if_safe(package, pyproject, args.version)
+            except PreparePublishError as exc:
+                print(f"prepare_publish: {package}: {exc}", file=sys.stderr)
+                failed = True
+            else:
+                state = "restored" if restored else "no backup"
+                print(f"prepare_publish: {package}: {state}")
+        return 1 if failed else 0
     else:  # args.command == "restore"
         restore_results = restore_all(repo_root, packages)
         for package in packages:

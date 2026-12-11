@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 
-from quickscale_core.dr_engine.primitives import BackupPolicySnapshot
+from quickscale_core.dr_engine._primitives import BackupPolicySnapshot
 from typing import Any
 
 from typing import TYPE_CHECKING
@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 
 
 import quickscale_core.dr_engine.persistence as _persistence
-import quickscale_core.dr_engine.primitives as _primitives
+import quickscale_core.dr_engine._primitives as _primitives
 
 
 def _validate_policy_snapshot_internal(policy: BackupPolicySnapshot) -> list[str]:
@@ -67,7 +67,7 @@ def _load_active_policy_snapshot(
 ) -> BackupPolicySnapshot:
     """Load the active runtime policy snapshot with managed settings precedence.
 
-    SA89b Phase 1: policy introspection is routed through the persistence
+    Policy introspection is routed through the persistence
     provider seam; the settings-derived snapshot comes from the registered
     policy provider, which owns reading its own module's settings, so core
     names none of them.  ``ensure_default=False`` skips the default-policy

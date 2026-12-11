@@ -8,9 +8,43 @@ rule 28), so existing import paths and test patch targets keep working.
 from __future__ import annotations
 
 import json
+import os
+import re
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+
+
+#: The first Railway CLI release that ships the ``railway api`` GraphQL
+#: command this deploy uses.  An older or unverifiable CLI is refused before
+#: any remote setup, so a deploy never skips the settings step silently.
+MINIMUM_RAILWAY_CLI_VERSION = "5.77.1"
+
+#: Selectors the Railway CLI reads from the environment.  Every Railway child
+#: runs without them so a deploy is bound to the link it proved, never to an
+#: inherited project, environment or service selector.
+RAILWAY_SELECTOR_ENV_VARS = (
+    "RAILWAY_PROJECT_ID",
+    "RAILWAY_ENVIRONMENT_ID",
+    "RAILWAY_SERVICE_ID",
+)
+
+_VERSION_PATTERN = re.compile(r"(?<!\d)(\d+\.\d+\.\d+)(?![\w.])")
+
+
+def _railway_child_env() -> dict[str, str]:
+    """Return the process environment without inherited Railway selectors."""
+    environment = os.environ.copy()
+    for name in RAILWAY_SELECTOR_ENV_VARS:
+        environment.pop(name, None)
+    return environment
+
+
+def _parse_version_output(output: str) -> str | None:
+    """Extract ``X.Y.Z`` from the CLI's ``railway X.Y.Z`` version line."""
+    match = _VERSION_PATTERN.search(output)
+    return match.group(1) if match else None
 
 
 def is_npm_installed() -> bool:
@@ -47,14 +81,9 @@ def get_railway_cli_version() -> str | None:
             text=True,
             check=True,
             timeout=5,
+            env=_railway_child_env(),
         )
-        version_str = result.stdout.strip()
-
-        # Extract version number (format: "railway version X.Y.Z")
-        parts = version_str.split()
-        if len(parts) >= 3:
-            return parts[2]
-        return None
+        return _parse_version_output(result.stdout)
     except (
         subprocess.SubprocessError,
         FileNotFoundError,
@@ -129,6 +158,7 @@ def login_railway_cli_browserless() -> bool:
         result = subprocess.run(
             ["railway", "login", "--browserless"],  # noqa: S607 - PATH-resolved executable by design
             timeout=300,  # Give user 5 minutes to complete auth
+            env=_railway_child_env(),
         )
         return result.returncode == 0
     except (
@@ -147,6 +177,7 @@ def is_railway_cli_installed() -> bool:
             capture_output=True,
             check=True,
             timeout=5,
+            env=_railway_child_env(),
         )
         return True
     except (
@@ -157,30 +188,18 @@ def is_railway_cli_installed() -> bool:
         return False
 
 
-def check_railway_cli_version(minimum: str = "3.0.0") -> bool:
-    """Check if Railway CLI meets minimum version requirement."""
-    try:
-        result = subprocess.run(
-            ["railway", "--version"],  # noqa: S607 - PATH-resolved executable by design
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=5,
-        )
-        version_str = result.stdout.strip()
+def check_railway_cli_version(
+    minimum: str = MINIMUM_RAILWAY_CLI_VERSION,
+) -> bool:
+    """Check if Railway CLI meets the minimum version requirement.
 
-        # Extract version number (format: "railway version X.Y.Z")
-        parts = version_str.split()
-        if len(parts) >= 3:
-            current_version = parts[2]
-            return _compare_versions(current_version, minimum) >= 0
+    The CLI prints ``railway X.Y.Z``; a version that cannot be parsed is
+    treated as unsupported so the deploy fails closed before remote setup.
+    """
+    current_version = get_railway_cli_version()
+    if not current_version:
         return False
-    except (
-        subprocess.SubprocessError,
-        FileNotFoundError,
-        subprocess.TimeoutExpired,
-    ):
-        return False
+    return _compare_versions(current_version, minimum) >= 0
 
 
 def _compare_versions(version1: str, version2: str) -> int:
@@ -296,6 +315,7 @@ def get_railway_project_info() -> dict[str, Any] | None:
             text=True,
             check=True,
             timeout=10,
+            env=_railway_child_env(),
         )
 
         # Parse status output for project information
@@ -329,6 +349,7 @@ def run_railway_command(
 
     """
     cmd = ["railway"] + args
+    child_env = _railway_child_env()
 
     try:
         if interactive:
@@ -340,6 +361,7 @@ def run_railway_command(
                 text=True,
                 timeout=timeout,
                 cwd=cwd,
+                env=child_env,
             )
         else:
             # Run non-interactively - capture output
@@ -348,6 +370,7 @@ def run_railway_command(
                 "text": True,
                 "timeout": timeout,
                 "cwd": cwd,
+                "env": child_env,
             }
             if input_data is not None:
                 run_kwargs["input"] = input_data
@@ -367,6 +390,10 @@ def deploy_railway_service(
     project_path: str | Path,
     service_name: str,
     timeout: int = 60,
+    *,
+    project_id: str | None = None,
+    environment_id: str | None = None,
+    service_id: str | None = None,
 ) -> subprocess.CompletedProcess:
     """Deploy the application at *project_path* to Railway as a detached trigger.
 
@@ -376,12 +403,19 @@ def deploy_railway_service(
     are responsible for converting the return value into appropriate
     user-facing behaviour.
 
+    The deploy command passes the project, environment and service IDs it
+    proved before applying the service settings, so the upload cannot follow
+    an inherited or concurrently changed link.  The apply step passes none and
+    keeps the linked-selector behavior.
+
     Args:
     ----
-        project_path: Absolute or relative path to the project root
-            (where ``railway.json`` lives).
-        service_name: The Railway service name to deploy.
+        project_path: Absolute or relative path to the project root.
+        service_name: The Railway service name to deploy when no ID is given.
         timeout: Command timeout in seconds (default 60).
+        project_id: The verified Railway project ID (optional).
+        environment_id: The verified Railway environment ID (optional).
+        service_id: The verified Railway service ID (optional).
 
     Returns:
     -------
@@ -394,8 +428,13 @@ def deploy_railway_service(
         TimeoutError: If the command times out.
 
     """
+    args = ["up", "--service", service_id or service_name, "--detach"]
+    if project_id is not None:
+        args.extend(["--project", project_id])
+    if environment_id is not None:
+        args.extend(["--environment", environment_id])
     return run_railway_command(
-        ["up", "--service", service_name, "--detach"],
+        args,
         timeout=timeout,
         cwd=project_path,
     )
@@ -409,7 +448,7 @@ def set_railway_variable(
     skip_deploy: bool = False,
 ) -> bool:
     """
-    Set Railway environment variable via stdin (SA31).
+    Set Railway environment variable via stdin.
 
     The value is piped through stdin (``railway variable set KEY --stdin``)
     rather than passed on the command line, avoiding secret exposure in
@@ -443,6 +482,7 @@ def set_railway_variables_batch(
     variables: dict[str, str],
     service: str | None = None,
     environment: str | None = None,
+    verify: Callable[[], None] | None = None,
 ) -> tuple[bool, list[str]]:
     """
     Set multiple Railway environment variables via per-variable stdin calls.
@@ -451,8 +491,8 @@ def set_railway_variables_batch(
     (confirmed 2026-07-05).  Each variable is set individually through
     ``railway variable set KEY --stdin``, which keeps the value off
     process argv.      ``--skip-deploys`` is forced on **all** writes so
-    that an auto-deploy is never triggered after a partial failure
-    (CR-SA31-001).  Callers are responsible for triggering a deploy
+    that an auto-deploy is never triggered after a partial failure.
+    Callers are responsible for triggering a deploy
     after confirming 100% success.
 
     Args:
@@ -473,6 +513,8 @@ def set_railway_variables_batch(
 
     failed_keys: list[str] = []
     for key, value in variables.items():
+        if verify is not None:
+            verify()
         if not set_railway_variable(
             key,
             value,

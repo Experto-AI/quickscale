@@ -7,21 +7,25 @@ MODULE_INSTALLED_APPS: list[str] = ['rest_framework', 'quickscale_modules_orgs']
 
 MODULE_MIDDLEWARE: list[str] = ['quickscale_modules_orgs.middleware.TenantMiddleware']
 
-MODULE_SETTINGS: dict[str, object] = {'QUICKSCALE_ORGS_ENABLED': True,
- 'QUICKSCALE_ORGS_INVITE_RATE_LIMIT': '8/hour',
- 'QUICKSCALE_ORGS_MODE': 'saas',
- 'QUICKSCALE_ORGS_PENDING_INVITATION_LIMIT': 50}
+MODULE_SETTINGS: dict[str, object] = {'QS_ORGS_ENABLED': True,
+ 'QS_ORGS_INVITE_RATE_LIMIT': '8/hour',
+ 'QS_ORGS_MODE': 'saas',
+ 'QS_ORGS_ORGANIZATIONS_PER_PAGE': 50,
+ 'QS_ORGS_PENDING_INVITATION_LIMIT': 50}
 
-MODULE_SETTINGS_SCHEMA: dict[str, dict[str, dict[str, object]]] = {'orgs': {'enabled': {'setting': 'QUICKSCALE_ORGS_ENABLED',
+MODULE_SETTINGS_SCHEMA: dict[str, dict[str, dict[str, object]]] = {'orgs': {'enabled': {'setting': 'QS_ORGS_ENABLED',
                       'type': 'boolean',
                       'validation': {}},
-          'invite_rate_limit': {'setting': 'QUICKSCALE_ORGS_INVITE_RATE_LIMIT',
+          'invite_rate_limit': {'setting': 'QS_ORGS_INVITE_RATE_LIMIT',
                                 'type': 'string',
                                 'validation': {'pattern': '^\\d+/(second|minute|hour|day)$'}},
-          'mode': {'setting': 'QUICKSCALE_ORGS_MODE',
+          'mode': {'setting': 'QS_ORGS_MODE',
                    'type': 'string',
                    'validation': {'choices': ['solo', 'saas']}},
-          'pending_invitation_limit': {'setting': 'QUICKSCALE_ORGS_PENDING_INVITATION_LIMIT',
+          'organizations_per_page': {'setting': 'QS_ORGS_ORGANIZATIONS_PER_PAGE',
+                                     'type': 'integer',
+                                     'validation': {'min': 1}},
+          'pending_invitation_limit': {'setting': 'QS_ORGS_PENDING_INVITATION_LIMIT',
                                        'type': 'integer',
                                        'validation': {'min': 1}}}}
 

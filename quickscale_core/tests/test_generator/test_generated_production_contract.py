@@ -1,4 +1,4 @@
-"""Generated production deployment contract (SA321).
+"""Generated production deployment contract.
 
 The generated project's production topology is an artifact, not prose:
 Railway is the supported production path, schema work runs in ``predeploy.sh``
@@ -9,10 +9,12 @@ development flag permits it.
 
 from __future__ import annotations
 
-import json
+from collections.abc import Callable
 import os
+import re
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader
@@ -28,8 +30,11 @@ from quickscale_core.generator.runtime_pins import (
     PYTHON_DOCKER_TAG,
     PYTHON_PATCH_VERSION,
     PYTHON_VERSION,
-    QUICKSCALE_CORE_PIN,
+    QS_CORE_PIN,
+    QS_UI_PIN,
 )
+from quickscale_core.runtime.privilege import PRIVILEGED_COMMANDS
+from quickscale_core.runtime.settings import retired_env_var_replacements
 
 _TEMPLATE_DIR = (
     Path(quickscale_core.__file__).resolve().parent / "generator" / "templates"
@@ -54,7 +59,8 @@ def _render(template_name: str, **overrides: object) -> str:
         "django_ci_version": DJANGO_CI_MATRIX_VERSION,
         "postgres_version": POSTGRES_VERSION,
         "postgres_patch_version": POSTGRES_PATCH_VERSION,
-        "quickscale_core_pin": QUICKSCALE_CORE_PIN,
+        "quickscale_core_pin": QS_CORE_PIN,
+        "quickscale_ui_pin": QS_UI_PIN,
         **runtime_db_template_context("testproject"),
         "selected_modules": None,
     }
@@ -62,14 +68,26 @@ def _render(template_name: str, **overrides: object) -> str:
     return environment.get_template(template_name).render(context)
 
 
-def test_railway_config_runs_migrations_pre_deploy() -> None:
-    """Railway's pre-deploy step is the artifact's schema gate."""
-    config = json.loads(_render("railway.json.j2"))
-    deploy = config["deploy"]
+def test_project_contract_carries_the_api_railway_settings() -> None:
+    """The contract is the one source of the deploy's Railway settings."""
+    from quickscale_core.manifest import load_project_contract_vintage
 
-    assert deploy["preDeployCommand"] == ["./predeploy.sh"]
-    assert deploy["startCommand"] == "./start.sh"
-    assert deploy["healthcheckPath"] == "/ready/"
+    railway = load_project_contract_vintage().railway
+
+    assert railway is not None
+    assert railway.api_input() == {
+        "startCommand": "./start.sh",
+        "preDeployCommand": ["./predeploy.sh"],
+        "healthcheckPath": "/ready/",
+        "healthcheckTimeout": 100,
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 10,
+    }
+
+
+def test_railway_config_template_is_retired() -> None:
+    """No generated Config File may override the API-applied settings."""
+    assert not (_TEMPLATE_DIR / "railway.json.j2").exists()
 
 
 def test_start_sh_leaves_schema_work_to_the_pre_deploy_script() -> None:
@@ -78,8 +96,30 @@ def test_start_sh_leaves_schema_work_to_the_pre_deploy_script() -> None:
 
     assert "python manage.py migrate" not in output
     assert "python manage.py createcachetable" not in output
-    assert "QUICKSCALE_PRIVILEGED_COMMAND" not in output
+    assert "QS_PRIVILEGED_COMMAND" not in output
     assert "predeploy.sh" in output
+
+
+def test_predeploy_runs_the_serving_preflight_before_schema_work() -> None:
+    """Every serving refusal is reported once, after the role and before migrate.
+
+    The preflight runs under ``set -e`` with no privileged-command selector, so
+    the settings take serving mode and its non-zero exit stops the script
+    before any schema change.
+    """
+    output = _render("predeploy.sh.j2")
+
+    role_index = output.index("Runtime database role")
+    preflight_index = output.index("from quickscale_core.runtime.preflight import main")
+    migrate_index = output.index("python manage.py migrate")
+    assert role_index < preflight_index < migrate_index
+    assert "set -e" in output[:role_index]
+
+    block = output[output.index("Serving preflight") : output.index("Step 4/5")]
+    assert "python - <<'PY'" in block
+    assert "raise SystemExit(main([]))" in block
+    assert "QS_PRIVILEGED_COMMAND" not in block
+    assert "QS_NON_DB_COMMAND" not in block
 
 
 def test_predeploy_runs_migrate_then_cache_table_as_privileged_commands() -> None:
@@ -93,19 +133,22 @@ def test_predeploy_runs_migrate_then_cache_table_as_privileged_commands() -> Non
     migrate_line = next(
         line for line in output.splitlines() if "python manage.py migrate" in line
     )
-    assert "QUICKSCALE_PRIVILEGED_COMMAND=migrate" in migrate_line
-    assert 'RUNTIME_DATABASE_URL=""' in migrate_line
+    assert "QS_PRIVILEGED_COMMAND=migrate" in migrate_line
+    assert '"${runtime_database_url_env_name}="' in migrate_line
 
     cache_line = next(
         line
         for line in output.splitlines()
         if "python manage.py createcachetable" in line
     )
-    assert "QUICKSCALE_PRIVILEGED_COMMAND=createcachetable" in cache_line
-    assert 'RUNTIME_DATABASE_URL=""' in cache_line
+    assert "QS_PRIVILEGED_COMMAND=createcachetable" in cache_line
+    assert '"${runtime_database_url_env_name}="' in cache_line
+    assert "QS_RUNTIME_DB_URL" not in output
 
-    assert "REDIS_URL:-" in output
-    assert "skipping database cache table" in output.lower()
+    # The cache prerequisite is the effective CACHES selection, which Django's
+    # createcachetable reads; the launcher keeps no second Redis condition.
+    assert "REDIS_URL" not in output
+    assert "createcachetable reads the CACHES setting" in output
 
 
 def test_dockerfile_keeps_liveness_and_delegates_readiness_to_railway() -> None:
@@ -123,9 +166,87 @@ def test_production_settings_exempt_both_probes() -> None:
 
     assert 'SECURE_REDIRECT_EXEMPT = [r"^healthcheck/$", r"^ready/$"]' in production
     assert "require_production_media_backend(" in production
-    assert 'config("QUICKSCALE_ALLOW_LOCAL_MEDIA", default=False, cast=bool)' in (
-        production
+    assert "allow_local_media=allow_local_media(config)" in production
+    assert "QS_ALLOW_LOCAL_MEDIA" not in production
+
+
+def test_production_settings_retire_the_file_journal_setting() -> None:
+    """Fresh projects carry no journal location and name the database history."""
+    production = _render("project_name/settings/production.py.j2")
+
+    assert "QS_PURGE_AUTHORITY_DIRECTORY = " not in production
+    assert "QS_ALLOW_LOCAL_PURGE_AUTHORITY = " not in production
+    assert "Purge history lives in the database" in production
+
+
+def _execute_email_block(
+    production: str,
+    *,
+    module_settings: dict[str, str] | None = None,
+    environ: dict[str, str] | None = None,
+) -> dict[str, object]:
+    """Execute the rendered email block as the generated settings module would."""
+    block = production.split("# Email configuration", 1)[1].split("# Static files", 1)[
+        0
+    ]
+    block += production.split("# ADMINS - receive error emails", 1)[1]
+    namespace: dict[str, object] = dict(module_settings or {})
+
+    def config(
+        key: str,
+        default: object = "",
+        cast: Callable[[object], object] | None = None,
+    ) -> object:
+        value = (environ or {}).get(key, default)
+        return cast(value) if cast is not None else value
+
+    namespace["config"] = config
+    exec(block, namespace)
+    return namespace
+
+
+def test_production_settings_never_invent_a_project_email_domain() -> None:
+    """Error-mail fallbacks never use an undelegated <project>.com address."""
+    for selected_modules in (None, [], ["notifications"]):
+        production = _render(
+            "project_name/settings/production.py.j2",
+            selected_modules=selected_modules,
+        )
+
+        assert "@testproject.com" not in production
+        assert "testproject.com" not in production
+
+
+def test_production_settings_follow_a_module_supplied_sender() -> None:
+    """A sender projected by an installed module feeds every error-mail fallback.
+
+    The sender arrives through the composed module settings, so a module added
+    after generation updates the fallbacks without regenerating the project.
+    """
+    production = _render("project_name/settings/production.py.j2")
+    namespace = _execute_email_block(
+        production,
+        module_settings={"DEFAULT_FROM_EMAIL": "ops@bap-web.example"},
     )
+
+    assert namespace["DEFAULT_FROM_EMAIL"] == "ops@bap-web.example"
+    assert namespace["ADMINS"] == [("Admin", "ops@bap-web.example")]
+
+
+def test_production_settings_require_admin_email_without_a_sender() -> None:
+    """Without a configured sender, error mail needs an explicit ADMIN_EMAIL."""
+    production = _render("project_name/settings/production.py.j2")
+
+    empty = _execute_email_block(production)
+    assert empty["DEFAULT_FROM_EMAIL"] == "webmaster@localhost"
+    assert empty["SERVER_EMAIL"] == "root@localhost"
+    assert empty["ADMINS"] == []
+
+    configured = _execute_email_block(
+        production,
+        environ={"ADMIN_EMAIL": "owner@example.com"},
+    )
+    assert configured["ADMINS"] == [("Admin", "owner@example.com")]
 
 
 def test_readiness_checks_the_database_and_pending_migrations() -> None:
@@ -142,6 +263,209 @@ def test_readiness_checks_the_database_and_pending_migrations() -> None:
     ]
     assert "connections" not in healthcheck_body
     assert "MigrationExecutor" not in healthcheck_body
+
+
+def test_readiness_shares_the_database_cache_prerequisite() -> None:
+    """Readiness fails closed on the table the pre-deploy step bootstraps."""
+    urls = _render("project_name/urls.py.j2")
+    production = _render("project_name/settings/production.py.j2")
+
+    assert (
+        "from quickscale_core.runtime.settings import database_cache_table_missing"
+        in urls
+    )
+    assert "database_cache_table_missing(" in urls
+    assert "database_cache_table_missing(connection, settings.CACHES)" in urls
+    assert "if pending_plan or cache_table_missing:" in urls
+
+    # The readiness helper reads the same database cache selection the
+    # production settings install.
+    assert '"BACKEND": "django.core.cache.backends.db.DatabaseCache"' in production
+    assert '"LOCATION": "django_cache_table"' in production
+
+
+def test_adoption_step_requires_the_cache_command(tmp_path: Path) -> None:
+    """The adoption witness rejects a cache step without the privileged command."""
+    from quickscale_core.contracts.adoption_checks import (
+        CHECK_FAILED,
+        CHECK_PASSED,
+        check_contract_content,
+    )
+    from quickscale_core.manifest.loader import load_project_contract_vintage
+
+    project = tmp_path / "project"
+    (project / "testproject").mkdir(parents=True)
+    (project / "testproject/urls.py").write_text(
+        _render("project_name/urls.py.j2"), encoding="utf-8"
+    )
+    predeploy = _render("predeploy.sh.j2")
+    (project / "predeploy.sh").write_text(predeploy, encoding="utf-8")
+
+    declaration = load_project_contract_vintage()
+    step = next(
+        step
+        for step in declaration.steps
+        if step.id == "sa495-readiness-cache-bootstrap"
+    )
+    results = check_contract_content(step, project, package="testproject")
+    assert results and all(result.outcome == CHECK_PASSED for result in results), (
+        results
+    )
+
+    command_line = (
+        "QS_PRIVILEGED_COMMAND=createcachetable env "
+        '"${runtime_database_url_env_name}=" python manage.py createcachetable'
+    )
+    assert command_line in predeploy
+    partial = tmp_path / "partial"
+    (partial / "testproject").mkdir(parents=True)
+    (partial / "testproject/urls.py").write_text(
+        _render("project_name/urls.py.j2"), encoding="utf-8"
+    )
+    (partial / "predeploy.sh").write_text(
+        predeploy.replace(command_line + "\n", ""), encoding="utf-8"
+    )
+    partial_results = check_contract_content(step, partial, package="testproject")
+    assert any(result.outcome == CHECK_FAILED for result in partial_results), (
+        partial_results
+    )
+
+
+def test_generated_readiness_reports_the_cache_bootstrap_state(
+    tmp_path: Path,
+) -> None:
+    """The generated endpoint answers 503 until the selected cache table exists."""
+    project_name = "readiness_contract_project"
+    package_dir = tmp_path / project_name
+    package_dir.mkdir()
+    (package_dir / "__init__.py").write_text("", encoding="utf-8")
+    (package_dir / "urls_modules.py").write_text("urlpatterns = []\n", encoding="utf-8")
+    (package_dir / "views.py").write_text(
+        "from django.http import HttpResponse\n\n\n"
+        "def home_view(request):\n"
+        "    return HttpResponse('home')\n\n\n"
+        "def profile_view(request):\n"
+        "    return HttpResponse('profile')\n\n\n"
+        "def settings_view(request):\n"
+        "    return HttpResponse('settings')\n\n\n"
+        "def custom_404_view(request, exception=None):\n"
+        "    return HttpResponse('missing', status=404)\n\n\n"
+        "def custom_500_view(request):\n"
+        "    return HttpResponse('error', status=500)\n",
+        encoding="utf-8",
+    )
+    (package_dir / "urls.py").write_text(
+        _render(
+            "project_name/urls.py.j2",
+            project_name=project_name,
+            package_name=project_name,
+        ),
+        encoding="utf-8",
+    )
+    database = tmp_path / "readiness.sqlite3"
+    (tmp_path / "readiness_settings.py").write_text(
+        "SECRET_KEY = 'readiness-contract-secret'\n"
+        "DEBUG = False\n"
+        "ALLOWED_HOSTS = ['testserver']\n"
+        f"ROOT_URLCONF = '{project_name}.urls'\n"
+        "INSTALLED_APPS = [\n"
+        "    'django.contrib.admin',\n"
+        "    'django.contrib.auth',\n"
+        "    'django.contrib.contenttypes',\n"
+        "    'django.contrib.sessions',\n"
+        "    'django.contrib.messages',\n"
+        "    'quickscale_ui',\n"
+        "]\n"
+        "MIDDLEWARE = []\n"
+        "DATABASES = {\n"
+        "    'default': {\n"
+        "        'ENGINE': 'django.db.backends.sqlite3',\n"
+        f"        'NAME': '{database}',\n"
+        "    }\n"
+        "}\n"
+        "CACHES = {\n"
+        "    'default': {\n"
+        "        'BACKEND': 'django.core.cache.backends.db.DatabaseCache',\n"
+        "        'LOCATION': 'django_cache_table',\n"
+        "    }\n"
+        "}\n"
+        "USE_TZ = True\n"
+        "DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'\n"
+        "TEMPLATES = [\n"
+        "    {\n"
+        "        'BACKEND': 'django.template.backends.django.DjangoTemplates',\n"
+        "        'APP_DIRS': True,\n"
+        "    }\n"
+        "]\n",
+        encoding="utf-8",
+    )
+    script = textwrap.dedent(
+        """
+        import django
+        from django.conf import settings
+
+        django.setup()
+
+        from django.core.management import call_command
+        from django.db import connection
+        from django.test import Client, override_settings
+        from django.test.utils import CaptureQueriesContext
+
+        call_command("migrate", verbosity=0, interactive=False, run_syncdb=True)
+        client = Client()
+
+        with CaptureQueriesContext(connection) as queries:
+            liveness = client.get("/healthcheck/")
+        assert liveness.status_code == 200, liveness.content
+        assert queries.captured_queries == [], queries.captured_queries
+
+        missing = client.get("/ready/")
+        assert missing.status_code == 503, missing.content
+        assert missing.content == b"NOT READY"
+
+        call_command("createcachetable", verbosity=0)
+        healthy = client.get("/ready/")
+        assert healthy.status_code == 200, healthy.content
+        assert healthy.content == b"OK"
+
+        with connection.cursor() as cursor:
+            cursor.execute("DROP TABLE django_cache_table")
+        absent = client.get("/ready/")
+        assert absent.status_code == 503, absent.content
+
+        with override_settings(
+            CACHES={
+                "default": {
+                    "BACKEND": (
+                        "django.core.cache.backends.redis.RedisCache"
+                    ),
+                    "LOCATION": "redis://localhost:6379/0",
+                }
+            }
+        ):
+            redis_ready = client.get("/ready/")
+        assert redis_ready.status_code == 200, redis_ready.content
+
+        assert client.get("/healthcheck/").status_code == 200
+        """
+    )
+    environment = dict(os.environ)
+    environment["DJANGO_SETTINGS_MODULE"] = "readiness_settings"
+    core_src = str(Path(quickscale_core.__file__).resolve().parents[1])
+    environment["PYTHONPATH"] = os.pathsep.join(
+        [str(tmp_path), core_src, environment.get("PYTHONPATH", "")]
+    ).rstrip(os.pathsep)
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_rendered_project_test_example_covers_readiness() -> None:
@@ -180,16 +504,20 @@ def _generate_project(tmp_path: Path) -> tuple[str, Path]:
 def _boot_environment(project_name: str, **overrides: str) -> dict[str, str]:
     """Build a production boot environment with no ambient command modes."""
     environment = dict(os.environ)
+    for variable in retired_env_var_replacements(environment):
+        environment.pop(variable, None)
     for variable in (
         "PYTHONPATH",
         "MYPYPATH",
         "PWD",
         "OLDPWD",
         "DJANGO_SETTINGS_MODULE",
-        "QUICKSCALE_PRIVILEGED_COMMAND",
-        "QUICKSCALE_NON_DB_COMMAND",
-        "QUICKSCALE_ALLOW_BYPASSRLS",
-        "QUICKSCALE_ALLOW_LOCAL_MEDIA",
+        "QS_PRIVILEGED_COMMAND",
+        "QS_NON_DB_COMMAND",
+        "QS_ALLOW_BYPASSRLS",
+        "QS_ALLOW_LOCAL_MEDIA",
+        "QS_ALLOW_LOCAL_PURGE_AUTHORITY",
+        "QS_PURGE_AUTHORITY_DIRECTORY",
         "REDIS_URL",
     ):
         environment.pop(variable, None)
@@ -197,7 +525,7 @@ def _boot_environment(project_name: str, **overrides: str) -> dict[str, str]:
         {
             "ALLOWED_HOSTS": "localhost,127.0.0.1",
             "DATABASE_URL": "postgresql://user:pass@localhost:5432/app",
-            "RUNTIME_DATABASE_URL": "postgresql://runtime:pass@localhost:5432/app",
+            "QS_RUNTIME_DB_URL": "postgresql://runtime:pass@localhost:5432/app",
             "SECRET_KEY": "deploy-contract-secret-0123456789abcdefghijklmnopqrstuvwxyz",
             "DJANGO_SETTINGS_MODULE": f"{project_name}.settings.production",
             **overrides,
@@ -232,9 +560,90 @@ def test_generated_deployment_refuses_local_media_without_the_flag(
 
     allowed = _boot(
         project_path,
-        _boot_environment(project_name, QUICKSCALE_ALLOW_LOCAL_MEDIA="1"),
+        _boot_environment(project_name, QS_ALLOW_LOCAL_MEDIA="1"),
     )
     assert allowed.returncode == 0, allowed.stdout + allowed.stderr
+
+
+def test_generated_deployment_refuses_a_retired_env_name(
+    tmp_path: Path,
+) -> None:
+    """A leftover QUICKSCALE_* name fails settings load with its replacement."""
+    project_name, project_path = _generate_project(tmp_path)
+
+    refused = _boot(
+        project_path,
+        _boot_environment(
+            project_name,
+            QUICKSCALE_ENVIRONMENT="production",
+            QS_ALLOW_LOCAL_MEDIA="1",
+        ),
+    )
+    output = refused.stdout + refused.stderr
+    assert refused.returncode != 0, output
+    assert "QUICKSCALE_ENVIRONMENT" in output
+    assert "QS_ENVIRONMENT" in output
+
+    accepted = _boot(
+        project_path,
+        _boot_environment(
+            project_name,
+            QS_ENVIRONMENT="production",
+            QS_ALLOW_LOCAL_MEDIA="1",
+        ),
+    )
+    assert accepted.returncode == 0, accepted.stdout + accepted.stderr
+
+
+def test_generated_deployment_refuses_a_retired_env_name_in_the_dotenv_file(
+    tmp_path: Path,
+) -> None:
+    """A stale .env entry is visible to the settings-load refusal."""
+    project_name, project_path = _generate_project(tmp_path)
+    (project_path / ".env").write_text(
+        "QUICKSCALE_ENVIRONMENT=production\n", encoding="utf-8"
+    )
+
+    refused = _boot(
+        project_path,
+        _boot_environment(project_name, QS_ALLOW_LOCAL_MEDIA="1"),
+    )
+    output = refused.stdout + refused.stderr
+    assert refused.returncode != 0, output
+    assert "QUICKSCALE_ENVIRONMENT" in output
+    assert "QS_ENVIRONMENT" in output
+
+
+def test_generated_deployment_refuses_the_retired_purge_journal_variables(
+    tmp_path: Path,
+) -> None:
+    """A leftover journal location fails settings load and names the variable."""
+    project_name, project_path = _generate_project(tmp_path)
+
+    refused = _boot(
+        project_path,
+        _boot_environment(
+            project_name,
+            QS_ALLOW_LOCAL_MEDIA="1",
+            QS_PURGE_AUTHORITY_DIRECTORY="/data/quickscale/purge-authority",
+        ),
+    )
+    output = refused.stdout + refused.stderr
+    assert refused.returncode != 0, output
+    assert "QS_PURGE_AUTHORITY_DIRECTORY" in output
+    assert "purge history lives in the database" in output.lower()
+
+    local_refused = _boot(
+        project_path,
+        _boot_environment(
+            project_name,
+            QS_ALLOW_LOCAL_MEDIA="1",
+            QS_ALLOW_LOCAL_PURGE_AUTHORITY="1",
+        ),
+    )
+    local_output = local_refused.stdout + local_refused.stderr
+    assert local_refused.returncode != 0, local_output
+    assert "QS_ALLOW_LOCAL_PURGE_AUTHORITY" in local_output
 
 
 def test_generated_deployment_bootstrap_modes_are_exempt_from_the_media_guard(
@@ -247,15 +656,15 @@ def test_generated_deployment_bootstrap_modes_are_exempt_from_the_media_guard(
         project_path,
         _boot_environment(
             project_name,
-            QUICKSCALE_PRIVILEGED_COMMAND="migrate",
-            RUNTIME_DATABASE_URL="",
+            QS_PRIVILEGED_COMMAND="migrate",
+            QS_RUNTIME_DB_URL="",
         ),
     )
     assert predeploy.returncode == 0, predeploy.stdout + predeploy.stderr
 
     build = _boot(
         project_path,
-        _boot_environment(project_name, QUICKSCALE_NON_DB_COMMAND="collectstatic"),
+        _boot_environment(project_name, QS_NON_DB_COMMAND="collectstatic"),
     )
     assert build.returncode == 0, build.stdout + build.stderr
 
@@ -278,3 +687,126 @@ def test_predeploy_rejects_argv_modes(tmp_path: Path) -> None:
     assert result.stderr == (
         "ERROR: unsupported predeploy.sh command: some_unsupported_command\n"
     )
+
+
+def test_launchers_name_the_runtime_privileged_set() -> None:
+    """The pre-deploy launcher selects exactly the runtime-owned command set."""
+    predeploy = _render("predeploy.sh.j2")
+    start_sh = _render("start.sh.j2")
+
+    observed = frozenset(re.findall(r"QS_PRIVILEGED_COMMAND=([a-z_]+)", predeploy))
+
+    assert observed == PRIVILEGED_COMMANDS
+    assert "QS_PRIVILEGED_COMMAND" not in start_sh
+    assert "QS_RUNTIME_DB_URL" not in predeploy
+    assert "QS_RUNTIME_DB_URL" not in start_sh
+
+
+def test_start_sh_marks_the_serving_process() -> None:
+    """The web launcher declares the serving scope before it execs Gunicorn."""
+    start_sh = _render("start.sh.j2")
+    marker = "export QS_SERVING_PROCESS=1"
+
+    assert marker in {line.strip() for line in start_sh.splitlines()}
+    assert start_sh.index(marker) < start_sh.index("exec gunicorn")
+    assert "QS_SERVING_PROCESS" not in _render("predeploy.sh.j2")
+
+
+def test_start_sh_rejects_argv_modes(tmp_path: Path) -> None:
+    """The serving launcher exposes no command modes through argv."""
+    rendered = _render("start.sh.j2")
+    launcher = tmp_path / "start.sh"
+    launcher.write_text(rendered)
+
+    result = subprocess.run(
+        ["bash", str(launcher), "some_unsupported_command"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert result.stderr == (
+        "ERROR: unsupported start.sh command: some_unsupported_command\n"
+    )
+
+
+def test_start_sh_loads_the_generated_gunicorn_config() -> None:
+    """The launcher loads the generated access policy after the WSGI target."""
+    start_sh = _render("start.sh.j2")
+    config = _render("gunicorn.conf.py.j2")
+
+    assert "gunicorn testproject.wsgi:application" in start_sh
+    assert "--config ./gunicorn.conf.py" in start_sh
+    assert start_sh.index("gunicorn testproject.wsgi:application") < start_sh.index(
+        "--config ./gunicorn.conf.py"
+    )
+    assert "from quickscale_core.runtime.settings import JsonFormatter" in config
+    assert "handler.setFormatter(JsonFormatter())" in config
+    format_line = next(
+        line for line in config.splitlines() if line.startswith("access_log_format =")
+    )
+    for atom in ("%(r)s", "%(q)s", "%(f)s", "%(a)s"):
+        assert atom not in format_line
+
+
+def test_start_sh_refuses_a_gunicorn_logging_override(tmp_path: Path) -> None:
+    """A service-level logging override cannot replace the generated policy."""
+    launcher = tmp_path / "start.sh"
+    launcher.write_text(_render("start.sh.j2"))
+    for override in (
+        "--access-logformat %(r)s",
+        "--access-logfo %(r)s",
+        "--logger-class custom.Logger",
+        "--logger-cl custom.Logger",
+        "--logger custom.Logger",
+        "--logg custom.Logger",
+        "--logge custom.Logger",
+        "--log-config custom.ini",
+        "--log-co custom.ini",
+        "--log-c custom.ini",
+    ):
+        result = subprocess.run(
+            ["bash", str(launcher)],
+            check=False,
+            capture_output=True,
+            text=True,
+            env={**os.environ, "GUNICORN_CMD_ARGS": override},
+        )
+
+        assert result.returncode == 2
+        assert "GUNICORN_CMD_ARGS" in result.stderr
+
+
+def test_start_sh_logging_guard_uses_token_boundaries() -> None:
+    """The guard refuses whole option tokens and leaves unrelated values alone."""
+    start_sh = _render("start.sh.j2")
+    assert "*[[:space:]]--logg*" in start_sh
+    assert "*--logger*" not in start_sh
+    guard_line = next(
+        line
+        for line in start_sh.splitlines()
+        if line.startswith("if [[") and "GUNICORN_CMD_ARGS" in line
+    )
+    script = f"{guard_line}\n  echo refused\nelse\n  echo accepted\nfi\n"
+
+    refused = subprocess.run(
+        ["bash", "-c", script],
+        check=False,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "GUNICORN_CMD_ARGS": "--logg custom.Logger"},
+    )
+    assert refused.returncode == 0
+    assert "refused" in refused.stdout
+
+    accepted = subprocess.run(
+        ["bash", "-c", script],
+        check=False,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "GUNICORN_CMD_ARGS": "--name=web--logger"},
+    )
+    assert accepted.returncode == 0
+    assert "accepted" in accepted.stdout

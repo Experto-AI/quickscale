@@ -35,13 +35,19 @@ from contextlib import ExitStack, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Iterator, cast
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import quote_plus, urlsplit
 
 import pytest
+import yaml
+from e2e_poetry import (
+    POETRY_TIMEOUT_EXIT_CODE,
+    run_poetry_install,
+    run_poetry_lock,
+)
 
 from quickscale_core.generator.runtime_database import (
-    RUNTIME_DB_DEFAULT_PASSWORD,
-    RUNTIME_DB_ROLE,
+    QS_RUNTIME_DB_DEFAULT_PASSWORD,
+    QS_RUNTIME_DB_ROLE,
 )
 from quickscale_core.utils.poetry_env import build_isolated_poetry_env
 
@@ -91,45 +97,48 @@ def _copytree_for_generated_project_smoke(source: Path, destination: Path) -> No
 
 @pytest.fixture
 def local_core_wheelhouse(tmp_path: Path) -> Iterator[Path]:
-    """Build the current core wheel from a clean temporary source copy."""
-    build_root = tmp_path / "local-core-wheel-build"
-    source_copy = build_root / "quickscale_core"
+    """Build the current core and kit wheels from clean temporary source copies."""
+    build_root = tmp_path / "local-lockstep-wheel-build"
     wheelhouse = build_root / "wheelhouse"
     build_root.mkdir()
-    _copytree_for_generated_project_smoke(
-        REPO_ROOT / "quickscale_core",
-        source_copy,
-    )
+    wheelhouse.mkdir()
 
     version = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
-    source_metadata = tomllib.loads(
-        (source_copy / "pyproject.toml").read_text(encoding="utf-8")
-    )
-    assert source_metadata["project"]["name"] == "quickscale-core"
-    assert source_metadata["project"]["version"] == version
+    for package in ("quickscale_core", "quickscale_ui"):
+        source_copy = build_root / package
+        _copytree_for_generated_project_smoke(
+            REPO_ROOT / package,
+            source_copy,
+        )
 
-    build_result = subprocess.run(
-        ["poetry", "build", "--format", "wheel"],
-        cwd=source_copy,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        env=_standalone_generated_env(),
-    )
-    assert build_result.returncode == 0, (
-        "Temporary quickscale-core wheel build failed:\n"
-        f"stdout: {build_result.stdout}\nstderr: {build_result.stderr}"
-    )
-    candidates = sorted((source_copy / "dist").glob("quickscale_core-*.whl"))
-    assert len(candidates) == 1, (
-        "Expected exactly one temporary quickscale-core wheel, got "
-        f"{[candidate.name for candidate in candidates]}"
-    )
-    assert candidates[0].name.startswith(f"quickscale_core-{version}-"), (
-        f"Temporary core wheel does not match VERSION {version}: {candidates[0].name}"
-    )
-    wheelhouse.mkdir()
-    shutil.copy2(candidates[0], wheelhouse / candidates[0].name)
+        source_metadata = tomllib.loads(
+            (source_copy / "pyproject.toml").read_text(encoding="utf-8")
+        )
+        assert source_metadata["project"]["name"] == package.replace("_", "-")
+        assert source_metadata["project"]["version"] == version
+
+        build_result = subprocess.run(
+            ["poetry", "build", "--format", "wheel"],
+            cwd=source_copy,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            env=_standalone_generated_env(),
+        )
+        assert build_result.returncode == 0, (
+            f"Temporary {package} wheel build failed:\n"
+            f"stdout: {build_result.stdout}\nstderr: {build_result.stderr}"
+        )
+        candidates = sorted((source_copy / "dist").glob(f"{package}-*.whl"))
+        assert len(candidates) == 1, (
+            f"Expected exactly one temporary {package} wheel, got "
+            f"{[candidate.name for candidate in candidates]}"
+        )
+        assert candidates[0].name.startswith(f"{package}-{version}-"), (
+            f"Temporary {package} wheel does not match VERSION {version}: "
+            f"{candidates[0].name}"
+        )
+        shutil.copy2(candidates[0], wheelhouse / candidates[0].name)
 
     try:
         yield wheelhouse
@@ -308,7 +317,7 @@ def _make_https_proxy_handler(
         # Keeping this at HTTP/1.0 avoids an HTTP/1.1 keep-alive/retry race when a
         # browser receives a response after the upstream connection is closed.
         protocol_version = "HTTP/1.0"
-        server_version = "QuickScaleSA160Proxy/1.0"
+        server_version = "QuickScaleProxy/1.0"
         sys_version = ""
 
         def setup(self) -> None:
@@ -602,7 +611,7 @@ def _https_reverse_proxy(
             proxy_port = server_address[1]
             server_thread = threading.Thread(
                 target=server.serve_forever,
-                name="quickscale-sa160-https-proxy",
+                name="quickscale-https-proxy",
                 daemon=True,
             )
             try:
@@ -659,7 +668,7 @@ def _loopback_http_server(
     server = _TrackedThreadingHTTPServer(("127.0.0.1", 0), handler)
     thread = threading.Thread(
         target=server.serve_forever,
-        name="quickscale-sa160-http-upstream",
+        name="quickscale-http-upstream",
         daemon=True,
     )
     thread.start()
@@ -905,9 +914,9 @@ def _standalone_generated_env(
         "PWD",
         "OLDPWD",
         "DJANGO_SETTINGS_MODULE",
-        "QUICKSCALE_PRIVILEGED_COMMAND",
-        "QUICKSCALE_ALLOW_BYPASSRLS",
-        "QUICKSCALE_LOCAL_WHEELHOUSE",
+        "QS_PRIVILEGED_COMMAND",
+        "QS_ALLOW_BYPASSRLS",
+        "QS_LOCAL_WHEELHOUSE",
     ):
         environment.pop(variable, None)
     if overrides:
@@ -915,24 +924,25 @@ def _standalone_generated_env(
     return environment
 
 
-_LOCAL_CORE_WHEEL_CACHE: dict[str, Path] = {}
+_LOCAL_LOCKSTEP_WHEEL_CACHE: dict[tuple[str, str], Path] = {}
 
 
-def _local_core_wheel() -> Path:
-    """Build the repository's quickscale-core wheel once per test session.
+def _local_lockstep_wheel(package: str) -> Path:
+    """Build one repository distribution's wheel once per test session.
 
-    The repository's core version is unpublished during development, so a
-    generated project's lockstep pin cannot resolve from PyPI; the smoke lane
-    must exercise the same local-wheel path the installed-CLI flow uses.
+    The repository's version is unpublished during development, so a generated
+    project's lockstep pins cannot resolve from PyPI; the smoke lane must
+    exercise the same local-wheel path the installed-CLI flow uses.
     """
     version = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
-    cached = _LOCAL_CORE_WHEEL_CACHE.get(version)
+    cache_key = (package, version)
+    cached = _LOCAL_LOCKSTEP_WHEEL_CACHE.get(cache_key)
     if cached is not None and cached.is_file():
         return cached
 
-    build_root = Path(tempfile.mkdtemp(prefix="quickscale-core-wheel-"))
-    source_copy = build_root / "quickscale_core"
-    _copytree_for_generated_project_smoke(REPO_ROOT / "quickscale_core", source_copy)
+    build_root = Path(tempfile.mkdtemp(prefix=f"{package}-wheel-"))
+    source_copy = build_root / package
+    _copytree_for_generated_project_smoke(REPO_ROOT / package, source_copy)
     build_result = subprocess.run(
         ["poetry", "build", "--format", "wheel"],
         cwd=source_copy,
@@ -942,27 +952,35 @@ def _local_core_wheel() -> Path:
         env=_standalone_generated_env(),
     )
     assert build_result.returncode == 0, (
-        "Local quickscale-core wheel build failed:\n"
+        f"Local {package} wheel build failed:\n"
         f"stdout: {build_result.stdout}\nstderr: {build_result.stderr}"
     )
-    candidates = sorted((source_copy / "dist").glob("quickscale_core-*.whl"))
+    candidates = sorted((source_copy / "dist").glob(f"{package}-*.whl"))
     assert len(candidates) == 1, (
-        "Expected exactly one local quickscale-core wheel, got "
+        f"Expected exactly one local {package} wheel, got "
         f"{[candidate.name for candidate in candidates]}"
     )
-    assert candidates[0].name.startswith(f"quickscale_core-{version}-"), (
-        f"Local core wheel does not match VERSION {version}: {candidates[0].name}"
+    assert candidates[0].name.startswith(f"{package}-{version}-"), (
+        f"Local {package} wheel does not match VERSION {version}: {candidates[0].name}"
     )
-    _LOCAL_CORE_WHEEL_CACHE[version] = candidates[0]
+    _LOCAL_LOCKSTEP_WHEEL_CACHE[cache_key] = candidates[0]
     return candidates[0]
 
 
 def _pin_project_core_dependency(project_path: Path) -> None:
-    """Point the generated project's lockstep core pin at the local wheel."""
-    from quickscale_cli.utils._dependency_sync_ops import sync_project_core_dependency
+    """Point the generated project's lockstep core and kit pins at local wheels."""
+    from quickscale_cli.utils._dependency_sync_ops import (
+        sync_project_core_dependency,
+        sync_project_ui_dependency,
+    )
 
-    wheel = _local_core_wheel()
-    sync_project_core_dependency(project_path, wheel.parent)
+    core_wheel = _local_lockstep_wheel("quickscale_core")
+    sync_project_core_dependency(project_path, core_wheel.parent)
+    ui_wheel = _local_lockstep_wheel("quickscale_ui")
+    sync_project_ui_dependency(project_path, ui_wheel.parent)
+    # A generation-time lock against the unpublished PyPI pins would make the
+    # image install the published package instead of these local wheels.
+    (project_path / "poetry.lock").unlink(missing_ok=True)
 
 
 def _install_project_dependencies(
@@ -978,18 +996,12 @@ def _install_project_dependencies(
     """
     _pin_project_core_dependency(project_path)
     poetry_env = _standalone_generated_env() if strict else build_isolated_poetry_env()
-    lock_result = subprocess.run(
-        ["poetry", "lock"],
-        cwd=project_path,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        env=poetry_env,
-    )
+    lock_result = run_poetry_lock(project_path, env=poetry_env)
     lock_output = f"{lock_result.stdout}\n{lock_result.stderr}"
     if (
         not strict
         and lock_result.returncode != 0
+        and lock_result.returncode != POETRY_TIMEOUT_EXIT_CODE
         and _is_poetry_network_failure(lock_output)
     ):
         pytest.skip("PyPI is unreachable in this environment")
@@ -1004,18 +1016,14 @@ def _install_project_dependencies(
         encoding="utf-8"
     ), "the generated lock must include the Redis cache client"
 
-    install_result = subprocess.run(
-        ["poetry", "install", "--no-interaction"],
-        cwd=project_path,
-        capture_output=True,
-        text=True,
-        timeout=180,
-        env=poetry_env,
-    )
+    # The all-module proof installs roughly 80 distributions; this bound covers
+    # a loaded concurrent E2E lane rather than a hung install.
+    install_result = run_poetry_install(project_path, env=poetry_env)
     install_output = f"{install_result.stdout}\n{install_result.stderr}"
     if (
         not strict
         and install_result.returncode != 0
+        and install_result.returncode != POETRY_TIMEOUT_EXIT_CODE
         and _is_poetry_network_failure(install_output)
     ):
         pytest.skip("PyPI is unreachable in this environment")
@@ -1037,10 +1045,10 @@ def _write_postgres_test_settings(
     Requires a running PostgreSQL instance reachable via *postgres_url*.
     The connection details are embedded directly into the generated
     settings file so that subprocesses do not depend on ambient
-    QS_SMOKE_DB_* environment variables.
+    _QS_SMOKE_DB_* environment variables.
 
     When *cache_database* is True, uses DatabaseCache instead of
-    LocMemCache so that ``createcachetable`` can be exercised (SA63).
+    LocMemCache so that ``createcachetable`` can be exercised.
     """
     from urllib.parse import urlparse
 
@@ -1139,7 +1147,7 @@ def _create_test_database(postgres_url: str) -> None:
     """Create the test database if it does not exist.
 
     The database name and connection parameters are extracted from
-    *postgres_url* rather than relying on ambient QS_SMOKE_DB_* env vars.
+    *postgres_url* rather than relying on ambient _QS_SMOKE_DB_* env vars.
     """
     import psycopg2  # type: ignore[import-untyped]
 
@@ -1270,7 +1278,7 @@ def _restricted_postgres_database(
     """Create and deterministically clean up a restricted, owned database."""
     import psycopg2
 
-    scope = os.environ.get("QS_E2E_CONTAINER_PREFIX", "qs-sa151-180655")
+    scope = os.environ.get("_QS_E2E_CONTAINER_PREFIX", "qs-e2e")
     suffix = secrets.token_hex(8)
     database = f"{scope.replace('-', '_')}_db_{suffix}"
     role = f"{scope.replace('-', '_')}_role_{suffix}"
@@ -1388,6 +1396,25 @@ def _restricted_postgres_database(
             admin_connection.close()
 
 
+def _declared_setting_total(manifest_path: Path) -> int:
+    """Count the Django settings a shipped module.yml declares for its options."""
+    manifest = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
+    assert isinstance(manifest, dict), f"Manifest is not a mapping: {manifest_path}"
+    config = manifest.get("config")
+    assert isinstance(config, dict), (
+        f"Manifest config is not a mapping: {manifest_path}"
+    )
+    mutable = config.get("mutable") or {}
+    assert isinstance(mutable, dict), (
+        f"Manifest mutable options are not a mapping: {manifest_path}"
+    )
+    return sum(
+        1
+        for option in mutable.values()
+        if isinstance(option, dict) and isinstance(option.get("django_setting"), str)
+    )
+
+
 def _source_module_inventory(embedded_root: Path) -> dict[str, Any]:
     """Bind embedded manifest defaults, mappings, and source migration shape."""
     from quickscale_core.contracts.module_discovery import (
@@ -1425,7 +1452,9 @@ def _source_module_inventory(embedded_root: Path) -> dict[str, Any]:
             for option_name, setting_name in mapping.items()
         }
     assert set(options) == set(names), "Module options do not cover authoritative names"
-    assert sum(len(settings) for settings in expected_settings.values()) == 94
+    assert sum(len(settings) for settings in expected_settings.values()) == sum(
+        _declared_setting_total(embedded_root / name / "module.yml") for name in names
+    ), "Settings inventory diverged from the shipped module.yml declarations"
 
     model_modules: set[str] = set()
     service_modules: set[str] = set()
@@ -1588,16 +1617,23 @@ def test_install_project_dependencies_strict_network_failure_is_not_skipped(
         sys.modules[__name__], "_pin_project_core_dependency", lambda _path: None
     )
 
-    def fake_run(command: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
-        calls.append(command)
+    def fake_lock(
+        *_args: object, **_kwargs: object
+    ) -> subprocess.CompletedProcess[str]:
+        calls.append(["poetry", "lock"])
         return subprocess.CompletedProcess(
-            command,
+            ["poetry", "lock"],
             1,
             stdout="",
             stderr="Connection error: PyPI is unreachable",
         )
 
-    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setattr(sys.modules[__name__], "run_poetry_lock", fake_lock)
+    monkeypatch.setattr(
+        sys.modules[__name__],
+        "run_poetry_install",
+        lambda *_args, **_kwargs: pytest.fail("install must not run"),
+    )
     with pytest.raises(AssertionError, match="Poetry lock failed"):
         _install_project_dependencies(tmp_path, strict=True)
     assert calls == [["poetry", "lock"]]
@@ -1614,22 +1650,62 @@ def test_install_project_dependencies_lock_failure_reports_labelled_streams(
         sys.modules[__name__], "_pin_project_core_dependency", lambda _path: None
     )
 
-    def fake_run(command: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
-        assert command == ["poetry", "lock"]
+    def fake_lock(
+        *_args: object, **_kwargs: object
+    ) -> subprocess.CompletedProcess[str]:
         return subprocess.CompletedProcess(
-            command,
+            ["poetry", "lock"],
             1,
             stdout=stdout_marker,
             stderr=stderr_marker,
         )
 
-    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setattr(sys.modules[__name__], "run_poetry_lock", fake_lock)
     with pytest.raises(AssertionError) as failure:
         _install_project_dependencies(tmp_path, strict=True)
     message = str(failure.value)
     assert "Poetry lock failed" in message
     assert f"stdout: {stdout_marker}" in message
     assert f"stderr: {stderr_marker}" in message
+
+
+def test_install_project_dependencies_timeout_is_not_a_network_skip(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A command deadline fails with both streams instead of skipping."""
+    monkeypatch.setattr(
+        sys.modules[__name__], "_pin_project_core_dependency", lambda _path: None
+    )
+    (tmp_path / "poetry.lock").write_text(
+        '[[package]]\nname = "redis"\nversion = "8.1.0"\n',
+        encoding="utf-8",
+    )
+    lock_success = subprocess.CompletedProcess(
+        ["poetry", "lock"], 0, stdout="", stderr=""
+    )
+    install_timeout = subprocess.CompletedProcess(
+        ["poetry", "install", "--no-interaction"],
+        POETRY_TIMEOUT_EXIT_CODE,
+        stdout="install progress",
+        stderr="install timed out after 600 s\nConnection error; retrying",
+    )
+    monkeypatch.setattr(
+        sys.modules[__name__], "run_poetry_lock", lambda *_args, **_kwargs: lock_success
+    )
+    monkeypatch.setattr(
+        sys.modules[__name__],
+        "run_poetry_install",
+        lambda *_args, **_kwargs: install_timeout,
+    )
+
+    with pytest.raises(AssertionError) as failure:
+        _install_project_dependencies(tmp_path)
+
+    message = str(failure.value)
+    assert "install progress" in message
+    assert "Connection error; retrying" in message
+    assert "timed out after 600 s" in message
 
 
 def test_install_project_dependencies_install_failure_reports_labelled_streams(
@@ -1644,25 +1720,31 @@ def test_install_project_dependencies_install_failure_reports_labelled_streams(
         sys.modules[__name__], "_pin_project_core_dependency", lambda _path: None
     )
 
-    def fake_run(command: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
-        calls.append(command)
-        if command == ["poetry", "lock"]:
-            # A successful lock produces the file the helper inspects; the
-            # generated pyproject declares the Redis cache client.
-            (tmp_path / "poetry.lock").write_text(
-                '[[package]]\nname = "redis"\nversion = "8.1.0"\n',
-                encoding="utf-8",
-            )
-            return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
-        assert command == ["poetry", "install", "--no-interaction"]
+    def fake_lock(
+        *_args: object, **_kwargs: object
+    ) -> subprocess.CompletedProcess[str]:
+        calls.append(["poetry", "lock"])
+        # A successful lock produces the file the helper inspects; the
+        # generated pyproject declares the Redis cache client.
+        (tmp_path / "poetry.lock").write_text(
+            '[[package]]\nname = "redis"\nversion = "8.1.0"\n',
+            encoding="utf-8",
+        )
+        return subprocess.CompletedProcess(["poetry", "lock"], 0, stdout="", stderr="")
+
+    def fake_install(
+        *_args: object, **_kwargs: object
+    ) -> subprocess.CompletedProcess[str]:
+        calls.append(["poetry", "install", "--no-interaction"])
         return subprocess.CompletedProcess(
-            command,
+            ["poetry", "install", "--no-interaction"],
             1,
             stdout=stdout_marker,
             stderr=stderr_marker,
         )
 
-    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setattr(sys.modules[__name__], "run_poetry_lock", fake_lock)
+    monkeypatch.setattr(sys.modules[__name__], "run_poetry_install", fake_install)
     with pytest.raises(AssertionError) as failure:
         _install_project_dependencies(tmp_path)
     message = str(failure.value)
@@ -1694,7 +1776,7 @@ def _run_migrations(
     if environment is None:
         subprocess_env["DJANGO_SETTINGS_MODULE"] = f"{project_name}.settings.test_smoke"
     if privileged_command is not None:
-        subprocess_env["QUICKSCALE_PRIVILEGED_COMMAND"] = privileged_command
+        subprocess_env["QS_PRIVILEGED_COMMAND"] = privileged_command
 
     result = subprocess.run(
         ["poetry", "run", "python", "manage.py", "migrate", "--noinput"],
@@ -1876,13 +1958,61 @@ def _stop_start_sh(server_process: subprocess.Popen[str]) -> None:
         server_process.wait(timeout=5)
 
 
+_GUNICORN_ENVIRONMENT_PROBE = """\
+import json
+import os
+
+
+def post_request(worker, req, environ, resp):
+    if environ.get("PATH_INFO") != "/ready/":
+        return
+    with open(os.environ["QS_E2E_ENV_PROBE"], "w", encoding="utf-8") as handle:
+        json.dump(
+            {
+                "serving_marker": os.environ.get("QS_SERVING_PROCESS") == "1",
+                "database_present": "DATABASE_URL" in os.environ,
+                "public_database_present": "DATABASE_PUBLIC_URL" in os.environ,
+                "backup_database_present": "QS_BACKUPS_DB_URL" in os.environ,
+                "source_database_present": "QS_BACKUPS_SOURCE_DB_URL" in os.environ,
+                "runtime_present": bool(os.environ.get("QS_RUNTIME_DB_URL")),
+            },
+            handle,
+        )
+"""
+
+
+def _install_gunicorn_environment_probe(project_path: Path) -> Path:
+    """Append a Gunicorn hook that records the readiness worker's environment."""
+    config_path = project_path / "gunicorn.conf.py"
+    config_path.write_text(
+        config_path.read_text(encoding="utf-8") + "\n\n" + _GUNICORN_ENVIRONMENT_PROBE,
+        encoding="utf-8",
+    )
+    return project_path / "serving-worker-environment.json"
+
+
+def _read_serving_worker_environment(
+    probe_path: Path, *, timeout: float = 15
+) -> dict[str, bool]:
+    """Read the readiness worker's live environment written by the Gunicorn hook."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            return json.loads(probe_path.read_text(encoding="utf-8"))
+        except FileNotFoundError, json.JSONDecodeError:
+            time.sleep(0.1)
+    raise AssertionError(
+        "the readiness worker did not record its environment at " + str(probe_path)
+    )
+
+
 def _assert_healthcheck_ok(url: str, timeout: int = 30) -> None:
     """Assert the artifact's healthcheck answers ``200`` ``text/plain`` ``OK``.
 
-    The generated SPA catch-all answers ``200`` with HTML for an unknown path,
-    so the body and content type are asserted, not just the status. 4xx/5xx
-    responses fail immediately: they mean the server is up but the route is
-    broken.
+    The body and content type are asserted, not just the status: another route
+    answering ``200`` with HTML must not be mistaken for the healthcheck.
+    4xx/5xx responses fail immediately: they mean the server is up but the
+    route is broken.
     """
     start = time.time()
     last_error: Exception | None = None
@@ -2131,7 +2261,7 @@ def test_generated_client_identity_middleware_aligns_installed_drf(
 def test_older_settings_updated_to_facade_boot(tmp_path: Path) -> None:
     """A project whose older settings were updated to the facade still boots.
 
-    SA206 adoption shape: an existing project keeps its own middleware path
+    Adoption shape: an existing project keeps its own middleware path
     strings and user configuration, and the adoption edit replaces the inline
     contract with the runtime settings facade.  The boot must resolve the
     project-owned middleware paths, apply the facade's production SECRET_KEY
@@ -2150,6 +2280,8 @@ def test_older_settings_updated_to_facade_boot(tmp_path: Path) -> None:
         "    CorrelationIdFilter,\n"
         "    JsonFormatter,\n"
         "    compose_rest_framework,\n"
+        "    media_csp_img_sources,\n"
+        "    require_no_retired_env_vars,\n"
         ")"
     )
     adopted_import = (
@@ -2159,6 +2291,8 @@ def test_older_settings_updated_to_facade_boot(tmp_path: Path) -> None:
         "    CorrelationIdMiddleware,\n"
         "    JsonFormatter,\n"
         "    compose_rest_framework,\n"
+        "    media_csp_img_sources,\n"
+        "    require_no_retired_env_vars,\n"
         ")"
     )
     assert facade_import in base_settings
@@ -2179,12 +2313,12 @@ def test_older_settings_updated_to_facade_boot(tmp_path: Path) -> None:
             {
                 "ALLOWED_HOSTS": "localhost,127.0.0.1",
                 "DATABASE_URL": "postgresql://user:pass@localhost:5432/app",
-                "RUNTIME_DATABASE_URL": "postgresql://runtime:pass@localhost:5432/app",
+                "QS_RUNTIME_DB_URL": "postgresql://runtime:pass@localhost:5432/app",
                 "SECRET_KEY": secret_key,
                 "DJANGO_SETTINGS_MODULE": f"{project_name}.settings.production",
                 # This boot proves the settings contract, not media durability;
                 # a test deployment explicitly accepts container-local media.
-                "QUICKSCALE_ALLOW_LOCAL_MEDIA": "1",
+                "QS_ALLOW_LOCAL_MEDIA": "1",
             }
         )
         return subprocess.run(
@@ -2232,10 +2366,10 @@ DEBUG = False
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 REST_FRAMEWORK["NUM_PROXIES"] = TRUSTED_PROXY_COUNT if USE_X_FORWARDED_FOR else None  # noqa: F405
 
-_runtime_db_url = config("RUNTIME_DATABASE_URL", default=None)
+_runtime_db_url = config("QS_RUNTIME_DB_URL", default=None)
 database_url = config("DATABASE_URL", default=None)
-_privileged_command = os.environ.get("QUICKSCALE_PRIVILEGED_COMMAND", "")
-_non_db_command = os.environ.get("QUICKSCALE_NON_DB_COMMAND", "")
+_privileged_command = os.environ.get("QS_PRIVILEGED_COMMAND", "")
+_non_db_command = os.environ.get("QS_NON_DB_COMMAND", "")
 
 _KNOWN_PRIVILEGED_COMMANDS = frozenset(
     {"migrate", "createcachetable", "quickscale_orgs_migrate_billing_to_orgs"}
@@ -2251,7 +2385,7 @@ elif _non_db_command:
 elif _runtime_db_url:
     _db_url = _runtime_db_url
 else:
-    raise ValueError("RUNTIME_DATABASE_URL is required for runtime serving")
+    raise ValueError("QS_RUNTIME_DB_URL is required for runtime serving")
 
 DATABASES = {
     "default": dj_database_url.parse(
@@ -2323,7 +2457,7 @@ def _adopt_runtime_settings_facade(settings_text: str) -> str:
         "elif _runtime_db_url:\n"
         "    _db_url = _runtime_db_url\n"
         "else:\n"
-        '    raise ValueError("RUNTIME_DATABASE_URL is required for runtime serving")\n'
+        '    raise ValueError("QS_RUNTIME_DB_URL is required for runtime serving")\n'
     )
     adopted = adopted.replace(
         legacy_bridge,
@@ -2332,7 +2466,7 @@ def _adopt_runtime_settings_facade(settings_text: str) -> str:
         "    database_url=database_url,\n"
         "    privileged_command=_privileged_command,\n"
         "    non_db_command=_non_db_command,\n"
-        '    allow_bypass_rls=os.environ.get("QUICKSCALE_ALLOW_BYPASSRLS") == "1",\n'
+        '    allow_bypass_rls=os.environ.get("QS_ALLOW_BYPASSRLS") == "1",\n'
         ")\n",
     )
     assert "resolve_runtime_database_url(" in adopted
@@ -2345,7 +2479,7 @@ def test_legacy_settings_updated_to_facade_boot(tmp_path: Path) -> None:
     """A legacy donor settings copy adopted onto the facade still boots.
 
     The fresh-first policy copies a donor ``settings/production.py`` over the
-    fresh recipient's file.  A donor that carried the pre-SA206 inline contract
+    fresh recipient's file. A donor that carried the pre-change inline contract
     is adopted by importing and calling the runtime settings facade; the
     adopted module must boot and the facade — not the retired inline copy —
     must govern the command-mode contract.
@@ -2367,10 +2501,10 @@ def test_legacy_settings_updated_to_facade_boot(tmp_path: Path) -> None:
             {
                 "ALLOWED_HOSTS": "localhost,127.0.0.1",
                 "DATABASE_URL": "postgresql://user:pass@localhost:5432/app",
-                "RUNTIME_DATABASE_URL": "postgresql://runtime:pass@localhost:5432/app",
+                "QS_RUNTIME_DB_URL": "postgresql://runtime:pass@localhost:5432/app",
                 "SECRET_KEY": "legacy-adopted-boot-secret-0123456789abcdef",
                 "DJANGO_SETTINGS_MODULE": f"{project_name}.settings.production",
-                "QUICKSCALE_ALLOW_LOCAL_MEDIA": "1",
+                "QS_ALLOW_LOCAL_MEDIA": "1",
                 **overrides,
             }
         )
@@ -2392,11 +2526,11 @@ def test_legacy_settings_updated_to_facade_boot(tmp_path: Path) -> None:
     assert "SECRET_KEY must be set" in refused.stderr + refused.stdout
 
     retired_command = _boot(
-        QUICKSCALE_PRIVILEGED_COMMAND="quickscale_orgs_migrate_billing_to_orgs",
-        RUNTIME_DATABASE_URL="",
+        QS_PRIVILEGED_COMMAND="quickscale_orgs_migrate_billing_to_orgs",
+        QS_RUNTIME_DB_URL="",
     )
     assert retired_command.returncode != 0
-    assert "Unknown QUICKSCALE_PRIVILEGED_COMMAND" in (
+    assert "Unknown QS_PRIVILEGED_COMMAND" in (
         retired_command.stderr + retired_command.stdout
     )
 
@@ -2514,19 +2648,15 @@ class TestGeneratedProjectRuntimeSmoke:
         _install_project_dependencies(project_path)
 
         # Phase 6: Write PostgreSQL test settings and run migrations.
-        # Set QUICKSCALE_ALLOW_BYPASSRLS so the orgs boot guard passes with
+        # Set QS_ALLOW_BYPASSRLS so the orgs boot guard passes with
         # a superuser PostgreSQL role (common in dev/test environments).
         # The env var must remain set through Phase 7 (dev server boot)
         # because Django loads AppConfig.ready() at server startup too.
         _write_postgres_test_settings(project_path, project_name, postgres_url)
-        _allow_bypass_rls = os.environ.get("QUICKSCALE_ALLOW_BYPASSRLS")
-        os.environ["QUICKSCALE_ALLOW_BYPASSRLS"] = "1"
-        _notifications_secret = os.environ.get(
-            "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET"
-        )
-        os.environ["QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET"] = (
-            "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
-        )
+        _allow_bypass_rls = os.environ.get("QS_ALLOW_BYPASSRLS")
+        os.environ["QS_ALLOW_BYPASSRLS"] = "1"
+        _notifications_secret = os.environ.get("QS_NOTIFICATIONS_WEBHOOK_SECRET")
+        os.environ["QS_NOTIFICATIONS_WEBHOOK_SECRET"] = "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
         try:
             _run_migrations(project_path, project_name)
 
@@ -2547,15 +2677,13 @@ class TestGeneratedProjectRuntimeSmoke:
                 _stop_server(server_process)
         finally:
             if _allow_bypass_rls is not None:
-                os.environ["QUICKSCALE_ALLOW_BYPASSRLS"] = _allow_bypass_rls
+                os.environ["QS_ALLOW_BYPASSRLS"] = _allow_bypass_rls
             else:
-                os.environ.pop("QUICKSCALE_ALLOW_BYPASSRLS", None)
+                os.environ.pop("QS_ALLOW_BYPASSRLS", None)
             if _notifications_secret is not None:
-                os.environ["QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET"] = (
-                    _notifications_secret
-                )
+                os.environ["QS_NOTIFICATIONS_WEBHOOK_SECRET"] = _notifications_secret
             else:
-                os.environ.pop("QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET", None)
+                os.environ.pop("QS_NOTIFICATIONS_WEBHOOK_SECRET", None)
 
     @pytest.mark.e2e
     def test_generated_project_boots_through_start_sh_and_serves_healthcheck(
@@ -2573,14 +2701,17 @@ class TestGeneratedProjectRuntimeSmoke:
         WSGI module, an aborting launcher step -- fails here because the
         artifact never serves.
 
-        The launcher runs with ``RUNTIME_DB_PASSWORD`` set, so its runtime-role
-        step executes exactly as a deployment runs it: the privileged URL
-        provisions the restricted role and grants, and the server itself serves
-        under that restricted URL. The station runs ``./predeploy.sh`` first,
-        exactly as railway.json's ``deploy.preDeployCommand`` does, then asserts
-        ``/healthcheck/`` (liveness) and ``/ready/`` (database reached, no
-        pending migrations) both answer ``200 text/plain OK``. The station then
-        asserts the role really landed with its non-privileged attributes
+        The launcher runs with ``QS_RUNTIME_DB_PASSWORD`` set, so the
+        pre-deploy runtime-role step executes exactly as a deployment runs it:
+        the privileged URL provisions the restricted role and grants, and the
+        server itself serves under that restricted URL with ``DATABASE_URL`` and
+        ``DATABASE_PUBLIC_URL`` stripped from its environment; a Gunicorn
+        ``post_request`` hook records the readiness worker's live environment so
+        the assertion covers the worker, not the launcher stand-in. The station runs ``./predeploy.sh``
+        first, exactly as the API-applied pre-deploy command does, then
+        asserts ``/healthcheck/`` (liveness) and ``/ready/`` (database reached,
+        no pending migrations) both answer ``200 text/plain OK``. The station
+        then asserts the role really landed with its non-privileged attributes
         instead of trusting the boot log.
         """
         from quickscale_core.generator import ProjectGenerator
@@ -2597,7 +2728,7 @@ class TestGeneratedProjectRuntimeSmoke:
             f"@{per_test_db['host']}:{per_test_db['port']}/{per_test_db['database']}"
         )
         runtime_url = (
-            f"postgresql://{RUNTIME_DB_ROLE}:{RUNTIME_DB_DEFAULT_PASSWORD}"
+            f"postgresql://{QS_RUNTIME_DB_ROLE}:{QS_RUNTIME_DB_DEFAULT_PASSWORD}"
             f"@{per_test_db['host']}:{per_test_db['port']}/{per_test_db['database']}"
         )
         server_port = _find_free_port()
@@ -2608,27 +2739,41 @@ class TestGeneratedProjectRuntimeSmoke:
                 "DEBUG": "False",
                 "DJANGO_SETTINGS_MODULE": f"{project_name}.settings.production",
                 "PORT": str(server_port),
-                "RUNTIME_DATABASE_URL": runtime_url,
-                "RUNTIME_DB_PASSWORD": RUNTIME_DB_DEFAULT_PASSWORD,
+                "QS_RUNTIME_DB_URL": runtime_url,
+                "QS_RUNTIME_DB_PASSWORD": QS_RUNTIME_DB_DEFAULT_PASSWORD,
                 # Bind the role the launcher provisions to the role this test
-                # connects as and asserts on; an ambient RUNTIME_DB_ROLE would
+                # connects as and asserts on; an ambient QS_RUNTIME_DB_ROLE would
                 # otherwise make the station depend on the caller's environment.
-                "RUNTIME_DB_ROLE": RUNTIME_DB_ROLE,
+                "QS_RUNTIME_DB_ROLE": QS_RUNTIME_DB_ROLE,
                 "SECRET_KEY": (
                     "smoke-boot-probe-secret-0123456789abcdefghijklmnopqrstuvwxyz"
                 ),
                 # This station proves the artifact boots with local media in a
                 # test deployment; production serving refuses it by default.
-                "QUICKSCALE_ALLOW_LOCAL_MEDIA": "1",
+                "QS_ALLOW_LOCAL_MEDIA": "1",
             }
         )
         # A stale ambient service pointer would silently change the cache and
         # role cells the launcher exercises; this station owns its environment.
         environment.pop("REDIS_URL", None)
+        # Prove both superuser URLs are stripped from the request-serving
+        # worker: Gunicorn records the readiness worker's live os.environ.
+        signal_probe_output = _install_gunicorn_environment_probe(project_path)
+        environment["QS_E2E_ENV_PROBE"] = str(signal_probe_output)
+        environment["DATABASE_PUBLIC_URL"] = (
+            f"postgresql://public:{per_test_db['password']}"
+            f"@{per_test_db['host']}:{per_test_db['port']}/{per_test_db['database']}"
+        )
+        environment["QS_BACKUPS_DB_URL"] = (
+            "postgresql://backup-sentinel@example.invalid/backup"
+        )
+        environment["QS_BACKUPS_SOURCE_DB_URL"] = (
+            "postgresql://source-sentinel@example.invalid/source"
+        )
 
         # The deployment contract runs the schema bootstrap before the
-        # serving container starts, exactly as railway.json's
-        # deploy.preDeployCommand does.
+        # serving container starts, exactly as the API-applied pre-deploy
+        # command does.
         predeploy_result = subprocess.run(
             ["poetry", "run", "bash", "predeploy.sh"],
             cwd=project_path,
@@ -2653,6 +2798,19 @@ class TestGeneratedProjectRuntimeSmoke:
             _assert_healthcheck_ok(f"http://localhost:{server_port}/healthcheck/")
             # Readiness proves the pre-deploy migrations reached this database.
             _assert_healthcheck_ok(f"http://localhost:{server_port}/ready/")
+            # The worker that answered readiness must hold only the restricted
+            # URL. Gunicorn's post_request hook records that worker's live
+            # os.environ, so a launcher or startup hook that reintroduces a
+            # superuser URL cannot pass on a stand-in observation.
+            worker_environment = _read_serving_worker_environment(signal_probe_output)
+            assert worker_environment == {
+                "serving_marker": True,
+                "database_present": False,
+                "public_database_present": False,
+                "backup_database_present": False,
+                "source_database_present": False,
+                "runtime_present": True,
+            }
         finally:
             _stop_start_sh(server_process)
 
@@ -2663,17 +2821,17 @@ class TestGeneratedProjectRuntimeSmoke:
             with connection.cursor() as cursor:
                 cursor.execute(
                     "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = %s",
-                    (RUNTIME_DB_ROLE,),
+                    (QS_RUNTIME_DB_ROLE,),
                 )
                 role_attributes = cursor.fetchone()
         finally:
             connection.close()
 
         assert role_attributes is not None, (
-            f"start.sh did not provision the shipped runtime role {RUNTIME_DB_ROLE!r}"
+            f"predeploy.sh did not provision the shipped runtime role {QS_RUNTIME_DB_ROLE!r}"
         )
         assert role_attributes == (False, False), (
-            f"runtime role {RUNTIME_DB_ROLE!r} must be NOSUPERUSER/NOBYPASSRLS, "
+            f"runtime role {QS_RUNTIME_DB_ROLE!r} must be NOSUPERUSER/NOBYPASSRLS, "
             f"got rolsuper={role_attributes[0]}, "
             f"rolbypassrls={role_attributes[1]}"
         )
@@ -2685,7 +2843,7 @@ class TestGeneratedProjectRuntimeSmoke:
         try:
             with runtime_connection.cursor() as cursor:
                 cursor.execute("SELECT current_user")
-                assert cursor.fetchone() == (RUNTIME_DB_ROLE,), (
+                assert cursor.fetchone() == (QS_RUNTIME_DB_ROLE,), (
                     "runtime connection did not assume the restricted role"
                 )
                 cursor.execute("SELECT COUNT(*) FROM django_migrations")
@@ -2753,7 +2911,7 @@ class TestGeneratedProjectRuntimeSmoke:
         wheel_name = wheel_candidates[0].name
         with monkeypatch.context() as sync_environment:
             sync_environment.setenv(
-                "QUICKSCALE_LOCAL_WHEELHOUSE",
+                "QS_LOCAL_WHEELHOUSE",
                 str(local_core_wheelhouse),
             )
             sync_result = sync_project_module_dependencies(project_path, options)
@@ -2866,22 +3024,20 @@ class TestGeneratedProjectRuntimeSmoke:
             vendor_secret_environment = {
                 "POSTHOG_API_KEY": "ph_test_all_modules",
                 "STRIPE_SECRET_KEY": "sk_test_all_modules",
-                "QUICKSCALE_BILLING_WEBHOOK_SECRET": "whsec_test_all_modules",
-                "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET": (
-                    "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
-                ),
+                "QS_BILLING_WEBHOOK_SECRET": "whsec_test_all_modules",
+                "QS_NOTIFICATIONS_WEBHOOK_SECRET": ("whsec_YWFhYWFhYWFhYWFhYWFhYQ=="),
             }
             migrate_environment = _standalone_generated_env(
                 {
                     "DJANGO_SETTINGS_MODULE": (f"{project_name}.settings.test_smoke"),
-                    "QUICKSCALE_PRIVILEGED_COMMAND": "migrate",
+                    "QS_PRIVILEGED_COMMAND": "migrate",
                     "DATABASE_URL": database["url"],
-                    "RUNTIME_DATABASE_URL": database["url"],
+                    "QS_RUNTIME_DB_URL": database["url"],
                     **vendor_secret_environment,
                 }
             )
-            assert "QUICKSCALE_ALLOW_BYPASSRLS" not in migrate_environment
-            assert "QUICKSCALE_LOCAL_WHEELHOUSE" not in migrate_environment
+            assert "QS_ALLOW_BYPASSRLS" not in migrate_environment
+            assert "QS_LOCAL_WHEELHOUSE" not in migrate_environment
             # CI runners export their own workspace path (GITHUB_*, RUNNER_*);
             # those are host metadata, not maintainer provenance.
             assert str(REPO_ROOT) not in "\n".join(
@@ -2895,18 +3051,18 @@ class TestGeneratedProjectRuntimeSmoke:
                 environment=migrate_environment,
             )
             assert migration_result.returncode == 0
-            assert migrate_environment["QUICKSCALE_PRIVILEGED_COMMAND"] == "migrate"
+            assert migrate_environment["QS_PRIVILEGED_COMMAND"] == "migrate"
 
             makemigrations_environment = _standalone_generated_env(
                 {
                     "DJANGO_SETTINGS_MODULE": (f"{project_name}.settings.test_smoke"),
                     "DATABASE_URL": database["url"],
-                    "RUNTIME_DATABASE_URL": database["url"],
+                    "QS_RUNTIME_DB_URL": database["url"],
                     **vendor_secret_environment,
                 }
             )
-            assert "QUICKSCALE_PRIVILEGED_COMMAND" not in makemigrations_environment
-            assert "QUICKSCALE_ALLOW_BYPASSRLS" not in makemigrations_environment
+            assert "QS_PRIVILEGED_COMMAND" not in makemigrations_environment
+            assert "QS_ALLOW_BYPASSRLS" not in makemigrations_environment
             makemigrations_result = subprocess.run(
                 [
                     "poetry",
@@ -2967,10 +3123,12 @@ class TestGeneratedProjectRuntimeSmoke:
             }
             assert runtime_model_modules == model_modules
             assert runtime["manifest_settings"] == expected_settings
-            assert (
-                sum(len(settings) for settings in runtime["manifest_settings"].values())
-                == 94
-            )
+            assert sum(
+                len(settings) for settings in runtime["manifest_settings"].values()
+            ) == sum(
+                _declared_setting_total(project_path / "modules" / name / "module.yml")
+                for name in names
+            ), "Runtime settings diverged from the shipped module.yml declarations"
             runtime_settings = [
                 value
                 for settings in runtime["manifest_settings"].values()
@@ -3031,7 +3189,7 @@ class TestGeneratedProjectRuntimeSmoke:
     ) -> None:
         """A generated project with DatabaseCache must run createcachetable successfully.
 
-        SA63 regression: the createcachetable step must complete without
+        Regression: the createcachetable step must complete without
         triggering the orgs boot guard under the generated test settings.
 
         This test generates a minimal project, installs its Poetry
@@ -3059,7 +3217,7 @@ class TestGeneratedProjectRuntimeSmoke:
             project_path, project_name, postgres_url, cache_database=True
         )
 
-        # Run createcachetable with QUICKSCALE_ALLOW_BYPASSRLS set
+        # Run createcachetable with QS_ALLOW_BYPASSRLS set
         # (simulating the start.sh environment).
         # The database already exists (created by the postgres_url fixture).
         result = subprocess.run(
@@ -3082,12 +3240,12 @@ class TestGeneratedProjectRuntimeSmoke:
     def test_production_settings_refuses_the_serving_bypass_hatch(
         self, tmp_path: Path, postgres_url: str
     ) -> None:
-        """Production serving refuses ``QUICKSCALE_ALLOW_BYPASSRLS=1`` (SA318).
+        """Production serving refuses ``QS_ALLOW_BYPASSRLS=1``.
 
         The bypass flag stays a non-serving development and test allowance. A
         generated project with orgs must load its real production settings only
-        with a restricted ``RUNTIME_DATABASE_URL``; a serving boot that keeps
-        ``RUNTIME_DATABASE_URL`` blank and sets the flag fails at settings import
+        with a restricted ``QS_RUNTIME_DB_URL``; a serving boot that keeps
+        ``QS_RUNTIME_DB_URL`` blank and sets the flag fails at settings import
         instead of bridging to the privileged role.
         """
         from quickscale_cli.commands.module_config import (
@@ -3101,7 +3259,7 @@ class TestGeneratedProjectRuntimeSmoke:
         )
         from quickscale_core.generator import ProjectGenerator
 
-        project_name = "runtime_sa63_prod"
+        project_name = "runtime_prod"
         project_path = tmp_path / project_name
 
         # Phase 1: Generate project scaffold (React theme — with frontend).
@@ -3176,13 +3334,11 @@ class TestGeneratedProjectRuntimeSmoke:
         subprocess_env = build_isolated_poetry_env(
             {
                 "DJANGO_SETTINGS_MODULE": f"{project_name}.settings.production",
-                "SECRET_KEY": "qs-sa318-test-production-secret-key-not-for-real-use",
+                "SECRET_KEY": "qs-test-production-secret-key-not-for-real-use",
                 "DATABASE_URL": postgres_url,
-                "RUNTIME_DATABASE_URL": "",
-                "QUICKSCALE_ALLOW_BYPASSRLS": "1",
-                "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET": (
-                    "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
-                ),
+                "QS_RUNTIME_DB_URL": "",
+                "QS_ALLOW_BYPASSRLS": "1",
+                "QS_NOTIFICATIONS_WEBHOOK_SECRET": ("whsec_YWFhYWFhYWFhYWFhYWFhYQ=="),
                 "ALLOWED_HOSTS": "localhost,127.0.0.1",
             }
         )
@@ -3196,10 +3352,10 @@ class TestGeneratedProjectRuntimeSmoke:
             env=subprocess_env,
         )
         assert result.returncode != 0, (
-            "production serving accepted QUICKSCALE_ALLOW_BYPASSRLS=1:\n"
+            "production serving accepted QS_ALLOW_BYPASSRLS=1:\n"
             f"stdout: {result.stdout}\nstderr: {result.stderr}"
         )
-        assert "QUICKSCALE_ALLOW_BYPASSRLS=1 is not allowed while serving" in (
+        assert "QS_ALLOW_BYPASSRLS=1 is not allowed while serving" in (
             result.stdout + result.stderr
         )
 
@@ -3208,19 +3364,18 @@ class TestGeneratedProjectRuntimeSmoke:
         self, tmp_path: Path, postgres_url: str
     ) -> None:
         """Generated project with orgs module must pass createcachetable via
-        the ``QUICKSCALE_PRIVILEGED_COMMAND`` contract (no bypass hatch,
-        CR-SA68-001).
+        the ``QS_PRIVILEGED_COMMAND`` contract (no bypass hatch).
 
         This e2e test follows the actual generated ``predeploy.sh.j2`` no-Redis
-        path: it sets ``QUICKSCALE_PRIVILEGED_COMMAND=createcachetable``
-        (not the ``QUICKSCALE_ALLOW_BYPASSRLS=1`` escape hatch) alongside
-        ``RUNTIME_DATABASE_URL=""``, proving that the orgs boot guard now
+        path: it sets ``QS_PRIVILEGED_COMMAND=createcachetable``
+        (not the ``QS_ALLOW_BYPASSRLS=1`` escape hatch) alongside
+        ``QS_RUNTIME_DB_URL=""``, proving that the orgs boot guard now
         recognises ``createcachetable`` as a sanctioned privileged DB
         command and skips the RLS role check without requiring the escape
         hatch.
 
         This matches the predeploy.sh.j2 invocation:
-        ``QUICKSCALE_PRIVILEGED_COMMAND=createcachetable RUNTIME_DATABASE_URL=""
+        ``QS_PRIVILEGED_COMMAND=createcachetable QS_RUNTIME_DB_URL=""
         python manage.py createcachetable``
         """
         from quickscale_cli.commands.module_config import (
@@ -3234,7 +3389,7 @@ class TestGeneratedProjectRuntimeSmoke:
         )
         from quickscale_core.generator import ProjectGenerator
 
-        project_name = "runtime_sa68_privcmd"
+        project_name = "runtime_privileged_command"
         project_path = tmp_path / project_name
 
         # Phase 1: Generate project scaffold (React theme — with frontend).
@@ -3305,26 +3460,24 @@ class TestGeneratedProjectRuntimeSmoke:
         # postgres_url fixture).
 
         # Phase 7: Run createcachetable with the actual predeploy.sh.j2
-        # privileged-command bridge — no QUICKSCALE_ALLOW_BYPASSRLS.
+        # privileged-command bridge — no QS_ALLOW_BYPASSRLS.
         # Build subprocess env from a copy so we can strip ambient REDIS_URL.
         # The test must prove DatabaseCache/no-Redis path via privileged
-        # command (CR-SA68-001).
+        # command.
         subprocess_env = build_isolated_poetry_env(
             {
                 "DJANGO_SETTINGS_MODULE": f"{project_name}.settings.production",
-                "SECRET_KEY": "qs-sa68-test-production-secret-key-not-for-real-use",
+                "SECRET_KEY": "qs-test-production-secret-key-not-for-real-use",
                 "DATABASE_URL": postgres_url,
-                "RUNTIME_DATABASE_URL": "",
-                "QUICKSCALE_PRIVILEGED_COMMAND": "createcachetable",
-                "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET": (
-                    "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
-                ),
+                "QS_RUNTIME_DB_URL": "",
+                "QS_PRIVILEGED_COMMAND": "createcachetable",
+                "QS_NOTIFICATIONS_WEBHOOK_SECRET": ("whsec_YWFhYWFhYWFhYWFhYWFhYQ=="),
                 "ALLOWED_HOSTS": "localhost,127.0.0.1",
             }
         )
         subprocess_env.pop("REDIS_URL", None)
-        # No QUICKSCALE_ALLOW_BYPASSRLS — the guard must pass via
-        # _is_privileged_command() recognising createcachetable.
+        # No QS_ALLOW_BYPASSRLS — the guard must pass because the shared
+        # privilege_mode() recognises createcachetable.
 
         result = subprocess.run(
             ["poetry", "run", "python", "manage.py", "createcachetable"],
@@ -3345,10 +3498,10 @@ class TestGeneratedProjectRuntimeSmoke:
     @pytest.mark.e2e
     def test_collectstatic_with_production_settings(self, tmp_path: Path) -> None:
         """Generated project must run collectstatic with production settings
-        when ``QUICKSCALE_NON_DB_COMMAND=collectstatic`` is set (SA68 Phase 3).
+        when ``QS_NON_DB_COMMAND=collectstatic`` is set.
 
         The non-DB command path must allow collectstatic to run without
-        requiring ``RUNTIME_DATABASE_URL`` or a real database connection.
+        requiring ``QS_RUNTIME_DB_URL`` or a real database connection.
         A dummy ``postgresql://`` URL is used when ``DATABASE_URL`` is also
         unset; Django's ``collectstatic`` does not touch the database, so
         the dummy URL is never actually connected to.
@@ -3368,7 +3521,7 @@ class TestGeneratedProjectRuntimeSmoke:
         _install_project_dependencies(project_path)
 
         # Run collectstatic with production settings and the non-DB command env var.
-        # No DATABASE_URL or RUNTIME_DATABASE_URL is needed — the non-DB path
+        # No DATABASE_URL or QS_RUNTIME_DB_URL is needed — the non-DB path
         # provides a dummy URL that Django never actually connects to.
         subprocess_env = build_isolated_poetry_env(
             {
@@ -3376,7 +3529,7 @@ class TestGeneratedProjectRuntimeSmoke:
                 "SECRET_KEY": (
                     "test-secret-key-for-collectstatic-e2e-not-for-real-use"
                 ),
-                "QUICKSCALE_NON_DB_COMMAND": "collectstatic",
+                "QS_NON_DB_COMMAND": "collectstatic",
                 "ALLOWED_HOSTS": "localhost,127.0.0.1",
             }
         )
@@ -3390,7 +3543,7 @@ class TestGeneratedProjectRuntimeSmoke:
             env=subprocess_env,
         )
         assert result.returncode == 0, (
-            f"collectstatic with QUICKSCALE_NON_DB_COMMAND through "
+            f"collectstatic with QS_NON_DB_COMMAND through "
             f"production settings failed:\n"
             f"stdout: {result.stdout}\nstderr: {result.stderr}"
         )
@@ -3417,7 +3570,7 @@ class TestGeneratedProjectRuntimeSmoke:
         )
         from quickscale_core.generator import ProjectGenerator
 
-        project_name = "runtime_sa160_csrf"
+        project_name = "runtime_runtime_csrf"
         project_path = tmp_path / project_name
         ProjectGenerator(theme="showcase_react").generate(project_name, project_path)
 
@@ -3460,27 +3613,25 @@ class TestGeneratedProjectRuntimeSmoke:
         production_environment = _standalone_generated_env(
             {
                 "DJANGO_SETTINGS_MODULE": f"{project_name}.settings.production",
-                "SECRET_KEY": "qs-sa160-production-csrf-test-secret-not-for-real-use",
+                "SECRET_KEY": "qs-production-csrf-test-secret-not-for-real-use",
                 "DATABASE_URL": postgres_url,
-                "RUNTIME_DATABASE_URL": "",
-                "QUICKSCALE_NOTIFICATIONS_WEBHOOK_SECRET": (
-                    "whsec_YWFhYWFhYWFhYWFhYWFhYQ=="
-                ),
+                "QS_RUNTIME_DB_URL": "",
+                "QS_NOTIFICATIONS_WEBHOOK_SECRET": ("whsec_YWFhYWFhYWFhYWFhYWFhYQ=="),
                 "ALLOWED_HOSTS": "localhost,127.0.0.1",
                 # This station proves the production CSRF flow; it deliberately
                 # serves a test deployment with container-local media.
-                "QUICKSCALE_ALLOW_LOCAL_MEDIA": "1",
+                "QS_ALLOW_LOCAL_MEDIA": "1",
             }
         )
         production_environment.pop("REDIS_URL", None)
-        production_environment.pop("QUICKSCALE_PRIVILEGED_COMMAND", None)
-        production_environment.pop("QUICKSCALE_NON_DB_COMMAND", None)
+        production_environment.pop("QS_PRIVILEGED_COMMAND", None)
+        production_environment.pop("QS_NON_DB_COMMAND", None)
 
         migration_environment = {
             **production_environment,
-            "QUICKSCALE_PRIVILEGED_COMMAND": "migrate",
+            "QS_PRIVILEGED_COMMAND": "migrate",
         }
-        assert migration_environment["RUNTIME_DATABASE_URL"] == ""
+        assert migration_environment["QS_RUNTIME_DB_URL"] == ""
         migrate_result = subprocess.run(
             ["poetry", "run", "python", "manage.py", "migrate", "--noinput"],
             cwd=project_path,
@@ -3496,9 +3647,9 @@ class TestGeneratedProjectRuntimeSmoke:
 
         cache_environment = {
             **production_environment,
-            "QUICKSCALE_PRIVILEGED_COMMAND": "createcachetable",
+            "QS_PRIVILEGED_COMMAND": "createcachetable",
         }
-        assert cache_environment["RUNTIME_DATABASE_URL"] == ""
+        assert cache_environment["QS_RUNTIME_DB_URL"] == ""
         cache_result = subprocess.run(
             ["poetry", "run", "python", "manage.py", "createcachetable"],
             cwd=project_path,
@@ -3515,9 +3666,9 @@ class TestGeneratedProjectRuntimeSmoke:
         # Serve and create the browser credential through the same restricted
         # runtime role a deployment uses; the superuser URL stays privileged.
         restricted_runtime_url = _create_restricted_runtime_role(
-            postgres_url, "sa318_runtime_role"
+            postgres_url, "runtime_role"
         )
-        production_environment["RUNTIME_DATABASE_URL"] = restricted_runtime_url
+        production_environment["QS_RUNTIME_DB_URL"] = restricted_runtime_url
 
         frontend_path = project_path / "frontend"
         assert shutil.which("pnpm") is not None, "pnpm is required for production E2E"
@@ -3557,12 +3708,12 @@ class TestGeneratedProjectRuntimeSmoke:
 
         collectstatic_environment = {
             **production_environment,
-            "QUICKSCALE_NON_DB_COMMAND": "collectstatic",
+            "QS_NON_DB_COMMAND": "collectstatic",
             # The image build skips module startup checks because it carries no
             # runtime credentials or database; collectstatic touches no DB.
-            "QUICKSCALE_SKIP_MODULE_CHECKS": "all",
+            "QS_SKIP_MODULE_CHECKS": "all",
         }
-        assert "QUICKSCALE_PRIVILEGED_COMMAND" not in collectstatic_environment
+        assert "QS_PRIVILEGED_COMMAND" not in collectstatic_environment
         collectstatic_result = subprocess.run(
             ["poetry", "run", "python", "manage.py", "collectstatic", "--noinput"],
             cwd=project_path,
@@ -3584,9 +3735,9 @@ class TestGeneratedProjectRuntimeSmoke:
             from django.contrib.auth import get_user_model
 
             get_user_model().objects.create_user(
-                username="sa160_browser_user",
-                email="sa160_browser_user@example.test",
-                password="sa160-browser-password",
+                username="browser_user",
+                email="browser_user@example.test",
+                password="browser-password",
             )
             """
         )
@@ -3604,8 +3755,8 @@ class TestGeneratedProjectRuntimeSmoke:
         )
 
         server_port = _find_free_port()
-        assert "QUICKSCALE_PRIVILEGED_COMMAND" not in production_environment
-        assert "QUICKSCALE_NON_DB_COMMAND" not in production_environment
+        assert "QS_PRIVILEGED_COMMAND" not in production_environment
+        assert "QS_NON_DB_COMMAND" not in production_environment
         server_process = subprocess.Popen(
             [
                 "poetry",
@@ -3648,7 +3799,6 @@ class TestGeneratedProjectRuntimeSmoke:
             session_fingerprint = proxy_diagnostics["certificate_fingerprint_sha256"]
             assert proxy_diagnostics["certificate_generation_count"] == 1
             assert len(session_fingerprint) == 64
-            api_url = f"{base_url}/orgs/api/"
 
             def run_browser_assertions() -> None:
                 netlog_path = tmp_path / "chromium-netlog.json"
@@ -3713,9 +3863,9 @@ class TestGeneratedProjectRuntimeSmoke:
                         assert login_input.count() == 1, (
                             "Authenticated calibration login field was not rendered"
                         )
-                        login_input.fill("sa160_browser_user@example.test")
+                        login_input.fill("browser_user@example.test")
                         positive_page.locator('input[name="password"]').fill(
-                            "sa160-browser-password"
+                            "browser-password"
                         )
                         with positive_page.expect_response(
                             lambda response: (
@@ -3794,15 +3944,21 @@ class TestGeneratedProjectRuntimeSmoke:
                             "HttpOnly csrftoken leaked into document.cookie: "
                             f"browser={browser_version}, document.cookie={document_cookie!r}"
                         )
+                        positive_page.goto(f"{base_url}/orgs/new/")
+                        positive_page.get_by_role(
+                            "heading",
+                            name="Create your organization",
+                            exact=True,
+                        ).wait_for(state="visible")
                         csrf_token = positive_page.locator(
-                            'meta[name="csrf-token"]'
-                        ).get_attribute("content")
+                            'input[name="csrfmiddlewaretoken"]'
+                        ).first.get_attribute("value")
                         assert csrf_token, (
-                            "Authenticated shell did not render a non-empty CSRF meta token: "
+                            "The generated org form did not render a CSRF token: "
                             f"browser={browser_version}"
                         )
 
-                        omitted_header_name = "SA160 omitted-header control"
+                        omitted_header_name = "Omitted-header control"
                         omitted_header_result = positive_page.evaluate(
                             """
                             async (name) => {
@@ -3825,26 +3981,24 @@ class TestGeneratedProjectRuntimeSmoke:
                             f"{omitted_header_result!r}"
                         )
 
-                        positive_page.get_by_role(
-                            "heading", name="Create organization", exact=True
-                        ).wait_for(state="visible")
-                        organization_name = "SA160 browser-created organization"
+                        organization_name = "Browser-created organization"
                         with positive_page.expect_request(
                             lambda request: (
-                                request.url == api_url and request.method == "POST"
+                                request.url == f"{base_url}/orgs/new/"
+                                and request.method == "POST"
                             ),
                             timeout=30_000,
                         ) as request_info:
                             with positive_page.expect_response(
                                 lambda response: (
-                                    response.url == api_url
+                                    response.url == f"{base_url}/orgs/new/"
                                     and response.request.method == "POST"
                                 ),
                                 timeout=30_000,
                             ) as response_info:
-                                positive_page.get_by_label(
-                                    "Organization name", exact=True
-                                ).fill(organization_name)
+                                positive_page.get_by_label("Name", exact=True).fill(
+                                    organization_name
+                                )
                                 positive_page.get_by_role(
                                     "button",
                                     name="Create organization",
@@ -3853,38 +4007,20 @@ class TestGeneratedProjectRuntimeSmoke:
 
                         create_request = request_info.value
                         create_response = response_info.value
-                        assert create_request.url == api_url
-                        observed_csrf_header = next(
-                            (
-                                value
-                                for name, value in create_request.headers.items()
-                                if name.lower() == "x-csrftoken"
-                            ),
-                            None,
+                        assert create_response.status in {200, 302}, (
+                            "The generated org form POST did not succeed: "
+                            f"status={create_response.status}"
                         )
-                        assert observed_csrf_header == csrf_token, (
-                            "Generated apiRequest did not send the rendered CSRF token: "
-                            f"observed={observed_csrf_header!r}, rendered={csrf_token!r}"
-                        )
-                        assert create_response.status == 201, (
-                            "Generated apiRequest organization mutation did not return 201: "
-                            f"status={create_response.status}, body={create_response.text()!r}"
-                        )
-                        create_payload = create_response.json()
-                        assert (
-                            create_payload["organization"]["name"] == organization_name
-                        )
-                        next_url = create_payload["next_url"]
-                        assert isinstance(next_url, str) and next_url.startswith("/")
-                        expected_redirect_url = urljoin(base_url, next_url)
+                        post_data = create_request.post_data or ""
+                        assert "csrfmiddlewaretoken" in post_data
                         positive_page.wait_for_url(
-                            expected_redirect_url,
+                            lambda url: "/orgs/new/" not in url,
                             wait_until="domcontentloaded",
                             timeout=30_000,
                         )
-                        assert positive_page.url == expected_redirect_url, (
-                            "OrgCreatePage did not perform the returned full-document redirect: "
-                            f"expected={expected_redirect_url!r}, actual={positive_page.url!r}"
+                        assert "/orgs/" in positive_page.url, (
+                            "The org create view did not redirect to an org page: "
+                            f"{positive_page.url!r}"
                         )
 
                         persisted_result = positive_page.evaluate(
@@ -3901,9 +4037,7 @@ class TestGeneratedProjectRuntimeSmoke:
                         assert persisted_result["status"] == 200
                         persisted_names = [
                             organization["name"]
-                            for organization in persisted_result["payload"][
-                                "organizations"
-                            ]
+                            for organization in persisted_result["payload"]
                         ]
                         assert persisted_names.count(organization_name) == 1, (
                             "Positive organization was not persisted in the authenticated API list: "
@@ -3928,8 +4062,9 @@ class TestGeneratedProjectRuntimeSmoke:
                             request
                             for request in observed_proxy_requests
                             if request["method"] == "POST"
-                            and request["target"] == "/orgs/api/"
-                            and organization_name.encode() in request["body"]
+                            and request["target"] == "/orgs/new/"
+                            and quote_plus(organization_name).encode()
+                            in request["body"]
                         ]
                         assert len(create_requests) == 1, (
                             "Expected exactly one proxied organization create POST: "

@@ -4,10 +4,11 @@
 # Stage 0: Frontend Builder (Conditional)
 {% if theme == 'showcase_react' %}
 FROM node:24.22.1-slim as frontend-builder
-WORKDIR /app/frontend
+WORKDIR /app
 RUN corepack enable
 # Copy dependency files
-COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
+COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./frontend/
+WORKDIR /app/frontend
 # Install dependencies with retry logic for network resilience.
 # Retry up to 3 times to handle transient registry.npmjs.org slowness/timeouts,
 # mirroring the Python dependency step below. pnpm's own fetch timeout/retries
@@ -38,8 +39,11 @@ RUN echo "📦 Installing frontend dependencies..." && \
         fi; \
     done && \
     echo "✅ Frontend dependencies installed"
-# Copy source code and build
-COPY frontend .
+# Copy the whole project context: Tailwind's managed @source list points at
+# templates/ and each embedded modules/<name>/ folder, which sit beside
+# frontend/ at the project root.  The .dockerignore keeps build artifacts,
+# secrets, and dependency trees out of this context.
+COPY . /app
 RUN pnpm run build
 {% endif %}
 
@@ -68,8 +72,10 @@ RUN echo "📦 Installing Poetry..." && \
 # Set working directory
 WORKDIR /app
 
-# Copy dependency files first for better caching
-COPY pyproject.toml poetry.lock* ./
+# Copy dependency files first for better caching. ``poetry.lock`` is required:
+# generation fails without one, and the image must install the resolved
+# dependency set rather than re-resolving it at build time.
+COPY pyproject.toml poetry.lock ./
 
 # Copy application code (needed for path dependencies like embedded modules)
 # We copy early to ensure Poetry can resolve path dependencies in pyproject.toml
@@ -112,11 +118,11 @@ FROM python:{{ python_docker_tag }}
 # Stable QuickScale image ownership metadata. The digest is supplied by the
 # CLI for generated-project builds and has a deterministic direct-Compose
 # fallback; neither value contains run, path, or secret data.
-ARG QUICKSCALE_BACKEND_IMAGE_DIGEST=direct-compose
-ARG QUICKSCALE_IMAGE_CONTRACT=sa142
+ARG QS_BACKEND_IMAGE_DIGEST=direct-compose
+ARG QS_IMAGE_CONTRACT=sa142
 LABEL com.quickscale.owner="quickscale" \
-      com.quickscale.image-contract="${QUICKSCALE_IMAGE_CONTRACT}" \
-      com.quickscale.image-digest="${QUICKSCALE_BACKEND_IMAGE_DIGEST}"
+      com.quickscale.image-contract="${QS_IMAGE_CONTRACT}" \
+      com.quickscale.image-digest="${QS_BACKEND_IMAGE_DIGEST}"
 
 # Set environment variables
 ENV PYTHONUNBUFFERED=1 \
@@ -126,6 +132,12 @@ ENV PYTHONUNBUFFERED=1 \
 # Port configuration
 ARG PORT=8000
 ENV PORT=${PORT}
+
+# The Compose stack runs this process as the host UID/GID. The media volume is
+# initialized from /app/media, so chown it to that identity below to keep local
+# uploads writable; a plain image run keeps the image's django user defaults.
+ARG DOCKER_UID=django
+ARG DOCKER_GID=django
 
 # Install runtime dependencies only
 RUN echo "📦 Installing runtime dependencies..." && \
@@ -172,14 +184,18 @@ RUN chmod +x /app/start.sh /app/predeploy.sh && \
 RUN echo "📁 Creating application directories..." && \
     mkdir -p /app/staticfiles /app/media /app/logs && \
     chown -R django:django /app && \
+    chown "${DOCKER_UID}:${DOCKER_GID}" /app/media && \
     echo "✅ Directories created"
 
 {% if theme == 'showcase_react' %}
 # Copy frontend build output to static/frontend/ (where STATICFILES_DIRS finds them).
 # collectstatic will then copy them to staticfiles/ for WhiteNoise in production.
+# The Vite manifest stays in the source static tree beside the assets: django-vite
+# reads it at startup to resolve each page's island entry to its built filename.
 RUN echo "📦 Copying frontend assets..."
 COPY --from=frontend-builder --chown=django:django /app/static/frontend/assets /app/static/frontend/assets
 COPY --from=frontend-builder --chown=django:django /app/static/frontend/favicon.svg /app/static/frontend/favicon.svg
+COPY --from=frontend-builder --chown=django:django /app/static/frontend/.vite /app/static/frontend/.vite
 RUN echo "✅ Frontend assets copied"
 {% endif %}
 
@@ -189,24 +205,25 @@ USER django
 # Collect static files (safe to run at build time, doesn't need DATABASE_URL).
 # Use an ephemeral build-time SECRET_KEY so runtime startup still requires
 # a real non-default secret from the deployment environment.
-# QUICKSCALE_NON_DB_COMMAND signals to production.py that no DB is needed.
+# QS_NON_DB_COMMAND signals to production.py that no DB is needed.
 # The one-shot BYPASSRLS opt-out prevents the orgs startup guard from probing
 # that deliberately absent database; neither variable persists at runtime.
-# The one-shot QUICKSCALE_SKIP_MODULE_CHECKS=all exempts this build step from
+# The one-shot QS_SKIP_MODULE_CHECKS=all exempts this build step from
 # the modules' eager startup checks (an image build carries no runtime
 # credentials, and a configured credential name cannot be known statically);
 # the checks stay registered and every serving process still runs them.
 RUN echo "📦 Collecting static files..." && \
-    QUICKSCALE_NON_DB_COMMAND=collectstatic QUICKSCALE_ALLOW_BYPASSRLS=1 QUICKSCALE_SKIP_MODULE_CHECKS=all SECRET_KEY="$(python -c 'from secrets import token_urlsafe; print(token_urlsafe(50))')" python manage.py collectstatic --noinput && \
+    QS_NON_DB_COMMAND=collectstatic QS_ALLOW_BYPASSRLS=1 QS_SKIP_MODULE_CHECKS=all SECRET_KEY="$(python -c 'from secrets import token_urlsafe; print(token_urlsafe(50))')" python manage.py collectstatic --noinput && \
     echo "✅ Static files collected: $(ls -lh /app/staticfiles | wc -l) files"
 
 # Expose port
 EXPOSE ${PORT}
 
 # Health check - liveness only. The probe verifies that the process answers on
-# the DB-free /healthcheck/ route. Readiness (/ready/, the database is reached
-# and no migrations are pending) is Railway's healthcheckPath, so a deployment
-# whose pre-deploy bootstrap failed is never promoted to serve traffic.
+# the DB-free /healthcheck/ route. Readiness (/ready/, the database is reached,
+# no migrations are pending, and the selected database cache table exists) is
+# Railway's healthcheckPath; Railway separately aborts promotion when the
+# pre-deploy bootstrap itself fails.
 # The probe connects over loopback but presents the Host
 # ``healthcheck.railway.app``, which the generated production settings always
 # admit, so it stays valid no matter what ALLOWED_HOSTS a deployment sets.
@@ -215,10 +232,11 @@ EXPOSE ${PORT}
 HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
     CMD python -c "import os, urllib.request; urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:%s/healthcheck/' % os.environ.get('PORT', '8000'), headers={'Host': 'healthcheck.railway.app'}), timeout=5)"
 
-# Run start.sh: it provisions the restricted runtime database role and execs
-# gunicorn. Schema work runs in ./predeploy.sh before the deployment starts
-# (railway.json deploy.preDeployCommand). It is the CMD rather than only the
-# railway.json startCommand because Railway does not reliably apply
-# Config-as-Code startCommand to newly created services; the readiness endpoint
-# fails closed when a deployment skipped the pre-deploy step.
+# Run start.sh: it strips the superuser and backup database URLs and execs gunicorn under
+# the restricted runtime role. Role provisioning and schema work run in
+# ./predeploy.sh before the deployment starts (the API-applied pre-deploy
+# command). The CMD keeps the generated launcher in the image, and the deploy
+# also applies it as the service start command through the Railway API;
+# readiness checks the database, pending migrations and the selected database
+# cache table before the deployment serves traffic.
 CMD ["./start.sh"]

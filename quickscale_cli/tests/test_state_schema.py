@@ -1,11 +1,19 @@
 """Tests for QuickScale state schema and StateManager"""
 
+import os
+import pwd
+import re
+import shutil
+import stat
+import subprocess
 import tempfile
+import threading
 from pathlib import Path
 
 import pytest
 import yaml
 
+from quickscale_core.schema import _state_writer
 from quickscale_core.schema.config_schema import ConfigValidationError
 
 from quickscale_core.schema.state_schema import (
@@ -14,6 +22,7 @@ from quickscale_core.schema.state_schema import (
     QuickScaleState,
     StateError,
     StateManager,
+    StateVerificationError,
 )
 
 
@@ -413,3 +422,364 @@ class TestStateManager:
             drift = manager.verify_filesystem()
             assert drift["orphaned_modules"] == []
             assert drift["missing_modules"] == []
+
+
+def _minimal_state(slug: str = "myapp") -> QuickScaleState:
+    """Return a state document with one identifiable project slug."""
+    return QuickScaleState(
+        version="1",
+        project=ProjectState(slug=slug, package=slug, theme="showcase_react"),
+    )
+
+
+def _default_acl_user() -> str:
+    """Return the current user's spelling for a named default-ACL entry."""
+    try:
+        return pwd.getpwuid(os.getuid()).pw_name
+    except KeyError:
+        return str(os.getuid())
+
+
+class TestStateManagerStaging:
+    """State publication follows the operator's file-creation policy."""
+
+    def test_save_inherits_a_default_acl_under_a_restrictive_umask(
+        self, tmp_path: Path
+    ) -> None:
+        """The published state keeps an inherited default ACL, not a chmod mode."""
+        if shutil.which("setfacl") is None or shutil.which("getfacl") is None:
+            pytest.skip("ACL tooling is unavailable")
+        state_dir = tmp_path / ".quickscale"
+        state_dir.mkdir()
+        user = _default_acl_user()
+        applied = subprocess.run(
+            [
+                "setfacl",
+                "-d",
+                "-m",
+                f"u:{user}:r--,u::rwx,g::rwx,o::---,m::rwx",
+                str(state_dir),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if applied.returncode != 0:
+            pytest.skip(f"default ACLs are unsupported here: {applied.stderr.strip()}")
+
+        manager = StateManager(tmp_path)
+        previous = os.umask(0o077)
+        try:
+            manager.save(_minimal_state("first"))
+            manager.save(_minimal_state("second"))
+        finally:
+            os.umask(previous)
+
+        listing = subprocess.run(
+            ["getfacl", "-p", str(manager.state_file)],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        inherited = re.search(
+            rf"^user:(?:{re.escape(user)}|{os.getuid()}):r--$",
+            listing,
+            re.MULTILINE,
+        )
+        effective_mask = re.search(r"^mask::rw-$", listing, re.MULTILINE)
+        assert inherited is not None, listing
+        assert effective_mask is not None, listing
+        assert stat.S_IMODE(manager.state_file.stat().st_mode) == 0o660
+
+    def test_save_refusal_keeps_another_writers_stage(self, tmp_path: Path) -> None:
+        """A refused publication removes only its own stage."""
+        manager = StateManager(tmp_path)
+        manager.save(_minimal_state("committed"))
+        committed = manager.state_file.read_bytes()
+        other_stage = manager.state_dir / ".state.yml.other-writer.tmp"
+        other_stage.write_text("other: writer\n", encoding="utf-8")
+
+        def _refuse() -> None:
+            raise RuntimeError("the admitted snapshot changed")
+
+        with pytest.raises(StateVerificationError, match="admitted snapshot changed"):
+            manager.save(_minimal_state("refused"), verify=_refuse)
+
+        assert manager.state_file.read_bytes() == committed
+        assert other_stage.read_text(encoding="utf-8") == "other: writer\n"
+        assert list(manager.state_dir.glob("*.tmp")) == [other_stage]
+
+    def test_save_refuses_a_replaced_stage(self, tmp_path: Path) -> None:
+        """A stage replaced during verification is refused, not published."""
+        manager = StateManager(tmp_path)
+        manager.save(_minimal_state("committed"))
+        committed = manager.state_file.read_bytes()
+        replacement_path: list[Path] = []
+
+        def _replace_stage() -> None:
+            stage = next(manager.state_dir.glob(".state.yml.*.tmp"))
+            stage.unlink()
+            stage.write_text("replacement\n", encoding="utf-8")
+            replacement_path.append(stage)
+
+        with pytest.raises(StateError, match="staged state file changed"):
+            manager.save(_minimal_state("refused"), verify=_replace_stage)
+
+        assert manager.state_file.read_bytes() == committed
+        assert replacement_path[0].read_text(encoding="utf-8") == "replacement\n"
+
+    def test_save_verification_refusal_keeps_a_replaced_stage(
+        self, tmp_path: Path
+    ) -> None:
+        """A refusing verification removes only the stage it still owns."""
+        manager = StateManager(tmp_path)
+        manager.save(_minimal_state("committed"))
+        committed = manager.state_file.read_bytes()
+        replacement_path: list[Path] = []
+
+        def _replace_then_refuse() -> None:
+            stage = next(manager.state_dir.glob(".state.yml.*.tmp"))
+            stage.unlink()
+            stage.write_text("replacement\n", encoding="utf-8")
+            replacement_path.append(stage)
+            raise RuntimeError("the admitted snapshot changed")
+
+        with pytest.raises(StateVerificationError, match="admitted snapshot changed"):
+            manager.save(_minimal_state("refused"), verify=_replace_then_refuse)
+
+        assert manager.state_file.read_bytes() == committed
+        assert replacement_path[0].read_text(encoding="utf-8") == "replacement\n"
+
+    def test_save_keeps_a_replacement_when_identity_capture_fails(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An unproven entry is never unlinked when identity capture fails."""
+        manager = StateManager(tmp_path)
+        manager.state_dir.mkdir()
+        replacements: list[Path] = []
+
+        def _replace_then_fail(_descriptor: int) -> None:
+            stage = next(manager.state_dir.glob(".state.yml.*.tmp"))
+            stage.unlink()
+            stage.write_text("replacement\n", encoding="utf-8")
+            replacements.append(stage)
+            raise OSError("fstat interrupted")
+
+        monkeypatch.setattr(_state_writer.os, "fstat", _replace_then_fail)
+
+        with pytest.raises(StateError, match="Failed to save state"):
+            manager.save(_minimal_state())
+
+        assert replacements[0].read_text(encoding="utf-8") == "replacement\n"
+
+    def test_save_fdopen_failure_closes_the_descriptor(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A failure before fdopen ownership closes the raw descriptor."""
+        manager = StateManager(tmp_path)
+        manager.state_dir.mkdir()
+        descriptors: list[int] = []
+        real_open = _state_writer.os.open
+
+        def _record_open(*args: object, **kwargs: object) -> int:
+            descriptor = real_open(*args, **kwargs)
+            descriptors.append(descriptor)
+            return descriptor
+
+        def _fail_fdopen(*_args: object, **_kwargs: object) -> None:
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(_state_writer.os, "open", _record_open)
+        monkeypatch.setattr(_state_writer.os, "fdopen", _fail_fdopen)
+
+        with pytest.raises(KeyboardInterrupt):
+            manager.save(_minimal_state())
+
+        assert descriptors
+        with pytest.raises(OSError):
+            os.fstat(descriptors[0])
+        assert list(manager.state_dir.glob("*.tmp")) == []
+
+    def test_flush_refuses_a_fifo_without_blocking(self, tmp_path: Path) -> None:
+        """The consolidation read refuses a special file instead of blocking."""
+        manager = StateManager(tmp_path)
+        manager.state_dir.mkdir()
+        os.mkfifo(manager.state_file)
+
+        with pytest.raises(StateError, match="not a regular file"):
+            manager.flush_empty_consolidated_sections()
+
+    def test_save_interrupt_under_a_read_masked_umask_removes_the_stage(
+        self, tmp_path: Path
+    ) -> None:
+        """Cancellation removes the owned stage even when its bytes are unreadable."""
+        manager = StateManager(tmp_path)
+        manager.state_dir.mkdir()
+
+        def _interrupt() -> None:
+            raise KeyboardInterrupt
+
+        previous = os.umask(0o477)
+        try:
+            with pytest.raises(KeyboardInterrupt):
+                manager.save(_minimal_state("interrupted"), verify=_interrupt)
+        finally:
+            os.umask(previous)
+
+        assert list(manager.state_dir.glob("*.tmp")) == []
+
+    def test_save_write_failure_removes_the_partial_stage(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A failed write leaves no stage, even after a partial write."""
+        manager = StateManager(tmp_path)
+        real_fdopen = _state_writer.os.fdopen
+
+        class _PartialWriter:
+            def __init__(self, descriptor: int) -> None:
+                self._handle = real_fdopen(descriptor, "w", encoding="utf-8")
+
+            def __enter__(self) -> "_PartialWriter":
+                return self
+
+            def write(self, _text: str) -> None:
+                self._handle.write("partial")
+                raise OSError("disk full")
+
+            def flush(self) -> None:
+                self._handle.flush()
+
+            def fileno(self) -> int:
+                return self._handle.fileno()
+
+            def __exit__(self, *_exc: object) -> None:
+                self._handle.close()
+
+        monkeypatch.setattr(
+            _state_writer.os,
+            "fdopen",
+            lambda descriptor, *_args, **_kwargs: _PartialWriter(descriptor),
+        )
+
+        with pytest.raises(StateError, match="Failed to save state"):
+            manager.save(_minimal_state())
+
+        assert list(manager.state_dir.glob("*.tmp")) == []
+
+    def test_save_succeeds_when_the_creation_policy_masks_owner_read(
+        self, tmp_path: Path
+    ) -> None:
+        """A read-masked creation policy still publishes the state file."""
+        manager = StateManager(tmp_path)
+        manager.state_dir.mkdir()
+        previous = os.umask(0o477)
+        try:
+            manager.save(_minimal_state("masked"))
+        finally:
+            os.umask(previous)
+
+        assert manager.state_file.exists()
+        assert list(manager.state_dir.glob("*.tmp")) == []
+
+    def test_save_interrupt_during_verification_leaves_no_stage(
+        self, tmp_path: Path
+    ) -> None:
+        """A cancellation after staging removes the invocation-owned stage."""
+        manager = StateManager(tmp_path)
+        manager.save(_minimal_state("committed"))
+        committed = manager.state_file.read_bytes()
+
+        def _interrupt() -> None:
+            raise KeyboardInterrupt
+
+        with pytest.raises(KeyboardInterrupt):
+            manager.save(_minimal_state("refused"), verify=_interrupt)
+
+        assert manager.state_file.read_bytes() == committed
+        assert list(manager.state_dir.glob("*.tmp")) == []
+
+    def test_flush_uses_the_same_staging_policy(self, tmp_path: Path) -> None:
+        """The consolidation write ignores a stale shared stage and keeps the umask."""
+        manager = StateManager(tmp_path)
+        manager.state_dir.mkdir()
+        manager.state_file.write_text(
+            "version: '1'\n"
+            "project:\n"
+            "  slug: myapp\n"
+            "  package: myapp\n"
+            "  theme: showcase_react\n",
+            encoding="utf-8",
+        )
+        stale_stage = manager.state_dir / "state.tmp"
+        stale_stage.write_text("stale writer\n", encoding="utf-8")
+        os.chmod(stale_stage, 0o664)
+        previous = os.umask(0o077)
+        try:
+            manager.flush_empty_consolidated_sections()
+        finally:
+            os.umask(previous)
+
+        assert stale_stage.read_text(encoding="utf-8") == "stale writer\n"
+        assert stat.S_IMODE(manager.state_file.stat().st_mode) == 0o600
+        written = yaml.safe_load(manager.state_file.read_text(encoding="utf-8"))
+        assert written["modules"] == {}
+        assert written["managed_files"] == []
+        assert list(manager.state_dir.glob("*.tmp")) == [stale_stage]
+
+    def test_concurrent_saves_publish_one_intact_document(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Two saves stage separately, publish atomically and leave no stage."""
+        manager = StateManager(tmp_path)
+        manager.save(_minimal_state("initial"))
+        first_staged = threading.Event()
+        second_published = threading.Event()
+        stages: list[tuple[Path, int, int]] = []
+        real_open = _state_writer.os.open
+
+        def _record_open(path, flags, mode=0o777):
+            descriptor = real_open(path, flags, mode)
+            if flags & os.O_CREAT and flags & os.O_EXCL:
+                stages.append((Path(path), flags, mode))
+            return descriptor
+
+        monkeypatch.setattr(_state_writer.os, "open", _record_open)
+        errors: list[BaseException] = []
+
+        def _first() -> None:
+            def _verify() -> None:
+                first_staged.set()
+                if not second_published.wait(10):
+                    raise AssertionError("the second save did not publish")
+
+            try:
+                manager.save(_minimal_state("first"), verify=_verify)
+            except BaseException as error:  # pragma: no cover - reported below
+                errors.append(error)
+
+        def _second() -> None:
+            try:
+                if not first_staged.wait(10):
+                    raise AssertionError("the first save did not stage")
+                manager.save(_minimal_state("second"))
+            except BaseException as error:  # pragma: no cover - reported below
+                errors.append(error)
+            finally:
+                second_published.set()
+
+        first = threading.Thread(target=_first)
+        second = threading.Thread(target=_second)
+        first.start()
+        second.start()
+        first.join(15)
+        second.join(15)
+        assert not first.is_alive() and not second.is_alive()
+        assert errors == []
+        assert len(stages) == 2
+        assert len({path for path, _, _ in stages}) == 2
+        assert all(flags & os.O_EXCL for _, flags, _ in stages)
+        assert all(mode == 0o666 for _, _, mode in stages)
+        assert list(manager.state_dir.glob("*.tmp")) == []
+        loaded = manager.load()
+        assert loaded is not None
+        assert loaded.project.slug == "first"

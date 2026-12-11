@@ -518,6 +518,169 @@ class OrganizationTombstone(models.Model):
         return f"Tombstone for org {self.organization_id} (purged {self.purged_at:%Y-%m-%d %H:%M:%S})"
 
 
+class OrganizationPurgeHistory(models.Model):
+    """Durable database record of one completed organization purge.
+
+    Written in the same transaction as the purge and excluded from every DR
+    database dump so a restore never overwrites it.  The row carries the
+    organization identity, the purge ID the purge command records, and the purge
+    completion time recovery points are compared with.  ``effects_completed_at``
+    records when the purge's deferred file deletion completed; it stays null
+    while the effects are outstanding, so a media sync cannot treat a capture
+    between the purge and the retry as free of purged objects.  The organization
+    reference is a plain UUID, not a foreign key, because the organization row
+    is gone.
+
+    ``replay_pending`` is set on the known rows and on one reserved
+    restore-level row (the nil organization UUID) immediately before a database
+    restore replaces the database and cleared only after every recorded purge
+    is re-applied.  The reserved row exists even when no purge row is known, so
+    a purge first discovered after ``pg_restore`` still has a durable pending
+    state.  A restore that stops in between leaves the marker set, and the orgs
+    system check blocks a deploy until a retry clears it.
+
+    Control-plane model: purge-history records are tenancy-infrastructure, not
+    tenant-owned data.
+    """
+
+    tenant_excluded = (
+        "Control-plane model: purge-history records are tenancy-infrastructure, "
+        "not tenant-owned data."
+    )
+
+    purge_id = models.UUIDField(
+        unique=True,
+        editable=False,
+        verbose_name="purge ID",
+        help_text="The purge-authority intent ID this completed purge recorded.",
+    )
+    organization_id = models.UUIDField(
+        unique=True,
+        verbose_name="purged organization UUID",
+        help_text="The UUID of the purged organization (not a FK — the org row is gone).",
+    )
+    completed_at = models.DateTimeField(
+        help_text="When the purge's database transaction completed.",
+    )
+    effects_completed_at = models.DateTimeField(
+        blank=True,
+        null=True,
+        help_text="When the purge's deferred file effects completed; null while unproven.",
+    )
+    replay_pending = models.BooleanField(
+        default=False,
+        help_text=(
+            "Set before pg_restore and cleared after the recorded purges are "
+            "re-applied; a set value blocks deploy until a retry clears it."
+        ),
+    )
+
+    class Meta:
+        ordering = ["-completed_at"]
+
+    def __str__(self) -> str:
+        return (
+            f"Purge {self.purge_id} for org {self.organization_id} "
+            f"({self.completed_at:%Y-%m-%d %H:%M:%S})"
+        )
+
+
+class OrganizationRestoreAttempt(models.Model):
+    """Additive evidence for one destructive restore attempt.
+
+    The DR engine records one row before ``pg_restore`` and updates it when a
+    later step fails.  A target-database commit probe identifies whether the
+    archive's single transaction committed; the outcome is the evidence an
+    operator's reconciliation action reads.  The table is excluded from every
+    DR dump so ``pg_restore`` never replaces it, and the rows form the retry
+    chain for the current marker: a later attempt never erases an earlier
+    unresolved one; a fully successful retry records a finished ``committed`` or
+    ``unknown`` attempt ``superseded``, and the marker clearer removes the
+    completing and resolved rows.
+
+    Control-plane model: restore-attempt evidence is DR infrastructure, not
+    tenant-owned data.
+    """
+
+    tenant_excluded = (
+        "Control-plane model: restore-attempt evidence is DR infrastructure, "
+        "not tenant-owned data."
+    )
+
+    attempt_id = models.UUIDField(primary_key=True, editable=False)
+    started_at = models.DateTimeField()
+    finished_at = models.DateTimeField(blank=True, null=True)
+    source = models.CharField(max_length=512, blank=True, default="")
+    target_database = models.CharField(max_length=255, blank=True, default="")
+    cross_database = models.BooleanField(default=False)
+    forward = models.BooleanField(default=False)
+    probe_supported = models.BooleanField(default=False)
+    probe_name = models.CharField(max_length=255, blank=True, default="")
+    outcome = models.CharField(max_length=32, blank=True, default="")
+    detail = models.TextField(blank=True, default="")
+    probe_found = models.BooleanField(blank=True, null=True)
+    legacy_marker = models.BooleanField(default=False)
+    history = models.JSONField(blank=True, default=list)
+
+    class Meta:
+        ordering = ["-started_at"]
+
+    def __str__(self) -> str:
+        return f"Restore attempt {self.attempt_id} ({self.outcome or 'unknown'})"
+
+
+#: One constant per value ``OrganizationRestoreAttempt.outcome`` can hold.  The
+#: column stays a plain ``CharField`` until the migration release, so these are
+#: the only owner of the vocabulary and every writer derives from them.
+RESTORE_ATTEMPT_OUTCOME_PREPARING = "preparing"
+RESTORE_ATTEMPT_OUTCOME_STARTED = "started"
+RESTORE_ATTEMPT_OUTCOME_ROLLED_BACK = "rolled_back"
+RESTORE_ATTEMPT_OUTCOME_COMMITTED = "committed"
+RESTORE_ATTEMPT_OUTCOME_UNKNOWN = "unknown"
+RESTORE_ATTEMPT_OUTCOME_NOT_STARTED = "not_started"
+RESTORE_ATTEMPT_OUTCOME_COMPLETED = "completed"
+RESTORE_ATTEMPT_OUTCOME_SUPERSEDED = "superseded"
+
+#: Every value ``OrganizationRestoreAttempt.outcome`` can hold.
+RESTORE_ATTEMPT_OUTCOMES: frozenset[str] = frozenset(
+    {
+        RESTORE_ATTEMPT_OUTCOME_PREPARING,
+        RESTORE_ATTEMPT_OUTCOME_STARTED,
+        RESTORE_ATTEMPT_OUTCOME_ROLLED_BACK,
+        RESTORE_ATTEMPT_OUTCOME_COMMITTED,
+        RESTORE_ATTEMPT_OUTCOME_UNKNOWN,
+        RESTORE_ATTEMPT_OUTCOME_NOT_STARTED,
+        RESTORE_ATTEMPT_OUTCOME_COMPLETED,
+        RESTORE_ATTEMPT_OUTCOME_SUPERSEDED,
+    }
+)
+
+#: Outcomes that discharge an earlier attempt's recovery obligation.
+#: ``superseded`` is historical evidence: the completing restore proved its own
+#: replay under the lease and the earlier attempt finished as ``committed`` or
+#: ``unknown`` before it.
+#: ``committed``, ``unknown``, ``preparing`` and ``started`` stay unresolved
+#: until a restore supersedes them or an operator proves the rollback.
+RESOLVED_RESTORE_ATTEMPT_OUTCOMES: frozenset[str] = frozenset(
+    {
+        RESTORE_ATTEMPT_OUTCOME_ROLLED_BACK,
+        RESTORE_ATTEMPT_OUTCOME_COMPLETED,
+        RESTORE_ATTEMPT_OUTCOME_NOT_STARTED,
+        RESTORE_ATTEMPT_OUTCOME_SUPERSEDED,
+    }
+)
+
+#: Outcomes a later evidence writer must never overwrite.  A finisher that
+#: arrives after another restore completed or superseded this attempt loses
+#: the write at the database boundary instead of reviving the obligation.
+TERMINAL_RESTORE_ATTEMPT_OUTCOMES: frozenset[str] = frozenset(
+    {
+        RESTORE_ATTEMPT_OUTCOME_COMPLETED,
+        RESTORE_ATTEMPT_OUTCOME_SUPERSEDED,
+    }
+)
+
+
 class TenantModel(models.Model):
     """Abstract base for tenant-scoped models.
 
@@ -535,3 +698,100 @@ class TenantModel(models.Model):
     class Meta:
         abstract = True
         base_manager_name = "all_objects"
+
+
+def _normalized_update_fields(
+    update_fields: set[str] | list[str] | tuple[str, ...] | None,
+) -> set[str] | None:
+    """Return the caller's ``update_fields`` as a mutable set, or ``None``."""
+    return None if update_fields is None else set(update_fields)
+
+
+def _previous_publication_row(
+    instance: Any, update_fields: set[str] | None
+) -> dict[str, Any] | None:
+    """Return the stored slug and publication timestamp for an existing row."""
+    if instance.pk is None:
+        return None
+    if not (
+        update_fields is None or "slug" in update_fields or not instance.ever_published
+    ):
+        return None
+    return (
+        type(instance)
+        .all_objects.filter(pk=instance.pk)
+        .values("slug", "published_at")
+        .first()
+    )
+
+
+def _append_previous_slug(
+    instance: Any, previous_slug: str | None, update_fields: set[str] | None
+) -> None:
+    """Keep the stored slug in ``slug_history`` when the slug is being written.
+
+    A partial save that does not write ``slug`` must not record the in-memory
+    slug of an unsaved title as a history entry.
+    """
+    if update_fields is not None and "slug" not in update_fields:
+        return
+    if not previous_slug or previous_slug == instance.slug:
+        return
+    history = list(instance.slug_history or [])
+    if previous_slug in history:
+        return
+    history.append(previous_slug)
+    instance.slug_history = history
+    if update_fields is not None:
+        update_fields.add("slug_history")
+
+
+def _apply_publication_markers(
+    instance: Any,
+    previous_published_at: datetime | None,
+    update_fields: set[str] | None,
+    published_value: str,
+) -> None:
+    """Set the first-publish timestamp and the durable publication marker."""
+    if instance.status == published_value:
+        if not instance.published_at:
+            instance.published_at = timezone.now()
+            if update_fields is not None:
+                update_fields.add("published_at")
+        if not instance.ever_published:
+            instance.ever_published = True
+            if update_fields is not None:
+                update_fields.add("ever_published")
+
+    # A pre-marker row carries its publication timestamp but not the marker.
+    if not instance.ever_published and (
+        instance.published_at is not None or previous_published_at is not None
+    ):
+        instance.ever_published = True
+        if update_fields is not None:
+            update_fields.add("ever_published")
+
+
+def prepare_publication_state(
+    instance: Any,
+    update_fields: set[str] | list[str] | tuple[str, ...] | None,
+    *,
+    published_value: str,
+) -> set[str] | None:
+    """Apply shared slug-history and publication bookkeeping before a save.
+
+    Tenant content models (blog posts, listings) keep every previous slug for
+    a permanent redirect and record the first publish once.  The instance must
+    expose ``pk``, ``slug``, ``slug_history``, ``status``, ``published_at``,
+    ``ever_published``, and an ``all_objects`` manager.  Returns the normalized
+    ``update_fields`` set, or ``None`` when the caller did not pass one.
+    """
+    normalized = _normalized_update_fields(update_fields)
+    previous = _previous_publication_row(instance, normalized)
+    previous_slug = previous["slug"] if previous else None
+    previous_published_at = previous["published_at"] if previous else None
+    _append_previous_slug(instance, previous_slug, normalized)
+    _apply_publication_markers(
+        instance, previous_published_at, normalized, published_value
+    )
+    return normalized

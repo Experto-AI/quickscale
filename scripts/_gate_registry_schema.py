@@ -29,12 +29,14 @@ from _gate_registry_metadata import (
     _validate_makefile_help_metadata,
     _validate_publish_metadata,
 )
+from _gate_registry_packages import _validate_packages
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 
 _TRIGGER_INPUTS_CONTRACT = (
-    "trigger_inputs is the ordered, bidirectional E2E allowlist partition; "
-    "it never controls whether a gate runs"
+    "trigger_inputs is each gate's declared ordered input paths; "
+    "it never controls whether a gate runs in make check or CI, but make "
+    "check-fast may skip a gate whose inputs did not change"
 )
 
 _KNOWN_CONTEXTS: frozenset[str] = frozenset(
@@ -43,11 +45,14 @@ _KNOWN_CONTEXTS: frozenset[str] = frozenset(
         "local-parallel",
         "hosted",
         "publish",
-        "e2e-trigger",
     }
 )
 
-_TOP_LEVEL_KEYS: frozenset[str] = frozenset({"schema_version", "description", "contexts", "gates"})
+_REQUIRED_TOP_LEVEL_KEYS: frozenset[str] = frozenset(
+    {"schema_version", "description", "contexts", "gates"}
+)
+# packages is optional so legacy registries and their schema fixtures stay valid.
+_TOP_LEVEL_KEYS: frozenset[str] = _REQUIRED_TOP_LEVEL_KEYS | {"packages"}
 
 _GATE_KEYS: frozenset[str] = frozenset(
     {
@@ -128,7 +133,7 @@ def _validate_top_level_keys(data: dict[str, Any]) -> None:
             "",
             f"unknown top-level key(s): {', '.join(sorted(top_unknown))}",
         )
-    top_missing = _TOP_LEVEL_KEYS - set(data.keys())
+    top_missing = _REQUIRED_TOP_LEVEL_KEYS - set(data.keys())
     if top_missing:
         raise SchemaValidationError(
             "registry",
@@ -429,6 +434,26 @@ def _validate_make_recipe(gate: dict[str, Any], i: int, gid: str, bindings: dict
         )
 
 
+def _validate_publish_membership(rc: list[str], i: int, gid: str) -> None:
+    """
+    Require the publish context for every gate required locally and hosted.
+
+    ``release_gates_policy.md`` §Publish-Path Gate Coverage makes publish a
+    full-coverage context: a gate that runs locally and in hosted CI must also
+    re-verify on the irreversible publication path.  Single-context gates and
+    publish-only release checks keep their declared membership.
+    """
+    local_contexts = {"local-serial", "local-parallel"} & set(rc)
+    if not local_contexts or "hosted" not in rc or "publish" in rc:
+        return
+    raise SchemaValidationError(
+        "registry",
+        f"gates[{i}].required_contexts",
+        f"gate[{i}] ({gid}) declares local and hosted contexts but not publish; "
+        "release_gates_policy.md requires the publish context for every local+hosted gate",
+    )
+
+
 def _validate_local_membership(rc: list[str], bindings: dict[str, Any], i: int, gid: str) -> None:
     """
     Require local-context gates to be executable by the local runner.
@@ -527,6 +552,7 @@ def _validate_gate_entry(
     gid = _validate_gate_id(gate, i, index)
     _validate_gate_description(gate, i, gid)
     rc = _validate_required_contexts(gate, i, gid, known_contexts)
+    _validate_publish_membership(rc, i, gid)
     bindings = _validate_gate_bindings(gate, i, gid)
     _register_binding_collisions(bindings, i, gid, index)
     _validate_make_recipe(gate, i, gid, bindings)
@@ -654,6 +680,7 @@ def _validate_registry(data: dict[str, Any]) -> list[dict[str, Any]]:
     _validate_top_level_keys(data)
     _validate_schema_version(data)
     _validate_registry_description(data)
+    _validate_packages(data)
     known_contexts = _validate_contexts(data["contexts"])
     gates = _require_gates(data["gates"])
     seen_ids = _validate_gate_entries(gates, known_contexts)

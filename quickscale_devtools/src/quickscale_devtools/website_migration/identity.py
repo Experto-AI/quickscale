@@ -31,6 +31,7 @@ def _identity_replacements(
     package_replacements: tuple[IdentityReplacement, ...] = (
         (f"{source.package}_app_password", f"{target.package}_app_password", "package"),
         (f"{source.package}_app", f"{target.package}_app", "package"),
+        (f"{source.package}_prodlocal", f"{target.package}_prodlocal", "package"),
         (f"{source.package}-frontend", f"{target.package}-frontend", "package"),
         (source.package, target.package, "package"),
     )
@@ -38,6 +39,12 @@ def _identity_replacements(
         (f"{source.slug}_frontend", f"{target.slug}_frontend", "slug"),
         (f"{source.slug}_backend", f"{target.slug}_backend", "slug"),
         (f"{source.slug}_db", f"{target.slug}_db", "slug"),
+        (
+            f"{source.slug}-prod-local-predeploy",
+            f"{target.slug}-prod-local-predeploy",
+            "slug",
+        ),
+        (f"{source.slug}-prod-local", f"{target.slug}-prod-local", "slug"),
         (f":-{source.slug}", f":-{target.slug}", "slug"),
         (source.slug, target.slug, "slug"),
     )
@@ -104,7 +111,7 @@ _IDENTITY_LINE_RULES: dict[
     ".env": ((re.compile(r"^\s*DATABASE_URL="), ("package",)),),
     ".env.example": (
         (
-            re.compile(r"^\s*#?\s*(?:DATABASE_URL|RUNTIME_DATABASE_URL)="),
+            re.compile(r"^\s*#?\s*(?:DATABASE_URL|QS_RUNTIME_DB_URL)="),
             ("package",),
         ),
     ),
@@ -112,11 +119,26 @@ _IDENTITY_LINE_RULES: dict[
         (re.compile(r"--cov=|DJANGO_SETTINGS_MODULE"), ("package",)),
     ),
     "manage.py": ((re.compile(r"DJANGO_SETTINGS_MODULE"), ("package",)),),
+    "Makefile": (
+        (
+            re.compile(
+                r"^\s*(?:PROD_LOCAL_IMAGE \?=|predeploy_container=|serve_container=)"
+            ),
+            ("slug",),
+        ),
+        (
+            re.compile(
+                r"^PROD_LOCAL_DB \?=|must not be the development database"
+                r'|prod_local_db" = "'
+            ),
+            ("package",),
+        ),
+    ),
     "docker-compose.yml": (
         (
             re.compile(
                 r"POSTGRES_DB:|psql\s.+\s-d\s|DJANGO_SETTINGS_MODULE="
-                r"|DATABASE_URL="
+                r"|DATABASE_URL=|QS_RUNTIME_DB_URL="
             ),
             ("package",),
         ),
@@ -132,6 +154,7 @@ _IDENTITY_LINE_RULES: dict[
         (
             re.compile(
                 r"--cov=|poetry run mypy\s|DATABASE_URL=postgresql://"
+                r"|QS_RUNTIME_DB_URL=postgresql://"
                 r"|Main Django project package|DJANGO_SETTINGS_MODULE="
             ),
             ("package",),
@@ -149,8 +172,8 @@ _IDENTITY_LINE_RULES: dict[
             re.compile(
                 r"\|\s*`[A-Za-z_][A-Za-z0-9_]*_app`\s*\|"
                 r"|creates the `|CREATE ROLE\s|GRANT .+ TO\s"
-                r"|RUNTIME_DATABASE_URL=postgresql://|^\\c\s"
-                r"|rolname\s*=|Expected:\s"
+                r"|QS_RUNTIME_DB_URL=postgresql://|^\\c\s"
+                r"|rolname\s*=|Expected:\s|DJANGO_SETTINGS_MODULE="
             ),
             ("package",),
         ),
@@ -192,16 +215,13 @@ _IDENTITY_LINE_RULES: dict[
     "templates/500.html": ((re.compile(r"\btitle\b", re.IGNORECASE), ("slug",)),),
     "templates/base.html": (
         (
-            re.compile(r"<title>|qs-topbar-brand|&copy;", re.IGNORECASE),
+            re.compile(
+                r"<title>|qs-topbar-brand|qs_header_brand|&copy;", re.IGNORECASE
+            ),
             ("slug",),
         ),
     ),
-    "templates/index.html": (
-        (
-            re.compile(r"<title>|<meta\s+name=[\"']description|projectName\s*:"),
-            ("slug",),
-        ),
-    ),
+    "templates/dashboard.html": ((re.compile(r"Welcome to\s|<title>"), ("slug",)),),
     "templates/social/link_tree.html": (
         (re.compile(r"\{%\s*block title|projectName\s*:"), ("slug",)),
     ),
@@ -225,7 +245,7 @@ _IDENTITY_LINE_RULES: dict[
         (
             re.compile(
                 r"\.settings\.base\.|ROOT_URLCONF\s*=|\.context_processors\."
-                r"|WSGI_APPLICATION\s*=|POSTGRES_DB|RUNTIME_DB_ROLE"
+                r"|WSGI_APPLICATION\s*=|POSTGRES_DB|QS_RUNTIME_DB_ROLE"
                 r"|DATABASE_NAME\s*=|LOGGER\s*="
                 r'|^\s*["\'][A-Za-z_][A-Za-z0-9_]*["\']\s*:\s*\{\s*$'
             ),
@@ -268,6 +288,64 @@ _IDENTITY_LINE_RULES: dict[
     ),
 }
 
+#: Generated prose lines whose only identity text is a slug slot.  The line
+#: rules replace every identity token on a matching line, so a fixed prose word
+#: that equals a project slug (a project named ``starter``) would be rewritten;
+#: these patterns name the slot instead and leave the surrounding prose alone.
+_GENERATED_SLUG_SLOT_PATTERNS: dict[str, tuple[str, ...]] = {
+    "views.py": (
+        r'(?P<prefix>"Welcome to ){slug}(?=")',
+        r"(?P<prefix>The starter dashboard for ){slug}(?=\.)",
+    ),
+    "tests/test_example.py": (r"(?P<prefix><title>Welcome to ){slug}(?=</title>)",),
+}
+
+
+def _replace_generated_slug_slots(
+    text: str,
+    *,
+    relative_path: str,
+    source: ProjectIdentity,
+    target: ProjectIdentity,
+) -> str:
+    """Replace only the generated slug slots on prose-bearing lines."""
+    for template in _GENERATED_SLUG_SLOT_PATTERNS.get(relative_path, ()):
+        text = re.sub(
+            template.replace("{slug}", re.escape(source.slug)),
+            lambda match: f"{match.group('prefix')}{target.slug}",
+            text,
+        )
+    return text
+
+
+_DOCKERIGNORE_PACKAGE_LINE = re.compile(
+    r"^(?P<package>[A-Za-z0-9_-]+)/(?:(?:settings/)?(?:settings\.ini|\.env))$"
+)
+
+
+def _replace_dockerignore_identity(
+    text: str,
+    *,
+    source: ProjectIdentity,
+    target: ProjectIdentity,
+) -> str:
+    """Replace only the leading package component of a .dockerignore path line.
+
+    The fixed ``settings/`` segment and the ``settings.ini``/``.env`` filenames
+    can equal a valid package name, so a line-wide identity substitution would
+    rewrite those fixed components too and drop the local-settings exclusions
+    from the Docker build context.
+    """
+    lines = text.splitlines(keepends=True)
+    for index, line in enumerate(lines):
+        stripped = line.rstrip("\r\n")
+        ending = line[len(stripped) :]
+        match = _DOCKERIGNORE_PACKAGE_LINE.fullmatch(stripped)
+        if match is None or match.group("package") != source.package:
+            continue
+        lines[index] = f"{target.package}{stripped[len(source.package) :]}{ending}"
+    return "".join(lines)
+
 
 def _replace_identity_fields_for_path(
     text: str,
@@ -277,6 +355,8 @@ def _replace_identity_fields_for_path(
     target: ProjectIdentity,
 ) -> str:
     """Rewrite only generated fields that structurally carry project identity."""
+    if relative_path == ".dockerignore":
+        return _replace_dockerignore_identity(text, source=source, target=target)
     rules = _IDENTITY_LINE_RULES.get(relative_path, ())
     lines = text.splitlines(keepends=True)
     for index, line in enumerate(lines):
@@ -307,6 +387,12 @@ def _replace_identity_text_for_path(
     target: ProjectIdentity,
 ) -> str:
     """Apply path-specific slug/package semantics to one generated-project file."""
+    text = _replace_generated_slug_slots(
+        text,
+        relative_path=relative_path,
+        source=source,
+        target=target,
+    )
     if relative_path in {"start.sh", "Dockerfile"}:
         suffix = (
             r"\.wsgi\b" if relative_path == "start.sh" else r"\.settings\.production\b"

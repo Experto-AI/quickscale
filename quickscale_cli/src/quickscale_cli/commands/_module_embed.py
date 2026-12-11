@@ -29,6 +29,7 @@ import quickscale_core.utils.git_naming as _git_naming
 import quickscale_core.utils.git_tags as _git_tags
 import quickscale_core.utils.git_repo as _git_repo
 import quickscale_cli.commands.module_output as _module_output
+import quickscale_cli.utils.module_provenance as _module_provenance
 import quickscale_core.utils.poetry_env as _poetry_env
 import quickscale_cli.utils._dependency_sync_ops as _dependency_sync_ops
 import quickscale_cli.utils._dependency_io as _dependency_io
@@ -65,10 +66,32 @@ def _record_embed_provenance(
     success: bool,
     provenance: ModuleEmbedProvenance | None,
     provenance_sink: list[ModuleEmbedProvenance] | None,
+    *,
+    project_path: Path,
 ) -> None:
-    """Append successful apply provenance to the caller-owned sink."""
-    if success and provenance is not None and provenance_sink is not None:
-        provenance_sink.append(provenance)
+    """Append verified apply provenance to the caller-owned sink.
+
+    A resolved embed ref is recorded only when the local project can prove it:
+    the split commit is present, or a local squash commit carries the matching
+    ``git-subtree-split``/``git-subtree-dir`` pair.  An unprovable ref is
+    refused with a warning instead of becoming applied state.
+    """
+    if not success or provenance is None or provenance_sink is None:
+        return
+    if not _module_provenance.verify_local_module_ref(
+        project_path,
+        provenance.module_name,
+        provenance.source_ref,
+    ):
+        click.secho(
+            "⚠️  Not recording embed provenance for module "
+            f"'{provenance.module_name}': the resolved ref "
+            f"{provenance.source_ref[:12]} has no local split object or "
+            "matching subtree trailer.",
+            fg="yellow",
+        )
+        return
+    provenance_sink.append(provenance)
 
 
 def _cleanup_failed_apply_embed_if_needed(
@@ -290,7 +313,7 @@ def embed_module(
 
         os.chdir(project_path)
 
-        # CR-SA94-REV-A-003: Run read-only theme preflight before any
+        # Run read-only theme preflight before any
         # git, remote, auth, subtree, filesystem, or state mutation.
         # This rejects retired-theme / malformed-source projects before
         # any probe or mutation occurs.  The shared
@@ -374,7 +397,12 @@ def embed_module(
             execution_mode=execution_mode,
         )
 
-        _record_embed_provenance(success, provenance, provenance_sink)
+        _record_embed_provenance(
+            success,
+            provenance,
+            provenance_sink,
+            project_path=project_path,
+        )
 
         return success
 
@@ -489,11 +517,11 @@ def _sync_module_dependencies(
 
     Accepts a dict of ``{module_name: options_or_none}`` so that shared
     dependencies across multiple installed modules are resolved to the
-    highest compatible version floor during repinning (SA9.1-REV-004).
+    highest compatible version floor during repinning.
 
     Uses repin mode so that existing path-style or out-of-range entries
-    from pre-SA9.1 applies are corrected to the bounded range from the
-    updated module manifest (REV-001).
+    from older applies are corrected to the bounded range from the
+    updated module manifest.
     """
     click.echo("\n📦 Syncing dependency entries...")
 

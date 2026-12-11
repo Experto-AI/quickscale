@@ -17,9 +17,9 @@ OWNER_LABEL="label=com.quickscale.owner=quickscale"
 LIFECYCLE_LABEL="label=com.quickscale.lifecycle=integration"
 
 MODULES=()
-DATABASE_KEYS=()
-DATABASE_NAMES=()
-DATABASE_MODULES=()
+DB_KEYS=()
+DB_NAMES=()
+DB_MODULES=()
 MAPPING_MODULES=()
 ROLE_NAME=""
 ROLE_FLAGS=()
@@ -96,7 +96,7 @@ load_inventory() {
 }
 
 profile_scope() {
-  local requested="${QS_PROVISION_SCOPE:-local_${BASHPID}}"
+  local requested="${_QS_PROVISION_SCOPE:-local_${BASHPID}}"
   [[ "$requested" =~ ^[a-z0-9][a-z0-9_-]{0,31}$ ]] || die "unsafe provision scope"
   SCOPE="$requested"
 }
@@ -108,14 +108,14 @@ build_profile() {
     *) die "unknown profile: $PROFILE" ;;
   esac
   load_inventory
-  DATABASE_KEYS=()
-  DATABASE_NAMES=()
-  DATABASE_MODULES=()
+  DB_KEYS=()
+  DB_NAMES=()
+  DB_MODULES=()
   MAPPING_MODULES=()
   ROLE_NAME=""
   ROLE_FLAGS=()
   ALLOW_BYPASS="0"
-  local hosted_names="${QS_PROVISION_HOSTED:-0}"
+  local hosted_names="${_QS_PROVISION_HOSTED:-0}"
   local prefix="test_quickscale"
   if [[ "$hosted_names" != 1 && "$hosted_names" != true ]]; then
     profile_scope
@@ -124,26 +124,26 @@ build_profile() {
 
   case "$PROFILE" in
     backups)
-      DATABASE_KEYS=(backups); DATABASE_NAMES=(test_quickscale_backups); DATABASE_MODULES=(backups)
+      DB_KEYS=(backups); DB_NAMES=(test_quickscale_backups); DB_MODULES=(backups)
       MAPPING_MODULES=(backups); ROLE_NAME=postgres
       ROLE_FLAGS=(SUPERUSER LOGIN CREATEDB INHERIT BYPASSRLS CREATEROLE)
       ;;
     client-only) ;;
     *)
-      DATABASE_KEYS=(smoke); DATABASE_NAMES=(test_quickscale_smoke); DATABASE_MODULES=(smoke)
+      DB_KEYS=(smoke); DB_NAMES=(test_quickscale_smoke); DB_MODULES=(smoke)
       if [[ "$hosted_names" != 1 && "$hosted_names" != true ]]; then
-        DATABASE_NAMES=("${prefix}_smoke")
+        DB_NAMES=("${prefix}_smoke")
       fi
       for item in "${MODULES[@]}"; do
         if [[ "$PROFILE" == isolation && "$item" == backups ]]; then
           continue
         fi
-        DATABASE_KEYS+=("$item")
-        DATABASE_MODULES+=("$item")
+        DB_KEYS+=("$item")
+        DB_MODULES+=("$item")
         if [[ "$hosted_names" == 1 || "$hosted_names" == true ]]; then
-          DATABASE_NAMES+=("test_quickscale_$item")
+          DB_NAMES+=("test_quickscale_$item")
         else
-          DATABASE_NAMES+=("${prefix}_${item}")
+          DB_NAMES+=("${prefix}_${item}")
         fi
       done
       case "$PROFILE" in
@@ -165,7 +165,7 @@ build_profile() {
       esac
       ;;
   esac
-  for item in "${DATABASE_NAMES[@]}"; do validate_identifier database "$item"; done
+  for item in "${DB_NAMES[@]}"; do validate_identifier database "$item"; done
   if [[ "$PROFILE" != client-only ]]; then
     validate_identifier role "$ROLE_NAME"
   fi
@@ -195,11 +195,11 @@ description_json() {
     "$(json_escape "$PROFILE")" "$(json_escape "$PYTHON")" "$(json_escape "$DISCOVERY_SHIM")" "$(json_escape "$DISCOVERY_SHIM")"
   json_string_array "${MODULES[@]}"
   printf '},"databases":['
-  for ((i=0; i<${#DATABASE_NAMES[@]}; i++)); do
+  for ((i=0; i<${#DB_NAMES[@]}; i++)); do
     $first || printf ','; first=false
-    printf '{"key":"%s","module":' "$(json_escape "${DATABASE_KEYS[$i]}")"
-    printf '%s' "$( [[ "${DATABASE_MODULES[$i]}" == smoke ]] && printf 'null' || printf '"%s"' "$(json_escape "${DATABASE_MODULES[$i]}")" )"
-    printf ',"name":"%s"}' "$(json_escape "${DATABASE_NAMES[$i]}")"
+    printf '{"key":"%s","module":' "$(json_escape "${DB_KEYS[$i]}")"
+    printf '%s' "$( [[ "${DB_MODULES[$i]}" == smoke ]] && printf 'null' || printf '"%s"' "$(json_escape "${DB_MODULES[$i]}")" )"
+    printf ',"name":"%s"}' "$(json_escape "${DB_NAMES[$i]}")"
   done
   printf '],"role":{"name":"%s","flags":' "$(json_escape "$ROLE_NAME")"
   json_string_array "${ROLE_FLAGS[@]}"
@@ -212,7 +212,7 @@ description_json() {
     for key in NAME USER HOST PORT; do
       $first || printf ','; first=false
       case "$key" in
-        NAME) database_name=""; for ((i=0; i<${#DATABASE_MODULES[@]}; i++)); do [[ "${DATABASE_MODULES[$i]}" == "$module" ]] && database_name="${DATABASE_NAMES[$i]}"; done; value="$database_name" ;;
+        NAME) database_name=""; for ((i=0; i<${#DB_MODULES[@]}; i++)); do [[ "${DB_MODULES[$i]}" == "$module" ]] && database_name="${DB_NAMES[$i]}"; done; value="$database_name" ;;
         USER) value="$ROLE_NAME" ;;
         HOST) value="${PGHOST_VALUE:-localhost}" ;;
         PORT) value="${PGPORT_VALUE:-5432}" ;;
@@ -222,7 +222,7 @@ description_json() {
   done
   if [[ "$PROFILE" != client-only && "$PROFILE" != backups ]]; then
     $first || printf ','
-    printf '"QUICKSCALE_ALLOW_BYPASSRLS":"%s"' "$ALLOW_BYPASS"
+    printf '"QS_ALLOW_BYPASSRLS":"%s"' "$ALLOW_BYPASS"
   fi
   printf '},"endpoint":{"host":"%s","port":"%s"}}\n' \
     "$(json_escape "${PGHOST_VALUE:-localhost}")" "$(json_escape "${PGPORT_VALUE:-5432}")"
@@ -245,16 +245,23 @@ export_environment() {
     env_prefix="QS_${module^^}_DB"
     for key in NAME USER HOST PORT; do
       case "$key" in
-        NAME) database_name=""; for ((i=0; i<${#DATABASE_MODULES[@]}; i++)); do [[ "${DATABASE_MODULES[$i]}" == "$module" ]] && database_name="${DATABASE_NAMES[$i]}"; done; value="$database_name" ;;
+        NAME) database_name=""; for ((i=0; i<${#DB_MODULES[@]}; i++)); do [[ "${DB_MODULES[$i]}" == "$module" ]] && database_name="${DB_NAMES[$i]}"; done; value="$database_name" ;;
         USER) value="$ROLE_NAME" ;;
         HOST) value="$PGHOST_VALUE" ;;
         PORT) value="$PGPORT_VALUE" ;;
       esac
       export "${env_prefix}_${key}=$value"
+      # Tooling view of the backups connection (naming N10): the Makefile's
+      # coverage phase reads _QS_* so repo tooling never consumes a product
+      # QS_* name.  The product mapping above stays authoritative for the
+      # backups test settings.
+      if [[ "$module" == backups ]]; then
+        export "_QS_BACKUPS_DB_${key}=$value"
+      fi
     done
   done
   if [[ "$PROFILE" != client-only && "$PROFILE" != backups ]]; then
-    export QUICKSCALE_ALLOW_BYPASSRLS="$ALLOW_BYPASS"
+    export QS_ALLOW_BYPASSRLS="$ALLOW_BYPASS"
   fi
 }
 
@@ -264,7 +271,7 @@ validate_environment() {
     env_prefix="QS_${module^^}_DB"
     for key in NAME USER HOST PORT; do
       case "$key" in
-        NAME) database_name=""; for ((i=0; i<${#DATABASE_MODULES[@]}; i++)); do [[ "${DATABASE_MODULES[$i]}" == "$module" ]] && database_name="${DATABASE_NAMES[$i]}"; done; expected="$database_name" ;;
+        NAME) database_name=""; for ((i=0; i<${#DB_MODULES[@]}; i++)); do [[ "${DB_MODULES[$i]}" == "$module" ]] && database_name="${DB_NAMES[$i]}"; done; expected="$database_name" ;;
         USER) expected="$ROLE_NAME" ;;
         HOST) expected="$PGHOST_VALUE" ;;
         PORT) expected="$PGPORT_VALUE" ;;
@@ -275,7 +282,7 @@ validate_environment() {
     done
   done
   if [[ "$PROFILE" != client-only && "$PROFILE" != backups ]]; then
-    [[ "${QUICKSCALE_ALLOW_BYPASSRLS-}" == "$ALLOW_BYPASS" ]] || die "QUICKSCALE_ALLOW_BYPASSRLS does not match the validated PostgreSQL profile"
+    [[ "${QS_ALLOW_BYPASSRLS-}" == "$ALLOW_BYPASS" ]] || die "QS_ALLOW_BYPASSRLS does not match the validated PostgreSQL profile"
   fi
 }
 
@@ -334,7 +341,7 @@ write_lease() {
     "$mode" "$PROFILE" "$endpoint_host" "$endpoint_port" "$SCOPE" "$CONTAINER_ID" "$$" "$DESCRIPTION_DIGEST" "$LEASE_TOKEN" > "$LEASE_FILE"
   chmod 600 "$LEASE_FILE"
   umask "$previous_umask"
-  export QUICKSCALE_POSTGRES_LEASE="$LEASE_FILE" QUICKSCALE_POSTGRES_LEASE_TOKEN="$LEASE_TOKEN"
+  export _QS_POSTGRES_LEASE="$LEASE_FILE" _QS_POSTGRES_LEASE_TOKEN="$LEASE_TOKEN"
 }
 
 read_lease_value() {
@@ -360,7 +367,7 @@ is_live_ancestor() {
 }
 
 validate_lease() {
-  local file="${QUICKSCALE_POSTGRES_LEASE:-}" token="${QUICKSCALE_POSTGRES_LEASE_TOKEN:-}"
+  local file="${_QS_POSTGRES_LEASE:-}" token="${_QS_POSTGRES_LEASE_TOKEN:-}"
   [[ -n "$file" && -f "$file" && ! -L "$file" ]] || die "malformed or stale PostgreSQL lease"
   local dir; dir=$(dirname -- "$file")
   [[ "$(stat -c '%a' "$dir")" == 700 && "$(stat -c '%a' "$file")" == 600 ]] || die "PostgreSQL lease permissions are unsafe"
@@ -384,7 +391,7 @@ validate_lease() {
 }
 
 validate_hosted_lease() {
-  local file="${QUICKSCALE_POSTGRES_LEASE:-}" token="${QUICKSCALE_POSTGRES_LEASE_TOKEN:-}"
+  local file="${_QS_POSTGRES_LEASE:-}" token="${_QS_POSTGRES_LEASE_TOKEN:-}"
   [[ "${GITHUB_ACTIONS:-}" == true && -n "${RUNNER_TEMP:-}" ]] || die "hosted lease requires GitHub Actions"
   [[ -n "$file" && -f "$file" && ! -L "$file" && "$file" == "$RUNNER_TEMP"/* ]] || die "malformed hosted PostgreSQL lease"
   local dir; dir=$(dirname -- "$file")
@@ -428,8 +435,8 @@ provision_databases() {
   local i database module
   [[ "$PROFILE" != client-only ]] || return 0
   provision_role
-  for ((i=0; i<${#DATABASE_NAMES[@]}; i++)); do
-    database="${DATABASE_NAMES[$i]}"; module="${DATABASE_MODULES[$i]}"
+  for ((i=0; i<${#DB_NAMES[@]}; i++)); do
+    database="${DB_NAMES[$i]}"; module="${DB_MODULES[$i]}"
     psql_run postgres "SELECT format('CREATE DATABASE %I', :'db_name') WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'db_name') \\gexec" "db_name=$database"
     psql_run postgres "SELECT format('ALTER DATABASE %I OWNER TO %I', :'db_name', :'role_name') \\gexec" "db_name=$database" "role_name=$ROLE_NAME"
     psql_run "$database" "SELECT format('GRANT USAGE ON SCHEMA public TO %I', :'role_name') \\gexec" "role_name=$ROLE_NAME"
@@ -450,12 +457,17 @@ append_github_env() {
     # The BYPASSRLS profile prepares a privileged role, but only the consumer
     # test step may authorize its use.  Never widen that exact-"1" escape hatch
     # to every later step in the hosted job through GITHUB_ENV.
-    if [[ "$PROFILE" == bypassrls && "$key" == QUICKSCALE_ALLOW_BYPASSRLS ]]; then
+    if [[ "$PROFILE" == bypassrls && "$key" == QS_ALLOW_BYPASSRLS ]]; then
       continue
     fi
     printf '%s=%s\n' "$key" "$value" >> "$env_file"
   done < <(description_json | "$PYTHON" -c 'import json,sys; d=json.load(sys.stdin); print("\n".join(f"{k}={v}" for k,v in d["environment"].items()))')
-  printf 'QUICKSCALE_POSTGRES_LEASE=%s\nQUICKSCALE_POSTGRES_LEASE_TOKEN=%s\n' "$LEASE_FILE" "$LEASE_TOKEN" >> "$env_file"
+  # A hosted consumer needs the same explicit markers the local ``run`` path
+  # exports for its child: the profile whose hosted names were provisioned, the
+  # verified lease token, and the hosted-name switch ``describe`` must reuse.
+  printf '_QS_PROVISION_HOSTED=1\n_QS_POSTGRES_PROFILE=%s\n_QS_POSTGRES_LEASE_VALIDATED=%s\n' \
+    "$PROFILE" "$LEASE_TOKEN" >> "$env_file"
+  printf '_QS_POSTGRES_LEASE=%s\n_QS_POSTGRES_LEASE_TOKEN=%s\n' "$LEASE_FILE" "$LEASE_TOKEN" >> "$env_file"
 }
 
 cleanup() {
@@ -539,9 +551,9 @@ run_local() {
   provision_databases
   (( $# > 0 )) || die "run requires a child command after --"
   command -v setsid >/dev/null 2>&1 || die "setsid is required for isolated child process groups"
-  export QUICKSCALE_POSTGRES_LEASE_VALIDATED="$LEASE_TOKEN"
-  export QUICKSCALE_POSTGRES_PROFILE="$PROFILE"
-  export QS_PROVISION_SCOPE="$SCOPE"
+  export _QS_POSTGRES_LEASE_VALIDATED="$LEASE_TOKEN"
+  export _QS_POSTGRES_PROFILE="$PROFILE"
+  export _QS_PROVISION_SCOPE="$SCOPE"
   # A Make recipe can inherit SIGINT as ignored.  ``setsid`` deliberately
   # preserves that disposition, which would make an otherwise independent
   # child immune to the signal group used by this lifecycle.  Reset the three
@@ -724,13 +736,13 @@ main() {
   [[ "$operation" == describe || -z "$format" ]] || die 'only describe accepts --format'
   if [[ "$operation" == hosted-setup ]]; then
     [[ "${GITHUB_ACTIONS:-}" == true ]] || die 'hosted-setup is GitHub-only'
-    QS_PROVISION_HOSTED=1; export QS_PROVISION_HOSTED
+    _QS_PROVISION_HOSTED=1; export _QS_PROVISION_HOSTED
   fi
   build_profile "$profile"
   case "$operation" in
     describe) description_json ;;
     hosted-setup)
-      if [[ -n "${QUICKSCALE_POSTGRES_LEASE:-}" ]]; then
+      if [[ -n "${_QS_POSTGRES_LEASE:-}" ]]; then
         validate_hosted_lease
         exit 0
       fi
@@ -743,11 +755,11 @@ main() {
       append_github_env
       ;;
     run)
-      if [[ -n "${QUICKSCALE_POSTGRES_LEASE:-}" ]]; then
+      if [[ -n "${_QS_POSTGRES_LEASE:-}" ]]; then
         validate_lease
         export_environment
-        export QUICKSCALE_POSTGRES_LEASE_VALIDATED="$QUICKSCALE_POSTGRES_LEASE_TOKEN"
-        export QUICKSCALE_POSTGRES_PROFILE="$PROFILE"
+        export _QS_POSTGRES_LEASE_VALIDATED="$_QS_POSTGRES_LEASE_TOKEN"
+        export _QS_POSTGRES_PROFILE="$PROFILE"
         ((${#command_args[@]} > 0)) || die 'run requires a child command after --'
         exec "${command_args[@]}"
       fi

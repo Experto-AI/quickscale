@@ -113,19 +113,24 @@ assert not any(name.startswith("quickscale_core.dr_engine") for name in sys.modu
 class TestSocialManifestMount:
     """Rule 7: social's mount lives only in the manifest."""
 
-    def test_manifest_owns_the_social_mount(self) -> None:
-        """The manifest's url_includes is the mount's only home."""
+    def test_manifest_owns_the_social_mounts(self) -> None:
+        """The manifest's include projections are the mounts' only home."""
         spec = build_generic_manifest_spec("social", {})
 
+        assert spec.pre_home_url_includes == (
+            ("social/", "quickscale_modules_social.urls"),
+        )
         assert spec.url_includes == (
             ("_quickscale/social/", "quickscale_managed.social_urls"),
         )
-        assert spec.pre_home_url_includes == ()
 
     def test_adapter_qualifies_the_manifest_include(self) -> None:
         """The adapter supplies the project package the manifest cannot know."""
         spec = _social_manifest_adapter({}, project_package="myapp")
 
+        assert spec.pre_home_url_includes == (
+            ("social/", "quickscale_modules_social.urls"),
+        )
         assert spec.url_includes == (
             ("_quickscale/social/", "myapp.quickscale_managed.social_urls"),
         )
@@ -135,7 +140,7 @@ class TestSocialManifestMount:
         mounts none of the module's public URLs."""
         spec = _social_manifest_adapter({"enabled": False}, project_package="myapp")
 
-        assert spec.settings["QUICKSCALE_SOCIAL_ENABLED"] is False
+        assert spec.settings["QS_SOCIAL_ENABLED"] is False
         assert spec.apps == ("quickscale_modules_social",)
         assert spec.url_includes == ()
         assert spec.pre_home_url_includes == ()
@@ -164,7 +169,12 @@ class TestSocialManifestMount:
             )
 
     def test_absolute_include_target_fails_closed(self) -> None:
-        """A target outside the managed package is refused, not qualified."""
+        """The managed transport qualifier accepts only the rendered URLconf.
+
+        The module's own page URLconf is declared through the manifest's
+        ``pre_home_url_includes`` projection instead, so passing it here is a
+        wiring mistake rather than a valid transport mount.
+        """
         with pytest.raises(ValueError, match="managed URLconf social renders"):
             _qualify_managed_url_includes(
                 (("_quickscale/social/", "quickscale_modules_social.urls"),),
@@ -225,14 +235,12 @@ class TestSocialManifestAdapterEmbedFiltering:
             project_package="myapp",
         )
 
-        assert spec.settings["QUICKSCALE_SOCIAL_PROVIDER_ALLOWLIST"] == [
+        assert spec.settings["QS_SOCIAL_PROVIDER_ALLOWLIST"] == [
             "youtube",
             "linkedin",
             "x",
         ]
-        assert spec.settings["QUICKSCALE_SOCIAL_EMBED_PROVIDER_ALLOWLIST"] == [
-            "youtube"
-        ]
+        assert spec.settings["QS_SOCIAL_EMBED_PROVIDER_ALLOWLIST"] == ["youtube"]
 
     def test_empty_embed_allowlist_when_no_providers_support_embeds(self) -> None:
         """When no provider supports embeds, the embed allowlist is empty."""
@@ -241,7 +249,7 @@ class TestSocialManifestAdapterEmbedFiltering:
             project_package="myapp",
         )
 
-        assert spec.settings["QUICKSCALE_SOCIAL_EMBED_PROVIDER_ALLOWLIST"] == []
+        assert spec.settings["QS_SOCIAL_EMBED_PROVIDER_ALLOWLIST"] == []
 
 
 class TestSocialManifestAdapterRendererIdReplacement:
@@ -289,6 +297,35 @@ class TestSocialManifestAdapterRendererIdReplacement:
             links_per_page=24,
             embeds_per_page=12,
         )
+
+    def test_enabled_hook_keeps_the_server_rendered_page_mount(self) -> None:
+        """An enabled module keeps the manifest-declared public page mount."""
+        hook = _build_social_post_hook("myapp")
+        spec = ModuleWiringSpec(
+            pre_home_url_includes=(("social/", "quickscale_modules_social.urls"),),
+            url_includes=(("_quickscale/social/", "quickscale_managed.social_urls"),),
+            managed_files=_managed_files(),
+        )
+
+        result = hook(spec, ResolvedOptions(_resolved()))
+
+        assert result.pre_home_url_includes == (
+            ("social/", "quickscale_modules_social.urls"),
+        )
+
+    def test_disabled_hook_drops_the_server_rendered_page_mount(self) -> None:
+        """A switched-off module mounts none of its public pages."""
+        hook = _build_social_post_hook("myapp")
+        spec = ModuleWiringSpec(
+            pre_home_url_includes=(("social/", "quickscale_modules_social.urls"),),
+            url_includes=(("_quickscale/social/", "quickscale_managed.social_urls"),),
+            managed_files=_managed_files(),
+        )
+
+        result = hook(spec, ResolvedOptions(_resolved(enabled=False)))
+
+        assert result.pre_home_url_includes == ()
+        assert result.url_includes == ()
 
     def test_unknown_renderer_id_skipped(self) -> None:
         """A renderer ID not in the dispatch table must be skipped."""

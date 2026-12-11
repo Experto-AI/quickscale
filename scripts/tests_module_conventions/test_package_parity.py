@@ -4,7 +4,8 @@ Behavioral controls for the ``rules_package`` split (SA267).
 The public-surface scan, the legacy-name checks, the management-command
 analysis, the service-surface scan, and rules 11/15/16/18 live in private
 siblings (``_package_surfaces``, ``_package_legacy``, ``_package_commands``,
-``_package_services``, ``_package_files``) behind the ``rules_package`` facade.
+``_package_services``, ``_package_files``, ``_package_tenant_evidence``) behind the
+``rules_package`` facade.
 SA267 has closed, so SA279 retired the pre-split surface pins; these controls
 keep the split's structural invariants and the exact ordered findings of
 representative corpora captured from the pre-split module, so a later change
@@ -29,6 +30,7 @@ from scripts.module_conventions import (
     _package_pyproject,
     _package_services,
     _package_surfaces,
+    _package_tenant_evidence,
     rules_package,
 )
 from scripts.module_conventions.rules_identity import RULE_37_ALLOWED_LITERAL_FILES
@@ -47,6 +49,7 @@ SPLIT_SIBLINGS = {
     "_package_pyproject": _package_pyproject,
     "_package_services": _package_services,
     "_package_surfaces": _package_surfaces,
+    "_package_tenant_evidence": _package_tenant_evidence,
 }
 
 
@@ -162,8 +165,7 @@ CASE_BUILDERS = {
         _with_files(
             _golden_module(),
             views=(
-                "from django.conf import settings\n\n\n"
-                "RATE = settings.QUICKSCALE_BLOG_POSTS_PER_PAGE\n"
+                "from django.conf import settings\n\n\nRATE = settings.QS_BLOG_POSTS_PER_PAGE\n"
             ),
         )
     ),
@@ -820,7 +822,7 @@ EXACT_FINDINGS = (
     (
         "settings_read",
         "rule_4_public_surface",
-        ("rule 4: demo: views.py:4 reads blog's setting QUICKSCALE_BLOG_POSTS_PER_PAGE",),
+        ("rule 4: demo: views.py:4 reads blog's setting QS_BLOG_POSTS_PER_PAGE",),
     ),
     (
         "unknown_capability",

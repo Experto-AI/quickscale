@@ -30,9 +30,12 @@ from quickscale_core.dr_engine.primitives import BackupError as BackupError
 # ---------------------------------------------------------------------------
 from quickscale_core.dr_engine._lock import (
     BackupLockError as BackupLockError,
+    BackupLockReleaseError as BackupLockReleaseError,
     StagedAdminRestoreUpload as StagedAdminRestoreUpload,
     _cleanup_local_backup_file as _cleanup_local_backup_file,
     _release_backup_lock as _release_backup_lock,
+    lifecycle_lease as lifecycle_lease,
+    lifecycle_lease_directory as lifecycle_lease_directory,
 )
 from quickscale_core.dr_engine._sidecar import (
     _build_env_var_manifest as _build_env_var_manifest,
@@ -113,9 +116,16 @@ from quickscale_core.dr_engine._media import (
 # DR primitives surface — additional Django-free symbols
 # ---------------------------------------------------------------------------
 from quickscale_core.dr_engine.primitives import (  # noqa: F401
+    SAFE_DR_ERROR_MARKER as SAFE_DR_ERROR_MARKER,
     BackupConfigurationError as BackupConfigurationError,
+    BackupLookupError as BackupLookupError,
     BackupPolicySnapshot as BackupPolicySnapshot,
+    BackupStageError as BackupStageError,
     ShellCommandRunner as ShellCommandRunner,
+    safe_backup_failure_message as safe_backup_failure_message,
+    safe_restore_failure_message as safe_restore_failure_message,
+)
+from quickscale_core.dr_engine._primitives import (  # noqa: F401
     _ENV_VAR_MANIFEST_FILENAME as _ENV_VAR_MANIFEST_FILENAME,
     _MEDIA_SYNC_MANIFEST_FILENAME as _MEDIA_SYNC_MANIFEST_FILENAME,
     _PROMOTION_VERIFICATION_FILENAME as _PROMOTION_VERIFICATION_FILENAME,
@@ -123,7 +133,7 @@ from quickscale_core.dr_engine.primitives import (  # noqa: F401
     _REQUIRED_POSTGRESQL_MAJOR as _REQUIRED_POSTGRESQL_MAJOR,
     _REQUIRED_SNAPSHOT_SIDECAR_FILENAMES as _REQUIRED_SNAPSHOT_SIDECAR_FILENAMES,
     _SNAPSHOTS_DIRECTORY_NAME as _SNAPSHOTS_DIRECTORY_NAME,
-    _SNAPSHOT_DATABASE_DIRECTORY_NAME as _SNAPSHOT_DATABASE_DIRECTORY_NAME,
+    _SNAPSHOT_DB_DIRECTORY_NAME as _SNAPSHOT_DB_DIRECTORY_NAME,
     _build_pg_dump_command as _build_pg_dump_command,
     _build_pg_restore_command as _build_pg_restore_command,
     _build_snapshot_child_descriptor as _build_snapshot_child_descriptor,
@@ -201,7 +211,7 @@ from quickscale_core.dr_engine.verification import (  # noqa: F401
 
 # NOTE: this sub-module deliberately declares no ``__all__``.  The combined
 # ``quickscale_core.runtime`` facade owns the single hardcoded public-surface
-# literal that the SA9.2 compatibility checker resolves; duplicating it here
+# literal that the module-core compatibility checker resolves; duplicating it here
 # would only create a second list to keep in sync.
 
 

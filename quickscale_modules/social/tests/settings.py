@@ -18,10 +18,10 @@ from quickscale_core.testing.settings import (
 )
 
 # BYPASSRLS escape hatch removed from settings.py AND conftest.py.
-# No module test code automatically primes QUICKSCALE_ALLOW_BYPASSRLS.
+# No module test code automatically primes QS_ALLOW_BYPASSRLS.
 # NOBYPASSRLS is the default for module test suites. Mark individual
 # tests that need BYPASSRLS with @pytest.mark.bypass_rls.
-# Set QUICKSCALE_ALLOW_BYPASSRLS=1 in the shell to include bypass_rls tests.
+# Set QS_ALLOW_BYPASSRLS=1 in the shell to include bypass_rls tests.
 
 SECRET_KEY = suite_secret_key("social")
 DEBUG = True
@@ -38,10 +38,11 @@ INSTALLED_APPS = [
     "quickscale_modules_social",
 ]
 
-QUICKSCALE_ORGS_ENABLED = True
-QUICKSCALE_ORGS_INVITE_RATE_LIMIT = "20/day"
-QUICKSCALE_ORGS_PENDING_INVITATION_LIMIT = 50
-QUICKSCALE_ORGS_MODE = "saas"
+QS_ORGS_ENABLED = True
+QS_ORGS_INVITE_RATE_LIMIT = "20/day"
+QS_ORGS_PENDING_INVITATION_LIMIT = 50
+QS_ORGS_ORGANIZATIONS_PER_PAGE = 50
+QS_ORGS_MODE = "saas"
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
@@ -59,7 +60,7 @@ ROOT_URLCONF = "tests.urls"
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
-        "DIRS": [],
+        "DIRS": [str(Path(__file__).resolve().parent / "templates")],
         "APP_DIRS": True,
         "OPTIONS": {
             "context_processors": [
@@ -86,11 +87,11 @@ CACHES = {
     }
 }
 
-QUICKSCALE_SOCIAL_ENABLED = True
-QUICKSCALE_SOCIAL_LINK_TREE_ENABLED = True
-QUICKSCALE_SOCIAL_LAYOUT_VARIANT = "list"
-QUICKSCALE_SOCIAL_EMBEDS_ENABLED = True
-QUICKSCALE_SOCIAL_PROVIDER_ALLOWLIST = [
+QS_SOCIAL_ENABLED = True
+QS_SOCIAL_LINK_TREE_ENABLED = True
+QS_SOCIAL_LAYOUT_VARIANT = "list"
+QS_SOCIAL_EMBEDS_ENABLED = True
+QS_SOCIAL_PROVIDER_ALLOWLIST = [
     "facebook",
     "instagram",
     "linkedin",
@@ -98,9 +99,13 @@ QUICKSCALE_SOCIAL_PROVIDER_ALLOWLIST = [
     "x",
     "youtube",
 ]
-QUICKSCALE_SOCIAL_CACHE_TTL_SECONDS = 300
-QUICKSCALE_SOCIAL_LINKS_PER_PAGE = 24
-QUICKSCALE_SOCIAL_EMBEDS_PER_PAGE = 12
+QS_SOCIAL_CACHE_TTL_SECONDS = 300
+QS_SOCIAL_LINKS_PER_PAGE = 24
+QS_SOCIAL_EMBEDS_PER_PAGE = 12
+QS_SOCIAL_LINK_TREE_PATH = "/social"
+QS_SOCIAL_EMBEDS_PATH = "/social/embeds"
+QS_SOCIAL_INTEGRATION_BASE_PATH = "/_quickscale/social/"
+QS_SOCIAL_INTEGRATION_EMBEDS_PATH = "/_quickscale/social/embeds/"
 
 # Rule 3: the compiled option schema the generic startup check reads, derived
 # from the module's own manifest so it can never drift from the declarations.

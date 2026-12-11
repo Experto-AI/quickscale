@@ -1,6 +1,6 @@
 """Conformance gate: every generator-emitted file must be classified by the website-migration taxonomy.
 
-SA66 (Finding 7 first step).  The generator template tree at
+(Finding 7 first step). The generator template tree at
 ``quickscale_core/generator/templates/`` is the authoritative inventory of
 files QuickScale emits into a generated project.  The website-migration file
 taxonomy in ``quickscale_devtools/website_migration/`` classifies those
@@ -28,6 +28,14 @@ from pathlib import Path
 import pytest
 
 from quickscale_core.generator import get_generator_emission_mapping
+from quickscale_core.generator.emission_mapping import DYNAMIC_EMISSION_OUTPUTS
+from quickscale_core.generator.island_entries import (
+    ISLAND_ENTRIES_RELATIVE_PATH,
+    ISLAND_SHIM_DIRECTORY,
+)
+from quickscale_devtools.website_migration.classification import (
+    _is_generated_emission_path,
+)
 from quickscale_devtools.website_migration import (
     FRESH_FIRST_COMPONENT_DIR_SKIP,
     FRESH_FIRST_COPY_MISSING_DIRS,
@@ -68,8 +76,8 @@ def _template_emitted_paths() -> dict[str, str]:
 
     Delegates to the production ``get_generator_emission_mapping()`` function
     in :mod:`quickscale_core.generator` for each supported theme and merges
-    the results.  This is the authoritative source for the SA66 conformance
-    gate and replaces the private routing copy (SA90).
+    the results. This is the authoritative source for the conformance
+    gate and replaces the private routing copy.
 
     Each theme's mapping represents an actual generated project.  The union
     of both themes covers every possible emitted file across all generation
@@ -268,8 +276,16 @@ def test_start_sh_is_fresh_first_identity_reconciled() -> None:
     )
 
 
+def test_makefile_is_fresh_first_identity_reconciled() -> None:
+    """The generated Makefile's prod-local names must follow the recipient identity."""
+    assert "Makefile" in FRESH_FIRST_IDENTITY_ROOT_FILES, (
+        "Makefile must be in FRESH_FIRST_IDENTITY_ROOT_FILES so its prod-local image, "
+        "database and container names follow fresh-first identity reconciliation"
+    )
+
+
 def test_production_py_is_donor_owned_by_policy() -> None:
-    """SA66: settings/production.py must be in the fresh-first donor tuples.
+    """Settings/production.py must be in the fresh-first donor tuples.
 
     This is an explicit policy decision documented in decisions.md, not an
     accidental omission from the managed tuples.  The fresh-first path
@@ -371,6 +387,35 @@ def test_classification_no_duplicate_conflicts() -> None:
     )
 
 
+def test_dynamic_emission_outputs_are_generated_migration_paths() -> None:
+    """The migration inventory consumes every emitter-owned dynamic output.
+
+    The template mapping cannot enumerate data-driven outputs, so the
+    emitter's dynamic-output owner map is their inventory.  Each entry must be
+    recognized by the migration classifier's generated-path check, while a
+    project's own island remains outside it.
+    """
+    emitted_paths = _template_emitted_paths()
+    for output in DYNAMIC_EMISSION_OUTPUTS:
+        if output.suffix:
+            samples = [f"{output.path}/qs-blog-reading-progress{output.suffix}"]
+        else:
+            samples = [output.path]
+            assert output.path in emitted_paths
+        for sample in samples:
+            assert _is_generated_emission_path(sample, frozenset()), (
+                f"{sample} is emitter-owned but the migration classifier does "
+                "not recognize it"
+            )
+    assert _is_generated_emission_path(ISLAND_ENTRIES_RELATIVE_PATH, frozenset())
+    assert _is_generated_emission_path(
+        f"{ISLAND_SHIM_DIRECTORY}/qs-blog-reading-progress.ts", frozenset()
+    )
+    assert not _is_generated_emission_path(
+        "frontend/src/islands/property-map.tsx", frozenset()
+    )
+
+
 def test_operation_derived_structural_paths_match_executor_contract() -> None:
     """The conformance model must expose each non-tuple executor path."""
     assert _structural_migration_classifications("frontend/src/App.tsx") == [
@@ -390,7 +435,7 @@ def test_operation_derived_structural_paths_match_executor_contract() -> None:
 
 
 # ---------------------------------------------------------------------------
-# CR-SA94-REV-B-002: Reverse conformance — no stale INTENTIONALLY_UNMANAGED
+# Reverse conformance — no stale INTENTIONALLY_UNMANAGED
 # entries that reference a deleted HTML-only (or otherwise absent) path
 # ---------------------------------------------------------------------------
 

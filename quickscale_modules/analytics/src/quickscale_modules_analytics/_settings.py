@@ -36,30 +36,24 @@ class AnalyticsRuntimeSettingsSnapshot:
         snapshot neither defaults nor coerces.
         """
         return cls(
-            enabled=bool(settings.QUICKSCALE_ANALYTICS_ENABLED),
-            provider=str(settings.QUICKSCALE_ANALYTICS_PROVIDER),
-            posthog_api_key_env_var=str(
-                settings.QUICKSCALE_ANALYTICS_POSTHOG_API_KEY_ENV_VAR
-            ),
-            posthog_host_env_var=str(
-                settings.QUICKSCALE_ANALYTICS_POSTHOG_HOST_ENV_VAR
-            ),
-            posthog_host=str(settings.QUICKSCALE_ANALYTICS_POSTHOG_HOST),
-            exclude_debug=bool(settings.QUICKSCALE_ANALYTICS_EXCLUDE_DEBUG),
-            exclude_staff=bool(settings.QUICKSCALE_ANALYTICS_EXCLUDE_STAFF),
-            anonymous_by_default=bool(
-                settings.QUICKSCALE_ANALYTICS_ANONYMOUS_BY_DEFAULT
-            ),
+            enabled=bool(settings.QS_ANALYTICS_ENABLED),
+            provider=str(settings.QS_ANALYTICS_PROVIDER),
+            posthog_api_key_env_var=str(settings.QS_ANALYTICS_POSTHOG_API_KEY_ENV_VAR),
+            posthog_host_env_var=str(settings.QS_ANALYTICS_POSTHOG_HOST_ENV_VAR),
+            posthog_host=str(settings.QS_ANALYTICS_POSTHOG_HOST),
+            exclude_debug=bool(settings.QS_ANALYTICS_EXCLUDE_DEBUG),
+            exclude_staff=bool(settings.QS_ANALYTICS_EXCLUDE_STAFF),
+            anonymous_by_default=bool(settings.QS_ANALYTICS_ANONYMOUS_BY_DEFAULT),
         )
 
     def resolve_posthog_api_key(self) -> str:
         """Resolve the PostHog API key from the applied secret setting (rule 35)."""
-        return str(settings.QUICKSCALE_ANALYTICS_POSTHOG_API_KEY).strip()
+        return str(settings.QS_ANALYTICS_POSTHOG_API_KEY).strip()
 
     def resolve_posthog_host(self) -> str:
         """Resolve the PostHog host override from the applied setting, else the fallback."""
         return (
-            str(settings.QUICKSCALE_ANALYTICS_POSTHOG_HOST_OVERRIDE).strip()
+            str(settings.QS_ANALYTICS_POSTHOG_HOST_OVERRIDE).strip()
             or self.posthog_host.strip()
         )
 

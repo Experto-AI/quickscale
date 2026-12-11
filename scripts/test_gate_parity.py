@@ -7,7 +7,7 @@ Test matrix
 - Complete registry schema validation (every field constraint)
 - Malformed sources (bad JSON, missing files)
 - Generated-file drift detection (Make include and docs table)
-- The generator's hosted-job, E2E, publish, and Make-include projections
+- The generator's hosted-job, publish, and Make-include projections
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import check_gate_parity as check_gate_parity_module
 import pytest
@@ -34,15 +34,12 @@ from check_gate_parity import (
 from sync_ci_gate_jobs import (
     CHECKOUT_REF,
     DEFAULT_DOCS,
-    DEFAULT_E2E_WORKFLOW,
     DEFAULT_LOCAL_SCRIPT,
     DEFAULT_MAKE_INCLUDE,
     DEFAULT_MAKEFILE,
     DEFAULT_PUBLISH_WORKFLOW,
     DEFAULT_REGISTRY,
-    DEFAULT_WORKFLOW,
-    E2E_PATHS_BEGIN,
-    E2E_PATHS_END,
+    DEFAULT_VERIFY_WORKFLOW,
     HAND_OWNED_MAKE_TARGETS,
     JOB_BEGIN,
     JOB_END,
@@ -54,15 +51,14 @@ from sync_ci_gate_jobs import (
     NEEDS_END,
     PUBLISH_BEGIN,
     PUBLISH_END,
-    UNOWNED_JOB_IDS,
+    VERIFY_UNOWNED_JOB_IDS,
     GeneratorError,
     _atomic_write,
-    _expected_e2e_paths,
     _parse_registry,
     _parse_workflow,
     expected_docs_text,
-    expected_e2e_workflow_text,
     expected_publish_workflow_text,
+    expected_verify_workflow_text,
     expected_workflow_text,
 )
 
@@ -89,7 +85,7 @@ def test_markerless_bootstrap_without_registry_owned_jobs_fails_cleanly() -> Non
     """A markerless workflow with no hosted registry job raises GeneratorError, not IndexError."""
     gates = sync_ci_gate_jobs_module._parse_registry(sync_ci_gate_jobs_module.DEFAULT_REGISTRY)
     lines = [
-        "name: CI\n",
+        "name: Verify\n",
         "jobs:\n",
         "  unrelated:\n",
         "    name: Unrelated Job\n",
@@ -105,25 +101,24 @@ def test_markerless_bootstrap_without_registry_owned_jobs_fails_cleanly() -> Non
 SCRIPT = Path(__file__).with_name("check_gate_parity.py")
 REPO_ROOT = SCRIPT.parents[1]
 CHECK_CI = REPO_ROOT / "scripts" / "check_ci_locally.sh"
-CI_YML = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+VERIFY_YML = REPO_ROOT / ".github" / "workflows" / "verify.yml"
 PUBLISH_YML = REPO_ROOT / ".github" / "workflows" / "publish.yml"
-E2E_YML = REPO_ROOT / ".github" / "workflows" / "e2e.yml"
 
 #: The one hand pin on the count (SA285 (a)): the gate oracles read their sets
 #: from ``gate_registry.json``, so a registry resize would otherwise flow
 #: through every derived expectation unnoticed.  Adding or removing a gate
 #: fails here until this literal is re-pinned deliberately.
-EXPECTED_GATE_COUNT = 25
+EXPECTED_GATE_COUNT = 26
 
 # These service-backed workflow stations are the only callers allowed to
 # provision hosted PostgreSQL.  This mapping is the test-owned station
 # contract; profile facts themselves come from provision_ci_postgres.sh.
 EXPECTED_HOSTED_PROFILE_BY_STATION: dict[tuple[str, str], str] = {
-    (".github/workflows/ci.yml", "backups-validation"): "backups",
-    (".github/workflows/ci.yml", "test"): "restricted",
-    (".github/workflows/ci.yml", "isolation-conformance"): "isolation",
-    (".github/workflows/publish.yml", "test"): "restricted",
-    (".github/workflows/e2e.yml", "e2e-tests"): "client-only",
+    (".github/workflows/verify.yml", "backups-validation"): "backups",
+    (".github/workflows/verify.yml", "test"): "restricted",
+    (".github/workflows/verify.yml", "isolation-conformance"): "isolation",
+    (".github/workflows/verify.yml", "generated-project-automation-gate"): "restricted",
+    (".github/workflows/verify.yml", "e2e-tests"): "client-only",
     (".github/workflows/nightly-bypassrls.yml", "bypassrls"): "bypassrls",
 }
 
@@ -179,8 +174,8 @@ def _registry_hosted_bindings(registry: Path = DEFAULT_REGISTRY) -> dict[str, st
 
 
 def _expected_ci_job_ids(registry: Path = DEFAULT_REGISTRY) -> frozenset[str]:
-    """Return the closed hosted workflow job universe for a registry."""
-    return UNOWNED_JOB_IDS | frozenset(_registry_hosted_bindings(registry))
+    """Return the closed verify workflow job universe for a registry."""
+    return VERIFY_UNOWNED_JOB_IDS | frozenset(_registry_hosted_bindings(registry))
 
 
 def _registry_generated_needs(
@@ -212,13 +207,12 @@ def _registry_generated_needs(
     return needs
 
 
-# All five known execution contexts
+# All four known execution contexts
 _ALL_CONTEXTS: dict[str, str] = {
     "local-serial": "serial mode",
     "local-parallel": "parallel mode",
     "hosted": "hosted CI",
     "publish": "release workflow",
-    "e2e-trigger": "ordered path allowlist",
 }
 
 # Canonical registry for hermetic-schema tests
@@ -430,10 +424,10 @@ class TestHostedPostgresProfileParity:
                 assert description["role"]["flags"]
 
     def test_bypassrls_reusable_workflow_is_the_only_authorized_hosted_lane(self) -> None:
-        ci_workflow = sync_ci_gate_jobs_module._parse_workflow(
-            CI_YML.read_text(encoding="utf-8"), str(CI_YML)
+        verify_workflow = sync_ci_gate_jobs_module._parse_workflow(
+            VERIFY_YML.read_text(encoding="utf-8"), str(VERIFY_YML)
         )
-        ci_jobs = ci_workflow["jobs"]
+        ci_jobs = verify_workflow["jobs"]
         assert ci_jobs["bypassrls"] == {
             "name": "Run BYPASSRLS-privileged tests",
             "uses": "./.github/workflows/nightly-bypassrls.yml",
@@ -449,14 +443,14 @@ class TestHostedPostgresProfileParity:
             for step in nightly["jobs"]["bypassrls"]["steps"]
             if step["name"] == "Run BYPASSRLS-privileged tests (make test-bypassrls)"
         )
-        assert privileged_step["env"] == {"QUICKSCALE_ALLOW_BYPASSRLS": "1"}
+        assert privileged_step["env"] == {"QS_ALLOW_BYPASSRLS": "1"}
 
         backups_step = next(
             step
             for step in ci_jobs["backups-validation"]["steps"]
             if step["name"] == "Run backups module validation tests"
         )
-        assert "QUICKSCALE_ALLOW_BYPASSRLS" not in backups_step.get("env", {})
+        assert "QS_ALLOW_BYPASSRLS" not in backups_step.get("env", {})
 
         authorization_sites: list[tuple[str, str, str]] = []
         workflow_dir = REPO_ROOT / ".github" / "workflows"
@@ -465,11 +459,11 @@ class TestHostedPostgresProfileParity:
             workflow = sync_ci_gate_jobs_module._parse_workflow(
                 workflow_path.read_text(encoding="utf-8"), str(workflow_path)
             )
-            assert workflow.get("env", {}).get("QUICKSCALE_ALLOW_BYPASSRLS") != "1"
+            assert workflow.get("env", {}).get("QS_ALLOW_BYPASSRLS") != "1"
             for job_id, job in workflow.get("jobs", {}).items():
-                assert job.get("env", {}).get("QUICKSCALE_ALLOW_BYPASSRLS") != "1"
+                assert job.get("env", {}).get("QS_ALLOW_BYPASSRLS") != "1"
                 for step in job.get("steps", []):
-                    if step.get("env", {}).get("QUICKSCALE_ALLOW_BYPASSRLS") == "1":
+                    if step.get("env", {}).get("QS_ALLOW_BYPASSRLS") == "1":
                         authorization_sites.append(
                             (
                                 workflow_path.relative_to(REPO_ROOT).as_posix(),
@@ -635,8 +629,7 @@ class TestRegistrySchemaValidation:
         for description in descriptions:
             normalized = " ".join(description.split()).lower()
             assert "ordered" in normalized
-            assert "bidirectional" in normalized
-            assert "allowlist" in normalized
+            assert "declared ordered input paths" in normalized
             assert "skip" in normalized
 
     def test_trigger_inputs_validation_error_states_non_skip_contract(self) -> None:
@@ -647,7 +640,7 @@ class TestRegistrySchemaValidation:
         data["gates"] = [gate]
         with pytest.raises(SchemaValidationError) as error:
             _validate_registry(data)
-        assert "ordered, bidirectional E2E allowlist partition" in error.value.message
+        assert "each gate's declared ordered input paths" in error.value.message
         assert "never controls whether a gate runs" in error.value.message
 
 
@@ -1079,6 +1072,20 @@ class TestRegistryMetadataFields:
         with pytest.raises(SchemaValidationError, match="must be a dict"):
             _validate_registry(self._registry_with([null_object]))
 
+    def test_hosted_postgres_profile_is_validated(self) -> None:
+        """A profile name is safe lowercase text; anything else fails closed."""
+        gate = self._hosted_gate()
+        gate["hosted"]["postgres_profile"] = "restricted"
+        assert _validate_registry(self._registry_with([gate]))
+
+        for profile in ("", "Restricted", "restricted profile", "restricted\nprofile", 3):
+            invalid = self._hosted_gate()
+            invalid["hosted"]["postgres_profile"] = profile
+            with pytest.raises(
+                SchemaValidationError, match="postgres_profile must be a lowercase profile name"
+            ):
+                _validate_registry(self._registry_with([invalid]))
+
     def test_duplicate_hosted_order_is_rejected(self) -> None:
         """Two hosted gates cannot claim the same execution order."""
         first = self._hosted_gate()
@@ -1101,7 +1108,12 @@ class TestRegistryMetadataFields:
     def test_publish_metadata_requires_publish_context(self) -> None:
         """Publish metadata without the declared context would never be projected."""
         gate = self._publish_gate()
-        gate["required_contexts"] = ["e2e-trigger"]
+        gate["required_contexts"] = ["hosted"]
+        gate["hosted"] = {
+            "order": 1,
+            "display_name": "Test Gate",
+            "check_step_name": "Run test gate",
+        }
         with pytest.raises(SchemaValidationError, match="requires the publish context"):
             _validate_registry(self._registry_with([gate]))
 
@@ -1122,15 +1134,35 @@ class TestRegistryMetadataFields:
         with pytest.raises(SchemaValidationError, match="positive integer"):
             _validate_registry(self._registry_with([bad_order]))
 
-        null_prefix = self._publish_gate()
-        null_prefix["publish"]["command_prefix"] = None
-        with pytest.raises(SchemaValidationError, match="non-empty string"):
-            _validate_registry(self._registry_with([null_prefix]))
+        prefixed = self._publish_gate()
+        prefixed["publish"]["command_prefix"] = "PROJECT_VINTAGE_BASE_REF=staging"
+        with pytest.raises(SchemaValidationError, match="unknown key"):
+            _validate_registry(self._registry_with([prefixed]))
+
+        conditioned = self._publish_gate()
+        conditioned["publish"]["condition"] = "github.ref_type == 'tag'"
+        assert _validate_registry(self._registry_with([conditioned]))
+        for value in (None, "", "two\nlines"):
+            bad_condition = self._publish_gate()
+            bad_condition["publish"]["condition"] = value
+            with pytest.raises(SchemaValidationError):
+                _validate_registry(self._registry_with([bad_condition]))
 
         null_object = self._publish_gate()
         null_object["publish"] = None
         with pytest.raises(SchemaValidationError, match="must be a dict"):
             _validate_registry(self._registry_with([null_object]))
+
+    def test_publish_job_placement_is_validated(self) -> None:
+        """A publish step may name one lowercase GitHub job; other spellings fail."""
+        valid = self._publish_gate()
+        valid["publish"]["job"] = "candidate-smoke"
+        assert _validate_registry(self._registry_with([valid]))
+        for value in ("Candidate", "candidate smoke", "", "candidate-smoke\n", 1):
+            gate = self._publish_gate()
+            gate["publish"]["job"] = value
+            with pytest.raises(SchemaValidationError, match="lowercase GitHub job id"):
+                _validate_registry(self._registry_with([gate]))
 
     def test_duplicate_publish_order_is_rejected(self) -> None:
         """Two publish gates cannot claim the same execution order."""
@@ -1151,6 +1183,105 @@ class TestRegistryMetadataFields:
         gate["help"] = 42
         with pytest.raises(SchemaValidationError, match="non-empty trimmed string"):
             _validate_registry(self._registry_with([gate]))
+
+
+class TestPublishContextImplication:
+    """A gate required locally and hosted must also re-run on the publish path."""
+
+    @staticmethod
+    def _implicated_gate(**over: Any) -> dict[str, Any]:
+        gate: dict[str, Any] = {
+            "id": "test-gate",
+            "description": "A test gate",
+            "required_contexts": ["local-serial", "hosted"],
+            "bindings": {
+                "make_target": "test-gate",
+                "ci_job": "test-job",
+                "local_ci_stage": 3,
+            },
+            "hosted": {
+                "order": 1,
+                "display_name": "Test Gate",
+                "check_step_name": "Run test gate",
+            },
+            "depends_on": [],
+            "trigger_inputs": [],
+        }
+        gate.update(over)
+        return gate
+
+    @staticmethod
+    def _gate_for_contexts(contexts: list[str]) -> dict[str, Any]:
+        """Build a self-sufficient gate for one declared context set."""
+        hosted = "hosted" in contexts
+        publish = "publish" in contexts
+        local = bool({"local-serial", "local-parallel"} & set(contexts))
+        gate: dict[str, Any] = {
+            "id": "test-gate",
+            "description": "A test gate",
+            "required_contexts": contexts,
+            "bindings": {
+                "make_target": "test-gate",
+                "ci_job": "test-job" if hosted else None,
+                "local_ci_stage": 3 if local else None,
+            },
+            "depends_on": [],
+            "trigger_inputs": [],
+        }
+        if hosted:
+            gate["hosted"] = {
+                "order": 1,
+                "display_name": "Test Gate",
+                "check_step_name": "Run test gate",
+            }
+        if publish:
+            gate["publish"] = {"order": 1, "step_name": "Run test gate"}
+        return gate
+
+    @staticmethod
+    def _registry_with(gates: list[dict[str, Any]]) -> dict[str, Any]:
+        data = dict(_MINIMAL_REGISTRY)
+        data["gates"] = gates
+        return data
+
+    def test_local_and_hosted_without_publish_is_rejected(self) -> None:
+        """The registry schema, not projection currency, owns the implication."""
+        gate = self._implicated_gate()
+        with pytest.raises(
+            SchemaValidationError,
+            match="declares local and hosted contexts but not publish",
+        ):
+            _validate_registry(self._registry_with([gate]))
+
+    def test_projection_currency_cannot_authorize_the_omission(self) -> None:
+        """A regenerated workflow that agrees with the omission is still rejected."""
+        data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
+        gate = next(gate for gate in data["gates"] if gate["id"] == "check-gate-suites")
+        gate["required_contexts"].remove("publish")
+        gate.pop("publish")
+        with pytest.raises(
+            SchemaValidationError,
+            match="declares local and hosted contexts but not publish",
+        ):
+            _validate_registry(data)
+
+    @pytest.mark.parametrize(
+        "contexts",
+        [
+            ["local-serial"],
+            ["local-parallel"],
+            ["hosted"],
+            ["publish"],
+            ["local-serial", "local-parallel", "hosted", "publish"],
+        ],
+        ids=lambda contexts: "+".join(contexts),
+    )
+    def test_valid_memberships_and_single_context_exceptions_are_accepted(
+        self, contexts: list[str]
+    ) -> None:
+        """Every valid single-context exception and the full membership pass."""
+        validated = _validate_registry(self._registry_with([self._gate_for_contexts(contexts)]))
+        assert validated[0]["required_contexts"] == contexts
 
 
 class TestLocalAndMakefileHelpMetadata:
@@ -1190,7 +1321,12 @@ class TestLocalAndMakefileHelpMetadata:
         """Metadata no generated station could address fails closed."""
         for build in (self._local_gate, self._makefile_gate):
             gate = build()
-            gate["required_contexts"] = ["e2e-trigger"]
+            gate["required_contexts"] = ["hosted"]
+            gate["hosted"] = {
+                "order": 1,
+                "display_name": "Test Gate",
+                "check_step_name": "Run test gate",
+            }
             gate["bindings"] = {"make_target": None, "ci_job": None, "local_ci_stage": None}
             with pytest.raises(SchemaValidationError, match="requires a string make_target"):
                 _validate_registry(self._registry_with([gate]))
@@ -1589,28 +1725,6 @@ class TestGeneratedWiringCurrency:
         assert "SCHEMA_ERROR" in result.stderr
         assert "outside the executable stages" in result.stderr
 
-    def test_duplicate_e2e_path_ownership_is_rejected_before_projection(
-        self, tmp_path: Path
-    ) -> None:
-        """Regeneration cannot certify an ambiguous E2E allowlist partition."""
-        data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
-        owner = next(
-            gate
-            for gate in data["gates"]
-            if gate["id"] == "check-core-compat" and "e2e-trigger" in gate["required_contexts"]
-        )
-        claimant = next(
-            gate
-            for gate in data["gates"]
-            if gate["id"] == "check-module-core-imports"
-            and "e2e-trigger" in gate["required_contexts"]
-        )
-        claimant["trigger_inputs"] = [*claimant["trigger_inputs"], owner["trigger_inputs"][0]]
-        reg_path = _make_registry_json(data["gates"], tmp_path)
-        result = _run_checker(["--registry", str(reg_path)])
-        assert result.returncode == 2
-        assert "claimed by both" in result.stderr
-
 
 class TestCanonicalPathBoundary:
     """Every accepted source is a canonical regular file in the repository."""
@@ -1711,7 +1825,7 @@ class TestHostedCiGateGeneration:
 
     def test_base_loader_projection_has_all_jobs_and_three_generated_needs(self) -> None:
         """BaseLoader observes the exact static job and dependency projection."""
-        workflow_text = DEFAULT_WORKFLOW.read_text(encoding="utf-8")
+        workflow_text = DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8")
         registry = _parse_registry(DEFAULT_REGISTRY)
         jobs, needs, run_values = self._projection(workflow_text)
         assert jobs == _expected_ci_job_ids()
@@ -1740,7 +1854,7 @@ class TestHostedCiGateGeneration:
         assert _registry_generated_needs(registry_path)["test"] == expected
         # The generator renders that same order for the reordered rows.
         generated = expected_workflow_text(
-            DEFAULT_WORKFLOW.read_text(encoding="utf-8"), _parse_registry(registry_path)
+            DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8"), _parse_registry(registry_path)
         )
         expected_needs_line = (
             f"    needs: [{', '.join(_registry_generated_needs(registry_path)['test'])}]"
@@ -1749,7 +1863,7 @@ class TestHostedCiGateGeneration:
 
     def test_generation_is_idempotent(self) -> None:
         """A generated workflow is stable under a second generation pass."""
-        workflow_text = DEFAULT_WORKFLOW.read_text(encoding="utf-8")
+        workflow_text = DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8")
         registry = _parse_registry(DEFAULT_REGISTRY)
         generated = expected_workflow_text(workflow_text, registry)
         assert expected_workflow_text(generated, registry) == generated
@@ -1757,7 +1871,7 @@ class TestHostedCiGateGeneration:
 
     def test_stale_action_pin_is_projected_by_generation(self) -> None:
         """A pin one release behind the pinned refs is regenerated, not rejected."""
-        workflow_text = DEFAULT_WORKFLOW.read_text(encoding="utf-8")
+        workflow_text = DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8")
         registry = _parse_registry(DEFAULT_REGISTRY)
         marker = workflow_text.index(JOB_BEGIN)
         stale = workflow_text[:marker] + workflow_text[marker:].replace(
@@ -1768,7 +1882,7 @@ class TestHostedCiGateGeneration:
 
     def test_different_action_identity_still_fails_closed(self) -> None:
         """Pre-edit projection tolerates a stale SHA, never a different action."""
-        workflow_text = DEFAULT_WORKFLOW.read_text(encoding="utf-8")
+        workflow_text = DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8")
         registry = _parse_registry(DEFAULT_REGISTRY)
         marker = workflow_text.index(JOB_BEGIN)
         wrong = workflow_text[:marker] + workflow_text[marker:].replace(
@@ -1779,7 +1893,7 @@ class TestHostedCiGateGeneration:
 
     def test_changed_step_shape_still_fails_closed(self) -> None:
         """A stale ref is tolerated pre-edit; a changed step shape is not."""
-        workflow_text = DEFAULT_WORKFLOW.read_text(encoding="utf-8")
+        workflow_text = DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8")
         registry = _parse_registry(DEFAULT_REGISTRY)
         changed = workflow_text.replace("        fetch-depth: 0\n", "", 1)
         assert changed != workflow_text
@@ -1788,7 +1902,7 @@ class TestHostedCiGateGeneration:
 
     def test_malformed_marker_fails_closed(self) -> None:
         """An incomplete generated pair is an invalid input, not drift."""
-        workflow_text = DEFAULT_WORKFLOW.read_text(encoding="utf-8")
+        workflow_text = DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8")
         registry = _parse_registry(DEFAULT_REGISTRY)
         malformed = workflow_text.replace(f"{JOB_END}\n", "", 1)
         with pytest.raises(GeneratorError, match="marker"):
@@ -1796,9 +1910,9 @@ class TestHostedCiGateGeneration:
 
     def test_duplicate_yaml_key_fails_closed(self) -> None:
         """BaseLoader parsing rejects duplicate workflow mapping keys."""
-        workflow_text = DEFAULT_WORKFLOW.read_text(encoding="utf-8")
+        workflow_text = DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8")
         registry = _parse_registry(DEFAULT_REGISTRY)
-        malformed = workflow_text.replace("name: CI\n", "name: CI\nname: Duplicate\n", 1)
+        malformed = workflow_text.replace("name: Verify\n", "name: CI\nname: Duplicate\n", 1)
         with pytest.raises(GeneratorError, match="Duplicate YAML key"):
             expected_workflow_text(malformed, registry)
 
@@ -1810,7 +1924,7 @@ class TestHostedCiGateGeneration:
         registry_path.write_text(json.dumps(registry_data), encoding="utf-8")
         with pytest.raises(GeneratorError, match="unsupported hosted job set"):
             expected_workflow_text(
-                DEFAULT_WORKFLOW.read_text(encoding="utf-8"), _parse_registry(registry_path)
+                DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8"), _parse_registry(registry_path)
             )
 
     def test_registry_make_target_propagates_to_hosted_job(self, tmp_path: Path) -> None:
@@ -1820,7 +1934,7 @@ class TestHostedCiGateGeneration:
         registry_path = tmp_path / "registry.json"
         registry_path.write_text(json.dumps(registry_data), encoding="utf-8")
         gates = _parse_registry(registry_path)
-        current = DEFAULT_WORKFLOW.read_text(encoding="utf-8")
+        current = DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8")
         generated = expected_workflow_text(current, gates)
 
         assert "make check-core-compat-renamed\n" in generated
@@ -1837,7 +1951,7 @@ class TestHostedCiGateGeneration:
         registry_path = tmp_path / "registry.json"
         registry_path.write_text(json.dumps(registry_data), encoding="utf-8")
         gates = _parse_registry(registry_path)
-        current = DEFAULT_WORKFLOW.read_text(encoding="utf-8")
+        current = DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8")
         generated = expected_workflow_text(current, gates)
 
         assert "  module-core-compat-renamed:\n" in generated
@@ -1855,8 +1969,8 @@ class TestHostedCiGateGeneration:
         registry_path = tmp_path / "registry.json"
         registry_path.write_text(json.dumps(registry_data), encoding="utf-8")
         gates = _parse_registry(registry_path)
-        current = DEFAULT_WORKFLOW.read_text(encoding="utf-8").replace(
-            "name: CI\n", "name: CI\n# unowned sentinel\n", 1
+        current = DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8").replace(
+            "name: Verify\n", "name: Verify\n# unowned sentinel\n", 1
         )
         generated = expected_workflow_text(current, gates)
 
@@ -1884,7 +1998,7 @@ class TestHostedCiGateGeneration:
         registry_path = tmp_path / "registry.json"
         registry_path.write_text(json.dumps(registry_data), encoding="utf-8")
         gates = _parse_registry(registry_path)
-        current = DEFAULT_WORKFLOW.read_text(encoding="utf-8")
+        current = DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8")
         for marker in (JOB_BEGIN, JOB_END, *NEEDS_BEGIN.values(), *NEEDS_END.values()):
             current = current.replace(marker + "\n", "", 1)
         generated = expected_workflow_text(current, gates)
@@ -1900,7 +2014,9 @@ class TestHostedCiGateGeneration:
     def test_cli_ci_job_rename_check_write_and_clean_exit_contract(self, tmp_path: Path) -> None:
         """A registry ci_job rename is reported as drift, written, then checks clean."""
         workflow_path = tmp_path / "ci.yml"
-        workflow_path.write_text(DEFAULT_WORKFLOW.read_text(encoding="utf-8"), encoding="utf-8")
+        workflow_path.write_text(
+            DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8"), encoding="utf-8"
+        )
         registry_data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
         registry_data["gates"][0]["bindings"]["ci_job"] = "module-core-compat-renamed"
         registry_path = tmp_path / "registry.json"
@@ -1947,8 +2063,8 @@ class TestHostedCiGateGeneration:
         registry_path = tmp_path / "registry.json"
         registry_path.write_text(json.dumps(registry_data), encoding="utf-8")
         gates = _parse_registry(registry_path)
-        current = DEFAULT_WORKFLOW.read_text(encoding="utf-8").replace(
-            "name: CI\n", "name: CI\n# unowned sentinel\n", 1
+        current = DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8").replace(
+            "name: Verify\n", "name: Verify\n# unowned sentinel\n", 1
         )
         generated = expected_workflow_text(current, gates)
 
@@ -1969,7 +2085,7 @@ class TestHostedCiGateGeneration:
 
     def test_hosted_markers_must_own_exact_top_level_jobs(self) -> None:
         """A hosted marker pair moved around another job fails closed."""
-        current = DEFAULT_WORKFLOW.read_text(encoding="utf-8")
+        current = DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8")
         relocated = current.replace(JOB_BEGIN + "\n", "", 1).replace(JOB_END + "\n", "", 1)
         relocated = relocated.replace("  test:\n", JOB_BEGIN + "\n  test:\n", 1)
         relocated = relocated.replace(
@@ -1980,7 +2096,7 @@ class TestHostedCiGateGeneration:
 
     def test_needs_markers_must_own_named_consumer_job(self) -> None:
         """A needs marker pair in a sibling job cannot authorize rewriting it."""
-        current = DEFAULT_WORKFLOW.read_text(encoding="utf-8")
+        current = DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8")
         begin = NEEDS_BEGIN["test"] + "\n"
         end = NEEDS_END["test"] + "\n"
         relocated = current.replace(begin, "", 1).replace(end, "", 1)
@@ -1995,7 +2111,7 @@ class TestHostedCiGateGeneration:
         """CLI check/read-write modes report drift, atomically write, then cleanly check."""
         workflow_path = tmp_path / "ci.yml"
         workflow_path.write_text(
-            DEFAULT_WORKFLOW.read_text(encoding="utf-8").replace(
+            DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8").replace(
                 "make check-core-compat\n", "make check-core-compat-renamed\n", 1
             ),
             encoding="utf-8",
@@ -2115,313 +2231,81 @@ class TestHostedCiGateGeneration:
             _parse_registry(path)
 
 
-class TestE2eWorkflowGeneration:
-    """The E2E allowlist is projected from registry order and owned markers."""
+def test_generator_selector_truth_table_is_hermetic(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each explicit selector checks only its projection; no selector checks all."""
+    calls: list[tuple[str, Path]] = []
 
-    def test_duplicate_e2e_path_ownership_fails_closed(self) -> None:
-        """Two gates may not claim the same E2E trigger path."""
-        gate_a = {
-            "id": "gate-a",
-            "description": "First owner",
-            "required_contexts": ["e2e-trigger"],
-            "bindings": {"make_target": "gate-a", "ci_job": None, "local_ci_stage": None},
-            "depends_on": [],
-            "trigger_inputs": ["shared/path/**"],
-        }
-        gate_b = {
-            "id": "gate-b",
-            "description": "Second owner",
-            "required_contexts": ["e2e-trigger"],
-            "bindings": {"make_target": "gate-b", "ci_job": None, "local_ci_stage": None},
-            "depends_on": [],
-            "trigger_inputs": ["shared/path/**"],
-        }
-        with pytest.raises(GeneratorError, match="claimed by both"):
-            sync_ci_gate_jobs_module._expected_e2e_paths([gate_a, gate_b])
+    def fake_registry(_path: Path) -> list[dict[str, Any]]:
+        return []
 
-    def test_installed_wheel_trigger_slice_is_exact_and_unique(self) -> None:
-        """Generated E2E YAML retains the installed-wheel trigger slice exactly once."""
-        expected = [
-            "quickscale_cli/tests/test_e2e_installed_wheel_lifecycle.py",
-            "scripts/smoke_install.sh",
-            "scripts/_installed_wheel_venv.sh",
-            "scripts/build_core_wheel.sh",
-            "scripts/provision_installed_venv.sh",
-            "scripts/_python_requirement.sh",
-        ]
-        workflow = yaml.load(E2E_YML.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
-        paths = workflow["on"]["pull_request"]["paths"]
-        anchor = paths.index("scripts/test_e2e_parallel.py")
+    def fake_hosted(path: Path, _registry: Path) -> tuple[bool, str]:
+        calls.append(("hosted", path))
+        return False, ""
 
-        assert paths[anchor + 1 : anchor + 1 + len(expected)] == expected
-        for path in expected:
-            assert paths.count(path) == 1
+    def fake_make_include(path: Path, _registry: Path) -> tuple[bool, str]:
+        calls.append(("make", path))
+        return False, ""
 
-    def test_markerless_exact_paths_check_write_and_clean_exit_contract(
-        self, tmp_path: Path
-    ) -> None:
-        """Marker ownership drift is reported even when the path values match."""
-        registry = _parse_registry(DEFAULT_REGISTRY)
-        markerless = DEFAULT_E2E_WORKFLOW.read_text(encoding="utf-8")
-        for marker in (E2E_PATHS_BEGIN, E2E_PATHS_END):
-            markerless = markerless.replace(marker + "\n", "", 1)
-        workflow_path = tmp_path / "e2e.yml"
-        workflow_path.write_text(markerless, encoding="utf-8")
+    def fake_publish(path: Path, _registry: Path) -> tuple[bool, str]:
+        calls.append(("publish", path))
+        return False, ""
 
-        drift, expected = sync_ci_gate_jobs_module.sync_e2e_workflow(
-            workflow_path, DEFAULT_REGISTRY
-        )
-        assert drift
-        assert expected != markerless
+    def fake_docs(path: Path, _registry: Path) -> tuple[bool, str]:
+        calls.append(("docs", path))
+        return False, ""
 
-        command = [sys.executable, str(Path(sync_ci_gate_jobs_module.__file__))]
-        args = ["--e2e-workflow", str(workflow_path), "--registry", str(DEFAULT_REGISTRY)]
-        check = subprocess.run(
-            [*command, "--check", *args],
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-        assert check.returncode == 1, check.stderr
-        assert E2E_PATHS_BEGIN in check.stdout
-        assert E2E_PATHS_END in check.stdout
+    def fake_local(path: Path, _registry: Path) -> tuple[bool, str]:
+        calls.append(("local", path))
+        return False, ""
 
-        write = subprocess.run(
-            [*command, "--write", *args],
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-        assert write.returncode == 0, write.stderr
-        written = workflow_path.read_text(encoding="utf-8")
-        assert written.count(E2E_PATHS_BEGIN) == 1
-        assert written.count(E2E_PATHS_END) == 1
-        assert expected_e2e_workflow_text(written, registry) == written
+    def fake_makefile(path: Path, _registry: Path) -> tuple[bool, str]:
+        calls.append(("makefile", path))
+        return False, ""
 
-        clean = subprocess.run(
-            [*command, "--check", *args],
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-        assert clean.returncode == 0, clean.stderr
-
-    def test_markerless_bootstrap_and_idempotence(self) -> None:
-        registry = _parse_registry(DEFAULT_REGISTRY)
-        current = DEFAULT_E2E_WORKFLOW.read_text(encoding="utf-8")
-        generated = expected_e2e_workflow_text(current, registry)
-        assert E2E_PATHS_BEGIN in generated
-        assert E2E_PATHS_END in generated
-        assert expected_e2e_workflow_text(generated, registry) == generated
-
-    def test_registry_append_is_at_declared_position(self, tmp_path: Path) -> None:
-        data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
-        data["gates"].insert(
-            1,
-            {
-                "id": "inserted-e2e-gate",
-                "description": "Inserted E2E gate",
-                "required_contexts": ["e2e-trigger"],
-                "bindings": {
-                    "make_target": "inserted-e2e-gate",
-                    "ci_job": None,
-                    "local_ci_stage": None,
-                },
-                "depends_on": [],
-                "trigger_inputs": ["inserted/path/**"],
-            },
-        )
-        path = tmp_path / "registry.json"
-        path.write_text(json.dumps(data), encoding="utf-8")
-        gates = _parse_registry(path)
-        generated = expected_e2e_workflow_text(
-            DEFAULT_E2E_WORKFLOW.read_text(encoding="utf-8"), gates
-        )
-        owned = generated.split(E2E_PATHS_BEGIN + "\n", 1)[1].split(E2E_PATHS_END + "\n", 1)[0]
-        paths = [line.strip()[3:-1] for line in owned.splitlines() if line.startswith("      - '")]
-        expected = list(_expected_e2e_paths(gates))
-        assert paths == expected
-        assert paths[1] == "inserted/path/**"
-
-    @pytest.mark.parametrize(
-        "mutation,match",
-        [
-            (lambda text: text.replace(E2E_PATHS_BEGIN + "\n", "", 1), "marker"),
-            (
-                lambda text: text.replace(
-                    E2E_PATHS_END + "\n", E2E_PATHS_END + "\n" + E2E_PATHS_END + "\n", 1
-                ),
-                "marker",
-            ),
-            (lambda text: text.replace(E2E_PATHS_BEGIN + "\n", E2E_PATHS_END + "\n", 1), "marker"),
-        ],
+    monkeypatch.setattr(sync_ci_gate_jobs_module, "_parse_registry", fake_registry)
+    monkeypatch.setattr(sync_ci_gate_jobs_module, "sync_workflow", fake_hosted)
+    monkeypatch.setattr(sync_ci_gate_jobs_module, "sync_make_include", fake_make_include)
+    monkeypatch.setattr(sync_ci_gate_jobs_module, "sync_publish_workflow", fake_publish)
+    monkeypatch.setattr(sync_ci_gate_jobs_module, "sync_docs_table", fake_docs)
+    monkeypatch.setattr(sync_ci_gate_jobs_module, "sync_local_arms", fake_local)
+    monkeypatch.setattr(sync_ci_gate_jobs_module, "sync_makefile_help", fake_makefile)
+    assert sync_ci_gate_jobs_module.main(["--check", "--workflow", "custom-ci.yml"]) == 0
+    assert calls == [("hosted", Path("custom-ci.yml"))]
+    calls.clear()
+    assert sync_ci_gate_jobs_module.main(["--check", "--make-include", "custom-gates.mk"]) == 0
+    assert calls == [("make", Path("custom-gates.mk"))]
+    calls.clear()
+    assert sync_ci_gate_jobs_module.main(["--check", "--docs", "custom-policy.md"]) == 0
+    assert calls == [("docs", Path("custom-policy.md"))]
+    calls.clear()
+    assert (
+        sync_ci_gate_jobs_module.main(["--check", "--publish-workflow", "custom-publish.yml"]) == 0
     )
-    def test_malformed_marker_ownership_fails_closed(self, mutation: Any, match: str) -> None:
-        registry = _parse_registry(DEFAULT_REGISTRY)
-        valid = expected_e2e_workflow_text(
-            DEFAULT_E2E_WORKFLOW.read_text(encoding="utf-8"), registry
+    assert calls == [("publish", Path("custom-publish.yml"))]
+    calls.clear()
+    assert sync_ci_gate_jobs_module.main(["--check", "--local-script", "custom-ci.sh"]) == 0
+    assert calls == [("local", Path("custom-ci.sh"))]
+    calls.clear()
+    assert sync_ci_gate_jobs_module.main(["--check", "--makefile", "custom-Makefile"]) == 0
+    assert calls == [("makefile", Path("custom-Makefile"))]
+    calls.clear()
+    assert (
+        sync_ci_gate_jobs_module.main(
+            ["--check", "--workflow", "custom-ci.yml", "--publish-workflow", "custom-p.yml"]
         )
-        with pytest.raises(GeneratorError, match=match):
-            expected_e2e_workflow_text(mutation(valid), registry)
-
-    @pytest.mark.parametrize(
-        "mutation",
-        [
-            lambda text: text.replace(E2E_PATHS_BEGIN + "\n", "", 1),
-            lambda text: text.replace(
-                E2E_PATHS_END + "\n", E2E_PATHS_END + "\n" + E2E_PATHS_END + "\n", 1
-            ),
-            lambda text: text.replace(
-                "      - 'quickscale_modules/backups/**'\n",
-                E2E_PATHS_BEGIN + "\n      - 'quickscale_modules/backups/**'\n",
-                1,
-            ),
-        ],
+        == 0
     )
-    def test_malformed_marker_cli_exits_two(self, tmp_path: Path, mutation: Any) -> None:
-        """Partial, duplicate, and nested markers remain exit-2 input errors."""
-        registry = _parse_registry(DEFAULT_REGISTRY)
-        valid = expected_e2e_workflow_text(
-            DEFAULT_E2E_WORKFLOW.read_text(encoding="utf-8"), registry
-        )
-        workflow_path = tmp_path / "malformed-e2e.yml"
-        workflow_path.write_text(mutation(valid), encoding="utf-8")
-        result = subprocess.run(
-            [
-                sys.executable,
-                str(Path(sync_ci_gate_jobs_module.__file__)),
-                "--check",
-                "--e2e-workflow",
-                str(workflow_path),
-                "--registry",
-                str(DEFAULT_REGISTRY),
-            ],
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-        assert result.returncode == 2
-        assert "ERROR: [CI_GATE_GENERATION]" in result.stderr
-        assert not result.stdout
-
-    def test_duplicate_yaml_key_fails_closed(self) -> None:
-        registry = _parse_registry(DEFAULT_REGISTRY)
-        malformed = DEFAULT_E2E_WORKFLOW.read_text(encoding="utf-8").replace(
-            "name: E2E Tests\n", "name: E2E Tests\nname: Duplicate\n", 1
-        )
-        with pytest.raises(GeneratorError, match="Duplicate YAML key"):
-            expected_e2e_workflow_text(malformed, registry)
-
-    def test_unowned_bytes_are_preserved(self) -> None:
-        registry = _parse_registry(DEFAULT_REGISTRY)
-        current = DEFAULT_E2E_WORKFLOW.read_text(encoding="utf-8").replace(
-            "name: E2E Tests\n", "name: E2E Tests\n# unowned sentinel\n", 1
-        )
-        generated = expected_e2e_workflow_text(current, registry)
-        for marker in (E2E_PATHS_BEGIN, E2E_PATHS_END):
-            current = current.replace(marker + "\n", "", 1)
-            generated = generated.replace(marker + "\n", "", 1)
-        assert generated.split("    paths:\n", 1)[0] == current.split("    paths:\n", 1)[0]
-        assert "# unowned sentinel\n" in generated
-        assert "  e2e-tests:\n" in generated
-
-    def test_partial_and_nested_markers_fail_closed(self) -> None:
-        registry = _parse_registry(DEFAULT_REGISTRY)
-        valid = expected_e2e_workflow_text(
-            DEFAULT_E2E_WORKFLOW.read_text(encoding="utf-8"), registry
-        )
-        nested = valid.replace(
-            "      - 'quickscale_modules/backups/**'\n",
-            E2E_PATHS_BEGIN + "\n      - 'quickscale_modules/backups/**'\n",
-            1,
-        )
-        with pytest.raises(GeneratorError, match="marker"):
-            expected_e2e_workflow_text(nested, registry)
-
-    def test_selector_truth_table_is_hermetic(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        calls: list[tuple[str, Path]] = []
-
-        def fake_registry(_path: Path) -> list[dict[str, Any]]:
-            return []
-
-        def fake_hosted(path: Path, _registry: Path) -> tuple[bool, str]:
-            calls.append(("hosted", path))
-            return False, ""
-
-        def fake_e2e(path: Path, _registry: Path) -> tuple[bool, str]:
-            calls.append(("e2e", path))
-            return False, ""
-
-        def fake_make_include(path: Path, _registry: Path) -> tuple[bool, str]:
-            calls.append(("make", path))
-            return False, ""
-
-        def fake_publish(path: Path, _registry: Path) -> tuple[bool, str]:
-            calls.append(("publish", path))
-            return False, ""
-
-        def fake_docs(path: Path, _registry: Path) -> tuple[bool, str]:
-            calls.append(("docs", path))
-            return False, ""
-
-        def fake_local(path: Path, _registry: Path) -> tuple[bool, str]:
-            calls.append(("local", path))
-            return False, ""
-
-        def fake_makefile(path: Path, _registry: Path) -> tuple[bool, str]:
-            calls.append(("makefile", path))
-            return False, ""
-
-        monkeypatch.setattr(sync_ci_gate_jobs_module, "_parse_registry", fake_registry)
-        monkeypatch.setattr(sync_ci_gate_jobs_module, "sync_workflow", fake_hosted)
-        monkeypatch.setattr(sync_ci_gate_jobs_module, "sync_e2e_workflow", fake_e2e)
-        monkeypatch.setattr(sync_ci_gate_jobs_module, "sync_make_include", fake_make_include)
-        monkeypatch.setattr(sync_ci_gate_jobs_module, "sync_publish_workflow", fake_publish)
-        monkeypatch.setattr(sync_ci_gate_jobs_module, "sync_docs_table", fake_docs)
-        monkeypatch.setattr(sync_ci_gate_jobs_module, "sync_local_arms", fake_local)
-        monkeypatch.setattr(sync_ci_gate_jobs_module, "sync_makefile_help", fake_makefile)
-        assert sync_ci_gate_jobs_module.main(["--check", "--e2e-workflow", "custom-e2e.yml"]) == 0
-        assert calls == [("e2e", Path("custom-e2e.yml"))]
-        calls.clear()
-        assert sync_ci_gate_jobs_module.main(["--check", "--workflow", "custom-ci.yml"]) == 0
-        assert calls == [("hosted", Path("custom-ci.yml"))]
-        calls.clear()
-        assert sync_ci_gate_jobs_module.main(["--check", "--make-include", "custom-gates.mk"]) == 0
-        assert calls == [("make", Path("custom-gates.mk"))]
-        calls.clear()
-        assert sync_ci_gate_jobs_module.main(["--check", "--docs", "custom-policy.md"]) == 0
-        assert calls == [("docs", Path("custom-policy.md"))]
-        calls.clear()
-        assert (
-            sync_ci_gate_jobs_module.main(["--check", "--publish-workflow", "custom-publish.yml"])
-            == 0
-        )
-        assert calls == [("publish", Path("custom-publish.yml"))]
-        calls.clear()
-        assert sync_ci_gate_jobs_module.main(["--check", "--local-script", "custom-ci.sh"]) == 0
-        assert calls == [("local", Path("custom-ci.sh"))]
-        calls.clear()
-        assert sync_ci_gate_jobs_module.main(["--check", "--makefile", "custom-Makefile"]) == 0
-        assert calls == [("makefile", Path("custom-Makefile"))]
-        calls.clear()
-        assert (
-            sync_ci_gate_jobs_module.main(
-                ["--check", "--workflow", "custom-ci.yml", "--e2e-workflow", "custom-e2e.yml"]
-            )
-            == 0
-        )
-        assert calls == [("hosted", Path("custom-ci.yml")), ("e2e", Path("custom-e2e.yml"))]
-        calls.clear()
-        assert sync_ci_gate_jobs_module.main(["--check"]) == 0
-        assert calls == [
-            ("hosted", DEFAULT_WORKFLOW),
-            ("e2e", DEFAULT_E2E_WORKFLOW),
-            ("publish", DEFAULT_PUBLISH_WORKFLOW),
-            ("make", DEFAULT_MAKE_INCLUDE),
-            ("docs", sync_ci_gate_jobs_module.DEFAULT_DOCS),
-            ("local", sync_ci_gate_jobs_module.DEFAULT_LOCAL_SCRIPT),
-            ("makefile", sync_ci_gate_jobs_module.DEFAULT_MAKEFILE),
-        ]
+    assert calls == [("hosted", Path("custom-ci.yml")), ("publish", Path("custom-p.yml"))]
+    calls.clear()
+    assert sync_ci_gate_jobs_module.main(["--check"]) == 0
+    assert calls == [
+        ("hosted", DEFAULT_VERIFY_WORKFLOW),
+        ("publish", DEFAULT_PUBLISH_WORKFLOW),
+        ("make", DEFAULT_MAKE_INCLUDE),
+        ("docs", sync_ci_gate_jobs_module.DEFAULT_DOCS),
+        ("local", sync_ci_gate_jobs_module.DEFAULT_LOCAL_SCRIPT),
+        ("makefile", sync_ci_gate_jobs_module.DEFAULT_MAKEFILE),
+    ]
 
 
 # =========================================================================
@@ -2777,7 +2661,6 @@ class TestOneStationFixtureProjection:
                 "local-parallel",
                 "hosted",
                 "publish",
-                "e2e-trigger",
             ],
             "bindings": {
                 "make_target": "check-fixture-gate",
@@ -2813,28 +2696,34 @@ class TestOneStationFixtureProjection:
         One registry row projects into every generated station.
 
         The row is the only hand station a gate costs: the hosted job and the
-        consumer needs, the E2E allowlist, the publish step, the generated Make
-        include, the docs table, the local runner's display arm, and the
-        Makefile help line all render from it.
+        consumer needs, the generated Make include, the
+        docs table, the local runner's display arm, and the Makefile help
+        line all render from it.  A hosted+publish gate runs as a hosted job
+        in ``verify.yml`` (the tag path's station), never as a second step.
         """
         gates, fixture = self._fixture_gates()
         target = fixture["bindings"]["make_target"]
 
-        workflow = expected_workflow_text(DEFAULT_WORKFLOW.read_text(encoding="utf-8"), gates)
+        workflow = expected_workflow_text(
+            DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8"), gates
+        )
         assert "  fixture-gate:\n" in workflow
         assert "name: Fixture Gate\n" in workflow
         assert f"make {target}\n" in workflow
         parsed = _parse_workflow(workflow, "fixture ci.yml")
         assert "fixture-gate" in parsed["jobs"]["test"]["needs"]
-
-        e2e = expected_e2e_workflow_text(DEFAULT_E2E_WORKFLOW.read_text(encoding="utf-8"), gates)
-        assert "      - 'scripts/check_fixture_gate.py'\n" in e2e
+        assert "services" not in parsed["jobs"]["fixture-gate"]
 
         publish = expected_publish_workflow_text(
             DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8"), gates
         )
-        assert "      - name: Run fixture gate step\n" in publish
-        assert f"make {target}\n" in publish
+        assert "      - name: Run fixture gate step\n" not in publish
+        assert f"make {target}\n" not in publish
+        verify = expected_verify_workflow_text(
+            DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8"), gates
+        )
+        assert "  fixture-gate:\n" in verify
+        assert f"make {target}\n" in verify
 
         include = sync_ci_gate_jobs_module._render_make_include(gates)
         assert f"\n{target}:\n" in include
@@ -2854,6 +2743,36 @@ class TestOneStationFixtureProjection:
         )
         assert f"  make {target} - Fixture gate help line" in help_text
 
+    def test_fixture_gate_with_a_profile_renders_a_service_and_setup_step(self) -> None:
+        """A hosted postgres_profile projects a service and a hosted-setup step."""
+        gates, fixture = self._fixture_gates()
+        fixture["hosted"]["postgres_profile"] = "restricted"
+        workflow = expected_workflow_text(
+            DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8"), gates
+        )
+        parsed = _parse_workflow(workflow, "fixture ci.yml")
+        job = parsed["jobs"]["fixture-gate"]
+        assert job["services"] == {
+            "postgres": {
+                "image": "postgres:18.6",
+                "env": {"POSTGRES_HOST_AUTH_METHOD": "trust"},
+                "options": (
+                    "--health-cmd pg_isready --health-interval 10s "
+                    "--health-timeout 5s --health-retries 5"
+                ),
+                "ports": ["5432:5432"],
+            }
+        }
+        assert len(job["steps"]) == 6
+        assert job["steps"][4] == {
+            "name": "Provision hosted PostgreSQL restricted profile",
+            "run": "scripts/provision_ci_postgres.sh hosted-setup --profile restricted",
+        }
+        assert job["steps"][5] == {
+            "name": "Run fixture gate",
+            "run": f"make {fixture['bindings']['make_target']}\n",
+        }
+
     def test_fixture_registry_passes_schema_validation(self) -> None:
         """The fixture row is self-sufficient: no station needs a companion edit."""
         gates, _fixture = self._fixture_gates()
@@ -2868,7 +2787,6 @@ class TestOneStationFixtureProjection:
                         "local-parallel",
                         "hosted",
                         "publish",
-                        "e2e-trigger",
                     )
                 },
                 "gates": gates,
@@ -2877,101 +2795,458 @@ class TestOneStationFixtureProjection:
 
 
 # =========================================================================
-# SA259 — generated publish workflow gate steps
+# SA623 - verify publish-only steps and the publish publication allowlist
 # =========================================================================
 
 
 class TestPublishWorkflowGeneration:
-    """The publish gate-step region is projected from the registry."""
+    """Publish-only gates project into verify.yml; publish.yml publishes only."""
+
+    @staticmethod
+    def _smoke_removed_gates() -> list[dict[str, Any]]:
+        registry_data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
+        smoke = next(row for row in registry_data["gates"] if row["id"] == "smoke-install")
+        smoke["required_contexts"] = ["local-serial", "local-parallel"]
+        smoke["bindings"]["local_ci_stage"] = 3
+        del smoke["publish"]
+        return _validate_registry(registry_data)
+
+    @staticmethod
+    def _inject_publish_run(text: str, injected: str) -> str:
+        anchor = "          sha256sum -c ../release-candidate.sha256\n"
+        assert anchor in text
+        return text.replace(anchor, anchor + injected, 1)
 
     def test_real_publish_workflow_is_current(self) -> None:
-        """The committed publish workflow matches the renderer."""
+        """The committed publish workflow passes the publication allowlist."""
         drift, expected = sync_ci_gate_jobs_module.sync_publish_workflow(
             DEFAULT_PUBLISH_WORKFLOW, DEFAULT_REGISTRY
         )
         assert drift is False
         assert expected == DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8")
 
-    def test_generation_is_idempotent_and_names_every_publish_gate(self) -> None:
-        """A generated workflow is stable and carries one step per publish gate in order."""
+    def test_real_verify_workflow_is_current(self) -> None:
+        """The committed verify workflow matches both generated projections."""
+        drift, expected = sync_ci_gate_jobs_module.sync_verify_workflow(
+            DEFAULT_VERIFY_WORKFLOW, DEFAULT_REGISTRY
+        )
+        assert drift is False
+        assert expected == DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8")
+
+    def test_generation_is_idempotent_and_covers_every_publish_gate(self) -> None:
+        """One generated verify workflow carries every publish-context gate once."""
         registry = _parse_registry(DEFAULT_REGISTRY)
-        current = DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8")
-        generated = expected_publish_workflow_text(current, registry)
-        assert expected_publish_workflow_text(generated, registry) == generated
-        assert generated.count(PUBLISH_BEGIN) == 1
-        assert generated.count(PUBLISH_END) == 1
-        workflow = _parse_workflow(generated, "fixture publish.yml")
-        steps = workflow["jobs"]["test"]["steps"]
-        names = [step.get("name") for step in steps if isinstance(step, dict)]
+        current = DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8")
+        generated = expected_verify_workflow_text(current, registry)
+        assert expected_verify_workflow_text(generated, registry) == generated
+        generated_lines = generated.splitlines()
+        assert generated_lines.count(PUBLISH_BEGIN) == 1
+        assert generated_lines.count(PUBLISH_END) == 1
+        assert (
+            generated_lines.count("      # BEGIN GENERATED: publish-gate-steps-candidate-smoke")
+            == 1
+        )
+        assert (
+            generated_lines.count("      # END GENERATED: publish-gate-steps-candidate-smoke") == 1
+        )
+        workflow = _parse_workflow(generated, "fixture verify.yml")
         publish_gates = sorted(
             (gate for gate in registry if "publish" in gate["required_contexts"]),
             key=lambda gate: gate["publish"]["order"],
         )
-        expected_names = [gate["publish"]["step_name"] for gate in publish_gates]
-        for name in expected_names:
-            assert names.count(name) == 1, f"expected exactly one {name!r} step"
-        assert [name for name in names if name in set(expected_names)] == expected_names
+        for gate in publish_gates:
+            target = gate["bindings"]["make_target"]
+            if "hosted" in gate["required_contexts"]:
+                job = workflow["jobs"][gate["bindings"]["ci_job"]]
+                runs = [
+                    step["run"]
+                    for step in job["steps"]
+                    if isinstance(step, dict) and isinstance(step.get("run"), str)
+                ]
+                assert runs[-1] == f"make {target}\n", gate["id"]
+            else:
+                occurrences = [
+                    (job_id, step)
+                    for job_id, job in workflow["jobs"].items()
+                    if isinstance(job, dict)
+                    for step in job.get("steps", [])
+                    if isinstance(step, dict) and step.get("name") == gate["publish"]["step_name"]
+                ]
+                assert len(occurrences) == 1, gate["id"]
+                job_id, step = occurrences[0]
+                assert job_id == gate["publish"].get("job", "test"), gate["id"]
+                assert step["run"] == f"make {target}\n", gate["id"]
+                if gate["id"] == "check-module-seals":
+                    assert step.get("if") == "github.ref_type == 'tag'"
+                else:
+                    assert step.get("if") is None, gate["id"]
+        expected_by_job: dict[str, list[str]] = {}
+        for gate in publish_gates:
+            if "hosted" not in gate["required_contexts"]:
+                expected_by_job.setdefault(gate["publish"].get("job", "test"), []).append(
+                    gate["publish"]["step_name"]
+                )
+        for job_id, expected in expected_by_job.items():
+            job_names = [
+                step.get("name")
+                for step in workflow["jobs"][job_id]["steps"]
+                if isinstance(step, dict)
+            ]
+            assert [name for name in job_names if name in set(expected)] == expected, job_id
 
-    def test_registry_make_target_edit_projects_into_publish_region(self, tmp_path: Path) -> None:
-        """A registry target edit propagates into its owned publish step."""
+    def test_publish_smoke_gate_runs_once_in_the_candidate_job(self) -> None:
+        """Verify smoke-installs the one candidate; publish only downloads it."""
+        verify = _parse_workflow(
+            DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8"), "fixture verify.yml"
+        )
+        smoke_jobs = [
+            job_id
+            for job_id, job in verify["jobs"].items()
+            if isinstance(job, dict)
+            and any(
+                isinstance(step, dict)
+                and isinstance(step.get("run"), str)
+                and "make smoke-install" in step["run"]
+                for step in job.get("steps", [])
+            )
+        ]
+        assert smoke_jobs == ["candidate-smoke"]
+        env = verify["jobs"]["candidate-smoke"]["env"]
+        assert env["_QS_CANDIDATE_DIST_DIR"].endswith("/candidate/dist")
+        assert env["_QS_CANDIDATE_MANIFEST"].endswith("/candidate/release-candidate.json")
+        assert env["PYTHON"] == "python"
+        declared_outputs = list(verify["jobs"]["build"]["outputs"])
+        assert declared_outputs == ["artifact_id"]
+        call_outputs = verify["on"]["workflow_call"]["outputs"]
+        assert call_outputs["candidate-artifact-id"]["value"] == (
+            "${{ jobs.build.outputs." + declared_outputs[0] + " }}"
+        )
+        upload_step = next(
+            step
+            for step in verify["jobs"]["build"]["steps"]
+            if isinstance(step, dict)
+            and cast(str, step.get("uses", "")).startswith("actions/upload-artifact@")
+        )
+        assert "github.run_attempt" in cast(dict[str, Any], upload_step["with"])["name"]
+        assert verify["jobs"]["build"]["outputs"]["artifact_id"] == (
+            "${{ steps." + cast(str, upload_step["id"]) + ".outputs.artifact-id }}"
+        )
+        publish = _parse_workflow(
+            DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8"), "fixture publish.yml"
+        )
+        assert set(publish["jobs"]) == {
+            "verify",
+            "verify-workflow",
+            "publish-testpypi",
+            "verify-testpypi",
+            "publish-pypi",
+            "verify-published",
+            "create-release",
+        }
+        assert publish["jobs"]["verify-workflow"]["uses"] == "./.github/workflows/verify.yml"
+        assert publish["jobs"]["verify-workflow"]["needs"] == "verify"
+
+        def download_steps(workflow: dict[str, Any]) -> dict[str, dict[str, Any]]:
+            found: dict[str, dict[str, Any]] = {}
+            for job_id, job in workflow["jobs"].items():
+                if not isinstance(job, dict):
+                    continue
+                for step in job.get("steps", []):
+                    if isinstance(step, dict) and cast(str, step.get("uses", "")).startswith(
+                        "actions/download-artifact@"
+                    ):
+                        found[job_id] = cast(dict[str, Any], step)
+            return found
+
+        verify_downloads = download_steps(verify)
+        assert set(verify_downloads) == {"candidate-smoke"}
+        assert (
+            verify_downloads["candidate-smoke"]["with"]["artifact-ids"]
+            == "${{ needs.build.outputs.artifact_id }}"
+        )
+        publish_downloads = download_steps(publish)
+        assert set(publish_downloads) == {
+            "publish-testpypi",
+            "verify-testpypi",
+            "publish-pypi",
+            "verify-published",
+            "create-release",
+        }
+        for job_id, download_step in publish_downloads.items():
+            binding = cast(dict[str, Any], download_step["with"])
+            assert (
+                binding["artifact-ids"]
+                == "${{ needs.verify-workflow.outputs.candidate-artifact-id }}"
+            ), job_id
+        candidate_checks = (
+            "sha256sum -c ../release-candidate.sha256",
+            "diff -u <(awk '{print $2}' ../release-candidate.sha256 | sort)",
+            "<(ls -A1 | sort)",
+        )
+        for job_id in ("publish-testpypi", "verify-testpypi", "publish-pypi", "verify-published"):
+            runs = "\n".join(
+                cast(str, step["run"])
+                for step in publish["jobs"][job_id]["steps"]
+                if isinstance(step, dict) and isinstance(step.get("run"), str)
+            )
+            for command in candidate_checks:
+                assert command in runs, f"{job_id} must verify the candidate artifact"
+
+    def test_tag_path_runs_app_declaration_and_gate_suites(self) -> None:
+        """The exact publication path executes both newly covered commands."""
+        verify = _parse_workflow(
+            DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8"), "fixture verify.yml"
+        )
+        for job_id, target in (
+            ("module-app-declaration-gate", "check-module-app-declaration"),
+            ("check-gate-suites", "check-gate-suites"),
+        ):
+            runs = [
+                step["run"]
+                for step in verify["jobs"][job_id]["steps"]
+                if isinstance(step, dict) and isinstance(step.get("run"), str)
+            ]
+            assert runs[-1] == f"make {target}\n", job_id
+        publish = _parse_workflow(
+            DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8"), "fixture publish.yml"
+        )
+        assert "verify-workflow" in publish["jobs"]["publish-testpypi"]["needs"]
+
+    def test_registry_make_target_edit_projects_into_verify_region(self, tmp_path: Path) -> None:
+        """A registry target edit propagates into its owned publish-only step."""
         registry_data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
-        _rename_make_target(registry_data, "check-core-compat", "check-core-compat-renamed")
+        _rename_make_target(registry_data, "frontend-proof", "frontend-proof-renamed")
         registry_path = tmp_path / "registry.json"
         registry_path.write_text(json.dumps(registry_data), encoding="utf-8")
         gates = _parse_registry(registry_path)
-        current = DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8")
+        current = DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8")
 
-        generated = expected_publish_workflow_text(current, gates)
+        generated = expected_verify_workflow_text(current, gates)
 
-        assert "make check-core-compat-renamed\n" in generated
-        assert "make check-core-compat\n" not in generated
-        assert expected_publish_workflow_text(generated, gates) == generated
+        assert "make frontend-proof-renamed\n" in generated
+        assert "make frontend-proof\n" not in generated
+        assert expected_verify_workflow_text(generated, gates) == generated
 
-    def test_markerless_publish_workflow_bootstraps_to_the_marked_file(self) -> None:
-        """A marker-less workflow is bootstrapped around the existing gate steps."""
+    def test_markerless_verify_workflow_bootstraps_to_the_marked_file(self) -> None:
+        """A marker-less verify workflow is bootstrapped around the existing steps."""
         registry = _parse_registry(DEFAULT_REGISTRY)
-        marked = DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8")
+        marked = DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8")
         markerless = marked
         for marker in (PUBLISH_BEGIN, PUBLISH_END):
             markerless = markerless.replace(marker + "\n", "", 1)
         assert markerless != marked
-        assert expected_publish_workflow_text(markerless, registry) == marked
+        assert expected_verify_workflow_text(markerless, registry) == marked
 
-    def test_unowned_publish_bytes_are_preserved(self) -> None:
-        """Generation preserves every byte outside the owned marker region."""
+    def test_unowned_verify_bytes_are_preserved(self) -> None:
+        """Generation preserves every byte outside the owned marker regions."""
         registry = _parse_registry(DEFAULT_REGISTRY)
-        current = DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8").replace(
-            "name: Publish to PyPI\n", "name: Publish to PyPI\n# unowned sentinel\n", 1
+        current = DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8").replace(
+            "name: Verify\n", "name: Verify\n# unowned sentinel\n", 1
         )
-        generated = expected_publish_workflow_text(current, registry)
+        generated = expected_verify_workflow_text(current, registry)
 
         assert (
             generated.split(PUBLISH_BEGIN + "\n", 1)[0] == current.split(PUBLISH_BEGIN + "\n", 1)[0]
         )
         assert generated.split(PUBLISH_END + "\n", 1)[1] == current.split(PUBLISH_END + "\n", 1)[1]
 
+    def test_removing_the_last_gate_from_a_job_rejects_its_orphaned_region(self) -> None:
+        """A generated region cannot outlive the registry gate that owns it."""
+        gates = self._smoke_removed_gates()
+        with pytest.raises(GeneratorError, match="has no registry gate"):
+            expected_verify_workflow_text(
+                DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8"), gates
+            )
+
+    def test_gate_invocation_in_a_publication_step_fails(self) -> None:
+        """An active gate invoked from a publication step is not publication."""
+        registry = _parse_registry(DEFAULT_REGISTRY)
+        text = self._inject_publish_run(
+            DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8"),
+            "          make smoke-install\n",
+        )
+        with pytest.raises(GeneratorError, match="not in the publication allowlist"):
+            expected_publish_workflow_text(text, registry)
+
+    def test_publication_step_running_lint_fails(self) -> None:
+        """Verification work inside an allowed publication step still fails."""
+        registry = _parse_registry(DEFAULT_REGISTRY)
+        text = self._inject_publish_run(
+            DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8"),
+            "          make lint\n",
+        )
+        with pytest.raises(GeneratorError, match="not in the publication allowlist"):
+            expected_publish_workflow_text(text, registry)
+
+    def test_publication_step_running_the_integration_lane_fails(self) -> None:
+        """The integration/E2E verification entrypoints are not publication work."""
+        registry = _parse_registry(DEFAULT_REGISTRY)
+        for injected in (
+            "          make test-integration MODULE=orgs\n",
+            "          ./scripts/test_integration.sh\n",
+            "          make test-e2e\n",
+            "          ./scripts/test_e2e.sh\n",
+        ):
+            text = self._inject_publish_run(
+                DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8"), injected
+            )
+            with pytest.raises(GeneratorError, match="not in the publication allowlist"):
+                expected_publish_workflow_text(text, registry)
+
+    def test_publication_call_job_must_call_verify(self) -> None:
+        """Replacing the reusable call with a runner job fails closed."""
+        registry = _parse_registry(DEFAULT_REGISTRY)
+        text = DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8").replace(
+            "    uses: ./.github/workflows/verify.yml\n",
+            "    runs-on: ubuntu-latest\n    steps: []\n",
+            1,
+        )
+        with pytest.raises(GeneratorError, match="must call ./.github/workflows/verify.yml"):
+            expected_publish_workflow_text(text, registry)
+
+    def test_retired_gate_step_left_in_verify_fails(self) -> None:
+        """A retired gate's leftover step fails even without its markers."""
+        gates = self._smoke_removed_gates()
+        text = DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8")
+        for marker in (
+            "      # BEGIN GENERATED: publish-gate-steps-candidate-smoke\n",
+            "      # END GENERATED: publish-gate-steps-candidate-smoke\n",
+        ):
+            text = text.replace(marker, "", 1)
+        with pytest.raises(GeneratorError, match="make smoke-install is not a hosted or publish"):
+            expected_verify_workflow_text(text, gates)
+
+    def test_retired_gate_invocation_in_a_publication_step_fails(self) -> None:
+        """A gate removed from the publish context still cannot run in publish.yml."""
+        gates = self._smoke_removed_gates()
+        text = self._inject_publish_run(
+            DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8"),
+            "          make -s version-check smoke-install\n",
+        )
+        with pytest.raises(GeneratorError, match="not in the publication allowlist"):
+            expected_publish_workflow_text(text, gates)
+
+    def test_word_joined_make_continuation_is_detected(self) -> None:
+        """A same-indent word join reaches Bash and is still detected."""
+        gates = self._smoke_removed_gates()
+        text = self._inject_publish_run(
+            DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8"),
+            "          make smoke-\\\n          install\n",
+        )
+        with pytest.raises(GeneratorError, match="not in the publication allowlist"):
+            expected_publish_workflow_text(text, gates)
+
+    def test_escaped_backslashes_do_not_join_commands(self) -> None:
+        """Two backslashes leave the newline active, so no invocation is present."""
+        gates = self._smoke_removed_gates()
+        text = self._inject_publish_run(
+            DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8"),
+            "          make -n \\\\\n          smoke-install\n",
+        )
+        assert expected_publish_workflow_text(text, gates) == text
+
+    def test_comment_trailing_backslash_does_not_hide_a_retired_invocation(self) -> None:
+        """Bash ends the comment at the newline, so the next line's invocation counts."""
+        gates = self._smoke_removed_gates()
+        text = self._inject_publish_run(
+            DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8"),
+            "          echo ready # note\\\n          make smoke-install\n",
+        )
+        with pytest.raises(GeneratorError, match="not in the publication allowlist"):
+            expected_publish_workflow_text(text, gates)
+
+    def test_single_quoted_continuation_is_not_an_invocation(self) -> None:
+        """A single-quoted literal keeps its newline, so no Make command is present."""
+        gates = self._smoke_removed_gates()
+        text = self._inject_publish_run(
+            DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8"),
+            "          echo 'make smoke-\\\n          install'\n",
+        )
+        assert expected_publish_workflow_text(text, gates) == text
+
+    def test_double_quoted_command_substitution_is_detected(self) -> None:
+        """Double-quoted text can execute a substitution, so its Make call counts."""
+        gates = self._smoke_removed_gates()
+        text = self._inject_publish_run(
+            DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8"),
+            '          echo "$(make smoke-install)"\n',
+        )
+        with pytest.raises(GeneratorError, match="not in the publication allowlist"):
+            expected_publish_workflow_text(text, gates)
+
+    def test_comment_after_a_joined_word_is_not_a_comment(self) -> None:
+        """A continuation joining a word to ``#`` keeps the rest executable."""
+        gates = self._smoke_removed_gates()
+        text = self._inject_publish_run(
+            DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8"),
+            "          echo ready\\\n          #note; make smoke-install\n",
+        )
+        with pytest.raises(GeneratorError, match="not in the publication allowlist"):
+            expected_publish_workflow_text(text, gates)
+
+    def test_even_backslash_quote_is_not_an_escaped_quote(self) -> None:
+        """Two backslashes leave the quote active, so the literal is not an invocation."""
+        gates = self._smoke_removed_gates()
+        text = self._inject_publish_run(
+            DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8"),
+            "          echo \\\\'make smoke-install'\n",
+        )
+        assert expected_publish_workflow_text(text, gates) == text
+
+    def test_escaped_space_before_a_continuation_keeps_the_word_joined(self) -> None:
+        """An escaped space keeps the next line's ``#`` in the word, not a comment."""
+        gates = self._smoke_removed_gates()
+        text = self._inject_publish_run(
+            DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8"),
+            "          echo ready\\ \\\n          #note; make smoke-install\n",
+        )
+        with pytest.raises(GeneratorError, match="not in the publication allowlist"):
+            expected_publish_workflow_text(text, gates)
+
+    def test_unmatched_end_marker_without_a_registry_owner_fails(self) -> None:
+        """Either half of an unowned generated region is rejected."""
+        gates = self._smoke_removed_gates()
+        text = DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8").replace(
+            "      # BEGIN GENERATED: publish-gate-steps-candidate-smoke\n", "", 1
+        )
+        with pytest.raises(GeneratorError, match="has no registry gate"):
+            expected_verify_workflow_text(text, gates)
+
+    def test_publish_step_outside_its_declared_job_fails_closed(self) -> None:
+        """The registry-owned job placement rejects a step moved to another job."""
+        registry = _parse_registry(DEFAULT_REGISTRY)
+        smoke = next(gate for gate in registry if gate["id"] == "smoke-install")
+        current = DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8")
+        step = (
+            f"      - name: {smoke['publish']['step_name']}\n"
+            "        run: |\n"
+            "          make smoke-install\n"
+        )
+        relocated = current.replace(step, "", 1)
+        relocated = relocated.replace(
+            "      # BEGIN GENERATED: publish-gate-steps\n",
+            "      # BEGIN GENERATED: publish-gate-steps\n" + step,
+            1,
+        )
+        with pytest.raises(GeneratorError, match="expected 'candidate-smoke'"):
+            expected_verify_workflow_text(relocated, registry)
+
     def test_marker_region_moved_outside_test_steps_fails_closed(self) -> None:
         """A marker pair moved into another job cannot authorize rewriting that job."""
         registry = _parse_registry(DEFAULT_REGISTRY)
-        current = DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8")
+        current = DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8")
         relocated = current.replace(PUBLISH_BEGIN + "\n", "", 1).replace(PUBLISH_END + "\n", "", 1)
+        relocated = relocated.replace("  build:\n", PUBLISH_BEGIN + "\n  build:\n", 1)
         relocated = relocated.replace(
-            "      - name: Checkout repository\n",
-            PUBLISH_BEGIN + "\n      - name: Checkout repository\n",
-            1,
-        )
-        relocated = relocated.replace(
-            "      - name: Set up Python\n",
-            PUBLISH_END + "\n      - name: Set up Python\n",
-            1,
+            "  candidate-smoke:\n", PUBLISH_END + "\n  candidate-smoke:\n", 1
         )
         with pytest.raises(GeneratorError, match="outside the test job's steps"):
-            expected_publish_workflow_text(relocated, registry)
+            expected_verify_workflow_text(relocated, registry)
 
     def test_step_content_after_end_marker_fails_closed(self, tmp_path: Path) -> None:
         """A step property after the end marker belongs to the last gate step."""
         registry = _parse_registry(DEFAULT_REGISTRY)
-        valid = DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8")
+        valid = DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8")
         injected = valid.replace(
             PUBLISH_END + "\n",
             PUBLISH_END + "\n        continue-on-error: true\n",
@@ -2979,16 +3254,16 @@ class TestPublishWorkflowGeneration:
         )
         assert injected != valid
         with pytest.raises(GeneratorError, match="after the end marker belongs"):
-            expected_publish_workflow_text(injected, registry)
+            expected_verify_workflow_text(injected, registry)
 
-        workflow_path = tmp_path / "publish.yml"
+        workflow_path = tmp_path / "verify.yml"
         workflow_path.write_text(injected, encoding="utf-8")
         result = subprocess.run(
             [
                 sys.executable,
                 str(Path(sync_ci_gate_jobs_module.__file__)),
                 "--check",
-                "--publish-workflow",
+                "--workflow",
                 str(workflow_path),
                 "--registry",
                 str(DEFAULT_REGISTRY),
@@ -3000,8 +3275,8 @@ class TestPublishWorkflowGeneration:
         assert result.returncode == 2
         assert not result.stdout.strip()
 
-    def test_vintage_step_derives_its_target_from_the_registry(self, tmp_path: Path) -> None:
-        """The vintage step keeps its env prefix while projecting the registry target."""
+    def test_vintage_target_rename_projects_into_the_hosted_job(self, tmp_path: Path) -> None:
+        """The vintage gate projects as a hosted job from its registry target."""
         registry_data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
         _rename_make_target(
             registry_data,
@@ -3011,14 +3286,13 @@ class TestPublishWorkflowGeneration:
         registry_path = tmp_path / "registry.json"
         registry_path.write_text(json.dumps(registry_data), encoding="utf-8")
         gates = _parse_registry(registry_path)
-        current = DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8")
+        current = DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8")
 
-        generated = expected_publish_workflow_text(current, gates)
+        generated = expected_verify_workflow_text(current, gates)
 
-        assert 'PROJECT_VINTAGE_BASE_REF="$(git describe' in generated
         assert "make check-project-contract-vintage-renamed\n" in generated
         assert "make check-project-contract-vintage\n" not in generated
-        assert expected_publish_workflow_text(generated, gates) == generated
+        assert expected_verify_workflow_text(generated, gates) == generated
 
     @pytest.mark.parametrize(
         "mutation",
@@ -3033,24 +3307,23 @@ class TestPublishWorkflowGeneration:
     def test_malformed_marker_pairs_fail_closed(self, mutation: Any) -> None:
         """Partial, duplicate, and nested marker pairs are invalid input."""
         registry = _parse_registry(DEFAULT_REGISTRY)
-        valid = DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8")
+        valid = DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8")
         with pytest.raises(GeneratorError, match="marker"):
-            expected_publish_workflow_text(mutation(valid), registry)
+            expected_verify_workflow_text(mutation(valid), registry)
 
     def test_registry_publish_removal_fails_closed(self, tmp_path: Path) -> None:
         """A publish-context removal the file does not project fails closed."""
         registry_data = json.loads(DEFAULT_REGISTRY.read_text(encoding="utf-8"))
         for gate in registry_data["gates"]:
-            if gate["id"] == "check-split-facade-imports":
-                gate["required_contexts"] = [
-                    context for context in gate["required_contexts"] if context != "publish"
-                ]
+            if gate["id"] == "frontend-proof":
+                gate["required_contexts"] = ["local-serial", "local-parallel"]
+                gate["bindings"]["local_ci_stage"] = 3
                 gate.pop("publish", None)
         removed_path = tmp_path / "removed.json"
         removed_path.write_text(json.dumps(registry_data), encoding="utf-8")
-        current = DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8")
-        with pytest.raises(GeneratorError, match="contains non-gate steps"):
-            expected_publish_workflow_text(current, _parse_registry(removed_path))
+        current = DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8")
+        with pytest.raises(GeneratorError, match="is not adjacent to the first gate step"):
+            expected_verify_workflow_text(current, _parse_registry(removed_path))
 
     def test_registry_publish_addition_projects_from_its_row_alone(self, tmp_path: Path) -> None:
         """A registry-only publish gate projects into the marked region in order."""
@@ -3075,27 +3348,27 @@ class TestPublishWorkflowGeneration:
         )
         added_path = tmp_path / "added.json"
         added_path.write_text(json.dumps(registry_data), encoding="utf-8")
-        current = DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8")
+        current = DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8")
         gates = _parse_registry(added_path)
 
-        generated = expected_publish_workflow_text(current, gates)
+        generated = expected_verify_workflow_text(current, gates)
 
         assert "      - name: Run fake publish gate\n" in generated
         assert "make check-fake-publish\n" in generated
         assert generated.index(PUBLISH_BEGIN) < generated.index("Run fake publish gate")
         assert generated.index("Run fake publish gate") < generated.index(PUBLISH_END)
-        assert expected_publish_workflow_text(generated, gates) == generated
+        assert expected_verify_workflow_text(generated, gates) == generated
 
-    def test_cli_check_write_and_clean_exit_contract(self, tmp_path: Path) -> None:
+    def test_cli_verify_check_write_and_clean_exit_contract(self, tmp_path: Path) -> None:
         """Drift is reported, written, and then checks clean through the CLI."""
-        workflow_path = tmp_path / "publish.yml"
-        current = DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8")
+        workflow_path = tmp_path / "verify.yml"
+        current = DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8")
         workflow_path.write_text(
             current.replace("make smoke-install\n", "make smoke-install-stale\n", 1),
             encoding="utf-8",
         )
         command = [sys.executable, str(Path(sync_ci_gate_jobs_module.__file__))]
-        args = ["--publish-workflow", str(workflow_path), "--registry", str(DEFAULT_REGISTRY)]
+        args = ["--workflow", str(workflow_path), "--registry", str(DEFAULT_REGISTRY)]
 
         check = subprocess.run(
             [*command, "--check", *args], capture_output=True, text=True, timeout=30
@@ -3113,6 +3386,32 @@ class TestPublishWorkflowGeneration:
             [*command, "--check", *args], capture_output=True, text=True, timeout=30
         )
         assert clean.returncode == 0, clean.stderr
+
+    def test_cli_publish_gate_step_fails_closed(self, tmp_path: Path) -> None:
+        """A gate step injected into publish.yml is an exit-2 input error."""
+        workflow_path = tmp_path / "publish.yml"
+        current = DEFAULT_PUBLISH_WORKFLOW.read_text(encoding="utf-8")
+        workflow_path.write_text(
+            self._inject_publish_run(current, "          make smoke-install\n"),
+            encoding="utf-8",
+        )
+        command = [sys.executable, str(Path(sync_ci_gate_jobs_module.__file__))]
+        result = subprocess.run(
+            [
+                *command,
+                "--check",
+                "--publish-workflow",
+                str(workflow_path),
+                "--registry",
+                str(DEFAULT_REGISTRY),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert result.returncode == 2
+        assert not result.stdout.strip()
+        assert "publication allowlist" in result.stderr
 
 
 # =========================================================================
@@ -3137,7 +3436,7 @@ class TestMandatoryGenerationGate:
         """Stale generated content fails the check-recipe generation command."""
         workflow_path = tmp_path / "ci.yml"
         workflow_path.write_text(
-            DEFAULT_WORKFLOW.read_text(encoding="utf-8").replace(
+            DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8").replace(
                 "make check-core-compat\n", "make check-core-compat-stale\n", 1
             ),
             encoding="utf-8",
@@ -3162,7 +3461,9 @@ class TestMandatoryGenerationGate:
     def test_generation_clean_passes_mandatory_gate_command(self, tmp_path: Path) -> None:
         """Clean generated content passes the check-recipe generation command."""
         workflow_path = tmp_path / "ci.yml"
-        workflow_path.write_text(DEFAULT_WORKFLOW.read_text(encoding="utf-8"), encoding="utf-8")
+        workflow_path.write_text(
+            DEFAULT_VERIFY_WORKFLOW.read_text(encoding="utf-8"), encoding="utf-8"
+        )
         result = subprocess.run(
             [
                 sys.executable,

@@ -28,6 +28,7 @@ from django.utils import timezone as django_timezone
 
 import quickscale_core.dr_engine._connection as _connection
 import quickscale_modules_backups.services as backup_services
+from quickscale_core.runtime import BackupStageError
 from quickscale_modules_backups._settings import build_policy_snapshot_from_settings
 from quickscale_modules_backups.models import (
     BackupArtifact,
@@ -61,17 +62,31 @@ from quickscale_modules_backups.services import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _stub_archive_catalog_reader(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep placeholder archives out of the real catalog reader.
+
+    These service tests mock the restore runner and write placeholder archive
+    bytes; the real reader needs a valid custom archive and is covered by the
+    restore drills and the DR-engine integration tests.
+    """
+    monkeypatch.setattr(
+        "quickscale_core.dr_engine._archive_catalog._archive_table_rows",
+        lambda *args, **kwargs: (),
+    )
+
+
 def _set_postgresql_default_connection(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make the default connection look like a PostgreSQL runtime for service tests."""
+    """Make the default connection look like a PostgreSQL runtime for service tests.
+
+    The database name stays the suite's configured name: the capture preflight
+    compares it with ``QS_BACKUPS_DB_URL``, so renaming it here would make the
+    suite's own privileged URL look like a different database.
+    """
     monkeypatch.setitem(
         connections["default"].settings_dict,
         "ENGINE",
         "django.db.backends.postgresql",
-    )
-    monkeypatch.setitem(
-        connections["default"].settings_dict,
-        "NAME",
-        "quickscale_test",
     )
 
 
@@ -100,7 +115,7 @@ def _mock_postgresql_18_contract(
         fake_get_database_server_version,
     )
     monkeypatch.setattr(
-        "quickscale_core.dr_engine.primitives._get_postgresql_tool_version",
+        "quickscale_core.dr_engine._primitives._get_postgresql_tool_version",
         fake_get_postgresql_tool_version,
     )
 
@@ -426,13 +441,13 @@ class TestPolicyValidation:
         assert re.search(r"20260326T120000Z-[0-9a-f]{8}\.json$", filename)
 
     @override_settings(
-        QUICKSCALE_BACKUPS_RETENTION_DAYS=30,
-        QUICKSCALE_BACKUPS_TARGET_MODE=BackupPolicy.TargetMode.PRIVATE_REMOTE,
-        QUICKSCALE_BACKUPS_LOCAL_DIRECTORY=".managed/backups",
-        QUICKSCALE_BACKUPS_REMOTE_BUCKET_NAME="managed-bucket",
-        QUICKSCALE_BACKUPS_REMOTE_REGION_NAME="us-east-1",
-        QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID_ENV_VAR="OPS_BACKUPS_ACCESS_KEY_ID",
-        QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY_ENV_VAR="OPS_BACKUPS_SECRET_ACCESS_KEY",
+        QS_BACKUPS_RETENTION_DAYS=30,
+        QS_BACKUPS_TARGET_MODE=BackupPolicy.TargetMode.PRIVATE_REMOTE,
+        QS_BACKUPS_LOCAL_DIRECTORY=".managed/backups",
+        QS_BACKUPS_REMOTE_BUCKET_NAME="managed-bucket",
+        QS_BACKUPS_REMOTE_REGION_NAME="us-east-1",
+        QS_BACKUPS_REMOTE_ACCESS_KEY_ID_ENV_VAR="OPS_BACKUPS_ACCESS_KEY_ID",
+        QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY_ENV_VAR="OPS_BACKUPS_SECRET_ACCESS_KEY",
     )
     def test_load_policy_snapshot_prefers_managed_settings_over_stale_policy_row(
         self,
@@ -574,8 +589,29 @@ class TestBackupLifecycle:
         ):
             assert stat.S_IMODE((snapshot_root / sidecar_name).stat().st_mode) == 0o600
 
+    def test_create_backup_preserves_the_unapplied_migration_refusal(
+        self,
+        superuser: AbstractBaseUser,
+        backup_policy: BackupPolicy,
+        local_backup_settings: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The real capture wrapper keeps the classified preflight refusal."""
+        backup_policy.local_directory = str(local_backup_settings)
+        backup_policy.save(update_fields=["local_directory", "updated_at"])
+        monkeypatch.setattr(
+            "quickscale_core.dr_engine._metadata._pending_migration_labels",
+            lambda _connection: ["app.0001"],
+        )
+
+        with pytest.raises(
+            BackupConfigurationError,
+            match="unapplied migrations: app.0001",
+        ):
+            create_backup(initiated_by=superuser, trigger="manual")
+
     @override_settings(
-        QUICKSCALE_STORAGE_BACKEND="s3",
+        QS_STORAGE_BACKEND="s3",
         AWS_STORAGE_BUCKET_NAME="media-bucket",
         AWS_S3_ENDPOINT_URL="https://objects.example.invalid",
         AWS_S3_REGION_NAME="auto",
@@ -947,31 +983,23 @@ class TestBackupLifecycle:
         monkeypatch.setenv("TEST_BACKUPS_ACCESS_KEY", "key-id")
         monkeypatch.setenv("TEST_BACKUPS_SECRET_KEY", "secret-key")
         base_remote_settings = {
-            "QUICKSCALE_BACKUPS_TARGET_MODE": BackupPolicy.TargetMode.PRIVATE_REMOTE,
-            "QUICKSCALE_BACKUPS_LOCAL_DIRECTORY": str(local_backup_settings),
-            "QUICKSCALE_BACKUPS_REMOTE_PREFIX": "ops/backups",
-            "QUICKSCALE_BACKUPS_REMOTE_ACCESS_KEY_ID_ENV_VAR": (
-                "TEST_BACKUPS_ACCESS_KEY"
-            ),
-            "QUICKSCALE_BACKUPS_REMOTE_SECRET_ACCESS_KEY_ENV_VAR": (
-                "TEST_BACKUPS_SECRET_KEY"
-            ),
+            "QS_BACKUPS_TARGET_MODE": BackupPolicy.TargetMode.PRIVATE_REMOTE,
+            "QS_BACKUPS_LOCAL_DIRECTORY": str(local_backup_settings),
+            "QS_BACKUPS_REMOTE_PREFIX": "ops/backups",
+            "QS_BACKUPS_REMOTE_ACCESS_KEY_ID_ENV_VAR": ("TEST_BACKUPS_ACCESS_KEY"),
+            "QS_BACKUPS_REMOTE_SECRET_ACCESS_KEY_ENV_VAR": ("TEST_BACKUPS_SECRET_KEY"),
         }
         initial_remote_settings = {
             **base_remote_settings,
-            "QUICKSCALE_BACKUPS_REMOTE_BUCKET_NAME": "original-bucket",
-            "QUICKSCALE_BACKUPS_REMOTE_ENDPOINT_URL": (
-                "https://original.example.invalid"
-            ),
-            "QUICKSCALE_BACKUPS_REMOTE_REGION_NAME": "original-region",
+            "QS_BACKUPS_REMOTE_BUCKET_NAME": "original-bucket",
+            "QS_BACKUPS_REMOTE_ENDPOINT_URL": ("https://original.example.invalid"),
+            "QS_BACKUPS_REMOTE_REGION_NAME": "original-region",
         }
         drifted_remote_settings = {
             **base_remote_settings,
-            "QUICKSCALE_BACKUPS_REMOTE_BUCKET_NAME": "drifted-bucket",
-            "QUICKSCALE_BACKUPS_REMOTE_ENDPOINT_URL": (
-                "https://drifted.example.invalid"
-            ),
-            "QUICKSCALE_BACKUPS_REMOTE_REGION_NAME": "drifted-region",
+            "QS_BACKUPS_REMOTE_BUCKET_NAME": "drifted-bucket",
+            "QS_BACKUPS_REMOTE_ENDPOINT_URL": ("https://drifted.example.invalid"),
+            "QS_BACKUPS_REMOTE_REGION_NAME": "drifted-region",
         }
 
         def failing_uploader(
@@ -2285,6 +2313,7 @@ class TestBackupLifecycle:
             confirmation: str,
             dry_run: bool,
             allow_production: bool,
+            allow_restore: bool,
             shell_runner: ShellCommandRunner | None,
         ) -> RestoreResult:
             staged_paths.append(restore_source.local_path)
@@ -2298,6 +2327,7 @@ class TestBackupLifecycle:
             assert confirmation == postgresql_backup_artifact.filename
             assert dry_run is True
             assert allow_production is False
+            assert allow_restore is False
             assert shell_runner is None
             return RestoreResult(
                 executed=False,
@@ -2340,9 +2370,10 @@ class TestBackupLifecycle:
             confirmation: str,
             dry_run: bool,
             allow_production: bool,
+            allow_restore: bool,
             shell_runner: ShellCommandRunner | None,
         ) -> RestoreResult:
-            del confirmation, dry_run, allow_production, shell_runner
+            del confirmation, dry_run, allow_production, allow_restore, shell_runner
             staged_paths.append(restore_source.local_path)
             return RestoreResult(
                 executed=False,
@@ -2408,17 +2439,16 @@ class TestBackupLifecycle:
             )
 
     @override_settings(DEBUG=False)
-    def test_restore_allow_production_still_requires_environment_guard(
+    def test_restore_allow_production_still_requires_request_permission(
         self,
         postgresql_backup_artifact: BackupArtifact,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         _set_postgresql_default_connection(monkeypatch)
-        monkeypatch.delenv("QUICKSCALE_BACKUPS_ALLOW_RESTORE", raising=False)
 
         with pytest.raises(
             BackupRestoreBlocked,
-            match="QUICKSCALE_BACKUPS_ALLOW_RESTORE=true",
+            match="does not carry destructive-restore permission",
         ) as exc_info:
             restore_backup_artifact(
                 postgresql_backup_artifact,
@@ -2427,7 +2457,7 @@ class TestBackupLifecycle:
                 allow_production=True,
             )
 
-        assert "does not bypass this environment gate" in str(exc_info.value)
+        assert "does not bypass this request gate" in str(exc_info.value)
 
     @override_settings(DEBUG=False)
     def test_restore_command_allow_production_still_requires_environment_guard(
@@ -2436,12 +2466,12 @@ class TestBackupLifecycle:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         _set_postgresql_default_connection(monkeypatch)
-        monkeypatch.delenv("QUICKSCALE_BACKUPS_ALLOW_RESTORE", raising=False)
+        monkeypatch.delenv("QS_BACKUPS_ALLOW_RESTORE", raising=False)
 
         with pytest.raises(
             CommandError,
-            match="QUICKSCALE_BACKUPS_ALLOW_RESTORE=true",
-        ):
+            match="QS_BACKUPS_ALLOW_RESTORE=true",
+        ) as exc_info:
             call_command(
                 "quickscale_backups_restore",
                 str(postgresql_backup_artifact.pk),
@@ -2451,6 +2481,8 @@ class TestBackupLifecycle:
                 stdout=StringIO(),
                 stderr=StringIO(),
             )
+
+        assert "does not bypass this environment gate" in str(exc_info.value)
 
     def test_restore_dry_run_rejects_export_only_backup(
         self,
@@ -2469,7 +2501,6 @@ class TestBackupLifecycle:
     def test_restore_execution_rejects_json_backup_even_when_restore_gate_is_open(
         self,
         backup_artifact: BackupArtifact,
-        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         runner_calls: list[tuple[list[str], dict[str, str] | None]] = []
 
@@ -2477,8 +2508,6 @@ class TestBackupLifecycle:
             command: list[str], *, env: dict[str, str] | None = None
         ) -> None:
             runner_calls.append((command, env))
-
-        monkeypatch.setenv("QUICKSCALE_BACKUPS_ALLOW_RESTORE", "true")
 
         with pytest.raises(
             BackupRestoreBlocked,
@@ -2488,6 +2517,7 @@ class TestBackupLifecycle:
                 backup_artifact,
                 confirmation=backup_artifact.filename,
                 dry_run=False,
+                allow_restore=True,
                 shell_runner=cast(ShellCommandRunner, fake_runner),
             )
 
@@ -2780,7 +2810,6 @@ class TestBackupLifecycle:
         """A restore re-records the artifact row and relinks its snapshot."""
         _set_postgresql_default_connection(monkeypatch)
         _mock_postgresql_18_contract(monkeypatch)
-        monkeypatch.setenv("QUICKSCALE_BACKUPS_ALLOW_RESTORE", "true")
         snapshot = _attach_complete_snapshot_contract(
             postgresql_backup_artifact,
             tmp_path,
@@ -2802,6 +2831,7 @@ class TestBackupLifecycle:
             postgresql_backup_artifact,
             confirmation=postgresql_backup_artifact.filename,
             dry_run=False,
+            allow_restore=True,
             shell_runner=cast(ShellCommandRunner, restoring_runner),
         )
 
@@ -2826,7 +2856,6 @@ class TestBackupLifecycle:
         """A metadata failure after pg_restore raises instead of warning."""
         _set_postgresql_default_connection(monkeypatch)
         _mock_postgresql_18_contract(monkeypatch)
-        monkeypatch.setenv("QUICKSCALE_BACKUPS_ALLOW_RESTORE", "true")
         runner_calls: list[list[str]] = []
 
         def fake_runner(
@@ -2847,6 +2876,7 @@ class TestBackupLifecycle:
                     postgresql_backup_artifact,
                     confirmation=postgresql_backup_artifact.filename,
                     dry_run=False,
+                    allow_restore=True,
                     shell_runner=cast(ShellCommandRunner, fake_runner),
                 )
 
@@ -2863,7 +2893,6 @@ class TestBackupLifecycle:
         """A restore whose snapshot row is absent from the dump fails visibly."""
         _set_postgresql_default_connection(monkeypatch)
         _mock_postgresql_18_contract(monkeypatch)
-        monkeypatch.setenv("QUICKSCALE_BACKUPS_ALLOW_RESTORE", "true")
         postgresql_backup_artifact.metadata_json = {
             **postgresql_backup_artifact.metadata_json,
             "snapshot_id": "snap-missing-after-restore",
@@ -2883,6 +2912,7 @@ class TestBackupLifecycle:
                 postgresql_backup_artifact,
                 confirmation=postgresql_backup_artifact.filename,
                 dry_run=False,
+                allow_restore=True,
                 shell_runner=cast(ShellCommandRunner, fake_runner),
             )
 
@@ -3008,7 +3038,6 @@ class TestBackupLifecycle:
             ]
         )
 
-        monkeypatch.setenv("QUICKSCALE_BACKUPS_ALLOW_RESTORE", "true")
         monkeypatch.setenv("CURRENT_RESTORE_ACCESS_KEY", "current-key")
         monkeypatch.setenv("CURRENT_RESTORE_SECRET_KEY", "current-secret")
         policy = BackupPolicySnapshot(
@@ -3049,6 +3078,7 @@ class TestBackupLifecycle:
             postgresql_backup_artifact,
             confirmation=postgresql_backup_artifact.filename,
             dry_run=False,
+            allow_restore=True,
             shell_runner=cast(ShellCommandRunner, fake_runner),
             policy=policy,
             remote_materializer=cast(RemoteMaterializer, fake_materializer),
@@ -3095,7 +3125,6 @@ class TestBackupLifecycle:
             ]
         )
 
-        monkeypatch.setenv("QUICKSCALE_BACKUPS_ALLOW_RESTORE", "true")
         monkeypatch.setenv("CURRENT_RESTORE_ACCESS_KEY", "current-key")
         monkeypatch.setenv("CURRENT_RESTORE_SECRET_KEY", "current-secret")
         policy = BackupPolicySnapshot(
@@ -3127,18 +3156,22 @@ class TestBackupLifecycle:
             command: list[str], *, env: dict[str, str] | None = None
         ) -> None:
             del command, env
-            raise BackupError("pg_restore exploded")
+            raise BackupStageError(
+                "Command failed: pg_restore (exit 1); raw diagnostics are withheld."
+            )
 
-        with pytest.raises(BackupError, match="pg_restore exploded"):
+        with pytest.raises(BackupError) as caught:
             restore_backup_artifact(
                 postgresql_backup_artifact,
                 confirmation=postgresql_backup_artifact.filename,
                 dry_run=False,
+                allow_restore=True,
                 shell_runner=cast(ShellCommandRunner, failing_runner),
                 policy=policy,
                 remote_materializer=cast(RemoteMaterializer, fake_materializer),
             )
 
+        assert "Database restore failed for target" in str(caught.value)
         postgresql_backup_artifact.refresh_from_db()
         assert postgresql_backup_artifact.local_path == str(original_local_path)
         assert postgresql_backup_artifact.status == BackupArtifact.Status.READY
@@ -3231,7 +3264,6 @@ class TestBackupLifecycle:
     ) -> None:
         _set_postgresql_default_connection(monkeypatch)
         _mock_postgresql_18_contract(monkeypatch)
-        monkeypatch.setenv("QUICKSCALE_BACKUPS_ALLOW_RESTORE", "true")
         postgresql_artifact_file.write_bytes(b"PGDMP\x01\x0e\x00sample archive bytes")
         runner_calls: list[tuple[list[str], dict[str, str] | None]] = []
 
@@ -3244,6 +3276,7 @@ class TestBackupLifecycle:
             file_path=postgresql_artifact_file,
             confirmation=postgresql_artifact_file.name,
             dry_run=False,
+            allow_restore=True,
             shell_runner=cast(ShellCommandRunner, fake_runner),
             recorded_migration_hashes=_installed_migration_hashes(),
             recorded_manifest_version=1,
@@ -3257,9 +3290,17 @@ class TestBackupLifecycle:
         backup_settings = _connection._resolve_backup_connection(
             connections["default"].settings_dict
         ).settings
+        # The TOC read and the destructive command read the same private copy
+        # of the archive, never the published path.
+        assert len(runner_calls) == 2
+        archive_copy = Path(runner_calls[0][0][-1])
+        assert archive_copy != postgresql_artifact_file
+        assert archive_copy.name == postgresql_artifact_file.name
+        assert archive_copy.parent.name.startswith("quickscale-restore-archive-")
+        assert not archive_copy.parent.exists()
         assert runner_calls == [
             (
-                ["pg_restore", "--list", str(postgresql_artifact_file)],
+                ["pg_restore", "--list", str(archive_copy)],
                 None,
             ),
             (
@@ -3277,7 +3318,7 @@ class TestBackupLifecycle:
                     backup_settings["USER"],
                     "--dbname",
                     backup_settings["NAME"],
-                    str(postgresql_artifact_file),
+                    str(archive_copy),
                 ],
                 None,
             ),
@@ -3343,7 +3384,7 @@ class TestBackupServiceHelpers:
 
         def failing_select(_settings_obj: object) -> object:
             raise ImproperlyConfigured(
-                "QUICKSCALE_STORAGE_BACKEND must be set when storage module is installed"
+                "QS_STORAGE_BACKEND must be set when storage module is installed"
             )
 
         def loaded_helpers() -> object:
@@ -3362,7 +3403,7 @@ class TestBackupServiceHelpers:
         )
 
         assert manifest["status"] == "unsupported"
-        assert "QUICKSCALE_STORAGE_BACKEND" in manifest["reason"]
+        assert "QS_STORAGE_BACKEND" in manifest["reason"]
         assert manifest["error_type"] == "ImproperlyConfigured"
         assert manifest["inventory"] == []
 
@@ -3648,7 +3689,7 @@ class TestBackupServiceHelpers:
             return SimpleNamespace(returncode=1, stdout="boom", stderr="")
 
         monkeypatch.setattr("subprocess.run", failing_run)
-        with pytest.raises(BackupError, match="Command failed: echo ok :: boom"):
+        with pytest.raises(BackupError, match="Command failed: echo \\(exit 1\\)"):
             backup_services._run_shell_command(["echo", "ok"])
 
     def test_run_shell_command_wraps_missing_pg_restore_binary(
@@ -3798,7 +3839,7 @@ class TestBackupServiceHelpers:
 
         with override_settings(
             BASE_DIR=local_backup_settings.parent,
-            QUICKSCALE_BACKUPS_LOCAL_DIRECTORY=str(
+            QS_BACKUPS_LOCAL_DIRECTORY=str(
                 local_backup_settings.parent / "drifted-private-backups"
             ),
         ):
@@ -3858,19 +3899,39 @@ class TestBackupServiceHelpers:
         with pytest.raises(BackupError, match="cannot use symlinks"):
             backup_services.download_backup_path(artifact)
 
-    def test_restore_execution_allowed_honors_debug_and_env(
+    def test_restore_execution_allowed_honors_debug_and_request_permission(
         self,
-        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         with override_settings(DEBUG=True):
             assert backup_services._restore_execution_allowed() is True
 
         with override_settings(DEBUG=False):
-            monkeypatch.setenv("QUICKSCALE_BACKUPS_ALLOW_RESTORE", "true")
-            assert backup_services._restore_execution_allowed() is True
+            assert (
+                backup_services._restore_execution_allowed(allow_restore=True) is True
+            )
+            assert (
+                backup_services._restore_execution_allowed(allow_restore=False) is False
+            )
 
-            monkeypatch.setenv("QUICKSCALE_BACKUPS_ALLOW_RESTORE", "false")
-            assert backup_services._restore_execution_allowed() is False
+    def test_restore_gate_reads_the_environment_variable(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        from quickscale_modules_backups._restore_gate import (
+            restore_execution_allowed,
+        )
+
+        monkeypatch.delenv("QS_BACKUPS_ALLOW_RESTORE", raising=False)
+        assert restore_execution_allowed() is False
+
+        monkeypatch.setenv("QS_BACKUPS_ALLOW_RESTORE", "true")
+        assert restore_execution_allowed() is True
+
+        monkeypatch.setenv("QS_BACKUPS_ALLOW_RESTORE", "True")
+        assert restore_execution_allowed() is True
+
+        monkeypatch.setenv("QS_BACKUPS_ALLOW_RESTORE", "false")
+        assert restore_execution_allowed() is False
 
     def test_postgresql_tool_version_reports_errors_and_query_branches(
         self,
@@ -3885,7 +3946,7 @@ class TestBackupServiceHelpers:
             )
 
         monkeypatch.setattr("subprocess.run", failing_run)
-        with pytest.raises(BackupError, match="version probe failed"):
+        with pytest.raises(BackupError, match="version probe exited nonzero"):
             backup_services._get_postgresql_tool_version("pg_dump")
 
         def empty_run(*args: Any, **kwargs: Any) -> SimpleNamespace:
@@ -3893,7 +3954,7 @@ class TestBackupServiceHelpers:
             return SimpleNamespace(returncode=0, stdout="", stderr="")
 
         monkeypatch.setattr("subprocess.run", empty_run)
-        with pytest.raises(BackupError, match="command returned no output"):
+        with pytest.raises(BackupError, match="returned no output"):
             backup_services._get_postgresql_tool_version("pg_restore")
 
         assert (
@@ -4003,8 +4064,8 @@ class TestBackupServiceHelpers:
 
         with pytest.raises(
             BackupRestoreBlocked,
-            match="private remote materialization failed.*object storage offline",
-        ):
+            match="private remote materialization failed",
+        ) as materialization_failure:
             with backup_services._resolve_restore_source(
                 artifact=backup_artifact,
                 file_path=None,
@@ -4014,6 +4075,7 @@ class TestBackupServiceHelpers:
                 remote_materializer=cast(RemoteMaterializer, exploding_materializer),
             ):
                 pytest.fail("materializer failures should block restore")
+        assert "object storage offline" not in str(materialization_failure.value)
 
         def noop_materializer(
             remote_key: str,
@@ -4083,7 +4145,7 @@ class TestBackupServiceUtilities:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """_get_source_environment returns the env var when set."""
-        monkeypatch.setenv("QUICKSCALE_ENVIRONMENT", "production")
+        monkeypatch.setenv("QS_ENVIRONMENT", "production")
         result = backup_services._get_source_environment()
         assert result == "production"
 
@@ -4686,6 +4748,7 @@ class TestGetManagePy:
     def test_dispatch_background_restore_translates_spawn_failure(
         self,
         postgresql_backup_artifact: BackupArtifact,
+        django_capture_on_commit_callbacks: Any,
     ) -> None:
         """A spawn failure rolls the claim back and answers through BackupError."""
         with (
@@ -4700,14 +4763,18 @@ class TestGetManagePy:
                 side_effect=OSError("spawn failed"),
             ),
         ):
-            with pytest.raises(BackupError, match="spawn failed"):
+            with django_capture_on_commit_callbacks() as callbacks:
                 backup_services.dispatch_background_restore(
                     postgresql_backup_artifact,
                     confirmation=postgresql_backup_artifact.filename,
                 )
+            with pytest.raises(BackupError, match="spawn failed"):
+                for callback in callbacks:
+                    callback()
 
         postgresql_backup_artifact.refresh_from_db()
         assert postgresql_backup_artifact.status != BackupArtifact.Status.RESTORING
+        assert postgresql_backup_artifact.restore_error == ""
 
     def test_dispatch_background_create_fails_hard_when_unresolvable(
         self,
@@ -5371,8 +5438,8 @@ def test_restore_prepare_service_takes_one_subject_then_keyword_only() -> None:
 
 
 def test_is_enabled_reads_the_module_enabled_setting() -> None:
-    """Rule 1: ``is_enabled()`` reports ``QUICKSCALE_BACKUPS_ENABLED`` both ways."""
-    with override_settings(QUICKSCALE_BACKUPS_ENABLED=True):
+    """Rule 1: ``is_enabled()`` reports ``QS_BACKUPS_ENABLED`` both ways."""
+    with override_settings(QS_BACKUPS_ENABLED=True):
         assert backup_services.is_enabled() is True
-    with override_settings(QUICKSCALE_BACKUPS_ENABLED=False):
+    with override_settings(QS_BACKUPS_ENABLED=False):
         assert backup_services.is_enabled() is False

@@ -9,10 +9,18 @@ from __future__ import annotations
 
 import json
 import sys
+from collections.abc import Callable, Mapping
+from pathlib import Path
 
 import click
 
 
+from quickscale_core.utils.regular_file import (
+    ProjectInputError,
+    read_regular_bytes,
+)
+
+import quickscale_cli.commands.interaction as _interaction
 import quickscale_cli.utils._railway_project as _railway_project
 import quickscale_cli.utils._railway_cli as _railway_cli
 
@@ -24,21 +32,27 @@ def _check_uncommitted_changes_step() -> None:
         click.secho("⚠️  Warning: You have uncommitted changes:", fg="yellow")
         click.echo(status_output)
         click.echo("💡 Consider committing your changes before deployment")
-        if not click.confirm("Continue anyway?", default=True):
-            click.echo("Deployment cancelled")
-            sys.exit(0)
+        _interaction.confirm_or_cancel(
+            "Continue anyway?",
+            default=True,
+            cancelled_message="Deployment cancelled",
+        )
     else:
         click.secho("✅ No uncommitted changes", fg="green")
 
 
 def _verify_railway_files_step() -> None:
-    """Verify railway.json and Dockerfile exist."""
-    is_valid, error_msg = _railway_project.verify_railway_json()
+    """Refuse a legacy Railway config file and verify the Dockerfile exists."""
+    is_valid, error_msg = _railway_project.verify_no_railway_config_file()
     if not is_valid:
         click.secho(f"❌ Error: {error_msg}", fg="red", err=True)
-        click.echo("💡 Railway needs railway.json to configure deployment", err=True)
+        click.echo(
+            "💡 The service settings now come from the project contract through "
+            "'quickscale deploy railway'; see docs/deployment/railway.md.",
+            err=True,
+        )
         sys.exit(1)
-    click.secho("✅ railway.json is valid", fg="green")
+    click.secho("✅ No legacy Railway config file", fg="green")
 
     dockerfile_exists, error_msg = _railway_project.verify_dockerfile()
     if not dockerfile_exists:
@@ -60,45 +74,106 @@ def _verify_dependencies_step() -> None:
         click.echo('   psycopg2-binary = "^2.9"')
         click.echo('   dj-database-url = "^2.1"')
         click.echo('   whitenoise = "^6.6"')
-        if not click.confirm("Continue anyway?", default=False):
-            click.echo("Deployment cancelled")
-            sys.exit(0)
+        _interaction.confirm_or_cancel(
+            "Continue anyway?",
+            default=False,
+            cancelled_message="Deployment cancelled",
+        )
     else:
         click.secho("✅ All required dependencies present", fg="green")
 
 
-def _check_poetry_lock_step() -> None:
-    """Check poetry.lock consistency and offer to fix."""
-    is_consistent, lock_message = _railway_project.check_poetry_lock_consistency()
+def _check_poetry_lock_step(
+    verify: Callable[[], None] | None = None,
+    *,
+    pyproject_bytes: bytes | None = None,
+    lock_bytes: bytes | None = None,
+    admitted: bool = False,
+    metadata_bytes: Mapping[str, bytes | None] | None = None,
+) -> bytes | None:
+    """Check poetry.lock consistency and offer to fix.
+
+    With *admitted*, the check consumes a private copy of exactly the admitted
+    *pyproject_bytes*, *lock_bytes* and *metadata_bytes* and treats ``None`` as
+    admitted absence; an incomplete check (missing Poetry, timeout, a
+    non-verdict exit) is reported separately and never offers a lock
+    regeneration.  Returns the repaired lockfile's bytes
+    when the operator approved a repair that rewrote it, so deploy can admit
+    exactly that output into its settled snapshot.  Returns ``None`` when no
+    repair ran.
+    """
+    repaired: bytes | None = None
+    if admitted:
+        is_consistent, lock_message = _railway_project.check_poetry_lock_consistency(
+            pyproject_bytes,
+            lock_bytes,
+            admitted=True,
+            metadata_bytes=metadata_bytes,
+        )
+    else:
+        is_consistent, lock_message = _railway_project.check_poetry_lock_consistency()
     if not is_consistent:
         click.secho(f"⚠️  Warning: {lock_message}", fg="yellow")
-        if "not found" not in lock_message.lower():
+        message = lock_message.lower()
+        unverified = any(
+            marker in message
+            for marker in (
+                "timed out",
+                "unable to verify",
+                "poetry not found",
+                "did not complete",
+            )
+        )
+        if unverified:
+            raise click.ClickException(
+                f"{lock_message}. Fix the Poetry environment and re-run the deployment."
+            )
+        elif "not found" not in message:
             click.echo(
                 "💡 The lock file needs to be regenerated to match pyproject.toml"
             )
-            if click.confirm("Run 'poetry lock' to fix?", default=True):
+            if _interaction.confirm("Run 'poetry lock' to fix?", default=True):
                 click.echo("🔄 Updating poetry.lock...")
+                if verify is not None:
+                    verify()
                 success, fix_message = _railway_project.fix_poetry_lock()
                 if success:
                     click.secho(f"✅ {fix_message}", fg="green")
+                    try:
+                        repaired = read_regular_bytes(Path.cwd() / "poetry.lock")
+                    except ProjectInputError as error:
+                        raise click.ClickException(
+                            f"Unable to read the repaired poetry.lock: {error}"
+                        ) from error
+                    if repaired is None:
+                        raise click.ClickException(
+                            "The approved Poetry repair left no poetry.lock file."
+                        )
                 else:
                     click.secho(f"❌ Error: {fix_message}", fg="red", err=True)
                     click.echo("💡 Try running manually: poetry lock", err=True)
-                    if not click.confirm("Continue anyway?", default=False):
-                        click.echo("Deployment cancelled")
-                        sys.exit(0)
+                    _interaction.confirm_or_cancel(
+                        "Continue anyway?",
+                        default=False,
+                        cancelled_message="Deployment cancelled",
+                    )
             else:
                 click.echo("💡 Run 'poetry lock' before deploying")
-                if not click.confirm("Continue without fixing?", default=False):
-                    click.echo("Deployment cancelled")
-                    sys.exit(0)
+                _interaction.confirm_or_cancel(
+                    "Continue without fixing?",
+                    default=False,
+                    cancelled_message="Deployment cancelled",
+                )
         else:
             click.echo("💡 Run 'poetry lock' to create poetry.lock file")
-            if not click.confirm("Continue anyway?", default=False):
-                click.echo("Deployment cancelled")
-                sys.exit(0)
+            _interaction.confirm_or_cancel(
+                "Continue anyway?",
+                default=False,
+                cancelled_message="Deployment cancelled",
+            )
     else:
         click.secho("✅ poetry.lock is consistent", fg="green")
+    return repaired
 
 
 def _ensure_railway_cli_step() -> None:
@@ -117,48 +192,67 @@ def _ensure_railway_cli_step() -> None:
 
         click.echo("📦 Installing Railway CLI via npm...")
         click.echo("   This may take a minute...")
-        if _railway_cli.install_railway_cli():
-            click.secho("✅ Railway CLI installed successfully", fg="green")
-        else:
+        if not _railway_cli.install_railway_cli():
             click.secho("❌ Error: Failed to install Railway CLI", fg="red", err=True)
             click.echo("\n💡 Try installing manually:", err=True)
             click.echo("   npm install -g @railway/cli", err=True)
             click.echo("📖 See: https://docs.railway.app/develop/cli", err=True)
             sys.exit(1)
+        click.secho("✅ Railway CLI installed successfully", fg="green")
     else:
         click.secho("✅ Railway CLI is installed", fg="green")
-        _check_and_upgrade_railway_cli()
+
+    _check_and_upgrade_railway_cli()
 
 
 def _check_and_upgrade_railway_cli() -> None:
-    """Check Railway CLI version and upgrade if needed."""
+    """Check Railway CLI version, upgrade if needed, and refuse an unsupported CLI.
+
+    The deploy's settings step needs ``railway api``, so an unverifiable or
+    older CLI is refused before any remote setup rather than continuing with a
+    confirmation prompt.  The version is rechecked after an install or upgrade.
+    """
     current_version = _railway_cli.get_railway_cli_version()
     if current_version:
         click.echo(f"   Current version: {current_version}")
 
-        if not _railway_cli.check_railway_cli_version("4.0.0"):
-            click.secho(
-                f"⚠️  Railway CLI version {current_version} is outdated (need 4.0.0+)",
-                fg="yellow",
-            )
-            click.echo("📦 Upgrading Railway CLI via npm...")
-            click.echo("   This may take a minute...")
+    if _railway_cli.check_railway_cli_version():
+        click.secho("✅ Railway CLI version is up to date", fg="green")
+        return
 
-            if _railway_cli.upgrade_railway_cli():
-                new_version = _railway_cli.get_railway_cli_version()
-                click.secho(f"✅ Railway CLI upgraded to {new_version}", fg="green")
-            else:
-                click.secho("⚠️  Warning: Failed to upgrade Railway CLI", fg="yellow")
-                click.echo("💡 Try upgrading manually:", err=True)
-                click.echo("   npm update -g @railway/cli", err=True)
-                if not click.confirm("Continue with current version?", default=False):
-                    sys.exit(1)
-        else:
-            click.secho("✅ Railway CLI version is up to date", fg="green")
+    click.secho(
+        f"⚠️  Railway CLI version {current_version or 'unknown'} is unsupported "
+        f"(need {_railway_cli.MINIMUM_RAILWAY_CLI_VERSION}+)",
+        fg="yellow",
+    )
+    click.echo("📦 Upgrading Railway CLI via npm...")
+    click.echo("   This may take a minute...")
+    if not _railway_cli.upgrade_railway_cli():
+        raise click.ClickException(
+            "Failed to upgrade the Railway CLI. Install @railway/cli "
+            f"{_railway_cli.MINIMUM_RAILWAY_CLI_VERSION} or newer and re-run "
+            "the deploy."
+        )
+    new_version = _railway_cli.get_railway_cli_version()
+    if not _railway_cli.check_railway_cli_version():
+        raise click.ClickException(
+            f"Railway CLI {new_version or 'version'} is still below "
+            f"{_railway_cli.MINIMUM_RAILWAY_CLI_VERSION}. Install a supported "
+            "CLI and re-run the deploy."
+        )
+    click.secho(f"✅ Railway CLI upgraded to {new_version}", fg="green")
 
 
-def _ensure_railway_auth_step() -> None:
-    """Ensure Railway CLI is authenticated."""
+def _ensure_railway_auth_step(
+    verify: Callable[[], None] | None = None,
+) -> None:
+    """Ensure Railway CLI is authenticated.
+
+    *verify* runs immediately before the first remote ``whoami`` call and
+    again before any browserless login dispatch.
+    """
+    if verify is not None:
+        verify()
     if not _railway_cli.is_railway_authenticated():
         click.secho("⚠️  Not authenticated with Railway", fg="yellow")
         click.echo("\n🌐 Starting browserless authentication...")
@@ -166,6 +260,8 @@ def _ensure_railway_auth_step() -> None:
         click.echo("   Visit the URL in your browser and enter the code")
         click.echo("")
 
+        if verify is not None:
+            verify()
         if _railway_cli.login_railway_cli_browserless():
             click.secho("✅ Successfully authenticated with Railway", fg="green")
         else:
@@ -181,8 +277,12 @@ def _ensure_railway_auth_step() -> None:
         click.secho("✅ Already authenticated with Railway", fg="green")
 
 
-def _init_railway_project_step() -> None:
-    """Initialize Railway project if needed."""
+def _init_railway_project_step(verify: Callable[[], None] | None = None) -> None:
+    """Initialize Railway project if needed.
+
+    *verify* re-proves admission after the project-status read and before the
+    interactive init dispatch.
+    """
     try:
         project_initialized = _railway_cli.is_railway_project_initialized()
     except ValueError as exc:
@@ -192,6 +292,8 @@ def _init_railway_project_step() -> None:
     if not project_initialized:
         click.echo("\n📦 Initializing Railway project...")
         click.echo("💡 You can create a new project or link to an existing one")
+        if verify is not None:
+            verify()
 
         try:
             result = _railway_cli.run_railway_command(
@@ -260,8 +362,13 @@ def _postgres_service_matches(services: list[dict[str, object]]) -> list[str]:
     return typed_matches or name_matches
 
 
-def _setup_postgres_step() -> str:
-    """Return the one unambiguous PostgreSQL service name."""
+def _setup_postgres_step(verify: Callable[[], None] | None = None) -> str:
+    """Return the one unambiguous PostgreSQL service name.
+
+    *verify* re-proves the deployment admission after the service-list read and
+    immediately before the create call, so a lock or input loss during that
+    read cannot be followed by a database write.
+    """
     try:
         matches = _postgres_service_matches(_list_railway_services())
     except Exception as exc:
@@ -269,6 +376,8 @@ def _setup_postgres_step() -> str:
 
     if not matches:
         click.echo("Adding PostgreSQL service...")
+        if verify is not None:
+            verify()
         result = _railway_cli.run_railway_command(
             ["add", "--database", "postgres"], timeout=30
         )
@@ -308,14 +417,21 @@ def _app_service_exists_step(app_service: str) -> bool:
     return exists
 
 
-def _create_app_service_step(app_service: str) -> None:
-    """Create application service."""
+def _create_app_service_step(
+    app_service: str, verify: Callable[[], None] | None = None
+) -> None:
+    """Create application service.
+
+    *verify* runs after the existing-name read and before the create call.
+    """
     try:
         names = _list_railway_service_names()
 
         if app_service.lower() in (name.lower() for name in names):
             click.echo(f"✅ Service '{app_service}' already exists")
         else:
+            if verify is not None:
+                verify()
             # Railway CLI 5.x prompts ("What do you need?", "Enter a variable")
             # whenever it sees a TTY, even with --service, and its TUI leaves the
             # terminal in raw mode on timeout. Run without a TTY so it never prompts.
@@ -333,15 +449,23 @@ def _create_app_service_step(app_service: str) -> None:
                 click.echo("💡 Create manually: railway add --service", err=True)
             else:
                 click.secho(f"✅ Service '{app_service}' created", fg="green")
+    except click.ClickException:
+        raise
     except Exception as e:
         click.secho(f"⚠️  Warning: Could not create app service: {e}", fg="yellow")
 
 
-def _link_database_step(app_service: str, postgres_service: str) -> bool:
+def _link_database_step(
+    app_service: str,
+    postgres_service: str,
+    verify: Callable[[], None] | None = None,
+) -> bool:
     """Link DATABASE_URL from PostgreSQL to app service."""
     try:
+        if verify is not None:
+            verify()
         link_success, link_message = _railway_project.link_database_to_service(
-            app_service, postgres_service
+            app_service, postgres_service, verify=verify
         )
     except ValueError as exc:
         click.secho(f"❌ Error: {exc}", fg="red", err=True)
@@ -365,9 +489,13 @@ def _link_database_step(app_service: str, postgres_service: str) -> bool:
         return False
 
 
-def _generate_domain_step(app_service: str) -> str | None:
+def _generate_domain_step(
+    app_service: str, verify: Callable[[], None] | None = None
+) -> str | None:
     """Generate public domain and return the domain name."""
     try:
+        if verify is not None:
+            verify()
         domain_url = _railway_project.generate_railway_domain(app_service)
     except ValueError as exc:
         click.secho(f"❌ Error: {exc}", fg="red", err=True)

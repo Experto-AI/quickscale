@@ -26,9 +26,10 @@ from django.db import Error as DatabaseError
 from django.db import connections
 from django.db.migrations.executor import MigrationExecutor
 from django.http import HttpRequest, HttpResponse
-from django.urls import include, path, re_path
+from django.urls import include, path
+from quickscale_core.runtime.settings import database_cache_table_missing
 
-from {{ package_name }}.views import react_shell_view
+from . import views
 
 
 def healthcheck(request: HttpRequest) -> HttpResponse:
@@ -43,20 +44,24 @@ def healthcheck(request: HttpRequest) -> HttpResponse:
 def readiness(request: HttpRequest) -> HttpResponse:
     """Readiness endpoint for Railway and other deployment gates.
 
-    Returns HTTP 200 only while the database is reachable and every migration
-    is applied. Returns HTTP 503 otherwise, so a deployment whose pre-deploy
-    ``./predeploy.sh`` step was skipped or failed is never promoted to serve
-    traffic against an outdated schema. This endpoint is exempt from
-    SECURE_SSL_REDIRECT in production settings.
+    Returns HTTP 200 only while the database is reachable, every migration is
+    applied, and — when the selected cache backend is Django's database-backed
+    cache — its cache table exists. Returns HTTP 503 when the database is
+    unreachable, a migration is pending, or that cache table is missing. An
+    unimportable cache backend or a database-cache entry without a usable
+    ``LOCATION`` fails the request instead of reporting ready, so a deployment
+    never serves traffic against an unmet prerequisite. This endpoint is exempt
+    from SECURE_SSL_REDIRECT in production settings.
     """
     try:
         connection = connections["default"]
         connection.ensure_connection()
         executor = MigrationExecutor(connection)
         pending_plan = executor.migration_plan(executor.loader.graph.leaf_nodes())
+        cache_table_missing = database_cache_table_missing(connection, settings.CACHES)
     except DatabaseError:
         return HttpResponse("NOT READY", content_type="text/plain", status=503)
-    if pending_plan:
+    if pending_plan or cache_table_missing:
         return HttpResponse("NOT READY", content_type="text/plain", status=503)
     return HttpResponse("OK", content_type="text/plain", status=200)
 
@@ -64,11 +69,20 @@ def readiness(request: HttpRequest) -> HttpResponse:
 urlpatterns = [
     path("healthcheck/", healthcheck, name="healthcheck"),
     path("ready/", readiness, name="readiness"),
+    # The kit's failure-report view.  Pages load `quickscale_ui/js/qs-errors.js`,
+    # which posts JavaScript errors, unhandled rejections, CSP violations and
+    # htmx failures to the kit's default `/csp-report/` path.
+    path("", include("quickscale_ui.urls")),
     path("admin/", admin.site.urls),
-    # The managed URLconf holds every module-facing route and include: the
-    # theme's shell routes and each installed and enabled module's URLs and
-    # manifest-declared React shell routes.  apply regenerates it from the
-    # embedded module manifests; this file names no module.
+    # The theme's own pages are Django templates on the kit.  A project
+    # customises them by editing or overriding the templates, not by mounting a
+    # client-side router.
+    path("", views.home_view, name="home"),
+    path("profile/", views.profile_view, name="profile"),
+    path("settings/", views.settings_view, name="settings"),
+    # The managed URLconf holds every module-facing route and include.  apply
+    # regenerates it from the embedded module manifests; this file names no
+    # module.
     path("", include("{{ package_name }}.urls_modules")),
 ]
 
@@ -92,9 +106,5 @@ if settings.DEBUG:  # pragma: no cover - dev-only media/debug-toolbar branch
     except ImportError:
         pass
 
-# React SPA catch-all: serve index.html for client-side routing.
-# This must be enabled in both local and production environments so
-# direct navigation to routes like /settings works on Railway.
-urlpatterns += [
-    re_path(r".*", react_shell_view),
-]
+# Unmatched URLs return Django's real 404.  Add project-owned routes to
+# urlpatterns; do not add a catch-all.

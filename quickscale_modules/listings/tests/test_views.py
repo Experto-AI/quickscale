@@ -5,6 +5,8 @@ from decimal import Decimal
 import pytest
 from django.urls import reverse
 
+from quickscale_ui.testing import htmx_request
+
 
 @pytest.mark.django_db
 class TestListingListView:
@@ -24,6 +26,7 @@ class TestListingListView:
         response = client.get(reverse("concrete_listing_list"))
         assert response.status_code == 200
         assert "No listings available" in str(response.content)
+        assert 'class="qs-empty"' in str(response.content)
 
     def test_listing_list_uses_runtime_listings_per_page_setting(
         self,
@@ -31,8 +34,8 @@ class TestListingListView:
         listing_factory,
         settings,
     ):
-        """Test list pagination reads QUICKSCALE_LISTINGS_PER_PAGE at runtime."""
-        settings.QUICKSCALE_LISTINGS_PER_PAGE = 2
+        """Test list pagination reads QS_LISTINGS_PER_PAGE at runtime."""
+        settings.QS_LISTINGS_PER_PAGE = 2
         for index in range(3):
             listing_factory(title=f"Listing {index}", status="published")
 
@@ -42,8 +45,29 @@ class TestListingListView:
         assert response.context["paginator"].per_page == 2
         assert len(response.context["page_obj"].object_list) == 2
         assert response.context["is_paginated"] is True
+        assert 'class="qs-pagination"' in response.content.decode()
 
-    # An invalid QUICKSCALE_LISTINGS_PER_PAGE is refused by the generic startup check
+    def test_pagination_links_preserve_the_plain_get_filters(
+        self, client, listing_factory, settings
+    ):
+        """Pagination links keep the active filter values in the query string."""
+        settings.QS_LISTINGS_PER_PAGE = 2
+        for index in range(3):
+            listing_factory(
+                title=f"Listing {index}",
+                status="published",
+                price=Decimal("150.00"),
+            )
+
+        response = client.get(reverse("concrete_listing_list") + "?price_min=100")
+
+        assert response.status_code == 200
+        html = response.content.decode()
+        assert "page=2" in html
+        assert "price_min=100" in html
+        assert 'href="?price_min=100&amp;page=2"' in html
+
+    # An invalid QS_LISTINGS_PER_PAGE is refused by the generic startup check
     # (rule 3) before a request runs; that behavior is covered by the core
     # check tests and by test_apps.py's registration test.
 
@@ -191,6 +215,93 @@ class TestListingListView:
         assert calls["used"] is True
         assert "Published Listing" not in str(response.content)
 
+    def test_htmx_filter_request_returns_the_results_fragment(
+        self, client, listing_factory
+    ):
+        """An htmx GET answers with the results partial from the page URL."""
+        listing_factory(
+            title="Matching Listing", status="published", price=Decimal("150.00")
+        )
+        listing_factory(
+            title="Other Listing", status="published", price=Decimal("50.00")
+        )
+
+        response = htmx_request(
+            client,
+            "get",
+            reverse("concrete_listing_list") + "?price_min=100",
+            current_url=reverse("concrete_listing_list"),
+            target="listing-results",
+        )
+
+        assert response.status_code == 200
+        assert "HX-Request" in response["Vary"]
+        html = response.content.decode()
+        assert "Matching Listing" in html
+        assert "Other Listing" not in html
+        # The page chrome and the filter card stay out of the fragment.
+        assert "Filter listings" not in html
+        assert "QuickScale listings" not in html
+        assert "<html" not in html
+
+    def test_plain_get_returns_the_full_page(self, client, published_listing):
+        """A request without htmx headers gets the page that owns the fragment."""
+        response = client.get(reverse("concrete_listing_list"))
+
+        assert response.status_code == 200
+        assert "HX-Request" in response["Vary"]
+        html = response.content.decode()
+        assert "<html" in html
+        assert "Filter listings" in html
+        assert "Published Listing" in html
+        assert 'id="listing-results"' in html
+
+    def test_history_restore_returns_the_full_page(self, client, published_listing):
+        """A history restore misses the fragment and must get the full page."""
+        response = htmx_request(
+            client,
+            "get",
+            reverse("concrete_listing_list"),
+            history_restore=True,
+        )
+
+        assert response.status_code == 200
+        html = response.content.decode()
+        assert "<html" in html
+        assert "Filter listings" in html
+        assert "Published Listing" in html
+
+    def test_htmx_request_without_matches_returns_the_empty_state_fragment(
+        self, client, db
+    ):
+        """The empty state belongs to the results fragment too."""
+        response = htmx_request(client, "get", reverse("concrete_listing_list"))
+
+        assert response.status_code == 200
+        html = response.content.decode()
+        assert 'class="qs-empty"' in html
+        assert "No listings available" in html
+        assert "Filter listings" not in html
+
+    def test_htmx_filtered_empty_fragment_keeps_the_clear_filters_link(
+        self, client, db
+    ):
+        """The fragment resolves its own URL instead of rendering an inert button."""
+        response = htmx_request(
+            client,
+            "get",
+            reverse("concrete_listing_list") + "?location=NoSuchPlace",
+            current_url=reverse("concrete_listing_list"),
+        )
+
+        assert response.status_code == 200
+        html = response.content.decode()
+        assert "No listing matches these filters" in html
+        assert (
+            '<a class="qs-btn qs-btn-primary" href="/listings/">Clear filters</a>'
+            in html
+        )
+
 
 @pytest.mark.django_db
 class TestListingDetailView:
@@ -209,6 +320,203 @@ class TestListingDetailView:
         response = client.get(
             reverse("concrete_listing_detail", args=[draft_listing.slug])
         )
+        assert response.status_code == 404
+
+    @pytest.mark.parametrize("hidden_status", ["draft", "sold", "archived"])
+    def test_listing_detail_previously_published_hidden_returns_410(
+        self, client, listing_factory, hidden_status
+    ):
+        """A listing published once and made non-public returns 410 Gone."""
+        from quickscale_modules_orgs.current_org import org_scope
+
+        listing = listing_factory(title="Withdrawn Listing", status="published")
+        with org_scope(listing.organization):
+            listing.status = hidden_status
+            listing.save()
+
+        response = client.get(reverse("concrete_listing_detail", args=[listing.slug]))
+
+        assert response.status_code == 410
+
+    def test_listing_detail_renamed_slug_redirects_permanently(
+        self, client, listing_factory
+    ):
+        """Every previous slug of a published listing permanently redirects."""
+        from quickscale_modules_orgs.current_org import org_scope
+
+        listing = listing_factory(
+            title="Renamed Listing",
+            slug="first-listing-slug",
+            status="published",
+        )
+        with org_scope(listing.organization):
+            listing.slug = "second-listing-slug"
+            listing.save()
+            listing.slug = "third-listing-slug"
+            listing.save()
+
+        for old_slug in ("first-listing-slug", "second-listing-slug"):
+            response = client.get(reverse("concrete_listing_detail", args=[old_slug]))
+
+            assert response.status_code == 301
+            assert response["Location"] == listing.get_absolute_url()
+
+    def test_listing_detail_renamed_slug_of_hidden_listing_returns_410(
+        self, client, listing_factory
+    ):
+        """An old slug of a withdrawn listing returns 410, never a redirect."""
+        from quickscale_modules_orgs.current_org import org_scope
+
+        listing = listing_factory(
+            title="Hidden Renamed Listing",
+            slug="hidden-old-listing-slug",
+            status="published",
+        )
+        with org_scope(listing.organization):
+            listing.slug = "hidden-new-listing-slug"
+            listing.save()
+            listing.status = "archived"
+            listing.save()
+
+        response = client.get(
+            reverse("concrete_listing_detail", args=["hidden-old-listing-slug"])
+        )
+
+        assert response.status_code == 410
+
+    def test_listing_detail_current_slug_wins_over_an_older_alias(
+        self, client, listing_factory
+    ):
+        """A new listing at an old slug serves its own page instead of a redirect."""
+        from quickscale_modules_orgs.current_org import org_scope
+
+        first = listing_factory(
+            title="First Renamed Listing",
+            slug="shared-listing-slug",
+            status="published",
+        )
+        with org_scope(first.organization):
+            first.slug = "first-renamed-listing-slug"
+            first.save()
+        listing_factory(
+            title="Second Listing",
+            slug="shared-listing-slug",
+            status="published",
+        )
+
+        response = client.get(
+            reverse("concrete_listing_detail", args=["shared-listing-slug"])
+        )
+
+        assert response.status_code == 200
+        assert "Second Listing" in response.content.decode()
+
+    def test_listing_detail_partial_publish_keeps_the_410_after_timestamp_clear(
+        self, client, listing_factory
+    ):
+        """A partial publish and a cleared timestamp still identify a withdrawn listing."""
+        from quickscale_modules_orgs.current_org import org_scope
+
+        listing = listing_factory(title="Partially Published Listing", status="draft")
+        with org_scope(listing.organization):
+            listing.status = "published"
+            listing.save(update_fields=["status"])
+            listing.refresh_from_db()
+            assert listing.published_at is not None
+            assert listing.ever_published is True
+
+            listing.status = "draft"
+            listing.save(update_fields=["status"])
+            listing.published_at = None
+            listing.save(update_fields=["published_at"])
+            listing.refresh_from_db()
+            assert listing.published_at is None
+            assert listing.ever_published is True
+
+        response = client.get(reverse("concrete_listing_detail", args=[listing.slug]))
+
+        assert response.status_code == 410
+
+    def test_listing_detail_pre_marker_published_row_returns_410(
+        self, client, listing_factory
+    ):
+        """A row written before ever_published existed stays 410-eligible."""
+        from quickscale_modules_orgs.current_org import org_scope
+
+        listing = listing_factory(title="Pre-Marker Listing", status="published")
+        with org_scope(listing.organization):
+            # Simulate an upgraded row: the column exists, the row predates it,
+            # and only the retained publication timestamp identifies it.
+            type(listing).objects.filter(pk=listing.pk).update(
+                ever_published=False,
+                status="archived",
+            )
+            listing.refresh_from_db()
+            assert listing.ever_published is False
+            assert listing.published_at is not None
+
+            # The first post-upgrade save clears the timestamp; the persisted
+            # value must still set the marker.
+            listing.published_at = None
+            listing.save(update_fields=["published_at"])
+            listing.refresh_from_db()
+            assert listing.published_at is None
+            assert listing.ever_published is True
+
+        response = client.get(reverse("concrete_listing_detail", args=[listing.slug]))
+
+        assert response.status_code == 410
+
+    def test_listing_detail_published_alias_wins_over_a_draft_reuse(
+        self, client, listing_factory
+    ):
+        """A never-published draft history must not mask a published alias."""
+        from quickscale_modules_orgs.current_org import org_scope
+
+        published = listing_factory(
+            title="Published Alias Listing",
+            slug="reused-listing-alias",
+            status="published",
+        )
+        with org_scope(published.organization):
+            published.slug = "published-current-listing-slug"
+            published.save()
+        draft = listing_factory(
+            title="Draft Alias Listing",
+            slug="reused-listing-alias",
+            status="draft",
+        )
+        with org_scope(draft.organization):
+            draft.slug = "draft-current-listing-slug"
+            draft.save()
+
+        response = client.get(
+            reverse("concrete_listing_detail", args=["reused-listing-alias"])
+        )
+
+        assert response.status_code == 301
+        assert response["Location"] == published.get_absolute_url()
+
+    def test_listing_detail_renamed_slug_is_org_scoped(
+        self, client, listing_factory, org
+    ):
+        """An anonymous reader cannot follow another organization's alias."""
+        from quickscale_modules_orgs.current_org import org_scope
+
+        listing = listing_factory(
+            title="Other Org Renamed Listing",
+            slug="other-org-old-listing-slug",
+            status="published",
+            organization=org,
+        )
+        with org_scope(org):
+            listing.slug = "other-org-new-listing-slug"
+            listing.save()
+
+        response = client.get(
+            reverse("concrete_listing_detail", args=["other-org-old-listing-slug"])
+        )
+
         assert response.status_code == 404
 
     def test_listing_detail_displays_price(self, client, published_listing):
@@ -245,10 +553,8 @@ class TestListingDetailView:
         assert response.status_code == 200
         assert "Contact for price" in str(response.content)
 
-    def test_listing_detail_styling_hooks_present_when_rendered(
-        self, client, listing_factory
-    ):
-        """Test listing detail includes markdown wrapper"""
+    def test_listing_detail_renders_through_the_kit(self, client, listing_factory):
+        """The detail page renders kit cards and ships no module stylesheet."""
         listing = listing_factory(
             title="Styled Listing",
             status="published",
@@ -259,8 +565,54 @@ class TestListingDetailView:
 
         assert response.status_code == 200
         html = response.content.decode()
-        assert 'class="listing-markdown-content"' in html
-        assert "quickscale_listings/css/listings.css" in html
+        assert 'class="qs-card"' in html
+        assert 'class="qs-card-content"' in html
+        assert "Styled content" in html
+        assert "quickscale_listings/css/listings.css" not in html
+
+    def test_listing_detail_renders_the_featured_image_through_the_kit_dialog(
+        self, client, listing_factory
+    ):
+        """The featured image opens in the kit's native-<dialog> lightbox."""
+        listing = listing_factory(
+            title="Gallery Listing",
+            status="published",
+            featured_image="listings/images/gallery.png",
+            featured_image_alt="Front of the gallery",
+        )
+
+        response = client.get(reverse("concrete_listing_detail", args=[listing.slug]))
+
+        assert response.status_code == 200
+        html = response.content.decode()
+        assert 'x-data="qsDialog"' in html
+        assert '<dialog class="qs-dialog"' in html
+        assert 'aria-haspopup="dialog"' in html
+        assert 'data-state="closed"' in html
+        assert ">View featured image</button>" in html
+        dialog_heading = html.split('class="qs-dialog-title"', 1)[1].split("</h2>", 1)[
+            0
+        ]
+        assert "Gallery Listing" in dialog_heading
+        assert "{{ listing.title }}" not in html
+        dialog_body = html.split('class="qs-dialog-body"', 1)[1].split("</dialog>", 1)[
+            0
+        ]
+        assert 'src="/media/listings/images/gallery.png"' in dialog_body
+        assert 'alt="Front of the gallery"' in dialog_body
+
+    def test_listing_detail_without_a_featured_image_renders_no_dialog(
+        self, client, published_listing
+    ):
+        """A listing without a featured image renders no lightbox."""
+        response = client.get(
+            reverse("concrete_listing_detail", args=[published_listing.slug])
+        )
+
+        assert response.status_code == 200
+        html = response.content.decode()
+        assert 'x-data="qsDialog"' not in html
+        assert "<dialog" not in html
 
     def test_anonymous_detail_shows_system_org_listing(self, client, published_listing):
         """Anonymous detail must show System-org published listings."""

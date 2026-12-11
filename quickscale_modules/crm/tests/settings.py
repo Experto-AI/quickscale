@@ -13,10 +13,10 @@ SHARED_TEST_TEMPLATES = (
 )
 
 # BYPASSRLS escape hatch removed from settings.py AND conftest.py.
-# No module test code automatically primes QUICKSCALE_ALLOW_BYPASSRLS.
+# No module test code automatically primes QS_ALLOW_BYPASSRLS.
 # NOBYPASSRLS is the default for module test suites. Mark individual
 # tests that need BYPASSRLS with @pytest.mark.bypass_rls.
-# Set QUICKSCALE_ALLOW_BYPASSRLS=1 in the shell to include bypass_rls tests.
+# Set QS_ALLOW_BYPASSRLS=1 in the shell to include bypass_rls tests.
 
 SECRET_KEY = suite_secret_key("crm")
 DEBUG = True
@@ -31,6 +31,9 @@ INSTALLED_APPS = [
     "django_filters",
     "quickscale_modules_orgs",
     "quickscale_modules_crm",
+    # CRM page templates render through the kit's ``qs_ui`` tags, so the kit
+    # app (its tag library and partials) must be installed in the suite.
+    "quickscale_ui",
 ]
 
 MIDDLEWARE = [
@@ -75,23 +78,24 @@ USE_TZ = True
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-QUICKSCALE_ORGS_ENABLED = True
-QUICKSCALE_ORGS_INVITE_RATE_LIMIT = "20/day"
-QUICKSCALE_ORGS_PENDING_INVITATION_LIMIT = 50
-QUICKSCALE_ORGS_MODE = "saas"
+QS_ORGS_ENABLED = True
+QS_ORGS_INVITE_RATE_LIMIT = "20/day"
+QS_ORGS_PENDING_INVITATION_LIMIT = 50
+QS_ORGS_ORGANIZATIONS_PER_PAGE = 50
+QS_ORGS_MODE = "saas"
 
 LOGIN_URL = "/accounts/login/"
 
 # Required CRM settings (fail-hard: no silent defaults)
-QUICKSCALE_CRM_ENABLED = True
-QUICKSCALE_CRM_API_ENABLED = True
-QUICKSCALE_CRM_DEALS_PER_PAGE = 25
-QUICKSCALE_CRM_CONTACTS_PER_PAGE = 50
-QUICKSCALE_CRM_TAGS_PER_PAGE = 50
-QUICKSCALE_CRM_COMPANIES_PER_PAGE = 50
-QUICKSCALE_CRM_STAGES_PER_PAGE = 50
-QUICKSCALE_CRM_CONTACT_NOTES_PER_PAGE = 50
-QUICKSCALE_CRM_DEAL_NOTES_PER_PAGE = 50
+QS_CRM_ENABLED = True
+QS_CRM_API_ENABLED = True
+QS_CRM_DEALS_PER_PAGE = 25
+QS_CRM_CONTACTS_PER_PAGE = 50
+QS_CRM_TAGS_PER_PAGE = 50
+QS_CRM_COMPANIES_PER_PAGE = 50
+QS_CRM_STAGES_PER_PAGE = 50
+QS_CRM_CONTACT_NOTES_PER_PAGE = 50
+QS_CRM_DEAL_NOTES_PER_PAGE = 50
 
 # Rule 3: the compiled option schema the generic startup check reads, derived
 # from the module's own manifest so it can never drift from the declarations.

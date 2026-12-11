@@ -8,6 +8,7 @@ from quickscale_core.runtime import (
     PersonalDataExclusion,
     PersonalDataField,
     PersonalDataTreatment,
+    register_extension_check,
     register_module_checks,
     register_module_settings_check,
 )
@@ -176,6 +177,10 @@ class QuickscaleNotificationsConfig(AppConfig):
         # Rule 3 first: a missing or invalid declared setting is reported by
         # the generic check before the runtime checks read it.
         register_module_settings_check(self, "notifications")
+        # The manifest declares QS_NOTIFICATIONS_EXTENSION; an unimportable
+        # path or a non-subclass refuses startup before delivery asks for a
+        # backend.
+        register_extension_check(self)
         register_module_checks(
             self,
             [check_vendor_secrets],

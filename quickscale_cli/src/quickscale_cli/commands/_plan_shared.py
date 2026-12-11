@@ -5,8 +5,10 @@ that module re-exports every name defined here (Module Conventions
 rule 28), so existing import paths and test patch targets keep working.
 """
 
+import os
+import stat
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 
 from quickscale_core.schema.config_schema import ModuleConfig, QuickScaleConfig
@@ -16,7 +18,128 @@ import quickscale_core.schema.state_schema as _state_schema
 import quickscale_core.contracts.module_options as _module_options
 import quickscale_core.schema.config_schema as _config_schema
 import click
+import quickscale_cli.commands._config_write as _config_write
+import quickscale_cli.commands.interaction as _interaction
 import quickscale_cli.commands.module_config as _module_config
+
+
+class _ConfigSourceSnapshot(NamedTuple):
+    """Desired-config source inspected before a plan write.
+
+    *source* and *identity* describe the bytes and referent the planner
+    inspected; *absent* records that no path entry existed.  *link* carries
+    the inspected symlink (identity, link text and resolved referent) so a
+    later write refuses a link retargeted during the wizard.
+    """
+
+    source: str | None
+    identity: tuple[int, int] | None
+    absent: bool
+    link: _config_write._LinkBinding | None = None
+
+    @property
+    def desired_absent(self) -> bool:
+        """Whether the desired config has no readable referent to validate."""
+        return self.absent or (
+            self.source is None and self.link is not None and self.link.referent_absent
+        )
+
+
+def _snapshot_config_source(config_path: Path) -> _ConfigSourceSnapshot:
+    """Capture the desired-config source before a prompt or preview is built.
+
+    The read is nonblocking and its descriptor is checked for a regular file
+    before any read, so a FIFO or device never blocks the planner; a path that
+    changes type after the check is refused without reading.  An undecodable
+    existing file keeps its identity so the overwrite still detects a
+    concurrent replacement, while the confirmed overwrite keeps working.  A
+    symlink records its own identity and referent so a retarget during the
+    wizard refuses at the write.
+    """
+    try:
+        link_info = os.lstat(config_path)
+    except FileNotFoundError:
+        return _ConfigSourceSnapshot(None, None, True)
+    except OSError as error:
+        raise click.ClickException(
+            "The desired configuration could not be inspected: "
+            f"{config_path}. Re-run the command."
+        ) from error
+    link = _inspect_link(config_path, link_info)
+    if stat.S_ISLNK(link_info.st_mode) and link is None:
+        raise click.ClickException(
+            "The desired configuration link could not be inspected: "
+            f"{config_path}. Re-run the command."
+        )
+    inspected_identity = _inspected_identity(config_path, link_info)
+    try:
+        info, source = _config_write._read_regular_text(config_path)
+    except FileNotFoundError:
+        # The open observed the path absent.  A dangling symlink keeps its link
+        # binding; a plain entry that vanished binds absence so a file recreated
+        # during the wizard is never overwritten without a prompt.
+        if link is None:
+            return _ConfigSourceSnapshot(None, None, True)
+        if not link.referent_absent:
+            link = link._replace(referent_absent=True)
+        return _ConfigSourceSnapshot(None, None, False, link)
+    except _config_write._UndecodableDesiredFile as error:
+        return _ConfigSourceSnapshot(
+            None,
+            (error.info.st_dev, error.info.st_ino),
+            False,
+            link,
+        )
+    except _config_write._NonRegularDesiredFile, OSError:
+        if inspected_identity is None and link is None:
+            raise click.ClickException(
+                "The desired configuration could not be inspected: "
+                f"{config_path}. Re-run the command."
+            ) from None
+        return _ConfigSourceSnapshot(None, inspected_identity, False, link)
+    return _ConfigSourceSnapshot(source, (info.st_dev, info.st_ino), False, link)
+
+
+def _inspected_identity(
+    config_path: Path, link_info: os.stat_result
+) -> tuple[int, int] | None:
+    """Bind the entry identity inspected before the read is attempted.
+
+    A regular destination's lstat identity is used directly, so a replacement
+    after a failed read is never mistaken for the inspected file.  A symlink
+    uses its referent that was stat'ed before the read.
+    """
+    if not stat.S_ISLNK(link_info.st_mode):
+        return link_info.st_dev, link_info.st_ino
+    try:
+        referent = os.stat(config_path)
+    except OSError:
+        return None
+    return referent.st_dev, referent.st_ino
+
+
+def _inspect_link(
+    config_path: Path, link_info: os.stat_result
+) -> _config_write._LinkBinding | None:
+    """Capture a symlink's identity, link text, referent and its absence."""
+    if not stat.S_ISLNK(link_info.st_mode):
+        return None
+    try:
+        referent = config_path.resolve()
+        try:
+            os.stat(config_path)
+        except FileNotFoundError:
+            referent_absent = True
+        else:
+            referent_absent = False
+        return _config_write._LinkBinding(
+            (link_info.st_dev, link_info.st_ino),
+            os.readlink(config_path),
+            referent,
+            referent_absent,
+        )
+    except OSError, RuntimeError:
+        return None
 
 
 def _copy_module_options(
@@ -115,6 +238,7 @@ def _configure_selected_modules(
     *,
     new_modules: set[str] | None = None,
     allow_reconfigure_existing: bool = False,
+    non_interactive: bool = False,
 ) -> dict[str, dict[str, Any]]:
     """Interactively configure selected modules that expose configurators."""
     configured: dict[str, dict[str, Any]] = {}
@@ -125,7 +249,8 @@ def _configure_selected_modules(
     if not module_names:
         return configured
 
-    click.echo("\n⚙️  Interactive module configuration enabled")
+    if not non_interactive:
+        click.echo("\n⚙️  Interactive module configuration enabled")
 
     for module_name in module_names:
         current_options = _copy_module_options(
@@ -142,16 +267,18 @@ def _configure_selected_modules(
 
         should_configure = module_name in target_new_modules
         if not should_configure and allow_reconfigure_existing:
-            should_configure = click.confirm(
+            should_configure = _interaction.confirm(
                 f"Reconfigure {module_name} module options?",
                 default=False,
+                non_interactive=non_interactive,
             )
 
         if not should_configure:
             continue
 
         configured[module_name] = configurator_entry.configure(
-            existing_config=current_options
+            existing_config=current_options,
+            non_interactive=non_interactive,
         )
 
     return configured
