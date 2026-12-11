@@ -316,16 +316,71 @@ current release file.
   the release-in-progress file must also change. Keep the emission-mapping derivation
   (`_vintage_emission.py`) and the runtime-module detection (`_vintage_module_runtime.py`). Delete
   the ID-history, merge, staged and identity helpers, and re-home or delete
-  `project_contract_vintage_exceptions.json` with its test. Keep the make target name and the CI
-  job, so callers don't change. **Files** `scripts/check_project_contract_vintage.py`,
-  `scripts/_vintage_*.py`, `scripts/test_check_project_contract_vintage*.py`, `scripts/gates.mk`,
-  `docs/technical/release_gates_policy.md`. **Acceptance** The new gate fails a fixture branch that
-  changes an emitted template without touching the release-in-progress file, and one that edits a
-  released file, and passes the same branch once the step is added. It passes on the 0.90..`v91`
-  range in under a minute (state the measured time). The gate code shrinks by at least half
-  (state the before and after line counts). **Dependencies** QST18, SA397. **Gate** Task tier and
-  the replaced gate on `v91`.
-  why → the per-commit history walk ran for hours on 0.89..0.90
+  `project_contract_vintage_exceptions.json` with its test. Keep the make target name
+  `check-project-contract-vintage`, so local callers don't change. **History floor** No generated
+  project predates 0.90 (SA488 sets the v0.90 floor), so the new gate reads nothing older than the
+  `0.90.0` tag: no full-history checkout, no walk back past 0.90, and no ID-reuse check against
+  revisions before it. Released files are judged against the published tags from `0.90.0` on.
+  **v90 interim state (inherited when v90 merges into v91)** The 0.90.0 tag's Publish run and the
+  main CI run stalled on this gate on 2026-12-11. For each commit in 0.89.0..0.90.0 (1828 commits)
+  that touched `project_contract.yml`, `_historical_step_ids` re-parsed every past revision of the
+  declaration (601 revisions of a 257 KB file, about 150k pure-Python YAML parses at 0.12 s each).
+  Three v90 commits followed, and v91 must account for all three:
+  (1) `8b8f1a4a6` caches the declared IDs per revision and the historical ID set per commit in
+  `scripts/_vintage_manifest.py` (`_DECLARED_STEP_IDS_AT`, `_HISTORICAL_STEP_IDS`) and parses with
+  libyaml (`_SAFE_LOADER`). The 0.89.0..0.90.0 range then took 11 min 47 s locally, still slow:
+  the remaining cost is the per-commit, per-manifest `git log --full-history` calls in
+  `_historical_manifest_ids` and `_module_declared_ids_at`. It also has two unrelated E2E flake
+  fixes.
+  (2) `81948d637` raises `test_repository_head_range_is_clean`
+  (`scripts/test_check_project_contract_vintage.py`) from 600 s to 1200 s and added a 30-minute
+  `timeout-minutes` to the hosted job, which commit (3) then removed with the job.
+  (3) `c2b75d72c` takes the gate out of GitHub Actions. In `scripts/gate_registry.json`, entry
+  `check-project-contract-vintage` now has `required_contexts: ["local-serial", "local-parallel"]`,
+  with no `hosted` block, no `publish` block and no `bindings.ci_job`. The
+  `project-contract-vintage-gate` job and its entry in the `test` job's `needs` list are gone from
+  `.github/workflows/verify.yml`, which also stops it on the tag's Publish run (`publish.yml`
+  reuses `verify.yml`). `docs/technical/validation_policy.md` was regenerated to match.
+  `scripts/test_gate_parity.py::test_hosted_target_rename_projects_into_the_hosted_job` (formerly
+  `test_vintage_target_rename_projects_into_the_hosted_job`) now uses `check-migration-freeze`.
+  Until QST19 lands, the gate runs only through `make check-project-contract-vintage`, the local
+  CI stage 6 and the staged pre-commit hook.
+  **Re-enable in hosted CI (part of this ticket)** Once the new gate is in place:
+  (a) In `scripts/gate_registry.json`, set `required_contexts` back to
+  `["local-serial", "local-parallel", "hosted", "publish"]`. Restore `bindings.ci_job:
+  "project-contract-vintage-gate"`. Restore `hosted`: `order: 8`, `display_name: "Project Contract
+  Vintage Gate (SA207)"`, a `check_step_name` that describes the new check, and `full_history`
+  only if the diff check needs the release tags. Fetching tags is enough, so prefer a tags-only
+  fetch over a full-history checkout. Restore `publish`: `order: 6`,
+  `step_name: "Run project contract vintage gate"`. Update `description`, `help` and
+  `makefile_help` for the diff rule.
+  (b) `scripts/sync_ci_gate_jobs.py --write` does not add a missing job: it fails with "unsupported
+  hosted job set". Hand-add the `project-contract-vintage-gate` job to
+  `.github/workflows/verify.yml` before `check-gate-suites`, copying the shape from `81948d637`.
+  Add it back to the `test` job's `needs` list after `commit-testimony-gate`, and keep a
+  `timeout-minutes` (5 is ample for a sub-minute gate). Then run
+  `poetry run python scripts/sync_ci_gate_jobs.py --write` and `--check`, and commit the
+  regenerated `scripts/gates.mk` and `docs/technical/validation_policy.md`.
+  (c) Point the rename-projection parity test back at the vintage gate if you want it covered
+  again, or leave it on `check-migration-freeze`.
+  (d) Delete or rewrite `test_repository_head_range_is_clean` and its 1200 s bound: the diff gate
+  needs no long-range guard.
+  (e) The commit touches `.github/workflows/` and `scripts/gate_registry.json`, so its message
+  must carry a `vNN` reference (`check_commit_testimony.py`).
+  **Files** `scripts/check_project_contract_vintage.py`, `scripts/_vintage_*.py`,
+  `scripts/test_check_project_contract_vintage*.py`, `scripts/gates.mk`,
+  `scripts/gate_registry.json`, `.github/workflows/verify.yml`, `scripts/test_gate_parity.py`,
+  `docs/technical/validation_policy.md`, `docs/technical/release_gates_policy.md`.
+  **Acceptance** The new gate fails a fixture branch that changes an emitted template without
+  touching the release-in-progress file, and one that edits a released file, and passes the same
+  branch once the step is added. It passes on the 0.90..`v91` range in under a minute (state the
+  measured time) and reads no revision older than `0.90.0`. The gate code shrinks by at least half
+  (state the before and after line counts). The `Project Contract Vintage Gate (SA207)` job runs
+  again on a `v91` branch push in GitHub Actions and passes there (state the run ID and duration).
+  `scripts/sync_ci_gate_jobs.py --check` is clean. **Dependencies** QST18, SA397. **Gate** Task
+  tier and the replaced gate on `v91`, locally and on the hosted runner.
+  why → the per-commit history walk ran for hours on 0.89..0.90 and was removed from hosted CI
+  for the 0.90.0 release
 
 ### Track 2 — Module service, model behavior and convention gates
 
