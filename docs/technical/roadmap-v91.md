@@ -64,6 +64,8 @@ and pass `--base v91` to `ready` and `sync`.
 | QST17 | Upgrade the PostHog SDKs and clear dependency alerts | 4 | SA397 | Optional |
 | SA617 | Ship the whole frontend build output in the production image | 1 | SA397 | Optional |
 | SA618 | Keep a project app's applied migrations through the website migration | 1 | SA397 | Optional |
+| QST18 | Key contract steps by release version | 1 | SA488, SA397 | Optional |
+| QST19 | Replace the history-walking vintage gate with diff checks | 1 | QST18, SA397 | Optional |
 | QST15 | Speed up module seal and status checks | 2 | SA397 | Optional |
 | QST9 | Enforce ticket-ID placement across the tree | 2 | SA397 | Optional |
 
@@ -83,14 +85,14 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | — | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 → SA617 → SA618 |
+| 1 | — | — | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
 | 2 | — | — | QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 → QST15 |
 | 3 | — | — | SA489 → SA514 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 |
 | 4 | — | — | QST17 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► — ► SA573 → SA488 … SA618
+Track 1: — ► — ► SA573 → SA488 … QST19
 Track 2: — ► — ► QST9 → SA528 … QST15
 Track 3: — ► — ► SA489 → SA514 … SA525
 Track 4: — ► — ► QST17 → SA530 … SA616
@@ -250,6 +252,80 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   upgraded schema equals a fresh install's (`pg_dump -s` diff empty) and `makemigrations --check`
   is clean; the bap-web donor reproduces the `ca50f40` shape. **Dependencies** SA397. **Gate** Task
   tier and the website-migration suite.
+
+#### Version-keyed contract steps
+
+User decision (2026-12-11): identify generated-project contract steps by the QuickScale release
+that ships them (`major.minor.patch`), not by global step IDs whose uniqueness is enforced
+by walking git history. This is how Angular `ng update`, Nx `migrate` and Copier track template
+upgrades: the version is the identity, and released step files are append-only. Measured on
+`v91` 2026-12-11: `project_contract.yml` declares 206 steps (`minimum` 0.89.0 ×79, 0.90.0 ×119,
+0.91.0 ×8; classes manual 148, package 28, informational 27, managed 3); 4 module manifests carry
+a `contract_vintage` block; the vintage gate, its helpers, tests and the CLI/core adoption code
+are about 10,100 lines (`scripts/check_project_contract_vintage.py` plus `scripts/_vintage_*.py`
+alone are about 4,100). Before the per-revision parse caches, the gate re-parsed the declaration's
+whole history for every commit and ran for hours on 0.89..0.90. Every step already carries a
+`minimum` release, so the version already exists next to each ID. Closing QST18 supersedes the
+"Contract step identity" row of Decisions locked in [roadmap.md](roadmap.md) and narrows D14's
+"keep historical adoption evidence" to readable legacy IDs. Record that change in
+`decisions.md`. If QST18 lands before SA570, rescope SA570's new-ID work to a new step in the
+current release file.
+
+- [ ] **QST18 — Key contract steps by release version. Tier 2-full, Track 1. Plan first.**
+  After release. **Problem** A project's adoption state is a list of step IDs
+  (`.quickscale/state.yml` `project.adopted_contract_steps`), and every step needs a globally
+  unique ID that no earlier revision used. Keeping that guarantee is what makes the vintage gate
+  large and slow. **Scope** (1) Split the declaration into one append-only file per release,
+  `quickscale_core/src/quickscale_core/data/contract_steps/<major.minor.patch>.yml`. A step's
+  identity is `<release>/<name>`, where the name is unique only inside its file. The top-level
+  `*_since` boundary keys and `railway` stay in a small index file. (2) Fold the module
+  `contract_vintage` blocks into the same release files, tagged with their module. Modules are
+  pinned in lockstep with core. (3) Add `contract_version` to the project state: the release up to
+  which every applicable step is adopted. Pending steps are those in release files after
+  `contract_version`, up to the installed QuickScale version, filtered by the project's modules.
+  Keep per-step records only for partly adopted releases. The installed pin alone never advances
+  `contract_version`: manual steps still need their checks or the operator's confirmation, as today.
+  (4) Read legacy state: a project with `adopted_contract_steps` gets `contract_version` set to the
+  highest release whose steps it has fully recorded, mapping old IDs through each step's `minimum`.
+  Keep old IDs readable as aliases; nothing rewrites recorded history. (5) Move `apply`, `update`,
+  `status`, `deploy railway` and `--confirm-contract-adoption` to the version-keyed reader.
+  **Files** `project_contract.yml` and its loader, `manifest/schema.py`,
+  `schema/state_schema.py`, `project_state_manager.py`, `contracts/adoption_verification.py`,
+  `quickscale_cli/.../commands/contract_vintage.py`, `_contract_vintage_support.py`, `_state.py`,
+  `_status_diagnostics.py`, the four module manifests and their bundled snapshots, focused tests
+  and `docs/technical/decisions.md`. Leave the vintage gate in place; QST19 replaces it.
+  **Acceptance** The step set loaded from the release files equals today's 206 steps plus the
+  module vintages, in the same order. A fixture generated at 0.89 and one at 0.90 (reuse SA573's
+  migrated fixtures) show the same pending steps through the old reader and the new one. A legacy
+  state file is upgraded without losing an ID. Bumping only the installed pin leaves manual steps
+  pending. A partly adopted release stays pending with the missing steps named. `status` is
+  idempotent. **Dependencies** SA488, SA397 (SA488 sets the v0.90 floor, so release files start at
+  0.89.0 at most). **Gate** Task tier and the vintage gate.
+  why → user decision 2026-12-11, `upgrade-path-manual-ledger`
+
+- [ ] **QST19 — Replace the history-walking vintage gate with diff checks. Tier 2-full, Track 1.**
+  After release. **Problem** `make check-project-contract-vintage` (`scripts/gates.mk`) checks
+  every commit in the range against the declaration's full history so that no ID is ever reused,
+  with merge, staged-index, exemption and identity handling spread over `scripts/_vintage_*.py`.
+  Once QST18 makes the release version the identity, reuse is impossible by construction.
+  **Scope** Replace the gate with two checks on the base...head diff only, no per-commit walk:
+  (a) a release file for a published version (an existing `v<version>` tag) must not change,
+  except prose edits that carry the existing reviewed marker; only the release in progress (the
+  `pyproject` version) may change. (b) If the diff touches a template in the generator's emission
+  mapping, a public `quickscale_core.runtime` module or the generator package's emitted file set,
+  the release-in-progress file must also change. Keep the emission-mapping derivation
+  (`_vintage_emission.py`) and the runtime-module detection (`_vintage_module_runtime.py`). Delete
+  the ID-history, merge, staged and identity helpers, and re-home or delete
+  `project_contract_vintage_exceptions.json` with its test. Keep the make target name and the CI
+  job, so callers don't change. **Files** `scripts/check_project_contract_vintage.py`,
+  `scripts/_vintage_*.py`, `scripts/test_check_project_contract_vintage*.py`, `scripts/gates.mk`,
+  `docs/technical/release_gates_policy.md`. **Acceptance** The new gate fails a fixture branch that
+  changes an emitted template without touching the release-in-progress file, and one that edits a
+  released file, and passes the same branch once the step is added. It passes on the 0.90..`v91`
+  range in under a minute (state the measured time). The gate code shrinks by at least half
+  (state the before and after line counts). **Dependencies** QST18, SA397. **Gate** Task tier and
+  the replaced gate on `v91`.
+  why → the per-commit history walk ran for hours on 0.89..0.90
 
 ### Track 2 — Module service, model behavior and convention gates
 
