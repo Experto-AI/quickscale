@@ -246,12 +246,12 @@ Track 1: — ► SA625 → SA397 ► —
 Track 2: — ► SA624 ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: none ready
+Next ready work: SA625 (Track 1)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA625 | in progress in `quickscale-wt-track1` (dirty tree) | yes: SA625 (scope, files, acceptance and Tier set; SA397 paused after the develop CI failure, resumes after SA624 and SA625) | release tier (the hosted run closes SA625) | into `v90`, serialized queue; the `v90` push is operator-gated | — |
+| 1 | SA625 | yes: no open dependency | yes: SA625 (scope, files, acceptance and Tier set; SA397 paused after the develop CI failure, resumes after SA624 and SA625) | release tier (the hosted run closes SA625) | into `v90`, serialized queue; the `v90` push is operator-gated | — |
 | 2 | SA624 | in progress in `quickscale-wt-track2` (dirty tree) | yes: SA624 (scope, files, acceptance and Tier set; merges after SA625 and reruns its command check on the merged tree) | task tier | into `v90` after SA625, serialized queue; the `v90` push is operator-gated | — |
 | 3 | — | no queued work | — | — | — | — |
 | 4 | — | no queued work | — | — | — | — |
