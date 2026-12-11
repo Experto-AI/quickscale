@@ -172,7 +172,7 @@ which is why the local step stays mandatory before a push that matters.
 **Rule:** No new gate or rule is added without retiring one. Adding a gate costs two stations:
 its authored `gate_registry.json` entry and the one binding the generated wiring cannot derive.
 
-`gate_registry.json` is the only gate list; Make targets, local-CI stages, hosted jobs, E2E projections, publish-only steps in `verify.yml` and the gate documentation table are generated from it.
+`gate_registry.json` is the only gate list; Make targets, local-CI stages, hosted jobs, publish-only steps in `verify.yml` and the gate documentation table are generated from it.
 
 **Scope.** The budget governs governance surface, not product behavior. Retiring a gate or
 rule means deleting it or folding it into a stronger one, never silencing it while it stays

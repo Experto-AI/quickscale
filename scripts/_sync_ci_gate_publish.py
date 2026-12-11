@@ -3,7 +3,7 @@
 Private sibling: the verify publish-step projection for ``sync_ci_gate_jobs``.
 
 Publish-only gates render as steps in ``verify.yml`` from registry ``publish``
-metadata (order, label, optional command prefix, condition, job placement);
+metadata (order, label, condition, job placement);
 hosted publish gates run as hosted jobs.  ``publish.yml`` is allowlist-only.
 """
 
@@ -123,11 +123,7 @@ def _publish_step_name(gate: dict[str, Any]) -> str:
 
 def _publish_run_lines(gate: dict[str, Any], make_target: str) -> tuple[str, ...]:
     """Return the shell lines of one publish gate step."""
-    command = f"make {make_target}"
-    command_prefix = gate["publish"].get("command_prefix")
-    if command_prefix is not None:
-        command = f"{command_prefix} {command}"
-    return (command,)
+    return (f"make {make_target}",)
 
 
 def _publish_expected_run(gate: dict[str, Any], make_target: str) -> str:
