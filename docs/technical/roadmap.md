@@ -207,14 +207,12 @@ publication. Upstream-only improvements that do not affect those operations go a
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA625 | Release-gate: retire e2e.yml into verify.yml; one vintage base-ref rule | 1 | — | Required |
 | SA624 | Release-gate: rewrite the delivery procedure | 2 | — | Required |
-| SA397 | Release v0.90 | 1 | SA624, SA625 | Required |
+| SA397 | Release v0.90 | 1 | SA624 | Required |
 
-A dash means the task consumes no other open task. Table order adds no edges. SA624–SA625 gate SA397 and
-merge into `v90`; no track delivers in the main checkout. SA625 (workflows and scripts) runs in
-`../quickscale-wt-track1` and SA624 (docs only) in `../quickscale-wt-track2`, in parallel, each on a
-branch from `v90`. Merge SA625 first; SA624 then reruns its "every command runs as written" check on
+A dash means the task consumes no other open task. Table order adds no edges. SA624 gates SA397 and
+merges into `v90`; no track delivers in the main checkout. SA624 (docs only) runs in
+`../quickscale-wt-track2` on a branch from `v90`. SA624 reruns its "every command runs as written" check on
 the merged tree and regenerates the `validation_policy.md` gate table with `sync_ci_gate_jobs.py`
 rather than hand-editing it. SA619, SA620 and SA621
 merged into `v90` on their own on 2026-12-09 after clean reviews and their focused gates; the SA620
@@ -235,14 +233,14 @@ files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | SA625 → SA397 | — |
+| 1 | — | SA397 | — |
 | 2 | — | SA624 | — |
 | 3 | — | — | — |
 | 4 | — | — | — |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► SA625 → SA397 ► —
+Track 1: — ► SA397 ► —
 Track 2: — ► SA624 ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
@@ -251,7 +249,7 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA625 | in progress in `quickscale-wt-track1` (2 commits ahead) | yes: SA625 (scope, files, acceptance and Tier set; SA397 paused after the develop CI failure, resumes after SA624 and SA625) | release tier (the hosted run closes SA625) | into `v90`, serialized queue; the `v90` push is operator-gated | — |
+| 1 | SA397 | in progress in `quickscale-wt-track1` (dirty tree) | yes: SA397 (scope, files, acceptance and Tier set; SA625 delivered, so SA397 resumes after SA624; the green hosted `v90` run on the merged tree is SA625's outstanding acceptance, not an open dependency) | release tier (SA397 closeout after SA624; the hosted run on the merged `v90` push closes SA625's acceptance) | into `v90`, serialized queue; the `v90` push is operator-gated | SA624 |
 | 2 | SA624 | in progress in `quickscale-wt-track2` (2 commits ahead) | no: user triage of the open findings | task tier | after a clean review of `10d97f0f0..HEAD`, serialized queue; the `v90` push is operator-gated | — |
 | 3 | — | no queued work | — | — | — | — |
 | 4 | — | no queued work | — | — | — | — |
@@ -342,13 +340,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 - [x] **SA623 — Release-gate: one shared verification workflow for release branches, develop, main and the tag. Tier 2-full, Track 1.**
 
-- [ ] **SA625 — Release-gate: retire e2e.yml into verify.yml and unify the vintage base-ref rule. Tier 2-fast, Track 1.**
-  **Scope:** delete `e2e.yml` (its jobs are already in `verify.yml`; user decision 2026-12-11),
-  remove the E2E generator target, and make the vintage gate's last-resort base the last
-  release tag in its resolver, deleting the registry `publish.command_prefix`.
-  **Files** `.github/workflows/e2e.yml`, `scripts/_sync_ci_gate_e2e.py`, `scripts/_vintage_git.py`, `scripts/_git_refs.py`, `scripts/gate_registry.json`, `scripts/sync_ci_gate_jobs.py`, `scripts/check_gate_parity.py` and their tests.
-  **Dependencies:** none. **Sizing:** Tier 2-fast. **Gate:** release tier, plus the green hosted `v90` run.
-  why → SA623 split under **Slice size** (generator first); the hosted `v90` acceptance run rides here
+- [x] **SA625 — Release-gate: retire e2e.yml into verify.yml and unify the vintage base-ref rule. Tier 2-fast, Track 1.**
 
 - [ ] **SA624 — Release-gate: rewrite the delivery procedure around branch-first verification. Tier 2-fast, Track 2.**
   **Scope:** `publish_procedure.md` becomes step by step: (1) task branches merge into the release
@@ -462,7 +454,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   passes installed and generated behavior, the normal promotion verifies TestPyPI, and the Phase 7
   live closeout matches every expected release file on both indexes (PyPI alone only on the
   documented production-only route).
-  **Dependencies:** SA624, SA625. **Sizing:** release mechanics only. **Gate:** release tier.
+  **Dependencies:** SA624. **Sizing:** release mechanics only. **Gate:** release tier.
   **Audit** `independently-rebuilt-release-candidates`. why → finish-line goal 2
 
 ### Track 2 — Release-gate docs split
@@ -485,7 +477,7 @@ Post-release watches are in the [v0.91 backlog](roadmap-v91.md#deferred-and-moni
 
 | Watch item | Track on promotion | Trigger and disposition |
 |---|---|---|
-| Delivered on `v91` only (tech/coherence `extension-example-registration-idempotence`, coherence `generated-lockstep-floor-release-patch`, `release-wheel-dependency-rewrite-parity`, `starter-rendering-guides-current`, tech `e2e-wheel-transitive-input-trigger-gap`, `global-install-activation-loses-previous`, `secret-scan-acquisition-temp-leak`, `plan-custom-config-next-command`, coherence `forms-admin-anonymous-status-documentation`, `module-json-action-input-policy`, `cli-development-child-exit-contract`, `cli-container-failure-diagnostics`) | 1 | SA550, SA549, SA548, SA560, SA562, SA563, SA561, SA556, SA566, SA558, SA589 and SA586 landed on `v91`; the `v90` code and audit entries stay open until the release branches join. No `v90` dispatch or backport. Copied extension receivers require owner adoption. |
+| Delivered on `v91` only (tech/coherence `extension-example-registration-idempotence`, coherence `generated-lockstep-floor-release-patch`, `release-wheel-dependency-rewrite-parity`, `starter-rendering-guides-current`, `global-install-activation-loses-previous`, `secret-scan-acquisition-temp-leak`, `plan-custom-config-next-command`, coherence `forms-admin-anonymous-status-documentation`, `module-json-action-input-policy`, `cli-development-child-exit-contract`, `cli-container-failure-diagnostics`) | 1 | SA550, SA549, SA548, SA560, SA563, SA561, SA556, SA566, SA558, SA589 and SA586 landed on `v91`; the `v90` code and audit entries stay open until the release branches join. No `v90` dispatch or backport. Copied extension receivers require owner adoption. Tech `e2e-wheel-transitive-input-trigger-gap` is superseded on `v90` instead: the filtered E2E workflow retired, so no path filter can omit a wheel-build input there (tech-audit reconciliation log, 2026-12-11); its separate `v91` landing is unchanged until the branches join. |
 | Privilege-mode serving boundary residual (arch `privilege-mode-multi-decider`) | 1 | SA485 removes the inherited superuser URLs from the serving process and moves role provisioning to predeploy; recheck each migrated site's image and environment so no superuser URL remains in a serving-visible file or on the serving service, and keep maintenance work in a separate operator job. Promote to a task if a site cannot. |
 | SA339 production activation and database-loss recovery (arch `purge-history-shares-database-fate`) | 3 | First real upload or erasure, an established erasure obligation, or a MIG move by restore. Confirm retention authority, media identity, backup cadence, post-purge captures and the tested recovery procedure. D10 accepts the available recovery point for both sites and confirms verified organization-purge replay. |
 | Production local media (arch `production-local-media-flag`) | 1 | D10 confirms both sites serve public assets only. Revisit the local-media exception when a site plans uploads that change its deployment assumptions. A private upload triggers the signed-link or separate-storage decision before it ships. |
@@ -546,6 +538,9 @@ Post-release watches are in the [v0.91 backlog](roadmap-v91.md#deferred-and-moni
 - `scripts/test_e2e_parallel.py::test_memory_guard_can_be_disabled` observed one active E2E lane instead of two under the full `make ci` static aggregate; it passed alone on the task tree and on `v90`. Harden the overlap wait or mark it load-sensitive. (found in SA615)
 - The `sa391b-island-review` contract content check still names the retired SPA entry `frontend/src/main.tsx`; the migrated project resolves module-island dependencies through the surviving `frontend/src/alpine.ts` entry, so `quickscale status` keeps reporting the recorded step. (found in SA396)
 - The failed-Alpine fallback detects a missing Alpine bundle, not a failed boot of a loaded bundle, so a failed boot script leaves the contact form cloaked and the mobile menu inert; a failed bundle load recovers. (found in SA396)
+- Deleting `e2e.yml` removes the only `workflow_dispatch` entry point for a manual hosted E2E run;
+  `verify.yml` is `workflow_call`-only and neither caller declares a dispatch trigger, so a manual
+  rerun needs a dispatch caller or a separate small workflow. (found in SA625)
 
 **Audit-side watches.** The [architecture](../others/arch-audit.md),
 [technical](../others/tech-audit.md) and [coherence](../others/coherence-audit.md) audits retain

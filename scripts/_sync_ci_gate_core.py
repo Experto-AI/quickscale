@@ -46,7 +46,6 @@ from _sync_ci_gate_catalog import (
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 DEFAULT_VERIFY_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "verify.yml"
-DEFAULT_E2E_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "e2e.yml"
 DEFAULT_PUBLISH_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "publish.yml"
 DEFAULT_REGISTRY = REPO_ROOT / "scripts" / "gate_registry.json"
 DEFAULT_MAKE_INCLUDE = REPO_ROOT / "scripts" / "gates.mk"

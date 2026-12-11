@@ -270,18 +270,18 @@ Every listed gate runs in each of its declared contexts.
 <!-- BEGIN GENERATED: gate-registry-table -->
 | Gate | Make target | Contexts | Local stage | Hosted job |
 |---|---|---|---|---|
-| `check-core-compat` | `make check-core-compat` | local-serial, local-parallel, hosted, publish, e2e-trigger | 3 | `module-core-compat` |
-| `check-module-core-imports` | `make check-module-core-imports` | local-serial, local-parallel, hosted, publish, e2e-trigger | 4 | `module-core-import-linter` |
+| `check-core-compat` | `make check-core-compat` | local-serial, local-parallel, hosted, publish | 3 | `module-core-compat` |
+| `check-module-core-imports` | `make check-module-core-imports` | local-serial, local-parallel, hosted, publish | 4 | `module-core-import-linter` |
 | `check-module-app-declaration` | `make check-module-app-declaration` | local-serial, local-parallel, hosted, publish | 6 | `module-app-declaration-gate` |
-| `check-org-context-primitives` | `make check-org-context-primitives` | local-serial, local-parallel, hosted, publish, e2e-trigger | 6 | `org-context-primitives-gate` |
-| `check-csrf-exempt` | `make check-csrf-exempt` | local-serial, local-parallel, hosted, publish, e2e-trigger | 7 | `csrf-exempt-gate` |
+| `check-org-context-primitives` | `make check-org-context-primitives` | local-serial, local-parallel, hosted, publish | 6 | `org-context-primitives-gate` |
+| `check-csrf-exempt` | `make check-csrf-exempt` | local-serial, local-parallel, hosted, publish | 7 | `csrf-exempt-gate` |
 | `check-commit-testimony` | `make check-commit-testimony` | hosted | — | `commit-testimony-gate` |
 | `check-project-contract-vintage` | `make check-project-contract-vintage` | local-serial, local-parallel, hosted, publish | 6 | `project-contract-vintage-gate` |
-| `frontend-proof` | `make frontend-proof` | publish, e2e-trigger | — | — |
-| `smoke-install` | `make smoke-install` | publish, e2e-trigger | — | — |
+| `frontend-proof` | `make frontend-proof` | publish | — | — |
+| `smoke-install` | `make smoke-install` | publish | — | — |
 | `check-gate-suites` | `make check-gate-suites` | local-serial, local-parallel, hosted, publish | 7 | `check-gate-suites` |
-| `check-dependency-vulnerabilities` | `make check-dependency-vulnerabilities` | local-serial, local-parallel, hosted, publish, e2e-trigger | 7 | `dependency-vulnerabilities-gate` |
-| `check-security-static-analysis` | `make check-security-static-analysis` | local-serial, local-parallel, hosted, publish, e2e-trigger | 7 | `security-static-analysis-gate` |
+| `check-dependency-vulnerabilities` | `make check-dependency-vulnerabilities` | local-serial, local-parallel, hosted, publish | 7 | `dependency-vulnerabilities-gate` |
+| `check-security-static-analysis` | `make check-security-static-analysis` | local-serial, local-parallel, hosted, publish | 7 | `security-static-analysis-gate` |
 | `check-website-migration-smoke` | `make check-website-migration-smoke` | local-serial, local-parallel, hosted, publish | 7 | `website-migration-smoke-gate` |
 | `check-generated-deploy-posture` | `make check-generated-deploy-posture` | local-serial, local-parallel, hosted, publish | 7 | `generated-deploy-posture-gate` |
 | `check-generated-project-automation` | `make check-generated-project-automation` | local-serial, local-parallel, hosted, publish | 7 | `generated-project-automation-gate` |
@@ -295,7 +295,7 @@ Every listed gate runs in each of its declared contexts.
 | `check-generated-workflow-lint` | `make check-generated-workflow-lint` | local-serial, local-parallel, hosted, publish | 7 | `generated-workflow-lint-gate` |
 | `check-migration-hashes` | `make check-migration-hashes` | local-serial, local-parallel, hosted, publish | 7 | `migration-hashes-gate` |
 | `check-module-seals` | `make release-check-module-seals` | publish | — | — |
-| `ui-snapshots` | `make ui-snapshots` | publish, e2e-trigger | — | — |
+| `ui-snapshots` | `make ui-snapshots` | publish | — | — |
 <!-- END GENERATED: gate-registry-table -->
 
 `make check-gate-suites` is the owning execution context for all current
@@ -306,8 +306,9 @@ $(PYTHON) -m pytest scripts/ -p no:cacheprovider --no-cov -q
 ```
 
 The scripts directory remains outside `.coveragerc`; the product coverage source list
-and `fail_under = 90` are unchanged. The hosted CI job set also contains seven
-separately justified unowned jobs, for twenty-eight jobs total. Twenty-one registered gates run
+and `fail_under = 90` are unchanged. The hosted CI job set also contains eleven
+separately justified unowned jobs — the seven hosted exemptions plus the candidate build, its
+smoke job, and the two E2E jobs — for thirty-two jobs total. Twenty-one registered gates run
 locally across stages 3–7. `isolation-conformance`
 and the reusable `bypassrls` suite are hosted-unowned jobs: Make exposes both runners for local verification,
 but local execution uses the owned PostgreSQL 18 lifecycle described by
@@ -377,7 +378,8 @@ depth; fetch a full-history clone before running the gate locally.
 - Run-scoped container, port, volume, and network identity with exact QuickScale owner/lifecycle/scope labels; normal cleanup must remove matching disposable resources and untagged variable images without broad pruning, while `--no-cleanup` preserves diagnostic state.
 - A source-free installed-wheel lifecycle from an external working directory that applies current artifacts for all twelve shipped modules and proves collectstatic, migrations, HTTP service, and exact-label cleanup.
 - A generated artifact runs its shipped `predeploy.sh` and then boots through its shipped `start.sh` under the shipped production settings, answering `/healthcheck/` (liveness) and `/ready/` (readiness) with a plain-text `OK`, so a template regression that survives rendered-template assertions still fails the lane.
-- Separate from fast CI using `@pytest.mark.e2e`.
+- Excluded from fast local checks using `@pytest.mark.e2e`; hosted verification runs the lane
+  through the shared workflow below.
 
 **When Required:** at the `release` tier (see [Validation Tiers](#validation-tiers)),
 each trigger below selects `make ci-e2e` over `make ci`. Below `release`, a
@@ -394,12 +396,15 @@ trigger runs only the E2E specs its change touches.
 - `docker-compose.test.yml` for PostgreSQL 18 test infrastructure.
 - Playwright Chromium for headless or headed UI checks.
 
-**Execution Time:** 5-10 minutes for the full suite. Acceptable for release gates; excluded from fast daily CI.
+**Execution Time:** 5-10 minutes for the full suite. Acceptable for release gates; excluded from fast local checks.
 
 **CI Strategy:**
-- Fast CI excludes E2E with `pytest -m "not e2e"`.
+- Fast local checks exclude E2E with `pytest -m "not e2e"` (`make check-fast`).
 - Release CI includes E2E with `pytest -m e2e`.
-- Separate workflows preserve fast feedback for daily development.
+- Hosted verification is one shared workflow: `ci.yml` calls `verify.yml` on pushes to `main`,
+  `develop` and release branches and on pull requests targeting `main` or `develop`, and
+  `publish.yml` calls it on release tags, so the E2E jobs run alongside the fast hosted jobs
+  there while local fast checks stay E2E-free.
 
 **Usage:** See [user_manual.md](./development.md#e2e-prerequisites) for operator-facing run instructions.
 

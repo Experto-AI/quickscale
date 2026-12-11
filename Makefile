@@ -1297,7 +1297,7 @@ isolation-conformance:
 # --- Gate Wiring Currency Check (SA259) ---
 
 # Verify that every file generated from scripts/gate_registry.json is current:
-# the generated gates.mk include, the hosted-job/E2E/publish workflow regions,
+# the generated gates.mk include, the hosted-job/publish workflow regions,
 # the gate-roster table in docs/technical/validation_policy.md, the local
 # runner's display arms, and this Makefile's gate-help region.  Exits 0
 # when all generated files match; exits 1 with a unified diff per stale file.

@@ -11,9 +11,7 @@ import yaml
 
 _WORKFLOW_DIR = Path(__file__).parents[2] / ".github/workflows"
 _PUBLISH_WORKFLOW = _WORKFLOW_DIR / "publish.yml"
-_E2E_WORKFLOW = _WORKFLOW_DIR / "e2e.yml"
 _SPLIT_TAG = "splits/auth-module/1.2.3"
-_RELEASE_TAG = "1.2.3"
 _EXPECTED_PUBLISH_GLOBS = ["[0-9]*", "v[0-9]*"]
 
 
@@ -37,26 +35,9 @@ def _publish_tag_globs() -> list[str]:
     return _tag_globs(_PUBLISH_WORKFLOW)
 
 
-def _e2e_tag_globs() -> list[str]:
-    return _tag_globs(_E2E_WORKFLOW)
-
-
 def test_publish_workflow_has_only_release_tag_globs() -> None:
     """Keep the publish trigger limited to the two supported tag forms."""
     assert _publish_tag_globs() == _EXPECTED_PUBLISH_GLOBS
-
-
-def test_e2e_workflow_pins_the_publish_tag_globs() -> None:
-    """Every workflow claiming the release trigger uses the publish globs."""
-    assert _e2e_tag_globs() == _publish_tag_globs()
-
-
-def test_release_tag_matches_an_actual_e2e_glob() -> None:
-    """A publish-style release tag triggers the hosted E2E workflow."""
-    e2e_globs = _e2e_tag_globs()
-
-    assert e2e_globs
-    assert any(fnmatch(_RELEASE_TAG, e2e_glob) for e2e_glob in e2e_globs)
 
 
 @pytest.mark.parametrize("publish_glob", _EXPECTED_PUBLISH_GLOBS)

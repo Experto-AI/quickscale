@@ -548,11 +548,13 @@ def test_frontend_workflows_match_maintained_toolchain_pattern() -> None:
         assert "runner.os }}-pnpm-store-" in content
 
 
-def test_e2e_workflow_uses_maintained_node_pin() -> None:
-    """The hosted E2E workflow carries the maintained Node setup pin too."""
+def test_verify_workflow_uses_maintained_node_pin() -> None:
+    """The verify workflow's E2E job carries the maintained Node setup pin."""
     repository_root = SCRIPT.parents[1]
-    content = (repository_root / ".github/workflows/e2e.yml").read_text(encoding="utf-8")
-    _maintained_node_step_index(content)
+    content = (repository_root / ".github/workflows/verify.yml").read_text(encoding="utf-8")
+    job_start = content.index("  e2e-tests:\n")
+    job_end = content.index("\n  docker-build-test:\n", job_start)
+    _maintained_node_step_index(content[job_start:job_end])
 
 
 def test_parallel_replay_and_aggregate_failures(tmp_path: Path) -> None:
