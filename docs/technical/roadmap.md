@@ -249,7 +249,7 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA397 | in progress in `quickscale-wt-track1` (dirty tree) | yes: SA397 (scope, files, acceptance and Tier set; SA625 delivered, so SA397 resumes after SA624; the green hosted `v90` run on the merged tree is SA625's outstanding acceptance, not an open dependency) | release tier (SA397 closeout after SA624; the hosted run on the merged `v90` push closes SA625's acceptance) | into `v90`, serialized queue; the `v90` push is operator-gated | SA624 |
+| 1 | SA397 | no: SA624 | yes: SA397 (scope, files, acceptance and Tier set; SA625 delivered, so SA397 resumes after SA624; the green hosted `v90` run on the merged tree is SA625's outstanding acceptance, not an open dependency) | release tier (SA397 closeout after SA624; the hosted run on the merged `v90` push closes SA625's acceptance) | into `v90`, serialized queue; the `v90` push is operator-gated | SA624 |
 | 2 | SA624 | in progress in `quickscale-wt-track2` (2 commits ahead) | no: user triage of the open findings | task tier | after a clean review of `10d97f0f0..HEAD`, serialized queue; the `v90` push is operator-gated | — |
 | 3 | — | no queued work | — | — | — | — |
 | 4 | — | no queued work | — | — | — | — |
