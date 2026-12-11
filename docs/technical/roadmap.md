@@ -209,12 +209,15 @@ publication. Upstream-only improvements that do not affect those operations go a
 |---|---|---|---|---|
 | SA623 | Release-gate: one shared verification workflow | 1 | — | Required |
 | SA625 | Release-gate: retire e2e.yml into verify.yml; one vintage base-ref rule | 1 | SA623 | Required |
-| SA624 | Release-gate: rewrite the delivery procedure | 1 | SA625 | Required |
-| SA397 | Release v0.90 | 1 | SA623, SA624 | Required |
+| SA624 | Release-gate: rewrite the delivery procedure | 2 | SA623 | Required |
+| SA397 | Release v0.90 | 1 | SA623, SA624, SA625 | Required |
 
-A dash means the task consumes no other open task. Table order adds no edges. SA623–SA624 touch
-release/CI proof, which is Track 2's area, but sit on Track 1 because they gate SA397: they run in
-`../quickscale-wt-track1` and merge into `v90`; no track delivers in the main checkout. SA619, SA620 and SA621
+A dash means the task consumes no other open task. Table order adds no edges. SA623–SA625 gate SA397 and
+merge into `v90`; no track delivers in the main checkout. SA625 (workflows and scripts) runs in
+`../quickscale-wt-track1` and SA624 (docs only) in `../quickscale-wt-track2`, in parallel, each on a
+branch from `v90`. Merge SA625 first; SA624 then reruns its "every command runs as written" check on
+the merged tree and regenerates the `validation_policy.md` gate table with `sync_ci_gate_jobs.py`
+rather than hand-editing it. SA619, SA620 and SA621
 merged into `v90` on their own on 2026-12-09 after clean reviews and their focused gates; the SA620
 tree passed the unmodified `make check` before its merge ([validation
 policy](validation_policy.md#candidate-review-and-integration)). Track N uses
@@ -233,15 +236,15 @@ files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | SA623 → SA625 → SA624 → SA397 | — |
-| 2 | — | — | — |
+| 1 | — | SA623 → SA625 → SA397 | — |
+| 2 | — | SA624 | — |
 | 3 | — | — | — |
 | 4 | — | — | — |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► SA623 → SA625 … SA397 ► —
-Track 2: — ► — ► —
+Track 2: — ► SA624 ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
 Next ready work: SA623 (Track 1)
@@ -249,8 +252,8 @@ Next ready work: SA623 (Track 1)
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA623 | yes: no open dependency | yes: SA623 (scope, files, acceptance and Tier set; SA397 paused after the develop CI failure, resumes after SA624) | release tier (the hosted run closes SA625) | into `v90`, serialized queue; the `v90` push is operator-gated | — |
-| 2 | — | no queued work | — | — | — | — |
+| 1 | SA623 | yes: no open dependency | yes: SA623 (scope, files, acceptance and Tier set; SA397 paused after the develop CI failure, resumes after SA624 and SA625) | release tier (the hosted run closes SA625) | into `v90`, serialized queue; the `v90` push is operator-gated | — |
+| 2 | SA624 | no: SA623 | — | — | — | SA623 |
 | 3 | — | no queued work | — | — | — | — |
 | 4 | — | no queued work | — | — | — | — |
 
@@ -374,14 +377,14 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   why → user decision 2026-12-10: catch every issue on the release branch, tag adds only publication
 
 - [ ] **SA625 — Release-gate: retire e2e.yml into verify.yml and unify the vintage base-ref rule. Tier 2-fast, Track 1.**
-  **Scope:** retire `e2e.yml` to dispatch-only or delete it (jobs already in `verify.yml`),
+  **Scope:** delete `e2e.yml` (its jobs are already in `verify.yml`; user decision 2026-12-11),
   remove the E2E generator target, and make the vintage gate's last-resort base the last
   release tag in its resolver, deleting the registry `publish.command_prefix`.
   **Files** `.github/workflows/e2e.yml`, `scripts/_sync_ci_gate_e2e.py`, `scripts/_vintage_git.py`, `scripts/_git_refs.py`, `scripts/gate_registry.json`, `scripts/sync_ci_gate_jobs.py`, `scripts/check_gate_parity.py` and their tests.
   **Dependencies:** SA623. **Sizing:** Tier 2-fast. **Gate:** release tier, plus the green hosted `v90` run.
   why → SA623 split under **Slice size** (generator first); the hosted `v90` acceptance run rides here
 
-- [ ] **SA624 — Release-gate: rewrite the delivery procedure around branch-first verification. Tier 2-fast, Track 1.**
+- [ ] **SA624 — Release-gate: rewrite the delivery procedure around branch-first verification. Tier 2-fast, Track 2.**
   **Scope:** `publish_procedure.md` becomes step by step: (1) task branches merge into the release
   branch after their local gates; (2) push the release branch and fix there until `verify.yml` is
   green on GitHub; (3) stamp and seal, push, green on the stamped tree (restamp on any package or
@@ -399,7 +402,8 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   `docs/technical/roadmap.md` (Rules wording and SA397 scope). No CHANGELOG line (process only,
   as SA621).
   **Acceptance:** the procedure matches the delivered workflows and every command in it runs as
-  written; doc checks pass. **Dependencies:** SA625. **Sizing:** Tier 2-fast: docs that describe
+  written; doc checks pass. **Dependencies:** SA623 (runs in parallel with SA625, merges after
+  it and documents its end state: no `e2e.yml`, vintage base = last release tag). **Sizing:** Tier 2-fast: docs that describe
   delivered behavior. **Gate:** task tier.
   why → user decision 2026-12-10
 
@@ -473,14 +477,14 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   bindings are prepared on local `bind/0.90.0-final` branches (orgs moved to the `2f7534654` seal,
   core wheel `27c2daf03004290eb276f4d98cb585a1c0204535dc61761963b2a85c6cfe3abe`, `make check` and
   `make prod-local` green; not pushed or deployed; experto-ai-web's hand-patched orgs `admin.py`
-  was restored from the seal). After SA622–SA624 land, merge `v90` into `develop` again with the
+  was restored from the seal). After SA622–SA625 land, merge `v90` into `develop` again with the
   same message and move the local tag; with no package change there is no reseal and the site
   wheels stay valid (recheck the core wheel digest).
   **Files** `CHANGELOG.md`, `docs/releases/`, version pins. **Acceptance:** the actual tag candidate
   passes installed and generated behavior, the normal promotion verifies TestPyPI, and the Phase 7
   live closeout matches every expected release file on both indexes (PyPI alone only on the
   documented production-only route).
-  **Dependencies:** SA623, SA624. **Sizing:** release mechanics only. **Gate:** release tier.
+  **Dependencies:** SA623, SA624, SA625. **Sizing:** release mechanics only. **Gate:** release tier.
   **Audit** `independently-rebuilt-release-candidates`. why → finish-line goal 2
 
 ### Track 2 — Release-gate docs split
