@@ -1735,13 +1735,14 @@ def test_repository_head_range_is_clean() -> None:
         pytest.skip("HEAD^ is unavailable in this (shallow) checkout")
     # A merged release branch can bring a long second-parent history into the
     # HEAD^ range. The checker is correctness-only; this bound guards a hang
-    # and must clear the measured range scan.
+    # and must clear the measured range scan: ~12 minutes on the 1828-commit
+    # 0.90.0 release merge.  QST19 (v91) replaces the per-commit walk.
     result = subprocess.run(
         [sys.executable, str(CHECKER), "--base-ref", "HEAD^"],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
-        timeout=600,
+        timeout=1200,
         check=False,
     )
 

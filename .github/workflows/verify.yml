@@ -316,6 +316,10 @@ jobs:
   project-contract-vintage-gate:
     name: Project Contract Vintage Gate (SA207)
     runs-on: ubuntu-24.04
+    # The history walk takes ~12 minutes on a release-sized merge range; fail
+    # a regression clearly instead of hanging until the 6-hour job limit.
+    # QST19 (v91) replaces the walk with base..head diff checks.
+    timeout-minutes: 30
 
     steps:
     - name: Checkout code
