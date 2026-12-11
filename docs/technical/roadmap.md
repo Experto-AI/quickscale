@@ -74,12 +74,15 @@ These rules, Decisions locked, ownership and resuming a track apply to both this
 - **Execution model.** Each task goes to an Adaptive-mini session that starts from a cold context. Sessions
   measure state instead of trusting this file. The human approves operator gates only: every push,
   tag push, Railway change, restore, deletion and PyPI upload, and triages a ticket that stops under
-  **Review convergence**.
+  **Review convergence**. Release verification is branch-first: the hosted `verify.yml` run on the
+  release branch is the authoritative release evidence and the local `make check` / release-tier
+  commands are the pre-push filter ([validation policy](validation_policy.md#validation-tiers)).
 - **Closeout.** Each task closes at the gate its **Gate** line names, from the `change`/`task` tiers
   in [validation policy](validation_policy.md#validation-tiers); a generator-template change adds a
-  generated-project lane, not the release tier. The release gate (`make ci` or `make ci-e2e`, then
-  `make release-gate`) runs only in SA448 and SA397, and on a task that touches shared build,
-  CI or test infrastructure. A task's tests, docs, operator/user guidance, guard updates, audit
+  generated-project lane, not the release tier. The release gate runs hosted as the `verify.yml`
+  run on the release branch — the authoritative release evidence, with `make ci` / `make ci-e2e`
+  and `make release-gate` locally as the pre-push filter — and runs only in SA448 and SA397, and
+  on a task that touches shared build, CI or test infrastructure. A task's tests, docs, operator/user guidance, guard updates, audit
   reconciliation and one CHANGELOG line are part of that task.
   A delivery's closure, leads and board sync go in its own merge commit; do not add standalone
   sync-board commits.
@@ -209,20 +212,21 @@ publication. Upstream-only improvements that do not affect those operations go a
 |---|---|---|---|---|
 | SA397 | Release v0.90 | 1 | — | Required |
 
-A dash means the task consumes no other open task. Table order adds no edges. SA619, SA620 and
-SA621 merged into `v90` on their own on 2026-12-09 after clean reviews and their focused gates;
-the SA620 tree passed the unmodified `make check` before its merge
-([validation policy](validation_policy.md#candidate-review-and-integration)). Track N uses
-`../quickscale-wt-trackN`. Integrate migration and publication work into `v90` and post-release
-work into `v91`. The readiness tool reports the written queue head and its open dependencies.
-If an idle track's head is blocked, move an eligible task to the queue head and sync the board
-before starting it. Use an earlier eligible phase first. When an earlier phase has only blocked
-work, temporarily move its blocked entries behind the selected task in the board while keeping
-their delivery phase in their task bodies. Check the task's integration branch and release
-eligibility before starting. Leave an in-progress track and its queue head in place. Validate
-publication work against a stable fixture revision while migration work changes product files. Prepare
-separate databases, Compose projects, ports and build output paths. Shared validation runs after
-a join and reads the merged files.
+A dash means the task consumes no other open task. Table order adds no edges. No track delivers in
+the main checkout. SA619, SA620 and SA621
+merged into `v90` on their own on 2026-12-09 after clean reviews and their focused gates; the SA620
+tree passed the unmodified `make check` before its merge ([validation
+policy](validation_policy.md#candidate-review-and-integration)). Track N uses
+`../quickscale-wt-trackN`. Integrate migration and publication work into `v90` and post-release work
+into `v91`. The readiness tool reports the written queue head and its open dependencies. If an idle
+track's head is blocked, move an eligible task to the queue head and sync the board before starting
+it. Use an earlier eligible phase first. When an earlier phase has only blocked work, temporarily
+move its blocked entries behind the selected task in the board while keeping their delivery phase in
+their task bodies. Check the task's integration branch and release eligibility before starting.
+Leave an in-progress track and its queue head in place. Validate publication work against a stable
+fixture revision while migration work changes product files. Prepare separate databases, Compose
+projects, ports and build output paths. Shared validation runs after a join and reads the merged
+files.
 
 ### Track board
 
@@ -239,12 +243,12 @@ Track 1: — ► SA397 ► —
 Track 2: — ► — ► —
 Track 3: — ► — ► —
 Track 4: — ► — ► —
-Next ready work: none ready
+Next ready work: SA397 (Track 1)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA397 | in progress; SA397 candidate restamped and orgs resealed 2026-12-09 — release tier, site binding, publication and Phase 7 closeout remain with the operator | yes: SA397 (candidate restamped and seals refreshed 2026-12-09; publication, site binding and Phase 7 closeout await the operator) | release tier on the final tagged tree: installed and generated behavior; TestPyPI promotion and Phase 7 live closeout | into `v90`, then the tagged history into `main`; tag push, site binding and upload are operator-gated | — |
+| 1 | SA397 | yes: no open dependency | yes: SA397 (scope, files, acceptance and Tier set; SA625 delivered, so SA397 resumes after SA624; the green hosted `v90` run on the merged tree is SA625's outstanding acceptance, not an open dependency) | release tier (SA397 closeout after SA624; the hosted run on the merged `v90` push closes SA625's acceptance) | into `v90`, serialized queue; the `v90` push is operator-gated | — |
 | 2 | — | no queued work | — | — | — | — |
 | 3 | — | no queued work | — | — | — | — |
 | 4 | — | no queued work | — | — | — | — |
@@ -331,14 +335,25 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 - [x] **SA620 — Release-gate: split the orgs admin module below the quality cap. Tier 2-full, Track 1.**
 
+- [x] **SA622 — Release-gate: make the closeout git fixtures immune to ambient hooks on current Git. Tier 2-fast, Track 1.**
+
+- [x] **SA623 — Release-gate: one shared verification workflow for release branches, develop, main and the tag. Tier 2-full, Track 1.**
+
+- [x] **SA625 — Release-gate: retire e2e.yml into verify.yml and unify the vintage base-ref rule. Tier 2-fast, Track 1.**
+
+- [x] **SA624 — Release-gate: rewrite the delivery procedure around branch-first verification. Tier 2-fast, Track 2.**
+
 - [ ] **SA397 — Release v0.90. Tier 2-full, Track 1.**
   **Scope:** consume the final site evidence and the SA547/SA577 publication proof. Follow
-  [publish Phases 6–7](publish_procedure.md#phase-6--publish) on `v90` using the stamped,
-  sealed candidate recorded below. Bind both site handoffs to it and re-prove any affected
+  [publish Phases 6–7](publish_procedure.md#phase-6--publish) branch-first: publication runs from
+  the `develop` merge of the stamped, sealed candidate recorded below (the annotated tag is
+  created on that merge), not from `v90` directly; enter Phase 6 only from the stamped `v90`
+  tip whose Phase 5 hosted `verify.yml` run is already green. Bind both site handoffs to it and re-prove any affected
   behavior before publishing if its tracked tree or split refs change. Run the
   release-tier commands on the final tagged tree, verify the installed candidate and promote the
   retained bytes. After publication, run the Phase 7 closeout on the exact released files and
-  merge the tagged history into `main` by merge or fast-forward. Merge `main` into `v91` and run
+  bring `main` to the tagged merge through the release pull request from `develop`, with the
+  closeout record attached. Merge `main` into `v91` and run
   its task-tier checks. Carry this file's open pending leads into the backlog's Deferred and
   monitored list, then replace `roadmap.md` on `v91` with `roadmap-v91.md`, renamed, so the
   backlog becomes the next release plan. Tag push, any reseal push, and package upload are operator-gated.
@@ -392,11 +407,23 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   TestPyPI/PyPI promotion and the Phase 7 closeout remain the operator's. The tree with SA620
   passed the unmodified `make check` before its merge-back; the per-task gates are focused
   evidence, not waivers.
+  **Progress 2026-12-10 — develop merge failed hosted CI; branch-first verification first.** The
+  release wording was restamped as `c746037ed` and `v90` merged into `develop` as `f45faded8`
+  ("v0.90.0: QuickScale 0.90.0", pushed), with a local annotated `0.90.0` tag on it (not pushed).
+  The develop CI run (48623419981) failed `test_git_fixtures_ignore_ambient_signing`, which passes
+  on local git 2.43 but not on the runner's git 2.56 (SA622). The CHANGELOG and release note say
+  "released 2026-12-10"; change the date if publication falls on another day. Both site
+  bindings are prepared on local `bind/0.90.0-final` branches (orgs moved to the `2f7534654` seal,
+  core wheel `27c2daf03004290eb276f4d98cb585a1c0204535dc61761963b2a85c6cfe3abe`, `make check` and
+  `make prod-local` green; not pushed or deployed; experto-ai-web's hand-patched orgs `admin.py`
+  was restored from the seal). After SA622–SA625 land, merge `v90` into `develop` again with the
+  same message and move the local tag; with no package change there is no reseal and the site
+  wheels stay valid (recheck the core wheel digest).
   **Files** `CHANGELOG.md`, `docs/releases/`, version pins. **Acceptance:** the actual tag candidate
   passes installed and generated behavior, the normal promotion verifies TestPyPI, and the Phase 7
   live closeout matches every expected release file on both indexes (PyPI alone only on the
   documented production-only route).
-  **Dependencies:** none (SA620 landed). **Sizing:** release mechanics only. **Gate:** release tier.
+  **Dependencies:** none. **Sizing:** release mechanics only. **Gate:** release tier.
   **Audit** `independently-rebuilt-release-candidates`. why → finish-line goal 2
 
 ### Track 2 — Release-gate docs split
@@ -419,7 +446,7 @@ Post-release watches are in the [v0.91 backlog](roadmap-v91.md#deferred-and-moni
 
 | Watch item | Track on promotion | Trigger and disposition |
 |---|---|---|
-| Delivered on `v91` only (tech/coherence `extension-example-registration-idempotence`, coherence `generated-lockstep-floor-release-patch`, `release-wheel-dependency-rewrite-parity`, `starter-rendering-guides-current`, tech `e2e-wheel-transitive-input-trigger-gap`, `global-install-activation-loses-previous`, `secret-scan-acquisition-temp-leak`, `plan-custom-config-next-command`, coherence `forms-admin-anonymous-status-documentation`, `module-json-action-input-policy`, `cli-development-child-exit-contract`, `cli-container-failure-diagnostics`) | 1 | SA550, SA549, SA548, SA560, SA562, SA563, SA561, SA556, SA566, SA558, SA589 and SA586 landed on `v91`; the `v90` code and audit entries stay open until the release branches join. No `v90` dispatch or backport. Copied extension receivers require owner adoption. |
+| Delivered on `v91` only (tech/coherence `extension-example-registration-idempotence`, coherence `generated-lockstep-floor-release-patch`, `release-wheel-dependency-rewrite-parity`, `starter-rendering-guides-current`, `global-install-activation-loses-previous`, `secret-scan-acquisition-temp-leak`, `plan-custom-config-next-command`, coherence `forms-admin-anonymous-status-documentation`, `module-json-action-input-policy`, `cli-development-child-exit-contract`, `cli-container-failure-diagnostics`) | 1 | SA550, SA549, SA548, SA560, SA563, SA561, SA556, SA566, SA558, SA589 and SA586 landed on `v91`; the `v90` code and audit entries stay open until the release branches join. No `v90` dispatch or backport. Copied extension receivers require owner adoption. Tech `e2e-wheel-transitive-input-trigger-gap` is superseded on `v90` instead: the filtered E2E workflow retired, so no path filter can omit a wheel-build input there (tech-audit reconciliation log, 2026-12-11); its separate `v91` landing is unchanged until the branches join. |
 | Privilege-mode serving boundary residual (arch `privilege-mode-multi-decider`) | 1 | SA485 removes the inherited superuser URLs from the serving process and moves role provisioning to predeploy; recheck each migrated site's image and environment so no superuser URL remains in a serving-visible file or on the serving service, and keep maintenance work in a separate operator job. Promote to a task if a site cannot. |
 | SA339 production activation and database-loss recovery (arch `purge-history-shares-database-fate`) | 3 | First real upload or erasure, an established erasure obligation, or a MIG move by restore. Confirm retention authority, media identity, backup cadence, post-purge captures and the tested recovery procedure. D10 accepts the available recovery point for both sites and confirms verified organization-purge replay. |
 | Production local media (arch `production-local-media-flag`) | 1 | D10 confirms both sites serve public assets only. Revisit the local-media exception when a site plans uploads that change its deployment assumptions. A private upload triggers the signed-link or separate-storage decision before it ships. |
@@ -427,6 +454,18 @@ Post-release watches are in the [v0.91 backlog](roadmap-v91.md#deferred-and-moni
 | Coherence policy questions and companion leads | 1–3 | Escalate the blog missing-org fallback and orgs confirmation policy before changing those user-visible behaviors (Track 2). Use SA557 for the scoped snapshot casts. Revisit contract `minimum` semantics before any historical pin sweep that would change compatibility (Track 1), and template translation scope when a localization consumer exists (Track 1). Validate remaining hand-offs at their owning seam before promotion, including first observed stuck backup dispatch or lost delivery (Tracks 3 and 2), a measured SDK latency breach (Track 2), and a site-owned override preventing the Billing and Forms fixes from reaching the site (the site ports; the procedure's [port and configuration](project_migration_procedure.md#port-and-configuration) edge cases name the masking surfaces). The `http-api-shape` coverage watch stays. |
 | Unresolved restore attempts block recovery entries (tech `restore-retry-cannot-clear-after-unresolved-attempt`) | 3 | A real recovery needs to clear an attempt after the writer is proved stopped, or the writer authority fencing watch in the v0.91 backlog is promoted and its isolated proofs land. Until then the M5 runbook keeps deployment blocked and escalates. |
 
+- `quickscale update` records `informational` contract steps (here the 2026-12-09 CI action pins and
+  the React lockfile advisories) as adopted without any site file changing; both sites still had the
+  old pins and lock until adopted by hand. Recording should say "acknowledged", or the step should
+  carry a content check. (found in SA397)
+- `make build` writes the build directory's absolute path into the `quickscale_cli` wheel's
+  `quickscale-core` requirement, so a locally built CLI wheel's digest depends on where it was built
+  and its bundle cannot be installed without `--no-deps`; the publish build rewrites the requirement.
+  This likely explains the content-identical, byte-different CLI wheel in SA396 (a2). (found in SA397)
+- `quickscale update --allow-local-changes` over an embedded module whose local edit equals an
+  upstream change merged by subtree kept both copies: experto-ai-web's orgs `admin.py` gained a
+  duplicate `_render_in_scope` definition with lint and tests still green; it was restored from
+  the seal by hand. (found in SA397)
 - `quickscale status` reports a project with a pending apply recovery as clean applied state; `quickscale apply` and `quickscale deploy railway` are the detecting boundaries. (found in SA579)
 - The backups adapter reads its retained-report catalog before the engine's empty-target preflight, so a genuinely schema-empty replacement target fails closed; successful schema-empty support is a Track 3 follow-up deferred to the v91 owner. (found in SA448)
 - The hashed media owner is not bound to the exact backend image reference through Apply's census handoff and dispatch; the child recomputes the owner and can differ after `QS_RESOURCE_PREFIX` injection. A CLI package fix, so D1 places it after release; deferred to v91 by the 2026-11-30 triage. (found in SA448)
@@ -460,7 +499,7 @@ Post-release watches are in the [v0.91 backlog](roadmap-v91.md#deferred-and-moni
 - The website-migration handoff prompt lists a copy-into-the-existing-repository cutover instead of the procedure's folder swap; follow the procedure's swap and never the generated copy step. (found in SA396)
 - The bap-web recipient's bare `poetry run pytest` fails before the suite at `CREATE DATABASE test_bap_web` because the host runtime role lacks CREATEDB; run the queued Phase 4 backend checks through the recipient's `make test-backend`/`QS_TEST_ENV` together with a database-creating test connection (the procedure's local-only setup or a dedicated role with CREATEDB). (found in SA396)
 - `quickscale apply` run from a recipient folder whose name differs from the project slug generates a nested `<slug>/` project instead of applying in place; the migration relies on the iterate regeneration, and a desired-state change in the recipient needs the project-folder-name path or a supported in-place route. (found in SA396)
-- Hosted CI still duplicates harness suites: `ci.yml` runs `make test-integration-worker-pool` and `make test-ci-local-parallel` in its `test` job, which depends on the separate `check-gate-suites` job, and `publish.yml` runs `make test-integration-worker-pool` after `make check-gate-suites` in the same job. (found in SA609)
+- Hosted CI still duplicates harness suites: `verify.yml` runs `make test-integration-worker-pool` and `make test-ci-local-parallel` in its `test` job, which depends on the separate `check-gate-suites` job. (found in SA609)
 - A relative `scripts/test_e2e.sh` invocation fails before sourcing the lane helpers when `CDPATH` contains the repo root, because the script-directory lookup runs `cd` before `pwd`; the lookup predates SA612 and the retained lock path no longer depends on it. (found in SA612)
 - When an interrupted overlapped `make ci` stage's leader exits first, the cleanup tracks only the leader, so its descendant test processes can outlive the handler and lose their handoff and stage logs; track each stage's process group (`kill -- -PGID`, `pgrep -g`) and add an after-leader-exit control. Deferred by the 2026-12-08 triage. (found in SA615)
 - A paired retry does not record a coverage failure discovered during its replay; the next full stage run records it. (found in SA615)
@@ -468,6 +507,13 @@ Post-release watches are in the [v0.91 backlog](roadmap-v91.md#deferred-and-moni
 - `scripts/test_e2e_parallel.py::test_memory_guard_can_be_disabled` observed one active E2E lane instead of two under the full `make ci` static aggregate; it passed alone on the task tree and on `v90`. Harden the overlap wait or mark it load-sensitive. (found in SA615)
 - The `sa391b-island-review` contract content check still names the retired SPA entry `frontend/src/main.tsx`; the migrated project resolves module-island dependencies through the surviving `frontend/src/alpine.ts` entry, so `quickscale status` keeps reporting the recorded step. (found in SA396)
 - The failed-Alpine fallback detects a missing Alpine bundle, not a failed boot of a loaded bundle, so a failed boot script leaves the contact form cloaked and the mobile menu inert; a failed bundle load recovers. (found in SA396)
+- Deleting `e2e.yml` removes the only `workflow_dispatch` entry point for a manual hosted E2E run;
+  `verify.yml` is `workflow_call`-only and neither caller declares a dispatch trigger, so a manual
+  rerun needs a dispatch caller or a separate small workflow. (found in SA625)
+- `publish_procedure.md` Phase 4 trial-run fixture hardening, deferred by the 2026-12-11 triage: check
+  namespace vacancy through the daemon (labelled containers and volumes, unreachable daemon fails),
+  rebuild the fixture after a split repair after stopping and verifying its owned stack, and,
+  optionally and never enforced, pin `manage` commands to the fixture's project. (found in SA624)
 
 **Audit-side watches.** The [architecture](../others/arch-audit.md),
 [technical](../others/tech-audit.md) and [coherence](../others/coherence-audit.md) audits retain

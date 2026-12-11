@@ -404,8 +404,21 @@ def _git(repo: Path, *arguments: str) -> None:
         "GIT_COMMITTER_NAME": "Gate Test",
         "GIT_COMMITTER_EMAIL": "gate@example.invalid",
     }
+    hooks = repo.parent / f"{repo.name}-empty-hooks"
+    hooks.mkdir(parents=True, exist_ok=True)
     subprocess.run(
-        ["git", "-C", str(repo), *arguments],
+        [
+            "git",
+            "-C",
+            str(repo),
+            "-c",
+            f"core.hooksPath={hooks}",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "tag.gpgsign=false",
+            *arguments,
+        ],
         check=True,
         capture_output=True,
         text=True,

@@ -5,15 +5,16 @@ Synchronize registry-bound gates across every generated station.
 The registry owns gate membership, gate order, hosted, publish, and local
 display metadata, curated Make-target comments, hosted job IDs, Make targets,
 publish gate membership, and each gate's generated Make recipe (``make_recipe``).
-Only the marked hosted-job, consumer-``needs``, E2E path, and
-publish gate-step regions are generated in the workflows, plus the fully
+Only the marked hosted-job, consumer-``needs``, and publish-only
+gate-step regions are generated in ``verify.yml`` (``publish.yml``
+is validated against the publication allowlist, never generated), plus the fully
 generated ``scripts/gates.mk`` include, the gate-roster table in
 ``docs/technical/validation_policy.md``, ``scripts/check_ci_locally.sh``'s
 display arms, and the marked gate-help region of the ``Makefile`` help block;
 all other workflow, document, script, and Makefile text remains byte-for-byte
 untouched.
 
-The catalog, shared loaders, and the E2E, publish, Make-include, docs,
+The catalog, shared loaders, and the publish, Make-include, docs,
 local-arm, Makefile-help, and marked-region projections live in private
 ``_sync_ci_gate_*`` siblings (SA267, SA275b) and are re-exported here; this
 facade keeps the action pins, the hosted-workflow projection they feed, and
@@ -26,10 +27,6 @@ fails closed otherwise, and the include's per-target comments come from each
 gate's registry-owned ``help`` field, falling back to the registry
 description.
 
-The hosted-job and publish gate-step sequences are projected from each gate's
-registry-declared ``hosted``/``publish`` order; a gate that declares those
-contexts without its metadata fails closed before any byte is written.
-
 Exit codes:
     0 - clean (``--check``) or successfully written (``--write``)
     1 - generated text differs from the checked-in file (``--check``)
@@ -39,7 +36,6 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
-import difflib
 import os as os
 import re as re
 import sys
@@ -63,8 +59,6 @@ except ImportError:  # pragma: no cover - direct script execution supplies scrip
 from _sync_ci_gate_catalog import (
     DOCS_TABLE_BEGIN,
     DOCS_TABLE_END,
-    E2E_PATHS_BEGIN,
-    E2E_PATHS_END,
     EXPECTED_UNOWNED_JOB_IDS,
     FIXED_NEEDS,
     HAND_OWNED_MAKE_TARGETS,
@@ -81,20 +75,22 @@ from _sync_ci_gate_catalog import (
     PUBLISH_END,
     UNOWNED_JOB_IDS,
     UNOWNED_JOB_RATIONALES,
+    VERIFY_UNOWNED_JOB_IDS,
 )
 from _sync_ci_gate_core import (
     DEFAULT_DOCS,
-    DEFAULT_E2E_WORKFLOW,
     DEFAULT_LOCAL_SCRIPT,
     DEFAULT_MAKE_INCLUDE,
     DEFAULT_MAKEFILE,
     DEFAULT_PUBLISH_WORKFLOW,
     DEFAULT_REGISTRY,
+    DEFAULT_VERIFY_WORKFLOW,
     DEFAULT_WORKFLOW,
     REPO_ROOT,
     GeneratorError,
     _any_marker_present,
     _atomic_write,
+    _check_gate_targets,
     _expected_needs,
     _hosted_gates,
     _job_steps,
@@ -103,6 +99,7 @@ from _sync_ci_gate_core import (
     _parse_registry,
     _parse_workflow,
     _pins_same_action,
+    _print_drift,
     _registry_bindings,
     _render_needs,
     _replace_marked_region,
@@ -110,13 +107,9 @@ from _sync_ci_gate_core import (
     _sync_needs_markers,
     _top_level_job_headers,
     _validate_unowned_job_rationales,
+    _validate_verify_unowned_job_rationales,
 )
 from _sync_ci_gate_docs import expected_docs_text, sync_docs_table
-from _sync_ci_gate_e2e import (
-    _expected_e2e_paths,
-    expected_e2e_workflow_text,
-    sync_e2e_workflow,
-)
 from _sync_ci_gate_help import (
     expected_local_arms_text,
     expected_makefile_help_text,
@@ -134,7 +127,11 @@ from _sync_ci_gate_postgres import (
     _validate_postgres_service,
     _validate_provision_step,
 )
-from _sync_ci_gate_publish import expected_publish_workflow_text, sync_publish_workflow
+from _sync_ci_gate_publish import (
+    expected_publish_workflow_text,
+    expected_verify_publish_workflow_text,
+    sync_publish_workflow,
+)
 from _sync_ci_gate_regions import _validate_marked_regions
 
 #: The names the facade publishes.  Every non-underscore pre-split definition
@@ -148,17 +145,15 @@ __all__ = [
     "CHECKOUT_COMMENT",
     "CHECKOUT_REF",
     "DEFAULT_DOCS",
-    "DEFAULT_E2E_WORKFLOW",
     "DEFAULT_LOCAL_SCRIPT",
     "DEFAULT_MAKE_INCLUDE",
     "DEFAULT_MAKEFILE",
     "DEFAULT_PUBLISH_WORKFLOW",
     "DEFAULT_REGISTRY",
+    "DEFAULT_VERIFY_WORKFLOW",
     "DEFAULT_WORKFLOW",
     "DOCS_TABLE_BEGIN",
     "DOCS_TABLE_END",
-    "E2E_PATHS_BEGIN",
-    "E2E_PATHS_END",
     "EXPECTED_UNOWNED_JOB_IDS",
     "FIXED_NEEDS",
     "GeneratorError",
@@ -183,26 +178,26 @@ __all__ = [
     "SETUP_PYTHON_REF",
     "UNOWNED_JOB_IDS",
     "UNOWNED_JOB_RATIONALES",
+    "VERIFY_UNOWNED_JOB_IDS",
     "_atomic_write",
     "_bootstrap_job_markers",
-    "_expected_e2e_paths",
     "_generated_make_targets",
     "_parse_registry",
     "_parse_workflow",
     "_render_make_include",
     "expected_docs_text",
-    "expected_e2e_workflow_text",
     "expected_local_arms_text",
     "expected_makefile_help_text",
     "expected_publish_workflow_text",
+    "expected_verify_workflow_text",
     "expected_workflow_text",
     "main",
     "sync_docs_table",
-    "sync_e2e_workflow",
     "sync_local_arms",
     "sync_make_include",
     "sync_makefile_help",
     "sync_publish_workflow",
+    "sync_verify_workflow",
     "sync_workflow",
 ]
 
@@ -230,29 +225,35 @@ def _resolve_hosted_locations(
     hosted_gates: list[dict[str, Any]],
     *,
     strict: bool,
+    label: str = "verify.yml",
 ) -> dict[str, str]:
     """Locate the hosted jobs exactly (strict) or by display name (pre-edit)."""
     if strict:
         return {gate_id: bindings[gate_id][0] for gate_id in bindings}
-    return _locate_hosted_jobs(jobs, hosted_gates, "ci.yml", allow_missing=True)
+    return _locate_hosted_jobs(jobs, hosted_gates, label, allow_missing=True)
 
 
-def _validate_hosted_job_set(jobs: dict[str, Any], hosted_locations: dict[str, str]) -> None:
-    expected_job_ids = UNOWNED_JOB_IDS | set(hosted_locations.values())
+def _validate_hosted_job_set(
+    jobs: dict[str, Any], hosted_locations: dict[str, str], label: str = "verify.yml"
+) -> None:
+    unowned_ids = VERIFY_UNOWNED_JOB_IDS if label == "verify.yml" else UNOWNED_JOB_IDS
+    expected_job_ids = unowned_ids | set(hosted_locations.values())
     actual_job_ids = frozenset(jobs)
     if actual_job_ids != expected_job_ids:
         raise GeneratorError(
-            "ci.yml: unsupported hosted job set: "
+            f"{label}: unsupported hosted job set: "
             f"expected {sorted(expected_job_ids)!r}, got {sorted(actual_job_ids)!r}"
         )
 
 
-def _validate_job_step_uses(steps: list[dict[str, Any]], job_id: str, *, strict: bool) -> None:
+def _validate_job_step_uses(
+    steps: list[dict[str, Any]], job_id: str, *, strict: bool, label: str = "verify.yml"
+) -> None:
     expected_refs = _expected_action_refs()
     if strict:
         actual_uses = tuple(step.get("uses") for step in steps if "uses" in step)
         if actual_uses != expected_refs:
-            raise GeneratorError(f"ci.yml: jobs.{job_id} action versions/ordering drifted")
+            raise GeneratorError(f"{label}: jobs.{job_id} action versions/ordering drifted")
         return
     # Pre-edit, an action pin one release behind the pinned refs is projected
     # by --write rather than rejected; the action identity and its pinned
@@ -260,11 +261,16 @@ def _validate_job_step_uses(steps: list[dict[str, Any]], job_id: str, *, strict:
     # facade's exact refs.
     for step, expected_ref in zip(steps, expected_refs):
         if not _pins_same_action(step.get("uses"), expected_ref):
-            raise GeneratorError(f"ci.yml: jobs.{job_id} action versions/ordering drifted")
+            raise GeneratorError(f"{label}: jobs.{job_id} action versions/ordering drifted")
 
 
 def _validate_job_step_values(
-    steps: list[dict[str, Any]], job_id: str, spec: dict[str, Any], *, strict: bool
+    steps: list[dict[str, Any]],
+    job_id: str,
+    spec: dict[str, Any],
+    *,
+    strict: bool,
+    label: str = "verify.yml",
 ) -> None:
     expected_checkout: dict[str, Any] = {
         "name": "Checkout code",
@@ -273,7 +279,7 @@ def _validate_job_step_values(
     if spec.get("full_history"):
         expected_checkout["with"] = {"fetch-depth": "0"}
     if not _step_matches(steps[0], expected_checkout, strict=strict):
-        raise GeneratorError(f"ci.yml: jobs.{job_id} checkout step drifted")
+        raise GeneratorError(f"{label}: jobs.{job_id} checkout step drifted")
     if not _step_matches(
         steps[1],
         {
@@ -283,7 +289,7 @@ def _validate_job_step_values(
         },
         strict=strict,
     ):
-        raise GeneratorError(f"ci.yml: jobs.{job_id} Python setup step drifted")
+        raise GeneratorError(f"{label}: jobs.{job_id} Python setup step drifted")
     if not _step_matches(
         steps[2],
         {
@@ -297,9 +303,9 @@ def _validate_job_step_values(
         },
         strict=strict,
     ):
-        raise GeneratorError(f"ci.yml: jobs.{job_id} Poetry setup step drifted")
+        raise GeneratorError(f"{label}: jobs.{job_id} Poetry setup step drifted")
     if steps[3] != {"name": "Install dependencies", "run": "poetry install --with dev\n"}:
-        raise GeneratorError(f"ci.yml: jobs.{job_id} dependency step drifted")
+        raise GeneratorError(f"{label}: jobs.{job_id} dependency step drifted")
 
 
 def _validate_job_check_step(
@@ -310,16 +316,17 @@ def _validate_job_check_step(
     *,
     index: int,
     strict: bool,
+    label: str = "verify.yml",
 ) -> None:
     if steps[index].get("name") != check_step_name or "run" not in steps[index]:
-        raise GeneratorError(f"ci.yml: jobs.{job_id} check step metadata drifted")
+        raise GeneratorError(f"{label}: jobs.{job_id} check step metadata drifted")
     if strict:
         # Owned field: post-generation it must equal the registry binding
         # exactly; pre-edit it may be stale so --write can project it.
         if steps[index].get("run") != f"make {make_target}\n":
-            raise GeneratorError(f"ci.yml: jobs.{job_id} check command drifted")
+            raise GeneratorError(f"{label}: jobs.{job_id} check command drifted")
     elif not isinstance(steps[index].get("run"), str):
-        raise GeneratorError(f"ci.yml: jobs.{job_id} check command is not a string")
+        raise GeneratorError(f"{label}: jobs.{job_id} check command is not a string")
 
 
 def _validate_hosted_jobs(
@@ -329,30 +336,31 @@ def _validate_hosted_jobs(
     hosted_gates: list[dict[str, Any]],
     *,
     strict: bool,
+    label: str = "verify.yml",
 ) -> None:
     gate_by_id = {gate["id"]: gate for gate in hosted_gates}
     for gate_id in bindings:
         job_id = hosted_locations.get(gate_id)
         if job_id is None:
             if strict:
-                raise GeneratorError(f"ci.yml: hosted job for {gate_id!r} is missing")
+                raise GeneratorError(f"{label}: hosted job for {gate_id!r} is missing")
             continue
         job = jobs.get(job_id)
         if not isinstance(job, dict):
-            raise GeneratorError(f"ci.yml: jobs.{job_id} must be a mapping")
+            raise GeneratorError(f"{label}: jobs.{job_id} must be a mapping")
         spec = gate_by_id[gate_id]["hosted"]
         make_target = bindings[gate_id][1]
         profile = spec.get("postgres_profile")
         if profile is not None and not isinstance(profile, str):
-            raise GeneratorError(f"ci.yml: gate {gate_id!r} has an invalid postgres_profile")
+            raise GeneratorError(f"{label}: gate {gate_id!r} has an invalid postgres_profile")
         if job.get("name") != spec["display_name"] or job.get("runs-on") != "ubuntu-24.04":
-            raise GeneratorError(f"ci.yml: jobs.{job_id} static display metadata drifted")
+            raise GeneratorError(f"{label}: jobs.{job_id} static display metadata drifted")
         steps = _job_steps(job, job_id)
         if strict:
             expected_steps = 6 if profile else 5
             if len(steps) != expected_steps:
                 raise GeneratorError(
-                    f"ci.yml: jobs.{job_id} must retain exactly {expected_steps} steps"
+                    f"{label}: jobs.{job_id} must retain exactly {expected_steps} steps"
                 )
             check_index = expected_steps - 1
             if profile is not None:
@@ -362,10 +370,10 @@ def _validate_hosted_jobs(
             # Pre-edit, a profile addition or removal is projected by --write,
             # so the owned provision step and service may still be stale.
             if len(steps) not in {5, 6}:
-                raise GeneratorError(f"ci.yml: jobs.{job_id} must retain five or six steps")
+                raise GeneratorError(f"{label}: jobs.{job_id} must retain five or six steps")
             check_index = len(steps) - 1
-        _validate_job_step_uses(steps, job_id, strict=strict)
-        _validate_job_step_values(steps, job_id, spec, strict=strict)
+        _validate_job_step_uses(steps, job_id, strict=strict, label=label)
+        _validate_job_step_values(steps, job_id, spec, strict=strict, label=label)
         _validate_job_check_step(
             steps,
             job_id,
@@ -373,6 +381,7 @@ def _validate_hosted_jobs(
             make_target,
             index=check_index,
             strict=strict,
+            label=label,
         )
 
 
@@ -382,39 +391,40 @@ def _validate_consumer_needs(
     gates: list[dict[str, Any]],
     *,
     strict: bool,
+    label: str = "verify.yml",
 ) -> None:
     expected_needs = _expected_needs(gates)
     for consumer, expected in expected_needs.items():
         job = jobs.get(consumer)
         if not isinstance(job, dict):
-            raise GeneratorError(f"ci.yml: jobs.{consumer} must be a mapping")
+            raise GeneratorError(f"{label}: jobs.{consumer} must be a mapping")
         actual = job.get("needs", [])
         if isinstance(actual, str):
             actual_tuple = (actual,)
         elif isinstance(actual, list) and all(isinstance(value, str) for value in actual):
             actual_tuple = tuple(actual)
         else:
-            raise GeneratorError(f"ci.yml: jobs.{consumer}.needs must be a string/list of strings")
+            raise GeneratorError(f"{label}: jobs.{consumer}.needs must be a string/list of strings")
         if len(set(actual_tuple)) != len(actual_tuple):
-            raise GeneratorError(f"ci.yml: jobs.{consumer}.needs contains a duplicate predecessor")
+            raise GeneratorError(f"{label}: jobs.{consumer}.needs contains a duplicate predecessor")
         if strict:
             # Owned field: post-generation the needs must match the registry
             # bindings exactly, in order.
             if actual_tuple != expected:
                 raise GeneratorError(
-                    f"ci.yml: jobs.{consumer}.needs drifted: expected {list(expected)!r}, "
+                    f"{label}: jobs.{consumer}.needs drifted: expected {list(expected)!r}, "
                     f"got {list(actual_tuple)!r}"
                 )
         elif set(actual_tuple) - (set(FIXED_NEEDS) | set(hosted_locations.values())):
             # Pre-edit the generated predecessors may be stale (registry ci_job
             # rename) but must still name real workflow jobs or fixed needs.
             raise GeneratorError(
-                f"ci.yml: jobs.{consumer}.needs contains an unsupported predecessor"
+                f"{label}: jobs.{consumer}.needs contains an unsupported predecessor"
             )
 
 
 def _validate_workflow_projection(
-    text: str, gates: list[dict[str, Any]], *, strict: bool = True
+    text: str, gates: list[dict[str, Any]], *, strict: bool = True, label: str = "verify.yml"
 ) -> dict[str, Any]:
     """
     Validate the workflow shape and all registry-bound static metadata.
@@ -428,17 +438,22 @@ def _validate_workflow_projection(
     ``needs`` list or check command, so ``--write`` can project a catalog
     refresh into the marked region.
     """
-    workflow = _parse_workflow(text, "ci.yml")
+    workflow = _parse_workflow(text, label)
     jobs = workflow.get("jobs")
     if not isinstance(jobs, dict):
-        raise GeneratorError("ci.yml: jobs must be a mapping")
+        raise GeneratorError(f"{label}: jobs must be a mapping")
     _validate_unowned_job_rationales()
+    _validate_verify_unowned_job_rationales()
     hosted_gates = _hosted_gates(gates)
     bindings = _registry_bindings(gates)
-    hosted_locations = _resolve_hosted_locations(jobs, bindings, hosted_gates, strict=strict)
-    _validate_hosted_job_set(jobs, hosted_locations)
-    _validate_hosted_jobs(jobs, hosted_locations, bindings, hosted_gates, strict=strict)
-    _validate_consumer_needs(jobs, hosted_locations, gates, strict=strict)
+    hosted_locations = _resolve_hosted_locations(
+        jobs, bindings, hosted_gates, strict=strict, label=label
+    )
+    _validate_hosted_job_set(jobs, hosted_locations, label)
+    _validate_hosted_jobs(
+        jobs, hosted_locations, bindings, hosted_gates, strict=strict, label=label
+    )
+    _validate_consumer_needs(jobs, hosted_locations, gates, strict=strict, label=label)
     return workflow
 
 
@@ -514,15 +529,17 @@ def _bootstrap_job_markers(lines: list[str], gates: list[dict[str, Any]]) -> lis
     return lines[:first] + [JOB_BEGIN + "\n", *generated, JOB_END + "\n"] + lines[end:]
 
 
-def expected_workflow_text(text: str, gates: list[dict[str, Any]]) -> str:
-    """Return the deterministic generated workflow text for a registry."""
-    _validate_workflow_projection(text, gates, strict=False)
+def expected_workflow_text(
+    text: str, gates: list[dict[str, Any]], *, label: str = "verify.yml"
+) -> str:
+    """Return the deterministic hosted-projection workflow text for a registry."""
+    _validate_workflow_projection(text, gates, strict=False, label=label)
     lines = text.splitlines(keepends=True)
     if _any_marker_present(lines):
-        _validate_marked_regions(lines, gates)
+        _validate_marked_regions(lines, gates, label)
     else:
         lines = _bootstrap_job_markers(lines, gates)
-        lines = _sync_needs_markers(lines, gates)
+        lines = _sync_needs_markers(lines, gates, label)
     lines = _replace_marked_region(
         lines,
         JOB_BEGIN,
@@ -539,45 +556,30 @@ def expected_workflow_text(text: str, gates: list[dict[str, Any]]) -> str:
             f"needs region for {consumer}",
         )
     result = "".join(lines)
-    _validate_workflow_projection(result, gates, strict=True)
+    _validate_workflow_projection(result, gates, strict=True, label=label)
     return result
 
 
+def expected_verify_workflow_text(text: str, gates: list[dict[str, Any]]) -> str:
+    """Return verify text with hosted and publish-only gate regions projected."""
+    hosted = expected_workflow_text(text, gates, label="verify.yml")
+    return expected_verify_publish_workflow_text(hosted, gates)
+
+
 def sync_workflow(
-    path: Path = DEFAULT_WORKFLOW, registry_path: Path = DEFAULT_REGISTRY
+    path: Path = DEFAULT_VERIFY_WORKFLOW, registry_path: Path = DEFAULT_REGISTRY
 ) -> tuple[bool, str]:
-    """Compute expected content and return ``(drift, expected_text)``."""
+    """Compute expected verify content and return ``(drift, expected_text)``."""
     try:
         current = path.read_text(encoding="utf-8")
     except OSError as exc:
         raise GeneratorError(f"cannot read workflow {path}: {exc}") from None
     gates = _parse_registry(registry_path)
-    expected = expected_workflow_text(current, gates)
+    expected = expected_verify_workflow_text(current, gates)
     return current != expected, expected
 
 
-def _check_gate_targets(gates: list[dict[str, Any]]) -> str:
-    """Return registry-bound ``check-*`` targets for Make's parse-time use."""
-    targets = tuple(
-        gate["bindings"]["make_target"]
-        for gate in gates
-        if isinstance(gate.get("bindings"), dict)
-        and isinstance(gate["bindings"].get("make_target"), str)
-        and gate["bindings"]["make_target"].startswith("check-")
-    )
-    if not targets:
-        raise GeneratorError("registry: no check-* Make targets are declared")
-    return " ".join(targets)
-
-
-def _print_drift(current: str, expected: str, label: str = "ci.yml") -> None:
-    diff = difflib.unified_diff(
-        current.splitlines(keepends=True),
-        expected.splitlines(keepends=True),
-        fromfile=label,
-        tofile=f"{label}.generated",
-    )
-    print("".join(diff), end="")
+sync_verify_workflow = sync_workflow
 
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -594,14 +596,13 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--workflow",
         type=Path,
         default=None,
-        help="hosted CI workflow (explicitly selecting this preserves hosted-only behavior)",
+        help="verify workflow (explicitly selecting this preserves verify-only behavior)",
     )
-    parser.add_argument("--e2e-workflow", type=Path, default=None)
     parser.add_argument(
         "--publish-workflow",
         type=Path,
         default=None,
-        help="publish release workflow (the gate-step region is generated)",
+        help="publish release workflow (validated against the publication allowlist)",
     )
     parser.add_argument(
         "--make-include",
@@ -638,11 +639,7 @@ def _selected_explicit_targets(args: argparse.Namespace) -> list[tuple[str, Path
     """Return the projections the caller selected explicitly; empty means all."""
     selected: list[tuple[str, Path, bool, str]] = []
     if args.workflow is not None:
-        selected.append(("ci.yml", args.workflow, *sync_workflow(args.workflow, args.registry)))
-    if args.e2e_workflow is not None:
-        selected.append(
-            ("e2e.yml", args.e2e_workflow, *sync_e2e_workflow(args.e2e_workflow, args.registry))
-        )
+        selected.append(("verify.yml", args.workflow, *sync_workflow(args.workflow, args.registry)))
     if args.publish_workflow is not None:
         selected.append(
             (
@@ -689,8 +686,11 @@ def _selected_explicit_targets(args: argparse.Namespace) -> list[tuple[str, Path
 def _default_targets(args: argparse.Namespace) -> list[tuple[str, Path, bool, str]]:
     """Return every default projection, in the pre-split selection order."""
     return [
-        ("ci.yml", DEFAULT_WORKFLOW, *sync_workflow(DEFAULT_WORKFLOW, args.registry)),
-        ("e2e.yml", DEFAULT_E2E_WORKFLOW, *sync_e2e_workflow(DEFAULT_E2E_WORKFLOW, args.registry)),
+        (
+            "verify.yml",
+            DEFAULT_VERIFY_WORKFLOW,
+            *sync_workflow(DEFAULT_VERIFY_WORKFLOW, args.registry),
+        ),
         (
             "publish.yml",
             DEFAULT_PUBLISH_WORKFLOW,

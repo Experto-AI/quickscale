@@ -24,8 +24,6 @@ NEEDS_END = {
     "isolation-conformance": "    # END GENERATED: needs-isolation-conformance",
     "lint-cli": "    # END GENERATED: needs-lint-cli",
 }
-E2E_PATHS_BEGIN = "      # BEGIN GENERATED: e2e-trigger-paths"
-E2E_PATHS_END = "      # END GENERATED: e2e-trigger-paths"
 PUBLISH_BEGIN = "      # BEGIN GENERATED: publish-gate-steps"
 PUBLISH_END = "      # END GENERATED: publish-gate-steps"
 
@@ -76,6 +74,106 @@ EXPECTED_UNOWNED_JOB_IDS = frozenset(
         "test",
         "isolation-conformance",
         "lint-cli",
+    }
+)
+#: Hand-owned jobs only the reusable verify workflow carries, beyond the
+#: seven hosted exemptions above: the one candidate build, its installed
+#: smoke job, and the two E2E jobs moved in from ``e2e.yml``.
+VERIFY_UNOWNED_JOB_RATIONALES = {
+    "build": "The one release-candidate build remains a separately owned verify job.",
+    "candidate-smoke": (
+        "Installing the built release candidate remains a separately owned verify job."
+    ),
+    "e2e-tests": "The full E2E lane remains a separately owned verify job.",
+    "docker-build-test": (
+        "The generated-project Docker build remains a separately owned verify job."
+    ),
+}
+VERIFY_UNOWNED_JOB_IDS = frozenset(VERIFY_UNOWNED_JOB_RATIONALES) | UNOWNED_JOB_IDS
+EXPECTED_VERIFY_UNOWNED_JOB_IDS = frozenset(
+    {
+        "bypassrls",
+        "lint-frontend",
+        "backups-validation",
+        "module-manifest-contract",
+        "test",
+        "isolation-conformance",
+        "lint-cli",
+        "build",
+        "candidate-smoke",
+        "e2e-tests",
+        "docker-build-test",
+    }
+)
+#: The only steps ``publish.yml`` may carry: tag/version verification, the
+#: ``verify.yml`` reusable call (no steps), and publication of the verified
+#: candidate.  Every other step in that workflow is a gate that belongs in
+#: ``verify.yml``; parity fails closed on any step outside this allowlist.
+PUBLICATION_ALLOWLIST: dict[str, tuple[str, ...]] = {
+    "verify": (
+        "Checkout repository",
+        "Set up Python",
+        "Get version from tag",
+        "Verify tag matches VERSION file",
+        "Verify pyproject versions match VERSION",
+    ),
+    "verify-workflow": (),
+    "publish-testpypi": (
+        "Download release candidate",
+        "Verify candidate checksums and inventory",
+        "Publish to TestPyPI",
+    ),
+    "verify-testpypi": (
+        "Checkout repository",
+        "Set up Python 3.14.9",
+        "Install release verification dependencies",
+        "Download release candidate",
+        "Verify candidate checksums and inventory",
+        "Verify TestPyPI distribution filenames and digests",
+    ),
+    "publish-pypi": (
+        "Download release candidate",
+        "Verify candidate checksums and inventory",
+        "Publish to PyPI",
+    ),
+    "verify-published": (
+        "Checkout repository",
+        "Set up Python 3.14.9",
+        "Install release verification dependencies",
+        "Download release candidate",
+        "Verify candidate checksums and inventory",
+        "Verify published distributions and candidate bytes",
+    ),
+    "create-release": (
+        "Checkout repository",
+        "Set up Python 3.14.9",
+        "Install release verification dependencies",
+        "Download release candidate",
+        "Verify release candidate",
+        "Extract changelog for this version",
+        "Create GitHub Release",
+    ),
+}
+#: Verification lanes that run in ``verify.yml`` without a registry gate row.
+#: A publication step invoking any of them is verification work in the wrong
+#: workflow, exactly like a registry gate invoked there.
+NON_PUBLICATION_MAKE_TARGETS = frozenset(
+    {
+        "check",
+        "ci",
+        "ci-e2e",
+        "isolation-conformance",
+        "lint",
+        "lint-frontend",
+        "quality",
+        "release-gate",
+        "test-ci-local-parallel",
+        "test-cov",
+        "test-e2e",
+        "test-integration",
+        "test-integration-worker-pool",
+        "test-unit",
+        "typecheck",
     }
 )
 #: Hosted consumers that need every registry-bound hosted gate; the remaining

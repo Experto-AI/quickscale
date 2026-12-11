@@ -37,8 +37,8 @@ def test_make_recipe_runs_hosted_and_keeps_lifecycle_isolation() -> None:
     assert '[ "$${GITHUB_ACTIONS:-}" = "true" ]' in gates_mk
 
 
-def test_publish_preflight_runs_the_gate_after_provisioning() -> None:
-    """The release workflow provisions PostgreSQL before executing the gate."""
+def test_verify_station_runs_the_gate_after_provisioning() -> None:
+    """The verify station provisions PostgreSQL before executing the gate."""
     repository_root = Path(__file__).resolve().parents[1]
     registry = json.loads(
         (repository_root / "scripts" / "gate_registry.json").read_text(encoding="utf-8")
@@ -49,17 +49,17 @@ def test_publish_preflight_runs_the_gate_after_provisioning() -> None:
     assert "publish" in gate["required_contexts"]
     assert gate["publish"]["step_name"] == "Run generated-project automation gate"
 
-    workflow = (repository_root / ".github" / "workflows" / "publish.yml").read_text(
+    workflow = (repository_root / ".github" / "workflows" / "verify.yml").read_text(
         encoding="utf-8"
     )
     provisioning = workflow.index(
-        "      - name: Provision hosted PostgreSQL restricted profile\n"
-        "        run: scripts/provision_ci_postgres.sh hosted-setup --profile restricted"
+        "    - name: Provision hosted PostgreSQL restricted profile\n"
+        "      run: scripts/provision_ci_postgres.sh hosted-setup --profile restricted"
     )
     gate_step = workflow.index(
-        "      - name: Run generated-project automation gate\n"
-        "        run: |\n"
-        "          make check-generated-project-automation"
+        "    - name: Execute the generated project's CI test, migrate, and healthcheck\n"
+        "      run: |\n"
+        "        make check-generated-project-automation"
     )
     assert provisioning < gate_step
 

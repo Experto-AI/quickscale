@@ -53,371 +53,19 @@ jobs:
         run: |
           PYTHON="$(command -v python)" ./scripts/version_tool.sh check
 
-  test:
-    name: Run Tests
-    runs-on: ubuntu-latest
+
+  verify-workflow:
+    name: Verify Release Candidate
     needs: verify
-    services:
-      postgres:
-        image: postgres:18.6
-        env:
-          POSTGRES_HOST_AUTH_METHOD: trust
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-        ports:
-          - 5432:5432
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-
-      - name: Set up Python 3.14.9
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14.9"
-
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "24.22.1"
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: 11.18.0
-
-      - name: Get pnpm store directory
-        shell: bash
-        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
-
-      - name: Setup pnpm cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ env.STORE_PATH }}
-          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/package.json.j2') }}
-          restore-keys: |
-            ${{ runner.os }}-pnpm-store-
-
-      - name: Install Poetry
-        uses: snok/install-poetry@a783c322200f0519c7926aa6faa857c4e23e9263 # v1.4.2
-        with:
-          version: 2.4.1
-          virtualenvs-create: true
-          virtualenvs-in-project: true
-
-      - name: Cache Poetry dependencies
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cache/pypoetry
-            .venv
-          key: ${{ runner.os }}-poetry-${{ hashFiles('poetry.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-poetry-
-
-      - name: Install dependencies
-        run: |
-          poetry install --with dev
-
-      - name: Provision hosted PostgreSQL restricted profile
-        run: scripts/provision_ci_postgres.sh hosted-setup --profile restricted
-
-      # BEGIN GENERATED: publish-gate-steps
-      - name: Run core compatibility gate
-        run: |
-          make check-core-compat
-
-      - name: Run module core imports gate
-        run: |
-          make check-module-core-imports
-
-      - name: Run generated-project automation gate
-        run: |
-          make check-generated-project-automation
-
-      - name: Run org context primitives gate
-        run: |
-          make check-org-context-primitives
-
-      - name: Run CSRF exempt gate
-        run: |
-          make check-csrf-exempt
-
-      - name: Run project contract vintage gate
-        run: |
-          PROJECT_VINTAGE_BASE_REF="$(git describe --tags --abbrev=0 'HEAD^' 2>/dev/null || git rev-list --max-parents=0 HEAD | tail -n 1)" make check-project-contract-vintage
-
-      - name: Run dependency vulnerability gate
-        run: |
-          make check-dependency-vulnerabilities
-
-      - name: Run security static-analysis gate
-        run: |
-          make check-security-static-analysis
-
-      - name: Run website migration smoke gate
-        run: |
-          make check-website-migration-smoke
-
-      - name: Run generated deploy posture gate
-        run: |
-          make check-generated-deploy-posture
-
-      - name: Run workflow security gate
-        run: |
-          make check-workflow-security
-
-      - name: Run secret scanning gate
-        run: |
-          make check-secret-scanning
-
-      - name: Run module conventions conformance check
-        run: |
-          make check-module-conventions
-
-      - name: Run split-facade import gate
-        run: |
-          make check-split-facade-imports
-
-      - name: Run rendered frontend proof
-        run: |
-          make frontend-proof
-
-      - name: Run migration freeze gate
-        run: |
-          make check-migration-freeze
-
-      - name: Run security negative-probes gate
-        run: |
-          make check-security-negative-probes
-
-      - name: Run generated workflow actionlint gate
-        run: |
-          make check-generated-workflow-lint
-
-      - name: Verify the module migration hash manifest is current
-        run: |
-          make check-migration-hashes
-
-      - name: Run module seal freshness check
-        run: |
-          make release-check-module-seals
-
-      - name: Run module app declaration gate
-        run: |
-          make check-module-app-declaration
-
-      - name: Run registered scripts test suites
-        run: |
-          make check-gate-suites
-
-      - name: Run UI and generated-page PNG snapshot check
-        run: |
-          make ui-snapshots
-      # END GENERATED: publish-gate-steps
-
-      - name: Upload UI snapshot failures
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ui-kit-snapshot-failures
-          path: .quickscale/ui-snapshots-failures/
-          retention-days: 7
-
-      - name: Run linting (ruff)
-        run: |
-          make lint -- --core --cli --modules --devtools --ui
-
-      - name: Run worker pool harness tests (no PostgreSQL needed)
-        run: |
-          make test-integration-worker-pool
-
-      - name: Run type checking (mypy)
-        run: |
-          make typecheck -- --core --cli --modules --devtools --ui
-
-      - name: Run unit tests (core + CLI, DB-free)
-        env:
-          UNIT_COVERAGE_REPORT_ONLY: "1"
-        run: |
-          make test-unit SECTION="core cli ui"
-
-      - name: Run integration tests (modules, PostgreSQL NOBYPASSRLS gate)
-        run: |
-          ./scripts/test_integration.sh
-
-      - name: Enforce combined coverage policy
-        env:
-          _QS_BACKUPS_DB_NAME: ${{ env.QS_BACKUPS_DB_NAME }}
-          _QS_BACKUPS_DB_USER: ${{ env.QS_BACKUPS_DB_USER }}
-          _QS_BACKUPS_DB_HOST: ${{ env.QS_BACKUPS_DB_HOST }}
-          _QS_BACKUPS_DB_PORT: ${{ env.QS_BACKUPS_DB_PORT }}
-          _QS_BACKUPS_DB_PASSWORD: ${{ env.QS_BACKUPS_DB_PASSWORD }}
-        run: make test-cov REQUIRE_BACKUPS_COVERAGE=1
-
-      - name: Compute coverage file list
-        if: always()
-        run: |
-          COVERAGE_FILES="$(python3 scripts/workspace_packages.py --format=shell --field=coverage_file | tr ' ' ',')"
-          COVERAGE_FILES="${COVERAGE_FILES:+${COVERAGE_FILES},}./quickscale_modules/*/coverage.xml"
-          echo "COVERAGE_FILES=${COVERAGE_FILES}" >> "$GITHUB_ENV"
-
-      - name: Upload coverage reports
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        if: always()
-        with:
-          files: ${{ env.COVERAGE_FILES }}
-          flags: unittests,integration
-          name: codecov-umbrella
-        env:
-          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
-        continue-on-error: true
-
-  build:
-    name: Build Packages
-    runs-on: ubuntu-latest
-    needs: [verify, test]
-    outputs:
-      artifact_id: ${{ steps.candidate.outputs.artifact-id }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Python 3.14.9
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14.9"
-
-      - name: Install Poetry
-        uses: snok/install-poetry@a783c322200f0519c7926aa6faa857c4e23e9263 # v1.4.2
-        with:
-          version: 2.4.1
-          virtualenvs-create: true
-          virtualenvs-in-project: true
-
-      - name: Build one release candidate
-        env:
-          VERSION: ${{ needs.verify.outputs.version }}
-        run: |
-          set -euo pipefail
-
-          ROOT="$GITHUB_WORKSPACE"
-          BUILD_DIR="$ROOT/dist"
-          read -r -a PACKAGES <<< "$(python3 "$ROOT/scripts/workspace_packages.py" --format=shell)"
-          if [[ ${#PACKAGES[@]} -eq 0 ]]; then
-            echo "Release roster export is empty"
-            exit 1
-          fi
-
-          rm -rf "$BUILD_DIR"
-          mkdir -p "$BUILD_DIR"
-
-          restore_sources() {
-            python3 "$ROOT/scripts/prepare_publish.py" restore --all --repo-root "$ROOT" \
-              >/dev/null 2>&1 || true
-          }
-          trap restore_sources EXIT
-
-          # Canonical metadata preparation: the roster-derived dependency and
-          # README rewrites live in one owner, shared with the manual publisher.
-          python3 "$ROOT/scripts/prepare_publish.py" prepare --all \
-            --repo-root "$ROOT" --version "$VERSION"
-
-          for pkg in "${PACKAGES[@]}"; do
-            pkg_dir="$ROOT/$pkg"
-
-            echo "Building $pkg..."
-
-            if [[ ! -f "$pkg_dir/pyproject.toml" ]]; then
-              echo "pyproject.toml not found for $pkg"
-              exit 1
-            fi
-
-            rm -rf "$pkg_dir/dist"
-            if [[ "$pkg" == "quickscale_core" ]]; then
-              # The one shared core-build step materializes the bundled module
-              # manifests before the wheel build (SA285 (b)).
-              bash "$ROOT/scripts/build_core_wheel.sh" --root "$ROOT" --package-dir "$pkg_dir"
-            else
-              (cd "$pkg_dir" && poetry build)  # non-core wheel build
-            fi
-
-            cp "$pkg_dir"/dist/* "$BUILD_DIR"/
-          done
-
-          restore_sources
-          trap - EXIT
-          ls -la "$BUILD_DIR"
-
-      - name: Install release verification dependencies
-        run: |
-          python3 -m pip install --disable-pip-version-check packaging
-
-      - name: Check the built core wheel's bundled manifests
-        run: |
-          set -euo pipefail
-          python3 "$GITHUB_WORKSPACE/scripts/check_core_wheel_manifests.py" "$GITHUB_WORKSPACE"
-
-      - name: Write the release candidate manifest
-        run: |
-          set -euo pipefail
-          python3 "$GITHUB_WORKSPACE/scripts/release_candidate.py" write \
-            --repo-root "$GITHUB_WORKSPACE"
-
-      - name: Upload release candidate
-        id: candidate
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-candidate
-          path: |
-            dist/
-            release-candidate.json
-            release-candidate.sha256
-
-  candidate-smoke:
-    name: Install Release Candidate
-    runs-on: ubuntu-latest
-    needs: build
-    env:
-      # Repo-internal tooling names use the reserved _QS_ prefix.  PYTHON keeps
-      # Make's parse-time gate-target derivation on this job's interpreter.
-      _QS_CANDIDATE_DIST_DIR: ${{ github.workspace }}/candidate/dist
-      _QS_CANDIDATE_MANIFEST: ${{ github.workspace }}/candidate/release-candidate.json
-      PYTHON: python
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Python 3.14.9
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14.9"
-
-      - name: Install release verification dependencies
-        run: |
-          python -m pip install --disable-pip-version-check packaging poetry-core
-
-      - name: Download release candidate
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          artifact-ids: ${{ needs.build.outputs.artifact_id }}
-          path: candidate/
-
-      # BEGIN GENERATED: publish-gate-steps-candidate-smoke
-      - name: Run installed-artifact smoke gate (SA110)
-        run: |
-          make smoke-install
-      # END GENERATED: publish-gate-steps-candidate-smoke
+    uses: ./.github/workflows/verify.yml
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   publish-testpypi:
     name: Publish to TestPyPI
     runs-on: ubuntu-latest
     # Publish only the candidate the isolated install job verified.
-    needs: [build, candidate-smoke]
+    needs: verify-workflow
     environment:
       name: testpypi
       url: https://test.pypi.org/project/quickscale/
@@ -427,7 +75,7 @@ jobs:
       - name: Download release candidate
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.build.outputs.artifact_id }}
+          artifact-ids: ${{ needs.verify-workflow.outputs.candidate-artifact-id }}
           path: candidate/
 
       - name: Verify candidate checksums and inventory
@@ -451,7 +99,7 @@ jobs:
     # Production promotion consumes only the exact candidate this job confirms
     # on TestPyPI, so a changed file, a failed staging upload or missing index
     # evidence stops the promotion before the PyPI approval.
-    needs: [build, candidate-smoke, publish-testpypi]
+    needs: [verify-workflow, publish-testpypi]
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -468,7 +116,7 @@ jobs:
       - name: Download release candidate
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.build.outputs.artifact_id }}
+          artifact-ids: ${{ needs.verify-workflow.outputs.candidate-artifact-id }}
           path: candidate/
 
       - name: Verify candidate checksums and inventory
@@ -492,7 +140,7 @@ jobs:
     runs-on: ubuntu-latest
     # Promote only after the isolated install smoke and the TestPyPI check of
     # the same verified candidate both passed.
-    needs: [build, candidate-smoke, verify-testpypi]
+    needs: [verify-workflow, verify-testpypi]
     environment:
       name: pypi
       url: https://pypi.org/project/quickscale/
@@ -502,7 +150,7 @@ jobs:
       - name: Download release candidate
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.build.outputs.artifact_id }}
+          artifact-ids: ${{ needs.verify-workflow.outputs.candidate-artifact-id }}
           path: candidate/
 
       - name: Verify candidate checksums and inventory
@@ -523,7 +171,7 @@ jobs:
   verify-published:
     name: Verify Published Release
     runs-on: ubuntu-latest
-    needs: [build, publish-pypi]
+    needs: [verify-workflow, publish-pypi]
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -540,7 +188,7 @@ jobs:
       - name: Download release candidate
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.build.outputs.artifact_id }}
+          artifact-ids: ${{ needs.verify-workflow.outputs.candidate-artifact-id }}
           path: candidate/
 
       - name: Verify candidate checksums and inventory
@@ -566,7 +214,7 @@ jobs:
   create-release:
     name: Create GitHub Release
     runs-on: ubuntu-latest
-    needs: [build, verify, publish-pypi, verify-published]
+    needs: [verify-workflow, verify, publish-pypi, verify-published]
     permissions:
       contents: write
     steps:
@@ -585,7 +233,7 @@ jobs:
       - name: Download release candidate
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.build.outputs.artifact_id }}
+          artifact-ids: ${{ needs.verify-workflow.outputs.candidate-artifact-id }}
           path: candidate/
 
       - name: Verify release candidate

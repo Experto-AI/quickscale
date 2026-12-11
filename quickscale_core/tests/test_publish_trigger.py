@@ -11,9 +11,7 @@ import yaml
 
 _WORKFLOW_DIR = Path(__file__).parents[2] / ".github/workflows"
 _PUBLISH_WORKFLOW = _WORKFLOW_DIR / "publish.yml"
-_E2E_WORKFLOW = _WORKFLOW_DIR / "e2e.yml"
 _SPLIT_TAG = "splits/auth-module/1.2.3"
-_RELEASE_TAG = "1.2.3"
 _EXPECTED_PUBLISH_GLOBS = ["[0-9]*", "v[0-9]*"]
 
 
@@ -37,26 +35,9 @@ def _publish_tag_globs() -> list[str]:
     return _tag_globs(_PUBLISH_WORKFLOW)
 
 
-def _e2e_tag_globs() -> list[str]:
-    return _tag_globs(_E2E_WORKFLOW)
-
-
 def test_publish_workflow_has_only_release_tag_globs() -> None:
     """Keep the publish trigger limited to the two supported tag forms."""
     assert _publish_tag_globs() == _EXPECTED_PUBLISH_GLOBS
-
-
-def test_e2e_workflow_pins_the_publish_tag_globs() -> None:
-    """Every workflow claiming the release trigger uses the publish globs."""
-    assert _e2e_tag_globs() == _publish_tag_globs()
-
-
-def test_release_tag_matches_an_actual_e2e_glob() -> None:
-    """A publish-style release tag triggers the hosted E2E workflow."""
-    e2e_globs = _e2e_tag_globs()
-
-    assert e2e_globs
-    assert any(fnmatch(_RELEASE_TAG, e2e_glob) for e2e_glob in e2e_globs)
 
 
 @pytest.mark.parametrize("publish_glob", _EXPECTED_PUBLISH_GLOBS)
@@ -90,8 +71,8 @@ def test_pypi_promotion_requires_the_verified_testpypi_candidate() -> None:
     testpypi_job = cast(dict[str, Any], jobs["publish-testpypi"])
     verify_job = cast(dict[str, Any], jobs["verify-testpypi"])
 
-    assert pypi_job["needs"] == ["build", "candidate-smoke", "verify-testpypi"]
-    assert verify_job["needs"] == ["build", "candidate-smoke", "publish-testpypi"]
+    assert pypi_job["needs"] == ["verify-workflow", "verify-testpypi"]
+    assert verify_job["needs"] == ["verify-workflow", "publish-testpypi"]
     assert "continue-on-error" not in testpypi_job
     assert "continue-on-error" not in verify_job
 
@@ -118,7 +99,10 @@ def test_pypi_promotion_requires_the_verified_testpypi_candidate() -> None:
         step for step in steps if step.get("name") == "Download release candidate"
     )
     assert cast(str, download["uses"]).startswith("actions/download-artifact@")
-    assert download["with"]["artifact-ids"] == "${{ needs.build.outputs.artifact_id }}"
+    assert (
+        download["with"]["artifact-ids"]
+        == "${{ needs.verify-workflow.outputs.candidate-artifact-id }}"
+    )
 
 
 def test_published_release_is_verified_after_the_upload() -> None:
@@ -127,7 +111,7 @@ def test_published_release_is_verified_after_the_upload() -> None:
     verify_job = cast(dict[str, Any], workflow["jobs"]["verify-published"])
     create_job = cast(dict[str, Any], workflow["jobs"]["create-release"])
 
-    assert verify_job["needs"] == ["build", "publish-pypi"]
+    assert verify_job["needs"] == ["verify-workflow", "publish-pypi"]
     assert "verify-published" in create_job["needs"]
     steps = cast(list[dict[str, Any]], verify_job["steps"])
     commands = "\n".join(cast(str, step.get("run", "")) for step in steps)
@@ -142,4 +126,7 @@ def test_published_release_is_verified_after_the_upload() -> None:
     )
     assert cast(str, download["uses"]).startswith("actions/download-artifact@")
     assert download["with"]["path"] == "candidate/"
-    assert download["with"]["artifact-ids"] == "${{ needs.build.outputs.artifact_id }}"
+    assert (
+        download["with"]["artifact-ids"]
+        == "${{ needs.verify-workflow.outputs.candidate-artifact-id }}"
+    )

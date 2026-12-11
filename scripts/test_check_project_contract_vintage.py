@@ -170,11 +170,26 @@ _RUNTIME_WATCH_FIELD = "runtime_watch_since: '0.89.0'\n"
 _DECLARATION_WITH_RUNTIME_WATCH = _RUNTIME_WATCH_FIELD + "steps: []\n"
 
 
+def _empty_hooks(repo: Path) -> Path:
+    hooks = repo.parent / f"{repo.name}-empty-hooks"
+    hooks.mkdir(parents=True, exist_ok=True)
+    return hooks
+
+
 def _git(
     repo: Path, *args: str, env: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["git", *args],
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={_empty_hooks(repo)}",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "tag.gpgsign=false",
+            *args,
+        ],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -659,7 +674,15 @@ def test_pre_boundary_runtime_merge_resolution_passes(
     _git(repo, "checkout", "-q", "-")
     _commit(repo, "main rewrites the defaults", {RUNTIME_SETTINGS: _RUNTIME_DEFAULTS_MAIN})
     conflict = subprocess.run(
-        ["git", "merge", "feature"],
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={_empty_hooks(repo)}",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "feature",
+        ],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -801,7 +824,15 @@ def test_merge_resolution_runtime_change_without_step_fails(
     _git(repo, "checkout", "-q", "-")
     _commit(repo, "main rewrites the defaults", {RUNTIME_SETTINGS: _RUNTIME_DEFAULTS_MAIN})
     conflict = subprocess.run(
-        ["git", "merge", "feature"],
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={_empty_hooks(repo)}",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "feature",
+        ],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -895,7 +926,15 @@ def test_merge_resolution_reworded_manifest_step_fails(
     _commit(repo, "feature manifest step", {manifest_path: _MANIFEST_REWORDED})
     _git(repo, "checkout", "-q", "-")
     subprocess.run(
-        ["git", "merge", "feature"],
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={_empty_hooks(repo)}",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "feature",
+        ],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -922,7 +961,17 @@ def test_clean_merge_combining_one_id_across_branches_fails(
     _git(repo, "checkout", "-q", "-")
     _commit(repo, "main declares a project step", {DECLARATION: _CLEAN_MERGE_DECLARATION})
     subprocess.run(
-        ["git", "merge", "feature", "-m", "merge feature"],
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={_empty_hooks(repo)}",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "feature",
+            "-m",
+            "merge feature",
+        ],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -950,7 +999,17 @@ def test_clean_merge_with_distinct_ids_passes(
     _git(repo, "checkout", "-q", "-")
     _commit(repo, "main declares a project step", {DECLARATION: _CLEAN_MERGE_DECLARATION})
     subprocess.run(
-        ["git", "merge", "feature", "-m", "merge feature"],
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={_empty_hooks(repo)}",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "feature",
+            "-m",
+            "merge feature",
+        ],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -973,7 +1032,15 @@ def test_merge_resolution_simultaneous_id_collision_fails(
     _commit(repo, "feature manifest step", {SOURCE_MANIFEST: _MANIFEST_REWORDED})
     _git(repo, "checkout", "-q", "-")
     subprocess.run(
-        ["git", "merge", "feature"],
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={_empty_hooks(repo)}",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "feature",
+        ],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -1021,7 +1088,17 @@ def test_merge_resolution_inheriting_a_renewed_step_passes(
     _git(repo, "checkout", "-q", "-")
     _commit(repo, "main docs tweak", {"docs/readme.md": "hello\n"})
     subprocess.run(
-        ["git", "merge", "feature", "-m", "merge feature"],
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={_empty_hooks(repo)}",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "feature",
+            "-m",
+            "merge feature",
+        ],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -1053,7 +1130,15 @@ def test_merge_resolution_keeping_an_inherited_step_passes(
     )
     _git(repo, "checkout", "-q", "-")
     subprocess.run(
-        ["git", "merge", "feature"],
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={_empty_hooks(repo)}",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "feature",
+        ],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -1384,7 +1469,15 @@ def _conflicted_merge(repo: Path, base: str) -> None:
     _commit(repo, "feature template change", {SETTINGS_TEMPLATE: "feature\n"})
     _git(repo, "checkout", "-q", "-")
     subprocess.run(
-        ["git", "merge", "feature"],
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={_empty_hooks(repo)}",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "feature",
+        ],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -1503,6 +1596,127 @@ def test_environment_base_ref_override_is_honoured(
 
     assert result.returncode == 1
     assert SETTINGS_TEMPLATE in result.stderr
+
+
+def test_last_release_tag_is_the_default_base_ref(
+    repository: tuple[Path, str],
+) -> None:
+    """With no explicit base, the range starts at the last release tag."""
+    repo, _base = repository
+    _git(repo, "tag", "0.9.0")
+    commit = _commit(repo, "tweak generated settings", {SETTINGS_TEMPLATE: "changed\n"})
+    _commit(repo, "notes", {"README.md": "notes\n"})
+
+    result = _run(repo)
+
+    assert result.returncode == 1
+    assert commit[:12] in result.stderr
+    assert SETTINGS_TEMPLATE in result.stderr
+
+
+def test_highest_release_tag_is_the_default_base_ref(
+    repository: tuple[Path, str],
+) -> None:
+    """A newer release tag supersedes an older one as the default base."""
+    repo, _base = repository
+    _git(repo, "tag", "0.9.0")
+    _commit(repo, "tweak generated settings", {SETTINGS_TEMPLATE: "changed\n"})
+    _git(repo, "tag", "0.10.0")
+    _commit(repo, "notes", {"README.md": "notes\n"})
+
+    result = _run(repo)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_release_tag_at_head_is_not_the_default_base(
+    repository: tuple[Path, str],
+) -> None:
+    """A release tag on HEAD is not its own baseline; the root commit is."""
+    repo, _base = repository
+    commit = _commit(repo, "tweak generated settings", {SETTINGS_TEMPLATE: "changed\n"})
+    _commit(repo, "notes", {"README.md": "notes\n"})
+    _git(repo, "tag", "0.9.0")
+
+    result = _run(repo)
+
+    assert result.returncode == 1
+    assert commit[:12] in result.stderr
+    assert SETTINGS_TEMPLATE in result.stderr
+
+
+def test_candidate_tag_is_the_default_base_for_later_commits(
+    repository: tuple[Path, str],
+) -> None:
+    """The range starts at the newest release tag, candidate stamp included."""
+    repo, _base = repository
+    _git(repo, "tag", "0.9.0")
+    before_stamp = _commit(repo, "tweak generated settings", {SETTINGS_TEMPLATE: "changed\n"})
+    _git(repo, "tag", "0.10.0")
+    after_stamp = _commit(repo, "tweak start script", {START_TEMPLATE: "changed\n"})
+    _commit(repo, "notes", {"README.md": "notes\n"})
+
+    result = _run(repo)
+
+    assert result.returncode == 1
+    assert after_stamp[:12] in result.stderr
+    assert START_TEMPLATE in result.stderr
+    assert before_stamp[:12] not in result.stderr
+
+
+def test_tagged_head_ref_is_not_its_own_default_base(
+    repository: tuple[Path, str],
+) -> None:
+    """A tagged ``--head-ref`` distinct from checkout HEAD cannot select itself."""
+    repo, _base = repository
+    _git(repo, "tag", "0.8.0")
+    commit = _commit(repo, "tweak generated settings", {SETTINGS_TEMPLATE: "changed\n"})
+    _git(repo, "tag", "0.9.0")
+    _commit(repo, "notes", {"README.md": "notes\n"})
+
+    result = _run(repo, "--head-ref", "0.9.0")
+
+    assert result.returncode == 1
+    assert commit[:12] in result.stderr
+    assert SETTINGS_TEMPLATE in result.stderr
+
+
+def test_newer_descendant_tag_cannot_hide_the_requested_head_range(
+    repository: tuple[Path, str],
+) -> None:
+    """A release tag after the requested head cannot empty its checked range."""
+    repo, _base = repository
+    _git(repo, "tag", "0.8.0")
+    commit = _commit(repo, "tweak generated settings", {SETTINGS_TEMPLATE: "changed\n"})
+    _git(repo, "tag", "0.9.0")
+    _commit(repo, "notes", {"README.md": "notes\n"})
+    _git(repo, "tag", "0.10.0")
+    _commit(repo, "more notes", {"README.md": "more\n"})
+
+    result = _run(repo, "--head-ref", commit)
+
+    assert result.returncode == 1
+    assert commit[:12] in result.stderr
+    assert SETTINGS_TEMPLATE in result.stderr
+
+
+def test_checkout_tag_does_not_discard_the_requested_head_baseline(
+    repository: tuple[Path, str],
+) -> None:
+    """A tag at checkout HEAD still bases a later requested head it precedes."""
+    repo, _base = repository
+    _git(repo, "tag", "0.8.0")
+    before = _commit(repo, "tweak generated settings", {SETTINGS_TEMPLATE: "changed\n"})
+    _git(repo, "tag", "0.9.0")
+    after = _commit(repo, "tweak start script", {START_TEMPLATE: "changed\n"})
+    _git(repo, "checkout", "-q", before)
+
+    result = _run(repo, "--head-ref", after)
+
+    assert result.returncode == 1
+    assert after[:12] in result.stderr
+    assert START_TEMPLATE in result.stderr
+    assert before[:12] not in result.stderr
 
 
 def test_repository_head_range_is_clean() -> None:
@@ -2444,7 +2658,15 @@ def test_merge_delete_modify_region_resolution_does_not_crash(
         },
     )
     conflict = subprocess.run(
-        ["git", "merge", "feature"],
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={_empty_hooks(repo)}",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "feature",
+        ],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -2990,7 +3212,15 @@ def test_staged_merge_checks_the_boundary_from_the_other_parent(
         {DECLARATION: ("runtime_watch_since: '0.90.0'\nstep_classes_since: '0.90.0'\nsteps: []\n")},
     )
     conflict = subprocess.run(
-        ["git", "merge", "feature"],
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={_empty_hooks(repo)}",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "feature",
+        ],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -3746,7 +3976,15 @@ def test_staged_merge_identity_boundary_from_merge_head_fails(
         },
     )
     conflict = subprocess.run(
-        ["git", "merge", "feature"],
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={_empty_hooks(repo)}",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "feature",
+        ],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -3799,7 +4037,15 @@ def test_merge_resolution_semantic_rewrite_fails(
         },
     )
     conflict = subprocess.run(
-        ["git", "merge", "feature"],
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={_empty_hooks(repo)}",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "feature",
+        ],
         cwd=repo,
         capture_output=True,
         text=True,

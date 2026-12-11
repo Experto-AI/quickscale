@@ -96,17 +96,10 @@ def _registry_local_gate_banners(registry: Path = REGISTRY) -> dict[str, str]:
 
 EXPECTED_CI_COMMANDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
-        ".github/workflows/ci.yml",
+        ".github/workflows/verify.yml",
         (
             "make lint -- --cli --devtools",
             "make typecheck -- --cli --devtools",
-        ),
-    ),
-    (
-        ".github/workflows/publish.yml",
-        (
-            "make lint -- --core --cli --modules --devtools --ui",
-            "make typecheck -- --core --cli --modules --devtools --ui",
         ),
     ),
     (
@@ -120,7 +113,7 @@ EXPECTED_CI_COMMANDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ),
 )
 
-FRONTEND_WORKFLOWS = (".github/workflows/ci.yml", ".github/workflows/publish.yml")
+FRONTEND_WORKFLOWS = (".github/workflows/verify.yml",)
 
 MAINTAINED_NODE_SETUP_USE = (
     "uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0"
@@ -462,15 +455,15 @@ def test_ci_lint_typecheck_sites_require_devtools() -> None:
         assert actual_commands == list(expected_commands), relative_path
         all_commands.extend(actual_commands)
 
-    assert len(all_commands) == 8
+    assert len(all_commands) == 6
     assert all("--devtools" in command.split() for command in all_commands)
     assert any(command.endswith(" --devtools --ui") for command in all_commands)
 
     # The hosted full lanes carry no hand section list; the generated roster
     # include supplies their sections, including devtools and the UI kit.
-    ci_workflow = (repository_root / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    verify_workflow = (repository_root / ".github/workflows/verify.yml").read_text(encoding="utf-8")
     for command in ("make lint", "make typecheck"):
-        assert re.search(rf"^\s*{re.escape(command)}$", ci_workflow, re.MULTILINE), command
+        assert re.search(rf"^\s*{re.escape(command)}$", verify_workflow, re.MULTILINE), command
     include = (repository_root / "scripts/workspace_packages.mk").read_text(encoding="utf-8")
     sections = include.split("WS_SECTIONS :=", 1)[1].splitlines()[0].split()
     assert {"devtools", "ui"} <= set(sections)
@@ -555,11 +548,13 @@ def test_frontend_workflows_match_maintained_toolchain_pattern() -> None:
         assert "runner.os }}-pnpm-store-" in content
 
 
-def test_e2e_workflow_uses_maintained_node_pin() -> None:
-    """The hosted E2E workflow carries the maintained Node setup pin too."""
+def test_verify_workflow_uses_maintained_node_pin() -> None:
+    """The verify workflow's E2E job carries the maintained Node setup pin."""
     repository_root = SCRIPT.parents[1]
-    content = (repository_root / ".github/workflows/e2e.yml").read_text(encoding="utf-8")
-    _maintained_node_step_index(content)
+    content = (repository_root / ".github/workflows/verify.yml").read_text(encoding="utf-8")
+    job_start = content.index("  e2e-tests:\n")
+    job_end = content.index("\n  docker-build-test:\n", job_start)
+    _maintained_node_step_index(content[job_start:job_end])
 
 
 def test_parallel_replay_and_aggregate_failures(tmp_path: Path) -> None:
