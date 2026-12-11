@@ -61,6 +61,7 @@ and pass `--base v91` to `ready` and `sync`.
 | SA574 | Verify a backend’s zero-send result is a delivery failure | 4 | SA569, SA397 | Optional |
 | SA576 | Apply Forms public metadata through the packaged hook | 4 | SA397, SA573 | Optional |
 | SA616 | Derive the PostHog CSP origins from the configured host, with no fallback | 4 | SA397, SA573 | Optional |
+| QST17 | Upgrade the PostHog SDKs and clear dependency alerts | 4 | SA397 | Optional |
 | SA617 | Ship the whole frontend build output in the production image | 1 | SA397 | Optional |
 | SA618 | Keep a project app's applied migrations through the website migration | 1 | SA397 | Optional |
 | QST15 | Speed up module seal and status checks | 2 | SA397 | Optional |
@@ -85,14 +86,14 @@ a join and reads the merged files.
 | 1 | — | — | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 → SA617 → SA618 |
 | 2 | — | — | QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 → QST15 |
 | 3 | — | — | SA489 → SA514 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 |
-| 4 | — | — | SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
+| 4 | — | — | QST17 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA573 → SA488 … SA618
 Track 2: — ► — ► QST9 → SA528 … QST15
 Track 3: — ► — ► SA489 → SA514 … SA525
-Track 4: — ► — ► SA530 → SA531 … SA616
+Track 4: — ► — ► QST17 → SA530 … SA616
 Next ready work: none ready
 ```
 
@@ -101,7 +102,7 @@ Next ready work: none ready
 | 1 | SA573 | no: SA397 | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
 | 2 | QST9 | in progress in `quickscale-wt-track2` (10 commits ahead) | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397 |
 | 3 | SA489 | no: SA397, SA573 | no: waits for publication closeout | task tier | into `v91` after review, serialized queue | SA397, SA573 |
-| 4 | SA530 | no: SA397, SA573 | no: waits for SA397 and SA573 | task tier | into `v91` after review, serialized queue | SA397, SA573 |
+| 4 | QST17 | no: SA397 | no: waits for SA397 | task tier | into `v91` after review, serialized queue | SA397 |
 
 Track 2's early-lane work is complete; QST9 and later wait for SA397. Every `v90` merge after QST7's renames maps `scripts/`, `Makefile` and `.github/workflows/` changes onto the purpose-based paths and job names, then reruns gate parity and CI generation.
 Track 3's early-lane work is complete; SA489 and later wait for SA397 and SA573. Track 4 waits for SA397 and SA573; until then its worktree runs v0.90 CI and test-speed tickets from [roadmap.md](roadmap.md) on `v90` (since 2026-12-07; Track 3 did too until SA614), and Track 4's SA530 WIP checkpoint (`ad03915a4`, no delta found) waits on `archive/sa530-wip-checkpoint`. Track 1 starts here after publication closeout.
@@ -462,6 +463,35 @@ integration branch and inspecting its working tree.
 - [x] **SA586 — Harden publication rollback against concurrent replacement. Tier 2-full, Track 4.**
 
 - [x] **QST14 — Green the task tier on `v91`. Tier 2-fast, Track 4.**
+
+- [ ] **QST17 — Upgrade the PostHog SDKs and clear dependency alerts. Tier 2-fast, Track 4. Priority: queue head.**
+  After release. **Problem** PostHog SDK Health (2026-12-11) flags both SDKs as outdated. The
+  generated `showcase_react` frontend locks `posthog-js` 1.438.5 (`^1.407.7` in `package.json.j2`;
+  latest 1.458.9), and that version sent more than 20% of the last week's web events. The analytics
+  module caps `posthog = ">=7.33.0,<8.0.0"`, so deployed projects stay on 7.x (7.91.4 observed)
+  while 8.16.1 is current. Separately, the push of `52cd593a5` reported 41 Dependabot alerts on
+  `main` (7 high: undici, dompurify, cross-spawn, zod in the `showcase_react` lockfile; the rest are
+  filelock in `poetry.lock`). `develop` already locks patched versions of all of them, so they
+  should close when SA397 merges to `main`. **Scope** (1) Raise the `posthog-js` floor and
+  refresh the `showcase_react` lockfile to the current 1.x release; keep `posthog-js.d.ts` in step
+  with the options `analytics.ts` passes. (2) Move the module pin to `posthog = ">=8.16.1,<9.0.0"`
+  and refresh `poetry.lock`. Per the 7.x→8.0 migration guide, the client must keep building with
+  keyword arguments after `host` (it does in `services.py`), and the module must not use the
+  removed `gzip`, `capture_mode` or `CaptureV1Error`, or `alias()` without a `distinct_id`. Record
+  the 8.x defaults that change captured data: the Django middleware drops the query string from
+  `$current_url` (8.9.0), reads `X-PostHog-*` tracing headers by default, and treats an empty
+  `distinct_id` as missing. Decide whether the module keeps or opts out of each, and test the choice.
+  (3) After SA397 merges to `main`, list the open Dependabot alerts
+  (`gh api repos/Experto-AI/quickscale/dependabot/alerts?state=open`) and fix any that remain at
+  their lockfile. **Files** `quickscale_modules/analytics/pyproject.toml`,
+  `quickscale_modules/analytics/src/quickscale_modules_analytics/services.py`, `poetry.lock`,
+  `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/package.json.j2`,
+  its `pnpm-lock.yaml` and `src/posthog-js.d.ts`. Coordinate with SA616, which owns the PostHog CSP
+  origins. **Acceptance** A generated project resolves `posthog-js` ≥ the current 1.x release and
+  `posthog` 8.x; the analytics module tests and the generated frontend build and tests pass; capture
+  with a configured key still sends one event with the expected distinct ID and properties; no
+  Dependabot alert stays open on `main`. **Dependencies** SA397. **Gate** Task tier with the
+  analytics module suite and the generated-frontend checks.
 
 - [ ] **SA530 — Validate Forms answers through the scalar field contract. Tier 2-full, Track 4.**
   After release. **Ownership** Forms field schema and HTML/JSON submission normalization. **Scope
