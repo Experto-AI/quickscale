@@ -1206,16 +1206,22 @@ class TestFullE2EWorkflow:
         )
         env = {**os.environ, "PYTHONPATH": pythonpath}
 
-        result = self._run_repo_poetry_command(
-            [
-                "mypy",
-                "--config-file",
-                str(project_path / "pyproject.toml"),
-                str(project_path / project_name),
-            ],
-            env=env,
-            timeout=180,
-        )
+        command = [
+            "mypy",
+            "--config-file",
+            str(project_path / "pyproject.toml"),
+            "--cache-dir",
+            str(tmp_path / ".mypy_cache"),
+            "--show-traceback",
+            str(project_path / project_name),
+        ]
+        result = self._run_repo_poetry_command(command, env=env, timeout=180)
+        if "INTERNAL ERROR" in result.stderr + result.stdout:
+            # mypy 2.3 intermittently crashes on the hosted runner.  A crash is a
+            # tool fault, not a type error, so retry once from a cold cache; a real
+            # type error still fails, and a repeated crash fails with its traceback.
+            shutil.rmtree(tmp_path / ".mypy_cache", ignore_errors=True)
+            result = self._run_repo_poetry_command(command, env=env, timeout=180)
         assert result.returncode == 0, f"mypy failed:\n{result.stderr}\n{result.stdout}"
 
     def test_generated_lint_script_python_and_frontend(self, tmp_path):

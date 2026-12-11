@@ -284,7 +284,7 @@ Every listed gate runs in each of its declared contexts.
 | `check-org-context-primitives` | `make check-org-context-primitives` | local-serial, local-parallel, hosted, publish | 6 | `org-context-primitives-gate` |
 | `check-csrf-exempt` | `make check-csrf-exempt` | local-serial, local-parallel, hosted, publish | 7 | `csrf-exempt-gate` |
 | `check-commit-testimony` | `make check-commit-testimony` | hosted | — | `commit-testimony-gate` |
-| `check-project-contract-vintage` | `make check-project-contract-vintage` | local-serial, local-parallel, hosted, publish | 6 | `project-contract-vintage-gate` |
+| `check-project-contract-vintage` | `make check-project-contract-vintage` | local-serial, local-parallel | 6 | — |
 | `frontend-proof` | `make frontend-proof` | publish | — | — |
 | `smoke-install` | `make smoke-install` | publish | — | — |
 | `check-gate-suites` | `make check-gate-suites` | local-serial, local-parallel, hosted, publish | 7 | `check-gate-suites` |

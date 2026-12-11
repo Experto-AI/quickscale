@@ -46,6 +46,22 @@ _MANIFEST_PATHS_AT: dict[str, tuple[str, ...]] = {}
 _EVER_PRESENT_MANIFEST_PATHS: dict[str, tuple[str, ...]] = {}
 _DECLARATION_IDS_AT: dict[str, frozenset[str]] = {}
 _DECLARATION_STEPS_AT: dict[str, dict[str, DeclaredStep]] = {}
+# Per-revision parse caches for the declaration.  A revision's content never
+# changes, and the release range revisits the same few hundred revisions from
+# every commit that touches the declaration: without these the gate re-parsed
+# the whole declaration history per commit and ran for hours on 0.89..0.90.
+_DECLARED_STEP_IDS_AT: dict[str, frozenset[str]] = {}
+_HISTORICAL_STEP_IDS: dict[str, frozenset[str]] = {}
+
+# libyaml parses the declaration an order of magnitude faster than the pure
+# Python loader and builds the same safe data; fall back when it is absent.
+_SAFE_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
+def _safe_load(content: str) -> object:
+    return yaml.load(content, Loader=_SAFE_LOADER)  # noqa: S506 - safe loader
+
+
 _MODULE_DECLARED_IDS_AT: dict[tuple[str, str], frozenset[str]] = {}
 
 
@@ -365,7 +381,7 @@ def _declared_step_ids(content: str, label: str) -> set[str]:
     if not content:
         return set()
     try:
-        data = yaml.safe_load(content)
+        data = _safe_load(content)
     except yaml.YAMLError as error:
         raise VintageError(f"cannot parse {DECLARATION_PATH} {label}: {error}") from None
     if not isinstance(data, dict):
@@ -392,7 +408,7 @@ def _declared_step_bodies(content: str, label: str) -> dict[str, DeclaredStep]:
     if not content:
         return {}
     try:
-        data = yaml.safe_load(content)
+        data = _safe_load(content)
     except yaml.YAMLError as error:
         raise VintageError(f"cannot parse {DECLARATION_PATH} {label}: {error}") from None
     if not isinstance(data, dict):
@@ -464,10 +480,16 @@ def _index_new_declaration_step_ids(revisions: tuple[str, ...]) -> set[str]:
 
 
 def _declared_step_ids_at(commit: str) -> set[str]:
-    return _declared_step_ids(
-        _file_at_commit(commit, DECLARATION_PATH),
-        f"at {commit[:12]}",
-    )
+    cached = _DECLARED_STEP_IDS_AT.get(commit)
+    if cached is None:
+        cached = frozenset(
+            _declared_step_ids(
+                _file_at_commit(commit, DECLARATION_PATH),
+                f"at {commit[:12]}",
+            )
+        )
+        _DECLARED_STEP_IDS_AT[commit] = cached
+    return set(cached)
 
 
 def _index_declared_step_ids() -> set[str]:
@@ -497,19 +519,23 @@ def _historical_step_ids(commit: str) -> set[str]:
     must not count as a new step, or projects that recorded the old id would
     pass without adopting the changed contract.
     """
-    output = _git(
-        "log",
-        "--full-history",
-        "--format=%H",
-        commit,
-        "--",
-        DECLARATION_PATH,
-    )
-    step_ids: set[str] = set()
-    for sha in output.splitlines():
-        if sha:
-            step_ids |= _declared_step_ids_at(sha)
-    return step_ids
+    cached = _HISTORICAL_STEP_IDS.get(commit)
+    if cached is None:
+        output = _git(
+            "log",
+            "--full-history",
+            "--format=%H",
+            commit,
+            "--",
+            DECLARATION_PATH,
+        )
+        step_ids: set[str] = set()
+        for sha in output.splitlines():
+            if sha:
+                step_ids |= _declared_step_ids_at(sha)
+        cached = frozenset(step_ids)
+        _HISTORICAL_STEP_IDS[commit] = cached
+    return set(cached)
 
 
 def _declares_new_step(commit: str) -> bool:
