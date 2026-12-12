@@ -869,8 +869,14 @@ setting sending this still-unpublished local tag along with a replacement `devel
 Here the explicit tag ref is the only tag that moves, and the sequence is chained with
 `&&` so the push runs only after the annotated tag is created on this exact commit:
 
+First run the pre-tag check on that commit. A tag push takes paths no branch run takes: its event
+has no base commit, and the module-seal check runs only there. `make release-tag-check` runs them on
+`HEAD` under both a new-tag and a moved-tag event, and refuses a dirty tree, stale version
+metadata, or a commit whose own hosted CI run is not green. It never touches a tag.
+
 ```bash
 cd <repository-root> && \
+make release-tag-check && \
 git tag -d X.Y.Z && \
 git tag -a X.Y.Z -m "vX.Y.Z: QuickScale X.Y.Z" && \
 git push --no-follow-tags origin X.Y.Z

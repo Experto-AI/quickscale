@@ -64,6 +64,7 @@
 #   make seal-modules         - Seal all split-branch tags (VERSION=<version>)
 #   make seal-status          - Show seal status (VERSION=<version>)
 #   make check-module-seals   - Fail when a module changed after its split tag was sealed
+#   make release-tag-check    - Before pushing a release tag: run what only the tag run checks, on HEAD
 #   make legacy-mount         - Mount legacy quickscale symlink
 #   make legacy-unmount       - Unmount legacy quickscale symlink
 #   make legacy-status        - Show legacy symlink status
@@ -73,7 +74,7 @@
         test test-unit test-integration test-bypassrls test-cov test-cov-policy test-integration-worker-pool test-ci-local-parallel test-e2e test-postgres-provisioning \
         ui-snapshots-update \
         lint lint-fix lint-frontend lint-agent typecheck format \
-        fix check check-fast ci ci-e2e ci-github ci-handoff-retry release-gate check-module-seals retry retry-show \
+        fix check check-fast ci ci-e2e ci-github ci-handoff-retry release-gate check-module-seals release-tag-check retry retry-show \
         docs \
         build build-core clean \
 		website-migrate-fresh \
@@ -377,6 +378,7 @@ help:
 	@echo "  make publish-modules      - Publish every outdated module, each against its own freshly observed remote SHA"
 	@echo "  make publish-module-status - Show split-branch status for all modules"
 	@echo "  make check-module-seals   - Fail when a module changed after its split tag was sealed"
+	@echo "  make release-tag-check    - Before pushing a release tag: run what only the tag run checks, on HEAD"
 	@echo "  make publish-modules-outdated - [DISABLED SA117 Phase 4] Check status; publish observed outdated branches or recover confirmed absent branches"
 	@echo "  make seal-module          - Seal one split-branch tag (MODULE=<name> VERSION=<version> [PREVIOUS_VERSION=<version>])"
 	@echo "  make seal-modules         - Seal all split-branch tags (VERSION=<version> [PREVIOUS_VERSION=<version>])"
@@ -1914,6 +1916,11 @@ publish-module-status:
 # The check names the stale module and points at the Phase 5 reseal path.
 # Manual alias for the publish-bound seal freshness check.
 check-module-seals: release-check-module-seals
+
+# Run, on the exact commit about to be tagged, what only the release-tag run
+# checks. Read-only: it never creates, moves or pushes a tag.
+release-tag-check:
+	@PYTHON=$(call shell_quote,$(PYTHON)) scripts/release_tag_check.sh
 
 # Disabled in SA117 Phase 4: inspect status before choosing publication or recovery.
 publish-modules-outdated:
