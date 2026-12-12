@@ -236,6 +236,7 @@ publication. Upstream-only improvements that do not affect those operations go a
 | QST18 | Key contract steps by release version | 1 | SA488 | Optional |
 | QST19 | Replace the history-walking vintage gate with diff checks | 1 | QST18 | Optional |
 | QST15 | Speed up module seal and status checks | 2 | — | Optional |
+| QST22 | Give each published package a PyPI-ready README | 2 | — | Optional |
 | QST20 | Add one make target per validation tier | 2 | — | Optional |
 | QST21 | Point the intake and docs at the tier targets and delete `release-gate` | 2 | QST20 | Optional |
 | QST9 | Enforce ticket-ID placement across the tree | 2 | — | Optional |
@@ -256,14 +257,14 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | — | — | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
-| 2 | — | — | QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 → QST15 → QST20 → QST21 |
+| 2 | — | — | QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 → QST15 → QST20 → QST21 → QST22 |
 | 3 | — | — | SA489 → SA514 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 |
 | 4 | — | — | QST17 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA573 → SA488 … QST19
-Track 2: — ► — ► QST9 → SA528 … QST21
+Track 2: — ► — ► QST9 → SA528 … QST22
 Track 3: — ► — ► SA489 → SA514 … SA525
 Track 4: — ► — ► QST17 → SA530 … SA616
 Next ready work: SA573 (Track 1), QST9 (Track 2), QST17 (Track 4)
@@ -696,6 +697,42 @@ current release file.
   on `v91`). **Sizing** Release tooling only. **Gate** Release tier (release-build
   tooling).
   why → Phase 5 seal took about 28 minutes on 0.90.0
+
+- [ ] **QST22 — Give each published package a PyPI-ready README. Tier 2-fast, Track 2.**
+  After release. **Problem** PyPI renders each distribution's `readme` as its project page, and
+  the 0.90.0 `quickscale-ui` page (https://pypi.org/project/quickscale-ui/) is the 21 KB contributor
+  reference in `quickscale_ui/README.md`: 14 sections on kit internals, repository test commands
+  (`poetry run pytest quickscale_ui/tests`, the `spike/` build), internal contract-step IDs
+  (`sa376b-kit-base-shell-form-renderer`, `sa378b-htmx-middleware-v…`) and a relative link
+  (`../docs/planning/ui-kit-spike.md`) that 404s on PyPI. It never says what the package is for a
+  visitor or how to get it. The other three pages (`quickscale`, `quickscale-cli`,
+  `quickscale-core`, about 600 bytes each) are short but also link with relative paths
+  (`../quickscale_core`, `../README.md`, `../docs/`) that break on PyPI. Nothing renders or checks
+  the long description before upload. Measured 2026-12-12 from `https://pypi.org/pypi/<name>/json`.
+  **Scope** (1) Rewrite `quickscale_ui/README.md` for a PyPI visitor: one paragraph on what the kit is
+  (the templates-first component layer of QuickScale-generated Django projects: `qs-*` component
+  classes on the project design tokens, the `qs_ui` template tags and form renderer, Alpine widgets
+  for the CSP build); that it is installed and pinned in lockstep by QuickScale-generated projects
+  rather than on its own; a short `{% load qs_ui %}` example; the component list; and absolute
+  links to the repository, the docs and the changelog. Aim for one screen, under about 3 KB.
+  (2) Move the contributor reference (tags, widgets, dark mode, variants, forms, icons, htmx, public
+  caching, failure detection, islands, tests, versioning) into
+  [design_system.md](design_system.md#ui-kit), merging with what that page already says rather than
+  keeping two copies; drop the contract-step IDs from prose and fix the root `README.md:78` link.
+  (3) Give the three other READMEs the same shape and absolute GitHub links. (4) Make the existing
+  release metadata check (`scripts/check_release_wheel_metadata.py`) fail when a built
+  distribution's long description has a relative Markdown link or does not render
+  (`twine check`, or `readme_renderer` directly), so the page is checked before upload.
+  **Files** `quickscale_ui/README.md`, `quickscale/README.md`, `quickscale_cli/README.md`,
+  `quickscale_core/README.md`, `README.md`, `docs/technical/design_system.md`,
+  `scripts/check_release_wheel_metadata.py`, `scripts/test_check_release_wheel_metadata.py`.
+  **Acceptance** `make build` then the metadata check passes on all four distributions; a fixture
+  with a relative link or broken markup fails it; each README reads as a landing page, has no
+  repository-relative link and no ticket or contract-step ID; no kit fact is lost from the repo docs.
+  PyPI shows the new pages only from the next published version (0.91.0); the 0.90.0 pages stay.
+  **Dependencies** none. **Sizing** Docs plus one existing check. **Gate** Task tier plus
+  `make build` and the release metadata check.
+  why → the published quickscale-ui PyPI page is the contributor README
 
 #### Validation tier targets
 
