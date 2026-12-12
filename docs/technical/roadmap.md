@@ -265,23 +265,23 @@ a join and reads the merged files.
 |---|---|---|---|
 | 1 | — | — | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
 | 2 | — | — | QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 → QST15 → QST20 → QST21 → QST22 |
-| 3 | — | — | SA489 → SA514 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 |
+| 3 | — | — | SA514 → SA489 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 |
 | 4 | — | — | QST17 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA573 → SA488 … QST19
 Track 2: — ► — ► QST9 → SA528 … QST22
-Track 3: — ► — ► SA489 → SA514 … SA525
+Track 3: — ► — ► SA514 → SA489 … SA525
 Track 4: — ► — ► QST17 → SA530 … SA616
-Next ready work: SA573 (Track 1)
+Next ready work: SA573 (Track 1), SA514 (Track 3)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA573 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 2 | QST9 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 3 | SA489 | no: SA573 | no: waits for SA573 | task tier | into `v91` after review, serialized queue | SA573 |
+| 3 | SA514 | yes: no open dependency | no: waits for SA573 | task tier | into `v91` after review, serialized queue | — |
 | 4 | QST17 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 
