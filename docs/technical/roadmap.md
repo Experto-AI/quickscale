@@ -412,10 +412,14 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   **Progress (2026-12-12):** bounded slice delivered — two-shape migrated-fixture sealed-update
   probe and interim evidence in [sa573-post-release-update-evidence.md](../planning/sa573-post-release-update-evidence.md)
   on product base `4ae563e5e` plus the probe identified in that record. Task stays open.
-  **Closure criteria:** the remainder in that evidence record — real site copies with overlays,
-  real 0.90→candidate trees with repin/lock and wiring regeneration, published-seal transport,
-  Docker redeploy with served behavior, and drift-free status on the real fixtures.
-  **Resume:** read the evidence record first; it names the baseline SHAs and the local-bare technique.
+  **Closure criteria:** the remainder in that evidence record — disposable copies of both sites
+  with overlays, real 0.90.0 seals updated to a locally sealed v91 candidate carrying one throwaway
+  served marker (orgs, the only changed shared module, is 404 in both sites' solo mode), repin/lock
+  and wiring regeneration, Compose redeploy (never Railway) serving the marker, ownership
+  comparison, status with no managed drift beyond its pre-update baseline, and recorded
+  recreation commands. Published-seal transport is release-time work, not this task.
+  **Resume:** read the evidence record first. First check whether the 0.91 version-stamp red in
+  `test_generation_wheelhouse` breaks the candidate-wheel lock refresh; if so, fix it first.
 
 - [ ] **SA551 — Cache full-page and fragment responses by their actual variants. Tier 2-fast, Track 1.**
   After release. **Ownership** kit htmx and cache helpers. **Scope and acceptance** Vary on every
@@ -1343,6 +1347,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The quality gate reports four fail-column findings: `_remove_recovery.py` at CC 66 and 1976 lines, `remove_command.py` at 1098 lines, and `development_commands.py` at 801 lines; the same counts are present on `v91`. (found in QST7)
 - The coverage policy reports `_purge_authority_events.py`, `_purge_authority_files.py` and `_purge_authority_journal.py` below the per-file floor; the same percentages are present on `v91`. (found in QST7)
 - The module-seal check reports backups, billing, crm, forms and orgs stale against the `0.90.0` tags; the module trees and split inputs are identical on `v91`. (found in QST7)
+- Rerun one migrated-site fixture update against the published 0.91 seals on the canonical remote once the v0.91 publication pushes them; SA573 proves delivery from a locally sealed candidate only. (found in SA573)
 - The generated core E2E harness failed once on a JavaScript error at `/accounts/login/` and passed alone on retry; the base `v91` core run passed alone. (found in QST7)
 - `quickscale update` records `informational` contract steps (here the 2026-12-09 CI action pins and
   the React lockfile advisories) as adopted without any site file changing; both sites still had the

@@ -75,18 +75,38 @@ Observed on both shapes:
 
 ## Not proved — SA573 remainder
 
-- Real site copies: the promoted sites' own overlays (project apps,
-  template overrides, seeded form definitions, settings) on disposable
-  copies with isolated databases, Compose projects, ports, and build paths.
-- Real trees: the sealed 0.90.0 module trees updated to a real candidate
-  tree set, with dependency repin and `poetry.lock` refresh against
-  candidate wheels, and managed-wiring regeneration from real manifests.
-- Transport: the canonical remote's published seals (operator-gated push
-  and tag seals at release time).
-- Redeploy: a normal production redeploy of each updated fixture with the
-  new behavior observed served, plus `quickscale status` drift reported on
-  the real managed records (status alone cannot prove user-owned files;
-  the before/after byte comparison above is the ownership proof).
+Remainder scope, as clarified on 2026-12-12:
+
+- Real site copies: disposable copies of both promoted sites at the
+  baseline SHAs above, with their own overlays (project apps, template
+  overrides, seeded form definitions, settings), isolated databases,
+  Compose project names, ports, volumes and build paths. The live sites are
+  never mutated.
+- Real trees and candidate: the published `splits/<module>/0.90.0` seals
+  as the baseline trees, updated to a candidate split from the `v91` tip
+  and sealed on a disposable local bare remote, plus one throwaway marker
+  commit in a module-owned element both sites serve. The marker is needed
+  because the only real code change since `0.90.0` in either site's module
+  set is in orgs, and both sites run `QS_ORGS_MODE: 'solo'`, where every
+  orgs API route answers 404. If a site overrides the marked element, record
+  that as a D1-defeating site edit rather than moving the marker.
+- Repin and lock: dependency repin and `poetry.lock` refresh against
+  locally built candidate wheels, and managed-wiring regeneration from the
+  real manifests. Check first whether the pre-existing 0.91 version-stamp
+  failure in `test_generation_wheelhouse` (explicit-wheelhouse generation
+  returns False) also breaks this refresh; if it does, that fix lands first.
+- Redeploy: the sites' documented Docker Compose path (build,
+  `predeploy.sh`, up) on each updated copy, with the marker observed served.
+  Railway is out of scope (operator gate).
+- Status: `quickscale status` recorded on each copy before the update;
+  after it, no managed drift beyond that baseline. Status alone cannot prove
+  user-owned files; the before/after byte comparison is the ownership proof.
+- Recreation: record the exact commands that build both copies and the
+  candidate, so dependent tasks can recreate the fixtures against their own
+  candidate. Commands in this record, not a new script.
+- Not this task: published-seal transport on the canonical remote happens
+  only at the v0.91 publication (operator-gated push and tag); it is a
+  pending lead in the roadmap.
 - Flagged D1-defeating site edits already known from the roadmap: both
   sites hand-added the Dockerfile `images` COPY line (tracked by the
   frontend-image task), and both sites hand-wrote PostHog host handling
