@@ -1,4 +1,4 @@
-"""Pre-effect apply-intent enforcement and recovery binding (SA347b)."""
+"""Pre-effect apply-intent enforcement and recovery binding."""
 
 from __future__ import annotations
 

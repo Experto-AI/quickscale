@@ -146,7 +146,7 @@ def _stub_default_split_tag_resolution(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-class TestSA136cSplitRefApplyContract:
+class TestSplitRefApplyContract:
     """Focused coverage for repeatable split-ref parsing and target coverage."""
 
     @pytest.mark.parametrize(
@@ -627,12 +627,12 @@ up.is_interactive = lambda: False
 
 
 # ============================================================================
-# SA65 — PYTHONPATH scoping to nested CLI calls only
+# PYTHONPATH scoping to nested CLI calls only
 # ============================================================================
 
 
-class TestSA65SubprocessEnvScoping:
-    """SA65: Dev-context PYTHONPATH must reach only nested quickscale_cli.main
+class TestSubprocessEnvScoping:
+    """Dev-context PYTHONPATH must reach only nested quickscale_cli.main
     subprocesses, not foreign subprocesses like poetry/git/docker.
 
     ``_run_command`` should pass ``env=None`` (inherit parent) by default.
@@ -1198,7 +1198,7 @@ class TestStartDocker:
         """Test Docker start without verbose"""
         mock_run.return_value = (True, "")
         assert _start_docker(Path("/tmp/proj"), build=True, verbose=False) is True
-        # SA65: _run_command now receives env= for nested CLI calls
+        # _run_command receives env= for nested CLI calls
         mock_run.assert_called_once_with(
             [sys.executable, "-m", "quickscale_cli.main", "up", "--build"],
             Path("/tmp/proj"),
@@ -1943,7 +1943,7 @@ class TestPrepareApplyContext:
     def test_pending_recovery_without_authoritative_state_uses_legacy_snapshot(
         self, tmp_path
     ):
-        """A pre-SA317 snapshot is migrated instead of being silently lost."""
+        """A legacy snapshot is migrated instead of being silently lost."""
         project_path = tmp_path / "myapp"
         project_path.mkdir()
         config_path = project_path / "quickscale.yml"
@@ -3327,7 +3327,7 @@ class TestSyncProjectModuleDependenciesForApply:
 
 
 class TestSyncProjectCoreDependency:
-    """Tests for the lockstep quickscale-core pin sync (SA206)."""
+    """Tests for the lockstep quickscale-core pin sync."""
 
     @staticmethod
     def _write_project(tmp_path, dependency_line: str) -> None:
@@ -3429,7 +3429,7 @@ class TestSyncProjectCoreDependency:
 
 
 class TestSyncProjectUiDependency:
-    """Tests for the lockstep quickscale-ui pin sync (SA388)."""
+    """Tests for the lockstep quickscale-ui pin sync."""
 
     @staticmethod
     def _write_project(tmp_path, dependency_line: str) -> None:
@@ -3506,7 +3506,7 @@ class TestSaveProjectState:
         assert _save_project_state(tmp_path, config, None, ["auth"], delta) is True
         assert (tmp_path / ".quickscale" / "state.yml").exists()
 
-        # SA10.1: new project state should include project_contract
+        # New project state should include project_contract
         state_data = yaml.safe_load(
             (tmp_path / ".quickscale" / "state.yml").read_text()
         )
@@ -3543,7 +3543,7 @@ class TestSaveProjectState:
             _save_project_state(tmp_path, config, existing_state, ["blog"], delta)
             is True
         )
-        # SA10.1: legacy-missing project_contract must remain None (unknown
+        # Legacy-missing project_contract must remain None (unknown
         # vintage) — the apply-state snapshot must not backfill it.
         state_data = yaml.safe_load(
             (tmp_path / ".quickscale" / "state.yml").read_text()
@@ -3956,7 +3956,7 @@ class TestAnalyticsEnvExampleSync:
         self,
         tmp_path,
     ):
-        """SA260: a switched-off module keeps its `.env.example` block (rule 1)."""
+        """A switched-off module keeps its `.env.example` block (rule 1)."""
         env_example = tmp_path / ".env.example"
         env_example.write_text(
             "SECRET_KEY=test\n"
@@ -4056,7 +4056,7 @@ class TestBillingEnvExampleSync:
 
 
 class TestStorageAndBackupsEnvExampleSync:
-    """Storage and backups blocks project from their declared options (SA193)."""
+    """Storage and backups blocks project from their declared options."""
 
     def test_any_env_example_station_syncs_the_declared_storage_and_backups_set(
         self,
@@ -6004,7 +6004,7 @@ class TestExecuteApplySteps:
         mock_display_next_steps.assert_called_once()
 
     # ------------------------------------------------------------------
-    # SA18.9: Step 4 abort path regression
+    # Step 4 abort path regression
     # ------------------------------------------------------------------
 
     @patch("quickscale_cli.commands._state._save_apply_recovery_state")
@@ -6026,7 +6026,7 @@ class TestExecuteApplySteps:
         mock_capture_hashes,
         mock_save_recovery,
     ):
-        """SA18.9: Step 4 failure must abort apply with the correct
+        """Step 4 failure must abort apply with the correct
         failed_step label through the full CLI pipeline.
 
         Regression: _execute_apply_steps_locked -> _capture_managed_file_hashes_after_apply
@@ -6246,7 +6246,7 @@ class TestGenerateWithExistingConfig:
     def test_force_staging_failure_rollback(self, mock_gen, tmp_path):
         """Force mode must restore original files if staging-phase filesystem ops fail.
 
-        Proves CR-SA22-001 rollback: after the backup phase succeeds but a
+        Proves the staging rollback: after the backup phase succeeds but a
         filesystem operation during the staging swap fails, the function
         restores all original files from backup and raises click.Abort().
         """
@@ -6299,7 +6299,7 @@ class TestGenerateWithExistingConfig:
 
     def test_force_temp_dirs_on_same_filesystem(self, tmp_path):
         """Force mode must create staging and backup dirs under output_path.parent
-        to guarantee same-filesystem move semantics (CR-SA22-001)."""
+        to guarantee same-filesystem move semantics."""
         import tempfile as _real_tempfile
 
         # Save reference to real mkdtemp before any patches
@@ -6344,8 +6344,8 @@ class TestGenerateWithExistingConfig:
             )
 
 
-class TestSA317ForceStaging:
-    """SA317(b): apply --force stages and swaps a non-empty target."""
+class TestForceStaging:
+    """apply --force stages and swaps a non-empty target."""
 
     @patch("quickscale_cli.commands._generation._generate_project")
     def test_force_without_config_stages_and_swaps(self, mock_gen, tmp_path):
@@ -7476,8 +7476,8 @@ class TestManagedAnalyticsApplyRegression:
 class TestManagedDesignLayerApplyRegression:
     """Existing-project apply must leave the project-owned design layer untouched.
 
-    SA214 slice (d): ``frontend/design/`` is the never-overwritten design
-    layer.  An upgrade regenerates managed backend wiring only, so every
+    The ``frontend/design/`` layer is never overwritten.  An upgrade
+    regenerates managed backend wiring only, so every
     design file — including user edits and added fonts or brand assets — must
     survive byte-for-byte.
     """
@@ -8149,8 +8149,8 @@ class TestCRF12_3B_002RecoveryRerunMigrationGate:
         mock_run_post.assert_called_once_with(ctx.output_path)
 
 
-class TestSA317SingleStateOwnerRecovery:
-    """SA317(a): a kill after step 4 resumes from state.yml, not the ledger."""
+class TestSingleStateOwnerRecovery:
+    """A kill after step 4 resumes from state.yml, not the ledger."""
 
     _MANAGED_RELATIVE = "myapp/settings/modules.py"
 
@@ -10992,7 +10992,7 @@ class TestPopulateConsolidatedTrackingFromLegacy:
 
 
 class TestConfirmDestructiveRemotePhase:
-    """SA140: direct tests for the extracted late destructive/remote gate."""
+    """Direct tests for the extracted late destructive/remote gate."""
 
     @staticmethod
     def _call(capsys, *, docker: bool, local: bool, bypass: bool = False):

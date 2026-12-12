@@ -239,7 +239,6 @@ publication. Upstream-only improvements that do not affect those operations go a
 | QST22 | Give each published package a PyPI-ready README | 2 | — | Optional |
 | QST20 | Add one make target per validation tier | 2 | — | Optional |
 | QST21 | Point the intake and docs at the tier targets and delete `release-gate` | 2 | QST20 | Optional |
-| QST9 | Enforce ticket-ID placement across the tree | 2 | — | Optional |
 
 A dash means the task consumes no other open task. Table order adds no edges. No track delivers in the main checkout. Track N uses
 `../quickscale-wt-trackN`. Integrate all work into `v91`. The readiness tool reports the written queue head and its open dependencies.
@@ -257,23 +256,23 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | — | — | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
-| 2 | — | — | QST9 → SA528 → SA529 → SA555 → SA568 → SA527 → SA536 → QST15 → QST20 → QST21 → QST22 |
+| 2 | — | — | SA528 → SA529 → SA555 → SA568 → SA527 → SA536 → QST15 → QST20 → QST21 → QST22 |
 | 3 | — | — | SA489 → SA514 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 |
 | 4 | — | — | QST17 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA573 → SA488 … QST19
-Track 2: — ► — ► QST9 → SA528 … QST22
+Track 2: — ► — ► SA528 → SA529 … QST22
 Track 3: — ► — ► SA489 → SA514 … SA525
 Track 4: — ► — ► QST17 → SA530 … SA616
-Next ready work: SA573 (Track 1), QST9 (Track 2), QST17 (Track 4)
+Next ready work: SA573 (Track 1), QST17 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA573 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 2 | QST9 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 2 | SA528 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | SA573 |
 | 3 | SA489 | no: SA573 | no: waits for SA573 | task tier | into `v91` after review, serialized queue | SA573 |
 | 4 | QST17 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
@@ -860,29 +859,19 @@ them is out of scope.
 
 #### Roadmap tooling and ticket-ID sweep
 
-The board carries QST9 in Track 2's queue. Track 2 runs this `Optional` ticket in its
-slack. Emitted ticket-ID cleanup is deferred to N11 without changing the vintage gate or adding an adoption step for comment-only changes. The optional sweep
-does not gate publication. Track 2 also owns
+The ticket-ID placement check has landed (`roadmap_tool.py check-ids`) and its sweep is
+closed; the sweep was `Optional` and never gated publication. Emitted ticket-ID cleanup
+stays deferred to N11 without changing the vintage gate or adding an adoption step for
+comment-only changes. Track 2 also owns
 `scripts/roadmap_tool.py`, its test and the roadmap's structure (not its task content). New tickets
-use the `QST` prefix; `SA` tickets keep theirs until they close. QST9 adds the placement check
-and sweeps the files another delivery skipped, checking each track against its
-integration branch and inspecting its working tree.
+use the `QST` prefix; `SA` tickets keep theirs until they close. Each track is checked
+against its integration branch and by inspecting its working tree.
 
 - [x] **QST7 — Remove ticket IDs from scripts, Make, CI and gate data. Tier 2-full, Track 2.**
 
 - [x] **QST16 — Sweep remaining ticket-ID prose under scripts. Tier 2-fast, Track 2.**
 
-- [ ] **QST9 — Enforce ticket-ID placement across the tree. Tier 2-fast, Track 2.**
-  After release. **Scope** Sweep the files QST4–QST8 skipped. Add
-  `roadmap_tool.py check-ids` using the path and identity exceptions in Rules. Detect standalone
-  IDs and IDs in names with underscore or hyphen separators, case-insensitively. Keep the
-  self-test examples and immutable ID exceptions scoped to their explicit locations and values. Read the identity and emitted-text exceptions from [ticket-ID exceptions](../planning/ticket-id-exceptions.md). **Files** `scripts/roadmap_tool.py`, `docs/planning/ticket-id-exceptions.md`,
-  `scripts/test_roadmap_tool.py`, the skipped files. The QST5-skipped lifecycle files are
-  `quickscale_core/src/quickscale_core/apply/ledger.py`, `quickscale_cli/src/quickscale_cli/commands/{_state,_steps,_apply_intent}.py`,
-  `quickscale_devtools/src/quickscale_devtools/website_migration/{constants,planning,verification_environment}.py`;
-  emitted template and renderer text stays unchanged until N11. **Acceptance** The check passes on the tree and rejects an added
-  uppercase, lowercase, or underscore-embedded ID. Accept a preserved adoption identity and
-  reject the same spelling in unrelated prose. **Dependencies** none. **Gate** Task tier.
+- [x] **QST9 — Enforce ticket-ID placement across the tree. Tier 2-fast, Track 2.**
 
 ### Track 3 — Lifecycle, DR and CLI contracts
 
@@ -1436,8 +1425,9 @@ Hosted behavior and both site configurations need same-basis evidence.
 
 Changes to this schedule must pass
 `poetry run python scripts/roadmap_tool.py check`,
-`poetry run python scripts/roadmap_tool.py sync --check` and
-`poetry run python scripts/roadmap_tool.py check-audits`;
+`poetry run python scripts/roadmap_tool.py sync --check`,
+`poetry run python scripts/roadmap_tool.py check-audits` and
+`poetry run python scripts/roadmap_tool.py check-ids`;
 the controls run as `poetry run pytest scripts/test_roadmap_tool.py -q -o addopts= --no-cov`.
 Roadmap tool: `ready --base v91 [--json]` reports track readiness; a track is in progress while its
 worktree has uncommitted changes or commits the base branch lacks, or its state row records

@@ -509,7 +509,7 @@ def test_informational_steps_are_not_content_checked(tmp_path: Path) -> None:
 def test_an_adopted_module_scoped_check_is_reverified(tmp_path: Path) -> None:
     """An adopted safety check cannot hide a missing tenant lane (F-001)."""
     step = _step(
-        step_id="sa318-generated-tenant-isolation-lane",
+        step_id="generated-tenant-isolation-lane",
         check=_check(
             ".github/workflows/ci.yml",
             contains="tenant-isolation:",

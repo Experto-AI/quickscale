@@ -1,4 +1,4 @@
-"""Behavioural tests for scripts/run_check_gates.sh, `make check`'s gate fan-out (SA604)."""
+"""Behavioural tests for scripts/run_check_gates.sh, `make check`'s gate fan-out."""
 
 from __future__ import annotations
 

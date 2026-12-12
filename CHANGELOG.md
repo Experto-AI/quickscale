@@ -55,6 +55,10 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     template when Git proves the upstream changed after the copy's content last matched it (or
     after its first commit when it never matched), and warns about a file or folder under a
     module's app label or package name that shadows no module template.
+  - **Ticket-ID placement is enforced across the tree.** `roadmap_tool.py check-ids` refuses
+    schedule ticket IDs outside the roadmap, audits and planning docs, while declared
+    contract-step identities and recorded compatibility keeps stay recognized by exact
+    location and value.
 
 - v0.90.0 — released 2026-12-10 — [Post-Cutover Maintenance](docs/releases/release-v0.90.0.md). Refreshes the generated React theme dependencies, moves every QuickScale-defined environment variable to `QS_`, and consolidates the post-0.89 fixes across the design system, contract adoption, media ownership and purge authority, disaster recovery, organizations, publication, and the CLI.
   - **Deploys report every missing module credential up front.** `quickscale deploy railway`

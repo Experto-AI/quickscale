@@ -192,7 +192,7 @@ CI_STAGE_ARGS := $(strip \
 JOBS_TRANSPORT := $(call transport_value,JOBS)
 CI_PARALLEL_TRANSPORT := $(call transport_value,CI_PARALLEL)
 # `make check` runs the registry gates concurrently with lint, typecheck and
-# the unit lane unless CHECK_PARALLEL=0 (SA604).  Only the literal opt-out
+# the unit lane unless CHECK_PARALLEL=0.  Only the literal opt-out
 # words are recognised, so the value never reaches a shell.
 CHECK_GATES_SERIAL := $(filter 0 off serial none,$(CHECK_PARALLEL))
 

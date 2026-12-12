@@ -1,4 +1,4 @@
-"""Tests for the apply recovery ledger (F12.1b, SA317).
+"""Tests for the apply recovery ledger (F12.1b).
 
 The ledger records the resume pointer and diagnostic progress only.  Applied
 state lives in ``.quickscale/state.yml``; old ledgers that still embed an
@@ -647,7 +647,7 @@ class TestAF5ResumeCheckpoint:
 
 
 class TestApplyIntentLedgerSchema:
-    """The optional intent section is additive and format-versioned (SA347a)."""
+    """The optional intent section is additive and format-versioned."""
 
     def test_legacy_ledger_without_intent_loads(self, tmp_path: Path) -> None:
         _write_yaml(

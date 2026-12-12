@@ -51,12 +51,12 @@ rules are binding and use MUST / MUST NOT wording. decisions.md wins any conflic
 - [planning/headless-theme.md](planning/headless-theme.md): proposal for an API-only `headless` theme
 - [planning/naming-conventions.md](planning/naming-conventions.md): naming decisions (`qs` prefix across the product) and the rename list for the migration release
 - [planning/ticket-id-exceptions.md](planning/ticket-id-exceptions.md): where ticket IDs may stay outside the roadmaps, by exact location and value
-- [planning/sa581-slice3-coverage-evidence.md](planning/sa581-slice3-coverage-evidence.md): SA581 slice-3 gate-script split-control coverage evidence
-- [planning/sa581-slice4-coverage-evidence.md](planning/sa581-slice4-coverage-evidence.md): SA581 slice-4 gate-script split-control coverage evidence
+- [planning/sa581-slice3-coverage-evidence.md](planning/sa581-slice3-coverage-evidence.md): slice-3 gate-script split-control coverage evidence
+- [planning/sa581-slice4-coverage-evidence.md](planning/sa581-slice4-coverage-evidence.md): slice-4 gate-script split-control coverage evidence
 - [planning/module-extension-standardization.md](planning/module-extension-standardization.md): one extension model for modules: settings, templates, base classes and a per-module extension class
 - [planning/saas-organization-policy-discovery.md](planning/saas-organization-policy-discovery.md): caller matrix and first-creation contract for SaaS organizations
 - [others/e2e-performance-analysis.md](others/e2e-performance-analysis.md): parallel E2E run-time analysis and the warm Poetry cache follow-up
-- [others/validation-lanes-baseline.md](others/validation-lanes-baseline.md): `make ci`, e2e, quality and release-gate timing baseline (2026-12-07) and the re-measure procedure for the Track 2 tickets (SA605, SA607, SA609–SA615)
+- [others/validation-lanes-baseline.md](others/validation-lanes-baseline.md): `make ci`, e2e, quality and release-gate timing baseline (2026-12-07) and the re-measure procedure for the validation-lane tickets
 
 ## Audits (open findings only; not authoritative)
 - [arch-audit.md](others/arch-audit.md), [tech-audit.md](others/tech-audit.md), [coherence-audit.md](others/coherence-audit.md)

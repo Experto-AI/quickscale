@@ -124,7 +124,7 @@ def _capture_managed_file_hashes_after_apply(
     """Thin wrapper delegating to core step body (AF6 Phase 2).
 
     Returns the :class:`StepOutcome` from the core step body.
-    SA18.9 made this a fail-hard step — `quickscale apply` will abort
+    This is a fail-hard step — `quickscale apply` will abort
     when the outcome carries ``success=False``.
     """
 
@@ -235,7 +235,7 @@ def _build_project_state_snapshot(
                 theme=qs_config.project.theme,
                 project_contract=_quickscale_core.__version__,
                 # A fresh generation carries the current templates, so it has
-                # adopted every declared step (SA207).
+                # adopted every declared step.
                 adopted_contract_steps=declared_adoption_step_ids(embedded_modules),
                 created_at=timestamp,
                 last_applied=timestamp,
@@ -245,12 +245,12 @@ def _build_project_state_snapshot(
     else:
         new_state = copy.deepcopy(existing_state)
         new_state.project.last_applied = timestamp
-        # SA10.1: project_contract is generation-vintage evidence.
+        # project_contract records generation-vintage evidence.
         # Fresh states set it from the current version (above).
         # Existing states preserve whatever they already have — legacy
-        # projects that predate SA10.1 keep None (unknown vintage)
-        # so future SA10.2 can distinguish "already on this contract"
-        # from "unknown — needs manual adoption review".
+        # projects written before that field existed keep None (unknown
+        # vintage) so a later adoption check can distinguish "already on
+        # this contract" from "unknown — needs manual adoption review".
 
     for module_name in embedded_modules:
         if module_name not in qs_config.modules:
@@ -386,7 +386,7 @@ def _refresh_regeneration_snapshot(ctx: Any) -> None:
 
 
 def _load_legacy_ledger_state(project_path: Path) -> QuickScaleState | None:
-    """Read a pre-SA317 ledger's embedded applied-state section, if present.
+    """Read a legacy ledger's embedded applied-state section, if present.
 
     New ledgers carry no state.  This compatibility read exists once to
     migrate an apply that was interrupted by a previous release into
@@ -466,7 +466,7 @@ def _merge_legacy_recovery_state(
 ) -> QuickScaleState | None:
     """Overlay a legacy ledger snapshot onto authoritative state once.
 
-    Only pre-SA317 ledgers reach this path.  The merged state is materialized
+    Only legacy ledgers reach this path.  The merged state is materialized
     into ``state.yml`` under the lock, after which the ledger is a pointer.
     A module whose directory no longer exists is not resurrected from the
     legacy snapshot (for example after ``quickscale remove``).
@@ -490,7 +490,7 @@ def _merge_legacy_recovery_state(
     for module_name, module_state in legacy_state.modules.items():
         merged_state.modules[module_name] = copy.deepcopy(module_state)
 
-    # Keep the newer record per path: an interrupted pre-SA317 run may have
+    # Keep the newer record per path: an interrupted legacy run may have
     # captured hashes after the last state.yml write, while a remove/apply may
     # have refreshed records after the legacy snapshot.
     for path, record in legacy_state.managed_files.items():

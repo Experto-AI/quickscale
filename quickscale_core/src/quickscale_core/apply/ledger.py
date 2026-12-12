@@ -4,7 +4,7 @@ The recovery ledger is a YAML file (``.quickscale/apply-recovery.yml``) that
 records *where an interrupted apply stopped*: the resume checkpoint, the git
 index checkpoint captured at the post-embed boundary, and optional diagnostic
 step-progress entries keyed by the stable
-:data:`~quickscale_core.apply.step.APPLY_STEPS` step ids.  Since SA347 it also
+:data:`~quickscale_core.apply.step.APPLY_STEPS` step ids.  It also
 carries the optional canonical apply-intent identity
 (:class:`~quickscale_core.apply.intent.ApplyIntentRecord`) for the pre-effect
 resume gate to compare before a completed prefix is reused.
@@ -24,7 +24,7 @@ Design invariants
   is no silent degradation.  Ledgers written before the single-owner change
   still load: this parser ignores their old applied-state section.  The CLI
   reads that section once, outside this module, only to migrate an interrupted
-  pre-SA317 apply into ``state.yml``.
+  legacy apply into ``state.yml``.
 * **state.yml is a separate concern.**  The ``step_progress`` section only
   exists in the recovery ledger; the canonical ``state.yml`` schema is never
   extended with recovery-only fields.
@@ -291,7 +291,7 @@ class RecoveryLedger:
             both are treated as valid.  **Diagnostic-only.**
         intent: Optional canonical apply-intent identity
             (:class:`~quickscale_core.apply.intent.ApplyIntentRecord`).
-            Absent in pre-SA347 ledgers; retained across checkpoints and
+            Absent in ledgers written before the apply-intent identity; retained across checkpoints and
             removed with the ledger on completion.  It binds the completed
             prefix to the desired configuration; it is not applied state.
         docker_evidence: Optional versioned evidence identifying the live
@@ -548,7 +548,7 @@ def _parse_ledger(raw: Any) -> RecoveryLedger:
     if raw_rc is not None:
         resume_checkpoint = _parse_resume_checkpoint(raw_rc)
 
-    # --- Optional apply-intent identity (SA347, absent in older ledgers) -
+    # --- Optional apply-intent identity (absent in older ledgers) ---
     intent: ApplyIntentRecord | None = None
     if "intent" in raw:
         try:

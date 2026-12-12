@@ -2850,7 +2850,7 @@ class TestOneStationFixtureProjection:
 
 
 # =========================================================================
-# SA623 - verify publish-only steps and the publish publication allowlist
+# Publish-only steps and the publish publication allowlist
 # =========================================================================
 
 

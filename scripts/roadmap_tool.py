@@ -6,7 +6,8 @@ The roadmap stays the place people read the schedule. ``check`` runs the
 structural controls that used to live in
 ``quickscale_core/tests/test_roadmap_consistency.py``. ``check-audits``
 cross-checks each audit's open finding and gap slugs against the task bodies
-and the Deferred table. ``ready [--json]``
+and the Deferred table. ``check-ids`` enforces the ticket-ID placement rule
+across the tracked tree. ``ready [--json]``
 reports each track's written queue head, whether it can start, its open
 dependencies, RUNNING/IDLE evidence and overlaps from exact Files/Ownership
 paths. A track is RUNNING when the roadmap records its progress, or when its
@@ -37,6 +38,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 
 from _roadmap_audits import check_audits
+from _roadmap_ids import check_ids
 from _roadmap_state import (
     NO_UPSTREAM,
     TRACKS,
@@ -418,6 +420,11 @@ def main(argv: list[str] | None = None) -> int:
         parents=[common],
         help="cross-check audit finding slugs against the roadmap",
     )
+    subparsers.add_parser(
+        "check-ids",
+        parents=[common],
+        help="enforce ticket-ID placement across the tracked tree",
+    )
     ready_parser = subparsers.add_parser("ready", parents=[common], help="report track readiness")
     ready_parser.add_argument("--json", action="store_true", help="emit JSON")
     ready_parser.add_argument("--base", help="integration branch track worktrees compare with")
@@ -439,6 +446,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "check-audits":
             check_audits(text, upstream=upstream, upstream_texts=upstream_texts)
             print("roadmap audit links: ok")
+            return 0
+        if args.command == "check-ids":
+            check_ids(tracked_files(ROOT))
+            print("roadmap ticket ids: ok")
             return 0
         if args.command == "ready":
             worktrees = list_worktrees(ROOT)

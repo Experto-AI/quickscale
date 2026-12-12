@@ -1,4 +1,4 @@
-"""Behavioural tests for scripts/run_unit_sections.sh, `make test-unit`'s fan-out (SA607)."""
+"""Behavioural tests for scripts/run_unit_sections.sh, `make test-unit`'s fan-out."""
 
 from __future__ import annotations
 

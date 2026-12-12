@@ -158,7 +158,7 @@ FRESH_FIRST_COPY_MISSING_DIRS = ("frontend/src/pages",)
 FRESH_FIRST_MERGED_ROOT_FILES = ("pyproject.toml", "frontend/package.json")
 
 
-# The showcase_react theme's project-owned design layer (SA214 slice d). The
+# The showcase_react theme's project-owned design layer. The
 # migration ports the donor's design into this layer; upgrades and applies
 # never overwrite it, and it is the one design source for React and the
 # Django-rendered shell.
@@ -204,7 +204,7 @@ FRESH_FIRST_PROTECTED_ROOT_FILES = (
 )
 
 
-# ---- Donor-file classification inventory (SA214 slice b) ----
+# ---- Donor-file classification inventory ----
 # Every donor file lands in exactly one migration class. Build artifacts are
 # never carried between trees and are pruned from the donor walk; the tuples
 # below are path rules, not copy targets.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Concurrent section fan-out for `make test-unit` (SA607).
+# Concurrent section fan-out for `make test-unit`.
 #
 # Usage (from the repository root, normally through `make test-unit`):
 #   PYTHON='poetry run python' \

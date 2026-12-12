@@ -607,10 +607,10 @@ def _execute_apply_steps_locked(
     )
 
     # A deferred manual check must be satisfied by the writes above before
-    # any destructive or remote operation runs (SA336c).  A confirmation run
+    # any destructive or remote operation runs.  A confirmation run
     # proceeds by design and reports the failure without recording it; a
     # plain run stops here, while --acknowledge-contract-vintage keeps its
-    # one-invocation preflight bypass (SA336c4).  The final recorder verifies
+    # one-invocation preflight bypass.  The final recorder verifies
     # again after the run.
     _context._enforce_post_write_adoption(ctx)
 

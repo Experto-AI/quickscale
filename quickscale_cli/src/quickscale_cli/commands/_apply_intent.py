@@ -1,4 +1,4 @@
-"""Pre-effect apply-intent binding and resume refusal (SA347b).
+"""Pre-effect apply-intent binding and resume refusal.
 
 The recovery ledger records *where* an interrupted apply stopped.  This module
 owns the *what*: the canonical intent gate that binds a fresh invocation before
@@ -65,7 +65,7 @@ def enforce_apply_intent(
 ) -> None:
     """Bind the current invocation's intent or refuse an incompatible resume.
 
-    A ledger without an intent is a pre-SA347 cursor and cannot be verified;
+    A ledger without an intent cannot be verified;
     a ledger with a different digest recorded a different desired
     configuration or execution choice.  Both refuse before any effect unless
     the operator explicitly discards the recovery.
@@ -236,7 +236,7 @@ def enforce_pending_recovery_before_regeneration(ctx: ApplyContext) -> None:
 def enforce_legacy_recovery_before_refresh(ctx: ApplyContext) -> None:
     """Refuse an unidentified legacy ledger before its snapshot migration.
 
-    The post-lock refresh materializes a pre-SA317 ledger snapshot into
+    The post-lock refresh materializes a legacy ledger snapshot into
     ``state.yml``.  A legacy ledger has no intent to check, so the authoritative
     gate cannot authorize that write; this read-only preflight refuses it
     before the refresh and leaves applied state byte-identical.  With an
