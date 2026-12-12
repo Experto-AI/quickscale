@@ -230,7 +230,6 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA574 | Verify a backend’s zero-send result is a delivery failure | 4 | SA569 | Optional |
 | SA576 | Apply Forms public metadata through the packaged hook | 4 | SA573 | Optional |
 | SA616 | Derive the PostHog CSP origins from the configured host, with no fallback | 4 | SA573 | Optional |
-| QST17 | Upgrade the PostHog SDKs and clear dependency alerts | 4 | — | Optional |
 | SA617 | Ship the whole frontend build output in the production image | 1 | — | Optional |
 | SA618 | Keep a project app's applied migrations through the website migration | 1 | — | Optional |
 | QST18 | Key contract steps by release version | 1 | SA488 | Optional |
@@ -990,37 +989,7 @@ integration branch and inspecting its working tree.
 
 - [x] **QST14 — Green the task tier on `v91`. Tier 2-fast, Track 4.**
 
-- [ ] **QST17 — Upgrade the PostHog SDKs and clear dependency alerts. Tier 2-fast, Track 4. Priority: queue head.**
-  After release. **Problem** PostHog SDK Health (2026-12-11) flags both SDKs as outdated. The
-  generated `showcase_react` frontend locks `posthog-js` 1.438.5 (`^1.407.7` in `package.json.j2`;
-  latest 1.458.9), and that version sent more than 20% of the last week's web events. The analytics
-  module caps `posthog = ">=7.33.0,<8.0.0"`, so deployed projects stay on 7.x (7.91.4 observed)
-  while 8.16.1 is current. Separately, the push of `52cd593a5` reported 41 Dependabot alerts on
-  `main` (7 high: undici, dompurify, cross-spawn, zod in the `showcase_react` lockfile; the rest are
-  filelock in `poetry.lock`). `develop` already locks patched versions of all of them, so they
-  should have closed when v0.90 reached `main` (2026-12-12). **Scope** (1) Raise the `posthog-js` floor and
-  refresh the `showcase_react` lockfile to the current 1.x release; keep `posthog-js.d.ts` in step
-  with the options `analytics.ts` passes. (2) Move the module pin to `posthog = ">=8.16.1,<9.0.0"`
-  and refresh `poetry.lock`. Per the 7.x→8.0 migration guide, the client must keep building with
-  keyword arguments after `host` (it does in `services.py`), and the module must not use the
-  removed `gzip`, `capture_mode` or `CaptureV1Error`, or `alias()` without a `distinct_id`. Record
-  the 8.x defaults that change captured data: the Django middleware drops the query string from
-  `$current_url` (8.9.0), reads `X-PostHog-*` tracing headers by default, and treats an empty
-  `distinct_id` as missing. Decide whether the module keeps or opts out of each, and test the choice.
-  (3) List the open Dependabot alerts
-  (`gh api repos/Experto-AI/quickscale/dependabot/alerts?state=open`) and fix any that remain at
-  their lockfile. (4) `quickscale update` moves existing projects to `posthog` 8.x through its
-  `poetry lock` refresh, but never touches the user-owned `frontend/pnpm-lock.yaml` or
-  `frontend/package.json`. Add a CHANGELOG upgrade note telling existing projects to run
-  `pnpm update posthog-js` in `frontend/` and redeploy. **Files** `quickscale_modules/analytics/pyproject.toml`,
-  `quickscale_modules/analytics/src/quickscale_modules_analytics/services.py`, `poetry.lock`,
-  `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/package.json.j2`,
-  its `pnpm-lock.yaml` and `src/posthog-js.d.ts`. Coordinate with SA616, which owns the PostHog CSP
-  origins. **Acceptance** A generated project resolves `posthog-js` ≥ the current 1.x release and
-  `posthog` 8.x; the analytics module tests and the generated frontend build and tests pass; capture
-  with a configured key still sends one event with the expected distinct ID and properties; no
-  Dependabot alert stays open on `main`; the CHANGELOG carries the existing-project web upgrade step. **Dependencies** none. **Gate** Task tier with the
-  analytics module suite and the generated-frontend checks.
+- [x] **QST17 — Upgrade the PostHog SDKs and clear dependency alerts. Tier 2-fast, Track 4.**
 
 - [ ] **SA530 — Validate Forms answers through the scalar field contract. Tier 2-full, Track 4.**
   After release. **Ownership** Forms field schema and HTML/JSON submission normalization. **Scope
@@ -1205,14 +1174,14 @@ integration branch and inspecting its working tree.
   `connect-src`, plus `worker-src 'self' blob: data:` for session replay. It advises against
   stricter lists because "the exact subdomains may change". Behind a reverse proxy, only the
   proxy's own domain is needed, with `ui_host` set to the PostHog app host. SDK conformance gaps
-  found in the same review: `capture_event`'s `TypeError` retry `capture(distinct_id, event,
-  payload)` cannot work on the `capture(event, **kwargs)` signature of SDK 6 and later, and it is
-  itself a fallback. Server-side anonymous IDs (`anonymous:<hex>`) create person profiles; the docs
+  found in the same review: `capture_event`'s former `TypeError` retry could not work on the
+  `capture(event, **kwargs)` signature of SDK 6 and later; the PostHog SDK upgrade removed that
+  retry and raised the Python pin to 8.x, so neither remains an open gap here. Server-side anonymous IDs (`anonymous:<hex>`) create person profiles; the docs
   mark such events personless (`process_person_profile: False`). The browser `posthog.init` omits
   the recommended `defaults` snapshot, and `capture_pageview: true` records only the first load, not
-  client-side React route changes (`'history_change'`). The docs now cover the Python SDK 8.x; the
-  module pins `<8`. Verified fine: the client is built in `ready()` (gunicorn does not preload), and
-  SDK 7.91 registers its own exit flush.
+  client-side React route changes (`'history_change'`). The docs now cover the Python SDK 8.x, which the
+  module now pins. Verified fine: the client is built in `ready()` (gunicorn does not preload), and
+  the SDK registers its own exit flush.
   **Slices** (dispatch one at a time):
   (a) **Plan and decide**: a read-only Adaptive-mini cycle that writes a **Plan** block into this
   ticket and stops for the user's decision; no code. Present each option plainly with its
