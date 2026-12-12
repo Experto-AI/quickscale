@@ -33,8 +33,9 @@ class AnalyticsClient(Protocol):
 
     def capture(
         self,
-        distinct_id: str,
         event: str,
+        *,
+        distinct_id: str,
         properties: dict[str, Any] | None = None,
         **kwargs: Any,
     ) -> Any: ...
@@ -250,7 +251,14 @@ def capture_event(
     module names its own event; rule 23's listed exception keeps it
     best-effort, because a vendor outage must not fail a request.
     """
-    if not distinct_id or not event or not is_analytics_active():
+    # A blank distinct ID never captures: the 8.x SDK would otherwise treat
+    # it as missing, synthesize a personless ID, and send the event under it.
+    if (
+        not distinct_id
+        or not distinct_id.strip()
+        or not event
+        or not is_analytics_active()
+    ):
         return
 
     capture = getattr(_ANALYTICS_CLIENT, "capture", None)
@@ -260,15 +268,6 @@ def capture_event(
     payload = dict(properties or {})
     try:
         capture(distinct_id=distinct_id, event=event, properties=payload)
-    except TypeError:
-        try:
-            capture(distinct_id, event, payload)
-        except Exception:
-            logger.warning(
-                "QuickScale analytics failed to capture event '%s'.",
-                event,
-                exc_info=bool(settings.DEBUG),
-            )
     except Exception:
         logger.warning(
             "QuickScale analytics failed to capture event '%s'.",
