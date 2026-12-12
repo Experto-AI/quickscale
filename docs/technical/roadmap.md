@@ -267,15 +267,15 @@ Track 1: — ► — ► SA573 → SA488 … QST19
 Track 2: — ► — ► QST9 → SA528 … QST22
 Track 3: — ► — ► SA489 → SA514 … SA525
 Track 4: — ► — ► QST17 → SA530 … SA616
-Next ready work: SA573 (Track 1), QST9 (Track 2), QST17 (Track 4)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA573 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 2 | QST9 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 1 | SA573 | in progress in `quickscale-wt-track1` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 2 | QST9 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA489 | no: SA573 | no: waits for SA573 | task tier | into `v91` after review, serialized queue | SA573 |
-| 4 | QST17 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 4 | QST17 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 Track 4's SA530 WIP checkpoint (`ad03915a4`, no delta found) waits on `archive/sa530-wip-checkpoint`.
 
@@ -393,7 +393,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 - [ ] **SA573 — Re-verify post-release update delivery on migrated vintages. Tier 2-full, Track 1.**
   After release. **Ownership** disposable fixtures from both migration shapes and installed-version
   update proof. **Scope and acceptance** Apply the supported version upgrade and sealed update to
-  both migrated v0.90 fixtures, using the site inventories in the [M5 intake rehearsal](../planning/migrations/v0.90-candidate.md#candidate-fixture-rehearsal-v090) and a sealed candidate with
+  both migrated v0.90 fixtures, using the site inventories recovered in [sa573-post-release-update-evidence.md](../planning/sa573-post-release-update-evidence.md#baseline-shapes) and a sealed candidate with
   an observable module or managed-output change. Verify the new behavior after a normal redeploy,
   compare user-owned files before and after, and run status for managed drift. Use these fixtures
   as the baseline for SA488 and the deferred site-facing batches. Flag any site edit that defeats
@@ -402,6 +402,13 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   Save the baseline and candidate SHAs, artifact provenance, redeploy and status commands,
   ownership comparisons and observed behavior. Dependent tasks reuse both fixture shapes and
   rerun the affected assertions against their own candidate when claiming D1 delivery.
+  **Progress (2026-12-12):** bounded slice delivered — two-shape migrated-fixture sealed-update
+  probe and interim evidence in [sa573-post-release-update-evidence.md](../planning/sa573-post-release-update-evidence.md)
+  on product base `4ae563e5e` plus the probe identified in that record. Task stays open.
+  **Closure criteria:** the remainder in that evidence record — real site copies with overlays,
+  real 0.90→candidate trees with repin/lock and wiring regeneration, published-seal transport,
+  Docker redeploy with served behavior, and drift-free status on the real fixtures.
+  **Resume:** read the evidence record first; it names the baseline SHAs and the local-bare technique.
 
 - [ ] **SA551 — Cache full-page and fragment responses by their actual variants. Tier 2-fast, Track 1.**
   After release. **Ownership** kit htmx and cache helpers. **Scope and acceptance** Vary on every
