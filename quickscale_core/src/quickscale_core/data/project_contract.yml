@@ -2626,3 +2626,28 @@ steps:
     title: "Carry the split orgs admin organization-scope resolver"
     adoption_steps:
       - "Update the embedded orgs module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the organization-scope resolution helpers move from the admin module into a private `_admin_scope` sibling, while `admin.py` keeps every public admin class and form and re-exports every moved helper, so existing imports and behavior are unchanged. The check reads the shipped private module, so a core pin alone does not mark a stale checkout adopted. No project-side file edit is needed."
+
+  - id: posthog-frontend-sdk-refresh-2026-12
+    class: manual
+    content_check:
+      targets:
+        - path: "frontend/package.json"
+          contains: "\"posthog-js\": \"^1.458.9\""
+        - path: "frontend/pnpm-lock.yaml"
+          contains: "specifier: ^1.458.9"
+    minimum: "0.91.0"
+    title: "Adopt the refreshed PostHog browser SDK"
+    adoption_steps:
+      - "Compare and manually adopt the current frontend/package.json: the `posthog-js` floor is `^1.458.9`, so a fresh install resolves the current 1.x browser SDK instead of the older locked release. Then run `pnpm update posthog-js` in `frontend/` so `frontend/pnpm-lock.yaml` resolves that release, and commit both user-owned files. Only then run `quickscale update` (or `quickscale apply` when no modules are embedded) from that clean tree: a plain run refuses while either target still fails, and neither command rewrites the user-owned frontend manifest or lockfile. Confirm `pnpm install --frozen-lockfile` and `pnpm audit` pass, and rebuild the frontend (`pnpm build`) before redeploying."
+
+  - id: analytics-blank-distinct-id-never-captures
+    class: manual
+    content_check:
+      requires_modules: [analytics]
+      path: "modules/analytics/src/quickscale_modules_analytics/services.py"
+      contains: "not distinct_id.strip()"
+    minimum: "0.91.0"
+    title: "Adopt the analytics blank-distinct-ID capture guard"
+    adoption_steps:
+      - "Update the embedded analytics module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded): `capture_event` never captures a blank distinct ID, so the PostHog 8.x SDK cannot synthesize a personless ID for an excluded or malformed caller and send the event under it. The same update refreshes the project's Poetry lock to the module's `posthog` 8.x pin. The check reads the shipped capture guard, so a stale embedded copy leaves the step outstanding. No other project-side file edit is needed."
+      - "The module installs no PostHog Django middleware in either enabled state, so the other two 8.x middleware defaults — dropping the query string from `$current_url` and reading `X-PostHog-*` tracing headers by default — do not apply to the shipped capture path; a project that wires PostHog's Django middleware itself takes those defaults from the SDK."

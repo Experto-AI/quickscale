@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
+import posthog
 import pytest
 from django.contrib.auth import get_user_model
 from django.contrib.sessions.middleware import SessionMiddleware
@@ -74,30 +75,15 @@ class BrokenShutdownClient(DummyClient):
         raise RuntimeError("boom")
 
 
-class LegacySignatureCaptureClient:
-    """Client exposing the legacy positional capture signature only."""
-
-    def __init__(self) -> None:
-        self.disabled = False
-        self.calls: list[tuple[str, str, dict[str, Any]]] = []
-
-    def capture(self, *args: Any, **kwargs: Any) -> None:
-        if kwargs:
-            raise TypeError("legacy positional signature")
-        distinct_id, event, properties = args
-        self.calls.append((distinct_id, event, properties))
-
-
-class BrokenLegacyCaptureClient:
-    """Client whose keyword and positional capture paths both fail."""
+class TypeErrorCaptureClient:
+    """Client whose capture path raises TypeError, as a mismatched SDK would."""
 
     def __init__(self) -> None:
         self.disabled = False
 
     def capture(self, *args: Any, **kwargs: Any) -> None:
-        if kwargs:
-            raise TypeError("legacy positional signature")
-        raise RuntimeError("capture failed")
+        del args, kwargs
+        raise TypeError("unexpected keyword argument")
 
 
 class BrokenCaptureClient:
@@ -267,6 +253,7 @@ def test_configure_analytics_client_initializes_posthog_client() -> None:
     assert client.kwargs["project_api_key"] == "test-posthog-key"
     assert client.kwargs["host"] == "https://eu.i.posthog.com"
     assert client.kwargs["sync_mode"] is False
+    assert client.kwargs["disabled"] is False
     assert client.kwargs["disable_geoip"] is True
 
 
@@ -646,27 +633,10 @@ def test_capture_event_ignores_non_callable_client_capture() -> None:
         )
 
 
-def test_capture_event_falls_back_to_legacy_positional_signature() -> None:
-    """Legacy PostHog client signatures should still receive event payloads."""
-    client = LegacySignatureCaptureClient()
-    services._ANALYTICS_CLIENT = client
+def test_capture_event_logs_client_type_errors(caplog) -> None:
+    """A client rejecting the keyword capture call is logged, never retried positionally."""
+    services._ANALYTICS_CLIENT = TypeErrorCaptureClient()
 
-    with patch(
-        "quickscale_modules_analytics.services.is_analytics_active",
-        return_value=True,
-    ):
-        services.capture_event(
-            distinct_id="session:abc",
-            event="legacy_event",
-            properties={"source": "test"},
-        )
-
-    assert client.calls == [("session:abc", "legacy_event", {"source": "test"})]
-
-
-def test_capture_event_logs_when_legacy_fallback_fails(caplog) -> None:
-    """Legacy fallback failures should be logged and swallowed."""
-    services._ANALYTICS_CLIENT = BrokenLegacyCaptureClient()
     caplog.set_level(logging.WARNING, logger=services.__name__)
 
     with patch(
@@ -680,6 +650,40 @@ def test_capture_event_logs_when_legacy_fallback_fails(caplog) -> None:
         )
 
     assert "failed to capture event 'broken_event'" in caplog.text
+
+
+@pytest.mark.parametrize("distinct_id", ["", "   ", "\t\n"])
+def test_capture_event_never_captures_blank_distinct_id(distinct_id: str) -> None:
+    """Blank distinct IDs stay uncaptured instead of becoming personless 8.x events."""
+    client = DummyClient()
+    services._ANALYTICS_CLIENT = client
+
+    with patch(
+        "quickscale_modules_analytics.services.is_analytics_active",
+        return_value=True,
+    ):
+        services.capture_event(
+            distinct_id=distinct_id,
+            event="custom_event",
+            properties={"source": "test"},
+        )
+
+    assert client.captures == []
+
+
+def test_installed_posthog_sdk_matches_the_pinned_capture_surface() -> None:
+    """The installed 8.x SDK takes sync_mode/disabled/disable_geoip as keywords after host."""
+    init_parameters = inspect.signature(posthog.Posthog.__init__).parameters
+    for name in ("sync_mode", "disabled", "disable_geoip"):
+        assert init_parameters[name].kind is inspect.Parameter.KEYWORD_ONLY
+
+    capture_parameters = inspect.signature(posthog.Posthog.capture).parameters
+    parameter_names = [name for name in capture_parameters if name != "self"]
+    assert parameter_names[0] == "event"
+    assert "distinct_id" in capture_parameters or any(
+        parameter.kind is inspect.Parameter.VAR_KEYWORD
+        for parameter in capture_parameters.values()
+    )
 
 
 def test_capture_event_logs_generic_client_errors(caplog) -> None:
