@@ -468,7 +468,8 @@ current release file.
 
 Each validation tier gets one make target with the tier's name: `check-change`, `check-task` and
 `check-release`. The tiers validate the tree only. Seal freshness is a publish step, not a
-validation lane. QST20 adds the targets. QST21 points the intake, the policy docs and the publish
+validation lane, and neither is the pre-tag check `make release-tag-check` (from `v90`), which asks
+"may this commit be tagged now?". QST20 adds the targets. QST21 points the intake, the policy docs and the publish
 procedure at them, then deletes `release-gate`. Repository gates keep their own targets: grouping
 them is out of scope.
 
@@ -513,7 +514,11 @@ them is out of scope.
   `check-module-seals` step in hosted `verify.yml`. If `ci-github` runs the seal check locally
   when `HEAD` is a tag, `check-release` drops that lane. Measured on `0.90.0`, the seal check
   takes 608 s of `release-gate`'s roughly 39 minutes; QST15 speeds up the publish step itself.
-  (4) Add a "Validation tiers" group at the top of `make help` listing the three targets. Keep
+  `release-tag-check` also stays out, and `check-release` never calls it: its verdict depends on the
+  remote (a green hosted run on the exact commit, the seals, and the TestPyPI and PyPI projects),
+  not only on the tree. Keep its name and its script; do not fold it into a `check-<tier>` target.
+  (4) Add a "Validation tiers" group at the top of `make help` listing the three targets, and a
+  "Release steps" group after it listing `release-check-module-seals` and `release-tag-check`. Keep
   `check-fast`, `check`, `ci`, `ci-e2e` and `ci-github` as they are: they are the parts the tier
   targets run and the commands for debugging one stage. **Files** `Makefile`,
   `scripts/check_fast.py` and `scripts/test_check_fast.py`, `scripts/ci_github.sh` and
@@ -526,9 +531,11 @@ them is out of scope.
   - `check-release` with any scoping variable or section flag exits 2.
   - `scripts/test_ci_github.py` fixes `check-release`'s lane list to the `ci-github` lanes plus
     the closeout lanes that were not covered.
+  - A test proves that no tier target runs `release-tag-check` or `release-check-module-seals`.
   - `make check-gate-parity` and `make check-ci-gate-generation` are current.
 
-  **Dependencies** SA397 (after release). `ci-github`, `scripts/ci_github.sh` and
+  **Dependencies** SA397 (after release), and a v90 merge that carries `release-tag-check`
+  (`scripts/release_tag_check.sh`, `scripts/check_index_projects.py` and their tests). `ci-github`, `scripts/ci_github.sh` and
   `scripts/test_ci_github.py` reached `v91` in the v90 merge of 2026-12-12. In that merge the
   `stale-venvs` lane runs `make check-workspace-environments`, and
   `scripts/ci_docker_build_test.sh` stages wheels through `prepare_publish.py`. **Gate** Release tier (`Makefile` and shared CI
@@ -551,7 +558,10 @@ them is out of scope.
   exception "exclude `release-gate` until stamped", because `check-release` never reads seals.
   Seal freshness becomes an explicit publish step rather than part of the gate: the Phase 1
   seal-state probe stays as written, and Phase 5 runs `make release-check-module-seals` after
-  sealing and before the push. Correct `release_gates_policy.md` § Publish-Path Gate Coverage,
+  sealing and before the push. Phase 6 step 5 keeps `make release-tag-check` immediately before the
+  tag is created, on the commit being tagged: it is what enforces "a green hosted run finishes the
+  release tier" for that commit. List the order once: `check-release`, push, green hosted run,
+  `release-tag-check`, tag. Correct `release_gates_policy.md` § Publish-Path Gate Coverage,
   which names `make release-gate` as a manual entry for seals. Keep
   `_QS_E2E_INTEGRATION_REF=<release-branch>` if `check-release` still reads it.
   (4) Delete the `release-gate` target, `SKIP_STEPS_COVERED_BY_CI_E2E` and the tests that fix
@@ -569,7 +579,9 @@ them is out of scope.
   - Outside the history files, the grep finds `release-gate` and the skip flag nowhere.
   - The intake lists one command per tier, and it agrees with the tier table in
     `validation_policy.md`.
-  - The publish procedure names a single local release command.
+  - The publish procedure names a single local validation command, `make check-release`. The only
+    other checks it names are the publish steps `release-check-module-seals` and
+    `release-tag-check`.
   - `make check-ci-gate-generation` is current.
 
   **Dependencies** QST20. **Gate** Release tier (`Makefile` change): `make check-release`, then
