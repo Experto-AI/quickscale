@@ -874,6 +874,15 @@ has no base commit, and the module-seal check runs only there. `make release-tag
 `HEAD` under both a new-tag and a moved-tag event, and refuses a dirty tree, stale version
 metadata, or a commit whose own hosted CI run is not green. It never touches a tag.
 
+It also refuses a distribution that has no project on TestPyPI or PyPI yet, because Trusted
+Publishing cannot create one without a pending publisher. An index accepts one pending publisher per
+workflow and environment, so when exactly one project is new, register it and confirm with
+`make release-tag-check PENDING_PUBLISHERS="pypi:<name>"`. When several are new, upload all but one
+manually once and add a publisher in each project's settings: owner `Experto-AI`, repository
+`quickscale`, workflow `publish.yml`, environment `testpypi` or `pypi`. If the upload still fails
+there, fix the publisher and use **Re-run failed jobs** on the same run: it reuses the verified
+files, while moving the tag would rebuild them.
+
 ```bash
 cd <repository-root> && \
 make release-tag-check && \

@@ -35,6 +35,10 @@ def repo(tmp_path: Path) -> Path:
     (scripts / "check_module_seals.py").write_text(
         'import os\nraise SystemExit(int(os.environ.get("STUB_SEALS", "0")))\n', encoding="utf-8"
     )
+    (scripts / "check_index_projects.py").write_text(
+        'import os\nraise SystemExit(int(os.environ.get("STUB_PROJECTS", "0")))\n',
+        encoding="utf-8",
+    )
     _git(root, "init", "-q")
     _git(root, "config", "user.name", "Test")
     _git(root, "config", "user.email", "test@example.com")
@@ -83,6 +87,7 @@ def test_ready_commit_passes_and_no_tag_is_created(repo: Path) -> None:
         ({"STUB_CI": ""}, "Green hosted CI run"),
         ({"STUB_VERSION": "1"}, "Version metadata"),
         ({"STUB_SEALS": "1"}, "Module seals"),
+        ({"STUB_PROJECTS": "1"}, "Projects exist on TestPyPI and PyPI"),
     ],
 )
 def test_each_failed_check_blocks_the_tag(repo: Path, stubs: dict[str, str], failure: str) -> None:

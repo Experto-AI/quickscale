@@ -5,6 +5,7 @@
 # its event has no base commit, and the module-seal check runs only there.  A
 # green branch run therefore does not prove the tag run.  Read-only: this
 # never creates, moves or pushes a tag.  Needs `gh` and network access.
+# PENDING_PUBLISHERS confirms a new project (see check_index_projects.py).
 #
 # Every check runs even after one fails.  Exit 0 only when all pass.
 set -uo pipefail
@@ -68,6 +69,7 @@ check "Version metadata matches VERSION" env PYTHON="$("${PY[@]}" -c 'import sys
 check "Commit testimony, new-tag event" tag_event_testimony "$(printf '0%.0s' {1..40})"
 check "Commit testimony, moved-tag event" tag_event_testimony "$(printf 'f%.0s' {1..40})"
 check "Module seals" "${PY[@]}" scripts/check_module_seals.py
+check "Projects exist on TestPyPI and PyPI" "${PY[@]}" scripts/check_index_projects.py
 
 if [ "${#failed[@]}" -gt 0 ]; then
     echo "✗ Do not push tag $version: ${#failed[@]} check(s) failed." >&2
