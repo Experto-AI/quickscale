@@ -1,6 +1,6 @@
 [project]
 name = "quickscale-ui"
-version = "0.90.0"
+version = "0.91.0"
 description = "QuickScale UI kit: component classes, template tags and Alpine widgets"
 requires-python = ">=3.14,<3.15"
 readme = "README.md"
