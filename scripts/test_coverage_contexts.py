@@ -153,6 +153,10 @@ def test_coverage_recipe_rejects_low_file(context: str, low: bool, tmp_path: Pat
         "PYTHON3",
         "PGHOST",
         "PGPORT",
+        # A caller's coverage-gate report file and `make ci-github` stage
+        # trace (check_ci_locally.sh) must not receive the fixture's result.
+        "_QS_COVERAGE_GATE_STATUS",
+        "_QS_CI_STAGE_TRACE",
     ):
         env.pop(key, None)
     env.update(

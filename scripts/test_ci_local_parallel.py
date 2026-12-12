@@ -165,6 +165,18 @@ with event_log.open("a", encoding="utf-8") as stream:
 time.sleep(delay)
 with event_log.open("a", encoding="utf-8") as stream:
     stream.write(f"END {target} {os.getpid()}\n")
+failed_node = os.environ.get("FAKE_CI_FAILED_NODE")
+if target == "test-cov" and failed_node:
+    cache = Path(".pytest_cache/v/cache/lastfailed")
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text('{"%s": true}' % failed_node, encoding="utf-8")
+gate_status = os.environ.get("_QS_COVERAGE_GATE_STATUS")
+if target == "test-cov" and gate_status:
+    # The real recipe writes `passed` only when the coverage policy passed.
+    default = "failed" if target in failures else "passed"
+    Path(gate_status).write_text(
+        os.environ.get("FAKE_CI_COVERAGE_GATE", default) + "\n", encoding="utf-8"
+    )
 sys.exit(1 if target in failures else 0)
 """
 
@@ -276,6 +288,13 @@ def _fake_environment(
         "_QS_BACKUPS_COVERAGE_HANDOFF_TIMEOUT",
         "_QS_CI_STAGE_RESULT_FILE",
         "_QS_CI_PAIRED_RETRY",
+        # `make ci-github` runs this suite inside its static lane, and `make
+        # retry` inside a replay: their strictness, stage trace, coverage-gate
+        # report and recording suppression must not reach the fixture.
+        "_QS_REQUIRE_FRONTEND_LINT",
+        "_QS_CI_STAGE_TRACE",
+        "_QS_COVERAGE_GATE_STATUS",
+        "_QS_RETRY",
         "PYTEST_XDIST_WORKERS",
         "JOBS",
         # A hosted runner's markers would switch the fixture onto the hosted path.
@@ -695,6 +714,28 @@ def test_failure_injection_does_not_touch_the_caller_retry_record(tmp_path: Path
     assert after == before
 
 
+@pytest.mark.parametrize(
+    ("failures", "reached"),
+    (
+        ("lint", ["install", "static"]),
+        ("", ["install", "static", "coverage", "integration"]),
+    ),
+)
+def test_stage_trace_names_the_stages_a_run_reached(
+    tmp_path: Path, failures: str, reached: list[str]
+) -> None:
+    """`make ci-github` reads the trace to name the stages a failure skipped."""
+    trace = tmp_path / "stages.trace"
+    result = _run_ci(
+        tmp_path,
+        failures=failures,
+        with_integration_runner=True,
+        extra_env={"_QS_CI_STAGE_TRACE": str(trace)},
+    )
+    assert (result.returncode != 0) == bool(failures), result.stdout + result.stderr
+    assert trace.read_text(encoding="utf-8").split() == reached
+
+
 @pytest.mark.parametrize("option", ["-h", "--help"])
 def test_help_skips_registry_and_interpreter_bootstrap(tmp_path: Path, option: str) -> None:
     """Help succeeds even when both the registry and interpreter are unavailable."""
@@ -843,6 +884,21 @@ def test_frontend_lint_skips_when_pnpm_is_absent(tmp_path: Path) -> None:
     assert "Skipping rendered frontend lint (pnpm is not available)." in result.stdout
     assert "Frontend Lint Failed" not in result.stdout
     assert "[10/11] Running coverage checks" in result.stdout
+
+
+def test_required_frontend_lint_fails_when_node_is_absent(tmp_path: Path) -> None:
+    """`make ci-github` requires the hosted frontend lint lane: no skip."""
+    result = _run_ci(
+        tmp_path,
+        parallel="0",
+        missing_tools=("node",),
+        extra_env={"_QS_REQUIRE_FRONTEND_LINT": "1"},
+    )
+
+    assert result.returncode != 0
+    assert "rendered frontend lint needs Node.js" in result.stdout + result.stderr
+    assert "Skipping rendered frontend lint" not in result.stdout
+    assert "[10/11] Running coverage checks" not in result.stdout
 
 
 def test_serial_frontend_lint_failure_blocks_before_database_stages(tmp_path: Path) -> None:
@@ -3081,6 +3137,52 @@ def _copy_stage_recording_repo(tmp_path: Path, *, with_integration_runner: bool 
     ):
         (repo / "quickscale_modules" / module / "tests").mkdir(parents=True, exist_ok=True)
     return repo
+
+
+@pytest.mark.parametrize(
+    ("gate", "replayed"),
+    (
+        # The policy passed: the failing test alone is the retry.
+        ("passed", ["quickscale_core/tests/test_cov.py::test_cov"]),
+        # The policy failed too: the retry must recheck it with the whole stage.
+        ("failed", ["quickscale_core/tests/test_cov.py::test_cov", "make ci ONLY=coverage"]),
+    ),
+)
+def test_coverage_record_keeps_the_stage_when_the_policy_failed(
+    tmp_path: Path, gate: str, replayed: list[str]
+) -> None:
+    """A failing test recorded with a failed coverage policy still replays the policy."""
+    repo = _copy_stage_recording_repo(tmp_path)
+    script = repo / "scripts" / "check_ci_locally.sh"
+    node = "quickscale_core/tests/test_cov.py::test_cov"
+    result = _run_ci(
+        tmp_path,
+        failures="test-cov",
+        args=("--only", "coverage"),
+        script=script,
+        extra_env={"FAKE_CI_FAILED_NODE": node, "FAKE_CI_COVERAGE_GATE": gate},
+    )
+    assert result.returncode != 0, result.stdout + result.stderr
+
+    records = json.loads((repo / ".quickscale" / "last-failures.json").read_text(encoding="utf-8"))[
+        "records"
+    ]
+    assert [record["stage"] for record in records] == ["coverage"]
+    assert [node_id for entry in records[0]["entries"] for node_id in entry["ids"]] == [node]
+    assert bool(records[0].get("always_fallback")) is (gate == "failed")
+
+    replay = subprocess.run(
+        [sys.executable, str(repo / "scripts" / "record_failures.py"), "replay", "--quiet"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert replay.returncode == 0, replay.stderr
+    lines = replay.stdout.splitlines()
+    assert len(lines) == len(replayed)
+    assert "test_cov" in lines[0]
+    assert lines[1:] == replayed[1:]
 
 
 def test_failing_stages_accumulate_and_a_green_retry_clears_them(tmp_path: Path) -> None:

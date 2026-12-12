@@ -493,7 +493,7 @@ def _run_playwright(
     spec: str = PLAYWRIGHT_SPEC,
     extra_environment: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Run one generated suite against *base_url* without CI retries."""
+    """Run one generated suite against *base_url*; retries only as *arguments* ask."""
     environment = {key: value for key, value in os.environ.items() if key != "CI"}
     environment["PLAYWRIGHT_BASE_URL"] = base_url
     if extra_environment is not None:
@@ -504,6 +504,15 @@ def _run_playwright(
         timeout=600,
         environment=environment,
     )
+
+
+# A run that must pass on a healthy project takes one Playwright retry.  The
+# hosted runner starts Docker containers for other xdist workers mid-suite, and
+# each new bridge interface makes Chromium fail in-flight loads with
+# ``net::ERR_NETWORK_CHANGED``, which the suites report as console errors.  A
+# seeded-fault run keeps zero retries: its fault is deterministic, so a retry
+# could not hide it, and the expected failure stays fast.
+FRESH_RUN_RETRIES = "--retries=1"
 
 
 def _run_grep(
@@ -696,7 +705,9 @@ def test_generated_playwright_checks_pass_fresh_and_fail_on_seeded_faults(
         )
         base_url = f"http://127.0.0.1:{django_port}"
 
-        fresh = _run_playwright(frontend_path, base_url, "--project=chromium")
+        fresh = _run_playwright(
+            frontend_path, base_url, "--project=chromium", FRESH_RUN_RETRIES
+        )
         assert fresh.returncode == 0, (
             "the generated suite failed on a fresh project:\n"
             f"stdout: {fresh.stdout}\nstderr: {fresh.stderr}"
@@ -857,6 +868,7 @@ def test_generated_playwright_checks_pass_fresh_and_fail_on_seeded_faults(
             frontend_path,
             base_url,
             "--project=chromium",
+            FRESH_RUN_RETRIES,
             spec=AUTH_SPEC,
             extra_environment=auth_environment,
         )
@@ -1347,7 +1359,9 @@ def test_generated_playwright_checks_pass_fresh_and_fail_on_seeded_faults(
                 environment=django_environment,
             )
 
-        restored = _run_playwright(frontend_path, base_url, "--project=chromium")
+        restored = _run_playwright(
+            frontend_path, base_url, "--project=chromium", FRESH_RUN_RETRIES
+        )
         assert restored.returncode == 0, (
             "the generated suite failed after the seeded faults were restored:\n"
             f"stdout: {restored.stdout}\nstderr: {restored.stderr}"

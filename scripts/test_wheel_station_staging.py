@@ -9,8 +9,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-import yaml
-
 SCRIPTS = Path(__file__).resolve().parent
 WRAPPER = SCRIPTS / "provision_installed_venv.sh"
 VERSION = "0.90.0"
@@ -318,12 +316,14 @@ def test_staging_recovers_an_interrupted_readme_copy(tmp_path: Path) -> None:
 
 
 def test_e2e_workflow_step_restores_real_staged_metadata(tmp_path: Path) -> None:
-    """The real prepare helper stages metadata and the EXIT trap restores it."""
-    workflow = yaml.safe_load(
-        (SCRIPTS.parent / ".github" / "workflows" / "verify.yml").read_text(encoding="utf-8")
-    )
-    steps = workflow["jobs"]["docker-build-test"]["steps"]
-    run = next(step["run"] for step in steps if step.get("name") == "Build local QuickScale wheels")
+    """
+    The real prepare helper stages metadata and the EXIT trap restores it.
+
+    The hosted docker-build-test job and `make ci-github` both run the wheel
+    phase of scripts/ci_docker_build_test.sh; --wheels-only stops after it.
+    """
+    workflow = (SCRIPTS.parent / ".github" / "workflows" / "verify.yml").read_text(encoding="utf-8")
+    assert "scripts/ci_docker_build_test.sh" in workflow
 
     root = _write_repo(tmp_path / "root", failing_prepare=False)
     scripts = root / "scripts"
@@ -377,12 +377,19 @@ def test_e2e_workflow_step_restores_real_staged_metadata(tmp_path: Path) -> None
     base_environment["_QS_E2E_WHEELHOUSE"] = str(tmp_path / "wheelhouse")
     base_environment.pop("_QS_SMOKE_REGRESSION_CORE", None)
 
-    runner = tmp_path / "step.sh"
-    runner.write_text(run, encoding="utf-8")
-
     def execute(**overrides: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            ["bash", str(runner)],
+            [
+                "bash",
+                str(SCRIPTS / "ci_docker_build_test.sh"),
+                "--root",
+                str(root),
+                "--python",
+                sys.executable,
+                "--work-dir",
+                str(tmp_path / "work"),
+                "--wheels-only",
+            ],
             cwd=root,
             env={**base_environment, **overrides},
             capture_output=True,

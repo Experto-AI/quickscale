@@ -17,7 +17,6 @@ from collections.abc import Callable
 import json
 import os
 import re
-import selectors
 import shlex
 import shutil
 import subprocess
@@ -284,11 +283,20 @@ def docker_available() -> None:
 
 @pytest.fixture(scope="session")
 def playwright_browser_available(playwright) -> None:
-    """Skip browser E2E tests if Playwright Chromium cannot launch."""
+    """
+    Skip browser E2E tests if Playwright Chromium cannot launch.
+
+    Under ``_QS_REQUIRE_BROWSER=1`` (``make ci-github``, matching hosted CI) a
+    Chromium that cannot launch fails the tests instead.
+    """
     try:
         browser = playwright.chromium.launch(headless=True, args=["--no-sandbox"])
         browser.close()
     except Exception as exc:
+        if os.environ.get("_QS_REQUIRE_BROWSER") == "1":
+            pytest.fail(
+                f"Playwright browser is unavailable (_QS_REQUIRE_BROWSER=1): {exc}"
+            )
         pytest.skip(f"Playwright browser is unavailable: {exc}")
 
 
@@ -752,7 +760,6 @@ class TestFullE2EWorkflow:
             "--label",
             f"com.quickscale.scope={resource_scope}",
         ]
-        log_process = None
 
         try:
             volume_result = subprocess.run(
@@ -785,39 +792,59 @@ class TestFullE2EWorkflow:
             )
             assert start_result.returncode == 0, start_result.stderr
 
-            log_process = subprocess.Popen(
-                ["docker", "logs", "--follow", container_name],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-            )
-            assert log_process.stdout is not None
-            log_selector = selectors.DefaultSelector()
-            log_selector.register(log_process.stdout, selectors.EVENT_READ)
-            deadline = time.monotonic() + 60
-            init_process_complete = False
+            # Poll log snapshots rather than select() on a followed pipe:
+            # readline() on a buffered text stream can hold the final
+            # "ready to accept connections" line while select() waits on an
+            # idle fd until the deadline. The deadline is only an upper bound;
+            # a healthy start returns within seconds.
+            init_marker = "PostgreSQL init process complete; ready for start up."
+            accepting_marker = "database system is ready to accept connections"
+            deadline = time.monotonic() + 120
             server_accepting = False
-            try:
-                while not server_accepting:
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0:
-                        break
-                    if not log_selector.select(remaining):
-                        break
-                    line = log_process.stdout.readline()
-                    if not line and log_process.poll() is not None:
-                        break
-                    if "PostgreSQL init process complete; ready for start up." in line:
-                        init_process_complete = True
-                    if (
-                        init_process_complete
-                        and "database system is ready to accept connections" in line
-                    ):
-                        server_accepting = True
-            finally:
-                log_selector.close()
+            postgres_logs = ""
+            while time.monotonic() < deadline:
+                # Read the state before the logs, so the snapshot of a
+                # container that has exited holds everything it wrote.
+                running_result = subprocess.run(
+                    [
+                        "docker",
+                        "inspect",
+                        "--format",
+                        "{{.State.Running}}",
+                        container_name,
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                )
+                # Merge stderr into stdout so the entrypoint's init marker and
+                # the server's log lines keep their relative order.
+                logs_result = subprocess.run(
+                    ["docker", "logs", container_name],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    errors="replace",
+                    timeout=30,
+                )
+                postgres_logs = logs_result.stdout
+                init_index = postgres_logs.find(init_marker)
+                if (
+                    init_index != -1
+                    and postgres_logs.find(accepting_marker, init_index) != -1
+                ):
+                    server_accepting = True
+                    break
+                # An exited container will never log the marker: report its
+                # logs now instead of spending the deadline.
+                if running_result.stdout.strip() != "true":
+                    break
+                time.sleep(1)
 
-            assert server_accepting, "PostgreSQL did not reach final accepting state"
+            assert server_accepting, (
+                "PostgreSQL did not reach final accepting state:\n"
+                f"{postgres_logs[-4000:]}"
+            )
 
             accepting_probe = subprocess.run(
                 [
@@ -876,13 +903,6 @@ class TestFullE2EWorkflow:
             )
             assert complete_probe.returncode == 0, complete_probe.stderr
         finally:
-            if log_process is not None:
-                log_process.terminate()
-                try:
-                    log_process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    log_process.kill()
-                    log_process.wait(timeout=5)
             subprocess.run(
                 ["docker", "rm", "--force", "--volumes", container_name],
                 capture_output=True,
@@ -1206,16 +1226,22 @@ class TestFullE2EWorkflow:
         )
         env = {**os.environ, "PYTHONPATH": pythonpath}
 
-        result = self._run_repo_poetry_command(
-            [
-                "mypy",
-                "--config-file",
-                str(project_path / "pyproject.toml"),
-                str(project_path / project_name),
-            ],
-            env=env,
-            timeout=180,
-        )
+        command = [
+            "mypy",
+            "--config-file",
+            str(project_path / "pyproject.toml"),
+            "--cache-dir",
+            str(tmp_path / ".mypy_cache"),
+            "--show-traceback",
+            str(project_path / project_name),
+        ]
+        result = self._run_repo_poetry_command(command, env=env, timeout=180)
+        if "INTERNAL ERROR" in result.stderr + result.stdout:
+            # mypy 2.3 intermittently crashes on the hosted runner.  A crash is a
+            # tool fault, not a type error, so retry once from a cold cache; a real
+            # type error still fails, and a repeated crash fails with its traceback.
+            shutil.rmtree(tmp_path / ".mypy_cache", ignore_errors=True)
+            result = self._run_repo_poetry_command(command, env=env, timeout=180)
         assert result.returncode == 0, f"mypy failed:\n{result.stderr}\n{result.stdout}"
 
     def test_generated_lint_script_python_and_frontend(self, tmp_path):

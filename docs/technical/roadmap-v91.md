@@ -528,9 +528,10 @@ them is out of scope.
     the closeout lanes that were not covered.
   - `make check-gate-parity` and `make check-ci-gate-generation` are current.
 
-  **Dependencies** SA397: `ci-github`, `scripts/ci_github.sh` and `scripts/test_ci_github.py`
-  exist only on `v90` (commit `0c32f534b`) and reach `v91` with the post-publication merge,
-  which also lands on QST7's renamed `Makefile`. **Gate** Release tier (`Makefile` and shared CI
+  **Dependencies** SA397 (after release). `ci-github`, `scripts/ci_github.sh` and
+  `scripts/test_ci_github.py` reached `v91` in the v90 merge of 2026-12-12. In that merge the
+  `stale-venvs` lane runs `make check-workspace-environments`, and
+  `scripts/ci_docker_build_test.sh` stages wheels through `prepare_publish.py`. **Gate** Release tier (`Makefile` and shared CI
   infrastructure): the new `make check-release`, then a green hosted `verify.yml` run.
   why → user decision 2026-12-12: one target per tier, named `check-<tier>`
 
@@ -557,13 +558,12 @@ them is out of scope.
   them.
   (5) Change every other caller found by
   `git grep -nE 'release-gate|SKIP_STEPS_COVERED_BY_CI_E2E|make ci-e2e|make check-fast'`. On
-  `v91`, 2026-12-12, that matched `docs/contrib/testing.md`, `docs/index.md`,
+  `v91`, 2026-12-12, before the v90 merge, that matched `docs/contrib/testing.md`, `docs/index.md`,
   `docs/technical/{ai_context,development,release_gates_policy,roadmap}.md`, the three
   package `adaptive.rules.md` files, `scripts/README.md`, `scripts/gate_registry.json`,
   `scripts/gates.mk`, `scripts/check_gate_parity.py`, `scripts/_sync_ci_gate_catalog.py`,
   `scripts/publish_module.py` and `_publish_module_publish.py` (and their tests), and
-  `.vscode/tasks.json`. Re-run the grep after the SA397 merge, which adds the `v90`
-  `ci-github` mentions. Leave `CHANGELOG.md`, `docs/releases/` and `docs/others/` as they are,
+  `.vscode/tasks.json`. Re-run the grep: the v90 merge added the `ci-github` mentions. Leave `CHANGELOG.md`, `docs/releases/` and `docs/others/` as they are,
   because they record history.
   **Acceptance**
   - Outside the history files, the grep finds `release-gate` and the skip flag nowhere.

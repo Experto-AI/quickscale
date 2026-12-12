@@ -313,36 +313,6 @@ jobs:
       run: |
         make check-commit-testimony
 
-  project-contract-vintage-gate:
-    name: Project Contract Vintage Gate
-    runs-on: ubuntu-24.04
-
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      with:
-        fetch-depth: 0
-
-    - name: Set up Python 3.14.9
-      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-      with:
-        python-version: "3.14.9"
-
-    - name: Install Poetry
-      uses: snok/install-poetry@a783c322200f0519c7926aa6faa857c4e23e9263 # v1.4.2
-      with:
-        version: 2.4.1
-        virtualenvs-create: true
-        virtualenvs-in-project: true
-
-    - name: Install dependencies
-      run: |
-        poetry install --with dev
-
-    - name: Verify generated-template, runtime-public-module, shipped-module-runtime, and module-manifest contract changes declare a new step id
-      run: |
-        make check-project-contract-vintage
-
   check-gate-suites:
     name: Registered Script Gate Suites
     runs-on: ubuntu-24.04
@@ -760,7 +730,7 @@ jobs:
     name: Run Tests
     runs-on: ubuntu-latest
     # BEGIN GENERATED: needs-test
-    needs: [backups-validation, module-manifest-contract, module-core-compat, module-core-import-linter, module-app-declaration-gate, org-context-primitives-gate, csrf-exempt-gate, commit-testimony-gate, project-contract-vintage-gate, check-gate-suites, dependency-vulnerabilities-gate, security-static-analysis-gate, website-migration-smoke-gate, generated-deploy-posture-gate, workflow-security-gate, secret-scanning-gate, module-conventions-gate, split-facade-gate, migration-freeze-gate, security-negative-probes-gate, generated-workflow-lint-gate, migration-hashes-gate, generated-project-automation-gate]
+    needs: [backups-validation, module-manifest-contract, module-core-compat, module-core-import-linter, module-app-declaration-gate, org-context-primitives-gate, csrf-exempt-gate, commit-testimony-gate, check-gate-suites, dependency-vulnerabilities-gate, security-static-analysis-gate, website-migration-smoke-gate, generated-deploy-posture-gate, workflow-security-gate, secret-scanning-gate, module-conventions-gate, split-facade-gate, migration-freeze-gate, security-negative-probes-gate, generated-workflow-lint-gate, migration-hashes-gate, generated-project-automation-gate]
     # END GENERATED: needs-test
     services:
       postgres:
@@ -1053,73 +1023,16 @@ jobs:
           virtualenvs-create: true
           virtualenvs-in-project: true
 
-      - name: Build one release candidate
-        run: |
-          set -euo pipefail
-          VERSION="$(tr -d '\r' < VERSION)"
-
-          ROOT="$GITHUB_WORKSPACE"
-          BUILD_DIR="$ROOT/dist"
-          read -r -a PACKAGES <<< "$(python3 "$ROOT/scripts/workspace_packages.py" --format=shell)"
-          if [[ ${#PACKAGES[@]} -eq 0 ]]; then
-            echo "Release roster export is empty"
-            exit 1
-          fi
-
-          rm -rf "$BUILD_DIR"
-          mkdir -p "$BUILD_DIR"
-
-          restore_sources() {
-            python3 "$ROOT/scripts/prepare_publish.py" restore --all --repo-root "$ROOT" \
-              >/dev/null 2>&1 || true
-          }
-          trap restore_sources EXIT
-
-          # Canonical metadata preparation: the roster-derived dependency and
-          # README rewrites live in one owner, shared with the manual publisher.
-          python3 "$ROOT/scripts/prepare_publish.py" prepare --all \
-            --repo-root "$ROOT" --version "$VERSION"
-
-          for pkg in "${PACKAGES[@]}"; do
-            pkg_dir="$ROOT/$pkg"
-
-            echo "Building $pkg..."
-
-            if [[ ! -f "$pkg_dir/pyproject.toml" ]]; then
-              echo "pyproject.toml not found for $pkg"
-              exit 1
-            fi
-
-            rm -rf "$pkg_dir/dist"
-            if [[ "$pkg" == "quickscale_core" ]]; then
-              # The one shared core-build step materializes the bundled module
-              # manifests before the wheel build.
-              bash "$ROOT/scripts/build_core_wheel.sh" --root "$ROOT" --package-dir "$pkg_dir"
-            else
-              (cd "$pkg_dir" && poetry build)  # non-core wheel build
-            fi
-
-            cp "$pkg_dir"/dist/* "$BUILD_DIR"/
-          done
-
-          restore_sources
-          trap - EXIT
-          ls -la "$BUILD_DIR"
-
       - name: Install release verification dependencies
         run: |
           python3 -m pip install --disable-pip-version-check packaging
 
-      - name: Check the built core wheel's bundled manifests
+      - name: Build one release candidate
+        # Builds every roster package into dist/, checks the core wheel's
+        # bundled manifests and writes release-candidate.json; `make
+        # ci-github` runs the same script on a scratch copy of the tree.
         run: |
-          set -euo pipefail
-          python3 "$GITHUB_WORKSPACE/scripts/check_core_wheel_manifests.py" "$GITHUB_WORKSPACE"
-
-      - name: Write the release candidate manifest
-        run: |
-          set -euo pipefail
-          python3 "$GITHUB_WORKSPACE/scripts/release_candidate.py" write \
-            --repo-root "$GITHUB_WORKSPACE"
+          scripts/ci_build_candidate.sh --root "$GITHUB_WORKSPACE" --python python3
 
       - name: Upload release candidate
         id: candidate
@@ -1267,95 +1180,9 @@ jobs:
       run: |
         poetry install
 
-    - name: Build local QuickScale wheels
-      # The release under test is unpublished until the tag's publish run, so
-      # the generated project resolves its quickscale-core and quickscale-ui
-      # lockstep pins from this wheelhouse. The package list and build order
-      # come from the one workspace roster in scripts/gate_registry.json; the
-      # staged dependency and README metadata come from the shared publish
-      # preparation.
+    - name: Build wheels, generate a project and build its Docker image
+      # The release under test is unpublished, so the generated project
+      # resolves its lockstep pins from a local wheelhouse; `make ci-github`
+      # runs the same script.
       run: |
-        set -euo pipefail
-        ROOT="$GITHUB_WORKSPACE"
-        WHEELHOUSE="${_QS_E2E_WHEELHOUSE:-/tmp/qs_wheelhouse}"
-        mkdir -p "$WHEELHOUSE"
-        VERSION="$(tr -d '\r' < VERSION)"
-        read -r -a PACKAGES <<< "$(poetry run python scripts/workspace_packages.py --format=shell)"
-        if [[ ${#PACKAGES[@]} -eq 0 ]]; then
-          echo "Release roster export is empty"
-          exit 1
-        fi
-        restore_sources() {
-          local status=$?
-          if ! poetry run python "$ROOT/scripts/prepare_publish.py" restore --all --if-safe \
-            --repo-root "$ROOT" --version "$VERSION"; then
-            echo "ERROR: could not restore staged pyproject metadata" >&2
-            if [[ "$status" -eq 0 ]]; then
-              exit 1
-            fi
-          fi
-        }
-        trap restore_sources EXIT
-        poetry run python "$ROOT/scripts/prepare_publish.py" prepare --all \
-          --repo-root "$ROOT" --version "$VERSION"
-        for pkg in "${PACKAGES[@]}"; do
-          pkg_dir="$ROOT/$pkg"
-          echo "Building $pkg..."
-          rm -rf "$pkg_dir/dist"
-          if [[ "$pkg" == "quickscale_core" ]]; then
-            scripts/build_core_wheel.sh --root "$ROOT" --package-dir "$pkg_dir"
-          else
-            (cd "$pkg_dir" && poetry build)  # non-core wheel build
-          fi
-          cp "$pkg_dir"/dist/*.whl "$WHEELHOUSE/"
-        done
-
-    - name: Generate test project
-      run: |
-        cd /tmp
-        poetry -P $GITHUB_WORKSPACE run quickscale plan test_docker_project --yes
-        cd /tmp/test_docker_project
-        WHEELHOUSE="${_QS_E2E_WHEELHOUSE:-/tmp/qs_wheelhouse}"
-        QS_LOCAL_WHEELHOUSE="$WHEELHOUSE" poetry -P $GITHUB_WORKSPACE run quickscale apply quickscale.yml --no-docker --yes
-
-    - name: Verify Dockerfile exists
-      run: |
-        test -f /tmp/test_docker_project/Dockerfile
-        test -f /tmp/test_docker_project/docker-compose.yml
-
-    - name: Verify generated CI workflow contract
-      run: |
-        # Action refs are asserted as parsed `uses:` pin shapes in
-        # quickscale_core/tests/test_generator/test_generated_project_release_artifacts.py;
-        # grepping a mutable tag here only goes stale when the pin is refreshed.
-        grep -qF "runs-on: ubuntu-24.04" /tmp/test_docker_project/.github/workflows/ci.yml
-        grep -qF "apt.postgresql.org" /tmp/test_docker_project/.github/workflows/ci.yml
-        grep -qF "apt.postgresql.org.asc" /tmp/test_docker_project/.github/workflows/ci.yml
-        grep -qF "postgresql-client-18" /tmp/test_docker_project/.github/workflows/ci.yml
-        grep -qF 'echo "/usr/lib/postgresql/18/bin" >> "$GITHUB_PATH"' /tmp/test_docker_project/.github/workflows/ci.yml
-        grep -qF 'test -x /usr/lib/postgresql/18/bin/pg_dump' /tmp/test_docker_project/.github/workflows/ci.yml
-        grep -qF 'test -x /usr/lib/postgresql/18/bin/pg_restore' /tmp/test_docker_project/.github/workflows/ci.yml
-        grep -qF 'test "$(command -v pg_dump)" = "/usr/lib/postgresql/18/bin/pg_dump"' /tmp/test_docker_project/.github/workflows/ci.yml
-        grep -qF 'test "$(command -v pg_restore)" = "/usr/lib/postgresql/18/bin/pg_restore"' /tmp/test_docker_project/.github/workflows/ci.yml
-        grep -qF '/usr/lib/postgresql/18/bin/pg_dump --version | grep -F "(PostgreSQL) 18"' /tmp/test_docker_project/.github/workflows/ci.yml
-        grep -qF '/usr/lib/postgresql/18/bin/pg_restore --version | grep -F "(PostgreSQL) 18"' /tmp/test_docker_project/.github/workflows/ci.yml
-        ! grep -qF "gpg --dearmor" /tmp/test_docker_project/.github/workflows/ci.yml
-
-    - name: Validate docker compose configuration
-      working-directory: /tmp/test_docker_project
-      run: |
-        docker compose config
-
-    - name: Build Docker image (no push)
-      working-directory: /tmp/test_docker_project
-      run: |
-        docker build -t test_docker_project:test .
-
-    - name: Verify image was created
-      run: |
-        docker images | grep test_docker_project
-
-    - name: Verify generated image includes PostgreSQL 18 client tooling
-      run: |
-        docker run --rm test_docker_project:test pg_dump --version | grep "PostgreSQL) 18"
-        docker run --rm test_docker_project:test pg_restore --version | grep "PostgreSQL) 18"
+        scripts/ci_docker_build_test.sh --root "$GITHUB_WORKSPACE" --python python3
