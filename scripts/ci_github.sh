@@ -184,7 +184,7 @@ step_testimony() {
     TESTIMONY_BASE_REF="$base" make check-commit-testimony
 }
 step_gate-parity() { make check-gate-parity; }
-step_stale-venvs() { scripts/ci_check_stale_venvs.sh "$ROOT"; }
+step_stale-venvs() { make check-workspace-environments; }
 step_frontend-proof() { restricted make frontend-proof; }
 step_module-seals() {
     # Hosted runs this on tag builds only; seals are cut at release time.

@@ -27,12 +27,16 @@ from quickscale_cli.commands._module_update_flow import (
 )
 from quickscale_cli.commands._module_update_target import (
     _module_matches_target as _module_matches_target,
-    _record_update_outputs as _record_update_outputs,
+)
+from quickscale_cli.commands._module_update_finalize import (
+    _finalize_update_set as _finalize_update_set,
 )
 from quickscale_cli.commands._module_update_helpers import (
     _MODULE_UPDATE_REMOTE as _MODULE_UPDATE_REMOTE,
     _UpdateOutcome as _UpdateOutcome,
     _journal_baseline_package as _journal_baseline_package,
+    _journal_outputs_prove_set as _journal_outputs_prove_set,
+    _journal_set_commit as _journal_set_commit,
     _journal_dirty_paths as _journal_dirty_paths,
     _journal_seal_plan as _journal_seal_plan,
     _journal_unowned_commits as _journal_unowned_commits,
@@ -58,22 +62,16 @@ from quickscale_cli.commands._module_update_journal import (
 
 import quickscale_core as _quickscale_core
 import quickscale_core.project_state_manager as _project_state_manager
+import quickscale_core.utils.git_errors as _git_errors
 import quickscale_core.utils.git_subtree as _git_subtree
-import quickscale_cli.commands._module_embed as _module_embed
 import quickscale_cli.commands._module_shared as _module_shared
 import quickscale_cli.commands._module_update_guard as _module_update_guard
 import quickscale_cli.commands._module_update_io as _module_update_io
+import quickscale_cli.commands._module_update_ownership as _module_update_ownership
 import quickscale_cli.commands._operation_admission as _operation_admission
 import quickscale_cli.commands._module_update_journal as _module_update_journal
+import quickscale_cli.commands._module_update_conflict as _module_update_conflict
 import quickscale_cli.commands._module_update_seal as _module_update_seal
-from quickscale_cli.commands._contract_vintage_support import (
-    applied_mechanical_step_classes,
-    report_contract_adoption,
-)
-from quickscale_cli.commands.contract_vintage import (
-    apply_automatic_contract_adoption,
-    apply_contract_adoption,
-)
 
 
 def _update_single_module(
@@ -168,12 +166,19 @@ def _update_single_module(
                 # ``git fetch``.  See the hermetic integration proof in
                 # ``quickscale_core/tests/test_git_utils.py``
                 # (TestSubtreePullWithCommitSha).
-                output = _git_subtree.run_git_subtree_pull(
-                    prefix=info.prefix,
-                    remote=default_remote,
-                    branch=source_ref,
-                    squash=True,
-                )
+                try:
+                    output = _git_subtree.run_git_subtree_pull(
+                        prefix=info.prefix,
+                        remote=default_remote,
+                        branch=source_ref,
+                        squash=True,
+                    )
+                except _git_errors.GitError:
+                    if not _module_update_conflict._resolve_module_pin_conflict(
+                        project_path, info.prefix, source_ref, pre_pull_head
+                    ):
+                        raise
+                    output = "resolved the module pyproject pin conflict"
 
                 installed_version = _module_shared._read_embedded_module_version(
                     project_path, name
@@ -273,31 +278,13 @@ def _update_all_modules(
     return failed_modules, updated_modules
 
 
-def _journal_transaction_complete(
-    project_path: Path,
-    journal: Any,
-    state: Any,
-) -> bool:
-    """Return whether the interrupted transaction already committed its set."""
-    head = _resolve_pre_update_head(project_path)
-    if not head or head == journal.pre_update_head:
-        return False
-    committed = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-        [  # noqa: S607 - PATH-resolved executable by design
-            "git",
-            "log",
-            "--format=%B",
-            f"{journal.pre_update_head}..HEAD",
-        ],
-        cwd=project_path,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if committed.returncode != 0 or journal.transaction_id not in committed.stdout:
-        # Only this transaction's set commit carries its id; an unrelated
-        # commit after the journal was written is not proof of finalization.
-        return False
+def _journal_commit_proves_set(project_path: Path, journal: Any) -> bool:
+    """Return whether a set commit carrying the journal's id exists."""
+    return _journal_set_commit(project_path, journal) is not None
+
+
+def _journal_targets_prove_set(project_path: Path, journal: Any, state: Any) -> bool:
+    """Return whether every recorded target reached its recorded state."""
     for target in journal.targets:
         module_state = state.modules.get(target.name)
         if module_state is None or module_state.commit_sha != target.commit_sha:
@@ -313,9 +300,19 @@ def _journal_transaction_complete(
             is not True
         ):
             return False
+    return True
 
+
+def _journal_status_is_clean(project_path: Path, journal: Any) -> bool:
+    """Return whether the tree holds only this transaction's transient files."""
     status = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-        ["git", "status", "--porcelain=v1", "--untracked-files=all"],  # noqa: S607 - PATH-resolved executable by design
+        [  # noqa: S607 - PATH-resolved executable by design
+            "git",
+            "--no-optional-locks",
+            "status",
+            "--porcelain=v1",
+            "--untracked-files=all",
+        ],
         cwd=project_path,
         capture_output=True,
         text=True,
@@ -328,6 +325,8 @@ def _journal_transaction_complete(
         journal_path,
         str(_module_update_journal.UPDATE_JOURNAL_TEMP_RELATIVE_PATH),
     }
+    staging_parent = _module_update_journal.UPDATE_STAGING_RELATIVE_PATH.as_posix()
+    state_stage_prefix = _module_update_journal._journal_state_stage_prefix(journal)
     for line in status.stdout.splitlines():
         if not line.strip():
             continue
@@ -337,10 +336,32 @@ def _journal_transaction_complete(
         path = path.strip('"')
         if path in transient_paths:
             continue
+        if path == staging_parent or path.startswith(staging_parent + "/"):
+            continue
+        if state_stage_prefix and path.startswith(state_stage_prefix):
+            continue
         if path == str(Path(".quickscale") / "state.lock"):
+            continue
+        if path.startswith(".quickscale/wheels/") and (
+            _module_update_ownership._wheel_cache_owned(project_path, journal, path)
+        ):
             continue
         return False
     return True
+
+
+def _journal_transaction_complete(
+    project_path: Path,
+    journal: Any,
+    state: Any,
+) -> bool:
+    """Return whether the interrupted transaction already committed its set."""
+    return (
+        _journal_commit_proves_set(project_path, journal)
+        and _journal_targets_prove_set(project_path, journal, state)
+        and _journal_outputs_prove_set(project_path, journal)
+        and _journal_status_is_clean(project_path, journal)
+    )
 
 
 def _resume_existing_target(
@@ -392,6 +413,7 @@ def _resume_missing_target(
         project_path,
         journal.pre_update_head,
         target.name,
+        journal=journal,
     ):
         raise _UpdateJournalError(
             f"{target.name!r} has committed content that differs from both "
@@ -421,6 +443,45 @@ def _resume_missing_target(
             f"{target.commit_sha[:12]}. Reconcile the module set manually."
         )
     return result
+
+
+def _clear_or_refuse_settled_journal(
+    project_path: Path,
+    journal: Any,
+    current_state: Any,
+) -> bool:
+    """Clear a proved completion or refuse a set-commit mismatch."""
+    if current_state is not None and _journal_transaction_complete(
+        project_path, journal, current_state
+    ):
+        _module_update_journal._clear_update_journal_when_proven(
+            project_path, journal, complete=True
+        )
+        click.secho(
+            "✅ The interrupted module update already completed; cleared its journal.",
+            fg="green",
+        )
+        return True
+    if journal.phase == _module_update_journal.PHASE_COMMITTED:
+        raise _UpdateJournalError(  # noqa: S608 - operator diagnostic text, not SQL
+            "The update journal records a committed set, but its targets, "  # noqa: S608
+            "state or tree no longer prove that commit completed. Resuming "
+            "would overwrite work done after it. Reconcile the module set "
+            "manually, then remove "
+            f"{_module_update_journal.UPDATE_JOURNAL_RELATIVE_PATH}."
+        )
+    if _journal_commit_proves_set(project_path, journal):
+        # The set commit exists but its final-image proof failed before the
+        # committed phase receipt could be written.  Restoring the baseline
+        # would overwrite work done after that commit, so refuse instead.
+        raise _UpdateJournalError(  # noqa: S608 - operator diagnostic text, not SQL
+            "The update journal's set commit exists, but its targets, "  # noqa: S608
+            "state or tree no longer prove that commit completed. Resuming "
+            "would overwrite work done after it. Reconcile the module set "
+            "manually, then remove "
+            f"{_module_update_journal.UPDATE_JOURNAL_RELATIVE_PATH}."
+        )
+    return False
 
 
 def _resume_journaled_update(
@@ -460,17 +521,21 @@ def _resume_journaled_update(
         ).load_state()
     except Exception:  # noqa: BLE001 - a missing/corrupt state is handled below
         current_state = None
-    if current_state is not None and _journal_transaction_complete(
-        project_path, journal, current_state
-    ):
-        _module_update_journal._clear_update_journal(project_path)
-        click.secho(
-            "✅ The interrupted module update already completed; cleared its journal.",
-            fg="green",
-        )
+    if _clear_or_refuse_settled_journal(project_path, journal, current_state):
         return _UpdateOutcome(
             [], [target.name for target in journal.targets], False, False
         )
+
+    # A pending merge is this transaction's own pull when its paths are under
+    # the recorded targets; settle it before the ownership scan, or refuse a
+    # foreign merge without aborting it.
+    _module_update_conflict._settle_transaction_merge(project_path, journal)
+
+    # Pre-publication stages are the transaction's own.  Refuse another
+    # transaction's stage, then remove this transaction's before the baseline
+    # restore so a partial stage is never mistaken for operator work.
+    _module_update_journal._discard_journal_state_stages(project_path, journal)
+    _module_update_journal._discard_journal_staging_root(project_path, journal)
 
     # A commit after the interruption belongs to this transaction only when it
     # carries the journal's transaction id or is a recorded transport/region
@@ -483,7 +548,7 @@ def _resume_journaled_update(
             "recorded transaction: " + "; ".join(unowned_commits) + ". "
             "Resuming would restore the transaction's files over them. "
             "Reconcile the module set manually, then remove "
-            f"{_module_update_journal.UPDATE_JOURNAL_RELATIVE_PATH}."
+            f"{_module_update_journal.UPDATE_JOURNAL_RELATIVE_PATH}."  # noqa: S608
         )
 
     package = _journal_baseline_package(project_path, journal.pre_update_head)
@@ -512,7 +577,7 @@ def _resume_journaled_update(
             "output, so restoring its baseline would discard them. Stash or "
             "revert them before resuming, or reconcile the module set "
             "manually and remove "
-            f"{_module_update_journal.UPDATE_JOURNAL_RELATIVE_PATH}."
+            f"{_module_update_journal.UPDATE_JOURNAL_RELATIVE_PATH}."  # noqa: S608
         )
 
     # The interrupted run may have written tracking files before its commit.
@@ -528,12 +593,20 @@ def _resume_journaled_update(
             "The interrupted update's tracking files could not be restored. "
             "Fix the repository state and re-run 'quickscale update'."
         )
-    state = _ensure_authoritative_state_for_update(project_path)
+    state = _ensure_authoritative_state_for_update(project_path, publish=False)
     if state is None:
         raise _UpdateJournalError(
             "The interrupted update's state could not be loaded after "
             "restoring its baseline. Fix .quickscale/state.yml and re-run "
             "'quickscale update'."
+        )
+
+    # A crash can land between the prepared journal write and the fresh run's
+    # first pull.  Advance the durable phase before the retry's first pull so
+    # the same boundary is recorded on a resumed transaction.
+    if journal.phase == _module_update_journal.PHASE_PREPARED:
+        _module_update_journal._set_update_journal_phase(
+            project_path, _module_update_journal.PHASE_MUTATING
         )
 
     targets: list[_ModuleUpdateTarget] = []
@@ -580,78 +653,6 @@ def _resume_journaled_update(
     )
 
 
-def _finalize_update_set(
-    project_path: Path,
-    state: Any,
-    targets: list[_ModuleUpdateTarget],
-    *,
-    confirm_contract_adoption: bool,
-    transaction_id: str | None = None,
-) -> _UpdateOutcome:
-    """Write the set's state once, commit it once, and clear the journal."""
-    for target in targets:
-        _module_shared._apply_state_module_version(
-            state,
-            target.name,
-            target.version,
-            commit_sha=target.commit_sha,
-            branch=target.branch,
-        )
-
-    all_modules_options: dict[str, dict[str, Any] | None] = {
-        module_name: (module_state.options if module_state else {})
-        for module_name, module_state in state.modules.items()
-    }
-    dependencies_synced = _module_embed._sync_module_dependencies(
-        project_path, all_modules_options
-    )
-    _record_update_outputs(project_path, state, targets)
-    if not dependencies_synced:
-        return _UpdateOutcome(
-            [],
-            [target.name for target in targets],
-            False,
-            False,
-            "Failed to sync dependency entries for the updated module set",
-        )
-    lock_refreshed = _module_update_io._refresh_update_lockfile(project_path)
-    _record_update_outputs(project_path, state, targets)
-    if not lock_refreshed:
-        return _UpdateOutcome([], [target.name for target in targets], True, False)
-    wiring_regenerated = _regenerate_update_wiring(project_path, state)
-    _record_update_outputs(project_path, state, targets)
-    if not wiring_regenerated:
-        return _UpdateOutcome([], [target.name for target in targets], False, True)
-
-    # The regenerated managed wiring and regions are the
-    # adoption of a managed/region step, and a plain update also records a
-    # pin-proven package step, every verified manual target, and every
-    # informational step.  A confirmation records the same verified set and
-    # reports any failing manual target without recording it.
-    adoption = (
-        apply_contract_adoption(
-            state,
-            project_path=project_path,
-            mechanical_classes=(applied_mechanical_step_classes(project_path)),
-        )
-        if confirm_contract_adoption
-        else apply_automatic_contract_adoption(state, project_path)
-    )
-    _project_state_manager.ProjectStateManager(project_path).save_state(state)
-    _record_update_outputs(project_path, state, targets)
-    _module_update_io._commit_module_update_set(
-        [target.name for target in targets],
-        state.project.package,
-        transaction_id=transaction_id,
-    )
-    if adoption is not None and (
-        confirm_contract_adoption or not adoption.already_recorded
-    ):
-        report_contract_adoption(adoption)
-    _module_update_journal._clear_update_journal(project_path)
-    return _UpdateOutcome([], [target.name for target in targets], False, False)
-
-
 def _run_update_under_lock(
     state: Any,
     project_path: Path,
@@ -691,7 +692,9 @@ def _run_update_under_lock(
         # Phase 2.3b: materialize authoritative state before any mutation.
         # The set-scoped call replaces the old per-module materialization, so
         # the whole transaction reads the same state exactly once.
-        applied_state = _ensure_authoritative_state_for_update(project_path)
+        applied_state = _ensure_authoritative_state_for_update(
+            project_path, publish=False
+        )
         if applied_state is None:
             click.secho(
                 "❌ Cannot update: authoritative project metadata "
@@ -760,6 +763,9 @@ def _run_update_under_lock(
                 )
                 for plan in seal_plans.values()
             ),
+        )
+        _module_update_journal._set_update_journal_phase(
+            project_path, _module_update_journal.PHASE_MUTATING
         )
 
         failed_modules, updated_modules = _update_all_modules(

@@ -81,5 +81,8 @@ npm-debug.log*
 # `COPY . .` would otherwise bake them into the runtime image and its layers.
 # The `.quickscale/wheels/` cache stays visible because a project pinned to a
 # locally built quickscale-core wheel installs from it during the image build.
+# The removal recovery store holds local preimages, including `.env`, while an
+# interrupted removal is unfinished.
 .quickscale/backups/
 .quickscale/*.lock
+.quickscale/remove-recovery/

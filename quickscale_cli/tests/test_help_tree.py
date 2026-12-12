@@ -166,12 +166,16 @@ def test_manage_reports_a_stopped_stack(
     )
 
     def _fail(*args, **kwargs):
-        raise subprocess.CalledProcessError(1, ["docker", "exec"])
+        raise subprocess.CalledProcessError(
+            1, ["docker", "exec"], stderr="container is not running"
+        )
 
     monkeypatch.setattr(development_commands, "_run_docker_exec_command", _fail)
     result = _invoke(cli_runner, ["manage"])
     assert result.exit_code == 1
     assert "Backend container is not running" in result.output
+    assert "(exit code: 1)" in result.output
+    assert "container is not running" in result.output
     assert "quickscale up" in result.output
 
 

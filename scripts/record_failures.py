@@ -45,13 +45,20 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shlex
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-RECORD_PATH = REPO_ROOT / ".quickscale" / "last-failures.json"
+# The override keeps hermetic controls from touching the checkout's record.
+_FAILURE_RECORD_OVERRIDE = os.environ.get("_QS_FAILURE_RECORD")
+RECORD_PATH = (
+    Path(_FAILURE_RECORD_OVERRIDE)
+    if _FAILURE_RECORD_OVERRIDE
+    else REPO_ROOT / ".quickscale" / "last-failures.json"
+)
 
 STAGE_FALLBACK = {
     "install": "make ci ONLY=install",

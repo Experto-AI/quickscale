@@ -86,18 +86,20 @@ one-time scaffolding.
   entries change. The release seal check fails when a published split branch tip
   no longer carries its tag's tree.
 - ✅ **An update is one journaled module-set transaction.** `quickscale update`
-  writes `.quickscale/update-journal.yml` with the pre-update commit and every
-  module's verified target before the first pull, applies the set to one in-memory
-  state and writes `state.yml` once, then commits the set once and clears the
-  journal. After a hard interruption the next update restores the transaction's
-  tracking files to the recorded baseline, keeps every module already at its
-  target, pulls the rest, and finalizes the set (clearing a stale
-  `.quickscale/state.lock` first, as for any killed command), so an interrupted
-  update resumes to one coherent set instead of re-pulling an already merged
-  split commit. The journal also records the digest of every tracking file and
-  module tree the transaction writes; a resume refuses a commit or an unrecorded
-  change to a path it would restore, so it never restores over later operator
-  work.
+  writes `.quickscale/update-journal.yml` with the pre-update commit, module
+  targets, a durable phase (`prepared`, `mutating`, `finishing`, `committed`) and
+  each tracked replacement's intended image before that replacement publishes; it writes
+  `state.yml` once, commits the set once and clears only through that commit, a
+  returned no-op or the resumed complete proof. Stages are transaction-owned under
+  `.quickscale/update-staging/<transaction id>/`; a foreign stage, ambiguous
+  bytes or a `committed` record whose proof fails keeps the journal. After a hard interruption the next update restores the
+  transaction's tracking files to the recorded baseline, keeps every module
+  already at its target, pulls the rest, and finalizes the set (clearing a stale
+  `.quickscale/state.lock` first, as for any killed command), so it resumes to
+  one coherent set instead of re-pulling an already merged split commit. The
+  journal records each tracking file and module tree digest too; a resume refuses
+  a commit or unrecorded change to a path it would restore, never overwriting
+  later operator work.
   `quickscale apply`, `quickscale deploy railway` and `quickscale remove` refuse
   while the journal is pending. Apply and deploy repeat that check under the
   shared lock before any state write or remote dispatch, and deploy also refuses
@@ -505,9 +507,7 @@ Which gate a given change owes is decided by tier, not by habit:
 
 ### Generated Production Deployment Contract {#generated-production-deployment-contract}
 
-**Rule:** Railway is the sole supported production path unless an operator decision recorded here
-replaces it; the generated artifact (pre-deploy migrations, `/ready/` readiness, `/healthcheck/`
-liveness, media refusal) is in [Generated Project Structure](./generated_project_structure.md#generated-production-deployment-contract).
+**Rule:** Railway is the sole supported production path unless an operator decision recorded here replaces it; the generated artifact (pre-deploy migrations, `/ready/` readiness, `/healthcheck/` liveness, media refusal) is in [Generated Project Structure](./generated_project_structure.md#generated-production-deployment-contract).
 
 **Railway settings source:** The project contract's typed `railway` values are the one source of the service instance's start command, pre-deploy command, readiness path and timeout, and restart policy; `quickscale deploy railway` applies them through Railway's public API, reads them back, refuses a mismatch, clears a legacy Config File path, and only then deploys. Generated projects no longer emit `railway.json`/`railway.toml`, and a root legacy file is refused. **Retired contract step:** The declared `sa321-production-deploy-contract` step is removed; a project that recorded it keeps an inert id because the shipped checks iterate the currently declared steps, so an absent recorded id is neither drift nor a refusal and no step-retirement mechanism is added.
 
@@ -650,7 +650,7 @@ alias.
 
 | Tag | Location | Justification | Sunset |
 |-----|----------|---------------|--------|
-| F12.2 | `project_state.py:_read_through_import_legacy()` and `materialize_authoritative_state()`; `remove_command.py:_load_legacy_tracking()` and `_record_mutation_snapshots()` (legacy `config.yml` / `file_hashes.yml` compatibility paths) | One-time compatibility window: projects predating the consolidated `state.yml` format may still depend on legacy `config.yml` / `file_hashes.yml` data while consolidated `state.yml` becomes authoritative. `project_state.py` logs-and-skips stale legacy import failures so consolidation is not blocked; `remove_command.py` still consults and snapshots legacy `config.yml` so rollback-safe module removal can preserve compatibility tracking during the same sunset window. Does NOT cover `_load_managed_file_records_for_drift()` — its legacy `file_hashes.yml` fallback is a drift-detection design choice, not a compatibility path. | Remove once the consolidated state format has been deployed for two full releases with no known pre-consolidation projects in active use. |
+| F12.2 | `project_state.py:_read_through_import_legacy()` and `materialize_authoritative_state()`; `remove_command.py:_load_legacy_tracking()` and `_removal_targets()` (legacy `config.yml` / `file_hashes.yml` compatibility paths) | One-time compatibility window: projects predating the consolidated `state.yml` format may still depend on legacy `config.yml` / `file_hashes.yml` data while consolidated `state.yml` becomes authoritative. `project_state.py` logs-and-skips stale legacy import failures so consolidation is not blocked; `remove_command.py` still consults and snapshots legacy `config.yml` so rollback-safe module removal can preserve compatibility tracking during the same sunset window. Does NOT cover `_load_managed_file_records_for_drift()` — its legacy `file_hashes.yml` fallback is a drift-detection design choice, not a compatibility path. | Remove once the consolidated state format has been deployed for two full releases with no known pre-consolidation projects in active use. |
 
 **Known violations:** tracked in [tech-audit.md](../others/tech-audit.md), the SSOT for found-not-yet-fixed fail-hard violations. Remediated findings are dropped from that file and closed out in CHANGELOG.md.
 
@@ -838,7 +838,7 @@ Implementation detail: [organizations.md §Operator Debug Mode](./organizations.
 
 - Authoritative billing configuration lives in `quickscale.yml`, generated Django settings, and environment variables. Planner/apply may write env-var references into managed settings, but Stripe publishable keys, secret keys, and webhook secrets stay environment-only and never persist in QuickScale database rows.
 - Billing requires auth-backed users at apply/runtime; QuickScale does not support a standalone billing install without the auth module.
-- Billing ships module-owned Django routes for public pricing (`/billing/pricing/`) and the signed-in dashboard (`/billing/dashboard/`). Fresh starter output may link into those pages, but QuickScale does not generate a starter-owned billing React page and does not rewrite existing project React files to adopt billing automatically.
+- Billing ships module-owned Django routes for public pricing (`/billing/pricing/`) and the active-organization-owner dashboard (`/billing/dashboard/`). Fresh starter navigation has no Billing links; projects may add their own. QuickScale does not generate a starter-owned billing React page or rewrite existing project files to adopt billing automatically.
 - `WebhookEvent` is the transport-level replay/idempotency gate for incoming billing webhooks.
 - `debit_user` is the approved service API for credit consumption. Billing's published plan-feature gate (`require_org_feature`) answers errors through the one QuickScale exception handler (`401` anonymous, `402` with the stable `feature_not_available` code), and a repeated one-time Checkout reuses the organization's open reservation while its Stripe session is payable instead of creating a second payable session.
 

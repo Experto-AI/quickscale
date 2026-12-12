@@ -64,8 +64,14 @@ make test-unit
 # Run tests for a specific section
 make test -- --core      # quickscale_core only
 make test -- --cli       # quickscale_cli only
-make test -- --modules   # quickscale_modules only
+make test -- --modules   # quickscale_modules only (owned PostgreSQL profile)
+```
 
+A module section provisions the same private PostgreSQL profile as
+`make test-integration`; a focused `K=` run skips the coverage gate, not the
+database.
+
+```bash
 # Stop on first failure
 make test-unit ARGS='-x'
 poetry run pytest quickscale_core/tests --exitfirst --tb=short -m "not e2e"

@@ -354,25 +354,29 @@ class TestBackupsRestoreCommand:
         postgresql_backup_artifact.save(
             update_fields=["status", "restore_error", "updated_at"]
         )
+        adapter = MagicMock()
 
-        with pytest.raises(
-            CommandError,
-            match="QS_BACKUPS_ALLOW_RESTORE=true",
+        with patch.dict(
+            "quickscale_core.runtime.ADAPTER_FUNCTIONS",
+            {"restore_backup": adapter},
         ):
-            call_command(
-                "quickscale_backups_restore",
-                str(postgresql_backup_artifact.pk),
-                "--confirm",
-                postgresql_backup_artifact.filename,
-                stdout=StringIO(),
-                stderr=StringIO(),
-            )
+            with pytest.raises(
+                CommandError,
+                match="QS_BACKUPS_ALLOW_RESTORE=true",
+            ) as caught:
+                call_command(
+                    "quickscale_backups_restore",
+                    str(postgresql_backup_artifact.pk),
+                    "--confirm",
+                    postgresql_backup_artifact.filename,
+                    stdout=StringIO(),
+                    stderr=StringIO(),
+                )
 
+        adapter.assert_not_called()
         postgresql_backup_artifact.refresh_from_db()
         assert postgresql_backup_artifact.status == BackupArtifact.Status.FAILED
-        assert "QS_BACKUPS_ALLOW_RESTORE=true" in (
-            postgresql_backup_artifact.restore_error
-        )
+        assert postgresql_backup_artifact.restore_error == str(caught.value)
 
     @override_settings(DEBUG=False)
     def test_command_passes_the_environment_gate_to_the_adapter(

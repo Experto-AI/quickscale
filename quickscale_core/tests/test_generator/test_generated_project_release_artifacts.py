@@ -243,6 +243,7 @@ def test_rendered_dockerignore_excludes_backups_but_keeps_the_wheel_cache() -> N
 
     assert ".quickscale/backups/" in entries
     assert ".quickscale/*.lock" in entries
+    assert ".quickscale/remove-recovery/" in entries
     # A project pinned to a locally built quickscale-core wheel installs from
     # `.quickscale/wheels/`, so the whole directory must not be excluded.
     assert ".quickscale/" not in entries
@@ -316,6 +317,14 @@ def test_emitted_build_context_excludes_local_settings_and_keeps_deployment_inpu
             assert _excluded_from_build_context(secret, patterns), secret
 
     assert not _excluded_from_build_context("testproject/settings/local.py", patterns)
+    # The removal recovery store holds local preimages, including a copy of
+    # `.env`, so the build context must omit it while a removal is unfinished.
+    assert _excluded_from_build_context(
+        ".quickscale/remove-recovery/record.yml", patterns
+    )
+    assert _excluded_from_build_context(
+        ".quickscale/remove-recovery/preimages/dotenv", patterns
+    )
     # Vite reads its own env file while the frontend-builder stage runs; it is
     # a build input, not a Django local-settings file, so it stays visible.
     assert not _excluded_from_build_context("frontend/.env", patterns)
@@ -359,18 +368,20 @@ def test_adoption_witness_accepts_the_emitted_ignore_files(
     from quickscale_core.contracts.adoption_checks import check_contract_content
     from quickscale_core.manifest import load_project_contract_vintage
 
-    step = next(
-        step
-        for step in load_project_contract_vintage().steps
-        if step.id == "sa494-local-settings-build-exclusions"
-    )
     (tmp_path / ".dockerignore").write_text(_render(".dockerignore.j2"))
     (tmp_path / ".gitignore").write_text(_render(".gitignore.j2"))
+    steps = {step.id: step for step in load_project_contract_vintage().steps}
 
-    results = check_contract_content(step, tmp_path, package="testproject")
-
+    results = check_contract_content(
+        steps["sa494-local-settings-build-exclusions"],
+        tmp_path,
+        package="testproject",
+    )
     assert results
     assert all(result.passed for result in results), results
+    # The removal-recovery ignore change is informational: the runtime removal
+    # guard checks the effective .dockerignore rule, including later exceptions.
+    assert steps["sa507-removal-recovery-ignores-v2"].step_class == "informational"
 
 
 def test_adoption_witness_accepts_the_emitted_node_modules_exclusion(

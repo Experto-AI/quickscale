@@ -5,12 +5,14 @@ from __future__ import annotations
 import re
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import click
 
 from quickscale_cli.utils._compose_identity import ComposeIdentity
 from quickscale_cli.utils._docker_evidence import DOCKER_EVIDENCE_ENV_VAR
+from quickscale_core.runtime._log_redaction import redact_sensitive_text
 
 
 def _show_port_recovery_guidance(port: int | str) -> None:
@@ -43,28 +45,62 @@ def _show_manage_recovery_hint(*, standalone_tip: bool = True) -> None:
         click.echo("💡 Tip: Start services with 'quickscale up' first", err=True)
 
 
+def _echo_redacted_text(text: str, *, err: bool) -> None:
+    """Write redacted text without failing on the destination encoding.
+
+    Text can carry replacement characters from undecodable child output, and a
+    non-UTF-8 terminal cannot encode every glyph.  Encode to the target
+    stream's own encoding with replacement first, so the readable parts still
+    reach the operator.
+    """
+    redacted = redact_sensitive_text(text)
+    stream = sys.stderr if err else sys.stdout
+    encoding = getattr(stream, "encoding", None) or "utf-8"
+    try:
+        safe = redacted.encode(encoding, errors="replace").decode(
+            encoding, errors="replace"
+        )
+    except LookupError, UnicodeEncodeError:
+        safe = redacted.encode("ascii", errors="backslashreplace").decode("ascii")
+    click.echo(safe, nl=False, err=err)
+
+
+def _echo_captured_child_output(error: subprocess.CalledProcessError) -> None:
+    """Show a failed child's captured output once, on the failure stream.
+
+    A child that ran with its output attached to the terminal leaves no
+    captured bytes on the error, so this never repeats already streamed output.
+    A nested caller such as the Docker-backed apply keeps stderr for the
+    operator and may discard stdout, so the failure report carries both streams
+    on stderr.  An unterminated stream gains one newline so it cannot run into
+    the next diagnostic or the recovery hint.
+    """
+    for stream in (error.stdout, error.stderr):
+        if not stream:
+            continue
+        rendered = str(stream)
+        if not rendered.endswith("\n"):
+            rendered += "\n"
+        _echo_redacted_text(rendered, err=True)
+
+
 def _report_manage_failure(error: subprocess.CalledProcessError) -> None:
-    """Report a failed ``manage`` exec without advising a manual mutation."""
-    if error.returncode == 1:
-        click.secho(
-            "❌ Error: Container not running or command failed", fg="red", err=True
-        )
-        _show_manage_recovery_hint()
-    else:
-        click.secho(
-            f"❌ Error: Command failed (exit code: {error.returncode})",
-            fg="red",
-            err=True,
-        )
-        # A non-1 exit (125, 137, ...) can leave an apply-owned Docker effect
-        # in flight; never suggest a manual change without the settlement
-        # procedure. Standalone manage gains no new advice.
-        _show_manage_recovery_hint(standalone_tip=False)
+    """Report a failed ``manage`` exec with its original status and output."""
+    click.secho(
+        f"❌ Error: Command failed (exit code: {error.returncode})",
+        fg="red",
+        err=True,
+    )
+    _echo_captured_child_output(error)
+    # Any child failure can leave an apply-owned Docker effect in flight; never
+    # suggest a manual change without the settlement procedure. A standalone
+    # child failure gains no startup advice: its captured output names the cause.
+    _show_manage_recovery_hint(standalone_tip=False)
 
 
 def _report_manage_interruption() -> None:
     """Report an interrupted apply-owned exec without implying a safe mutation."""
-    click.echo("\n⚠️  Interrupted by user")
+    _echo_redacted_text("\n⚠️  Interrupted by user\n", err=False)
     _show_manage_recovery_hint(standalone_tip=False)
 
 

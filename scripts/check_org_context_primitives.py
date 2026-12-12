@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-SA13.4 — Hard-fail AST lint gate for the three privatized org-context primitives.
+Hard-fail AST lint gate for the three privatized org-context primitives.
 
 Scans ``quickscale_modules/*/src/`` (excluding orgs itself) for imports of
 the three underscored primitives (``_tenant_context``,
@@ -17,7 +17,7 @@ or ``import quickscale_modules_orgs`` followed by
 primitive still defeats the import-only check, so the form is refused rather
 than resolved.
 
-This gate **fails CI** (exit 1) when any violation is found.  All SA13.2/13.3
+This gate **fails CI** (exit 1) when any violation is found.  All the earlier org-context migrations
 migrations are complete — any new direct external import of a privatized
 primitive will hard-fail.
 
@@ -56,7 +56,7 @@ PRIVATIZED_PRIMITIVES: frozenset[str] = frozenset(
         "_tenant_context",
         "_set_current_org_for_context",
         "_set_db_current_org_id",
-        # Compatibility aliases (old public names, kept for SA13.2/13.3)
+        # Compatibility aliases (old public names, kept for the earlier org-context migrations)
         "tenant_context",
         "set_current_org_for_context",
         "set_db_current_org_id",
@@ -214,13 +214,13 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  {rel_path}:{lineno}  {import_stmt}")
                 all_violations.append((mod_name, rel_path, lineno, import_stmt))
 
-    # ---- Scan quickscale_core/src/ as well (CR-SA13.1-001) ----------------
+    # ---- Scan quickscale_core/src/ as well ----------------
     # The core package owns the social managed-view generator and other
     # repo-owned emitters.  Scanning here catches any future direct Python-level
     # imports of the privatized primitives from core code.  Template-string
     # usages inside generated-file renderers are not AST-detectable; those
     # must be resolved by migrating the generator to emit org_scope instead
-    # (done in SA13.1 follow-up).
+    # (done in an earlier org-context follow-up).
     if core_src_root.is_dir():
         core_violations = _check_module_source(core_src_root)
         if core_violations:
@@ -240,20 +240,20 @@ def main(argv: list[str] | None = None) -> int:
     if total == 0:
         print(
             "No direct external use of privatized org-context primitives found — "
-            "all module imports respect the SA13.4 hard-fail gate."
+            "all module imports respect the org-context primitives gate hard-fail gate."
         )
     else:
         print(
             f"\n❌ {total} direct use(s) of privatized org-context primitive(s) found "
-            f"(hard-fail after SA13.4).\n"
-            f"All SA13.2/SA13.3 migrations are complete — any new direct external import\n"
+            f"(hard-fail after the org-context primitives gate).\n"
+            f"All earlier org-context migrations are complete — any new direct external import\n"
             f"of a privatized primitive now fails CI.\n"
             f"Primitives flagged: {', '.join(sorted(PRIVATIZED_PRIMITIVES))}\n"
             f"Exempt modules: {', '.join(sorted(EXEMPT_MODULES))}\n"
             f"`org_scope` and other public symbols are never flagged."
         )
 
-    # Hard-fail after SA13.4: exit 1 when violations exist, 0 on clean
+    # Hard-fail after the org-context primitives gate: exit 1 when violations exist, 0 on clean
     return 1 if total > 0 else 0
 
 

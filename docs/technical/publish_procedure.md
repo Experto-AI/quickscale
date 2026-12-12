@@ -143,7 +143,9 @@ The generated-project proof is non-skippable: acceptance is **one pass, zero ski
 
 Both the hosted publish workflow and the manual `scripts/publish.sh` path use one release-candidate
 contract. Dependency metadata is staged through `scripts/prepare_publish.py`, which derives every
-coordinated-sibling rewrite from `scripts/gate_registry.json`. The hosted workflow builds one
+coordinated-sibling rewrite from `scripts/gate_registry.json`. The E2E wheel build, the global-install
+station and the installed-wheel provisioner stage through the same helper, so one roster edit reaches
+every wheel consumer. The hosted workflow builds one
 candidate in an unprivileged job: one wheel and one sdist per coordinated release distribution, then
 `scripts/release_candidate.py write` records each file's name, size and SHA-256 digest in
 `release-candidate.json` beside a `sha256sum -c` compatible `release-candidate.sha256`. An isolated

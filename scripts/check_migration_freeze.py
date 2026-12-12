@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-SA204(c, h) — module migration freeze gate.
+Module migration freeze gate.
 
 The clean-break freeze gives each shipped module's applied migration files a
 *content identity*: the SHA-256 of every numbered migration file, recorded in

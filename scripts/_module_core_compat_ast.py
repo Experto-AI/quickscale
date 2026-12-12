@@ -1,5 +1,5 @@
 """
-AST import extraction and symbol resolution for the SA267(d) split.
+AST import extraction and symbol resolution for the gate-script split.
 
 The static pass collects ``quickscale_core`` imports from module source and
 resolves each referenced module path and symbol against the on-disk core

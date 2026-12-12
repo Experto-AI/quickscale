@@ -1,7 +1,7 @@
 [project]
 name = "quickscale-module-forms"
-version = "0.90.0"
-description = "QuickScale generic form-builder module with admin management and React frontend renderer"
+version = "0.91.0"
+description = "QuickScale form builder with admin management and Django-rendered public forms"
 requires-python = ">=3.14,<3.15"
 readme = "README.md"
 license = "Apache-2.0"

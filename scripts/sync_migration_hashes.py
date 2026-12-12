@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-SA204(b) — migration hash manifest generator.
+Migration hash manifest generator.
 
 Records the content identity of the shipped modules' applied migration
 files: the SHA-256 hash of each numbered migration, keyed by module name and

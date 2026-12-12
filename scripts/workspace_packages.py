@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-One workspace-package roster for every gate (SA425).
+One workspace-package roster for every gate.
 
 The roster lives in ``scripts/gate_registry.json`` under ``packages``.  Each
 entry names the Make section that owns the package, its source and test roots,
@@ -8,10 +8,14 @@ the file carrying its runtime ``__version__`` (when it has one), every gate it
 is excluded from with the reason, and its coordinated-release order.  Gates
 call :func:`gate_roots` instead of keeping their own package list, so a new
 distribution is gated as soon as it is registered and a removed root needs a
-named exclusion.  Every publish station reads :func:`release_packages` (or the
-``--format=shell|json`` export) instead of restating the released set, and the
-generated Make include hands the same ordered directories to the local full
-build.
+named exclusion.  The roster check reconciles the dependency name and path
+against the root Poetry declarations and each member manifest's normalized
+distribution identity, so a workspace member cannot silently omit or rename
+its roster entry.  The generated Make include also carries
+each package's section, display name and per-gate section list, so the static
+lanes iterate the roster instead of restating the section names.  Every publish
+station reads :func:`release_packages` (or the ``--format=shell|json`` export)
+instead of restating the released set.
 
 ``--write-make`` renders ``scripts/workspace_packages.mk`` from the roster;
 ``--check`` fails when the roster, the workspace, or the generated include
@@ -24,22 +28,26 @@ import argparse
 import json
 import re
 import sys
+import tomllib
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_REGISTRY = Path(__file__).resolve().with_name("gate_registry.json")
 DEFAULT_MAKE_INCLUDE = Path(__file__).resolve().with_name("workspace_packages.mk")
+MODULE_WORKSPACE = "quickscale_modules"
 
 #: Gate names that may appear as ``excluded_from`` keys.  Each name matches a
-#: consumer: Bandit, the CSRF-exempt AST gate, coverage, the Make lint,
-#: typecheck and unit lanes, and the version tool.
+#: consumer: Bandit, the CSRF-exempt AST gate, coverage, the root-only Poetry
+#: environment check, the Make lint, typecheck and unit lanes, and the version
+#: tool.
 GATES: tuple[str, ...] = (
     "bandit",
     "csrf",
     "coverage",
+    "environment",
     "lint",
     "typecheck",
     "unit",
@@ -256,6 +264,115 @@ def gate_roots(gate: str, packages: Iterable[Package] | None = None) -> tuple[st
     return tuple(package.source for package in selected if gate not in package.excluded_from)
 
 
+def workspace_dependencies(root: Path = ROOT) -> tuple[tuple[str, str], ...]:
+    """Return ``(dependency, path)`` for every root Poetry path dependency."""
+    pyproject = root / "pyproject.toml"
+    try:
+        data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError) as error:
+        raise RosterError(f"cannot read root workspace membership {pyproject}: {error}") from error
+    poetry = data.get("tool", {}).get("poetry")
+    if not isinstance(poetry, dict):
+        raise RosterError(f"root pyproject has no [tool.poetry] table: {pyproject}")
+    sections: list[Any] = [poetry.get("dependencies"), poetry.get("dev-dependencies")]
+    groups = poetry.get("group")
+    if isinstance(groups, dict):
+        sections.extend(
+            group.get("dependencies") for group in groups.values() if isinstance(group, dict)
+        )
+    dependencies: list[tuple[str, str]] = []
+    for section in sections:
+        if not isinstance(section, dict):
+            continue
+        for name, dependency in section.items():
+            if not isinstance(dependency, dict):
+                continue
+            path = dependency.get("path")
+            if not isinstance(path, str):
+                continue
+            entry = (name, PurePosixPath(path).as_posix())
+            if entry not in dependencies:
+                dependencies.append(entry)
+    return tuple(dependencies)
+
+
+def _normalized_distribution(name: str) -> str:
+    """Normalize a distribution name for cross-source comparison."""
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def _manifest_distribution(pyproject: Path) -> str | None:
+    """Return the distribution name declared by a member manifest."""
+    try:
+        data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+    except OSError, tomllib.TOMLDecodeError:
+        return None
+    project = data.get("project")
+    if isinstance(project, dict) and isinstance(project.get("name"), str):
+        return project["name"]
+    poetry = data.get("tool", {}).get("poetry")
+    if isinstance(poetry, dict) and isinstance(poetry.get("name"), str):
+        return poetry["name"]
+    return None
+
+
+def workspace_member_dependencies(root: Path = ROOT) -> dict[str, tuple[str, str]]:
+    """Return each top-level member's root Poetry dependency name and path."""
+    members: dict[str, tuple[str, str]] = {}
+    for dependency, path in workspace_dependencies(root):
+        pure = PurePosixPath(path)
+        if pure.is_absolute() or not pure.parts or pure.parts[0] == "..":
+            continue
+        member = pure.parts[0]
+        if member == MODULE_WORKSPACE:
+            continue
+        previous = members.get(member)
+        if previous is not None:
+            previous_name, previous_path = previous
+            if _normalized_distribution(previous_name) != _normalized_distribution(dependency):
+                raise RosterError(
+                    f"root Poetry path dependencies {previous_name!r} and {dependency!r} "
+                    f"both target {member}"
+                )
+            if previous_path != pure.as_posix():
+                raise RosterError(
+                    f"root Poetry path dependencies for {member} declare both "
+                    f"{previous_path!r} and {pure.as_posix()!r}"
+                )
+            continue
+        members[member] = (dependency, pure.as_posix())
+    return members
+
+
+def workspace_member_directories(root: Path = ROOT) -> tuple[str, ...]:
+    """Return top-level members the root Poetry path dependencies declare."""
+    return tuple(workspace_member_dependencies(root))
+
+
+def workspace_roots(packages: Iterable[Package] | None = None) -> tuple[str, ...]:
+    """Return each package's top-level workspace directory in roster order."""
+    selected = tuple(packages) if packages is not None else load_packages()
+    roots: list[str] = []
+    for package in selected:
+        root = package.source.split("/", 1)[0]
+        if root not in roots:
+            roots.append(root)
+    return tuple(roots)
+
+
+def environment_roots(packages: Iterable[Package] | None = None) -> tuple[str, ...]:
+    """Return the workspace directories the root-only environment gate covers."""
+    selected = tuple(packages) if packages is not None else load_packages()
+    roots: list[str] = []
+    for package in selected:
+        if "environment" in package.excluded_from:
+            continue
+        root = package.source.split("/", 1)[0]
+        if root not in roots:
+            roots.append(root)
+    return tuple(roots)
+
+
 def coverage_package_names(
     packages: Iterable[Package] | None = None,
 ) -> tuple[str, ...]:
@@ -341,14 +458,100 @@ def render_make_include(packages: Iterable[Package] | None = None) -> str:
     ]
     for package in selected:
         tests = package.tests or ""
+        lines.append(f"WS_PACKAGE_{package.section} := {package.name}")
         lines.append(f"WS_SRC_{package.section} := {package.source}")
         lines.append(f"WS_TESTS_{package.section} := {tests}".rstrip())
+    for gate in ("lint", "typecheck"):
+        sections = " ".join(
+            package.section for package in selected if gate not in package.excluded_from
+        )
+        lines.append(f"WS_{gate.upper()}_SECTIONS := {sections}")
     lines.append("WS_SRC_ALL := " + " ".join(package.source for package in selected))
     lines.append(
         "WS_TEST_ALL := " + " ".join(package.tests for package in selected if package.tests)
     )
     lines.append("WS_RELEASE_DIRS := " + " ".join(release_directories(selected)))
     return "\n".join(lines) + "\n"
+
+
+def _membership_errors(
+    selected: Sequence[Package],
+    root: Path,
+) -> tuple[list[str], dict[str, tuple[str, str]]]:
+    """Return membership disagreements and the declared root members."""
+    try:
+        members = workspace_member_dependencies(root)
+    except RosterError as error:
+        return [str(error)], {}
+    registered_dirs = {package.source.split("/", 1)[0] for package in selected}
+    filesystem_dirs = {
+        path.parent.name
+        for path in root.glob("quickscale*/pyproject.toml")
+        if path.parent.name != MODULE_WORKSPACE
+    }
+    member_dirs = set(members)
+    errors: list[str] = []
+    for missing in sorted(member_dirs - registered_dirs):
+        errors.append(f"root Poetry path dependency member {missing} has no packages.roots entry")
+    for extra in sorted(registered_dirs - member_dirs):
+        errors.append(f"packages.roots entry {extra} has no root Poetry path dependency")
+    for stray in sorted(filesystem_dirs - member_dirs):
+        errors.append(
+            f"workspace package {stray} has a pyproject.toml but no root Poetry path dependency"
+        )
+    return errors, members
+
+
+def _package_errors(
+    package: Package,
+    root: Path,
+    members: dict[str, tuple[str, str]],
+) -> list[str]:
+    """Return one package's identity and manifest disagreements."""
+    errors: list[str] = []
+    source_directory = package.source.split("/", 1)[0]
+    if package.name != source_directory:
+        errors.append(
+            f"{package.name}: name does not match the source package directory {source_directory}"
+        )
+    pyproject = root / package.name / "pyproject.toml"
+    if not pyproject.is_file():
+        errors.append(f"{package.name}: missing {package.name}/pyproject.toml")
+        return errors
+    declared = members.get(package.name)
+    if declared is not None:
+        dependency, path = declared
+        if _normalized_distribution(dependency) != _normalized_distribution(package.distribution):
+            errors.append(
+                f"{package.name}: root Poetry dependency {dependency!r} does not match "
+                f"roster distribution {package.distribution!r}"
+            )
+        if PurePosixPath(path) != PurePosixPath(package.name):
+            errors.append(
+                f"{package.name}: root Poetry dependency path {path!r} does not match "
+                f"member directory {package.name!r}"
+            )
+    manifest_name = _manifest_distribution(pyproject)
+    if manifest_name is None:
+        errors.append(f"{package.name}: no distribution name in {package.name}/pyproject.toml")
+    elif _normalized_distribution(manifest_name) != _normalized_distribution(package.distribution):
+        errors.append(
+            f"{package.name}: {package.name}/pyproject.toml name {manifest_name!r} "
+            f"does not match roster distribution {package.distribution!r}"
+        )
+    return errors
+
+
+def _package_path_errors(package: Package, root: Path) -> list[str]:
+    """Return one package's missing source, tests, or version path errors."""
+    errors: list[str] = []
+    if not (root / package.source).is_dir():
+        errors.append(f"{package.name}: missing source root {package.source}")
+    if package.tests is not None and not (root / package.tests).is_dir():
+        errors.append(f"{package.name}: missing tests root {package.tests}")
+    if package.version_file is not None and not (root / package.version_file).is_file():
+        errors.append(f"{package.name}: missing version file {package.version_file}")
+    return errors
 
 
 def check_roster(
@@ -359,38 +562,10 @@ def check_roster(
 ) -> list[str]:
     """Return every roster, workspace, or generated-include disagreement."""
     selected = tuple(packages) if packages is not None else load_packages()
-    errors: list[str] = []
-
-    workspace_dirs = {
-        path.parent.name
-        for path in root.glob("quickscale*/pyproject.toml")
-        if path.parent.name != "quickscale_modules"
-    }
-    registered_dirs = {package.source.split("/", 1)[0] for package in selected}
-    for missing in sorted(workspace_dirs - registered_dirs):
-        errors.append(
-            f"workspace package {missing} has a pyproject.toml but no packages.roots entry"
-        )
-    for extra in sorted(registered_dirs - workspace_dirs):
-        errors.append(
-            f"packages.roots entry {extra} has no quickscale*/pyproject.toml workspace package"
-        )
-
+    errors, members = _membership_errors(selected, root)
     for package in selected:
-        source_directory = package.source.split("/", 1)[0]
-        if package.name != source_directory:
-            errors.append(
-                f"{package.name}: name does not match the source package "
-                f"directory {source_directory}"
-            )
-        source = root / package.source
-        if not source.is_dir():
-            errors.append(f"{package.name}: missing source root {package.source}")
-        if package.tests is not None and not (root / package.tests).is_dir():
-            errors.append(f"{package.name}: missing tests root {package.tests}")
-        if package.version_file is not None and not (root / package.version_file).is_file():
-            errors.append(f"{package.name}: missing version file {package.version_file}")
-
+        errors.extend(_package_errors(package, root, members))
+        errors.extend(_package_path_errors(package, root))
     expected = render_make_include(selected)
     actual = make_include.read_text(encoding="utf-8") if make_include.is_file() else ""
     if actual != expected:

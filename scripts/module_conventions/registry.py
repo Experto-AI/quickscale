@@ -166,7 +166,7 @@ OPEN_RULES: tuple[tuple[int, str], ...] = (
 # keeps covered, open, and delegated a partition of the rule headings
 # module_conventions.md declares, so no rule can be silently omitted.
 DELEGATED_RULES: tuple[tuple[int, str], ...] = (
-    (31, "retired by SA390 (the React client seam); rule 41 carries module UI paths"),
+    (31, "retired by the React client seam retirement; rule 41 carries module UI paths"),
     (40, "this harness"),
     (41, "rules 7 and 37"),
     (46, "rules 19 and 28"),
@@ -227,9 +227,9 @@ def check_conventions(repo_root: Path) -> list[str]:
     corpus = load_corpus(repo_root)
     # Rule 5's layer table is a repository-wide clause, not a per-module
     # source scan: every shipped module has a layer and module_conventions.md declares
-    # the same table (SA296 (c)).
+    # the same table.
     violations = layer_table_findings(corpus)
-    # The ENV-naming guard is a repository-population rule (SA372 (c)), not a
+    # The ENV-naming guard is a repository-population rule, not a
     # Module Conventions rule number: module_conventions.md declares no ENV
     # rule heading, so it runs beside the numbered rules.
     violations.extend(env_name_violations(corpus))

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
@@ -24,7 +24,7 @@ _EVENT_EFFECTS = "effects"
 
 
 class PurgeAuthorityError(RuntimeError):
-    """Raised when the durable purge authority cannot be read or written."""
+    """Raised when the durable purge authority cannot be read."""
 
 
 def _require_uuid(value: object, *, label: str) -> None:
@@ -39,10 +39,6 @@ def _require_aware_datetime(value: object, *, label: str) -> None:
         )
     if value.tzinfo is None or value.utcoffset() is None:
         raise PurgeAuthorityError(f"{label} must be timezone-aware")
-
-
-def _timestamp_text(value: datetime) -> str:
-    return value.astimezone(timezone.utc).isoformat()
 
 
 def _parse_uuid(value: object, *, label: str, path: Path, line: int) -> uuid.UUID:
@@ -113,15 +109,6 @@ class PurgeIntent:
                 f"{PURGE_AUTHORITY_SCHEMA_VERSION}."
             )
 
-    def to_dict(self) -> dict[str, object]:
-        """Return the JSON payload for one intent event."""
-        return {
-            "event": _EVENT_INTENT,
-            "intent_id": str(self.intent_id),
-            "organization_id": str(self.organization_id),
-            "recorded_at": _timestamp_text(self.recorded_at),
-        }
-
 
 @dataclass(frozen=True)
 class PurgeTerminal:
@@ -136,15 +123,6 @@ class PurgeTerminal:
         _require_uuid(self.organization_id, label="organization_id")
         _require_aware_datetime(self.completed_at, label="completed_at")
 
-    def to_dict(self) -> dict[str, object]:
-        """Return the JSON payload for one terminal event."""
-        return {
-            "event": _EVENT_TERMINAL,
-            "intent_id": str(self.intent_id),
-            "organization_id": str(self.organization_id),
-            "completed_at": _timestamp_text(self.completed_at),
-        }
-
 
 @dataclass(frozen=True)
 class PurgeEffects:
@@ -158,15 +136,6 @@ class PurgeEffects:
         _require_uuid(self.intent_id, label="intent_id")
         _require_uuid(self.organization_id, label="organization_id")
         _require_aware_datetime(self.completed_at, label="completed_at")
-
-    def to_dict(self) -> dict[str, object]:
-        """Return the JSON payload for one effects event."""
-        return {
-            "event": _EVENT_EFFECTS,
-            "intent_id": str(self.intent_id),
-            "organization_id": str(self.organization_id),
-            "completed_at": _timestamp_text(self.completed_at),
-        }
 
 
 @dataclass(frozen=True)
@@ -216,33 +185,15 @@ class PurgeIntentState:
 
 @runtime_checkable
 class PurgeAuthorityPort(Protocol):
-    """Module-neutral durable deletion-intent authority.
+    """Module-neutral read-only view of a retired deletion-intent journal.
 
-    ``record_intent`` appends one pending intent, ``mark_terminal`` appends its
-    terminal outcome, and the readers return pending or terminal intent state.
-    ``read_legacy_provisional`` exposes a v1 record whose own terminal mark is
-    missing, so a reconciliation can refuse it instead of reading it as
-    complete.  A retry records a new intent for the same organization; previous
-    events are never rewritten.  Implementations must fail closed when storage
-    is unavailable or malformed, and must make repeated identical writes
-    idempotent.
+    The readers return pending or terminal intent state from an existing
+    journal.  ``read_legacy_provisional`` exposes a v1 record whose own
+    terminal mark is missing, so a reconciliation can refuse it instead of
+    reading it as complete.  Implementations must fail closed when storage is
+    unavailable or malformed, and they never create, rewrite, or prune the
+    journal.
     """
-
-    def record_intent(self, intent: PurgeIntent) -> PurgeIntentState: ...
-
-    def mark_terminal(
-        self,
-        intent: PurgeIntent,
-        *,
-        completed_at: datetime,
-    ) -> PurgeIntentState: ...
-
-    def mark_effects_complete(
-        self,
-        intent: PurgeIntent,
-        *,
-        completed_at: datetime,
-    ) -> PurgeIntentState: ...
 
     def read_pending(self) -> tuple[PurgeIntentState, ...]: ...
 

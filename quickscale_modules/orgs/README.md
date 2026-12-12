@@ -123,6 +123,8 @@ registry `TENANT_TABLE_REGISTRY` is test-owned (Module Conventions rule 34).
   `APIView` with session authentication (CSRF enforced), `min_org_role` access gating, and
   JSON-only parsing and rendering through the composed `REST_FRAMEWORK` defaults, so every org
   API error answers the one QuickScale shape and anonymous callers keep their `401` challenge.
+  Bodyless actions (member removal and invitation revoke) accept an absent body and validate any
+  supplied body through that same policy before they mutate.
 - `signals.py` sends `organization_created` when an organization is created.
 - `middleware.py` installs `TenantMiddleware`, which resolves `request.org` per request,
   redirects users without an active organization in saas mode, and skips the org-management
@@ -362,6 +364,8 @@ the documented signal.
 ### Upgrade expectations
 
 Tier 1 permissions, context, and settings survive normal module updates; Tier 2 `TenantModel`
-subclassing survives minor updates while this documented contract holds. Never edit
+subclassing survives minor updates while this documented contract holds. The bodyless JSON
+validation change is recorded as a new manual contract step; `quickscale update` records it after
+the embedded module carries `validate_optional_json_payload`. Never edit
 `modules/orgs/`: `quickscale update` refuses a local edit unless `--allow-local-changes`, and
 managed wiring is regenerated.

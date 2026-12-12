@@ -191,7 +191,7 @@ def test_url_chain_duplicate_control(
 
 
 def test_dev_proxy_mount_literal_control() -> None:
-    """Rule 7: a hand-listed module mount in the Vite config fails (SA487)."""
+    """Rule 7: a hand-listed module mount in the Vite config fails."""
     module = _golden_module()
     vite_config = "generator/templates/themes/showcase_react/vite.config.ts"
 
@@ -245,7 +245,7 @@ def test_dev_proxy_mount_literal_control() -> None:
 
 
 def test_dev_proxy_default_only_mount_control() -> None:
-    """Rule 7 sees a mount that only a projection's default declares (SA487)."""
+    """Rule 7 sees a mount that only a projection's default declares."""
     module = _golden_module()
     manifest = copy.deepcopy(module.manifest)
     manifest["derivation"]["wiring_projections"] = [
@@ -269,7 +269,7 @@ def test_dev_proxy_default_only_mount_control() -> None:
 
 
 def test_dev_proxy_option_scoped_mount_control() -> None:
-    """Rule 7 sees an option mount with the loader's default static type (SA487)."""
+    """Rule 7 sees an option mount with the loader's default static type."""
     module = _golden_module()
     manifest = copy.deepcopy(module.manifest)
     manifest["derivation"]["option_derivations"]["cdn_url"]["wiring_projections"] = [
@@ -488,6 +488,16 @@ def test_template_page_control() -> None:
     assert _violations(checker.rule_8_templates, module) == []
 
 
+def test_template_tag_library_stem_control() -> None:
+    """Rule 8 requires a module template-tag library to carry the module stem."""
+    module = _golden_module()
+    library = _with_files(module, **{"templatetags/reports.py": "x = 1\n"})
+    assert any(
+        "template tag library 'reports' lacks the quickscale_demo stem" in violation
+        for violation in _violations(checker.rule_8_templates, library)
+    )
+
+
 def test_json_api_control() -> None:
     module = _golden_module()
     broken = _with_files(
@@ -609,7 +619,21 @@ def test_throttle_scope_control() -> None:
     )
     violations = _violations(checker.rule_32_throttles, broken)
     assert any("scope" in violation for violation in violations)
-    assert any("rate" in violation for violation in violations)
+    assert any("DemoThrottle hard-codes a rate" in violation for violation in violations)
+    assert any(
+        "throttles.py writes a throttle rate literal '5/hour'" in violation
+        for violation in violations
+    )
+    module_level_scope = _with_files(module, views="throttle_scope = 'demo_api'\n")
+    assert any(
+        "views.py throttle scope 'demo_api' lacks the quickscale_demo_ stem" in violation
+        for violation in _violations(checker.rule_32_throttles, module_level_scope)
+    )
+    views_rate_literal = _with_files(module, views="rate = '5/hour'\n")
+    assert any(
+        "views.py writes a throttle rate literal '5/hour'" in violation
+        for violation in _violations(checker.rule_32_throttles, views_rate_literal)
+    )
 
 
 def test_throttle_classes_closed_world_controls() -> None:
@@ -2065,14 +2089,14 @@ def test_route_findings_keep_duplicates() -> None:
     ],
 )
 def test_route_detectors_propagate_module_syntax_errors(detector) -> None:
-    """A module file the detector parses still raises SyntaxError (SA267)."""
+    """A module file the detector parses still raises SyntaxError."""
     broken = _with_files(_golden_module(), views="def broken(:\n")
     with pytest.raises(SyntaxError):
         _violations(detector, broken)
 
 
 def test_url_detector_propagates_urls_syntax_errors() -> None:
-    """Rule 7 parses ``urls.py`` and its adapter and still fails closed (SA267)."""
+    """Rule 7 parses ``urls.py`` and its adapter and still fails closed."""
     for key in ("urls", "adapter"):
         broken = _with_files(_golden_module(), **{key: "def broken(:\n"})
         with pytest.raises(SyntaxError):

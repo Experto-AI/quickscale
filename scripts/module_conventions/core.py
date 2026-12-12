@@ -212,7 +212,7 @@ from scripts.module_conventions._core_corpus import (
 ALLOWED_TEMPLATE_DIRS = ("account", "admin")
 
 # Rule 1's controlled vocabulary of third-party environment-variable names
-# (SA263).  A credential reference option's default is the vendor's own
+# A credential reference option's default is the vendor's own
 # variable name when the vendor names it, so an unapproved vendor-shaped
 # default is a violation.  Precident collision is what the vocabulary
 # prevents: a name already meaning one vendor's credential cannot become a
@@ -246,7 +246,7 @@ VENDOR_CREDENTIAL_DEFAULTS: dict[str, dict[str, str]] = {
         "secret_access_key_env_var": "AWS_SECRET_ACCESS_KEY",
     },
 }
-# Rule 1's per-option authorized QuickScale-defined credential names (SA263).
+# Rule 1's per-option authorized QuickScale-defined credential names.
 # A default that a module tracks in a shared namespace of its own is approved
 # per option rather than by the ``QUICKSCALE_<MODULE>_`` stem alone, so a
 # cross-module collision (backups' private-remote credentials sharing

@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from quickscale_core import purge_authority
+from quickscale_core import purge_authority, runtime
 from quickscale_core.purge_authority import (
     PurgeAuthorityError,
     PurgeHistoryRecord,
@@ -68,6 +68,61 @@ def _isolated_registry(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(purge_authority, "_PURGE_HISTORY_SOURCES", {})
     monkeypatch.setattr(purge_authority, "_DUMP_EXCLUDED_TABLES", set())
     yield
+
+
+class _UnhashableCallable:
+    """A valid callable whose instances deliberately cannot be hashed."""
+
+    __hash__ = None
+
+    def __call__(self, _records: object = None) -> tuple[object, ...]:
+        return ()
+
+
+class _BoundOwner:
+    def run(self, _records: object = None) -> tuple[object, ...]:
+        return ()
+
+
+def test_public_registrar_accepts_distinct_unhashable_callables() -> None:
+    """The duplicate guard compares identity, never a callable's hash."""
+    runtime.register_purge_history_table(
+        "history",
+        read=_UnhashableCallable(),
+        reapply=_UnhashableCallable(),
+    )
+
+    assert "history" in runtime.registered_purge_history_tables()
+
+
+def test_public_registrar_rejects_a_reused_bound_method() -> None:
+    """One bound method cannot serve two lifecycle hooks."""
+    owner = _BoundOwner()
+
+    with pytest.raises(TypeError, match="own implementation"):
+        runtime.register_purge_history_table(
+            "history",
+            read=owner.run,
+            reapply=owner.run,
+        )
+
+    assert "history" not in runtime.registered_purge_history_tables()
+
+
+def test_public_registrar_rejects_a_reused_builtin_method() -> None:
+    """One built-in bound method cannot serve two lifecycle hooks."""
+    events: list[object] = []
+
+    with pytest.raises(TypeError, match="own implementation"):
+        runtime.register_purge_history_table(
+            "history",
+            read=_read,
+            reapply=events.extend,
+            mark_replay_pending=events.extend,
+            clear_replay_pending=_clearer,
+        )
+
+    assert "history" not in runtime.registered_purge_history_tables()
 
 
 def test_dump_excluded_table_validation() -> None:
@@ -147,55 +202,15 @@ def test_prepare_restore_reraises_the_owners_safe_error() -> None:
         purge_authority.prepare_purge_history_restore()
 
 
-def test_attempt_hooks_are_skipped_when_not_declared() -> None:
-    """A source without evidence hooks ignores the attempt callbacks."""
+def test_attempt_hook_is_skipped_when_not_declared() -> None:
+    """A source without the failed-attempt hook ignores the callback."""
     purge_authority.register_purge_history_table(
         "history",
         read=_read,
         reapply=_reapply,
     )
 
-    purge_authority.begin_restore_attempt(_attempt())
     purge_authority.finish_restore_attempt(_attempt(), "failed")
-    purge_authority.complete_restore_attempt(_attempt())
-
-
-def test_begin_attempt_reraises_the_owners_safe_error() -> None:
-    """A begin hook's own safe failure is not wrapped."""
-
-    def _began(_attempt: RestoreAttempt) -> None:
-        raise PurgeAuthorityError("evidence table unavailable")
-
-    purge_authority.register_purge_history_table(
-        "history",
-        read=_read,
-        reapply=_reapply,
-        begin_restore_attempt=_began,
-        finish_restore_attempt=lambda attempt, detail: None,
-    )
-
-    with pytest.raises(PurgeAuthorityError, match="evidence table unavailable"):
-        purge_authority.begin_restore_attempt(_attempt())
-
-
-def test_begin_attempt_wraps_an_unclassified_failure() -> None:
-    """A driver failure is reported without its raw diagnostics."""
-
-    def _began(_attempt: RestoreAttempt) -> None:
-        raise RuntimeError("connection string leaked")
-
-    purge_authority.register_purge_history_table(
-        "history",
-        read=_read,
-        reapply=_reapply,
-        begin_restore_attempt=_began,
-        finish_restore_attempt=lambda attempt, detail: None,
-    )
-
-    with pytest.raises(PurgeAuthorityError, match="could not be recorded") as excinfo:
-        purge_authority.begin_restore_attempt(_attempt())
-
-    assert "connection string leaked" not in str(excinfo.value)
 
 
 def test_finish_attempt_reraises_and_wraps() -> None:
@@ -211,7 +226,6 @@ def test_finish_attempt_reraises_and_wraps() -> None:
         "history",
         read=_read,
         reapply=_reapply,
-        begin_restore_attempt=lambda attempt: None,
         finish_restore_attempt=_refuse,
     )
     with pytest.raises(PurgeAuthorityError, match="owner recording refused"):
@@ -221,43 +235,10 @@ def test_finish_attempt_reraises_and_wraps() -> None:
         "history",
         read=_read,
         reapply=_reapply,
-        begin_restore_attempt=lambda attempt: None,
         finish_restore_attempt=_break,
     )
     with pytest.raises(PurgeAuthorityError, match="could not be recorded"):
         purge_authority.finish_restore_attempt(_attempt(), "failed")
-
-
-def test_complete_attempt_reraises_and_wraps() -> None:
-    """A completion's safe failure passes through; an unclassified one is wrapped."""
-
-    def _refuse(_attempt: RestoreAttempt) -> None:
-        raise PurgeAuthorityError("owner completion refused")
-
-    def _break(_attempt: RestoreAttempt) -> None:
-        raise RuntimeError("driver fault")
-
-    purge_authority.register_purge_history_table(
-        "history",
-        read=_read,
-        reapply=_reapply,
-        begin_restore_attempt=lambda attempt: None,
-        finish_restore_attempt=lambda attempt, detail: None,
-        complete_restore_attempt=_refuse,
-    )
-    with pytest.raises(PurgeAuthorityError, match="owner completion refused"):
-        purge_authority.complete_restore_attempt(_attempt())
-
-    purge_authority.register_purge_history_table(
-        "history",
-        read=_read,
-        reapply=_reapply,
-        begin_restore_attempt=lambda attempt: None,
-        finish_restore_attempt=lambda attempt, detail: None,
-        complete_restore_attempt=_break,
-    )
-    with pytest.raises(PurgeAuthorityError, match="could not be recorded"):
-        purge_authority.complete_restore_attempt(_attempt())
 
 
 def test_reapply_reraises_the_owners_safe_error() -> None:

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-SA9.2 — Module-vs-oldest-claimed-core compatibility check.
+Module-versus-oldest-claimed-core compatibility check.
 
 For each module in ``quickscale_modules/*/`` that declares a
 ``quickscale-core`` dependency in its ``module.yml``:
@@ -59,7 +59,7 @@ Exit codes:
 """
 
 # The implementation lives in private ``_module_core_compat_*`` siblings
-# (SA267): ``_module_core_compat_versions`` (version and pyproject/manifest
+#: ``_module_core_compat_versions`` (version and pyproject/manifest
 # parsing), ``_module_core_compat_ast`` (AST import extraction and symbol
 # resolution), and ``_module_core_compat_probe`` (the install/import probe).
 # This module owns the per-module orchestration, the CLI, and the constants
@@ -202,7 +202,7 @@ SKIP_INSTALL_PROBE_MODULES: Final[dict[str, str]] = {
         "Pre-existing version mismatch: no published quickscale-core "
         ">=0.86.0,<0.87.0 contains quickscale_core.dr_engine, which "
         "backups' services.py and management commands require. "
-        "Skipped until SA9.3\u2013SA9.5 facade work replaces the deep "
+        "Skipped until the module-core facade work replaces the deep "
         "dr_engine imports with quickscale_core.runtime (roadmap "
         "decision confirmed 2026-07-03)."
     ),

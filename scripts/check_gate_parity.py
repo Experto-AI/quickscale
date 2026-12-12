@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-SA259 — Gate wiring currency checker.
+Gate wiring currency checker.
 
 ``gate_registry.json`` is the only gate list.  The generated Make include
 (``scripts/gates.mk``), the hosted-job regions, consumer ``needs`` lists and
@@ -14,7 +14,7 @@ dependency-cycle detection) that the generator shares, then proves every
 generated file is current.  It never re-derives a hand-written context.
 
 The schema itself lives in the private sibling ``_gate_registry_schema``
-(SA267) and is re-exported here; this facade keeps the loader, the drift
+and is re-exported here; this facade keeps the loader, the drift
 report, and the CLI.
 
 Exit codes
@@ -147,7 +147,7 @@ def _print_error(message: str, code: str = "INPUT_ERROR") -> None:
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="SA259 — generated gate wiring currency checker",
+        description="Generated gate wiring currency checker",
     )
     parser.add_argument(
         "--registry",

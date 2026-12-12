@@ -11,7 +11,7 @@ the accountable suppression ledger is interpreted.
 # ``--help`` description, so it stays byte-identical to the pre-split module
 # and the split architecture is documented here instead.
 #
-# The implementation lives in private ``_security_gates_*`` siblings (SA267):
+# The implementation lives in private ``_security_gates_*`` siblings:
 # ``_security_gates_support`` (gate errors, the fail-closed command runner, the
 # strict JSON decoder, the verified-archive cache with its POSIX lock helpers,
 # and the process/temporary-directory cleanup),

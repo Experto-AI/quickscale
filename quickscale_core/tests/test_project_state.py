@@ -1725,6 +1725,48 @@ class TestMaterializeAuthoritativeState:
         assert reloaded.project.last_applied == "2024-12-01T14:45:00"
         assert "auth" in reloaded.modules
 
+    def test_materialize_without_publish_leaves_the_legacy_bytes(
+        self, tmp_path: Path
+    ) -> None:
+        """A journaled update can materialize in memory without publishing yet."""
+        (tmp_path / "quickscale.yml").write_text(
+            "version: '1'\n"
+            "project:\n"
+            "  slug: myproject\n"
+            "  package: myproject\n"
+            "  theme: showcase_react\n"
+            "modules: {}\n"
+        )
+        quickscale_dir = tmp_path / ".quickscale"
+        quickscale_dir.mkdir()
+        (quickscale_dir / "state.yml").write_text(
+            "version: '1'\n"
+            "project:\n"
+            "  slug: myproject\n"
+            "  package: myproject\n"
+            "  theme: showcase_react\n"
+            "  created_at: '2024-06-15T10:30:00'\n"
+            "  last_applied: '2024-12-01T14:45:00'\n"
+        )
+        (quickscale_dir / "config.yml").write_text(
+            "default_remote: https://github.com/Experto-AI/quickscale.git\n"
+            "modules:\n"
+            "  auth:\n"
+            "    prefix: modules/auth\n"
+            "    branch: splits/auth-module\n"
+            "    installed_version: '0.62.0'\n"
+            "    installed_at: '2025-01-01'\n"
+        )
+        before = (quickscale_dir / "state.yml").read_bytes()
+        manager = ProjectStateManager(tmp_path)
+
+        result = manager.materialize_authoritative_state(publish=False)
+
+        assert result is not None
+        assert "auth" in result.modules
+        assert result.modules["auth"].prefix == "modules/auth"
+        assert (quickscale_dir / "state.yml").read_bytes() == before
+
     def test_returns_none_when_no_quickscale_yml(self, tmp_path: Path) -> None:
         """Materialization fails gracefully when no quickscale.yml exists."""
         manager = ProjectStateManager(tmp_path)

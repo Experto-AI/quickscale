@@ -1,8 +1,9 @@
 """Structured logging, correlation IDs and the shared log-redaction policy.
 
 This private runtime module owns the correlation-id context variable, the
-middleware and filter that carry it, the one log-redaction policy, the JSON
-formatter and the error-mail handler.  The public facade
+middleware and filter that carry it, the JSON formatter and the error-mail
+handler.  The one log-redaction policy lives in the Django-free
+:mod:`quickscale_core.runtime._log_redaction` and is re-exported here.  The public facade
 :mod:`quickscale_core.runtime.settings` re-exports every one of those names, so
 generated settings and ``gunicorn.conf.py`` keep the versioned import path and
 the behavior the settings facade declares.
@@ -16,9 +17,15 @@ import logging
 import re
 import uuid
 from typing import Any
-from urllib.parse import urlsplit
 
 from django.utils.log import AdminEmailHandler
+
+from quickscale_core.runtime._log_redaction import REDACTED as REDACTED
+from quickscale_core.runtime._log_redaction import REDACTED_EMAIL as REDACTED_EMAIL
+from quickscale_core.runtime._log_redaction import RedactionFilter as RedactionFilter
+from quickscale_core.runtime._log_redaction import (
+    redact_sensitive_text as redact_sensitive_text,
+)
 
 # Context variable that bridges the middleware correlation_id to the
 # logging filter without coupling the filter to Django internals or
@@ -46,103 +53,6 @@ class CorrelationIdFilter(logging.Filter):
 
     def filter(self, record: logging.LogRecord) -> bool:
         record.correlation_id = correlation_id_var.get()
-        return True
-
-
-# ── Log redaction policy ─────────────────────────────────────────────
-#
-# One policy for every generated log line: email addresses, URL query strings
-# and token-shaped path segments are replaced before the record reaches a
-# handler.  The client-report endpoint accepts an allowlisted payload and
-# applies the same path/token rules to it, so the report and the JSON formatter
-# share one redaction policy rather than two conventions.
-
-REDACTED = "<redacted>"
-REDACTED_EMAIL = "<email>"
-
-_EMAIL_ADDRESS_PATTERN = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
-_URL_PATTERN = re.compile(r"https?://[^\s<>\"']+")
-_PATH_CHARS = r"[A-Za-z0-9_.~%\-@+]"
-_PATH_PATTERN = re.compile(
-    rf"(?<![\w])/{_PATH_CHARS}*(?:/{_PATH_CHARS}*)*(?:\?[^\s<>\"']*)?"
-)
-_TOKEN_SEGMENT_PATTERN = re.compile(r"[A-Za-z0-9_~\-]{20,}")
-#: The lowercase hyphenated UUID is the shipped route form; compact and
-#: uppercase UUIDs are broader coverage, and a UUID is a token even when
-#: every hex character is one class.
-_UUID_PATTERN = re.compile(
-    r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|[0-9a-fA-F]{32}"
-)
-
-
-def _is_token_segment(segment: str) -> bool:
-    """Return whether one path segment looks like a bearer/confirmation token."""
-    return _UUID_PATTERN.fullmatch(segment) is not None or (
-        _TOKEN_SEGMENT_PATTERN.fullmatch(segment) is not None
-        and any(character.isdigit() for character in segment)
-        and any(character.isalpha() for character in segment)
-    )
-
-
-def _redact_segment(segment: str) -> str:
-    if _is_token_segment(segment):
-        return REDACTED
-    redacted = _EMAIL_ADDRESS_PATTERN.sub(REDACTED_EMAIL, segment)
-    return _TOKEN_SEGMENT_PATTERN.sub(
-        lambda match: REDACTED if _is_token_segment(match.group(0)) else match.group(0),
-        redacted,
-    )
-
-
-def _redact_path(path: str) -> str:
-    return "/".join(_redact_segment(segment) for segment in path.split("/"))
-
-
-def _redact_url(match: re.Match[str]) -> str:
-    try:
-        url = urlsplit(match.group(0))
-    except ValueError:
-        return REDACTED
-    query = f"?{REDACTED}" if url.query else ""
-    return f"{_redact_path(url.path)}{query}"
-
-
-def _redact_bare_path(match: re.Match[str]) -> str:
-    value = match.group(0)
-    path, separator, query = value.partition("?")
-    redacted_path = _redact_path(path)
-    if separator and query:
-        return f"{redacted_path}?{REDACTED}"
-    return redacted_path if redacted_path != path else value
-
-
-def redact_sensitive_text(text: str) -> str:
-    """Redact email and token shapes from free-form log text.
-
-    Email addresses become ``<email>``.  A URL or bare path becomes its
-    token-stripped path — scheme, host, fragment and every token-shaped path
-    segment are removed — and a query string becomes ``?<redacted>``.  A
-    confirmation or invitation link therefore never reaches a log destination.
-    The function is idempotent: redacted markers match no rule.
-    """
-    redacted = _URL_PATTERN.sub(_redact_url, text)
-    redacted = _PATH_PATTERN.sub(_redact_bare_path, redacted)
-    redacted = _EMAIL_ADDRESS_PATTERN.sub(REDACTED_EMAIL, redacted)
-    return _TOKEN_SEGMENT_PATTERN.sub(
-        lambda match: REDACTED if _is_token_segment(match.group(0)) else match.group(0),
-        redacted,
-    )
-
-
-class RedactionFilter(logging.Filter):
-    """Redact token and email shapes from every record before formatting."""
-
-    def filter(self, record: logging.LogRecord) -> bool:
-        message = record.getMessage()
-        redacted = redact_sensitive_text(message)
-        if redacted != message:
-            record.msg = redacted
-            record.args = ()
         return True
 
 

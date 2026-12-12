@@ -72,7 +72,7 @@ for pkg in "${PACKAGES[@]}"; do
     rm -rf "$pkg_dir/dist"
     if [[ "$pkg" == "quickscale_core" ]]; then
         # The one shared core-build step materializes the bundled module
-        # manifests before the wheel build (SA285 (b)).
+        # manifests before the wheel build.
         bash "$ROOT/scripts/build_core_wheel.sh" --root "$ROOT" --package-dir "$pkg_dir"
     else
         (cd "$pkg_dir" && poetry build)  # non-core wheel build

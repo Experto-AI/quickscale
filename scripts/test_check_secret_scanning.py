@@ -1,5 +1,5 @@
 """
-Hermetic contracts for the secret-scanning gate (SA202).
+Hermetic contracts for the secret-scanning gate.
 
 The suite covers acquisition safety, report adjudication, and the fail-closed
 exit contract without downloading a release or scanning the tree.  A live
@@ -10,11 +10,16 @@ in local CI, hosted CI, and the publish workflow.
 
 from __future__ import annotations
 
+import hashlib
+import io
 import json
 import os
 import subprocess
 import sys
+import tarfile
+import tempfile
 import tomllib
+from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
@@ -53,8 +58,86 @@ def test_checksum_mismatch_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None
         "_download",
         lambda url, destination, **_kwargs: destination.write_bytes(b"x"),
     )
-    with pytest.raises(GateError, match="checksum mismatch"):
-        gate.acquire_gitleaks()
+    with pytest.raises(GateError, match="checksum mismatch"), gate.acquire_gitleaks():
+        pytest.fail("an unverified scanner was yielded")
+
+
+@pytest.mark.parametrize("failed_mode", [None, "dir", "git"])
+def test_main_cleans_acquisition_after_scans(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, failed_mode: str | None
+) -> None:
+    """Both scans share one executable; cleanup removes only the run's files."""
+    local_binary = tmp_path / "gitleaks"
+    local_binary.write_bytes(b"operator-owned binary")
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
+        member = tarfile.TarInfo("gitleaks")
+        member.size = 1
+        archive.addfile(member, io.BytesIO(b"x"))
+    payload = buffer.getvalue()
+    archive_name = "scanner.tar.gz"
+    monkeypatch.setattr(gate, "_asset", lambda: (archive_name, hashlib.sha256(payload).hexdigest()))
+    monkeypatch.setattr(
+        gate._support,
+        "_download",
+        lambda url, destination, **_kwargs: destination.write_bytes(payload),
+    )
+    monkeypatch.setattr(gate, "_load_suppressions", lambda path: [])
+    monkeypatch.setattr(gate, "_ensure_full_history", lambda root: None)
+    commands: list[tuple[Path, str]] = []
+
+    def run(command: list[str]) -> subprocess.CompletedProcess[str]:
+        executable, mode = Path(command[0]), command[1]
+        assert executable.read_bytes() == b"x"
+        commands.append((executable, mode))
+        if mode == failed_mode:
+            return _completed(2, "", "injected scan failure")
+        return _completed(0, gate.GITLEAKS_VERSION if mode == "version" else "[]")
+
+    monkeypatch.setattr(gate, "_run", run)
+    if failed_mode is None:
+        assert gate.main([str(tmp_path)]) == 0
+    else:
+        with pytest.raises(GateError, match="injected scan failure"):
+            gate.main([str(tmp_path)])
+    assert [mode for _, mode in commands] == (
+        ["version", "dir"] if failed_mode == "dir" else ["version", "dir", "git"]
+    )
+    assert len({executable for executable, _ in commands}) == 1
+    assert not [path for path in tmp_path.iterdir() if path.name.startswith("quickscale-gitleaks-")]
+    assert local_binary.read_bytes() == b"operator-owned binary"
+
+
+@pytest.mark.parametrize("acquisition_fails", [False, True])
+def test_cleanup_error_is_reported_as_infrastructure_failure(
+    monkeypatch: pytest.MonkeyPatch, acquisition_fails: bool
+) -> None:
+    """An unsuccessful cleanup reports both errors when acquisition also fails."""
+    cleanup = tempfile.TemporaryDirectory.cleanup
+
+    def fail_cleanup(directory: tempfile.TemporaryDirectory) -> None:
+        cleanup(directory)
+        raise OSError("injected cleanup error")
+
+    def acquire(**_kwargs: object) -> Path:
+        if acquisition_fails:
+            raise gate._support.GateError("injected acquisition error")
+        return Path("/cache/scanner.tar.gz")
+
+    monkeypatch.setattr(gate, "_asset", lambda: ("scanner.tar.gz", "unused"))
+    monkeypatch.setattr(gate._support, "acquire_verified_archive", acquire)
+    monkeypatch.setattr(
+        gate._support,
+        "extract_archive_executable",
+        lambda _archive, _destination, _name, **_kwargs: Path("/cache/gitleaks"),
+    )
+    monkeypatch.setattr(gate, "_run", lambda command: _completed(0, "v8.30.1\n"))
+    monkeypatch.setattr(tempfile.TemporaryDirectory, "cleanup", fail_cleanup)
+    with pytest.raises(GateError, match="cleanup failed: injected cleanup error") as error:
+        with gate.acquire_gitleaks():
+            assert not acquisition_fails
+    assert ("injected acquisition error" in str(error.value)) == acquisition_fails
 
 
 def test_acquisition_uses_the_verified_archive_cache(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -73,7 +156,8 @@ def test_acquisition_uses_the_verified_archive_cache(monkeypatch: pytest.MonkeyP
         lambda _archive, _destination, _name, **_kwargs: Path("/cache/gitleaks"),
     )
     monkeypatch.setattr(gate, "_run", lambda command: _completed(0, "v8.30.1\n"))
-    assert gate.acquire_gitleaks() == Path("/cache/gitleaks")
+    with gate.acquire_gitleaks() as executable:
+        assert executable == Path("/cache/gitleaks")
     assert requested["program"] == "gitleaks"
     assert requested["version"] == gate.GITLEAKS_VERSION
     assert requested["archive_name"] == archive_name
@@ -88,8 +172,11 @@ def test_shared_cache_failure_translates_to_the_gate_error(monkeypatch: pytest.M
         raise gate._support.GateError("scanner download failed: timed out")
 
     monkeypatch.setattr(gate._support, "acquire_verified_archive", _fail)
-    with pytest.raises(GateError, match="scanner download failed: timed out"):
-        gate.acquire_gitleaks()
+    with (
+        pytest.raises(GateError, match="scanner download failed: timed out"),
+        gate.acquire_gitleaks(),
+    ):
+        pytest.fail("an unverified scanner was yielded")
 
 
 def test_clean_report_returns_no_findings(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -151,7 +238,7 @@ def test_missing_config_fails_closed(monkeypatch: pytest.MonkeyPatch, tmp_path: 
 
 def test_main_exits_one_on_findings(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """The gate reports an unsuppressed finding as exit 1."""
-    monkeypatch.setattr(gate, "acquire_gitleaks", lambda: Path("gitleaks"))
+    monkeypatch.setattr(gate, "acquire_gitleaks", lambda: nullcontext(Path("gitleaks")))
     monkeypatch.setattr(
         gate,
         "scan",
@@ -171,7 +258,7 @@ def test_main_exits_one_on_findings(monkeypatch: pytest.MonkeyPatch, tmp_path: P
 
 def test_main_exits_zero_when_clean(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """A clean tree and history exit 0."""
-    monkeypatch.setattr(gate, "acquire_gitleaks", lambda: Path("gitleaks"))
+    monkeypatch.setattr(gate, "acquire_gitleaks", lambda: nullcontext(Path("gitleaks")))
     monkeypatch.setattr(gate, "scan", lambda executable, target, config: [])
     monkeypatch.setattr(gate, "scan_history", lambda executable, target, config: [])
     monkeypatch.setattr(gate, "_load_suppressions", lambda path: [])
@@ -182,7 +269,7 @@ def test_main_exits_two_on_a_stale_suppression(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """A suppression that matches no finding fails closed as infrastructure."""
-    monkeypatch.setattr(gate, "acquire_gitleaks", lambda: Path("gitleaks"))
+    monkeypatch.setattr(gate, "acquire_gitleaks", lambda: nullcontext(Path("gitleaks")))
     monkeypatch.setattr(gate, "scan", lambda executable, target, config: [])
     monkeypatch.setattr(gate, "scan_history", lambda executable, target, config: [])
     monkeypatch.setattr(
@@ -309,7 +396,7 @@ def test_history_only_finding_fails_without_a_suppression(
 ) -> None:
     """A credential present only in history is still a finding."""
     finding = _history_finding()
-    monkeypatch.setattr(gate, "acquire_gitleaks", lambda: Path("gitleaks"))
+    monkeypatch.setattr(gate, "acquire_gitleaks", lambda: nullcontext(Path("gitleaks")))
     monkeypatch.setattr(gate, "scan", lambda executable, target, config: [])
     monkeypatch.setattr(gate, "scan_history", lambda executable, target, config: [finding])
     monkeypatch.setattr(gate, "_load_suppressions", lambda path: [])
@@ -326,7 +413,7 @@ def test_history_only_finding_is_suppressed_by_an_exact_entry(
         path="deleted.py",
         fingerprints=[finding["Fingerprint"]],
     )
-    monkeypatch.setattr(gate, "acquire_gitleaks", lambda: Path("gitleaks"))
+    monkeypatch.setattr(gate, "acquire_gitleaks", lambda: nullcontext(Path("gitleaks")))
     monkeypatch.setattr(gate, "scan", lambda executable, target, config: [])
     monkeypatch.setattr(gate, "scan_history", lambda executable, target, config: [finding])
     monkeypatch.setattr(gate, "_load_suppressions", lambda path: [entry])
@@ -447,7 +534,8 @@ def test_live_deleted_credential_is_found_in_history(
     secret_file.unlink()
     _git(repo, "commit", "-qam", "remove fixture")
 
-    findings = gate.scan_history(gate.acquire_gitleaks(), repo, CONFIG_PATH)
+    with gate.acquire_gitleaks() as executable:
+        findings = gate.scan_history(executable, repo, CONFIG_PATH)
     assert any(finding.get("RuleID") == "stripe-access-token" for finding in findings)
     finding = next(
         finding for finding in findings if finding.get("RuleID") == "stripe-access-token"
@@ -467,7 +555,7 @@ def test_live_deleted_credential_is_found_in_history(
     assert unsuppressed == []
     assert stale == []
 
-    monkeypatch.setattr(gate, "acquire_gitleaks", lambda: Path("gitleaks"))
+    monkeypatch.setattr(gate, "acquire_gitleaks", lambda: nullcontext(Path("gitleaks")))
     monkeypatch.setattr(gate, "scan", lambda executable, target, config: [])
     monkeypatch.setattr(gate, "scan_history", lambda executable, target, config: findings)
     monkeypatch.setattr(gate, "_load_suppressions", lambda path: [])

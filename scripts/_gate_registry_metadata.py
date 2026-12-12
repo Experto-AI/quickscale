@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Private sibling: the per-gate metadata validators for the gate registry (SA278b).
+Private sibling: the per-gate metadata validators for the gate registry.
 
 ``_gate_registry_schema`` imports these names for its per-gate validators, so
 the ``check_gate_parity`` facade's pre-split surface is unchanged; the

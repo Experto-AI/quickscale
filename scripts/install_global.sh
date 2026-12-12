@@ -20,6 +20,9 @@ INSTALL_CURRENT_LINK=""
 INSTALL_BIN_DIR=""
 INSTALL_SHIM_PATH=""
 INSTALL_PENDING_VENV=""
+INSTALL_PENDING_CURRENT_LINK=""
+INSTALL_PENDING_SHIM_PATH=""
+INSTALL_ACTIVATION_STARTED=false
 PREVIOUS_INSTALL_VENV=""
 ROSTER_EXPORTER="$ROOT/scripts/workspace_packages.py"
 RELEASE_PACKAGES=()
@@ -69,7 +72,6 @@ PY
 configure_user_install_paths() {
     INSTALL_BASE_DIR="${_QS_HOME:-$HOME/.local/share/quickscale}"
     INSTALL_VENVS_DIR="$INSTALL_BASE_DIR/venvs"
-    INSTALL_VENV_DIR="$INSTALL_VENVS_DIR/quickscale-${VERSION}-$(date +%Y%m%d%H%M%S)"
     INSTALL_CURRENT_LINK="$INSTALL_BASE_DIR/current"
     INSTALL_BIN_DIR="${_QS_BIN_DIR:-$HOME/.local/bin}"
     INSTALL_SHIM_PATH="$INSTALL_BIN_DIR/quickscale"
@@ -88,6 +90,9 @@ record_previous_install() {
 }
 
 create_install_venv() {
+    # Allocate a fresh invocation-owned directory; a reused candidate could be
+    # the active environment and the EXIT cleanup would delete it.
+    INSTALL_VENV_DIR="$(mktemp -d "$INSTALL_VENVS_DIR/quickscale-${VERSION}-XXXXXXXXXX")"
     INSTALL_PENDING_VENV="$INSTALL_VENV_DIR"
     "$PYTHON_BIN" -m venv "$INSTALL_VENV_DIR"
 }
@@ -137,7 +142,7 @@ build_with_poetry_compatible_python() {
     run_in_compatible_poetry_env "$pkg_dir" poetry build  # non-core wheel build
 }
 
-# Build quickscale_core through the one shared core-build step (SA285 (b)):
+# Build quickscale_core through the one shared core-build step:
 # the step materializes the bundled module manifests and builds the wheel in
 # the selected compatible-Python Poetry environment.
 build_core_with_shared_step() {
@@ -177,83 +182,57 @@ load_release_packages() {
     fi
 }
 
-copy_readme() {
-    local pkg_dir="$1"
-    if [[ -f "$ROOT/README.md" ]] && [[ ! -f "$pkg_dir/README.md" ]]; then
-        cp "$ROOT/README.md" "$pkg_dir/README.md"
-        touch "$pkg_dir/.quickscale_tmp_readme"
-    fi
+# Stage every release package for building through the one shared publish
+# preparation. It copies the root README and rewrites the readme path and every
+# coordinated-sibling path dependency from the workspace roster, keeping a
+# .backup of each pyproject.toml so the source tree can be restored.
+prepare_release_packages() {
+    "$PYTHON_BIN" "$ROOT/scripts/prepare_publish.py" prepare --all \
+        --repo-root "$ROOT" --version "$VERSION"
 }
 
-remove_readme() {
-    local pkg_dir="$1"
-    if [[ -f "$pkg_dir/.quickscale_tmp_readme" ]] && [[ -f "$pkg_dir/README.md" ]]; then
-        rm "$pkg_dir/README.md"
-        rm -f "$pkg_dir/.quickscale_tmp_readme"
-    fi
-}
-
-# Fix readme path in pyproject.toml for build (../README.md -> README.md)
-fix_readme_path() {
-    local pkg_dir="$1"
-    local pyproject="$pkg_dir/pyproject.toml"
-    sed -i 's|readme = "\.\./README\.md"|readme = "README.md"|' "$pyproject"
-}
-
-backup_pyproject() {
-    local pkg_dir="$1"
-    local pyproject="$pkg_dir/pyproject.toml"
-    local backup="$pkg_dir/pyproject.toml.backup"
-    local marker="$pkg_dir/.quickscale_tmp_pyproject_backup"
-
-    if [[ -f "$pyproject" ]]; then
-        cp "$pyproject" "$backup"
-        touch "$marker"
-    fi
-}
-
-restore_pyproject() {
-    local pkg_dir="$1"
-    local pyproject="$pkg_dir/pyproject.toml"
-    local backup="$pkg_dir/pyproject.toml.backup"
-    local marker="$pkg_dir/.quickscale_tmp_pyproject_backup"
-
-    if [[ -f "$backup" ]] && [[ -f "$marker" ]]; then
-        mv "$backup" "$pyproject"
-    fi
-
-    rm -f "$marker"
+# Restore every source pyproject.toml from the shared preparation's backup and
+# remove the helper-created README copies. The safe mode refuses to overwrite a
+# file that matches neither the backed-up original nor its prepared form, so an
+# interrupted install that was edited before a retry keeps both files.
+restore_release_packages() {
+    [[ -n "$PYTHON_BIN" ]] || return 0
+    "$PYTHON_BIN" "$ROOT/scripts/prepare_publish.py" restore --all --if-safe \
+        --repo-root "$ROOT" --version "$VERSION" >/dev/null
 }
 
 cleanup_build_state() {
-    local pkg
+    local status=$?
+    local restore_status=0
+    restore_release_packages || restore_status=$?
 
-    if [[ ${#RELEASE_PACKAGES[@]} -gt 0 ]]; then
-        for pkg in "${RELEASE_PACKAGES[@]}"; do
-            restore_pyproject "$ROOT/$pkg" || true
-            remove_readme "$ROOT/$pkg" || true
-        done
+    # Once a live link can change, the pending venv may be selected by a rename
+    # that is already in flight. Never remove it then; an interrupted upgrade
+    # may leave an unused complete venv for a later run instead of a dangling
+    # active link.
+    if [[ "${INSTALL_ACTIVATION_STARTED:-false}" != "true" ]] \
+        && [[ -n "${INSTALL_PENDING_VENV:-}" ]] && [[ -d "$INSTALL_PENDING_VENV" ]]; then
+        rm -rf "$INSTALL_PENDING_VENV"
     fi
 
-    if [[ -n "${INSTALL_PENDING_VENV:-}" ]] && [[ -d "$INSTALL_PENDING_VENV" ]]; then
-        rm -rf "$INSTALL_PENDING_VENV"
+    if [[ -n "${INSTALL_PENDING_CURRENT_LINK:-}" ]]; then
+        rm -f "$INSTALL_PENDING_CURRENT_LINK"
+    fi
+
+    if [[ -n "${INSTALL_PENDING_SHIM_PATH:-}" ]]; then
+        rm -f "$INSTALL_PENDING_SHIM_PATH"
     fi
 
     if [[ -n "${POETRY_BUILD_VENVS_DIR:-}" ]] && [[ -d "$POETRY_BUILD_VENVS_DIR" ]]; then
         rm -rf "$POETRY_BUILD_VENVS_DIR"
     fi
-}
 
-# Replace every repository-local path dependency with its release pin so the
-# wheel builds without the sibling source tree.
-replace_path_dependencies() {
-    local pkg_dir="$1"
-    local version="$2"
-    local pyproject="$pkg_dir/pyproject.toml"
-
-    sed -Ei \
-        "s|^([A-Za-z0-9_.-]+) = \{path = \"\.\./[A-Za-z0-9_.-]+\"(, develop = true)?\}|\\1 = \"^${version}\"|" \
-        "$pyproject"
+    if [[ "$restore_status" -ne 0 ]]; then
+        echo "⚠️  Could not fully restore staged pyproject metadata; the .backup files are preserved." >&2
+        if [[ "$status" -eq 0 ]]; then
+            exit 1
+        fi
+    fi
 }
 
 pip_install_isolated() {
@@ -267,16 +246,67 @@ pip_install_isolated() {
         "$@"
 }
 
+# Publish a fully built installation. Both links are staged beside their
+# destinations and published with same-directory renames. On an upgrade the
+# shim is published first and the active-link rename is the single commit that
+# activates the new command, so an interruption before it leaves the previous
+# command running. Once publication starts the pending venv is retained for the
+# rest of the run, including when a rename reports failure: a nonzero status
+# does not prove the rename did not commit. An interrupted or failed activation
+# may leave an unused complete venv; it never leaves a dangling active link.
 activate_installed_command() {
+    local staged_current="$INSTALL_BASE_DIR/.current.$$"
+    local staged_shim="$INSTALL_BIN_DIR/.quickscale-shim.$$"
+
     if [[ -e "$INSTALL_CURRENT_LINK" ]] && [[ ! -L "$INSTALL_CURRENT_LINK" ]]; then
         echo "❌ Install location $INSTALL_CURRENT_LINK exists and is not a symlink."
         echo "   Move or remove it, then re-run make install."
         exit 1
     fi
+    if [[ -d "$INSTALL_SHIM_PATH" ]] && [[ ! -L "$INSTALL_SHIM_PATH" ]]; then
+        echo "❌ Command shim path $INSTALL_SHIM_PATH is a directory." >&2
+        echo "   Move or remove it, then re-run make install." >&2
+        exit 1
+    fi
+    if [[ ! -f "$INSTALL_VENV_DIR/bin/quickscale" ]] || [[ ! -x "$INSTALL_VENV_DIR/bin/quickscale" ]]; then
+        echo "❌ The prepared environment has no executable QuickScale command file at $INSTALL_VENV_DIR/bin/quickscale." >&2
+        echo "   The previous installation was kept." >&2
+        exit 1
+    fi
 
-    ln -sfnT "$INSTALL_VENV_DIR" "$INSTALL_CURRENT_LINK"
-    ln -sfnT "$INSTALL_CURRENT_LINK/bin/quickscale" "$INSTALL_SHIM_PATH"
+    INSTALL_PENDING_CURRENT_LINK="$staged_current"
+    INSTALL_PENDING_SHIM_PATH="$staged_shim"
+    rm -f "$staged_current" "$staged_shim"
+    ln -sfnT "$INSTALL_VENV_DIR" "$staged_current"
+    ln -sfnT "$INSTALL_CURRENT_LINK/bin/quickscale" "$staged_shim"
+
+    INSTALL_ACTIVATION_STARTED=true
+
+    if [[ -n "$PREVIOUS_INSTALL_VENV" ]] && [[ -d "$PREVIOUS_INSTALL_VENV" ]]; then
+        if ! mv -Tf "$staged_shim" "$INSTALL_SHIM_PATH"; then
+            echo "❌ Could not publish the QuickScale command shim at $INSTALL_SHIM_PATH." >&2
+            echo "   The previous installation is still active." >&2
+            exit 1
+        fi
+        if ! mv -Tf "$staged_current" "$INSTALL_CURRENT_LINK"; then
+            echo "❌ Could not activate the QuickScale environment at $INSTALL_CURRENT_LINK." >&2
+            exit 1
+        fi
+    else
+        if ! mv -Tf "$staged_current" "$INSTALL_CURRENT_LINK"; then
+            echo "❌ Could not activate the QuickScale environment at $INSTALL_CURRENT_LINK." >&2
+            exit 1
+        fi
+        if ! mv -Tf "$staged_shim" "$INSTALL_SHIM_PATH"; then
+            echo "❌ Could not publish the QuickScale command shim at $INSTALL_SHIM_PATH." >&2
+            echo "   No previous installation existed; repair the shim path and retry." >&2
+            exit 1
+        fi
+    fi
+    INSTALL_PENDING_CURRENT_LINK=""
+    INSTALL_PENDING_SHIM_PATH=""
     INSTALL_PENDING_VENV=""
+    INSTALL_ACTIVATION_STARTED=false
 
     if [[ -n "$PREVIOUS_INSTALL_VENV" ]] \
         && [[ "$PREVIOUS_INSTALL_VENV" != "$INSTALL_VENV_DIR" ]] \
@@ -332,19 +362,16 @@ POETRY_BUILD_VENVS_DIR="$(mktemp -d)"
 echo "🚀 Installing QuickScale globally (version $VERSION)..."
 
 load_release_packages
+prepare_release_packages
 
 # Build every coordinated-release package from the roster.  quickscale_core
-# routes through the one shared core-build step (SA285 (b)); every other
+# routes through the one shared core-build step ; every other
 # package builds with Poetry.
 for pkg in "${RELEASE_PACKAGES[@]}"; do
     pkg_dir="$ROOT/$pkg"
 
     echo "📦 Building $pkg..."
     ensure_poetry_uses_compatible_python "$pkg_dir"
-    copy_readme "$pkg_dir"
-    backup_pyproject "$pkg_dir"
-    fix_readme_path "$pkg_dir"
-    replace_path_dependencies "$pkg_dir" "$VERSION"
     rm -rf "$pkg_dir/dist"
     if [[ "$pkg" == "quickscale_core" ]]; then
         build_core_with_shared_step "$pkg_dir"
@@ -353,9 +380,17 @@ for pkg in "${RELEASE_PACKAGES[@]}"; do
     fi
 done
 
+# The source tree is needed only for building. Settle the shared-preparation
+# restore before touching the active installation so a restore failure cannot
+# replace the previous install or print success.
+if ! restore_release_packages; then
+    echo "ERROR: could not restore staged pyproject metadata" >&2
+    exit 1
+fi
+
 # Install the packages into an isolated user environment
-echo "📦 Installing into isolated user environment: $INSTALL_VENV_DIR"
 create_install_venv
+echo "📦 Installing into isolated user environment: $INSTALL_VENV_DIR"
 WHEEL_PATHS=()
 for pkg in "${RELEASE_PACKAGES[@]}"; do
     WHEEL_PATHS+=("$ROOT/$pkg/dist/$pkg-"*.whl)

@@ -3,16 +3,23 @@
 # Refresh with `poetry run python scripts/workspace_packages.py --write-make`.
 
 WS_SECTIONS := quickscale core cli devtools ui
+WS_PACKAGE_quickscale := quickscale
 WS_SRC_quickscale := quickscale/src
 WS_TESTS_quickscale :=
+WS_PACKAGE_core := quickscale_core
 WS_SRC_core := quickscale_core/src
 WS_TESTS_core := quickscale_core/tests
+WS_PACKAGE_cli := quickscale_cli
 WS_SRC_cli := quickscale_cli/src
 WS_TESTS_cli := quickscale_cli/tests
+WS_PACKAGE_devtools := quickscale_devtools
 WS_SRC_devtools := quickscale_devtools/src
 WS_TESTS_devtools :=
+WS_PACKAGE_ui := quickscale_ui
 WS_SRC_ui := quickscale_ui/src
 WS_TESTS_ui := quickscale_ui/tests
+WS_LINT_SECTIONS := quickscale core cli devtools ui
+WS_TYPECHECK_SECTIONS := quickscale core cli devtools ui
 WS_SRC_ALL := quickscale/src quickscale_core/src quickscale_cli/src quickscale_devtools/src quickscale_ui/src
 WS_TEST_ALL := quickscale_core/tests quickscale_cli/tests quickscale_ui/tests
 WS_RELEASE_DIRS := quickscale_core quickscale_ui quickscale_cli quickscale

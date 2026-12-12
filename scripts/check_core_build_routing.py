@@ -1,7 +1,7 @@
 """
 Reject quickscale_core wheel builds outside the one shared core-build step.
 
-SA285 (b): every entrypoint that builds the ``quickscale_core`` wheel routes
+The shared core-build step: every entrypoint that builds the ``quickscale_core`` wheel routes
 through ``scripts/build_core_wheel.sh`` (directly or through ``make
 build-core``), which materializes the bundled module manifests first.  This
 checker scans the executable build surfaces — every shell script under

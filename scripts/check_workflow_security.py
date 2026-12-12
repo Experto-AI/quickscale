@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-Blocking workflow-security gate for the publishing supply chain (SA202).
+Blocking workflow-security gate for the publishing supply chain.
 
 Runs ``zizmor`` over the GitHub Actions workflows and fails on every finding at
 medium severity and medium confidence or above.  That floor is exactly the
-SA202 contract:
+workflow-security contract:
 
 * ``unpinned-uses`` (high severity, high confidence) -- every third-party
   ``uses:`` reference must be pinned to a full commit SHA, so a moved tag or
@@ -12,10 +12,10 @@ SA202 contract:
 * ``excessive-permissions`` (medium severity, medium confidence) -- a job that
   inherits an undeclared token scope.  That audit is satisfied by a job-level
   ``permissions:`` block, so the gate additionally requires a top-level
-  ``permissions:`` declaration in every workflow it scans: the SA202 contract is
+  ``permissions:`` declaration in every workflow it scans: the workflow-security contract is
   a workflow-level block, not merely a bounded one somewhere in the file.
 
-With ``--generated-template`` (SA253) the gate additionally renders the
+With ``--generated-template`` the gate additionally renders the
 generator's ``ci.yml.j2`` template offline into a scratch project and scans the
 rendered workflow under the same contract, so the template cannot drift back
 onto mutable action tags or lose its top-level ``permissions:`` block.  The
@@ -71,14 +71,14 @@ PYPROJECT_PATH = ROOT / "pyproject.toml"
 EXECUTABLE = "zizmor"
 INSTALL_REMEDIATION = "poetry install"
 EXACT_VERSION_RE = re.compile(r"\d+\.\d+\.\d+")
-# The two named conditions of SA202 live at or above this floor; everything
+# The two named conditions of the workflow-security contract live at or above this floor; everything
 # below it is advisory and must not block the pipeline.
 FLOOR_ARGS = ("--min-severity", "medium", "--min-confidence", "medium")
 # Inline `# zizmor: ignore[...]` comments must not be able to suppress the
 # pinning or permissions contract.
 IGNORE_ARGS = ("--no-ignores",)
 # Scan the generator's rendered CI template in addition to the workflows
-# directory (SA253).  The gate registry's recipe passes this flag.
+# directory.  The gate registry's recipe passes this flag.
 GENERATED_TEMPLATE_FLAG = "--generated-template"
 GENERATED_PROBE_SLUG = "generated_ci_probe"
 COMMAND_TIMEOUT = 180.0
@@ -135,7 +135,8 @@ def _missing_top_level_permissions(target: Path) -> list[Path]:
     Return workflows that declare no top-level ``permissions:`` block.
 
     zizmor's ``excessive-permissions`` audit is satisfied by a job-level block,
-    so the workflow-level requirement SA202 states is enforced here instead.
+    so the workflow-level requirement the workflow-security contract states is enforced here
+    instead.
     """
     missing: list[Path] = []
     for path in _workflow_files(target):
@@ -259,7 +260,7 @@ def _render_generated_workflows(destination: Path) -> Path:
     The direct generator API with ``QS_SKIP_POETRY_LOCK=1`` is the same
     offline render path the other generated-project gates use; the rendered
     ``.github/workflows`` directory is what the workflow-security contract
-    scans for SA253.
+    scans for the generated-template scan.
     """
     from quickscale_core.generator import ProjectGenerator
 

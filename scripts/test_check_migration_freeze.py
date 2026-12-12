@@ -1,5 +1,5 @@
 """
-Behavioral controls for the SA204(c, h) module migration freeze gate.
+Behavioral controls for the module migration freeze gate.
 
 The gate is exercised hermetically against a twelve-module fixture tree
 installed through the module-discovery override seam, with the manifest

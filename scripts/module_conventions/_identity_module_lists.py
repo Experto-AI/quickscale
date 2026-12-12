@@ -32,7 +32,7 @@ _TEMPLATE_PIPE_GROUP = re.compile(r"\((?:\?:)?([A-Za-z0-9_|]+)\)")
 
 #: A Jinja statement or expression.  Rule 37's single-name branch scan reads
 #: only these tags, so prose and Django ``{% raw %}`` blocks never look like a
-#: module branch (SA320 (c)).
+#: module branch.
 _TEMPLATE_JINJA_TAG = re.compile(r"\{%(.*?)%\}|\{\{(.*?)\}\}", re.DOTALL)
 
 #: A module-prefixed token outside a Jinja tag: a setting, a flat helper name,
@@ -45,7 +45,7 @@ _TEMPLATE_MODULE_TOKEN = re.compile(
 #: Rule 37's comparison operators that make a per-module branch: an equality,
 #: inequality, or membership test against one module's name.  A membership
 #: test names one module keyed into the configured set, so it is the same
-#: per-module branch an equality test is (SA287 (b)).
+#: per-module branch an equality test is.
 RULE_37_BRANCH_OPERATORS = (ast.Eq, ast.NotEq, ast.In, ast.NotIn)
 
 #: Rule 37's branch operands: anything that can carry a module name in an
@@ -192,7 +192,7 @@ def _string_form_module_names(tree: ast.Module, vocabulary: set[str]) -> list[tu
     """
     Return module identities a non-docstring string constant carries.
 
-    Rule 37's open-world half (SA440): a string constant that spells a module's
+    Rule 37's open-world half: a string constant that spells a module's
     package, app label, path segment, or setting/environment prefix.  The literal
     arguments of ``getattr``, ``os.getenv``/``os.environ.get``,
     ``import_module`` and ``is_installed`` are string constants too, so the one
@@ -349,7 +349,7 @@ def _module_name_branches(tree: ast.Module, vocabulary: set[str]) -> list[tuple[
 
     An equality, inequality, or membership comparison names one module; so do
     ``mapping.get("<name>")`` and ``mapping["<name>"]``, the lookup spellings
-    of the same per-module branch (SA287 (b)).
+    of the same per-module branch.
     """
     found: list[tuple[int, str, str]] = []
     for node in ast.walk(tree):

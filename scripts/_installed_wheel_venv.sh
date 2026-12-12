@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# QuickScale installed-wheel venv provisioner (SA112a)
+# QuickScale installed-wheel venv provisioner
 #
-# Sourceable helper extracted from scripts/smoke_install.sh (SA110/SA111a).
+# Sourceable helper extracted from scripts/smoke_install.sh.
 # Builds every coordinated-release wheel from the workspace roster
 # (scripts/gate_registry.json entries with a release_order) from per-run staged
 # copies (never touches source pyproject.toml bytes), installs them into a
@@ -30,7 +30,7 @@
 # component after dot-component resolution.  A `..` that cancels a
 # nonexistent tail recomputes probe state on the popped-to prefix, so
 # probing resumes iff that prefix exists and a later existing directory
-# symlink reached through such a cancellation is re-checked (F-005).
+# Symlink reached through such a cancellation is re-checked.
 # Emptiness is checked only on a real directory (the helper never
 # deletes pre-existing caller data, and a pre-existing empty directory
 # becomes helper-owned once validation accepts it).  On success the helper
@@ -58,7 +58,7 @@
 # (see _qs_iv_cleanup / _qs_iv_restore_caller_traps / _qs_iv_trap_exit /
 # _qs_iv_trap_signal).
 #
-# _QS_SMOKE_REGRESSION_CORE (SA109): when set, quickscale_core is staged from
+# _QS_SMOKE_REGRESSION_CORE: when set, quickscale_core is staged from
 # that disposable copy instead of REPO_ROOT/quickscale_core.
 
 if [[ -n "${_QS_INSTALLED_WHEEL_VENV_LOADED:-}" ]]; then
@@ -352,7 +352,7 @@ _qs_iv_stage_package() {
     local version="$2"
     local repo_root="$3"
 
-    # Allow a disposable modified core source for SA109 regression testing.
+    # Allow a disposable modified core source for installed-artifact regression testing.
     # Normal production use omits this env var entirely.
     local src_dir
     if [[ "$pkg_name" == "quickscale_core" && -n "${_QS_SMOKE_REGRESSION_CORE:-}" ]]; then
@@ -365,33 +365,79 @@ _qs_iv_stage_package() {
     echo "  📦 Staging $pkg_name..." >&2
 
     # Copy the full package directory (excluding heavy build artifacts).
-    # Using cp -a preserves symlinks and metadata.
-    mkdir -p "$dst_dir"
-    cp -a "$src_dir/." "$dst_dir/"
+    # Using cp -a preserves symlinks and metadata. The explicit result checks
+    # keep a partial copy from reaching the build when the caller runs in a
+    # context that suppresses errexit (a command substitution).
+    if ! mkdir -p "$dst_dir"; then
+        echo "ERROR: could not create the staging directory for $pkg_name" >&2
+        return 1
+    fi
+    if ! cp -a "$src_dir/." "$dst_dir/"; then
+        echo "ERROR: could not copy $pkg_name into the staging area" >&2
+        return 1
+    fi
 
     # Remove artifacts that would bloat the stage and are not needed for build.
     rm -rf "$dst_dir/dist" "$dst_dir/__pycache__" "$dst_dir/.venv"
     find "$dst_dir" -name '*.pyc' -delete 2>/dev/null || true
     rm -f "$dst_dir/.quickscale_tmp_readme" "$dst_dir/.quickscale_tmp_pyproject_backup"
-    rm -f "$dst_dir/pyproject.toml.backup"
 
-    # Fix readme path so poetry can find README.md in the package dir.
-    if [[ -f "$dst_dir/pyproject.toml" ]]; then
-        sed -i 's|readme = "\.\./README\.md"|readme = "README.md"|' "$dst_dir/pyproject.toml"
+    # The staged copy preserves source symlinks. Preparation must never write
+    # through a linked pyproject into the source tree, so make the staged
+    # metadata stage-owned before the shared preparation runs.
+    if [[ -L "$dst_dir/pyproject.toml" ]]; then
+        local linked_pyproject=""
+        local staged_pyproject=""
+        linked_pyproject="$(readlink -f "$dst_dir/pyproject.toml" 2>/dev/null || true)"
+        if [[ -z "$linked_pyproject" || ! -f "$linked_pyproject" ]]; then
+            echo "ERROR: staged pyproject.toml for $pkg_name is a symlink with no readable target" >&2
+            return 1
+        fi
+        staged_pyproject="$(mktemp "$_QS_IV_STAGE_DIR/.pyproject-stage-XXXXXX")" || return 1
+        if ! cp "$linked_pyproject" "$staged_pyproject"; then
+            rm -f "$staged_pyproject"
+            echo "ERROR: could not make the staged pyproject.toml for $pkg_name stage-owned" >&2
+            return 1
+        fi
+        mv -f "$staged_pyproject" "$dst_dir/pyproject.toml" || return 1
     fi
 
-    # Replace a sibling quickscale-core path dependency with the release pin
-    # for clean wheel builds.  A package without that dependency keeps its
-    # metadata untouched, and an unknown path dependency is left alone.
-    if grep -qE 'quickscale-core[[:space:]]*=[[:space:]]*\{path[[:space:]]*=[[:space:]]*"\.\./quickscale_core"' "$dst_dir/pyproject.toml"; then
-        sed -Ei \
-            "s|quickscale-core = \{path = \"\.\./quickscale_core\"(, develop = true)?\}|quickscale-core = \"^${version}\"|" \
-            "$dst_dir/pyproject.toml"
+    # Copy the root README to the stage root so the shared preparation can
+    # place it in the copied package when the package has no README.
+    if [[ -f "$repo_root/README.md" ]] && [[ ! -f "$_QS_IV_STAGE_DIR/README.md" ]]; then
+        local readme_status=0
+        cp "$repo_root/README.md" "$_QS_IV_STAGE_DIR/README.md" || readme_status=$?
+        if [[ "$readme_status" -ne 0 ]]; then
+            echo "ERROR: could not stage the root README for $pkg_name" >&2
+            return "$readme_status"
+        fi
     fi
 
-    # Copy root README if the package does not have its own.
-    if [[ -f "$repo_root/README.md" ]] && [[ ! -f "$dst_dir/README.md" ]]; then
-        cp "$repo_root/README.md" "$dst_dir/README.md"
+    # Apply the one roster-derived readme and coordinated-dependency
+    # preparation every wheel station uses. The staged copy is disposable, so
+    # it needs no restore. Progress goes to stderr so this function's stdout
+    # contract (the staged path only) is preserved.
+    local prepare_helper="$repo_root/scripts/prepare_publish.py"
+    if [[ ! -f "$prepare_helper" ]]; then
+        prepare_helper="$_QS_IV_HELPER_DIR/prepare_publish.py"
+    fi
+    # The staged copy carries the source README and its recovery marker, but
+    # the marker's inode identifies the source file. Resolve any helper-owned
+    # copy before preparation so a build never reuses stale README bytes.
+    local resolve_status=0
+    "$_QS_IV_PYTHON_BIN" "$prepare_helper" resolve --package-dir "$dst_dir" \
+        --source-dir "$src_dir" >&2 || resolve_status=$?
+    if [[ "$resolve_status" -ne 0 ]]; then
+        echo "ERROR: could not resolve the staged README state for $pkg_name" >&2
+        return "$resolve_status"
+    fi
+    local prepare_status=0
+    "$_QS_IV_PYTHON_BIN" "$prepare_helper" prepare \
+        --repo-root "$_QS_IV_STAGE_DIR" --package "$pkg_name" --version "$version" >&2 \
+        || prepare_status=$?
+    if [[ "$prepare_status" -ne 0 ]]; then
+        echo "ERROR: shared release preparation failed for $pkg_name" >&2
+        return "$prepare_status"
     fi
 
     printf '%s' "$dst_dir"
@@ -445,7 +491,7 @@ _qs_iv_build_with_poetry() {
 }
 
 # Build the staged quickscale_core package through the one shared core-build
-# step (SA285 (b)), which owns the only core `poetry build`.  It runs with
+# step, which owns the only core `poetry build`.  It runs with
 # --build-only: the repository tree was materialized before staging, so the
 # staged copy is built exactly as staged (a _QS_SMOKE_REGRESSION_CORE input
 # keeps its deliberately removed manifests, and the probes still fail closed).
@@ -519,6 +565,7 @@ quickscale_provision_installed_venv() {
     local wheel_dir=""
     local work_dir=""
     local pkg=""
+    local stage_status=0
     local -a packages=()
     local -a wheel_paths=()
 
@@ -555,7 +602,7 @@ quickscale_provision_installed_venv() {
         echo "ERROR: pyproject.toml not found at $repo_root/pyproject.toml" >&2
         exit 2
     fi
-    # F-005: enforce the OUTPUT_DIR argument-shape invariant before any trap
+    # Enforce the OUTPUT_DIR argument-shape invariant before any trap
     # is armed, so a regular file, symlink (including broken or
     # directory-targeting links), or other non-directory node (FIFO, socket,
     # device) is rejected with argument-error status 2 and an empty stdout
@@ -576,7 +623,7 @@ quickscale_provision_installed_venv() {
     # the pop probe state is recomputed: a `..` that cancels a nonexistent
     # tail resumes probing iff the popped-to prefix exists, so a later
     # existing directory symlink reached through such a cancellation is
-    # re-checked (F-005).
+    # Re-checked.
     # Symlinks earlier in the path are traversed like any other parent
     # directory, matching the "empty real directory" contract.  On acceptance
     # the canonical resolved path replaces the argument, so the later
@@ -612,7 +659,7 @@ quickscale_provision_installed_venv() {
                 _qs_iv_real="${_qs_iv_real%/*}"
                 [[ -z "$_qs_iv_real" ]] && _qs_iv_real="/"
             fi
-            # F-005: a `..` that cancels a nonexistent tail can land back on an
+            # A `..` that cancels a nonexistent tail can land back on an
             # existing prefix.  The pop above is the canonical %/* trimming
             # (mkdir -p resolves `..` through symlink targets, so no saved
             # parent is restored), but probe state must be recomputed: resume
@@ -659,11 +706,11 @@ quickscale_provision_installed_venv() {
     # the walk is still probing.  A leaf reached only through `..`
     # cancellation of a nonexistent tail is re-checked too: the pop recomputes
     # probe state on the popped-to prefix, so a later existing directory
-    # symlink cannot receive output (F-005).  An empty walk — a root spelling
+    # Symlink cannot receive output.  An empty walk — a root spelling
     # (`/`, `//`, `/.`, `/./`) or a `..` cancellation that pops all the way
     # back to the root — has no leaf to test; it falls through to the root
     # checks below, which reject `/` (never empty) with the emptiness
-    # diagnostic instead of dereferencing an empty stack (F-005).
+    # Diagnostic instead of dereferencing an empty stack.
     if [[ "${#_qs_iv_named_link[@]}" -gt 0 ]] && [[ "${_qs_iv_named_link[-1]}" == "1" ]]; then
         echo "ERROR: OUTPUT_DIR must not be a symlink: $output_dir" >&2
         exit 2
@@ -693,7 +740,7 @@ quickscale_provision_installed_venv() {
     trap '_qs_iv_trap_signal 15' TERM
 
     # ---- Adopt the output class before any post-validation work ----
-    # F-003: a pre-existing empty OUTPUT_DIR becomes helper-owned as soon as
+    # A pre-existing empty OUTPUT_DIR becomes helper-owned as soon as
     # argument validation has accepted it, so a failure or signal before the
     # internal classes are allocated still cleans the output class instead of
     # leaving the accepted directory behind.
@@ -712,11 +759,11 @@ quickscale_provision_installed_venv() {
     _QS_IV_WHEEL_COLLECT_DIR="$(mktemp -d "${TMPDIR:-/tmp}/quickscale-iv-wheels-XXXXXX")"
 
     # ---- Materialize the core package's bundled manifests ----
-    # SA285 (b): data/manifests is a build artifact materialized from the
+    # The shared core-build step: data/manifests is a build artifact materialized from the
     # module manifests through the one shared core-build step.  Materialize
     # the repository tree before staging so every staged wheel carries it; a
     # _QS_SMOKE_REGRESSION_CORE input keeps its deliberately removed manifests,
-    # so the SA109 negative probe still fails closed.  Harness fixtures build
+    # so the installed-artifact regression probe still fails closed.  Harness fixtures build
     # from a layout without the module workspace; there the materializer is
     # not present and the staged copy is used as-is (and the probes below
     # fail closed when its manifests are missing).
@@ -735,6 +782,11 @@ quickscale_provision_installed_venv() {
     fi
     for pkg in "${packages[@]}"; do
         _qs_iv_stage_package "$pkg" "$version" "$repo_root" >/dev/null
+        stage_status=$?
+        if [[ "$stage_status" -ne 0 ]]; then
+            echo "ERROR: failed to stage $pkg for the installed-wheel build" >&2
+            exit "$stage_status"
+        fi
     done
 
     # ---- Build all release packages in roster order ----

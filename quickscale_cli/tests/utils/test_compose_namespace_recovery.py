@@ -187,12 +187,12 @@ def test_apply_migration_child_failure_does_not_recommend_startup(monkeypatch):
 
 
 def test_apply_migration_child_nonone_exit_keeps_settlement_guidance(monkeypatch):
-    """A non-1 Docker exec exit still prevents manual-mutation advice."""
+    """A non-1 Docker exec exit is normalized to a command failure."""
     _patch_manage_failure(
         monkeypatch, subprocess.CalledProcessError(125, ["docker", "exec"])
     )
     result = _invoke_manage(evidence=True)
-    assert result.exit_code == 125
+    assert result.exit_code == 1
     assert "Command failed (exit code: 125)" in result.stderr
     assert (
         "have settled" in result.stderr
@@ -233,12 +233,12 @@ def test_apply_migration_child_lookup_failure_keeps_settlement_guidance(monkeypa
 
 
 def test_standalone_manage_nonone_exit_keeps_plain_failure(monkeypatch):
-    """A standalone non-1 failure gains no startup or mutation advice."""
+    """A standalone non-1 failure exits one and gains no startup advice."""
     _patch_manage_failure(
         monkeypatch, subprocess.CalledProcessError(125, ["docker", "exec"])
     )
     result = _invoke_manage(evidence=False)
-    assert result.exit_code == 125
+    assert result.exit_code == 1
     assert "Command failed (exit code: 125)" in result.stderr
     assert "quickscale up" not in result.stderr
 

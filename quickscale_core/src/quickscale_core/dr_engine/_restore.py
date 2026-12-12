@@ -343,12 +343,21 @@ def _execute_restore_for_resolved_source(
 
     attempt: RestoreAttempt | None = None
     marker_tokens: dict[str, object] = {}
-    lease: _lock._PostgreSQLLease | None = None
+    lease: _lock._PostgreSQLLease | _lock._FileLifecycleLease | None = None
     finalizing_on_lease = False
+
+    def _require_lease() -> _lock._PostgreSQLLease | _lock._FileLifecycleLease:
+        """Return the restore's live lease or refuse the destructive step."""
+        if lease is None:
+            raise _lock.BackupLockError(
+                "Restore requires a live lifecycle lease session."
+            )
+        return lease
 
     def _record_replay_marker() -> None:
         """Record the attempt evidence and the durable marker before ``pg_restore``."""
         nonlocal attempt, marker_tokens
+        active_lease = _require_lease()
         candidate = _purge_replay.build_restore_attempt(
             source_label=str(restore_source.confirmation_value),
             target_database=str(backup_connection.settings.get("NAME") or ""),
@@ -361,18 +370,14 @@ def _execute_restore_for_resolved_source(
         )
         # The attempt evidence is fail-closed when its table exists: a write
         # failure refuses the restore before pg_restore.  A pre-0005 owner
-        # returns without evidence and keeps the marker write below.
-        if lease is not None:
-            with lease.verified_transaction() as cursor:
-                marker_tokens = _purge_replay.mark_replay_pending(
-                    purge_history, lease_cursor=cursor, attempt=candidate
-                )
-            # Do not run the failure writer for an attempt never committed.
-            attempt = candidate
-        else:
-            attempt = candidate
-            _purge_replay.begin_restore_attempt(attempt)
-            marker_tokens = _purge_replay.mark_replay_pending(purge_history)
+        # returns without evidence and keeps the marker write below.  The
+        # attempt, marker and evidence share the verified lease transaction.
+        with active_lease.verified_transaction() as cursor:
+            marker_tokens = _purge_replay.mark_replay_pending(
+                purge_history, lease_cursor=cursor, attempt=candidate
+            )
+        # Do not run the failure writer for an attempt never committed.
+        attempt = candidate
 
     def _record_attempt_failure(error: BaseException) -> None:
         """Offer a failed attempt's outcome to the evidence owners."""
@@ -470,29 +475,19 @@ def _execute_restore_for_resolved_source(
                 # it.  Re-apply every recorded purge before the restore is
                 # reported complete.
                 _purge_replay.reapply_recorded_purges(purge_history)
-            if lease is not None:
-                # A failed finalization leaves the pre-existing evidence intact:
-                # do not run the separate failure writer on another connection.
-                finalizing_on_lease = True
-                if attempt is None:
-                    raise _primitives.BackupError(
-                        "Restore returned without recording its replay marker."
-                    )
-                with lease.verified_transaction() as cursor:
-                    _purge_replay.clear_replay_pending(
-                        purge_history,
-                        marker_tokens,
-                        attempt.attempt_id,
-                        lease_cursor=cursor,
-                    )
-            else:
-                # The non-PostgreSQL unit harness uses the legacy lease.
-                if attempt is not None:
-                    _purge_replay.complete_restore_attempt(attempt)
+            # A failed finalization leaves the pre-existing evidence intact:
+            # do not run the separate failure writer on another connection.
+            finalizing_on_lease = True
+            if attempt is None:
+                raise _primitives.BackupError(
+                    "Restore returned without recording its replay marker."
+                )
+            with _require_lease().verified_transaction() as cursor:
                 _purge_replay.clear_replay_pending(
                     purge_history,
                     marker_tokens,
-                    attempt.attempt_id if attempt is not None else None,
+                    attempt.attempt_id,
+                    lease_cursor=cursor,
                 )
         replay_warnings = _purge_replay.purge_replay_warnings(
             purge_history,

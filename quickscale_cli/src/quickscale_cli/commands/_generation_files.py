@@ -24,6 +24,7 @@ from typing import Any
 
 import click
 
+import quickscale_cli.commands._remove_recovery as _remove_recovery
 from quickscale_cli.commands._generation_copy import (
     _PrivateCopy as _PrivateCopy,
     _copy_regular_source as _copy_regular_source,
@@ -517,7 +518,9 @@ def _backup_project_items(
             for child in item.iterdir():
                 if verify is not None:
                     verify()
-                if child.name == "state.lock":
+                if child.name == "state.lock" or _remove_recovery.is_recovery_store(
+                    child
+                ):
                     continue
                 _move_owned_item(child, backup_state / child.name)
             continue

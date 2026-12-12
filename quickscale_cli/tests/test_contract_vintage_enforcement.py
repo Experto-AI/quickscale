@@ -10,6 +10,7 @@ import quickscale_cli.commands._module_update as _module_update
 import quickscale_cli.commands._module_update_flow as _module_update_flow
 import quickscale_cli.commands._module_update_guard as _module_update_guard
 import quickscale_cli.commands._module_update_io as _module_update_io
+import quickscale_cli.commands._module_update_journal as _module_update_journal
 from quickscale_cli.commands._module_update_journal import _ModuleUpdateTarget
 import quickscale_core.advisory_lock as _advisory_lock
 import quickscale_cli.commands._state as _state_2
@@ -116,8 +117,8 @@ def _write_declared_content_checks(
     These tests exercise vintage arithmetic and command wiring, not the
     shipped declaration's content.  A confirmation now verifies each manual
     target, so the fixture writes the minimal file each applicable
-    check names.  The project's lockstep pin is written at the current release
-    so a package-only step is provable; a test that exercises an
+    check names.  The project's lockstep pin is written at the declaration's
+    release so a package-only step is provable; a test that exercises an
     older pin replaces the file.  A future sha256 check cannot be preimaged
     here, so it fails loudly instead of silently skipping the check.
     """
@@ -126,7 +127,7 @@ def _write_declared_content_checks(
         pyproject_path.write_text(
             "[tool.poetry.dependencies]\n"
             'python = ">=3.14,<3.15"\n'
-            'quickscale-core = ">=0.90.0,<0.91.0"\n',
+            'quickscale-core = ">=0.91.0,<0.92.0"\n',
             encoding="utf-8",
         )
     for step in load_project_contract_vintage().steps:
@@ -332,7 +333,7 @@ def test_project_declaration_declares_each_template_contract_step() -> None:
         "sa486-runtime-database-selection-v3",
     } <= set(steps)
     for step in steps.values():
-        assert step.minimum in {"0.89.0", "0.90.0"}
+        assert step.minimum in {"0.89.0", "0.90.0", "0.91.0"}
         assert step.title
         assert step.manual_adoption_steps
     assert steps["sa365-tailwind4-theme"].minimum == "0.90.0"
@@ -581,7 +582,7 @@ def test_update_records_adoption_after_module_mutations(
     assert all("update-journal.yml" in line for line in observed["orgs"].splitlines())
     reloaded = ProjectStateManager(project).load_state()
     assert reloaded is not None
-    assert reloaded.project.project_contract == "0.90.0"
+    assert reloaded.project.project_contract == "0.91.0"
     assert reloaded.project.adopted_contract_steps == list(_RECORDED_STEP_IDS)
     status_after = subprocess.run(
         ["git", "status", "--porcelain"],
@@ -618,7 +619,7 @@ def test_confirmed_update_completes_with_two_pre_id_embedded_vintages(
     StateManager(project).save(state)
     (project / "pyproject.toml").write_text(
         '[tool.poetry.dependencies]\npython = "^3.14"\n'
-        'quickscale-core = ">=0.90.0,<0.91.0"\n'
+        'quickscale-core = ">=0.91.0,<0.92.0"\n'
         'redis = "^8.1.0"\n'
         'Django = ">=6.0.8,<6.1.0"\n'
         '\n[tool.pytest.ini_options]\ntestpaths = ["tests"]\n'
@@ -639,7 +640,7 @@ def test_confirmed_update_completes_with_two_pre_id_embedded_vintages(
         (module_dir / "pyproject.toml").write_text(
             f'[project]\nname = "quickscale-modules-{module}"\n\n'
             '[tool.poetry.dependencies]\npython = "^3.14"\n'
-            'quickscale-core = ">=0.90.0,<0.91.0"\n'
+            'quickscale-core = ">=0.91.0,<0.92.0"\n'
         )
     _write_declared_content_checks(
         project, package="example", modules=("backups", "social")
@@ -656,7 +657,9 @@ def test_confirmed_update_completes_with_two_pre_id_embedded_vintages(
     sync_results: list[bool] = []
     real_sync = _module_embed._sync_module_dependencies
 
-    def _record_sync(project_path: Path, options: dict[str, object]) -> bool:
+    def _record_sync(
+        project_path: Path, options: dict[str, object], **_kwargs: object
+    ) -> bool:
         result = real_sync(project_path, options)
         sync_results.append(result)
         return result
@@ -803,7 +806,7 @@ def test_update_confirm_contract_adoption_records_and_proceeds(
     assert update_module.call_count == 1
     reloaded = ProjectStateManager(project).load_state()
     assert reloaded is not None
-    assert reloaded.project.project_contract == "0.90.0"
+    assert reloaded.project.project_contract == "0.91.0"
     assert reloaded.project.adopted_contract_steps == list(_RECORDED_STEP_IDS)
 
 
@@ -837,7 +840,7 @@ def test_executed_apply_records_adoption_under_its_own_lock(
     assert execute_locked.call_count == 1
     reloaded = ProjectStateManager(tmp_path).load_state()
     assert reloaded is not None
-    assert reloaded.project.project_contract == "0.90.0"
+    assert reloaded.project.project_contract == "0.91.0"
     assert reloaded.project.adopted_contract_steps == list(_RECORDED_STEP_IDS)
 
 
@@ -852,8 +855,8 @@ def test_record_contract_adoption_never_moves_the_vintage_backwards(
 
     recorded = record_contract_adoption(state, project)
 
-    assert recorded == "0.90.0"
-    assert state.project.project_contract == "0.90.0"
+    assert recorded == "0.91.0"
+    assert state.project.project_contract == "0.91.0"
     assert state.project.adopted_contract_steps == list(_RECORDED_STEP_IDS)
 
 
@@ -889,8 +892,8 @@ def test_record_contract_adoption_preserves_unknown_newer_ids(
 
     recorded = record_contract_adoption(state, project)
 
-    assert recorded == "0.90.0"
-    assert state.project.project_contract == "0.90.0"
+    assert recorded == "0.91.0"
+    assert state.project.project_contract == "0.91.0"
     assert set(state.project.adopted_contract_steps or ()) >= {
         "fixture-new-verified-step",
         *_DECLARED_STEP_IDS,
@@ -926,9 +929,9 @@ def test_record_contract_adoption_is_idempotent(tmp_path: Path) -> None:
     recorded = record_contract_adoption(state, project)
     recorded_again = record_contract_adoption(state, project)
 
-    assert recorded == "0.90.0"
-    assert recorded_again == "0.90.0"
-    assert state.project.project_contract == "0.90.0"
+    assert recorded == "0.91.0"
+    assert recorded_again == "0.91.0"
+    assert state.project.project_contract == "0.91.0"
     assert state.project.adopted_contract_steps == list(_RECORDED_STEP_IDS)
 
 
@@ -1205,7 +1208,7 @@ def test_record_contract_adoption_keeps_consolidated_state_authoritative(
 
     reloaded = ProjectStateManager(project).load_state()
     assert reloaded is not None
-    assert reloaded.project.project_contract == "0.90.0"
+    assert reloaded.project.project_contract == "0.91.0"
     assert reloaded.managed_files == {}
 
 
@@ -1684,7 +1687,7 @@ def test_apply_confirm_contract_adoption_regenerates_then_records_without_config
     regenerate.assert_called_once_with(context, ["orgs"])
     reloaded = ProjectStateManager(tmp_path).load_state()
     assert reloaded is not None
-    assert reloaded.project.project_contract == "0.90.0"
+    assert reloaded.project.project_contract == "0.91.0"
     assert reloaded.project.adopted_contract_steps == list(_RECORDED_STEP_IDS)
 
 
@@ -2258,6 +2261,17 @@ def test_mechanical_adoption_records_managed_region_and_informational_steps(
     )
 
 
+def _seed_finalize_journal(project: Path) -> None:
+    """Give a direct finalize call the transaction every production run has."""
+    _module_update_journal._write_update_journal(
+        project,
+        pre_update_head="b" * 40,
+        targets=(
+            _ModuleUpdateTarget("social", "0.90.0", "splits/social-module", "a" * 40),
+        ),
+    )
+
+
 def _write_core_pin(project: Path, pin: str) -> None:
     """Write a project lockstep pin the package-step tests can vary."""
     (project / "pyproject.toml").write_text(
@@ -2518,7 +2532,7 @@ def test_plain_apply_records_all_verified_steps_without_a_flag(
     """Acceptance: a project whose checks all pass records with no flag."""
     project = tmp_path / "example"
     project.mkdir()
-    _write_core_pin(project, ">=0.90.0,<0.91.0")
+    _write_core_pin(project, ">=0.91.0,<0.92.0")
     _write_declared_content_checks(project, package="example", modules=())
     state = _state("0.89.0", modules=())
     StateManager(project).save(state)
@@ -2530,7 +2544,7 @@ def test_plain_apply_records_all_verified_steps_without_a_flag(
     reloaded = ProjectStateManager(project).load_state()
     assert reloaded is not None
     assert set(reloaded.project.adopted_contract_steps or ()) == set(_DECLARED_STEP_IDS)
-    assert reloaded.project.project_contract == "0.90.0"
+    assert reloaded.project.project_contract == "0.91.0"
 
 
 def _manual_pair() -> tuple[ProjectContractStep, ProjectContractStep]:
@@ -2764,6 +2778,7 @@ def test_update_automatic_recording_does_not_persist_a_failed_target(
         _module_update_io, "_commit_module_update_set", lambda *args, **kwargs: None
     )
 
+    _seed_finalize_journal(project)
     outcome = _module_update._finalize_update_set(
         project, state, [], confirm_contract_adoption=False
     )
@@ -2870,7 +2885,7 @@ def test_apply_adopts_managed_steps_without_a_confirmation_flag(
     reloaded = ProjectStateManager(project).load_state()
     assert reloaded is not None
     assert set(reloaded.project.adopted_contract_steps or ()) == set(_DECLARED_STEP_IDS)
-    assert reloaded.project.project_contract == "0.90.0"
+    assert reloaded.project.project_contract == "0.91.0"
     assert reloaded.managed_regions
     assert detect_managed_region_drift(project, reloaded.managed_regions) == []
     assert "Recorded generated-project contract steps" in result.output
@@ -2988,6 +3003,7 @@ def test_update_records_package_steps_without_a_confirmation_flag(
         _module_update_io, "_commit_module_update_set", lambda *args, **kwargs: None
     )
 
+    _seed_finalize_journal(project)
     outcome = _module_update._finalize_update_set(
         project, state, [], confirm_contract_adoption=False
     )
@@ -3028,6 +3044,7 @@ def test_update_records_mechanical_adoption_without_a_confirmation_flag(
         _module_update_io, "_commit_module_update_set", lambda *args, **kwargs: None
     )
 
+    _seed_finalize_journal(project)
     outcome = _module_update._finalize_update_set(
         project, state, [], confirm_contract_adoption=False
     )
@@ -3036,7 +3053,7 @@ def test_update_records_mechanical_adoption_without_a_confirmation_flag(
     reloaded = ProjectStateManager(project).load_state()
     assert reloaded is not None
     assert set(reloaded.project.adopted_contract_steps or ()) == set(_DECLARED_STEP_IDS)
-    assert reloaded.project.project_contract == "0.90.0"
+    assert reloaded.project.project_contract == "0.91.0"
 
 
 def test_region_step_without_markers_stays_blocking(tmp_path: Path) -> None:

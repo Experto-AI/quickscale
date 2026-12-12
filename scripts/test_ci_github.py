@@ -56,7 +56,7 @@ JOB_COVERAGE: dict[str, tuple[str, str]] = {
 COMMAND_COVERAGE: dict[str, tuple[str, str]] = {
     # test
     "make check-gate-parity": (LANE, "gate-parity"),
-    "scripts/ci_check_stale_venvs.sh": (LANE, "stale-venvs"),
+    "make check-workspace-environments": (LANE, "stale-venvs"),
     "make frontend-proof": (LANE, "frontend-proof"),
     "make release-check-module-seals": (LANE, "module-seals"),
     "make ui-snapshots": (LANE, "ui-snapshots"),
@@ -228,7 +228,6 @@ def test_hosted_steps_share_the_extracted_scripts() -> None:
     workflow = WORKFLOW.read_text(encoding="utf-8")
     driver = DRIVER.read_text(encoding="utf-8")
     for script in (
-        "scripts/ci_check_stale_venvs.sh",
         "scripts/ci_build_candidate.sh",
         "scripts/ci_docker_build_test.sh",
     ):

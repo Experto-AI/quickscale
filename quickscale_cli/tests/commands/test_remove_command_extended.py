@@ -1,6 +1,5 @@
 """Extended tests for remove_command.py transactional behavior."""
 
-import shutil
 from pathlib import Path
 from unittest.mock import patch
 
@@ -8,10 +7,10 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
+from quickscale_cli.commands import _remove_recovery
 from quickscale_cli.commands.remove_command import (
     _check_module_exists,
     _regenerate_managed_wiring_after_removal,
-    _remove_module_directory,
     remove,
 )
 from quickscale_core.schema.state_schema import StateError, StateManager
@@ -23,6 +22,7 @@ def _write_valid_remove_project(project_path: Path) -> None:
     (module_dir / "__init__.py").write_text("")
     (module_dir / "models.py").write_text("# auth\n")
 
+    (project_path / ".dockerignore").write_text(".quickscale/remove-recovery/\n")
     package_dir = project_path / "myproject"
     (package_dir / "settings").mkdir(parents=True)
     (package_dir / "__init__.py").write_text("")
@@ -171,22 +171,40 @@ def _write_managed_regions(project_path: Path) -> None:
     )
 
 
+def test_remove_help_states_the_retained_data_contract() -> None:
+    result = CliRunner().invoke(remove, ["--help"], catch_exceptions=False)
+
+    assert result.exit_code == 0
+    normalized = " ".join(result.output.split())
+    assert "--keep-data" in normalized
+    assert "Hide the retained-data guidance" in normalized
+    assert "never runs reverse migrations or drops tables" in normalized
+    assert "tables, their rows and the module's migration records remain" in normalized
+    assert "if the module has Django migrations" in normalized
+    assert "run reverse migrations BEFORE removal" in normalized
+    assert "inspect the full plan with --plan" in normalized
+    assert "confirm the target database and affected apps" in normalized
+    assert "take a backup" in normalized
+    assert "only hides this retained-data guidance" in normalized
+
+
 class TestRemoveHelpers:
-    def test_directory_not_exists(self, tmp_path: Path) -> None:
-        success, message = _remove_module_directory(tmp_path, "auth")
-        assert success is True
-        assert "not found" in message
+    def test_module_tree_move_is_recorded_and_reversible(self, tmp_path: Path) -> None:
+        """The module tree moves into the store and compensates back."""
+        _write_valid_remove_project(tmp_path)
+        record = _remove_recovery.begin(
+            tmp_path,
+            module="auth",
+            project_package="myproject",
+            targets=[("module-dir", "modules/auth", "move")],
+        )
 
-    def test_directory_removed(self, tmp_path: Path) -> None:
-        module_dir = tmp_path / "modules" / "auth"
-        module_dir.mkdir(parents=True)
-        (module_dir / "models.py").touch()
+        record = _remove_recovery.move_module_tree(tmp_path, record, "modules/auth")
 
-        success, message = _remove_module_directory(tmp_path, "auth")
-
-        assert success is True
-        assert "Removed module directory" in message
-        assert not module_dir.exists()
+        assert not (tmp_path / "modules" / "auth").exists()
+        assert record.outputs["modules/auth"] == ("absent",)
+        _remove_recovery.compensate(tmp_path, record, strict=False)
+        assert (tmp_path / "modules" / "auth" / "models.py").read_text() == "# auth\n"
 
     def test_check_module_exists(self, tmp_path: Path) -> None:
         _write_valid_remove_project(tmp_path)
@@ -304,35 +322,30 @@ class TestRemoveTransactionalFailures:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         _write_valid_remove_project(tmp_path)
-        _write_apply_recovery_state(tmp_path, ["auth", "blog"])
+        (tmp_path / "pyproject.toml").write_text('[tool.poetry]\nname = "myproject"\n')
 
         package_dir = tmp_path / "myproject"
         original_settings = (package_dir / "settings" / "modules.py").read_text()
-        original_urls = (package_dir / "urls_modules.py").read_text()
-        original_managed = (
-            package_dir / "quickscale_managed" / "social_views.py"
-        ).read_text()
-        original_apply_recovery = (
-            tmp_path / ".quickscale" / "apply-recovery.yml"
-        ).read_text()
+        original_publish = _remove_recovery.publish_file
+        faulted: list[str] = []
 
-        def _mutate_managed_outputs_then_fail(
+        def _fail_during_live_publication(
             project_path: Path,
-            *,
-            module_names: list[str],
-            project_package: str,
-        ) -> tuple[bool, str]:
-            del module_names, project_package
-            package_dir = project_path / "myproject"
-            (package_dir / "settings" / "modules.py").write_text("BROKEN_SETTINGS\n")
-            (package_dir / "urls_modules.py").write_text("BROKEN_URLS\n")
-            shutil.rmtree(package_dir / "quickscale_managed")
-            return False, "boom"
+            record: _remove_recovery.RemovalRecord,
+            relative: str,
+            source: Path,
+        ) -> _remove_recovery.RemovalRecord:
+            if relative == "myproject/settings/modules.py":
+                faulted.append(relative)
+                (project_path / relative).write_text("BROKEN_SETTINGS\n")
+                raise RuntimeError("boom")
+            return original_publish(project_path, record, relative, source)
 
         monkeypatch.chdir(tmp_path)
-        with patch(
-            "quickscale_cli.commands.remove_command.regenerate_managed_wiring",
-            side_effect=_mutate_managed_outputs_then_fail,
+        with patch.object(
+            _remove_recovery,
+            "publish_file",
+            side_effect=_fail_during_live_publication,
         ):
             result = CliRunner().invoke(
                 remove,
@@ -343,29 +356,15 @@ class TestRemoveTransactionalFailures:
         assert result.exit_code != 0
         assert "Remove failed" in result.output
         assert "removed successfully" not in result.output.lower()
+        assert faulted == ["myproject/settings/modules.py"]
         assert (tmp_path / "modules" / "auth").exists()
-
-        config = yaml.safe_load((tmp_path / "quickscale.yml").read_text())
-        assert "auth" in config.get("modules", {})
-
-        state = yaml.safe_load((tmp_path / ".quickscale" / "state.yml").read_text())
-        assert "auth" in state.get("modules", {})
-
-        legacy_config = yaml.safe_load(
-            (tmp_path / ".quickscale" / "config.yml").read_text()
-        )
-        assert "auth" in legacy_config.get("modules", {})
-        assert (
-            tmp_path / ".quickscale" / "apply-recovery.yml"
-        ).read_text() == original_apply_recovery
-
         assert (
             package_dir / "settings" / "modules.py"
         ).read_text() == original_settings
-        assert (package_dir / "urls_modules.py").read_text() == original_urls
-        assert (
-            package_dir / "quickscale_managed" / "social_views.py"
-        ).read_text() == original_managed
+        config = yaml.safe_load((tmp_path / "quickscale.yml").read_text())
+        assert "auth" in config.get("modules", {})
+        state = yaml.safe_load((tmp_path / ".quickscale" / "state.yml").read_text())
+        assert "auth" in state.get("modules", {})
 
     def test_post_save_flush_failure_rolls_back_byte_for_byte(
         self,
@@ -374,7 +373,6 @@ class TestRemoveTransactionalFailures:
     ) -> None:
         """A post-save consolidated-state failure restores every mutation."""
         _write_valid_remove_project(tmp_path)
-        _write_apply_recovery_state(tmp_path, ["auth", "blog"])
         _write_managed_regions(tmp_path)
 
         package_dir = tmp_path / "myproject"
@@ -385,7 +383,6 @@ class TestRemoveTransactionalFailures:
             "compose": tmp_path / "docker-compose.yml",
             "quickscale": tmp_path / "quickscale.yml",
             "state": tmp_path / ".quickscale" / "state.yml",
-            "apply_recovery": tmp_path / ".quickscale" / "apply-recovery.yml",
             "managed_settings": package_dir / "settings" / "modules.py",
             "managed_urls": package_dir / "urls_modules.py",
             "managed_package": package_dir / "quickscale_managed",
@@ -414,12 +411,12 @@ class TestRemoveTransactionalFailures:
 
 
 class TestRemoveCommandIntegration:
-    def test_remove_leaves_pending_apply_recovery_ledger_untouched(
+    def test_remove_refuses_a_pending_apply_recovery_ledger(
         self,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """The ledger is a resume pointer, not state remove must rewrite."""
+        """A pending apply owns the project; remove keeps its ledger untouched."""
         _write_valid_remove_project(tmp_path)
         _write_apply_recovery_state(tmp_path, ["auth", "blog"])
         recovery_path = tmp_path / ".quickscale" / "apply-recovery.yml"
@@ -432,8 +429,10 @@ class TestRemoveCommandIntegration:
             catch_exceptions=False,
         )
 
-        assert result.exit_code == 0
+        assert result.exit_code != 0
+        assert "interrupted apply is pending" in result.output.lower()
         assert recovery_path.read_text() == original
+        assert (tmp_path / "modules" / "auth").exists()
 
     def test_remove_does_not_materialize_future_desired_modules_during_regeneration(
         self,
@@ -472,11 +471,10 @@ class TestRemoveCommandIntegration:
             )
 
         assert result.exit_code == 0
-        assert recorded_call == {
-            "project_path": tmp_path,
-            "module_names": [],
-            "project_package": "myproject",
-        }
+        assert recorded_call["module_names"] == []
+        assert recorded_call["project_package"] == "myproject"
+        # Regeneration runs on the isolated copy, never on the live tree.
+        assert recorded_call["project_path"] != tmp_path
 
         updated_config = yaml.safe_load(config_path.read_text())
         assert list(updated_config.get("modules", {}).keys()) == ["blog"]
@@ -502,6 +500,39 @@ class TestRemoveCommandIntegration:
 
         assert result.exit_code == 0
         assert "removed successfully" in result.output.lower()
+        assert "database warning" not in result.output.lower()
+        assert "quickscale_auth" not in result.output
+        assert "3. The auth tables" not in result.output
+
+    def test_remove_reports_the_retained_tables_and_reverse_target(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        _write_valid_remove_project(tmp_path)
+
+        monkeypatch.chdir(tmp_path)
+        result = CliRunner().invoke(
+            remove,
+            ["auth", "--force"],
+            catch_exceptions=False,
+        )
+
+        assert result.exit_code == 0
+        normalized = " ".join(result.output.split())
+        assert "does NOT remove database tables" in normalized
+        assert "tables, their rows and its migration records remain" in normalized
+        assert "Removal never runs reverse migrations" in normalized
+        assert "If this module has Django migrations" in normalized
+        assert "BEFORE confirming this removal" in normalized
+        assert "while those files are still installed" in normalized
+        assert "appending --plan to the command" in normalized
+        assert "confirm its target database and every affected app" in normalized
+        assert "depend on it" in normalized
+        assert "take a backup" in normalized
+        assert "migrate quickscale_auth zero" in normalized
+        assert "3. The auth tables" in normalized
+        assert "re-embed compatible module code" in normalized
 
     def test_remove_cancelled(
         self,
@@ -521,12 +552,12 @@ class TestRemoveCommandIntegration:
         assert result.exit_code != 0
         assert "cancelled" in result.output.lower()
 
-    def test_remove_leaves_git_index_checkpoint_untouched(
+    def test_remove_refuses_a_pending_ledger_with_a_git_index_checkpoint(
         self,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Remove does not rewrite the recovery ledger at all."""
+        """The checkpoint bytes survive the refusal unchanged."""
         _CHECKPOINT = "aabbccddeeff00112233445566778899aabbccdd"
         _write_valid_remove_project(tmp_path)
         _write_apply_recovery_state(tmp_path, ["auth", "blog"])
@@ -543,18 +574,19 @@ class TestRemoveCommandIntegration:
             catch_exceptions=False,
         )
 
-        assert result.exit_code == 0
+        assert result.exit_code != 0
+        assert "interrupted apply is pending" in result.output.lower()
         assert recovery_path.read_text() == original
         assert yaml.safe_load(original)["git_index_checkpoint"] == _CHECKPOINT
+        assert (tmp_path / "modules" / "auth").exists()
 
-    def test_remove_leaves_resume_checkpoint_untouched(
+    def test_remove_refuses_a_pending_ledger_with_a_resume_checkpoint(
         self,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Remove leaves the resume pointer byte-identical."""
+        """The resume pointer stays byte-identical on the refusal path."""
         _write_valid_remove_project(tmp_path)
-        # Write a recovery ledger with a resume_checkpoint.
         recovery_path = tmp_path / ".quickscale" / "apply-recovery.yml"
         recovery_path.write_text(
             yaml.safe_dump(
@@ -601,8 +633,10 @@ class TestRemoveCommandIntegration:
             catch_exceptions=False,
         )
 
-        assert result.exit_code == 0
+        assert result.exit_code != 0
+        assert "interrupted apply is pending" in result.output.lower()
         assert recovery_path.read_text() == original
         rc = yaml.safe_load(original)["resume_checkpoint"]
         assert rc["resume_step_id"] == "module embedding"
         assert rc["suspend_after_step_id"] == "post-embed state snapshot"
+        assert (tmp_path / "modules" / "auth").exists()

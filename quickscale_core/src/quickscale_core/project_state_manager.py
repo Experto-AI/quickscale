@@ -271,9 +271,21 @@ class ProjectStateManager:
         *,
         payload: dict[str, Any] | None = None,
         verify: Callable[[], None] | None = None,
+        intent: Callable[[bytes], None] | None = None,
+        stage_tag: str | None = None,
     ) -> bytes:
-        """Persist ``.quickscale/state.yml`` via the existing ``StateManager``."""
-        return self._state_manager.save(state, payload=payload, verify=verify)
+        """Persist ``.quickscale/state.yml`` via the existing ``StateManager``.
+
+        ``intent`` records the exact published bytes before the atomic rename;
+        ``stage_tag`` names the owning transaction in the stage file name.
+        """
+        return self._state_manager.save(
+            state,
+            payload=payload,
+            verify=verify,
+            intent=intent,
+            stage_tag=stage_tag,
+        )
 
     # ------------------------------------------------------------------
     # Config (.quickscale/config.yml)
@@ -492,6 +504,8 @@ class ProjectStateManager:
 
     def materialize_authoritative_state(
         self,
+        *,
+        publish: bool = True,
     ) -> QuickScaleState | None:
         """Materialize ``state.yml`` for config-only / non-consolidated projects.
 
@@ -504,7 +518,9 @@ class ProjectStateManager:
         2. Imports legacy module tracking from ``config.yml``.
         3. Preserves any existing module entries in ``state.yml`` that lack
            consolidated tracking fields (merges rather than replaces).
-        4. Writes a fully consolidated ``state.yml``.
+        4. Writes a fully consolidated ``state.yml`` unless ``publish`` is
+           ``False``; a journaled update materializes in memory and lets its
+           set finalize publish the state under the transaction's intent.
 
         Returns:
             The materialized :class:`QuickScaleState`, or ``None`` when
@@ -558,7 +574,7 @@ class ProjectStateManager:
         # when creating a brand-new state from scratch.  Skipping the
         # save for unchanged states avoids unnecessary YAML
         # re-serialization that could alter quoting.
-        if _should_persist_materialized_state(
+        if publish and _should_persist_materialized_state(
             existing_state, legacy_config, legacy_hashes
         ):
             self.save_state(state)

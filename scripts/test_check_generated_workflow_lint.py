@@ -1,5 +1,5 @@
 """
-Hermetic contracts for the generated-workflow actionlint gate (SA306).
+Hermetic contracts for the generated-workflow actionlint gate.
 
 The gate's contract is exercised with a fake ``actionlint`` on ``PATH`` so the
 suite needs no network access.  The acceptance-critical half -- that actionlint
@@ -246,7 +246,7 @@ def test_arguments_are_rejected(tmp_path: Path) -> None:
 
 @pytest.mark.skipif(REAL_ACTIONLINT is None, reason="actionlint is not installed")
 def test_real_actionlint_accepts_the_rendered_workflow() -> None:
-    """SA306: the rendered generated workflow passes the real actionlint."""
+    """The generated-workflow lint: the rendered generated workflow passes the real actionlint."""
     completed = _run()
     assert completed.returncode == 0, completed.stderr
     assert "generated workflow lint clean" in completed.stdout

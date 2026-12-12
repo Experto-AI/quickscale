@@ -16,6 +16,7 @@ from pathlib import Path
 import subprocess
 import sys
 import textwrap
+import time
 import types
 import uuid
 
@@ -803,6 +804,31 @@ class TestLogRedaction:
             "mail <email> now"
         )
 
+    def test_redacts_an_address_that_follows_punctuation(self) -> None:
+        """A local part after punctuation is still one complete address."""
+        assert (
+            facade.redact_sensitive_text("x,victor@example.com and (a.b@ex.io)")
+            == "x,<email> and (<email>)"
+        )
+
+    def test_redacts_a_follow_on_address_after_a_match(self) -> None:
+        """A match ending inside the next local run keeps that address masked."""
+        assert facade.redact_sensitive_text("a@b.com9@c.com") == "<email><email>"
+
+    def test_redacts_a_long_line_with_an_at_sign_without_quadratic_work(self) -> None:
+        """An ``@`` on a long child line must not trigger whole-text backtracking."""
+        text = "a" * 160_000 + "@"
+        started = time.perf_counter()
+        redacted = facade.redact_sensitive_text(text)
+        elapsed = time.perf_counter() - started
+        assert elapsed < 2.0
+        assert redacted == text
+
+    def test_redacts_an_address_with_a_long_local_run(self) -> None:
+        """The whole local run is masked, not only its final characters."""
+        text = "a" * 160_000 + "person@example.com"
+        assert facade.redact_sensitive_text(text) == "<email>"
+
     def test_leaves_ordinary_fields_alone(self) -> None:
         message = "submission #12 for form 'Contact' from 127.0.0.1"
         assert facade.redact_sensitive_text(message) == message
@@ -812,6 +838,14 @@ class TestLogRedaction:
             f"https://host/{self.sample}/?x=1 person@example.com"
         )
         assert facade.redact_sensitive_text(once) == once
+
+    def test_redacts_a_long_single_line_without_quadratic_work(self) -> None:
+        """A long child diagnostic must not stall the redaction scan."""
+        text = "ab12" * (128 * 1024 // 4)
+        started = time.perf_counter()
+        redacted = facade.redact_sensitive_text(text)
+        assert time.perf_counter() - started < 2.0
+        assert redacted == "<redacted>"
 
     def test_filter_rewrites_the_record_message_and_args(self) -> None:
         record = logging.LogRecord(

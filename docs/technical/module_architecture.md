@@ -72,14 +72,25 @@ Legacy `config.yml` and `file_hashes.yml` are compatibility inputs only: read-th
 - ✅ Recovery state is separate: `.quickscale/apply-recovery.yml` holds recovery
   metadata as defined by the [Plan/Apply Contract](implementation_contract.md#planapply-architecture), and
   `.quickscale/update-journal.yml` holds only an interrupted update's pre-pull
-  commit, module targets and the digests of the tracking files and module trees
-  it writes; the next update resumes that set, refusing a commit or unrecorded
-  change it would restore over, and applied state stays in `.quickscale/state.yml`.
+  commit, module targets, phase and the intended then recorded images of the
+  tracking files and module trees it writes; the next update resumes that set,
+  refusing a commit, a `committed` record whose proof fails, a foreign staged
+  entry or an unrecorded change it would restore over, and applied state stays in
+  `.quickscale/state.yml`. Pre-publication stages are transaction-owned under
+  `.quickscale/update-staging/<transaction id>/`.
   `quickscale apply`, `quickscale deploy railway` and `quickscale remove` refuse
   while the journal is pending; apply and deploy recheck it under the operation
   lock before any state write or remote dispatch, deploy also refuses a pending
   apply recovery ledger there, and `quickscale update` refuses under that lock
   while a pending apply recovery ledger exists.
+  `.quickscale/remove-recovery/record.yml` holds only an interrupted removal's
+  module, phase, preimage digests and recorded outputs; the module tree moves
+  into the store until the record commits or rolls back. `quickscale apply`,
+  `quickscale update` and `quickscale deploy railway` refuse while that record
+  is pending, and `quickscale remove` refuses a pending update journal or apply
+  ledger and another module's removal record. A retry continues the recorded
+  removal when every live path is a preimage or a recorded output, and otherwise
+  refuses without restoring ambiguous bytes.
 - ✅ Resume progress is bound to intent: `quickscale apply` records the canonical
   desired/execution digest before step 1, refuses a changed, legacy, or
   newer-format recovery before any effect, and offers `--discard-recovery` as

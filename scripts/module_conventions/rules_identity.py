@@ -311,7 +311,7 @@ class Rule37Site(NamedTuple):
     fix: str
 
 
-#: Rule 37's string-form module-identity exceptions (SA440).  The detector
+#: Rule 37's string-form module-identity exceptions.  The detector
 #: reads core and the kit for a module's package, app label, path segments, and
 #: ``QS_<MODULE>_`` setting or environment prefix in a non-docstring string
 #: constant, including the literal arguments of ``getattr``, ``os.getenv``/
@@ -326,7 +326,9 @@ RULE_37_ALLOWED_STRING_SITES: dict[tuple[str, str, str], Rule37Site] = {
     **{
         ("core", path, "backups"): Rule37Site(
             reason="existing projects store DR state under `.quickscale/backups/`",
-            trigger="SA478 — v0.90 released; with SA446 or the N5 backups rename",
+            trigger=(
+                "after v0.90 is released; with the backups DR-policy move or the N5 backups rename"
+            ),
             fix="move DR state to a core-owned directory with compatible adoption",
         )
         for path in ("dr_engine/_lock.py", "_purge_authority_journal.py", "purge_records.py")
@@ -337,7 +339,7 @@ RULE_37_ALLOWED_STRING_SITES: dict[tuple[str, str, str], Rule37Site] = {
             "restore gate by its exact name; the file is rule 37's listed core "
             "option and environment constant surface"
         ),
-        trigger="SA446 — the N5 backups rename or a change to the backup environment names",
+        trigger="the N5 backups rename or a change to the backup environment names",
         fix=(
             "backups declares its destructive restore gate through its DR policy; "
             "the classifier reads the declaration instead of the module's name"
@@ -349,7 +351,7 @@ RULE_37_ALLOWED_STRING_SITES: dict[tuple[str, str, str], Rule37Site] = {
             "`QS_BACKUPS_ALLOW_DB_HOST_ALIAS` environment names until backups passes "
             "its DR policy (rule 5)"
         ),
-        trigger="SA446 — the N5 backups rename or a change to the backup environment names",
+        trigger="the N5 backups rename or a change to the backup environment names",
         fix=(
             "backups passes `db_url` and `allow_host_alias` in its DR policy; core "
             "stops reading the module's environment names"
@@ -362,7 +364,7 @@ RULE_37_ALLOWED_STRING_SITES: dict[tuple[str, str, str], Rule37Site] = {
             "`QS_BACKUPS_ALLOW_DB_HOST_ALIAS` alias name until backups passes "
             "its DR policy (rule 5)"
         ),
-        trigger="SA446 — the N5 backups rename or a change to the backup environment names",
+        trigger="the N5 backups rename or a change to the backup environment names",
         fix=(
             "backups passes `db_url` and `allow_host_alias` in its DR policy; core "
             "stops reading the module's environment names"
@@ -373,7 +375,7 @@ RULE_37_ALLOWED_STRING_SITES: dict[tuple[str, str, str], Rule37Site] = {
             "the DR media runtime loads storage's public service module behind a "
             "typed boundary so capture and restore select the project's storage backend"
         ),
-        trigger="SA445 — v0.90 released, SA440; earlier on a second media provider",
+        trigger="after v0.90 is released; earlier on a second media provider",
         fix=(
             "storage declares a media-handle capability; `dr_engine` reaches media "
             "through it and stops importing storage by name"
@@ -384,7 +386,7 @@ RULE_37_ALLOWED_STRING_SITES: dict[tuple[str, str, str], Rule37Site] = {
             "the DR media runtime loads storage's public service module behind a "
             "typed boundary so capture and restore select the project's storage backend"
         ),
-        trigger="SA445 — v0.90 released, SA440; earlier on a second media provider",
+        trigger="after v0.90 is released; earlier on a second media provider",
         fix=(
             "storage declares a media-handle capability; `dr_engine` reaches media "
             "through it and stops importing storage by name"
@@ -396,7 +398,7 @@ RULE_37_ALLOWED_STRING_SITES: dict[tuple[str, str, str], Rule37Site] = {
             "`OrganizationTombstone` model through the app registry; the lookup is "
             "optional, so a project without orgs records no such history"
         ),
-        trigger="SA457 — v0.90 released; earlier on a second purge consumer",
+        trigger="after v0.90 is released; earlier on a second purge consumer",
         fix=(
             "orgs declares the tombstone lookup through the existing capability "
             "registrar; core stops naming the app label"
@@ -407,7 +409,7 @@ RULE_37_ALLOWED_STRING_SITES: dict[tuple[str, str, str], Rule37Site] = {
             "the DR media runtime loads storage's public service module behind a "
             "typed boundary so capture and restore select the project's storage backend"
         ),
-        trigger="SA445 — v0.90 released, SA440; earlier on a second media provider",
+        trigger="after v0.90 is released; earlier on a second media provider",
         fix=(
             "storage declares a media-handle capability; `dr_engine` reaches media "
             "through it and stops importing storage by name"
@@ -449,7 +451,7 @@ RULE_37_ALLOWED_STRING_SITES: dict[tuple[str, str, str], Rule37Site] = {
             "retired spellings; the generated settings refusal names the current "
             "variable the operator must set"
         ),
-        trigger="SA446 — the N5 backups rename or a change to the backup environment names",
+        trigger="the N5 backups rename or a change to the backup environment names",
         fix=(
             "the replacement name comes from the module's declared environment "
             "constants instead of a second core literal"
@@ -461,9 +463,7 @@ RULE_37_ALLOWED_STRING_SITES: dict[tuple[str, str, str], Rule37Site] = {
             "module's install state; module-owned shell-fragment registration is the "
             "arch lead `kit-shell-fragment-registration`"
         ),
-        trigger=(
-            "SA447 — v0.90 released, SA440; earlier on a second module needing a shell fragment"
-        ),
+        trigger=("after v0.90 is released; earlier on a second module needing a shell fragment"),
         fix=(
             "orgs registers the VIEW-AS banner fragment with the kit; `_shell.py` stops naming orgs"
         ),

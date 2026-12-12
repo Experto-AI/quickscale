@@ -3732,7 +3732,9 @@ class TestLoadProjectContractVintage:
             "sa201-throttling",
             "sa206-runtime-settings-facade",
         ]
-        assert all(step.minimum in {"0.89.0", "0.90.0"} for step in declaration.steps)
+        assert all(
+            step.minimum in {"0.89.0", "0.90.0", "0.91.0"} for step in declaration.steps
+        )
         assert {step.id: step for step in declaration.steps}[
             "sa365-tailwind4-theme"
         ].minimum == "0.90.0"
@@ -3782,9 +3784,12 @@ class TestLoadProjectContractVintage:
             "sa470-restore-replay-marker-reconciliation": "0.90.0",
             "sa473-restore-retry-supersede": "0.90.0",
             "sa484-runtime-privilege-owner": "0.90.0",
+            "django-free-log-redaction-policy": "0.90.0",
+            "core-restore-diagnostic-withholding": "0.90.0",
             "dr-primitives-defining-module": "0.90.0",
             "quality-refactor-core-runtime": "0.90.0",
-            "core-restore-diagnostic-withholding": "0.90.0",
+            "runtime-request-redaction-merge": "0.90.0",
+            "sa482-lease-only-restore": "0.91.0",
             "console-backend-skips-error-mail": "0.90.0",
             "runtime-logging-redaction-split": "0.90.0",
         }

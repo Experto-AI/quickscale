@@ -981,7 +981,8 @@ run_static_gates_parallel() {
             make "$target"
     done
     launch_static_gate typecheck 8 "Running type checks (mypy)..." "✓ Type checks passed" \
-        "Type Checks" make typecheck
+        "Type Checks" \
+        make typecheck
     launch_static_gate frontend-lint 9 "Running rendered frontend lint..." \
         "✓ Rendered frontend lint passed" "Frontend Lint" run_frontend_lint
 

@@ -193,8 +193,9 @@ slot. Coordinate these acceptance windows across tracks. Helper-routed local
 `restricted`, `isolation`, and `bypassrls` profiles provision private ephemeral
 PostgreSQL 18 containers, dynamic loopback ports, scoped databases, and validated
 roles; they do not claim the standing `localhost:5432` service. In particular,
-`make test` routes its integration leg through these profiles. Preserve the
-distinction between private profile resources and deliberately shared endpoints.
+`make test` routes its integration leg — including a scoped
+`make [MODULE=<name>] test -- --modules` run — through these profiles. Preserve
+the distinction between private profile resources and deliberately shared endpoints.
 
 When a strict acceptance window requires stopping the standing `pg18-af10`
 container, Track 3 must restart it afterwards and restore the twelve
@@ -213,7 +214,9 @@ validated resources; preserve the runners' exact-scope cleanup contracts.
 | Unit | `make test-unit` | `quickscale_core/tests`, `quickscale_cli/tests`, `quickscale_ui/tests` (DB-free, marked `not integration and not e2e and not browser`) | None | N/A |
 | Integration | `make test-integration` | `quickscale_modules/*/tests` (PostgreSQL-required, marked `not e2e`) | Owned, dynamically scoped PostgreSQL 18 per-module test DB | `LOGIN CREATEDB NOINHERIT NOBYPASSRLS NOSUPERUSER` |
 
-`make test` runs both gates sequentially as a combined check.
+`make test` runs both gates sequentially as a combined check. A scoped
+`make test -- --modules` run delegates its module section to the owned
+integration runner, so it keeps the same PostgreSQL profile and coverage policy.
 
 `make test-integration` reads per-module pytest-xdist worker counts from
 `scripts/integration_workers.toml` and passes `-n <count> --dist loadfile` for
@@ -244,7 +247,9 @@ Focused runs, `PYTEST_XDIST_WORKERS=0` and single-section runs keep the
 sequential path.
 
 Every tenant module's suite defaults its database connection to the restricted
-`quickscale_test_role`; `QS_<MODULE>_DB_USER` overrides it.
+`quickscale_test_role`; an owned profile supplies that role, and a suite run
+directly against a configured database can override it with
+`QS_<MODULE>_DB_USER`.
 
 **Coverage Targets:**
 - 90% equal-weight package mean coverage plus 80% minimum per file for `quickscale_core`, `quickscale_cli`, `quickscale_ui`, modules, and themes.
@@ -497,7 +502,7 @@ repeating the full lane; none of them changes what an unscoped run means.
 | Variable | Targets | Effect |
 | --- | --- | --- |
 | `K=<expr>` | `test-unit`, `test`, `test-integration`, `test-e2e` | Passes `-k <expr>` to pytest. Composes with `SECTIONS=` and `MODULE=`. |
-| `MODULE=<name>` | `test`, `test-integration`, `lint`, `typecheck` | Scopes the modules section (or, for `test-integration`, the whole run) to `quickscale_modules/<name>`. An unknown module fails fast. On `test-integration` a scoped run also skips the cross-module coverage-mean gate — one module's coverage is not the repo mean — while the 80% per-file floor still applies; composes with `K=`. |
+| `MODULE=<name>` | `test`, `test-integration`, `lint`, `typecheck` | Scopes the modules section (or, for `test-integration`, the whole run) to `quickscale_modules/<name>`. An unknown module fails fast. On `test`, the module section delegates to the `test-integration` runner, so a scoped module run provisions the owned PostgreSQL profile and keeps that runner's coverage policy. On `test-integration` a scoped run also skips the cross-module coverage-mean gate — one module's coverage is not the repo mean — while the 80% per-file floor still applies; `K=`/`ARGS=` additionally disable coverage measurement entirely and compose with `MODULE=`. |
 | `ARGS=<flags>` | same | Raw pytest flags, word-split by the recipe (`ARGS='-x --lf -vv'`). For `test-e2e`, only `-k <expr>` is forwarded: node ids and other flags are refused, the runner owns xdist and the E2E marker, and `PYTEST_ADDOPTS` is ignored. A lane with no `-k` match is skipped; no match in either lane fails the run. |
 | `ONLY=<stage>` | `ci`, `ci-e2e` | Run only the named stages: `install`, `static`, `coverage`, `integration`, `e2e` (comma-separated). |
 | `FROM=<stage>` | `ci`, `ci-e2e` | Run that stage and every stage after it. |
@@ -506,7 +511,8 @@ repeating the full lane; none of them changes what an unscoped run means.
 **Both families announce themselves, because both weaken a signal.** `K=`/`ARGS=`
 disable the coverage gate (a narrowed selection measures almost no code, so the
 90% threshold would fail on tests that passed) and print
-`coverage gate disabled`. `ONLY=`/`FROM=`/`SKIP_INSTALL=` mark the run
+`coverage gate disabled`; the integration runner also passes `--no-cov` and
+leaves published module coverage reports unchanged for a focused run. `ONLY=`/`FROM=`/`SKIP_INSTALL=` mark the run
 `PARTIAL CI — NOT a full pass` and list what was skipped. **Neither satisfies the
 tier its unscoped form belongs to** — a skipped stage may be exactly the one that
 covers the change.
@@ -536,7 +542,11 @@ SECTIONS=<section>`, `make ci ONLY=<stage>`) for it. The coverage stage's gate
 is the combined coverage policy: unless `make test-cov` reports that the policy
 ran and passed, the coverage record also keeps `make ci ONLY=coverage` beside
 the failing tests it names, so a retry that fixes the tests still rechecks the
-policy. A retry's replay commands
+policy. A selector, empty-match or
+pre-dispatch validation failure also records no failing node ids, so `make
+retry` replays that stage's nearest command (for example `make ci
+ONLY=integration`) instead of the focused selection; `make retry-show` previews
+the stage command. A retry's replay commands
 run with recording suppressed, so the outer reconciliation owns the record; it
 keeps the entries and stage fallbacks whose replay still failed, drops the ones
 that passed, keeps the newer records present when its reconciliation reads the

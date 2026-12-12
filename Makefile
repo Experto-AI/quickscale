@@ -17,7 +17,7 @@
 #   make lint -- --modules    - Run lint only for quickscale_modules/*
 #   make check -- --ui        - Run checks only for quickscale_ui
 #   make check -- --core      - Run checks only for quickscale_core
-#   make MODULE=blog test -- --modules - Run tests only for quickscale_modules/blog
+#   make MODULE=blog test -- --modules - Run quickscale_modules/blog through the owned integration runner
 #   make test-integration     - Run integration tests for all modules (full gate, cross-module coverage-mean gate applies)
 #   make test-integration MODULE=<name> - Scope to quickscale_modules/<name> only; skips the coverage-mean gate (per-file floor still applies)
 #   make check SECTIONS="core modules" - Run checks for multiple sections without `--`
@@ -29,7 +29,7 @@
 #   Fast iteration after a failure (see `make help`):
 #   make test-unit K=test_name       - Run only matching tests (coverage gate off)
 #   make test-unit ARGS='-x --lf'    - Pass raw pytest flags through
-#   make test-integration MODULE=blog K=test_name - Narrow to one module suite (coverage-mean gate skipped)
+#   make test-integration MODULE=blog K=test_name - Narrow to one module suite (focused: coverage off)
 #   make ci ONLY=integration         - Run one CI stage (partial run, not a pass)
 #   make ci FROM=coverage            - Resume CI from a stage onward
 #   make ci SKIP_INSTALL=1           - Skip the dependency install stage
@@ -83,13 +83,10 @@
         seal-module seal-modules seal-status \
         legacy-mount legacy-unmount legacy-status \
         version-check version-update bump-version \
-        check-gate-suites isolation-conformance \
+        check-gate-suites check-workspace-environments isolation-conformance \
         security-negative-probes refresh-action-pins \
         check-gate-parity check-ci-gate-generation \
-        sa117-check sa117-emit sa117-lock sa117-lock-diff \
-        sa117-capture sa117-verify sa117-authorize sa117-rollback \
-        sa117-apply sa117-check-origin sa117-check-containers \
-        help help-release
+        help
 
 # Default Python command (uses root Poetry environment)
 PYTHON ?= poetry run python
@@ -104,13 +101,6 @@ unexport MODULE EXPECTED_REMOTE_SHA K ARGS ONLY FROM DONOR RECIPIENT REPORT DRY_
 single_quote := '
 shell_quote = '$(subst $(single_quote),$(single_quote)\$(single_quote)$(single_quote),$(1))'
 
-# Command-line and environment values are untrusted transport data.  GNU Make
-# otherwise exports command-line variables to recipe shells, where command
-# substitution inside values such as PATHS would execute before the checker can
-# validate it.  Preserve caller-owned values literally, while still expanding
-# repository defaults such as $(CURDIR) and $(VERSION).
-sa117_transport_value = $(if $(filter command line environment environment override,$(origin $(1))),$(value $(1)),$($(1)))
-unexport PATHS PHASE SCRIPTS_ONLY
 GATE_REGISTRY ?= $(MAKEFILE_ROOT)scripts/gate_registry.json
 # Keep the fast check aggregation aligned with the registry.  The helper uses
 # the parity checker's strict JSON/schema validator (including duplicate-key
@@ -169,15 +159,19 @@ PYTEST_TIMEOUT_ARGS := $(if $(filter 0 off none,$(PYTEST_TIMEOUT)),,--timeout=$(
 #
 # Both are caller-owned transport data.  ``transport_value`` reads command-line
 # and environment values literally so GNU Make cannot expand hostile syntax
-# such as ``$(shell ...)`` while preparing the recipe, mirroring the treatment
-# already applied to the sa117 inputs.  ``K`` is additionally shell-quoted; the
-# ``ARGS`` words are intentionally left unquoted because splitting them into
-# separate pytest flags is the entire point, so ARGS is trusted developer input.
+# such as ``$(shell ...)`` while preparing the recipe.  ``K`` is additionally
+# shell-quoted; the ``ARGS`` words are intentionally left unquoted because
+# splitting them into separate pytest flags is the entire point, so ARGS is
+# trusted developer input.
 transport_value = $(if $(filter command line environment environment override,$(origin $(1))),$(value $(1)),$($(1)))
 FOCUS_K := $(call transport_value,K)
 FOCUS_ARGS := $(call transport_value,ARGS)
 PYTEST_FOCUS_ARGS := $(strip $(if $(FOCUS_K),-k $(call shell_quote,$(FOCUS_K)),) $(FOCUS_ARGS))
 PYTEST_FOCUSED := $(strip $(FOCUS_K)$(FOCUS_ARGS))
+# A focused single-module run must select at least one test, so a mistyped -k
+# fails instead of reporting green with no tests. A focused all-module run may
+# match none in some modules, but must match at least one across the selection.
+FOCUS_REQUIRE_TESTS := $(if $(PYTEST_FOCUSED),$(if $(strip $(call transport_value,MODULE)),_QS_REQUIRE_TESTS=1 ,_QS_REQUIRE_ANY_TESTS=1 ),)
 
 # Partial-CI selection.  ONLY/FROM name stages ("install static coverage
 # integration e2e"); SKIP_INSTALL=1 drops the dependency install.  The script
@@ -260,6 +254,11 @@ RESET_FAILURE_CACHES = $(if $(_QS_WANTS_CACHE),:,rm -f $(_QS_LASTFAILED_CACHES) 
 # trailing ``|| true`` and the discarded output.
 RECORD_FAILURES_ON_FAIL = trap 'qs_status=$$?; if [ "$$qs_status" -ne 0 ] && [ -z "$${_QS_RETRY:-}" ]; then $(PYTHON) scripts/record_failures.py record --stage $(1) $(if $(2),--failed-sections-file "$$$(2)",) --since "$$qs_started" >/dev/null 2>&1 || true; fi; $(if $(2),rm -f "$$$(2)" 2>/dev/null || true; )exit "$$qs_status"' EXIT; qs_started=$$(date +%s)
 
+# The `test` target's module section delegates to a child that records its own
+# failures. The child's EXIT trap runs first, so once delegation starts the
+# parent must not replace that integration-stage record with its unit fallback.
+RECORD_FAILURES_ON_FAIL_DELEGATED = trap 'qs_status=$$?; if [ "$$qs_status" -ne 0 ] && [ "$${qs_modules_delegated:-0}" != "1" ]; then $(PYTHON) scripts/record_failures.py record --stage "$${qs_record_stage:-unit}" --since "$$qs_started" >/dev/null 2>&1 || true; fi; exit "$$qs_status"' EXIT; qs_started=$$(date +%s)
+
 # Printed by every focused run so a narrowed green is never mistaken for a gate.
 FOCUS_BANNER_CMD = $(if $(PYTEST_FOCUSED),echo "⚠ focused run ($(strip $(if $(FOCUS_K),K=$(call shell_quote,$(FOCUS_K)),) $(if $(FOCUS_ARGS),ARGS=$(call shell_quote,$(FOCUS_ARGS)),))) — coverage gate disabled; not a substitute for a full run.",:)
 
@@ -279,6 +278,12 @@ SECTION_VARS := $(foreach section,$(RAW_SECTION_VARS),$(if $(filter module,$(sec
 SELECTED_SECTIONS := $(strip $(foreach arg,$(SECTION_FLAG_ARGS),$(call map_section,$(arg))))
 DEFAULT_SECTIONS := $(WS_SECTIONS) modules
 ACTIVE_SECTIONS := $(if $(SECTION_VARS),$(SECTION_VARS),$(if $(SELECTED_SECTIONS),$(SELECTED_SECTIONS),$(DEFAULT_SECTIONS)))
+# Static lanes iterate the generated roster, so a newly registered workspace
+# package reaches lint, format and typecheck without a Makefile edit.  A named
+# ``excluded_from`` entry removes only that gate; focused section flags still
+# narrow ACTIVE_SECTIONS.
+LINT_SECTIONS := $(filter $(WS_LINT_SECTIONS),$(ACTIVE_SECTIONS))
+TYPECHECK_SECTIONS := $(filter $(WS_TYPECHECK_SECTIONS),$(ACTIVE_SECTIONS))
 # ``MODULE`` may be supplied as a recursive command-line variable.  Read its
 # raw value here so Make cannot evaluate caller-controlled functions while it
 # parses the file; recipe-local validation and quoting remain responsible for
@@ -328,7 +333,7 @@ help:
 	@echo "  make ci-handoff-retry     - Re-run the paired coverage/integration stages for retry"
 	@echo "  make test-unit K=<expr>   - Run only tests matching <expr> (-k), coverage gate off"
 	@echo "  make test-unit ARGS='-x --lf' - Raw pytest flags (--lf replays per package)"
-	@echo "  make test-integration MODULE=blog K=<expr> - Narrow one module suite (coverage-mean gate off; per-file floor still applies)"
+	@echo "  make test-integration MODULE=blog K=<expr> - Narrow one module suite (focused: coverage off)"
 	@echo "  make test-e2e K=<expr>    - Narrow the E2E lanes"
 	@echo "  make ci ONLY=<stage>      - Run one CI stage only; stages:"
 	@echo "                              install static coverage integration e2e"
@@ -346,6 +351,7 @@ help:
 	@echo "  make release-gate         - Post-ci-e2e closeout lanes (seal freshness + migration topology + generated-project proof + integration/typecheck/e2e/quality; SKIP_STEPS_COVERED_BY_CI_E2E=1 skips lanes ci-e2e already ran)"
 	@echo "  make quality              - Full quality analysis (dead code, complexity, duplication)"
 	@echo "  make lint-frontend        - Lint React theme templates (ESLint + TypeScript)"
+	@echo "  make check-workspace-environments - Fail on stale nested Poetry environments (CI uses this)"
 	@echo "  make frontend-proof       - Render showcase_react, run the rendered lint proof, then run pnpm install/type-check/build"
 	@echo "  make smoke-install        - Install a source build or a verified release candidate, then run CLI smoke probes"
 	@echo "  make lint-agent           - Lint .agent adapter shell scripts"
@@ -357,7 +363,7 @@ help:
 	@echo "  Section flags (after \`--\`): --quickscale/-q, --core/-c, --cli/-l, --devtools/-d, --ui/-u, --modules/-m"
 	@echo "    e.g. make lint -- --core | make typecheck -- --cli --modules"
 	@echo "    Variable form: SECTION=modules or SECTIONS=\"core modules\""
-	@echo "  MODULE=blog               - Limit the modules scope to one module (e.g. make MODULE=blog test -- --modules)"
+	@echo "  MODULE=blog               - Limit the modules scope to one module (e.g. make MODULE=blog test -- --modules; provisions the owned PostgreSQL profile)"
 	@echo "  QUIET=1                   - Capture output only; commands and gates stay identical"
 	@echo "  PYTEST_XDIST_WORKERS=0|N  - Serial run (0) or pinned worker count (default: auto)"
 	@echo "  JOBS=N                    - Cap concurrent module workers for test-integration (default: unlimited)"
@@ -379,7 +385,7 @@ help:
 	@echo "  make publish-module-status - Show split-branch status for all modules"
 	@echo "  make check-module-seals   - Fail when a module changed after its split tag was sealed"
 	@echo "  make release-tag-check    - Before pushing a release tag: run what only the tag run checks, on HEAD"
-	@echo "  make publish-modules-outdated - [DISABLED SA117 Phase 4] Check status; publish observed outdated branches or recover confirmed absent branches"
+	@echo "  make publish-modules-outdated - [DISABLED legacy mode] Check status; publish observed outdated branches or recover confirmed absent branches"
 	@echo "  make seal-module          - Seal one split-branch tag (MODULE=<name> VERSION=<version> [PREVIOUS_VERSION=<version>])"
 	@echo "  make seal-modules         - Seal all split-branch tags (VERSION=<version> [PREVIOUS_VERSION=<version>])"
 	@echo "                             Requires repo-local credential.helper, user.name, and user.email; global/system Git config is ignored"
@@ -407,7 +413,7 @@ help:
 	@echo "  make check-workflow-security      - Blocking zizmor scan: action pinning and top-level workflow permissions"
 	@echo "  make check-secret-scanning        - Blocking gitleaks tree and history scan with expiring suppressions"
 	@echo "  make check-module-conventions     - Module Conventions rule 40 conformance check over every manifest and module source"
-	@echo "  make check-split-facade-imports   - Reject a private module importing a facade in its distribution (SA234)"
+	@echo "  make check-split-facade-imports   - Reject a private module importing a facade in its distribution"
 	@echo "  make check-gate-suites            - Run all registered scripts test suites without cache or product coverage"
 	@echo "  make check-migration-freeze      - Frozen module migrations keep their recorded content identity"
 	@echo "  make check-security-negative-probes - Prove the security gates fail closed on known-bad inputs (alias: make security-negative-probes)"
@@ -420,26 +426,13 @@ help:
 	@echo "  make security-negative-probes     - Verify scanner finding exit contracts and the known-bad Dockerfile gate control"
 	@echo "  make refresh-action-pins          - Operator: refresh SHA-pinned actions to their latest releases (CHECK=1 reports only)"
 	@echo "  make isolation-conformance         - Run the PostgreSQL isolation-conformance suite"
-	@echo "  make check-gate-parity            - SA259: verify every generated gate-wiring file is current (exit 0 = current, 1 = drift)"
-	@echo "  make check-ci-gate-generation     - SA122b: verify registry-bound generated wiring is current (workflows, gates.mk, docs table, local arms, Makefile help)"
-	@echo ""
-	@echo "Release-only tooling (maintainers):"
-	@echo "  make help-release         - SA117 scope, publication, and module-apply gates"
+	@echo "  make check-gate-parity            - Verify every generated gate-wiring file is current (exit 0 = current, 1 = drift)"
+	@echo "  make check-ci-gate-generation     - Verify registry-bound generated wiring is current (workflows, gates.mk, docs table, local arms, Makefile help)"
 	@echo ""
 	@echo "Version Management:"
 	@echo "  make version-check        - Verify VERSION matches all pyproject.toml files"
 	@echo "  make version-update       - Update all versioned files from VERSION"
 	@echo "  make bump-version X.Y.Z   - Set new version and update all files"
-
-# Maintainer-only help.  The SA117 scope/publication/apply targets are run by hand
-# on release day and by nothing else -- no CI workflow, no gate_registry.json entry,
-# and their scripts' only callers are their own tests.  Keeping eleven of them in
-# `make help` gave release ceremony the same visual weight as `make test` for a
-# developer reading the list daily, so they live here instead.  The block itself is
-# still rendered from scripts/sa117_scope.json, which SA124 made the strict authority
-# over the help facts; Make owns placement only, and this changes placement alone.
-help-release:
-	@$(PYTHON) scripts/check_sa117_scope.py --render-make-help --profile make
 
 # --- Setup ---
 
@@ -519,14 +512,22 @@ website-migrate-iterate:
 
 # --- Testing ---
 
-# Run all tests
+# Run all tests.  The modules section delegates to `test-integration`, so every
+# module scope — including `make MODULE=<name> test -- --modules` and
+# `make test -- --modules` — acquires the owned PostgreSQL profile and the
+# integration runner's coverage policy instead of using an ambient database.
+# core/CLI/UI keep their direct pytest dispatch; `test-unit` stays DB-free.
 test:
 	@set -e; \
+	module=$(call shell_quote,$(call transport_value,MODULE)); \
+	qs_record_stage=unit; qs_modules_delegated=0; \
 	$(RESET_FAILURE_CACHES); \
-	$(call RECORD_FAILURES_ON_FAIL,unit); \
+	$(RECORD_FAILURES_ON_FAIL_DELEGATED); \
 	$(FOCUS_BANNER_CMD); \
-	if [ "$(strip $(ACTIVE_SECTIONS))" = "$(strip $(DEFAULT_SECTIONS))" ] && [ -z "$(MODULE)" ]; then \
-		$(MAKE) test-unit && $(MAKE) test-integration; \
+	if [ "$(strip $(ACTIVE_SECTIONS))" = "$(strip $(DEFAULT_SECTIONS))" ] && [ -z "$$module" ]; then \
+		qs_modules_delegated=1; \
+		$(MAKE) test-unit SECTIONS="$(strip $(filter-out modules,$(ACTIVE_SECTIONS)))" SECTION="" K=$(call shell_quote,$(FOCUS_K)) ARGS=$(call shell_quote,$(FOCUS_ARGS)); \
+		$(MAKE) test-integration K=$(call shell_quote,$(FOCUS_K)) ARGS=$(call shell_quote,$(FOCUS_ARGS)) JOBS=$(call shell_quote,$(JOBS_TRANSPORT)); \
 		exit 0; \
 	fi; \
 	if [ -n "$(filter quickscale,$(ACTIVE_SECTIONS))" ]; then \
@@ -548,34 +549,12 @@ test:
 			$(PYTEST_FOCUS_COV_ARGS) $(PYTEST_FOCUS_ARGS); \
 	fi; \
 	if [ -n "$(filter modules,$(ACTIVE_SECTIONS))" ]; then \
-		if [ -n "$(MODULE)" ] && [ ! -d "quickscale_modules/$(MODULE)" ]; then \
-			echo "Error: MODULE=$(MODULE) does not exist."; \
-			exit 1; \
-		fi; \
-		mod_found=0; \
-		for mod in $(MODULE_DIRS); do \
-			if [ -d "$$mod/tests" ]; then \
-				mod_found=1; \
-				mod_name=$$(basename "$$mod"); \
-				echo "📦 Testing module: $$mod_name..."; \
-				module_pythonpath="$$mod:."; \
-				if [ -d "$$mod/src" ]; then \
-					module_pythonpath="$$module_pythonpath:$$mod/src"; \
-				fi; \
-				for sibling in quickscale_modules/*; do \
-					if [ "$$sibling" != "$$mod" ] && [ -d "$$sibling/src" ]; then \
-						module_pythonpath="$$module_pythonpath:$$sibling/src"; \
-					fi; \
-				done; \
-				if [ -n "$$PYTHONPATH" ]; then \
-					module_pythonpath="$$module_pythonpath:$$PYTHONPATH"; \
-				fi; \
-				PYTHONPATH="$$module_pythonpath" $(PYTHON) -m pytest "$$mod/tests/" -q --tb=short -o "addopts=" -m "not e2e" -p pytest_django --ds=tests.settings $(PYTEST_FOCUS_ARGS); \
-			fi; \
-		done; \
-		if [ "$$mod_found" -eq 0 ]; then \
-			echo "ℹ️ No module test suites matched the current filters."; \
-		fi; \
+		qs_record_stage=integration; \
+		case "$$module" in \
+			*[!A-Za-z0-9_-]*) echo "Error: MODULE must be a bare alphanumeric slug (letters, digits, '_' or '-')."; exit 1;; \
+		esac; \
+		qs_modules_delegated=1; \
+		$(MAKE) test-integration MODULE="$$module" K=$(call shell_quote,$(FOCUS_K)) ARGS=$(call shell_quote,$(FOCUS_ARGS)) JOBS=$(call shell_quote,$(JOBS_TRANSPORT)); \
 	fi
 
 # Run DB-free unit tests only (core + CLI + UI kit, no modules — use test-integration for modules)
@@ -649,36 +628,42 @@ test-unit:
 		echo "   To run module integration tests (requires PostgreSQL), use:"; \
 		echo "     make test-integration"; \
 		echo ""; \
-		echo "   Or use the 'test' target for mixed unit + integration runs:"; \
-		echo "     make MODULE=<name> test -- --modules"; \
+		echo "   Or use the 'test' target:"; \
+		echo "     make MODULE=<name> test -- --modules   # module suite only"; \
+		echo "     make test                              # unit + module suites"; \
 		echo ""; \
 		exit 1; \
 	fi
 
 # Run integration tests (module suites — requires PostgreSQL 18 with a
 # LOGIN CREATEDB NOINHERIT NOBYPASSRLS NOSUPERUSER role).  Sets QS_ALLOW_BYPASSRLS=0
-# by default so the SA58 boot guard stays active against the restricted role.
-# Override explicitly per-suite (SA14.4 hatch) for tests that need BYPASSRLS.
-# A focused run also sets _QS_SKIP_COVERAGE_GATE=1: the per-module mean-coverage
-# check is as meaningless on a narrowed selection as the unit lane's gate is.
-# MODULE=<name> scopes the run to quickscale_modules/<name> (validated the same
-# way the `test` target validates MODULE at line ~434) and composes with K=.
+# by default so the boot guard stays active against the restricted role.
+# Override explicitly per-suite (the explicit BYPASSRLS hatch) for tests that need BYPASSRLS.
+# A focused run also sets _QS_SKIP_COVERAGE_GATE=1: the runner passes --no-cov
+# and skips report publication, because the per-module mean-coverage check is as
+# meaningless on a narrowed selection as the unit lane's gate is.
+# MODULE=<name> scopes the run to quickscale_modules/<name> (validated before
+# dispatch below) and composes with K=.
 # A single-module run always skips the cross-module coverage-mean gate (one
 # module's coverage is not the repo mean) but keeps the per-file 80% floor;
 # with no MODULE, today's all-module behaviour and its mean gate are unchanged.
 test-integration:
-	@if [ -n "$(MODULE)" ] && [ ! -d "quickscale_modules/$(MODULE)" ]; then \
-		echo "Error: MODULE=$(MODULE) does not exist."; \
-		exit 1; \
-	fi
 	@$(FOCUS_BANNER_CMD)
 	@set -e; \
 	$(RESET_FAILURE_CACHES); \
 	$(call RECORD_FAILURES_ON_FAIL,integration); \
+	module=$(call shell_quote,$(call transport_value,MODULE)); \
+	case "$$module" in \
+		*[!A-Za-z0-9_-]*) echo "Error: MODULE must be a bare alphanumeric slug (letters, digits, '_' or '-')."; exit 1;; \
+	esac; \
+	if [ -n "$$module" ] && [ ! -d "quickscale_modules/$$module" ]; then \
+		echo "Error: MODULE=$$module does not exist."; \
+		exit 1; \
+	fi; \
 	if [ "$${GITHUB_ACTIONS:-}" = "true" ]; then \
-		_QS_TEST_MODULE=$(call shell_quote,$(MODULE)) _QS_INTEGRATION_JOBS=$(call shell_quote,$(JOBS_TRANSPORT)) $(if $(PYTEST_FOCUSED),_QS_SKIP_COVERAGE_GATE=1 ,)scripts/test_integration.sh $(if $(PYTEST_FOCUSED),-- $(PYTEST_FOCUS_ARGS),); \
+		_QS_TEST_MODULE=$(call shell_quote,$(call transport_value,MODULE)) _QS_INTEGRATION_JOBS=$(call shell_quote,$(JOBS_TRANSPORT)) $(if $(PYTEST_FOCUSED),_QS_SKIP_COVERAGE_GATE=1 ,)$(FOCUS_REQUIRE_TESTS)scripts/test_integration.sh $(if $(PYTEST_FOCUSED),-- $(PYTEST_FOCUS_ARGS),); \
 	else \
-		_QS_TEST_MODULE=$(call shell_quote,$(MODULE)) _QS_INTEGRATION_JOBS=$(call shell_quote,$(JOBS_TRANSPORT)) $(if $(PYTEST_FOCUSED),_QS_SKIP_COVERAGE_GATE=1 ,)scripts/provision_ci_postgres.sh run --profile restricted -- scripts/test_integration.sh $(if $(PYTEST_FOCUSED),-- $(PYTEST_FOCUS_ARGS),); \
+		_QS_TEST_MODULE=$(call shell_quote,$(call transport_value,MODULE)) _QS_INTEGRATION_JOBS=$(call shell_quote,$(JOBS_TRANSPORT)) $(if $(PYTEST_FOCUSED),_QS_SKIP_COVERAGE_GATE=1 ,)$(FOCUS_REQUIRE_TESTS)scripts/provision_ci_postgres.sh run --profile restricted -- scripts/test_integration.sh $(if $(PYTEST_FOCUSED),-- $(PYTEST_FOCUS_ARGS),); \
 	fi
 
 # Run ONLY the BYPASSRLS-privileged tests (the `-m bypass_rls` migration/DDL
@@ -959,34 +944,29 @@ test-postgres-provisioning:
 
 # --- Lint / Format ---
 
+# One command block per roster section; the foreach over LINT_SECTIONS or
+# TYPECHECK_SECTIONS in each recipe expands only the active, gate-eligible
+# members, so a newly registered package joins the lane without a new branch.
+define lint_package
+echo "📦 Linting $(WS_PACKAGE_$(1))..."; $(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_$(1)) $(WS_TESTS_$(1)); $(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) --check $(WS_SRC_$(1)) $(WS_TESTS_$(1));
+endef
+
+define lint_fix_package
+echo "📦 Lint-fixing $(WS_PACKAGE_$(1))..."; $(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_$(1)) $(WS_TESTS_$(1)) --fix; $(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_$(1)) $(WS_TESTS_$(1));
+endef
+
+define typecheck_package
+echo "📦 Type checking $(WS_PACKAGE_$(1))..."; $(PYTHON) -m mypy $(WS_SRC_$(1)) --show-error-codes;
+endef
+
+define format_package
+echo "📦 Formatting $(WS_PACKAGE_$(1))..."; $(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_$(1)) $(WS_TESTS_$(1));
+endef
+
 # Run linting (check only, no changes)
 lint:
 	@set -e; \
-	if [ -n "$(filter quickscale,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Linting quickscale..."; \
-		$(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_quickscale); \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) --check $(WS_SRC_quickscale); \
-	fi; \
-	if [ -n "$(filter core,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Linting quickscale_core..."; \
-		$(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_core) $(WS_TESTS_core); \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) --check $(WS_SRC_core) $(WS_TESTS_core); \
-	fi; \
-	if [ -n "$(filter cli,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Linting quickscale_cli..."; \
-		$(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_cli) $(WS_TESTS_cli); \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) --check $(WS_SRC_cli) $(WS_TESTS_cli); \
-	fi; \
-	if [ -n "$(filter devtools,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Linting quickscale_devtools..."; \
-		$(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_devtools); \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) --check $(WS_SRC_devtools); \
-	fi; \
-	if [ -n "$(filter ui,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Linting quickscale_ui..."; \
-		$(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_ui) $(WS_TESTS_ui); \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) --check $(WS_SRC_ui) $(WS_TESTS_ui); \
-	fi; \
+	$(foreach section,$(LINT_SECTIONS),$(call lint_package,$(section))) \
 	if [ -n "$(filter modules,$(ACTIVE_SECTIONS))" ]; then \
 		if [ -n "$(MODULE)" ] && [ ! -d "quickscale_modules/$(MODULE)" ]; then \
 			echo "Error: MODULE=$(MODULE) does not exist."; \
@@ -1015,31 +995,7 @@ lint:
 # Run linting with auto-fix
 lint-fix:
 	@set -e; \
-	if [ -n "$(filter quickscale,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Lint-fixing quickscale..."; \
-		$(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_quickscale) --fix; \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_quickscale); \
-	fi; \
-	if [ -n "$(filter core,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Lint-fixing quickscale_core..."; \
-		$(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_core) $(WS_TESTS_core) --fix; \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_core) $(WS_TESTS_core); \
-	fi; \
-	if [ -n "$(filter cli,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Lint-fixing quickscale_cli..."; \
-		$(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_cli) $(WS_TESTS_cli) --fix; \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_cli) $(WS_TESTS_cli); \
-	fi; \
-	if [ -n "$(filter devtools,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Lint-fixing quickscale_devtools..."; \
-		$(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_devtools) --fix; \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_devtools); \
-	fi; \
-	if [ -n "$(filter ui,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Lint-fixing quickscale_ui..."; \
-		$(PYTHON) -m ruff check --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_ui) $(WS_TESTS_ui) --fix; \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_ui) $(WS_TESTS_ui); \
-	fi; \
+	$(foreach section,$(LINT_SECTIONS),$(call lint_fix_package,$(section))) \
 	if [ -n "$(filter modules,$(ACTIVE_SECTIONS))" ]; then \
 		if [ -n "$(MODULE)" ] && [ ! -d "quickscale_modules/$(MODULE)" ]; then \
 			echo "Error: MODULE=$(MODULE) does not exist."; \
@@ -1068,26 +1024,7 @@ lint-fix:
 # Run type checking (uses mypy.ini config from project root)
 typecheck:
 	@set -e; \
-	if [ -n "$(filter quickscale,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Type checking quickscale..."; \
-		$(PYTHON) -m mypy $(WS_SRC_quickscale) --show-error-codes; \
-	fi; \
-	if [ -n "$(filter core,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Type checking quickscale_core..."; \
-		$(PYTHON) -m mypy $(WS_SRC_core) --show-error-codes; \
-	fi; \
-	if [ -n "$(filter cli,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Type checking quickscale_cli..."; \
-		$(PYTHON) -m mypy $(WS_SRC_cli) --show-error-codes; \
-	fi; \
-	if [ -n "$(filter devtools,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Type checking quickscale_devtools..."; \
-		$(PYTHON) -m mypy $(WS_SRC_devtools) --show-error-codes; \
-	fi; \
-	if [ -n "$(filter ui,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Type checking quickscale_ui..."; \
-		$(PYTHON) -m mypy $(WS_SRC_ui) --show-error-codes; \
-	fi; \
+	$(foreach section,$(TYPECHECK_SECTIONS),$(call typecheck_package,$(section))) \
 	if [ -n "$(filter modules,$(ACTIVE_SECTIONS))" ]; then \
 		if [ -n "$(MODULE)" ] && [ ! -d "quickscale_modules/$(MODULE)" ]; then \
 			echo "Error: MODULE=$(MODULE) does not exist."; \
@@ -1131,26 +1068,7 @@ lint-agent:
 # Format code with ruff
 format:
 	@set -e; \
-	if [ -n "$(filter quickscale,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Formatting quickscale..."; \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_quickscale); \
-	fi; \
-	if [ -n "$(filter core,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Formatting quickscale_core..."; \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_core) $(WS_TESTS_core); \
-	fi; \
-	if [ -n "$(filter cli,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Formatting quickscale_cli..."; \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_cli) $(WS_TESTS_cli); \
-	fi; \
-	if [ -n "$(filter devtools,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Formatting quickscale_devtools..."; \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_devtools); \
-	fi; \
-	if [ -n "$(filter ui,$(ACTIVE_SECTIONS))" ]; then \
-		echo "📦 Formatting quickscale_ui..."; \
-		$(PYTHON) -m ruff format --cache-dir $(RUFF_CACHE_DIR) $(WS_SRC_ui) $(WS_TESTS_ui); \
-	fi; \
+	$(foreach section,$(LINT_SECTIONS),$(call format_package,$(section))) \
 	if [ -n "$(filter modules,$(ACTIVE_SECTIONS))" ]; then \
 		if [ -n "$(MODULE)" ] && [ ! -d "quickscale_modules/$(MODULE)" ]; then \
 			echo "Error: MODULE=$(MODULE) does not exist."; \
@@ -1181,9 +1099,9 @@ format:
 # scripts/gates.mk (included near the top) from scripts/gate_registry.json, so
 # each recipe is authored once in the registry and a new gate needs no Makefile
 # edit.  The hand-written targets that remain here are the ones a registry
-# projection cannot express: manifest-sync (SA280 (b): it materializes the
-# bundled module manifests for a build; SA285 (b) routes it and every shipped
-# build entrypoint through the one shared core-build step,
+# projection cannot express: manifest-sync (it materializes the
+# bundled module manifests for a build; the shared core-build step routes it and
+# every shipped build entrypoint through the one shared core-build step,
 # scripts/build_core_wheel.sh) and check-gate-suites below.
 
 manifest-sync:
@@ -1192,7 +1110,7 @@ manifest-sync:
 # Manual alias for the registry-bound negative-probes gate.
 security-negative-probes: check-security-negative-probes
 
-# Release-time operator tool (SA212).  It resolves every SHA-pinned action's
+# Release-time operator tool.  It resolves every SHA-pinned action's
 # latest release and rewrites the pins; catalog-owned refs move through the
 # scripts/sync_ci_gate_jobs.py constants and its regeneration.  It is not a
 # registered gate and no CI context runs it, because it needs network access.
@@ -1308,7 +1226,14 @@ isolation-conformance:
 		scripts/provision_ci_postgres.sh run --profile isolation -- scripts/test_isolation_conformance.sh; \
 	fi
 
-# --- Gate Wiring Currency Check (SA259) ---
+# Fail when a workspace member keeps a nested Poetry environment or lacks the
+# root-only poetry.toml control.  Membership and intentional exceptions come
+# from scripts/gate_registry.json, so a registered package is covered without
+# editing this recipe.
+check-workspace-environments:
+	@$(PYTHON) scripts/check_workspace_environments.py
+
+# --- Gate Wiring Currency Check ---
 
 # Verify that every file generated from scripts/gate_registry.json is current:
 # the generated gates.mk include, the hosted-job/publish workflow regions,
@@ -1329,7 +1254,7 @@ check-gate-parity:
 	fi; \
 	echo "$$output"
 
-# --- Hosted CI Gate Generation (SA122b) ---
+# --- Hosted CI Gate Generation ---
 
 # Verify that registry-bound hosted jobs and their consumer needs lists match
 # deterministic generator output against the Make-selected registry.  Use
@@ -1339,131 +1264,6 @@ check-gate-parity:
 # derivation and every generator validation consume the identical registry.
 check-ci-gate-generation:
 	@$(PYTHON) scripts/sync_ci_gate_jobs.py --check --registry "$(GATE_REGISTRY)"
-
-# --- SA117 Scope / Publication / Apply Gates ---
-
-# Scope-guard worktree check (compare a candidate changed-path set against
-# the baseline allowlist).  PATHS is required — pass the changed file set
-# explicitly as a space-separated list.  Add SCRIPTS_ONLY=1 for Phase 1
-# backward compat.
-sa117-check:
-	@set -e; \
-	paths=$(call shell_quote,$(value PATHS)); \
-	$(PYTHON) scripts/check_sa117_scope.py --profile make worktree \
-		$(if $(value PATHS),--paths "$$paths",) \
-		$(if $(value SCRIPTS_ONLY),--scripts-only,)
-
-# Emit allowlist paths (optionally filtered by PHASE).
-sa117-emit:
-	@set -e; \
-	phase=$(call shell_quote,$(value PHASE)); \
-	$(PYTHON) scripts/check_sa117_scope.py --profile make emit \
-		$(if $(value PHASE),--phase "$$phase",)
-
-# Lock check: verify candidate paths match allowlist exactly.
-sa117-lock:
-	@set -e; \
-	paths=$(call shell_quote,$(value PATHS)); \
-	$(PYTHON) scripts/check_sa117_scope.py --profile make lock \
-		$(if $(value PATHS),--paths "$$paths",) \
-		$(if $(value SCRIPTS_ONLY),--scripts-only,)
-
-# SA117c lock-drift proof. The candidate is always the supplied repository-root
-# poetry.lock; the checker derives its root from that path and requires it to
-# be the exact Git top-level. Keep the root anchor and every path argument
-# quoted so worktrees with spaces are supported.
-SA117_BASELINE_REF ?=
-ifndef SA117_CANDIDATE
-SA117_CANDIDATE := $(if $(filter command line environment environment override,$(origin CURDIR)),$(value CURDIR),$(CURDIR))/poetry.lock
-endif
-ifndef SA117_EXPECTED_VERSION
-SA117_EXPECTED_VERSION = $(if $(filter command line environment environment override,$(origin VERSION)),$(value VERSION),$(VERSION))
-endif
-SA117_EVIDENCE ?= /tmp/sa117-lock-diff-evidence.json
-unexport SA117_BASELINE_REF SA117_CANDIDATE SA117_EXPECTED_VERSION SA117_EVIDENCE
-
-sa117-lock-diff:
-	@set -e; \
-	root=$(call shell_quote,$(value CURDIR)); \
-	baseline_ref=$(call shell_quote,$(call sa117_transport_value,SA117_BASELINE_REF)); \
-	candidate=$(call shell_quote,$(call sa117_transport_value,SA117_CANDIDATE)); \
-	expected_version=$(call shell_quote,$(call sa117_transport_value,SA117_EXPECTED_VERSION)); \
-	evidence=$(call shell_quote,$(call sa117_transport_value,SA117_EVIDENCE)); \
-	"$$root/scripts/build_core_wheel.sh" --materialize-only --root "$$root"; \
-	cd "$$root"; \
-	$(PYTHON) "$$root/scripts/check_sa117_scope.py" --profile make lock-diff \
-		$(if $(value SA117_BASELINE_REF),--baseline-ref "$$baseline_ref",) \
-		--candidate "$$candidate" \
-		$(if $(value SA117_EXPECTED_VERSION),--expected-version "$$expected_version",) \
-		--output "$$evidence"
-
-# Capture publication evidence.
-sa117-capture:
-	@if [ -z "$(VERSION)" ] || [ -z "$(PHASE)" ]; then \
-		echo "Error: VERSION and PHASE are required (e.g. make sa117-capture VERSION=0.87.0 PHASE=final)"; \
-		exit 1; \
-	fi
-	@$(PYTHON) scripts/verify_sa117_publication.py capture --version $(VERSION) --phase $(PHASE)
-
-# Verify publication evidence.
-sa117-verify:
-	@if [ -z "$(EVIDENCE)" ]; then \
-		echo "Error: EVIDENCE path is required (e.g. make sa117-verify EVIDENCE=/path/to/evidence.json)"; \
-		exit 1; \
-	fi
-	@$(PYTHON) scripts/verify_sa117_publication.py verify --evidence $(EVIDENCE)
-
-# Authorize a publication.
-sa117-authorize:
-	@if [ -z "$(VERSION)" ] || [ -z "$(DIGEST)" ]; then \
-		echo "Error: VERSION and DIGEST are required (e.g. make sa117-authorize VERSION=0.87.0 DIGEST=abc123)"; \
-		exit 1; \
-	fi
-	@$(PYTHON) scripts/verify_sa117_publication.py authorize --version $(VERSION) --evidence-digest $(DIGEST)
-
-# Rollback a prior authorization.
-sa117-rollback:
-	@if [ -z "$(TOKEN)" ] || [ -z "$(DIGEST)" ]; then \
-		echo "Error: TOKEN and DIGEST are required (e.g. make sa117-rollback TOKEN=sa117_auth_xxx DIGEST=abc123)"; \
-		exit 1; \
-	fi
-	@$(PYTHON) scripts/verify_sa117_publication.py rollback --auth-token $(TOKEN) --evidence-digest $(DIGEST)
-
-# Execute and verify a module apply.
-sa117-apply:
-	@if [ -z "$(MODULE)" ] || [ -z "$(TARGET)" ] || [ -z "$(EXEC)" ] || [ -z "$(ARGV)" ] || [ -z "$(DECLARED)" ] || [ -z "$(EXPECTED)" ]; then \
-		echo "Error: MODULE, TARGET, EXEC, ARGV, DECLARED, and EXPECTED are required."; \
-		echo "  e.g. make sa117-apply MODULE=auth TARGET=/tmp/test EXEC=/usr/bin/git ARGV='git clone repo' DECLARED=url1 EXPECTED=url2"; \
-		exit 1; \
-	fi
-	@$(PYTHON) scripts/verify_public_module_apply.py apply \
-		--module $(MODULE) \
-		--target $(TARGET) \
-		--executable $(EXEC) \
-		--argv $(ARGV) \
-		--version $(VERSION) \
-		--declared-origin $(DECLARED) \
-		--expected-origin $(EXPECTED)
-
-# Check origin map consistency.
-sa117-check-origin:
-	@if [ -z "$(MODULE)" ] || [ -z "$(DECLARED)" ] || [ -z "$(EXPECTED)" ]; then \
-		echo "Error: MODULE, DECLARED, and EXPECTED are required."; \
-		echo "  e.g. make sa117-check-origin MODULE=auth DECLARED=url1 EXPECTED=url2"; \
-		exit 1; \
-	fi
-	@$(PYTHON) scripts/verify_public_module_apply.py check-origin \
-		--module $(MODULE) \
-		--declared-origin $(DECLARED) \
-		--expected-origin $(EXPECTED)
-
-# Check for zero container/volume configuration.
-sa117-check-containers:
-	@if [ -z "$(TARGET)" ]; then \
-		echo "Error: TARGET is required (e.g. make sa117-check-containers TARGET=/tmp/test)"; \
-		exit 1; \
-	fi
-	@$(PYTHON) scripts/verify_public_module_apply.py check-containers --target $(TARGET)
 
 # --- Combined Checks ---
 
@@ -1511,34 +1311,8 @@ check:
 		fi; \
 	fi; \
 	if [ -n "$(QUIET)" ]; then \
-		q_src_dirs=""; \
-		if [ -n "$(filter quickscale,$(ACTIVE_SECTIONS))" ]; then \
-			q_src_dirs="$$q_src_dirs $(WS_SRC_quickscale)"; \
-		fi; \
-		if [ -n "$(filter core,$(ACTIVE_SECTIONS))" ]; then \
-			q_src_dirs="$$q_src_dirs $(WS_SRC_core)"; \
-		fi; \
-		if [ -n "$(filter cli,$(ACTIVE_SECTIONS))" ]; then \
-			q_src_dirs="$$q_src_dirs $(WS_SRC_cli)"; \
-		fi; \
-		if [ -n "$(filter devtools,$(ACTIVE_SECTIONS))" ]; then \
-			q_src_dirs="$$q_src_dirs $(WS_SRC_devtools)"; \
-		fi; \
-		if [ -n "$(filter ui,$(ACTIVE_SECTIONS))" ]; then \
-			q_src_dirs="$$q_src_dirs $(WS_SRC_ui)"; \
-		fi; \
-		q_src_dirs="$$(echo $$q_src_dirs)"; \
-		q_ruff_dirs="$$q_src_dirs"; \
-		if [ -n "$(filter core,$(ACTIVE_SECTIONS))" ]; then \
-			q_ruff_dirs="$$q_ruff_dirs $(WS_TESTS_core)"; \
-		fi; \
-		if [ -n "$(filter cli,$(ACTIVE_SECTIONS))" ]; then \
-			q_ruff_dirs="$$q_ruff_dirs $(WS_TESTS_cli)"; \
-		fi; \
-		if [ -n "$(filter ui,$(ACTIVE_SECTIONS))" ]; then \
-			q_ruff_dirs="$$q_ruff_dirs $(WS_TESTS_ui)"; \
-		fi; \
-		q_ruff_dirs="$$(echo $$q_ruff_dirs)"; \
+		q_src_dirs="$(strip $(foreach section,$(TYPECHECK_SECTIONS),$(WS_SRC_$(section))))"; \
+		q_ruff_dirs="$(strip $(foreach section,$(LINT_SECTIONS),$(WS_SRC_$(section)) $(WS_TESTS_$(section))))"; \
 		if [ -n "$$q_ruff_dirs" ]; then \
 			$(PYTHON) -m ruff check $$q_ruff_dirs --quiet; \
 			$(PYTHON) -m ruff format --check $$q_ruff_dirs --quiet; \
@@ -1604,11 +1378,11 @@ check:
 	else \
 		$(MAKE) $(CHECK_GATE_TARGETS); \
 	fi
-	@# SA425: the workspace-package roster and its generated Make include must be current.
+	@# The workspace-package roster and its generated Make include must be current.
 	$(PYTHON) "$(MAKEFILE_ROOT)scripts/workspace_packages.py" --check \
 		--registry "$(GATE_REGISTRY)" \
 		--make-include "$(MAKEFILE_ROOT)scripts/workspace_packages.mk"
-	@# SA259: generated-wiring currency is a direct, non-recursive mandatory check using the selected registry.
+	@# Generated-wiring currency is a direct, non-recursive mandatory check using the selected registry.
 	$(PYTHON) scripts/check_gate_parity.py --registry "$(GATE_REGISTRY)"
 	@# F-006: registry-bound hosted CI generation drift must fail the mandatory gate.
 	@# Non-recursive by design: the direct Python --check (same command as the
@@ -1843,7 +1617,7 @@ docs:
 # --- Build & Publish ---
 
 # Build the quickscale_core wheel through the one shared core-build step
-# (SA285 (b)): the step materializes the bundled module manifests and runs the
+# The shared core-build step materializes the bundled module manifests and runs the
 # only core `poetry build`; scripts/check_core_build_routing.py fails when a
 # script, this Makefile, or a workflow builds the core wheel outside it.
 build-core:
@@ -1887,7 +1661,7 @@ publish-prod:
 publish-full:
 	@scripts/publish.sh full
 
-# Publish module changes to its split branch using force-with-lease safety (SA117 Phase 4).
+# Publish module changes to its split branch using force-with-lease safety.
 # Usage: make publish-module MODULE=auth EXPECTED_REMOTE_SHA=<40-hex-remote-sha>
 #   EXPECTED_REMOTE_SHA is required: the exact 40-hex SHA currently expected on
 #   the remote split branch. An absent remote branch is not authorization.
@@ -1922,9 +1696,9 @@ check-module-seals: release-check-module-seals
 release-tag-check:
 	@PYTHON=$(call shell_quote,$(PYTHON)) scripts/release_tag_check.sh
 
-# Disabled in SA117 Phase 4: inspect status before choosing publication or recovery.
+# Disabled legacy mode: inspect status before choosing publication or recovery.
 publish-modules-outdated:
-	@echo "Error: publish-modules-outdated is disabled in SA117 Phase 4; run make publish-module-status, publish only observed outdated branches, and recover confirmed absent branches."; exit 1
+	@echo "Error: publish-modules-outdated is disabled; run make publish-module-status, publish only observed outdated branches, and recover confirmed absent branches."; exit 1
 
 # Seal tags are deliberately narrower than a broad ``git push --tags``: that
 # unsafe command could push the local core tag and trigger PyPI publication.

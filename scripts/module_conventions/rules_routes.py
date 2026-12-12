@@ -203,7 +203,7 @@ def rule_9_http_apis(corpus: Corpus) -> list[str]:
 
 
 # Rule 41's stated exceptions: orgs' tenancy-mode shell reservations and
-# forms' shallow reservations stay host-rendered, but since SA258 they render
+# forms' shallow reservations stay host-rendered, but since that change they render
 # from the versioned runtime URLconf (quickscale_core.runtime.urls) instead of
 # a generator template, so no host template carries their mount.  The 404
 # hints test a requested path against the module's mount; they declare no

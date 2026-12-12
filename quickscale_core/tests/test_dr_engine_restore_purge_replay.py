@@ -159,6 +159,18 @@ def _file_restore_source(tmp_path: Path) -> ResolvedRestoreSource:
     )
 
 
+def _default_restore_executor(result: RestoreResult) -> MagicMock:
+    """Run the marker callback the way the real executor does."""
+
+    def execute(*_args: object, **kwargs: object) -> RestoreResult:
+        before_restore = kwargs.get("before_restore")
+        if callable(before_restore):
+            before_restore()
+        return result
+
+    return MagicMock(side_effect=execute)
+
+
 @contextmanager
 def _patched_restore(
     tmp_path: Path,
@@ -213,7 +225,7 @@ def _patched_restore(
                 patch(
                     "quickscale_core.dr_engine._restore"
                     "._core_execute_restore_for_resolved_source",
-                    execute or MagicMock(return_value=result),
+                    execute or _default_restore_executor(result),
                 )
             )
         stack.enter_context(
@@ -578,7 +590,10 @@ def test_marker_is_recorded_before_pg_restore(tmp_path: Path) -> None:
             recovery_point=NOW,
         )
 
-    marker.assert_called_once_with(history)
+    marker.assert_called_once()
+    assert marker.call_args.args == (history,)
+    assert marker.call_args.kwargs["attempt"].history == history
+    assert marker.call_args.kwargs["lease_cursor"] is not None
 
 
 def test_pg_restore_failure_after_the_marker_keeps_it_set(tmp_path: Path) -> None:
@@ -586,7 +601,7 @@ def test_pg_restore_failure_after_the_marker_keeps_it_set(tmp_path: Path) -> Non
     history = (_record(),)
     order: list[str] = []
     restore_commands: list[list[str]] = []
-    marker = MagicMock(side_effect=lambda _history: order.append("marker"))
+    marker = MagicMock(side_effect=lambda *_args, **_kwargs: order.append("marker"))
     clearer = MagicMock()
     reapply = MagicMock()
 
@@ -631,16 +646,16 @@ def test_pg_restore_failure_after_the_marker_keeps_it_set(tmp_path: Path) -> Non
     assert order == ["list", "marker", "restore"]
     assert len(restore_commands) == 1
     assert "--single-transaction" in restore_commands[0]
-    marker.assert_called_once_with(history)
+    marker.assert_called_once()
+    assert marker.call_args.args == (history,)
     reapply.assert_not_called()
     clearer.assert_not_called()
 
 
-def test_attempt_evidence_is_recorded_before_the_marker(tmp_path: Path) -> None:
-    """The attempt identity and its probe precede the durable marker."""
+def test_attempt_identity_is_recorded_with_the_lease_marker(tmp_path: Path) -> None:
+    """The lease marker receives the attempt built for the destructive step."""
     history = (_record(),)
-    order: list[str] = []
-    begin = MagicMock(side_effect=lambda attempt: order.append("begin"))
+    marker = MagicMock()
     result = RestoreResult(executed=True, dry_run=False, message="done")
 
     def execute(*_args: object, **kwargs: object) -> RestoreResult:
@@ -651,39 +666,28 @@ def test_attempt_evidence_is_recorded_before_the_marker(tmp_path: Path) -> None:
         tmp_path,
         decisions=[_decision(history), _decision(history)],
         result=result,
-        marker=MagicMock(side_effect=lambda _history: order.append("marker")),
+        marker=marker,
         execute=MagicMock(side_effect=execute),
     ):
-        with (
-            patch(
-                "quickscale_core.dr_engine._restore._purge_replay"
-                ".begin_restore_attempt",
-                begin,
-            ),
-            patch(
-                "quickscale_core.dr_engine._restore._purge_replay"
-                ".finish_restore_attempt",
-                MagicMock(return_value=None),
-            ),
-        ):
-            _restore._execute_restore_for_resolved_source(
-                _restore_source(tmp_path),
-                confirmation="dump",
-                dry_run=False,
-                allow_production=False,
-                shell_runner=None,
-                recovery_point=NOW,
-            )
+        _restore._execute_restore_for_resolved_source(
+            _restore_source(tmp_path),
+            confirmation="dump",
+            dry_run=False,
+            allow_production=False,
+            shell_runner=None,
+            recovery_point=NOW,
+        )
 
-    assert order == ["begin", "marker"]
-    begin.assert_called_once()
-    assert begin.call_args.args[0].history == history
+    marker.assert_called_once()
+    assert marker.call_args.args == (history,)
+    assert marker.call_args.kwargs["attempt"].history == history
+    assert marker.call_args.kwargs["lease_cursor"] is not None
 
 
 def test_failed_runner_records_the_attempt_outcome(tmp_path: Path) -> None:
-    """A runner failure hands the attempt and error to the evidence owners."""
+    """A runner failure hands the lease attempt and error to the evidence owner."""
     history = (_record(),)
-    begin = MagicMock()
+    marker = MagicMock()
     finish = MagicMock(return_value=None)
 
     def runner(command: list[str], *, env: dict[str, str] | None = None) -> None:
@@ -699,21 +703,14 @@ def test_failed_runner_records_the_attempt_outcome(tmp_path: Path) -> None:
         tmp_path,
         decisions=[_decision(history), _decision(history)],
         result=RestoreResult(executed=True, dry_run=False, message="unused"),
+        marker=marker,
         module_hashes=module_hashes,
         connection_settings={"NAME": "target"},
         patch_executor=False,
     ):
-        with (
-            patch(
-                "quickscale_core.dr_engine._restore._purge_replay"
-                ".begin_restore_attempt",
-                begin,
-            ),
-            patch(
-                "quickscale_core.dr_engine._restore._purge_replay"
-                ".finish_restore_attempt",
-                finish,
-            ),
+        with patch(
+            "quickscale_core.dr_engine._restore._purge_replay.finish_restore_attempt",
+            finish,
         ):
             with pytest.raises(BackupError, match="Command failed"):
                 _restore._execute_restore_for_resolved_source(
@@ -728,16 +725,16 @@ def test_failed_runner_records_the_attempt_outcome(tmp_path: Path) -> None:
                     recovery_point=NOW,
                 )
 
-    begin.assert_called_once()
+    marker.assert_called_once()
     finish.assert_called_once()
-    assert finish.call_args.args[0] is begin.call_args.args[0]
+    assert finish.call_args.args[0] is marker.call_args.kwargs["attempt"]
     assert isinstance(finish.call_args.args[1], BackupError)
 
 
 def test_successful_restore_does_not_finish_the_attempt(tmp_path: Path) -> None:
     """A completed restore clears the marker instead of recording an outcome."""
     history = (_record(),)
-    begin = MagicMock()
+    marker = MagicMock()
     finish = MagicMock(return_value=None)
     result = RestoreResult(executed=True, dry_run=False, message="done")
 
@@ -749,19 +746,12 @@ def test_successful_restore_does_not_finish_the_attempt(tmp_path: Path) -> None:
         tmp_path,
         decisions=[_decision(history), _decision(history)],
         result=result,
+        marker=marker,
         execute=MagicMock(side_effect=execute),
     ):
-        with (
-            patch(
-                "quickscale_core.dr_engine._restore._purge_replay"
-                ".begin_restore_attempt",
-                begin,
-            ),
-            patch(
-                "quickscale_core.dr_engine._restore._purge_replay"
-                ".finish_restore_attempt",
-                finish,
-            ),
+        with patch(
+            "quickscale_core.dr_engine._restore._purge_replay.finish_restore_attempt",
+            finish,
         ):
             _restore._execute_restore_for_resolved_source(
                 _restore_source(tmp_path),
@@ -772,7 +762,7 @@ def test_successful_restore_does_not_finish_the_attempt(tmp_path: Path) -> None:
                 recovery_point=NOW,
             )
 
-    begin.assert_called_once()
+    marker.assert_called_once()
     finish.assert_not_called()
 
 
@@ -811,8 +801,8 @@ def test_successful_replay_clears_the_marker(tmp_path: Path) -> None:
         decisions=[_decision(history), _decision(history)],
         result=result,
         reapply=MagicMock(side_effect=lambda _history: order.append("reapply")),
-        marker=MagicMock(side_effect=lambda _history: order.append("mark")),
-        clearer=MagicMock(side_effect=lambda *_args: order.append("clear")),
+        marker=MagicMock(side_effect=lambda *_args, **_kwargs: order.append("mark")),
+        clearer=MagicMock(side_effect=lambda *_args, **_kwargs: order.append("clear")),
         execute=MagicMock(side_effect=execute),
     ):
         _restore._execute_restore_for_resolved_source(
@@ -853,13 +843,14 @@ def test_marker_failure_refuses_before_pg_restore(tmp_path: Path) -> None:
                 recovery_point=NOW,
             )
 
-    marker.assert_called_once_with(history)
+    marker.assert_called_once()
+    assert marker.call_args.args == (history,)
 
 
-def test_attempt_evidence_failure_refuses_before_pg_restore(tmp_path: Path) -> None:
-    """An unrecordable attempt never reaches the destructive command."""
+def test_lease_marker_failure_refuses_before_pg_restore(tmp_path: Path) -> None:
+    """An unrecordable attempt or marker never reaches the destructive command."""
     history = (_record(),)
-    marker = MagicMock()
+    marker = MagicMock(side_effect=BackupError("evidence unavailable"))
     runner = MagicMock()
     module_hashes = {"mod": {"0001_initial": "digest"}}
 
@@ -872,24 +863,20 @@ def test_attempt_evidence_failure_refuses_before_pg_restore(tmp_path: Path) -> N
         connection_settings={"NAME": "target"},
         patch_executor=False,
     ):
-        with patch(
-            "quickscale_core.dr_engine._restore._purge_replay.begin_restore_attempt",
-            side_effect=BackupError("evidence unavailable"),
-        ):
-            with pytest.raises(BackupError, match="evidence unavailable"):
-                _restore._execute_restore_for_resolved_source(
-                    _file_restore_source(tmp_path),
-                    confirmation="dump",
-                    dry_run=False,
-                    allow_production=False,
-                    shell_runner=runner,
-                    recorded_migration_hashes=module_hashes,
-                    recorded_manifest_version=2,
-                    recorded_project_migration_hashes={},
-                    recovery_point=NOW,
-                )
+        with pytest.raises(BackupError, match="evidence unavailable"):
+            _restore._execute_restore_for_resolved_source(
+                _file_restore_source(tmp_path),
+                confirmation="dump",
+                dry_run=False,
+                allow_production=False,
+                shell_runner=runner,
+                recorded_migration_hashes=module_hashes,
+                recorded_manifest_version=2,
+                recorded_project_migration_hashes={},
+                recovery_point=NOW,
+            )
 
-    marker.assert_not_called()
+    marker.assert_called_once()
     assert runner.call_count == 1
     assert "--list" in runner.call_args.args[0]
 
@@ -1093,8 +1080,8 @@ def test_restore_steps_run_in_order_inside_the_lease(tmp_path: Path) -> None:
         decisions=[_decision(history), _decision(history)],
         result=RestoreResult(executed=True, dry_run=False, message="done"),
         reapply=MagicMock(side_effect=lambda _history: inside("replay")),
-        marker=MagicMock(side_effect=lambda _history: inside("marker")),
-        clearer=MagicMock(side_effect=lambda *_args: inside("clear")),
+        marker=MagicMock(side_effect=lambda *_args, **_kwargs: inside("marker")),
+        clearer=MagicMock(side_effect=lambda *_args, **_kwargs: inside("clear")),
         module_hashes=module_hashes,
         connection_settings={"NAME": "target"},
         patch_executor=False,
@@ -1226,4 +1213,5 @@ def test_marker_is_recorded_when_no_history_is_known(tmp_path: Path) -> None:
             recovery_point=NOW,
         )
 
-    marker.assert_called_once_with(())
+    marker.assert_called_once()
+    assert marker.call_args.args == ((),)

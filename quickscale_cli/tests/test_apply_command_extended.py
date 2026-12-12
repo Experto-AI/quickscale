@@ -542,6 +542,89 @@ class TestRunCommand:
         assert success is True
         assert output == ""
 
+    def test_non_utf8_child_output_is_replaced(self):
+        """A nested child's bytes never crash the apply runner."""
+        child = (
+            "import sys; "
+            "sys.stdout.buffer.write(b'Caf\\xe9'); "
+            "sys.stderr.buffer.write(b'fail\\xff'); "
+            "sys.exit(2)"
+        )
+
+        success, output = _run_command(
+            [sys.executable, "-c", child], Path("."), "Migration child"
+        )
+
+        assert success is False
+        assert "fail" in output
+        assert "Unexpected error" not in output
+
+
+class TestNestedMigrationFailureDiagnostics:
+    """The apply migration boundary keeps a failed child's diagnostics."""
+
+    def test_nested_manage_failure_keeps_diagnostics_and_guidance(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        """The nested manage child's streams and hint survive the parent."""
+        sitecustomize = tmp_path / "sitecustomize.py"
+        sitecustomize.write_text(
+            r"""
+import subprocess
+import sys
+
+from quickscale_cli.commands import _development_up as up
+from quickscale_cli.commands import development_commands as dc
+
+_real_run = subprocess.run
+
+
+def _fake_run(command, **kwargs):
+    return _real_run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; sys.stdout.buffer.write(b'Caf\\xe9 progress'); "
+            "sys.stderr.buffer.write("
+            "b'Migration traceback for alice@example.com: \\xff'); "
+            "sys.exit(2)",
+        ],
+        **kwargs,
+    )
+
+
+subprocess.run = _fake_run
+dc._validate_project_and_docker = lambda: True
+dc._manage_backend_container = lambda: "backend"
+dc.is_interactive = lambda: False
+up.is_interactive = lambda: False
+""",
+            encoding="utf-8",
+        )
+        monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+        monkeypatch.setenv("PYTHONIOENCODING", "latin-1:backslashreplace")
+
+        success = _run_migrations_in_docker_impl(tmp_path, docker_evidence={})
+
+        captured = capsys.readouterr()
+        assert success is False
+        assert captured.err.count("Command failed (exit code: 2)") == 1
+        assert captured.err.count("Migration traceback") == 1
+        assert captured.err.count("progress") == 1
+        assert captured.err.count("<email>") == 1
+        assert "Migration traceback for <email>:" in captured.err
+        assert "progress\nMigration traceback" in captured.err
+        assert "alice@example.com" not in captured.err
+        assert "Confirm Docker operations" in captured.err
+        assert "Caf" not in captured.out
+        assert "<email>" not in captured.out
+        assert "Migration traceback" not in captured.out
+        assert "Command failed (exit code: 2)" not in captured.out
+        assert "alice@example.com" not in captured.out
+        assert "Confirm Docker operations" not in captured.out
+        assert "codec can't decode" not in captured.err
+        assert "Unexpected error" not in captured.err
+
 
 # ============================================================================
 # SA65 — PYTHONPATH scoping to nested CLI calls only

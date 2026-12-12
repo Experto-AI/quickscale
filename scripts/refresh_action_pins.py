@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Refresh every SHA-pinned third-party action to its latest release (SA212).
+Refresh every SHA-pinned third-party action to its latest release.
 
 Operator tool for the release procedure, not a CI gate: it needs network
 access, so no CI context runs it and it has no gate-registry row.
@@ -10,7 +10,7 @@ moved by rewriting the constants in ``scripts/sync_ci_gate_jobs.py`` and letting
 ``--write`` regenerate the marked region; the tool never edits that region
 itself.  Every other pin in ``.github/workflows/`` is rewritten in place,
 keeping the trailing version comment in step with the resolved tag, and the
-generator's ``ci.yml.j2`` template is refreshed the same way (SA253): the
+generator's ``ci.yml.j2`` template is refreshed the same way: the
 template carries plain-text ``uses:`` lines, so the tool rewrites them in
 source and fails closed on any ``uses:`` line that is not a single-line
 ``action@<40-hex-sha>`` pin.

@@ -369,7 +369,11 @@ def _patched_forward_restore(
                 patch.object(
                     _restore._lock,
                     "lifecycle_lease",
-                    return_value=nullcontext(None),
+                    return_value=nullcontext(
+                        SimpleNamespace(
+                            verified_transaction=lambda: nullcontext(object())
+                        )
+                    ),
                 )
             )
             stack.enter_context(patch.object(_restore._lock, "_require_restore_lease"))
@@ -675,7 +679,11 @@ def _patched_pipeline(
                 patch.object(
                     _restore._lock,
                     "lifecycle_lease",
-                    return_value=nullcontext(None),
+                    return_value=nullcontext(
+                        SimpleNamespace(
+                            verified_transaction=lambda: nullcontext(object())
+                        )
+                    ),
                 )
             )
             stack.enter_context(patch.object(_restore._lock, "_require_restore_lease"))

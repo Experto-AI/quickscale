@@ -16,7 +16,7 @@ untouched.
 
 The catalog, shared loaders, and the publish, Make-include, docs,
 local-arm, Makefile-help, and marked-region projections live in private
-``_sync_ci_gate_*`` siblings (SA267, SA275b) and are re-exported here; this
+``_sync_ci_gate_*`` siblings and are re-exported here; this
 facade keeps the action pins, the hosted-workflow projection they feed, and
 the CLI.
 
@@ -201,9 +201,9 @@ __all__ = [
     "sync_workflow",
 ]
 
-# SA202 pins every generated job's third-party action to a full commit SHA with
-# the human-readable version in a trailing comment, and pins the Poetry release
-# the action installs. The comments are YAML comments, so the parsed step value
+# Every generated job's third-party action is pinned to a full commit SHA with
+# the human-readable version in a trailing comment, and the Poetry release
+# the action installs is pinned. The comments are YAML comments, so the parsed step value
 # is the bare ref while the emitted text carries the version.
 CHECKOUT_REF = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
 CHECKOUT_COMMENT = "# v7.0.1"
@@ -432,7 +432,7 @@ def _validate_workflow_projection(
     ``strict=True`` (post-generation) requires the registry's exact hosted job
     IDs, ``needs`` lists, and check commands.  ``strict=False`` (pre-edit)
     locates the hosted jobs by their registry-owned display names so a registry
-    ``ci_job`` (F-005) or Make-target edit can be projected by ``--write``;
+    ``ci_job`` or Make-target edit can be projected by ``--write``;
     static display and step metadata is validated identically in both modes
     except that a stale action pin is tolerated pre-edit, exactly like a stale
     ``needs`` list or check command, so ``--write`` can project a catalog

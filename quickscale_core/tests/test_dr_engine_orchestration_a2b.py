@@ -262,6 +262,13 @@ class TestRestoreResolutionAndGuards:
         result = RestoreResult(executed=True, dry_run=False, message="done")
         warning = RestoreWarning(code="metadata", message="warning")
         ordered = MagicMock()
+
+        def execute_restore(*_args: Any, **kwargs: Any) -> RestoreResult:
+            before_restore = kwargs.get("before_restore")
+            if callable(before_restore):
+                before_restore()
+            return result
+
         with (
             patch(
                 "django.db",
@@ -289,7 +296,7 @@ class TestRestoreResolutionAndGuards:
             ) as resolve_snapshot,
             patch(
                 "quickscale_core.dr_engine._restore._core_execute_restore_for_resolved_source",
-                return_value=result,
+                side_effect=execute_restore,
             ) as core,
             patch(
                 "quickscale_core.dr_engine._restore._persist_restore_artifact_metadata",
@@ -898,6 +905,12 @@ class TestRestoreLeaseAndMediaWarnings:
         from contextlib import ExitStack
         from unittest.mock import patch
 
+        def execute_restore(*_args: Any, **kwargs: Any) -> RestoreResult:
+            before_restore = kwargs.get("before_restore")
+            if callable(before_restore):
+                before_restore()
+            return result
+
         stack = ExitStack()
         stack.enter_context(
             patch(
@@ -937,7 +950,7 @@ class TestRestoreLeaseAndMediaWarnings:
         stack.enter_context(
             patch(
                 "quickscale_core.dr_engine._restore._core_execute_restore_for_resolved_source",
-                return_value=result,
+                side_effect=execute_restore,
             )
         )
         persist_patch = (

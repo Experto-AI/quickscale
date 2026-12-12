@@ -1,6 +1,7 @@
 """Tests for quickscale plan command"""
 
 import os
+import shlex
 import quickscale_cli.commands._plan_shared as _plan_shared
 import quickscale_cli.commands._plan_new_project as _plan_new_project
 import pathlib as _pathlib
@@ -98,21 +99,69 @@ class TestPlanCommandBasic:
             assert result.exit_code == 0
             assert os.path.exists("myapp/quickscale.yml")
             assert "Configuration saved" in result.output
+            assert result.output.splitlines()[-1].strip() == (
+                "cd ./myapp && quickscale apply"
+            )
 
-    def test_plan_with_output_option(self):
-        """Test plan command with custom output path"""
+    @pytest.mark.parametrize(
+        "output",
+        [
+            "custom/config.yml",
+            "myapp/selected config.yml",
+            "nested/myapp/quickscale.yml",
+        ],
+    )
+    def test_plan_with_output_option(self, output):
+        """Apply guidance names exactly the saved file as one shell argument."""
         runner = CliRunner()
         with runner.isolated_filesystem():
-            os.makedirs("custom", exist_ok=True)
-
             result = runner.invoke(
                 plan,
-                ["myapp", "--output", "custom/config.yml"],
+                ["myapp", "--output", output],
                 input="\n1\n\ny\ny\nn\ny\n",
             )
 
             assert result.exit_code == 0
-            assert os.path.exists("custom/config.yml")
+            assert Path(output).is_file()
+            assert shlex.split(result.output.splitlines()[-1]) == [
+                "quickscale",
+                "apply",
+                output,
+            ]
+
+    def test_plan_with_option_shaped_output_filename(self):
+        """Apply guidance keeps an option-shaped filename positional."""
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            result = runner.invoke(plan, ["myapp", "--output=-custom.yml", "--yes"])
+
+            assert result.exit_code == 0
+            assert Path("-custom.yml").is_file()
+            assert shlex.split(result.output.splitlines()[-1]) == [
+                "quickscale",
+                "apply",
+                "--",
+                "-custom.yml",
+            ]
+
+    @pytest.mark.parametrize(
+        ("mode", "answers"),
+        [("--add", "auth\ny\n"), ("--reconfigure", "n\nn\ny\n")],
+    )
+    def test_existing_project_guidance_keeps_default(self, mode, answers, monkeypatch):
+        """An existing project applies the canonical config in its own directory."""
+        runner = CliRunner()
+        with runner.isolated_filesystem(), monkeypatch.context() as cwd:
+            assert runner.invoke(plan, ["myapp", "--yes"]).exit_code == 0
+            cwd.chdir("myapp")
+            result = runner.invoke(plan, [mode], input=answers)
+
+            assert result.exit_code == 0
+            assert Path("quickscale.yml").is_file()
+            assert shlex.split(result.output.splitlines()[-1], comments=True) == [
+                "quickscale",
+                "apply",
+            ]
 
     def test_plan_existing_file_no_overwrite(self):
         """Test plan command when file exists and user declines overwrite"""
@@ -165,6 +214,8 @@ class TestPlanThemeSelection:
             )
 
             assert result.exit_code == 0
+            assert "Django templates with declared React islands" in result.output
+            assert "React + TypeScript + shadcn/ui" not in result.output
 
             with open("myapp/quickscale.yml") as f:
                 content = f.read()

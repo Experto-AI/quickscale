@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Execute a freshly generated project's own automation (SA253).
+Execute a freshly generated project's own automation.
 
 The station renders one fresh ``showcase_react`` project offline (the direct
 generator API with ``QS_SKIP_POETRY_LOCK=1``, the same path the sibling

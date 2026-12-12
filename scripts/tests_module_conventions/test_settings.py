@@ -232,7 +232,7 @@ def test_settings_reads_control() -> None:
 
 
 def test_derived_setting_read_control() -> None:
-    """SA263: a read of a manifest-declared derived setting is declared surface."""
+    """A read of a manifest-declared derived setting is declared surface."""
     module = _golden_module()
     derived = copy.deepcopy(module.manifest)
     derivation = derived["derivation"]
@@ -547,7 +547,7 @@ def test_derived_setting_consumer_control() -> None:
 
 
 def test_env_var_default_vendor_vocabulary_controls() -> None:
-    """SA263: a credential reference keeps a vendor's name or the module's stem."""
+    """A credential reference keeps a vendor's name or the module's stem."""
     module = _credential_module()
     assert _violations(checker.rule_1_settings_names, module) == []
     unlisted = _with_option(
@@ -614,7 +614,7 @@ def test_env_var_default_vendor_vocabulary_controls() -> None:
 
 
 def test_quickscale_credential_default_exception_controls() -> None:
-    """SA263: a QuickScale-defined credential default is approved per option."""
+    """A QuickScale-defined credential default is approved per option."""
     module = _with_option(
         _golden_module(),
         "webhook_secret_env_var",
@@ -653,7 +653,7 @@ def test_quickscale_credential_default_exception_controls() -> None:
 
 
 def test_recorded_credential_exceptions_are_reasoned() -> None:
-    """SA263: every recorded QuickScale exception states its reason."""
+    """Every recorded QuickScale exception states its reason."""
     for module_name, options in checker.QS_ENV_VAR_DEFAULT_EXCEPTIONS.items():
         for option_key, entry in options.items():
             assert entry["why"].strip(), f"{module_name}.{option_key} needs a reason"
@@ -1099,7 +1099,7 @@ def test_malformed_manifest_is_authority_failure(tmp_path: Path) -> None:
 
 
 def test_url_option_normalization_controls() -> None:
-    """SA263: a URL-family option declares its normalizer, never a wrong kind."""
+    """A URL-family option declares its normalizer, never a wrong kind."""
     module = _golden_module()
     assert _violations(checker.rule_12_manifest_options, module) == []
 
@@ -1142,7 +1142,7 @@ def test_url_option_normalization_controls() -> None:
 
 
 def test_media_path_pattern_admits_historical_outputs() -> None:
-    """SA263: a path_or_absolute_url pattern never constrains media to an absolute host."""
+    """A path_or_absolute_url pattern never constrains media to an absolute host."""
     module = _golden_module()
     media = copy.deepcopy(module.manifest)
     media["config"]["mutable"]["cdn_url"]["validation"] = {  # type: ignore[index]
@@ -1170,7 +1170,7 @@ def test_media_path_pattern_admits_historical_outputs() -> None:
 
 
 def test_rule_30_core_template_settings_control() -> None:
-    """A core template reading a module setting fails rule 30 (SA320 (c))."""
+    """A core template reading a module setting fails rule 30."""
     corpus = _corpus(_golden_module())
     leaked = replace(
         corpus,
@@ -1213,3 +1213,164 @@ def test_rule_30_core_template_settings_control() -> None:
         corpus, core_files={"runtime/settings.py": "QUICKSCALE_DEMO_ENABLED = True\n"}
     )
     assert checker.rule_30_settings_composition(runtime) == []
+
+
+def test_settings_enabled_type_and_stem_controls() -> None:
+    module = _golden_module()
+    wrong_type = _with_option(
+        module,
+        "enabled",
+        {
+            "type": "string",
+            "default": "yes",
+            "django_setting": "QUICKSCALE_DEMO_ENABLED",
+            "description": "Enable the demo module.",
+            "validation": {},
+        },
+    )
+    assert _violations(checker.rule_1_settings_names, wrong_type) == [
+        "rule 1: demo: enabled type is 'string', expected boolean",
+        "rule 1: demo: option 'enabled' type is 'string', expected boolean",
+    ]
+    wrong_stem = _with_option(
+        module,
+        "backend",
+        {
+            **module.manifest["config"]["mutable"]["backend"],  # type: ignore[index]
+            "django_setting": "QUICKSCALE_OTHER_BACKEND",
+        },
+    )
+    assert _violations(checker.rule_1_settings_names, wrong_stem) == [
+        "rule 1: demo: option 'backend' setting QUICKSCALE_OTHER_BACKEND lacks the "
+        "QUICKSCALE_DEMO_ stem",
+    ]
+    credential = _credential_module()
+    foreign_stem = _with_option(
+        credential,
+        "api_key_env_var",
+        {
+            **credential.manifest["config"]["mutable"]["api_key_env_var"],  # type: ignore[index]
+            "default": "QS_OTHER_API_KEY",
+        },
+    )
+    assert _violations(checker.rule_1_settings_names, foreign_stem) == [
+        "rule 1: demo: option 'api_key_env_var' default QS_OTHER_API_KEY lacks the QS_DEMO_ stem",
+    ]
+
+
+def test_settings_missing_test_settings_controls() -> None:
+    module = _golden_module()
+    missing = replace(module, tests={**module.tests, "settings.py": "SECRET_KEY = 'test'\n"})
+    assert _violations(checker.rule_3_settings_reads, missing) == [
+        "rule 3: demo: tests/settings.py does not define QUICKSCALE_DEMO_ALLOWED_TAGS",
+        "rule 3: demo: tests/settings.py does not define QUICKSCALE_DEMO_API_RATE_LIMIT",
+        "rule 3: demo: tests/settings.py does not define QUICKSCALE_DEMO_BACKEND",
+        "rule 3: demo: tests/settings.py does not define QUICKSCALE_DEMO_CDN_URL",
+        "rule 3: demo: tests/settings.py does not define QUICKSCALE_DEMO_ENABLED",
+        "rule 3: demo: tests/settings.py does not define QUICKSCALE_DEMO_MARKETING_HOST",
+    ]
+
+
+def test_settings_manifest_shape_controls() -> None:
+    module = _golden_module()
+    malformed = replace(module, manifest={**module.manifest, "config": [1]})
+    assert _violations(checker.rule_12_manifest_options, malformed) == [
+        "rule 12: demo: config must declare mutable and immutable",
+    ]
+    missing_dependencies = copy.deepcopy(module.manifest)
+    del missing_dependencies["dependencies"]
+    assert _violations(
+        checker.rule_12_manifest_options, replace(module, manifest=missing_dependencies)
+    ) == ["rule 12: demo: manifest has no dependencies key"]
+    retired_implies = copy.deepcopy(module.manifest)
+    retired_implies["implies"] = ["listings"]
+    assert _violations(
+        checker.rule_12_manifest_options, replace(module, manifest=retired_implies)
+    ) == [
+        "rule 12: demo: retired implies key present",
+    ]
+    retired_validation = copy.deepcopy(module.manifest)
+    retired_validation["derivation"]["validation_rules"] = []  # type: ignore[index]
+    assert _violations(
+        checker.rule_12_manifest_options, replace(module, manifest=retired_validation)
+    ) == ["rule 12: demo: manifest declares retired validation_rules"]
+    frontend_payload = copy.deepcopy(module.manifest)
+    frontend_payload["frontend_resources"] = {
+        "payload_types": {"DemoForm": {"validation_rules": "string"}}
+    }
+    assert (
+        _violations(checker.rule_12_manifest_options, replace(module, manifest=frontend_payload))
+        == []
+    )
+
+
+def test_settings_manifest_option_detail_controls() -> None:
+    module = _golden_module()
+    bad_key = _with_option(
+        module,
+        "Bad-Key",
+        {
+            "type": "string",
+            "default": "x",
+            "django_setting": "QUICKSCALE_DEMO_BAD_KEY",
+            "description": "Bad key.",
+            "validation": {},
+        },
+    )
+    assert _violations(checker.rule_12_manifest_options, bad_key) == [
+        "rule 12: demo: option 'Bad-Key' is not snake_case",
+    ]
+    unsupported = _with_option(
+        module,
+        "backend",
+        {
+            **module.manifest["config"]["mutable"]["backend"],  # type: ignore[index]
+            "validation": {"regex": "nope"},
+        },
+    )
+    assert _violations(checker.rule_12_manifest_options, unsupported) == [
+        "rule 12: demo: option 'backend' uses unsupported validation key 'regex'",
+    ]
+    missing_default = copy.deepcopy(module.manifest)
+    del missing_default["config"]["mutable"]["backend"]["default"]  # type: ignore[index]
+    assert _violations(
+        checker.rule_12_manifest_options, replace(module, manifest=missing_default)
+    ) == ["rule 12: demo: option 'backend' has no default"]
+    missing_description = copy.deepcopy(module.manifest)
+    del missing_description["config"]["mutable"]["api_rate_limit"]["description"]  # type: ignore[index]
+    assert _violations(
+        checker.rule_12_manifest_options, replace(module, manifest=missing_description)
+    ) == ["rule 12: demo: option 'api_rate_limit' has no description"]
+    repeated_name = _with_option(
+        module,
+        "demo_backend",
+        {
+            "type": "string",
+            "default": "local",
+            "django_setting": "QUICKSCALE_DEMO_BACKEND",
+            "description": "Demo backend selector.",
+            "validation": {},
+        },
+    )
+    assert _violations(checker.rule_12_manifest_options, repeated_name) == [
+        "rule 12: demo: option 'demo_backend' repeats the module name",
+    ]
+
+
+def test_rule_3_parses_the_adapter_before_test_settings() -> None:
+    """A malformed adapter surfaces before a malformed test-settings file."""
+    module = _golden_module()
+    adapter_only = _with_files(module, adapter="def broken(\n")
+    settings_only = replace(module, tests={**module.tests, "settings.py": "SECRET_KEY = 1\nif :\n"})
+    both = replace(
+        adapter_only,
+        tests={**adapter_only.tests, "settings.py": "SECRET_KEY = 1\nif :\n"},
+    )
+    with pytest.raises(SyntaxError) as adapter_failure:
+        _violations(checker.rule_3_settings_reads, adapter_only)
+    with pytest.raises(SyntaxError) as settings_failure:
+        _violations(checker.rule_3_settings_reads, settings_only)
+    with pytest.raises(SyntaxError) as both_failure:
+        _violations(checker.rule_3_settings_reads, both)
+    assert str(both_failure.value) == str(adapter_failure.value)
+    assert str(both_failure.value) != str(settings_failure.value)

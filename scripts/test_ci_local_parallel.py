@@ -94,6 +94,8 @@ def _registry_local_gate_banners(registry: Path = REGISTRY) -> dict[str, str]:
     return banners
 
 
+# Only a focused selector may pass a section list; every full context leaves
+# package selection to the generated roster include.
 EXPECTED_CI_COMMANDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         ".github/workflows/verify.yml",
@@ -102,9 +104,15 @@ EXPECTED_CI_COMMANDS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "make typecheck -- --cli --devtools",
         ),
     ),
-    # Local CI lints and typechecks the roster default (every WS section plus
-    # modules), so it carries no hand section list that could drop one.
-    ("scripts/check_ci_locally.sh", ()),
+)
+
+FULL_STATIC_COMMANDS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (".github/workflows/verify.yml", ("make lint", "make typecheck")),
+    (
+        "scripts/check_ci_locally.sh",
+        ("make lint", "make typecheck", "make lint", "make typecheck"),
+    ),
+    ("scripts/lint.sh", ("make lint-fix", "make typecheck")),
 )
 
 FRONTEND_WORKFLOWS = (".github/workflows/verify.yml",)
@@ -458,29 +466,34 @@ def _pid_alive(pid: int) -> bool:
     return stat.rsplit(")", 1)[1].split()[0] != "Z"
 
 
-def test_ci_lint_typecheck_sites_require_devtools() -> None:
-    """Explicit CI/local-CI commands cover devtools; full lanes use the roster default."""
+def test_focused_static_sites_require_devtools_and_full_sites_use_the_roster() -> None:
+    """Focused selectors stay scoped; full lanes carry no hand-written section list."""
     repository_root = SCRIPT.parents[1]
-    all_commands: list[str] = []
+    focused_commands: list[str] = []
 
     for relative_path, expected_commands in EXPECTED_CI_COMMANDS:
         actual_commands = _make_lint_typecheck_commands(repository_root / relative_path)
         assert actual_commands == list(expected_commands), relative_path
-        all_commands.extend(actual_commands)
+        focused_commands.extend(actual_commands)
 
-    assert len(all_commands) == 2
-    assert all("--devtools" in command.split() for command in all_commands)
+    assert len(focused_commands) == 2
+    assert all("--devtools" in command.split() for command in focused_commands)
 
-    # Local CI runs the unscoped targets in both the serial and parallel paths.
-    local_ci = (repository_root / "scripts/check_ci_locally.sh").read_text(encoding="utf-8")
-    for command in ("make lint", "make typecheck"):
-        assert len(re.findall(rf"\b{re.escape(command)}$", local_ci, re.MULTILINE)) == 2, command
+    for relative_path, expected_commands in FULL_STATIC_COMMANDS:
+        text = (repository_root / relative_path).read_text(encoding="utf-8")
+        actual_commands = tuple(
+            match.group(0).strip()
+            for match in re.finditer(r"^\s*make (?:lint|lint-fix|typecheck)$", text, re.MULTILINE)
+        )
+        assert actual_commands == expected_commands, relative_path
+        if relative_path != ".github/workflows/verify.yml":
+            # The shared verify workflow keeps one focused --cli --devtools
+            # selector; every other full context carries no hand section list.
+            for command in ("make lint --", "make lint-fix --", "make typecheck --"):
+                assert command not in text, (relative_path, command)
 
-    # The hosted full lanes carry no hand section list; the generated roster
-    # include supplies their sections, including devtools and the UI kit.
-    verify_workflow = (repository_root / ".github/workflows/verify.yml").read_text(encoding="utf-8")
-    for command in ("make lint", "make typecheck"):
-        assert re.search(rf"^\s*{re.escape(command)}$", verify_workflow, re.MULTILINE), command
+    # The generated roster include supplies the full lanes' sections,
+    # including devtools and the UI kit.
     include = (repository_root / "scripts/workspace_packages.mk").read_text(encoding="utf-8")
     sections = include.split("WS_SECTIONS :=", 1)[1].splitlines()[0].split()
     assert {"devtools", "ui"} <= set(sections)
@@ -608,7 +621,7 @@ def test_parallel_replay_and_aggregate_failures(tmp_path: Path) -> None:
     positions = [result.stdout.index(marker) for marker in replay_markers]
     assert positions == sorted(positions)
 
-    # Lint and typecheck run unscoped, so they cover the roster default.
+    # The full static workers pass no section list; the Make lanes read the roster.
     calls = [event for event in events if event.startswith("CALL ")]
     assert "CALL lint lint" in calls
     assert "CALL typecheck typecheck" in calls
@@ -1538,7 +1551,7 @@ def test_help_documents_stage_selection_without_new_numbered_headings() -> None:
     for flag in ("--skip-install", "--from NAME", "--only NAME[,...]"):
         assert flag in help_text
     numbered = re.findall(r"^\s*(\d+)\.\s+", help_text, re.MULTILINE)
-    # The numbered headings are the runtime stage markers (SA280 (b) retired
+    # The numbered headings are the runtime stage markers (the manifest materializer retired
     # the stage-5 manifest-sync gate, so 5 is deliberately absent).
     assert numbered == ["1", "2", "3", "4", "6", "7", "8", "9", "10", "11", "12"]
 

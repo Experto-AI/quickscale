@@ -17,13 +17,13 @@ from pathlib import Path
 import click
 
 from quickscale_cli.commands._generation_stale import (
+    _DISCARD_NAME,
     _DiscardOutcome,
     _Recognised,
     _bound_directory,
     _marker_token,
     _path_identity,
     _read_owner_marker_strict,
-    _unlink_at,
 )
 
 
@@ -176,48 +176,32 @@ def _remove_fifo_entry(
     entry: Path,
     path_bound: bool,
     identity: tuple[int, int],
-    discard_fifo: Callable[[Path, tuple[int, int]], bool],
+    discard_fifo: Callable[[Path, tuple[int, int]], _DiscardOutcome],
+    discard_fifo_at: Callable[[int, str, tuple[int, int]], _DiscardOutcome] | None,
 ) -> None:
-    """Remove one prepared FIFO through the selected binding."""
+    """Remove one prepared FIFO through the selected binding.
+
+    The path-bound fallback quarantines through the admitted descriptor; the
+    alias binding quarantines through the traversable descriptor path.  Both
+    re-prove the moved inode before removal and report the real retained stage.
+    """
     if path_bound:
-        try:
-            fifo_info = os.lstat(entry.name, dir_fd=descriptor)
-        except OSError:
-            fifo_info = None
-        removed = (
-            fifo_info is not None
-            and (fifo_info.st_dev, fifo_info.st_ino) == identity
-            and stat.S_ISFIFO(fifo_info.st_mode)
-            and _unlink_at(descriptor, entry.name)
-        )
-        if removed:
+        if discard_fifo_at is None:
+            raise click.ClickException(
+                "Could not remove apply-owned staging: the FIFO cleanup has no "
+                "descriptor binding."
+            )
+        outcome = discard_fifo_at(descriptor, entry.name, identity)
+        if outcome.removed:
             return
-        _raise_retained_stage(
-            output_path,
-            entry,
-            _DiscardOutcome(
-                False,
-                Path(entry.name),
-                owned=True,
-                cause="the FIFO could not be removed",
-            ),
-        )
-    removed = discard_fifo(entry, identity)
-    if removed and not os.path.lexists(entry):
+        _raise_retained_stage(output_path, entry, outcome)
+    outcome = discard_fifo(entry, identity)
+    if outcome.removed:
         return
     _raise_retained_stage(
         output_path,
         entry,
-        _DiscardOutcome(
-            False,
-            Path(entry.name),
-            owned=not removed,
-            cause=(
-                "the FIFO could not be removed"
-                if not removed
-                else "a new entry appeared at the staging name"
-            ),
-        ),
+        _real_entry_path(output_path, entry, outcome, path_bound),
     )
 
 
@@ -264,8 +248,9 @@ def _remove_directory_entry(
     shape_matches: Callable[[Path, str, str | None, str | None], bool],
 ) -> None:
     """Remove one recognised staging directory through the selected binding."""
-    marker = token if shape in {"marker", "copy_stage"} else None
-    marker_key = marker_name if shape in {"marker", "copy_stage"} else None
+    marker_shapes = {"marker", "copy_stage", "fifo_stage"}
+    marker = token if shape in marker_shapes else None
+    marker_key = marker_name if shape in marker_shapes else None
     real_entry = output_path / entry.name
 
     def revoke(retained: Path) -> str | None:
@@ -320,6 +305,42 @@ def _remove_directory_entry(
     )
 
 
+def _recover_stage_permissions(descriptor: int, entry: Path) -> None:
+    """Restore traversal on an apply-named quarantine the cleanup admitted.
+
+    A crash or an inherited default ACL can leave a ``.qs-discard-*``
+    directory owner-write/execute only.  This runs only under the admitted
+    cleanup, after the entry identity is recorded, and changes no content;
+    classification still decides whether the stage is this operation's.
+    """
+    if not _DISCARD_NAME.fullmatch(entry.name):
+        return
+    try:
+        info = os.lstat(entry.name, dir_fd=descriptor)
+    except OSError:
+        return
+    if not stat.S_ISDIR(info.st_mode):
+        return
+    try:
+        stage_fd = os.open(
+            entry.name,
+            os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+            dir_fd=descriptor,
+        )
+    except PermissionError:
+        try:
+            os.chmod(entry.name, 0o700, dir_fd=descriptor)
+        except OSError:
+            pass
+        return
+    except OSError:
+        return
+    try:
+        os.close(stage_fd)
+    except OSError:
+        pass
+
+
 def _remove_stale_entry(
     descriptor: int,
     output_path: Path,
@@ -331,7 +352,8 @@ def _remove_stale_entry(
         [int, str, str, str | None, str | None, tuple[int, int]],
         _DiscardOutcome,
     ],
-    discard_fifo: Callable[[Path, tuple[int, int]], bool],
+    discard_fifo: Callable[[Path, tuple[int, int]], _DiscardOutcome],
+    discard_fifo_at: Callable[[int, str, tuple[int, int]], _DiscardOutcome] | None,
     shape_matches: Callable[[Path, str, str | None, str | None], bool],
 ) -> None:
     """Classify and remove one stale entry through the selected binding."""
@@ -339,6 +361,7 @@ def _remove_stale_entry(
     identity = _entry_identity(entry, display)
     if identity is None:
         return
+    _recover_stage_permissions(descriptor, entry)
     recognised = _classify_entry(entry, display, path_bound, output_path, classify)
     if recognised is None:
         return
@@ -351,6 +374,7 @@ def _remove_stale_entry(
             path_bound,
             identity,
             discard_fifo,
+            discard_fifo_at,
         )
         return
     _remove_directory_entry(
@@ -379,7 +403,8 @@ def remove_stale_apply_staging(
         [int, str, str, str | None, str | None, tuple[int, int]],
         _DiscardOutcome,
     ],
-    discard_fifo: Callable[[Path, tuple[int, int]], bool],
+    discard_fifo: Callable[[Path, tuple[int, int]], _DiscardOutcome],
+    discard_fifo_at: Callable[[int, str, tuple[int, int]], _DiscardOutcome] | None,
     shape_matches: Callable[[Path, str, str | None, str | None], bool],
 ) -> None:
     """Remove apply-owned probe, staging and copy entries left by a cancelled run.
@@ -458,6 +483,7 @@ def remove_stale_apply_staging(
                 discard_directory,
                 discard_directory_at,
                 discard_fifo,
+                discard_fifo_at,
                 shape_matches,
             )
     finally:

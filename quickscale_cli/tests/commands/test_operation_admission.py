@@ -501,7 +501,7 @@ def test_update_refuses_an_invalid_encoding_apply_recovery(tmp_path: Path) -> No
 
 def test_admission_rejects_an_unsupported_operation(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="Unsupported project operation"):
-        _operation_admission.enforce_project_admission(tmp_path, operation="remove")
+        _operation_admission.enforce_project_admission(tmp_path, operation="status")
 
 
 def test_apply_mutation_entry_rechecks_the_update_journal_under_the_lock(
@@ -4437,3 +4437,81 @@ def test_restore_preserves_directory_permissions(tmp_path: Path) -> None:
     restored = target / "private"
     assert (restored / "secret.txt").read_text() == "secret\n"
     assert stat.S_IMODE(restored.stat().st_mode) == 0o700
+
+
+def _seed_removal_record(project: Path, module: str = "auth") -> None:
+    """Create one owner-only removal record with a move and a copy preimage."""
+    from quickscale_cli.commands import _remove_recovery
+
+    (project / ".dockerignore").write_text(".quickscale/remove-recovery/\n")
+    module_dir = project / "modules" / module
+    module_dir.mkdir(parents=True)
+    (module_dir / "__init__.py").write_text("")
+    (project / ".quickscale").mkdir(exist_ok=True)
+    _remove_recovery.begin(
+        project,
+        module=module,
+        project_package="myapp",
+        targets=[
+            ("module-dir", f"modules/{module}", "move"),
+            ("state-yml", ".quickscale/state.yml", "copy"),
+        ],
+    )
+
+
+@pytest.mark.parametrize("operation", ["apply", "update", "deploy"])
+def test_admission_refuses_a_pending_removal(
+    operation: str,
+    tmp_path: Path,
+) -> None:
+    """Every mutator that does not own the removal record refuses it."""
+    _seed_removal_record(tmp_path)
+
+    with pytest.raises(click.ClickException, match="interrupted removal"):
+        _operation_admission.enforce_project_admission(tmp_path, operation=operation)
+
+
+def test_remove_admission_allows_its_own_module_and_refuses_another(
+    tmp_path: Path,
+) -> None:
+    """Only the recorded module may continue its interrupted removal."""
+    _seed_removal_record(tmp_path)
+
+    _operation_admission.enforce_project_admission(
+        tmp_path, operation="remove", module="auth"
+    )
+
+    with pytest.raises(click.ClickException, match="interrupted removal of module"):
+        _operation_admission.enforce_project_admission(
+            tmp_path, operation="remove", module="blog"
+        )
+
+
+def test_remove_admission_refuses_a_pending_update_journal(tmp_path: Path) -> None:
+    """A removal never races the update resume that restores its baseline."""
+    _seed_update_journal(tmp_path)
+
+    with pytest.raises(click.ClickException, match="interrupted module update"):
+        _operation_admission.enforce_project_admission(
+            tmp_path, operation="remove", module="auth"
+        )
+
+
+def test_remove_admission_refuses_a_pending_apply_ledger(tmp_path: Path) -> None:
+    """A removal never runs while an interrupted apply owns the project."""
+    _seed_apply_recovery(tmp_path)
+
+    with pytest.raises(click.ClickException, match="interrupted apply"):
+        _operation_admission.enforce_project_admission(
+            tmp_path, operation="remove", module="auth"
+        )
+
+
+def test_admission_refuses_a_malformed_removal_record(tmp_path: Path) -> None:
+    """A record that cannot be read blocks every mutator."""
+    store = tmp_path / ".quickscale" / "remove-recovery"
+    store.mkdir(parents=True)
+    (store / "record.yml").write_text("version: '1'\n")
+
+    with pytest.raises(click.ClickException, match="interrupted removal"):
+        _operation_admission.enforce_project_admission(tmp_path, operation="apply")

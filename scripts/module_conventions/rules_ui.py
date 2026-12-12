@@ -1,5 +1,5 @@
 """
-Rule 51's module UI contract checks (SA393 (b)).
+Rule 51's module UI contract checks.
 
 A module template renders kit components only through the kit's ``qs_<component>``
 tags, a module stylesheet carries content styling only, and every shipped

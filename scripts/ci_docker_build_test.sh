@@ -7,14 +7,19 @@
 # The release under test is unpublished until the tag's publish run, so the
 # generated project resolves its quickscale-core and quickscale-ui lockstep
 # pins from a local wheelhouse.  The package list and build order come from
-# the one workspace roster in scripts/gate_registry.json.  Building rewrites
-# each package's pyproject.toml (restored afterwards), so a local caller passes
+# the one workspace roster in scripts/gate_registry.json.  Building stages
+# each package's pyproject.toml through prepare_publish.py (restored
+# afterwards), so a local caller passes
 # a scratch copy of the tree as --build-root; --root is the checkout whose
 # Poetry environment runs `quickscale`; --python names the interpreter that
 # runs the roster export.
 #
 # Usage: scripts/ci_docker_build_test.sh --root <checkout> --python <executable>
 #            [--build-root <tree>] [--work-dir <dir>] [--image <name:tag>]
+#            [--wheels-only]
+#
+# --wheels-only stops after the wheelhouse is built and the staged metadata is
+# restored; scripts/test_wheel_station_staging.py exercises that phase.
 set -euo pipefail
 
 ROOT=""
@@ -22,6 +27,7 @@ PY=""
 BUILD_ROOT=""
 WORK_DIR="/tmp"
 IMAGE="test_docker_project:test"
+WHEELS_ONLY=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --root) ROOT="${2:?--root needs a path}"; shift 2 ;;
@@ -29,18 +35,19 @@ while [[ $# -gt 0 ]]; do
         --build-root) BUILD_ROOT="${2:?--build-root needs a path}"; shift 2 ;;
         --work-dir) WORK_DIR="${2:?--work-dir needs a path}"; shift 2 ;;
         --image) IMAGE="${2:?--image needs a name:tag}"; shift 2 ;;
+        --wheels-only) WHEELS_ONLY=1; shift ;;
         *) echo "Unknown argument: $1" >&2; exit 2 ;;
     esac
 done
 if [[ -z "$ROOT" || -z "$PY" ]]; then
-    echo "Usage: $0 --root <checkout> --python <executable> [--build-root <tree>] [--work-dir <dir>] [--image <name:tag>]" >&2
+    echo "Usage: $0 --root <checkout> --python <executable> [--build-root <tree>] [--work-dir <dir>] [--image <name:tag>] [--wheels-only]" >&2
     exit 2
 fi
 ROOT="$(cd "$ROOT" && pwd)"
 BUILD_ROOT="$(cd "${BUILD_ROOT:-$ROOT}" && pwd)"
 mkdir -p "$WORK_DIR"
 WORK_DIR="$(cd "$WORK_DIR" && pwd)"
-WHEELHOUSE="$WORK_DIR/qs_wheelhouse"
+WHEELHOUSE="${_QS_E2E_WHEELHOUSE:-$WORK_DIR/qs_wheelhouse}"
 PROJECT="$WORK_DIR/test_docker_project"
 WORKFLOW="$PROJECT/.github/workflows/ci.yml"
 
@@ -52,18 +59,24 @@ if [[ ${#PACKAGES[@]} -eq 0 ]]; then
     echo "Release roster export is empty"
     exit 1
 fi
+restore_sources() {
+    local status=$?
+    if ! "$PY" "$BUILD_ROOT/scripts/prepare_publish.py" restore --all --if-safe \
+        --repo-root "$BUILD_ROOT" --version "$VERSION"; then
+        echo "ERROR: could not restore staged pyproject metadata" >&2
+        if [[ "$status" -eq 0 ]]; then
+            exit 1
+        fi
+    fi
+}
+trap restore_sources EXIT
+# The staged dependency and README metadata come from the shared publish
+# preparation, the same owner the candidate build and the manual publisher use.
+"$PY" "$BUILD_ROOT/scripts/prepare_publish.py" prepare --all \
+    --repo-root "$BUILD_ROOT" --version "$VERSION"
 for pkg in "${PACKAGES[@]}"; do
     pkg_dir="$BUILD_ROOT/$pkg"
-    pyproject="$pkg_dir/pyproject.toml"
-    backup="$pyproject.backup"
-    readme_copied=0
-    cp "$pyproject" "$backup"
-    if [[ -f "$BUILD_ROOT/README.md" && ! -f "$pkg_dir/README.md" ]]; then
-        cp "$BUILD_ROOT/README.md" "$pkg_dir/README.md"
-        readme_copied=1
-    fi
-    sed -i 's|readme = "\.\./README\.md"|readme = "README.md"|' "$pyproject"
-    sed -Ei "s|^([A-Za-z0-9_.-]+) = \{path = \"\.\./[A-Za-z0-9_.-]+\"(, develop = true)?\}|\\1 = \"^${VERSION}\"|" "$pyproject"
+    echo "Building $pkg..."
     rm -rf "$pkg_dir/dist"
     if [[ "$pkg" == "quickscale_core" ]]; then
         "$BUILD_ROOT/scripts/build_core_wheel.sh" --root "$BUILD_ROOT" --package-dir "$pkg_dir"
@@ -71,11 +84,12 @@ for pkg in "${PACKAGES[@]}"; do
         (cd "$pkg_dir" && poetry build)  # non-core wheel build
     fi
     cp "$pkg_dir"/dist/*.whl "$WHEELHOUSE/"
-    mv "$backup" "$pyproject"
-    if [[ "$readme_copied" -eq 1 ]]; then
-        rm -f "$pkg_dir/README.md"
-    fi
 done
+trap - EXIT
+restore_sources
+if [[ "$WHEELS_ONLY" == "1" ]]; then
+    exit 0
+fi
 
 echo "▶ Generate test project"
 (

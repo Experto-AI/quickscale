@@ -59,7 +59,8 @@
                 "excluded_from": {
                     "unit": "the maintainer-only devtools distribution has no test suite",
                     "coverage": "the maintainer-only devtools distribution has no test suite",
-                    "version": "the maintainer-only devtools distribution carries no runtime __version__; its pyproject version is checked by the version tool"
+                    "version": "the maintainer-only devtools distribution carries no runtime __version__; its pyproject version is checked by the version tool",
+                    "environment": "the maintainer-only devtools distribution is intentionally independently buildable, so its isolated build environment is outside the root-only Poetry scan (owner: maintainer tooling)"
                 }
             },
             {
@@ -183,7 +184,7 @@
             },
             "hosted": {
                 "order": 4,
-                "display_name": "Module App Declaration Gate (SA167c)",
+                "display_name": "Module App Declaration Gate",
                 "check_step_name": "Verify evidence-bearing modules declare Django apps wiring"
             },
             "publish": {
@@ -223,14 +224,14 @@
             },
             "hosted": {
                 "order": 5,
-                "display_name": "Org-Context Primitives Gate (SA13.4)",
+                "display_name": "Org-Context Primitives Gate",
                 "check_step_name": "Verify no external use of privatized org-context primitives"
             },
             "publish": {
                 "order": 4,
                 "step_name": "Run org context primitives gate"
             },
-            "help": "Hard-fail lint gate for direct external use of the three privatized\norg-context primitives.  Exits 1 on any violation — all SA13.2/SA13.3\nmigrations are complete.  AF9 None-path hardening deferred;\ncompatibility aliases remain but trigger the gate.",
+            "help": "Hard-fail lint gate for direct external use of the three privatized\norg-context primitives.  Exits 1 on any violation — all migrations\nare complete.  The None-path hardening remains deferred;\ncompatibility aliases remain but trigger the gate.",
             "local": {
                 "order": 5,
                 "description": "Running org-context primitives gate...",
@@ -266,7 +267,7 @@
             },
             "hosted": {
                 "order": 6,
-                "display_name": "CSRF-Exempt Gate (SA46)",
+                "display_name": "CSRF-Exempt Gate",
                 "check_step_name": "Verify every csrf_exempt callsite pairs with _enforce_csrf or signature verification"
             },
             "publish": {
@@ -301,7 +302,7 @@
                 "quickscale_core/tests/test_e2e_full_workflow.py",
                 "quickscale_core/tests/test_generated_project_runtime.py",
                 "quickscale_core/tests/generator/test_themes.py",
-                "quickscale_core/tests/fixtures/sa90_emission_manifests.json",
+                "quickscale_core/tests/fixtures/emission_manifests.json",
                 "quickscale_core/tests/test_e2e_xdist_fixtures.py",
                 "quickscale_core/tests/conftest.py",
                 "quickscale_core/tests/test_generator/conftest.py",
@@ -322,7 +323,7 @@
             },
             "hosted": {
                 "order": 7,
-                "display_name": "Behavioural Commit Testimony Gate (SA166)",
+                "display_name": "Behavioural Commit Testimony Gate",
                 "check_step_name": "Verify behavioural commits carry a vNN roadmap reference",
                 "full_history": true
             },
@@ -420,10 +421,10 @@
             },
             "publish": {
                 "order": 16,
-                "step_name": "Run installed-artifact smoke gate (SA110)",
+                "step_name": "Run installed-artifact smoke gate",
                 "job": "candidate-smoke"
             },
-            "help": "Build wheels and install them into a throwaway venv, or install a verified release candidate from _QS_CANDIDATE_DIST_DIR/_QS_CANDIDATE_MANIFEST, then run non-mutating CLI smoke tests (SA110 installed-artifact smoke gate).\nSource mode runs from the repository root with Poetry; candidate mode needs absolute paths plus packaging and poetry-core.",
+            "help": "Build wheels and install them into a throwaway venv, or install a verified release candidate from _QS_CANDIDATE_DIST_DIR/_QS_CANDIDATE_MANIFEST, then run non-mutating CLI smoke tests.\nSource mode runs from the repository root with Poetry; candidate mode needs absolute paths plus packaging and poetry-core.",
             "make_recipe": [
                 "@scripts/smoke_install.sh"
             ],
@@ -492,7 +493,7 @@
             },
             "hosted": {
                 "order": 10,
-                "display_name": "Dependency Vulnerability Gate (SA123)",
+                "display_name": "Dependency Vulnerability Gate",
                 "check_step_name": "Run dependency vulnerability gate"
             },
             "publish": {
@@ -536,7 +537,7 @@
             },
             "hosted": {
                 "order": 11,
-                "display_name": "Security Static Analysis Gate (SA123)",
+                "display_name": "Security Static Analysis Gate",
                 "check_step_name": "Run security static-analysis gate"
             },
             "publish": {
@@ -586,7 +587,7 @@
             },
             "hosted": {
                 "order": 12,
-                "display_name": "Website Migration Smoke Gate (SA152)",
+                "display_name": "Website Migration Smoke Gate",
                 "check_step_name": "Run website migration smoke gate",
                 "full_history": true
             },
@@ -621,7 +622,7 @@
             },
             "hosted": {
                 "order": 13,
-                "display_name": "Generated Deploy Posture Gate (SA200)",
+                "display_name": "Generated Deploy Posture Gate",
                 "check_step_name": "Run generated-project deploy posture gate"
             },
             "publish": {
@@ -655,7 +656,7 @@
             },
             "hosted": {
                 "order": 22,
-                "display_name": "Generated-Project Automation Gate (SA337)",
+                "display_name": "Generated-Project Automation Gate",
                 "check_step_name": "Execute the generated project's CI test, migrate, and healthcheck",
                 "postgres_profile": "restricted"
             },
@@ -691,7 +692,7 @@
             },
             "hosted": {
                 "order": 14,
-                "display_name": "Workflow Security Gate (SA202)",
+                "display_name": "Workflow Security Gate",
                 "check_step_name": "Run workflow security gate"
             },
             "publish": {
@@ -731,7 +732,7 @@
             },
             "hosted": {
                 "order": 15,
-                "display_name": "Secret Scanning Gate (SA202)",
+                "display_name": "Secret Scanning Gate",
                 "check_step_name": "Run secret scanning gate",
                 "full_history": true
             },
@@ -798,7 +799,7 @@
         },
         {
             "id": "check-split-facade-imports",
-            "description": "SA234/SA259 split-facade gate: no private module imports a facade of its distribution",
+            "description": "Split-facade gate: no private module imports a facade of its distribution",
             "required_contexts": [
                 "local-serial",
                 "local-parallel",
@@ -812,14 +813,14 @@
             },
             "hosted": {
                 "order": 17,
-                "display_name": "Split-Facade Import Gate (SA234)",
+                "display_name": "Split-Facade Import Gate",
                 "check_step_name": "Reject a private module importing a facade in its distribution"
             },
             "publish": {
                 "order": 14,
                 "step_name": "Run split-facade import gate"
             },
-            "help": "Reject a private module importing a facade in its distribution (SA234).",
+            "help": "Reject a private module importing a facade in its distribution.",
             "local": {
                 "order": 16,
                 "description": "Running split-facade import gate...",
@@ -828,7 +829,7 @@
             },
             "makefile_help": {
                 "order": 15,
-                "text": "make check-split-facade-imports   - Reject a private module importing a facade in its distribution (SA234)"
+                "text": "make check-split-facade-imports   - Reject a private module importing a facade in its distribution"
             },
             "make_recipe": [
                 "@$(PYTHON) scripts/check_split_facade_imports.py"
@@ -877,7 +878,7 @@
             },
             "hosted": {
                 "order": 18,
-                "display_name": "Migration Freeze Gate (SA204)",
+                "display_name": "Migration Freeze Gate",
                 "check_step_name": "Verify frozen module migrations keep their recorded content identity"
             },
             "publish": {
@@ -917,7 +918,7 @@
             },
             "hosted": {
                 "order": 19,
-                "display_name": "Security Negative-Probes Gate (SA326)",
+                "display_name": "Security Negative-Probes Gate",
                 "check_step_name": "Run security negative-probes gate"
             },
             "publish": {
@@ -957,7 +958,7 @@
             },
             "hosted": {
                 "order": 20,
-                "display_name": "Generated Workflow Lint Gate (SA326)",
+                "display_name": "Generated Workflow Lint Gate",
                 "check_step_name": "Run generated workflow actionlint gate"
             },
             "publish": {
@@ -997,7 +998,7 @@
             },
             "hosted": {
                 "order": 21,
-                "display_name": "Migration Hash Manifest Gate (SA326)",
+                "display_name": "Migration Hash Manifest Gate",
                 "check_step_name": "Verify the module migration hash manifest is current"
             },
             "publish": {

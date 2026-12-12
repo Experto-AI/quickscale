@@ -68,12 +68,12 @@ def package_prefix(value: str, module_name: str) -> str | None:
 
 #: The document that declares rule 5's layer table.  The corpus carries its
 #: text so the harness can compare the declared table with ``MODULE_LAYERS``
-#: (SA296 (c)).
+#:.
 CONVENTIONS_DOC_RELATIVE_PATH = Path("docs/technical/module_conventions.md")
 
 #: Core's conventions module, relative to :data:`CORE_PACKAGE`.  The corpus
 #: carries its text so rule 4 reads core's one capability declaration instead
-#: of keeping a second literal (SA296 (d)).
+#: of keeping a second literal.
 CORE_CONVENTIONS_RELATIVE_PATH = Path("runtime") / "conventions.py"
 
 # Rule 5 <-> rule 43: the modules a manifest declares itself to require.
@@ -138,14 +138,14 @@ class Corpus:
     mypy_ini: str
     conventions_text: str = ""
     #: Core's ``runtime/conventions.py`` text, the one authority rule 4's
-    #: capability vocabulary is parsed from (SA296 (d)); empty when the file
+    #: capability vocabulary is parsed from; empty when the file
     #: is absent, which the rule reports as unreadable.
     core_conventions_text: str = ""
     #: Shipped packages beyond core and the CLI (the UI kit, the devtools and
     #: the umbrella package), keyed by repo-relative path.  The ENV-naming
-    #: guard reads them for environment references (SA372 (c)).
+    #: guard reads them for environment references.
     product_files: Mapping[str, str] = field(default_factory=dict)
-    #: Repo tooling populations for the ENV-naming guard (SA372 (c)): the
+    #: Repo tooling populations for the ENV-naming guard: the
     #: GitHub workflows and the root Makefile.  ``script_files`` completes the
     #: tooling population.
     workflow_files: Mapping[str, str] = field(default_factory=dict)

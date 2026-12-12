@@ -19,6 +19,7 @@ import click
 import yaml
 
 from quickscale_core.contracts.module_catalog import MODULE_CATALOG
+from quickscale_cli.commands._development_up_errors import _echo_captured_child_output
 
 
 _MODULE_NAMES = ", ".join(sorted(entry.name for entry in MODULE_CATALOG))
@@ -197,12 +198,14 @@ def list_django_commands(run_exec: Callable[..., None], container_name: str) -> 
         run_exec(container_name, ["python", "manage.py", "help"], capture=True)
     except subprocess.CalledProcessError as error:
         click.secho(
-            "❌ Error: Backend container is not running or manage.py help failed",
+            "❌ Error: Backend container is not running or manage.py help failed "
+            f"(exit code: {error.returncode})",
             fg="red",
             err=True,
         )
+        _echo_captured_child_output(error)
         click.echo("💡 Start the stack with 'quickscale up' and try again.", err=True)
-        raise SystemExit(error.returncode) from error
+        raise SystemExit(1) from error
 
 
 def _help_key(ctx: click.Context) -> str:

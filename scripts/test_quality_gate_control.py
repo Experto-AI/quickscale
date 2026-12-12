@@ -1,5 +1,5 @@
 """
-Control cases for the quality gate in ``check_quality.sh`` (SA243).
+Control cases for the quality gate in ``check_quality.sh``.
 
 Each fixed threshold is pinned on both sides of its line through the real
 checked-in gate script: a fail-column fixture must exit non-zero, and the
@@ -7,7 +7,7 @@ matching warn-column fixture must print and still exit 0.  Synthetic analyzer
 output is injected through stub analyzers controlled by ``QS_*_FIXTURE``
 environment variables, so no real source tree is measured.
 
-The gate's scan scope is pinned too (SA278b): the discovery under test reaches
+The gate's scan scope is pinned too: the discovery under test reaches
 the governance scripts tree through a ``find`` call the stub delegates, and the
 stub ``poetry`` records the analyzer arguments, so a control can assert that
 non-test files under ``scripts/`` are analyzed while their test files are not.
@@ -551,7 +551,7 @@ class TestQualityGateThresholds:
         assert not (quality_output_dir / "quality_gate_status.json").exists()
 
     # ------------------------------------------------------------------
-    # SA278(b): the governance scripts tree is scanned, minus its tests
+    # the governance scripts tree is scanned, minus its tests
     # ------------------------------------------------------------------
 
     def test_scan_includes_scripts_code_and_excludes_script_tests(
@@ -573,7 +573,7 @@ class TestQualityGateThresholds:
         assert "scripts/tests_module_conventions/test_routes.py" not in analyzed
 
     # ------------------------------------------------------------------
-    # SA242: physical-line counting and the exact 799/800 boundary
+    # physical-line counting and the exact 799/800 boundary
     # ------------------------------------------------------------------
 
     def test_large_file_counter_counts_unterminated_final_line(self, tmp_path: Path) -> None:

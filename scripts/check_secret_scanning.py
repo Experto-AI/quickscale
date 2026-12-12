@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """
-Blocking secret-scanning gate for committed credentials (SA202, SA326).
+Blocking secret-scanning gate for committed credentials.
 
 Acquires a checksum-pinned ``gitleaks`` release and scans two surfaces:
 
 * the repository working tree (``gitleaks dir``), and
 * the full commit history reachable from ``HEAD`` (``gitleaks git``), so a
   credential deleted from the tree stays visible.
+
+The gate keeps the download only until the scans finish or fail.
 
 ``scripts/gitleaks.toml`` extends the default ruleset with structural
 exclusions only (generated scratch trees and non-source directories).  Every
@@ -31,6 +33,8 @@ import re
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -127,32 +131,50 @@ def _run(command: list[str]) -> subprocess.CompletedProcess[str]:
         raise GateError(f"could not run {command[0]}: {exc}") from exc
 
 
-def acquire_gitleaks() -> Path:
-    """Return the pinned gitleaks executable from the verified archive cache."""
+@contextmanager
+def acquire_gitleaks() -> Iterator[Path]:
+    """Keep the verified scanner available only inside the acquisition scope."""
     archive_name, expected_sha256 = _asset()
     try:
-        archive_path = _support.acquire_verified_archive(
-            program="gitleaks",
-            version=GITLEAKS_VERSION,
-            archive_name=archive_name,
-            url=f"{GITLEAKS_RELEASE_URL}/{archive_name}",
-            expected_sha256=expected_sha256,
-            user_agent="quickscale-secret-gate/1",
-            timeout=COMMAND_TIMEOUT,
-        )
-        executable = _support.extract_archive_executable(
-            archive_path,
-            Path(tempfile.mkdtemp(prefix="quickscale-gitleaks-")),
-            "gitleaks",
-            program="gitleaks",
-        )
-    except _support.GateError as exc:
-        raise GateError(str(exc)) from exc
-    version = _run([str(executable), "version"]).stdout.strip()
-    match = re.fullmatch(r"v?([0-9]+\.[0-9]+\.[0-9]+)", version)
-    if not match or match.group(1) != GITLEAKS_VERSION:
-        raise GateError(f"unexpected gitleaks version output: {version!r}")
-    return executable
+        directory = tempfile.TemporaryDirectory(prefix="quickscale-gitleaks-")
+    except OSError as exc:
+        raise GateError(f"could not create scanner temporary directory: {exc}") from exc
+    failure: BaseException | None = None
+    try:
+        try:
+            archive_path = _support.acquire_verified_archive(
+                program="gitleaks",
+                version=GITLEAKS_VERSION,
+                archive_name=archive_name,
+                url=f"{GITLEAKS_RELEASE_URL}/{archive_name}",
+                expected_sha256=expected_sha256,
+                user_agent="quickscale-secret-gate/1",
+                timeout=COMMAND_TIMEOUT,
+            )
+            executable = _support.extract_archive_executable(
+                archive_path,
+                Path(directory.name),
+                "gitleaks",
+                program="gitleaks",
+            )
+        except _support.GateError as exc:
+            raise GateError(str(exc)) from exc
+        version = _run([str(executable), "version"]).stdout.strip()
+        match = re.fullmatch(r"v?([0-9]+\.[0-9]+\.[0-9]+)", version)
+        if not match or match.group(1) != GITLEAKS_VERSION:
+            raise GateError(f"unexpected gitleaks version output: {version!r}")
+        yield executable
+    except BaseException as exc:
+        failure = exc
+        raise
+    finally:
+        try:
+            directory.cleanup()
+        except OSError as exc:
+            detail = f"scanner temporary directory cleanup failed: {exc}"
+            if failure is not None:
+                detail = f"{failure}; {detail}"
+            raise GateError(detail) from exc
 
 
 def _run_scan(executable: Path, mode: str, target: Path, config: Path) -> list[dict[str, Any]]:
@@ -374,9 +396,9 @@ def main(argv: list[str] | None = None) -> int:
     target = Path(args[0]) if args else ROOT
     if not target.is_dir():
         raise GateError(f"scan target not found: {target}")
-    executable = acquire_gitleaks()
-    tree_findings = scan(executable, target, CONFIG_PATH)
-    history_findings = scan_history(executable, ROOT, CONFIG_PATH)
+    with acquire_gitleaks() as executable:
+        tree_findings = scan(executable, target, CONFIG_PATH)
+        history_findings = scan_history(executable, ROOT, CONFIG_PATH)
     suppressions = _load_suppressions(SUPPRESSIONS_PATH)
     unsuppressed, stale = adjudicate(
         {"tree": tree_findings, "history": history_findings}, suppressions

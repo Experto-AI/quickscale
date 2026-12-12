@@ -127,7 +127,7 @@ def layer_table_findings(corpus: Corpus) -> list[str]:
 
     Every shipped module has a layer, no layer entry names a module that does
     not ship, and ``MODULE_LAYERS`` agrees with the table module_conventions.md
-    declares (SA296 (c)).  The table is a repository-wide fact, so it is
+    declares.  The table is a repository-wide fact, so it is
     checked once here rather than per module source.
     """
     findings: list[str] = []

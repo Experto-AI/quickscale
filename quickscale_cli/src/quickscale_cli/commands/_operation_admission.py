@@ -1,9 +1,10 @@
-"""One under-lock admission check for project recovery journals.
+"""One under-lock admission check for project recovery records.
 
-Apply and update each keep a recovery record: the apply recovery ledger
-(``.quickscale/apply-recovery.yml``) and the update journal
-(``.quickscale/update-journal.yml``).  Either record means a project mutation
-is unfinished, so a sibling command must not start while it is present.
+Apply, update and removal each keep a recovery record: the apply recovery
+ledger (``.quickscale/apply-recovery.yml``), the update journal
+(``.quickscale/update-journal.yml``) and the removal recovery record
+(``.quickscale/remove-recovery/record.yml``).  Any record means a project
+mutation is unfinished, so a sibling command must not start while it is present.
 
 Callers invoke :func:`enforce_project_admission` only after acquiring the
 shared ``.quickscale/state.lock``.  The check then re-reads the existing
@@ -11,11 +12,13 @@ record formats under that lock, closing the preflight-to-lock window instead
 of trusting a presence check taken before the lock.
 
 The owner of a record is allowed through: ``apply`` ignores the apply ledger
-(its own intent gate checks it), and ``update`` ignores the update journal
-(its own resume loads it).  ``deploy`` owns neither record, so it refuses
-either one before its adoption write or remote effects.  A malformed sibling
-record refuses the run rather than being treated as absent, so a changed or
-unreadable intent never passes.
+(its own intent gate checks it), ``update`` ignores the update journal (its own
+resume loads it), and a removal retry for the recorded module ignores that
+module's removal record (``remove_command`` continues it).  ``deploy`` owns no
+record and refuses all three.  ``remove`` refuses the update journal and the
+apply ledger, and refuses another module's removal record.  A malformed
+sibling record refuses the run rather than being treated as absent, so a
+changed or unreadable intent never passes.
 """
 
 from __future__ import annotations
@@ -27,6 +30,7 @@ from pathlib import Path
 import click
 
 import quickscale_cli.commands._module_update_journal as _module_update_journal
+import quickscale_cli.commands._remove_recovery as _remove_recovery
 import quickscale_cli.commands._state as _state
 import quickscale_core.apply as _apply
 
@@ -116,88 +120,143 @@ def pending_apply_recovery(project_path: Path) -> _apply.RecoveryLedger | None:
     return ledger
 
 
-def enforce_project_admission(project_path: Path, *, operation: str) -> None:
+def pending_remove_recovery(
+    project_path: Path,
+) -> _remove_recovery.RemovalRecord | None:
+    """Return the validated pending removal record, or ``None``.
+
+    Raises:
+        AdmissionError: When the store or record exists but cannot be read.
+    """
+    try:
+        return _remove_recovery.load_record(project_path)
+    except _remove_recovery.RemovalRecoveryError as error:
+        raise AdmissionError(
+            "Failed to load .quickscale/remove-recovery/record.yml: "
+            f"{error} Reconcile the removal before another project operation."
+        ) from error
+
+
+def _refuse_pending_removal(
+    project_path: Path,
+    *,
+    operation: str,
+    module: str | None,
+) -> None:
+    """Refuse *operation* while a removal record it does not own is pending."""
+    try:
+        record = pending_remove_recovery(project_path)
+    except AdmissionError as error:
+        raise click.ClickException(
+            "An interrupted removal is pending, but its recovery record could "
+            f"not be read. {error} Finish or reconcile the removal before "
+            f"{operation}."
+        ) from error
+    if record is None:
+        return
+    if operation == "remove" and module is not None and record.module == module:
+        return
+    if operation == "remove":
+        raise click.ClickException(
+            f"An interrupted removal of module {record.module!r} is pending. "
+            "Retry that removal to continue it, or reconcile "
+            ".quickscale/remove-recovery before removing a different module."
+        )
+    raise click.ClickException(
+        f"An interrupted removal of module {record.module!r} is pending. "
+        f"Retry that removal to finish or roll it back before {operation}."
+    )
+
+
+def _refuse_pending_journal(
+    project_path: Path,
+    *,
+    operation: str,
+) -> None:
+    """Refuse *operation* while an update journal the operation does not own exists."""
+    try:
+        journal = pending_update_journal(project_path)
+    except AdmissionError as error:
+        raise click.ClickException(
+            "An interrupted module update is pending, but its journal could "
+            f"not be read. {error} Run 'quickscale update' after fixing the "
+            f"journal, or remove it before {operation}."
+        ) from error
+    if journal is not None:
+        raise click.ClickException(
+            "An interrupted module update is pending. Run 'quickscale update' "  # noqa: S608 - operator diagnostic text, not SQL
+            "to restore or finish the recorded module set before "
+            f"{operation}."
+        )
+
+
+def _refuse_pending_apply(
+    project_path: Path,
+    *,
+    operation: str,
+) -> None:
+    """Refuse *operation* while an apply recovery ledger the operation does not own exists."""
+    try:
+        ledger = pending_apply_recovery(project_path)
+    except AdmissionError as error:
+        raise click.ClickException(
+            "An interrupted apply is pending, but its recovery ledger could "
+            f"not be read. {error} Run 'quickscale apply' after fixing or "
+            f"clearing the ledger, or remove it before {operation}."
+        ) from error
+    if ledger is not None:
+        raise click.ClickException(
+            "An interrupted apply is pending. Run 'quickscale apply' to resume "
+            f"or finish it before {operation}. If it cannot be resumed, review "
+            "the project and run 'quickscale apply --discard-recovery' to "
+            "remove only the recovery pointer."
+        )
+
+
+def enforce_project_admission(
+    project_path: Path,
+    *,
+    operation: str,
+    module: str | None = None,
+) -> None:
     """Refuse *operation* while a sibling command's record is unresolved.
 
     Call this while holding the shared ``.quickscale/state.lock``.  The owner
     of a record is allowed through: ``apply`` ignores the apply ledger,
-    ``update`` ignores the update journal, and ``deploy`` refuses either
-    record because it owns neither.
+    ``update`` ignores the update journal, a removal retry for the recorded
+    module ignores its removal record, and ``deploy`` refuses every record it
+    does not own.
 
     Args:
         project_path: Root of the generated project.
-        operation: ``"apply"``, ``"update"`` or ``"deploy"``.
+        operation: ``"apply"``, ``"update"``, ``"remove"`` or ``"deploy"``.
+        module: The module a removal retry names, when *operation* is
+            ``"remove"``.
 
     Raises:
         click.ClickException: When a sibling record is pending or unreadable.
         ValueError: For an operation outside the admission contract.
     """
     if operation == "deploy":
-        try:
-            journal = pending_update_journal(project_path)
-        except AdmissionError as error:
-            raise click.ClickException(
-                "An interrupted module update is pending, but its journal "
-                f"could not be read. {error} Run 'quickscale update' after "
-                "fixing the journal, or remove it before deploying."
-            ) from error
-        if journal is not None:
-            raise click.ClickException(
-                "An interrupted module update is pending. Run "
-                "'quickscale update' to restore or finish the recorded module "
-                "set before deploying."
-            )
-        try:
-            ledger = pending_apply_recovery(project_path)
-        except AdmissionError as error:
-            raise click.ClickException(
-                "An interrupted apply is pending, but its recovery ledger "
-                f"could not be read. {error} Run 'quickscale apply' after "
-                "fixing or clearing the ledger, or remove it before deploying."
-            ) from error
-        if ledger is not None:
-            raise click.ClickException(
-                "An interrupted apply is pending. Run 'quickscale apply' to "
-                "resume or finish it before deploying. If it cannot be "
-                "resumed, review the project and run "
-                "'quickscale apply --discard-recovery' to remove only the "
-                "recovery pointer."
-            )
+        _refuse_pending_journal(project_path, operation="deploying")
+        _refuse_pending_apply(project_path, operation="deploying")
+        _refuse_pending_removal(project_path, operation="deploy", module=None)
         return
 
-    try:
-        if operation == "apply":
-            if pending_update_journal(project_path) is not None:
-                raise click.ClickException(
-                    "An interrupted module update is pending. Run "
-                    "'quickscale update' to restore or finish the recorded "
-                    "module set before applying."
-                )
-            return
+    if operation == "apply":
+        _refuse_pending_journal(project_path, operation="applying")
+        _refuse_pending_removal(project_path, operation="apply", module=None)
+        return
 
-        if operation == "update":
-            if pending_apply_recovery(project_path) is not None:
-                raise click.ClickException(
-                    "An interrupted apply is pending. Run 'quickscale apply' "
-                    "to resume or finish it before updating modules. If it "
-                    "cannot be resumed, review the project and run "
-                    "'quickscale apply --discard-recovery' to remove only the "
-                    "recovery pointer."
-                )
-            return
-    except AdmissionError as error:
-        if operation == "apply":
-            raise click.ClickException(
-                "An interrupted module update is pending, but its journal "
-                f"could not be read. {error} Run 'quickscale update' after "
-                "fixing the journal, or remove it before another project "
-                "operation."
-            ) from error
-        raise click.ClickException(
-            "An interrupted apply is pending, but its recovery ledger could "
-            f"not be read. {error} Run 'quickscale apply' after fixing or "
-            "clearing the ledger, or remove it before another project "
-            "operation."
-        ) from error
+    if operation == "update":
+        _refuse_pending_apply(project_path, operation="updating modules")
+        _refuse_pending_removal(project_path, operation="update", module=None)
+        return
+
+    if operation == "remove":
+        _refuse_pending_journal(project_path, operation="removing modules")
+        _refuse_pending_apply(project_path, operation="removing modules")
+        _refuse_pending_removal(project_path, operation="remove", module=module)
+        return
 
     raise ValueError(f"Unsupported project operation for admission: {operation!r}")

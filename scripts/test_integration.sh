@@ -45,7 +45,7 @@ if [ -n "$BACKUPS_COVERAGE_HANDOFF_DIR" ]; then
 fi
 
 # ---------------------------------------------------------------------------
-# SA76 — Ticketed quarantine for known integration-gate failures
+# Known-failure quarantine for known integration-gate failures
 # ---------------------------------------------------------------------------
 # Each entry maps a module name to its owning ticket. When a module is
 # quarantined, its test failures are excluded from the exit code and its
@@ -78,7 +78,7 @@ cleanup_temp_files() {
 
 trap cleanup_temp_files EXIT
 
-# SA91 — INT/TERM/HUP signal cleanup: terminate worker subprocess trees,
+# INT/TERM/HUP signal cleanup: terminate worker subprocess trees,
 # reap workers, then clean temp files.  The EXIT trap handles the common
 # cleanup path; these signal traps add worker-tree termination before exit.
 trap '_handle_worker_signal TERM 143' TERM
@@ -177,8 +177,13 @@ persist_module_coverage_xml() {
       ;;
   esac
 
-  local target_path="quickscale_modules/${mod_name}/coverage.xml"
-  if [ -n "$target_path" ] && [ -f "$coverage_xml" ]; then
+  # The report root is overridable for hermetic controls; the default is the
+  # module tree. A missing or empty report carries no evidence; never publish an
+  # empty file over an existing report.
+  local report_root="${_QS_COVERAGE_REPORT_DIR:-quickscale_modules}"
+  local target_path="${report_root}/${mod_name}/coverage.xml"
+  if [ -n "$target_path" ] && [ -s "$coverage_xml" ]; then
+    mkdir -p "$(dirname "$target_path")"
     cp "$coverage_xml" "$target_path"
   fi
 }
@@ -195,7 +200,8 @@ show_help() {
   echo "  _QS_TEST_MODULE        Limit the run to quickscale_modules/<name>. Skips the"
   echo "                        cross-module coverage-mean gate (a single module's"
   echo "                        coverage is not representative of the repo mean);"
-  echo "                        the per-file 80% floor still applies."
+  echo "                        an unfocused run keeps the per-file 80% floor; a"
+  echo "                        focused K=/ARGS= run disables coverage measurement."
   echo "  _QS_INTEGRATION_JOBS   Concurrency limit for module test workers."
   echo "                        0 or unset = unlimited (all eligible modules run concurrently)."
   echo "                        1 = serial (one module at a time)."
@@ -205,6 +211,8 @@ show_help() {
   echo "  Worker counts          An unfocused run uses a module's declared pytest-xdist"
   echo "                        count from scripts/integration_workers.toml; every other"
   echo "                        module, and every focused run, defaults to one worker."
+  echo ""
+  echo "  PYTEST_ADDOPTS         Ignored; pass pytest flags after \`--\`."
   echo ""
   echo "Required environment (PostgreSQL 18):"
   echo "  - A validated lease from provision_ci_postgres.sh"
@@ -233,6 +241,27 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+COLLECT_ONLY=false
+for arg in "${PYTEST_EXTRA_ARGS[@]}"; do
+  case "$arg" in
+    --version|--help|-h)
+      echo "Error: informational pytest flags (--version, --help) are not a test run." >&2
+      exit 1
+      ;;
+    --setup-plan|--setup-only)
+      echo "Error: non-executing pytest modes (--setup-plan, --setup-only) are not a test run." >&2
+      exit 1
+      ;;
+    --collect-only|--collectonly|--co)
+      COLLECT_ONLY=true
+      ;;
+  esac
+done
+
+# The runner owns the pytest invocation; inherited PYTEST_ADDOPTS could change
+# collection, execution or reporting without appearing in the caller's args.
+unset PYTEST_ADDOPTS
 
 # Hosted workflows run the restricted helper profile against their PostgreSQL
 # service container. Local calls must enter through the repository authority;
@@ -382,10 +411,18 @@ run_pytest_stage() {
     --tb=long
     -ra
     -o "addopts="
-    "--cov=${coverage_target}"
-    "--cov-report=xml:${coverage_xml}"
-    --cov-fail-under=0
   )
+
+  if [ "${_QS_SKIP_COVERAGE_GATE:-}" = "1" ]; then
+    # Focused/subset diagnostics are not a coverage measurement.
+    shared_args+=(--no-cov)
+  else
+    shared_args+=(
+      "--cov=${coverage_target}"
+      "--cov-report=xml:${coverage_xml}"
+      --cov-fail-under=0
+    )
+  fi
 
   if [ "$include_html_report" = true ]; then
     shared_args+=(--cov-report=html)
@@ -399,52 +436,107 @@ run_pytest_stage() {
     --cov-report=term-missing
   )
 
+  local collected=0
+  local collect_failed=0
+  local collect_unavailable=0
+  if [ "${_QS_REQUIRE_TESTS:-}" = "1" ] || [ "${_QS_REQUIRE_ANY_TESTS:-}" = "1" ]; then
+    # A focused run must prove it collected a test: pytest can exit 0 before
+    # collection (for example an informational invocation). This controlled
+    # collect-only pass is the positive evidence: pytest exits 0 only when a
+    # test is collected. Caller-owned reporting and collection flags are
+    # excluded so they cannot hide or replace the count.
+    local -a collect_args=()
+    mapfile -t collect_args < <(qs_filter_pytest_args collection "${PYTEST_EXTRA_ARGS[@]}")
+    local collect_log
+    collect_log="$(mktemp)"
+    set +e
+    "${stage_cmd[@]}" --collect-only -q "${collect_args[@]}" -o "addopts=" --color=no > "$collect_log" 2>&1
+    local collect_exit=$?
+    set -e
+    if [ "$collect_exit" -eq 0 ] && grep -Eq '^[0-9]+(/[0-9]+)? tests? collected' "$collect_log"; then
+      collected=1
+    elif [ "$collect_exit" -eq 0 ]; then
+      collect_unavailable=1
+      if [ -n "${_QS_COLLECT_FAILED_MARKER:-}" ]; then
+        : > "$_QS_COLLECT_FAILED_MARKER"
+      fi
+      echo "  → Focused collection reported no count evidence for ${stage_name}." >&2
+    elif [ "$collect_exit" -ne 5 ]; then
+      collect_failed=1
+      if [ -n "${_QS_COLLECT_FAILED_MARKER:-}" ]; then
+        : > "$_QS_COLLECT_FAILED_MARKER"
+      fi
+      echo "  → Focused collection failed for ${stage_name} (exit ${collect_exit})." >&2
+    fi
+    rm -f "$collect_log"
+  fi
+
+  local -a exec_args=("${PYTEST_EXTRA_ARGS[@]}")
+  if [ "${_QS_SKIP_COVERAGE_GATE:-}" = "1" ]; then
+    # One focused-coverage policy: the runner owns coverage, so caller coverage
+    # flags cannot conflict with the injected --no-cov under warnings-as-errors.
+    mapfile -t exec_args < <(qs_filter_pytest_args coverage "${PYTEST_EXTRA_ARGS[@]}")
+  fi
+
   if [ "$SHOW_FULL_OUTPUT" = true ]; then
     set +e
-    "${stage_cmd[@]}" "${shared_args[@]}" "${full_args[@]}" "${PYTEST_EXTRA_ARGS[@]}"
+    "${stage_cmd[@]}" "${shared_args[@]}" "${full_args[@]}" "${exec_args[@]}"
     stage_exit=$?
     set -e
   else
     set +e
-    "${stage_cmd[@]}" "${shared_args[@]}" "${quiet_args[@]}" "${PYTEST_EXTRA_ARGS[@]}" 2>&1 | tee "$run_log"
+    "${stage_cmd[@]}" "${shared_args[@]}" "${quiet_args[@]}" "${exec_args[@]}" 2>&1 | tee "$run_log"
     stage_exit=${PIPESTATUS[0]}
     set -e
   fi
 
-  # Subset runs (_QS_SKIP_COVERAGE_GATE=1, e.g. `make test-bypassrls -- -m bypass_rls`)
-  # legitimately match zero tests in modules that have none of the selected marker.
-  # pytest exits 5 ("no tests collected") there; treat that as success, not failure.
-  if [ "${_QS_SKIP_COVERAGE_GATE:-}" = "1" ] && [ "$stage_exit" -eq 5 ]; then
-    stage_exit=0
-  fi
-
-  local coverage_pct
-  coverage_pct="$(extract_coverage_percent "$coverage_xml" || true)"
-  persist_module_coverage_xml "$stage_name" "$coverage_xml"
-  if [ -n "$coverage_pct" ] && [ -z "$quarantine_ticket" ]; then
-    printf '%s|%s\n' "$stage_name" "$coverage_pct" >> "$COVERAGE_RESULTS_FILE"
-  fi
-
-  set +e
-  run_repo_tool coverage report -m --fail-under=0 > "$coverage_report"
-  coverage_report_exit=$?
-  set -e
-
-  if [ $coverage_report_exit -eq 0 ]; then
-    local low_coverage_lines
-    low_coverage_lines="$(extract_low_coverage_lines "$coverage_report")"
-    if [ -n "$low_coverage_lines" ]; then
-      coverage_policy_exit=1
-      echo "  → Files below ${FILE_COVERAGE_THRESHOLD}% coverage:"
-      printf '%s\n' "$low_coverage_lines"
-    fi
-  fi
-
-  if [ -n "$coverage_pct" ]; then
-    if [ -n "$quarantine_ticket" ]; then
-      echo "  → ${stage_name} coverage recorded: ${coverage_pct}% (quarantined — ${quarantine_ticket})"
+  # Subset runs legitimately match zero tests in modules that have none of the
+  # selected marker; a single-module focused run needs the collect-only pass's
+  # positive evidence. The shared helper owns the exit-5 decision.
+  stage_exit="$(qs_subset_exit_status "$stage_exit")"
+  if [ "${_QS_REQUIRE_TESTS:-}" = "1" ] && [ "$collected" -eq 0 ]; then
+    if [ "$collect_failed" -eq 1 ]; then
+      echo "  → Focused collection did not complete for the single-module selection." >&2
+    elif [ "$collect_unavailable" -eq 1 ]; then
+      echo "  → Focused collection reported no count evidence for the single-module selection." >&2
     else
-      echo "  → ${stage_name} coverage recorded: ${coverage_pct}%"
+      echo "  → No test was collected for the focused single-module selection." >&2
+    fi
+    stage_exit=1
+  fi
+  if [ "$collected" -gt 0 ] && [ -n "${_QS_TESTS_COLLECTED_MARKER:-}" ]; then
+    : > "$_QS_TESTS_COLLECTED_MARKER"
+  fi
+
+  local coverage_pct=""
+  if [ "${_QS_SKIP_COVERAGE_GATE:-}" != "1" ]; then
+    coverage_pct="$(extract_coverage_percent "$coverage_xml" || true)"
+    persist_module_coverage_xml "$stage_name" "$coverage_xml"
+    if [ -n "$coverage_pct" ] && [ -z "$quarantine_ticket" ]; then
+      printf '%s|%s\n' "$stage_name" "$coverage_pct" >> "$COVERAGE_RESULTS_FILE"
+    fi
+
+    set +e
+    run_repo_tool coverage report -m --fail-under=0 > "$coverage_report"
+    coverage_report_exit=$?
+    set -e
+
+    if [ $coverage_report_exit -eq 0 ]; then
+      local low_coverage_lines
+      low_coverage_lines="$(extract_low_coverage_lines "$coverage_report")"
+      if [ -n "$low_coverage_lines" ]; then
+        coverage_policy_exit=1
+        echo "  → Files below ${FILE_COVERAGE_THRESHOLD}% coverage:"
+        printf '%s\n' "$low_coverage_lines"
+      fi
+    fi
+
+    if [ -n "$coverage_pct" ]; then
+      if [ -n "$quarantine_ticket" ]; then
+        echo "  → ${stage_name} coverage recorded: ${coverage_pct}% (quarantined — ${quarantine_ticket})"
+      else
+        echo "  → ${stage_name} coverage recorded: ${coverage_pct}%"
+      fi
     fi
   fi
 
@@ -560,7 +652,7 @@ EXIT_CODE=0
 
 # Print quarantine banner if any modules are quarantined
 if [ ${#QUARANTINE_TICKETS[@]} -gt 0 ]; then
-  echo "🔒 SA76 quarantine active — known failures excluded from gate."
+  echo "🔒 Known-failure quarantine active — known failures excluded from gate."
   for mod_name in "${!QUARANTINE_TICKETS[@]}"; do
     echo "     ${mod_name}: ${QUARANTINE_TICKETS[$mod_name]}"
   done
@@ -573,11 +665,11 @@ echo "📦 Testing quickscale_modules..."
 # PYTHONPATH keeps the current module root first and adds sibling module src dirs
 # so cross-module imports like notifications -> forms resolve during bootstrap.
 #
-# NOTE: No blanket QS_ALLOW_BYPASSRLS=1 here — the SA58 boot guard
-# stays active against the NOBYPASSRLS role.  Set the SA14.4 hatch explicitly
+# NOTE: No blanket QS_ALLOW_BYPASSRLS=1 here — the boot guard
+# stays active against the NOBYPASSRLS role.  Set the bypass hatch explicitly
 # per-suite when BYPASSRLS-dependent tests need to run.
 if [ -d "quickscale_modules" ]; then
-  # Parse _QS_INTEGRATION_JOBS concurrency setting (SA91).
+  # Parse _QS_INTEGRATION_JOBS concurrency setting.
   #   0 or unset = unlimited (all eligible modules run concurrently)
   #   positive N = bound to N concurrent workers
   #   1 = effectively serial, still through the same worker subshell path
@@ -589,7 +681,7 @@ if [ -d "quickscale_modules" ]; then
     exit 1
   }
 
-  # Create temp directory for per-worker state (SA91 — parallel execution)
+  # Create temp directory for per-worker state (parallel execution)
   WORKER_TEMP_DIR="$(mktemp -d)"
   declare -a WORKER_PIDS=()
   declare -a WORKER_NAMES=()
@@ -680,6 +772,8 @@ if [ -d "quickscale_modules" ]; then
           # so concurrent coverage-append writes and .coverage data file
           # access do not collide across workers.
           COVERAGE_RESULTS_FILE="$worker_results"
+          _QS_TESTS_COLLECTED_MARKER="$WORKER_TEMP_DIR/collected_${mod_name}"
+          _QS_COLLECT_FAILED_MARKER="$WORKER_TEMP_DIR/collect_failed_${mod_name}"
           # COVERAGE_FILE must be exported so that coverage.py (run as a
           # subprocess via pytest-cov and the `coverage report` command)
           # reads it from os.environ rather than defaulting to the shared
@@ -715,6 +809,32 @@ if [ -d "quickscale_modules" ]; then
   # Wait for remaining workers and capture exit codes
   _qs_join_workers || EXIT_CODE=1
 
+  # An all-module focused run must match at least one test somewhere; a module
+  # with no match is fine when another module collected one. Iterate the literal
+  # directory so a TMPDIR containing glob metacharacters cannot hide a marker.
+  any_collected=false
+  for marker in "$WORKER_TEMP_DIR"/collected_*; do
+    if [ -e "$marker" ]; then
+      any_collected=true
+      break
+    fi
+  done
+  any_collect_failed=false
+  for marker in "$WORKER_TEMP_DIR"/collect_failed_*; do
+    if [ -e "$marker" ]; then
+      any_collect_failed=true
+      break
+    fi
+  done
+  if [ "${_QS_REQUIRE_ANY_TESTS:-}" = "1" ] && [ "$any_collected" = false ]; then
+    if [ "$any_collect_failed" = true ]; then
+      echo "Error: focused collection failed in at least one module; the selection was not evaluated." >&2
+    else
+      echo "Error: the focused selection matched no tests in any module." >&2
+    fi
+    EXIT_CODE=1
+  fi
+
   # The coverage stage's single backups run feeds this stage's mean and floor.
   if [ "$BACKUPS_COVERAGE_HANDOFF" = true ]; then
     if [ -z "${_QS_TEST_MODULE:-}" ] || [ "$_QS_TEST_MODULE" = "backups" ]; then
@@ -745,7 +865,11 @@ fi
 
 echo ""
 if [ $EXIT_CODE -eq 0 ]; then
-  echo "✅ Integration tests passed!"
+  if [ "$COLLECT_ONLY" = true ]; then
+    echo "✅ Integration test collection passed (no tests executed)."
+  else
+    echo "✅ Integration tests passed!"
+  fi
 else
   echo "❌ Some integration tests failed!"
   exit $EXIT_CODE

@@ -8,13 +8,11 @@
 React islands. The proposal that led here, the options weighed, and the open work live in the
 planning doc; this file holds only rules someone can violate.
 
-**Scope and transition:** these rules bind every Django template and every island that a change
-adds or edits, from the release that ships `quickscale_ui` (planning step 4); until then they bind
-new templates only where the kit already provides the component. The rules about behavior
-libraries, island runtime, and module stylesheets bind from 2026-11-07. Which pages are templates and where React runs is decided in
-§[Frontend Rendering Decisions](decisions.md#frontend-rendering-decisions). Existing
-templates, module stylesheets, and SPA pages that break these rules are known gaps: audits report
-them as findings, and the migration release removes them.
+**Scope:** these rules bind every Django template and island a change adds or edits. The kit
+and SPA retirement are present in the prepared v0.90.0 candidate; existing project-owned files
+require manual adoption. The rules about behavior libraries, island runtime, and module
+stylesheets bind from 2026-11-07. See the
+§[Frontend Rendering Decisions](decisions.md#frontend-rendering-decisions).
 
 ## The QuickScale UI kit {#ui-kit}
 

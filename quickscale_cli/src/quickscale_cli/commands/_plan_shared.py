@@ -6,6 +6,7 @@ rule 28), so existing import paths and test patch targets keep working.
 """
 
 import os
+import shlex
 import stat
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -21,6 +22,15 @@ import click
 import quickscale_cli.commands._config_write as _config_write
 import quickscale_cli.commands.interaction as _interaction
 import quickscale_cli.commands.module_config as _module_config
+
+
+def _format_apply_command(config_path: Path, *, from_dir: Path | None = None) -> str:
+    """Format a POSIX shell invocation for the config just saved."""
+    if config_path.absolute() == (from_dir or Path.cwd()) / "quickscale.yml":
+        return "quickscale apply"
+    argument = str(config_path)
+    separator = "-- " if argument.startswith("-") else ""
+    return f"quickscale apply {separator}{shlex.quote(argument)}"
 
 
 class _ConfigSourceSnapshot(NamedTuple):

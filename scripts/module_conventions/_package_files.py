@@ -115,7 +115,7 @@ RULE_11_ONE_OFF_FILES = ("contracts.py", "helpers.py", "constants.py")
 
 RULE_11_REQUIRED_TESTS = ("test_apps.py", "test_services.py")
 
-# Rule 18's shared test support (SA293 (b)): every module's tests adopt core's
+# Rule 18's shared test support: every module's tests adopt core's
 # test-settings base and conftest plugin.
 TEST_SETTINGS_BASE_REL = "testing/settings.py"
 TEST_PLUGIN_REL = "testing/pytest_plugin.py"

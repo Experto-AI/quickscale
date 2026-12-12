@@ -4,6 +4,8 @@ import json
 import os
 import shutil
 import subprocess
+import sys
+import time
 from pathlib import Path
 from unittest.mock import Mock, patch
 import uuid
@@ -874,8 +876,16 @@ class TestUpCommandExtended:
 
     @staticmethod
     def _invoke_up_with_patched_steps(**overrides):
-        """Invoke up with its external steps isolated for error-path tests."""
+        """Invoke up with its external steps isolated for error-path tests.
+
+        The namespace admission reads the user's Compose owner cache and probes
+        Docker for a checkout witness or an established target, so the
+        invocation gets a throwaway home and an explicitly vacant namespace with
+        no established target; otherwise another checkout's record or the host
+        daemon changes the outcome.
+        """
         from contextlib import ExitStack
+        import tempfile
 
         targets = {
             "_validate_theme_preflight_for_up": Mock(),
@@ -891,7 +901,20 @@ class TestUpCommandExtended:
             "_run_up_services": Mock(),
         }
         targets.update(overrides)
-        with ExitStack() as stack:
+        with ExitStack() as stack, tempfile.TemporaryDirectory() as home:
+            stack.enter_context(patch.dict(os.environ, {"HOME": home}))
+            stack.enter_context(
+                patch(
+                    "quickscale_cli.utils._docker_ownership.namespace_witness",
+                    return_value=(None, None),
+                )
+            )
+            stack.enter_context(
+                patch(
+                    "quickscale_cli.utils._docker_ownership.established_target_conflict",
+                    return_value=None,
+                )
+            )
             for name, replacement in targets.items():
                 stack.enter_context(
                     patch(
@@ -3125,8 +3148,8 @@ class TestDownTeardownModel:
 class TestShellCommandExtended:
     """Extended tests for shell command"""
 
-    def test_shell_non_1_error(self):
-        """Test shell when container returns non-1 error code"""
+    def test_shell_non_1_error_is_a_command_failure(self):
+        """A child that exits 2 is a command failure, not a usage error"""
         runner = CliRunner()
 
         with patch(
@@ -3143,11 +3166,14 @@ class TestShellCommandExtended:
                 ):
                     with patch(
                         "subprocess.run",
-                        side_effect=subprocess.CalledProcessError(2, "docker"),
+                        side_effect=subprocess.CalledProcessError(
+                            2, "docker", stderr="child failed"
+                        ),
                     ):
                         result = runner.invoke(shell)
-                        assert result.exit_code == 2
-                        assert "Command failed" in result.output
+                        assert result.exit_code == 1
+                        assert "Command failed (exit code: 2)" in result.output
+                        assert "child failed" in result.output
 
 
 # ============================================================================
@@ -3234,3 +3260,444 @@ class TestLogsAndPsExtended:
                     ):
                         result = runner.invoke(ps_cmd)
                         assert result.exit_code == 1
+
+
+# ============================================================================
+# Development child-failure contract
+# ============================================================================
+
+
+class TestDevelopmentChildFailureContract:
+    """The shell/manage exit contract for child failures and usage errors."""
+
+    @patch(
+        "quickscale_cli.commands.development_commands.get_backend_container_name",
+        return_value="backend",
+    )
+    @patch(
+        "quickscale_cli.commands.development_commands.is_docker_running",
+        return_value=True,
+    )
+    @patch(
+        "quickscale_cli.commands.development_commands.is_in_quickscale_project",
+        return_value=True,
+    )
+    def test_shell_usage_error_exits_two(
+        self, mock_in_project, mock_docker, mock_container
+    ):
+        """A QuickScale usage error keeps the reserved usage status."""
+        result = CliRunner().invoke(shell, ["--no-such-option"])
+
+        assert result.exit_code == 2
+        assert "No such option" in result.output
+
+    @patch(
+        "quickscale_cli.commands.development_commands.get_backend_container_name",
+        return_value="backend",
+    )
+    @patch(
+        "quickscale_cli.commands.development_commands.is_docker_running",
+        return_value=True,
+    )
+    @patch(
+        "quickscale_cli.commands.development_commands.is_in_quickscale_project",
+        return_value=True,
+    )
+    @patch("subprocess.run")
+    def test_shell_captured_failure_is_redacted_and_shown_once(
+        self, mock_run, mock_in_project, mock_docker, mock_container
+    ):
+        """Captured child output is shown once with the shared redaction."""
+        mock_run.side_effect = subprocess.CalledProcessError(
+            1,
+            ["docker", "exec"],
+            output="child-out\n",
+            stderr=(
+                "failed for alice@example.com at "
+                "https://example.com/reset/abc123def456ghi789jkl"
+            ),
+        )
+
+        result = CliRunner().invoke(shell, ["-c", "false"])
+
+        assert result.exit_code == 1
+        assert result.output.count("child-out") == 1
+        assert "alice@example.com" not in result.output
+        assert "<email>" in result.output
+        assert "/reset/<redacted>" in result.output
+
+    @patch(
+        "quickscale_cli.commands.development_commands.get_backend_container_name",
+        return_value="backend",
+    )
+    @patch(
+        "quickscale_cli.commands.development_commands.is_docker_running",
+        return_value=True,
+    )
+    @patch(
+        "quickscale_cli.commands.development_commands.is_in_quickscale_project",
+        return_value=True,
+    )
+    @patch("subprocess.run")
+    def test_shell_streamed_failure_prints_no_captured_output(
+        self, mock_run, mock_in_project, mock_docker, mock_container
+    ):
+        """A streamed child leaves nothing for the wrapper to repeat."""
+        mock_run.side_effect = subprocess.CalledProcessError(1, ["docker", "exec"])
+
+        result = CliRunner().invoke(shell)
+
+        assert result.exit_code == 1
+        assert "Command failed (exit code: 1)" in result.output
+        assert result.stdout == ""
+
+    @patch(
+        "quickscale_cli.commands.development_commands.get_backend_container_name",
+        return_value="backend",
+    )
+    @patch(
+        "quickscale_cli.commands.development_commands.is_docker_running",
+        return_value=True,
+    )
+    @patch(
+        "quickscale_cli.commands.development_commands.is_in_quickscale_project",
+        return_value=True,
+    )
+    @patch(
+        "quickscale_cli.commands.development_commands._run_docker_exec_command",
+        side_effect=KeyboardInterrupt,
+    )
+    def test_shell_interactive_interrupt_keeps_the_existing_status(
+        self, mock_exec, mock_in_project, mock_docker, mock_container
+    ):
+        """Leaving an interactive shell is its existing normal exit."""
+        result = CliRunner().invoke(shell)
+
+        assert result.exit_code == 0
+        assert "Exited shell" in result.output
+
+    @patch(
+        "quickscale_cli.commands.development_commands.get_backend_container_name",
+        return_value="backend",
+    )
+    @patch(
+        "quickscale_cli.commands.development_commands.is_docker_running",
+        return_value=True,
+    )
+    @patch(
+        "quickscale_cli.commands.development_commands.is_in_quickscale_project",
+        return_value=True,
+    )
+    @patch("quickscale_cli.commands.development_commands._run_docker_exec_command")
+    def test_manage_child_exit_two_is_a_command_failure(
+        self, mock_exec, mock_in_project, mock_docker, mock_container
+    ):
+        """A failed Django command reports its status and exits one."""
+        mock_exec.side_effect = subprocess.CalledProcessError(
+            2, ["docker", "exec"], stderr="django command failed"
+        )
+
+        result = CliRunner().invoke(manage, ["migrate"])
+
+        assert result.exit_code == 1
+        assert "Command failed (exit code: 2)" in result.output
+        assert "django command failed" in result.output
+
+    @patch(
+        "quickscale_cli.commands.development_commands.get_backend_container_name",
+        return_value="backend",
+    )
+    @patch(
+        "quickscale_cli.commands.development_commands.is_docker_running",
+        return_value=True,
+    )
+    @patch(
+        "quickscale_cli.commands.development_commands.is_in_quickscale_project",
+        return_value=True,
+    )
+    @patch("quickscale_cli.commands.development_commands._run_docker_exec_command")
+    def test_manage_captured_failure_is_redacted_and_shown_once(
+        self, mock_exec, mock_in_project, mock_docker, mock_container
+    ):
+        """manage shows captured output once with the shared redaction."""
+        mock_exec.side_effect = subprocess.CalledProcessError(
+            1,
+            ["docker", "exec"],
+            output="child-out\n",
+            stderr="failed for alice@example.com",
+        )
+
+        result = CliRunner().invoke(manage, ["migrate"])
+
+        assert result.exit_code == 1
+        assert result.output.count("child-out") == 1
+        assert "alice@example.com" not in result.output
+        assert "<email>" in result.output
+
+    def test_manage_help_interrupt_exits_one_thirty(
+        self,
+    ):
+        """The help listing keeps manage's interruption convention."""
+        result = self._invoke_manage_help_with(side_effect=KeyboardInterrupt)
+
+        assert result.exit_code == 130
+        assert "Interrupted by user" in result.output
+
+    @staticmethod
+    def _invoke_manage_help_with(*, side_effect):
+        from quickscale_cli.commands.development_commands import manage as manage_cmd
+
+        with patch(
+            "quickscale_cli.commands.development_commands.is_in_quickscale_project",
+            return_value=True,
+        ):
+            with patch(
+                "quickscale_cli.commands.development_commands.is_docker_running",
+                return_value=True,
+            ):
+                with patch(
+                    "quickscale_cli.commands.development_commands.get_backend_container_name",
+                    return_value="backend",
+                ):
+                    with patch(
+                        "quickscale_cli.commands.development_commands._run_docker_exec_command",
+                        side_effect=side_effect,
+                    ):
+                        return CliRunner().invoke(manage_cmd, ["--help"])
+
+    def test_shell_keeps_the_child_status_when_output_is_not_utf8(self):
+        """Undecodable child output must not hide the child's status."""
+        real_run = subprocess.run
+        child = "import sys; sys.stderr.buffer.write(b'failure: \\xff'); sys.exit(2)"
+
+        def fake_run(command, **kwargs):
+            return real_run([sys.executable, "-c", child], **kwargs)
+
+        with patch(
+            "quickscale_cli.commands.development_commands.is_in_quickscale_project",
+            return_value=True,
+        ):
+            with patch(
+                "quickscale_cli.commands.development_commands.is_docker_running",
+                return_value=True,
+            ):
+                with patch(
+                    "quickscale_cli.commands.development_commands.get_backend_container_name",
+                    return_value="backend",
+                ):
+                    with patch("subprocess.run", side_effect=fake_run):
+                        result = CliRunner().invoke(shell, ["-c", "false"])
+
+        assert result.exit_code == 1
+        assert "Command failed (exit code: 2)" in result.output
+        assert "\ufffd" in result.output
+
+    def test_manage_keeps_the_child_status_when_output_is_not_utf8(self):
+        """The shared child runner decodes invalid bytes without losing status."""
+        real_run = subprocess.run
+        child = "import sys; sys.stderr.buffer.write(b'failure: \\xff'); sys.exit(2)"
+
+        def fake_run(command, **kwargs):
+            return real_run([sys.executable, "-c", child], **kwargs)
+
+        with patch(
+            "quickscale_cli.commands.development_commands.is_in_quickscale_project",
+            return_value=True,
+        ):
+            with patch(
+                "quickscale_cli.commands.development_commands.is_docker_running",
+                return_value=True,
+            ):
+                with patch(
+                    "quickscale_cli.commands.development_commands.get_backend_container_name",
+                    return_value="backend",
+                ):
+                    with patch(
+                        "quickscale_cli.commands._development_up.is_interactive",
+                        return_value=False,
+                    ):
+                        with patch("subprocess.run", side_effect=fake_run):
+                            result = CliRunner().invoke(manage, ["check"])
+
+        assert result.exit_code == 1
+        assert "Command failed (exit code: 2)" in result.output
+        assert "\ufffd" in result.output
+
+    def test_cli_commands_work_without_django(self, tmp_path):
+        """The CLI toolchain must run with no Django import available."""
+        probe = r"""
+import sys
+
+class NoDjango:
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == "django" or fullname.startswith("django."):
+            raise ModuleNotFoundError(fullname)
+        return None
+
+sys.meta_path.insert(0, NoDjango())
+
+import subprocess
+from unittest.mock import patch
+
+from click.testing import CliRunner
+
+from quickscale_cli.commands import development_commands as dc
+
+runner = CliRunner()
+
+usage = runner.invoke(dc.shell, ["--no-such-option"])
+assert usage.exit_code == 2, usage.output
+
+help_result = runner.invoke(dc.manage, ["--help"])
+assert help_result.exit_code == 0, help_result.output
+
+with patch.object(dc, "_validate_project_and_docker", lambda: True), \
+     patch.object(dc, "is_docker_running", lambda: True), \
+     patch.object(dc, "is_in_quickscale_project", lambda: True), \
+     patch.object(dc, "get_backend_container_name", lambda: "backend"), \
+     patch.object(dc, "is_interactive", lambda: False), \
+     patch("subprocess.run", side_effect=subprocess.CalledProcessError(
+         2, ["docker", "exec"], stderr="child failed")):
+    failure = runner.invoke(dc.shell, ["-c", "false"])
+
+assert failure.exit_code == 1, failure.output
+assert "Command failed (exit code: 2)" in failure.output, failure.output
+print("django-free ok")
+"""
+        result = subprocess.run(
+            [sys.executable, "-c", probe],
+            capture_output=True,
+            text=True,
+            cwd=tmp_path,
+        )
+
+        assert result.returncode == 0, result.stderr
+        assert "django-free ok" in result.stdout
+
+    def test_shell_long_captured_output_still_reports_the_failure(self):
+        """A long single-line child dump must not stall the failure report."""
+        long_line = "ab12" * (128 * 1024 // 4)
+        with patch(
+            "quickscale_cli.commands.development_commands.is_in_quickscale_project",
+            return_value=True,
+        ):
+            with patch(
+                "quickscale_cli.commands.development_commands.is_docker_running",
+                return_value=True,
+            ):
+                with patch(
+                    "quickscale_cli.commands.development_commands.get_backend_container_name",
+                    return_value="backend",
+                ):
+                    with patch(
+                        "subprocess.run",
+                        side_effect=subprocess.CalledProcessError(
+                            2,
+                            "docker",
+                            output=long_line,
+                            stderr="diagnostic text",
+                        ),
+                    ):
+                        started = time.perf_counter()
+                        result = CliRunner().invoke(shell, ["-c", "dump"])
+                        elapsed = time.perf_counter() - started
+
+        assert result.exit_code == 1
+        assert "diagnostic text" in result.output
+        assert elapsed < 5.0
+
+    def test_captured_replay_does_not_crash_on_a_latin1_stream(self):
+        """Each route replays its readable output under a non-UTF-8 terminal."""
+        probe = r"""
+import subprocess
+import sys
+from unittest.mock import patch
+
+from quickscale_cli.commands import development_commands as dc
+
+child = (
+    "import sys; "
+    "sys.stdout.buffer.write(b'readable \\xff'); "
+    "sys.stderr.write('diagnostic text'); "
+    "sys.exit(2)"
+)
+real_run = subprocess.run
+
+def fake_run(command, **kwargs):
+    return real_run([sys.executable, "-c", child], **kwargs)
+
+def code_of(callback):
+    try:
+        callback()
+    except SystemExit as exc:
+        return exc.code
+    return None
+
+def section(name, callback):
+    print("--- begin " + name + " ---", flush=True)
+    print("--- begin " + name + " ---", file=sys.stderr, flush=True)
+    code = code_of(callback)
+    print("--- end " + name + " ---", flush=True)
+    print("--- end " + name + " ---", file=sys.stderr, flush=True)
+    return code
+
+with (
+    patch.object(dc, "_validate_project_and_docker", lambda: True),
+    patch.object(dc, "get_backend_container_name", lambda: "backend"),
+    patch.object(dc, "is_in_quickscale_project", lambda: True),
+    patch.object(dc, "is_interactive", lambda: False),
+    patch("quickscale_cli.commands._development_up.is_interactive", lambda: False),
+    patch("subprocess.run", side_effect=fake_run),
+):
+    codes = [
+        section("shell-failure", lambda: dc.shell.callback(cmd="false")),
+        section("manage-failure", lambda: dc.manage.callback(("check",))),
+        section("help-failure", lambda: dc.manage.callback(())),
+    ]
+
+with (
+    patch.object(dc, "_validate_project_and_docker", lambda: True),
+    patch.object(dc, "get_backend_container_name", lambda: "backend"),
+    patch.object(dc, "is_in_quickscale_project", lambda: True),
+    patch.object(dc, "_run_docker_exec_command", side_effect=KeyboardInterrupt),
+):
+    codes.append(section("shell-interrupt", lambda: dc.shell.callback(cmd=None)))
+    codes.append(section("help-interrupt", lambda: dc.manage.callback(("--help",))))
+
+assert codes == [1, 1, 1, 0, 130], codes
+print("encoding routes ok")
+"""
+        result = subprocess.run(
+            [sys.executable, "-c", probe],
+            capture_output=True,
+            text=True,
+            env={**os.environ, "PYTHONIOENCODING": "latin-1"},
+        )
+
+        assert result.returncode == 0, result.stderr
+        assert "encoding routes ok" in result.stdout
+
+        def sections(text):
+            found = {}
+            name = None
+            for line in text.splitlines():
+                if line.startswith("--- begin ") and line.endswith(" ---"):
+                    name = line[len("--- begin ") : -4]
+                    found[name] = []
+                elif line.startswith("--- end ") and name is not None:
+                    name = None
+                elif name is not None:
+                    found[name].append(line)
+            return {key: "\n".join(value) for key, value in found.items()}
+
+        stdout = sections(result.stdout)
+        stderr = sections(result.stderr)
+        for name in ("shell-failure", "manage-failure", "help-failure"):
+            assert "readable" not in stdout[name], (name, stdout[name])
+            assert stderr[name].count("readable") == 1, (name, stderr[name])
+            assert stderr[name].count("diagnostic text") == 1, (name, stderr[name])
+            assert stderr[name].count("exit code: 2") == 1, (name, stderr[name])
+        assert "Exited shell" in stdout["shell-interrupt"]
+        assert "Interrupted by user" in stdout["help-interrupt"]
+        assert "readable ?" in result.stderr
+        assert "Traceback" not in result.stderr

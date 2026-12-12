@@ -181,6 +181,7 @@ def _write_project_with_modules_non_consolidated(
     project_path.mkdir()
     (project_path / "manage.py").write_text("# manage")
 
+    (project_path / ".dockerignore").write_text(".quickscale/remove-recovery/\n")
     inventory = _write_source_derived_module_manifest_inventory(
         project_path, module_names
     )
@@ -275,6 +276,7 @@ def _write_project_with_modules(
     project_path.mkdir()
     (project_path / "manage.py").write_text("# manage")
 
+    (project_path / ".dockerignore").write_text(".quickscale/remove-recovery/\n")
     inventory = _write_source_derived_module_manifest_inventory(
         project_path,
         physical_module_names,
@@ -369,11 +371,13 @@ def _invoke_auth_remove_without_retesting_wiring(
             catch_exceptions=False,
         )
 
-    mock_regenerate_managed_wiring.assert_called_once_with(
-        project_path,
-        module_names=sorted(inventory - {"auth"}),
-        project_package="myproject",
-    )
+    calls = mock_regenerate_managed_wiring.call_args_list
+    assert len(calls) == 1
+    assert calls[0].args[0] != project_path
+    assert calls[0].kwargs == {
+        "module_names": sorted(inventory - {"auth"}),
+        "project_package": "myproject",
+    }
     return result
 
 
@@ -514,6 +518,7 @@ def test_lifecycle_create_apply_remove_readd_apply_e2e_expected_state(
     (modules_auth_dir / "__init__.py").write_text("")
     (project_path / "manage.py").write_text("# manage")
 
+    (project_path / ".dockerignore").write_text(".quickscale/remove-recovery/\n")
     _write_quickscale_config(project_path, include_auth=True)
     _write_initial_state(project_path)
     _write_initial_module_tracking(project_path)
@@ -607,108 +612,33 @@ def test_lifecycle_create_apply_remove_readd_apply_e2e_expected_state(
     assert "auth" in state_after_readd["modules"]
 
 
-def test_remove_with_pending_recovery_then_apply_does_not_resurrect_removed_module(
+def test_remove_refuses_a_pending_recovery_ledger(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A pending ledger is a resume pointer; remove keeps it and apply reads state.yml."""
+    """A pending ledger blocks removal and keeps both sides byte-identical."""
     project_path = tmp_path / "myproject"
-    inventory = _write_project_with_modules(
+    _write_project_with_modules(
         project_path,
         ["auth"],
         physical_module_names=["auth"],
     )
     _write_apply_recovery_state_with_modules(project_path, ["auth"])
+    recovery_path = project_path / ".quickscale" / "apply-recovery.yml"
+    original = recovery_path.read_text()
 
     runner = CliRunner()
     monkeypatch.chdir(project_path)
-
-    remove_result = _invoke_auth_remove_without_retesting_wiring(
-        runner,
-        project_path,
-        inventory,
+    result = runner.invoke(
+        remove,
+        ["auth", "--force"],
+        catch_exceptions=False,
     )
 
-    assert remove_result.exit_code == 0
-    # remove no longer rewrites or clears the recovery ledger: it is not a
-    # state owner.  The resumed apply reads the removed module from state.yml.
-    assert (project_path / ".quickscale" / "apply-recovery.yml").exists()
-    assert not (project_path / "modules" / "auth").exists()
-
-    # Use a dependency-closed desired subset so this lifecycle test exercises
-    # stale-recovery removal rather than required-module rejection.
-    _write_quickscale_config_with_modules(project_path, ["notifications"])
-
-    def _embed_step(
-        output_path: Path,
-        modules_to_embed: list[str],
-        no_modules: bool,
-        existing_state: Any,
-    ) -> EmbedModulesResult:
-        del no_modules, existing_state
-        for module_name in modules_to_embed:
-            module_dir = output_path / "modules" / module_name
-            module_dir.mkdir(parents=True, exist_ok=True)
-            (module_dir / "__init__.py").write_text("")
-        _write_source_derived_module_manifest_inventory(output_path, modules_to_embed)
-        return EmbedModulesResult(success=True, embedded_modules=modules_to_embed)
-
-    with (
-        patch(
-            "quickscale_cli.commands._git_ops._commit_pending_config_changes",
-            return_value=None,
-        ),
-        patch(
-            "quickscale_cli.commands._embedding._embed_modules_step",
-            side_effect=_embed_step,
-        ) as mock_embed_modules_step,
-        patch(
-            "quickscale_cli.commands._git_ops._capture_git_index_snapshot",
-            return_value=Mock(tree_id="d" * 40),
-        ),
-        patch(
-            "quickscale_cli.commands._context._regenerate_managed_wiring_for_apply",
-            return_value=True,
-        ),
-        patch(
-            "quickscale_cli.commands._runtime._sync_project_module_dependencies_for_apply",
-            return_value=True,
-        ),
-        patch(
-            "quickscale_cli.commands._runtime._run_post_generation_steps",
-            return_value=True,
-        ),
-        patch(
-            "quickscale_cli.commands._runtime._run_local_migrations",
-            return_value=True,
-        ),
-    ):
-        apply_result = runner.invoke(
-            apply,
-            [
-                "quickscale.yml",
-                "--no-docker",
-                "--acknowledge-contract-vintage",
-                # The seeded ledger is a pre-change cursor: it has no canonical
-                # intent, so the operator must explicitly discard the recovery
-                # before QuickScale migrates its snapshot and resumes.
-                "--discard-recovery",
-            ],
-            input="y\n",
-            catch_exceptions=False,
-        )
-
-    assert apply_result.exit_code == 0
-    assert mock_embed_modules_step.call_count == 1
-    assert mock_embed_modules_step.call_args.args[1] == ["notifications"]
-    assert (project_path / "modules" / "notifications").exists()
-    assert not (project_path / "modules" / "auth").exists()
-
-    state_after_apply = yaml.safe_load(
-        (project_path / ".quickscale" / "state.yml").read_text()
-    )
-    assert set(state_after_apply["modules"]) == {"notifications"}
-    assert "auth" not in state_after_apply["modules"]
+    assert result.exit_code != 0
+    assert "interrupted apply is pending" in result.output.lower()
+    assert recovery_path.read_text() == original
+    assert (project_path / "modules" / "auth").exists()
 
 
 def test_apply_backups_local_adds_private_gitignore_and_state() -> None:

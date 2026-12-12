@@ -503,6 +503,8 @@ class StateManager:
         *,
         payload: dict[str, Any] | None = None,
         verify: Callable[[], None] | None = None,
+        intent: Callable[[bytes], None] | None = None,
+        stage_tag: str | None = None,
     ) -> bytes:
         """Save state to .quickscale/state.yml atomically.
 
@@ -513,6 +515,10 @@ class StateManager:
             verify: Runs after the temporary file is staged and immediately
                 before its atomic replacement; a refusal leaves state.yml
                 untouched.
+            intent: Runs with the exact published bytes after the stage is
+                proved and before the atomic replacement, so a recovery record
+                can store the image before it is live.
+            stage_tag: Names the owning transaction in the stage file name.
 
         Returns:
             The exact bytes published as state.yml.
@@ -523,13 +529,20 @@ class StateManager:
                 modified before publication.
         """
         data = payload if payload is not None else build_state_payload(state)
-        return self._publish_payload(data, verify=verify)
+        return self._publish_payload(
+            data,
+            verify=verify,
+            intent=intent,
+            stage_tag=stage_tag,
+        )
 
     def _publish_payload(
         self,
         data: dict[str, Any],
         *,
         verify: Callable[[], None] | None = None,
+        intent: Callable[[bytes], None] | None = None,
+        stage_tag: str | None = None,
     ) -> bytes:
         """Stage *data* in an invocation-owned file and publish it atomically."""
         return publish_payload(
@@ -537,6 +550,8 @@ class StateManager:
             self.state_file,
             data,
             verify=verify,
+            intent=intent,
+            stage_tag=stage_tag,
         )
 
     def flush_empty_consolidated_sections(self) -> None:

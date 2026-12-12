@@ -1,12 +1,12 @@
 """
-Manifest vintages, declaration ids, and identity rules for the SA267(d) split.
+Manifest vintages, declaration ids, and identity rules for the gate-script split.
 
 A module manifest's ``contract_vintage`` block and the project contract
 declaration share one adopted-id namespace; this sibling parses both, keeps the
 historical id sets, and decides when an edit lacks a fresh identity.  The facade
 imports these names from this defining sibling, never through the facade
 (decisions.md, Split-Facade Seams).  Behavior is unchanged from the pre-split
-module apart from the SA412 per-step identity rule, which parses each step's
+module apart from the step-identity rule, which parses each step's
 body and semantic digest so a changed evidence body cannot keep its id.
 """
 
@@ -34,9 +34,9 @@ MODULE_MANIFEST_ROOTS = (
 )
 MODULE_MANIFEST_FILENAME = "module.yml"
 DECLARATION_PATH = "quickscale_core/src/quickscale_core/data/project_contract.yml"
-#: Declaration key that activates the runtime watch (SA316).
+#: Declaration key that activates the runtime watch.
 RUNTIME_WATCH_FIELD = "runtime_watch_since"
-#: Declaration key that activates the step-class rule (SA336a).
+#: Declaration key that activates the step-class rule.
 STEP_CLASSES_FIELD = "step_classes_since"
 _RUNTIME_WATCH_BASELINES: dict[str, str | None] = {}
 _STEP_CLASS_BASELINES: dict[str, str | None] = {}
@@ -85,7 +85,7 @@ class ModuleVintage:
 @dataclass(frozen=True)
 class DeclaredStep:
     """
-    One project-contract step body as the gate needs it (SA336a, SA412).
+    One project-contract step body as the gate needs it.
 
     The values stay raw: the class rule reports an invalid or missing class
     as a violation instead of raising, and the content check is validated by
@@ -399,7 +399,7 @@ def _declared_step_ids(content: str, label: str) -> set[str]:
 
 def _declared_step_bodies(content: str, label: str) -> dict[str, DeclaredStep]:
     """
-    Parse every declared step body for the class rule (SA336a).
+    Parse every declared step body for the class rule.
 
     A malformed declaration fails closed, as the id-only parser does; a step
     body's class and check stay raw so the rule can report the exact defect
@@ -750,6 +750,7 @@ def _report(violations: tuple[Violation, ...]) -> None:
         f"\nDeclare the change in {DECLARATION_PATH} under a new adoption step id "
         "in the same commit, give the changed module manifest step a new id, or "
         "bind a shipped-module runtime change to its embedded module evidence "
-        "(see the SA207/SA211 declaration blocks).",
+        "(see an existing manual step with a content-check target under "
+        "modules/<module>/ for an example).",
         file=sys.stderr,
     )

@@ -642,6 +642,14 @@ class TestGitignoreContent:
         assert "\n.quickscale/\n" not in output
         assert ".quickscale/state.yml" not in output
 
+    def test_removal_recovery_store(
+        self, jinja_env: Environment, test_context: dict[str, str]
+    ) -> None:
+        """An interrupted removal's preimages never enter the repository."""
+        template = jinja_env.get_template(".gitignore.j2")
+        output = template.render(test_context)
+        assert ".quickscale/remove-recovery/" in output
+
 
 class TestEditorconfigContent:
     """Verify .editorconfig defines consistent editor settings."""

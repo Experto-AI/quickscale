@@ -49,10 +49,23 @@ def _show_removal_warning(module_name: str, keep_data: bool) -> None:
             fg="red",
             bold=True,
         )
-        click.echo("   Module migrations and data will remain in your database.")
         click.echo(
-            "   To fully remove module data, run reverse migrations BEFORE removing:"
+            "   The module's tables, their rows and its migration records remain."
         )
+        click.echo("   Removal never runs reverse migrations and deletes the module's")
+        click.echo(
+            "   migration files. If this module has Django migrations, reverse them"
+        )
+        click.echo(
+            "   BEFORE confirming this removal, while those files are still installed."
+        )
+        click.echo(
+            "   Review the full plan first by appending --plan to the command below,"
+        )
+        click.echo(
+            "   confirm its target database and every affected app, and take a backup;"
+        )
+        click.echo("   Django also reverses other apps' migrations that depend on it:")
         click.echo(
             '   QS_PRIVILEGED_COMMAND=migrate QS_RUNTIME_DB_URL="" '
             f"python manage.py migrate quickscale_{module_name} zero"
@@ -84,7 +97,11 @@ def _show_success_message(module_name: str, keep_data: bool) -> None:
     click.echo("  1. Review managed wiring files for expected module list")
     click.echo("  2. Run quickscale apply to reconcile any remaining config drift")
     if not keep_data:
-        click.echo(f"  3. If needed, manually remove database tables for {module_name}")
+        click.echo(
+            f"  3. The {module_name} tables, rows and migration records remain; "
+            "re-embed compatible module code before reviewing a reverse plan or "
+            "dropping them"
+        )
     click.echo("\n💡 To re-embed with different options:")
     click.echo(f"   quickscale plan --add {module_name}")
     click.echo("   quickscale apply")

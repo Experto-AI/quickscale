@@ -1,4 +1,4 @@
-"""Focused contracts for the generated-project deploy-posture gate (SA485)."""
+"""Focused contracts for the generated-project deploy-posture gate."""
 
 from __future__ import annotations
 

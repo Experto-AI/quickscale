@@ -17,7 +17,7 @@ from scripts.module_conventions.core import (
     Module,
 )
 
-#: The lockstep core dependency every module declares (SA260); its manifest
+#: The lockstep core dependency every module declares; its manifest
 #: name is bare and its spec lives in the module's ``pyproject.toml``.
 CORE_DEPENDENCY_NAME = "quickscale-core"
 

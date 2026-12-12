@@ -2,7 +2,7 @@
 Hermetic tests for the QuickScale version tool.
 
 Contract tests define the expected interface of ``version_tool.sh`` (and its
-planned SA117 lock-mode replacement) without executing the shell script.
+planned the publish contract lock-mode replacement) without executing the shell script.
 Temp-repo update tests build a complete 12-module fixture repository in
 ``tmp_path``, copy the production script into it, and exercise update
 workflows via subprocess (direct script calls and ``make`` targets).
@@ -12,9 +12,9 @@ The contracts cover:
 * Version-string parsing — semver extraction, trimming, NUL safety.
 * ``check`` mode — comparison semantics between expected and actual versions.
 * ``update`` mode — in-place version replacement logic.
-* Lock mode (SA117) — version pinning and evidence capture.
-* Module check mode (SA117 Phase 2) — 12-module inventory and version alignment.
-* Module update mode (SA117 Phase 2) — metadata quartet stamping.
+* Lock mode — version pinning and evidence capture.
+* Module check mode (the publish contract) — 12-module inventory and version alignment.
+* Module update mode (the publish contract) — metadata quartet stamping.
 * Error handling — missing files, malformed content, empty input.
 
 The temp-repo update tests (``TestUpdateWithTempRepo``) verify:
@@ -64,7 +64,7 @@ EXIT_OK: Final[int] = 0
 EXIT_MISMATCH: Final[int] = 1
 EXIT_ERROR: Final[int] = 2
 
-# The 12 module names (SA117 Phase 2)
+# The 12 module names (the publish contract)
 EXPECTED_MODULE_NAMES: Final[list[str]] = [
     "analytics",
     "auth",
@@ -268,7 +268,7 @@ class TestUpdateMode:
 
 
 # ---------------------------------------------------------------------------
-# Module check-mode contracts (SA117 Phase 2)
+# Module check-mode contracts (the publish contract)
 # ---------------------------------------------------------------------------
 
 
@@ -303,7 +303,7 @@ class TestModuleCheckMode:
 
 
 # ---------------------------------------------------------------------------
-# Module update-mode contracts (SA117 Phase 2)
+# Module update-mode contracts (the publish contract)
 # ---------------------------------------------------------------------------
 
 
@@ -346,12 +346,12 @@ class TestModuleUpdateMode:
 
 
 # ---------------------------------------------------------------------------
-# Lock-mode contracts (SA117)
+# Lock-mode contracts
 # ---------------------------------------------------------------------------
 
 
 class TestLockMode:
-    """Contracts for the planned SA117 lock mode."""
+    """Contracts for the planned publish-contract lock mode."""
 
     def test_version_pin_matches(self) -> None:
         """A pinned version matches the actual version."""
@@ -416,7 +416,7 @@ class TestErrorHandling:
 
 
 # ---------------------------------------------------------------------------
-# Temp-repo update tests (SA117 Phase 1)
+# Temp-repo update tests (the publish contract)
 # ---------------------------------------------------------------------------
 
 

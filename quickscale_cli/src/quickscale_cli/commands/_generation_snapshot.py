@@ -13,10 +13,17 @@ from pathlib import Path
 import click
 
 import quickscale_cli.commands._config_write as _config_write
+import quickscale_cli.commands._remove_recovery as _remove_recovery
 
 
 class _BackupChangedError(click.ClickException):
     """The backup no longer matches the admitted entries; restore from it."""
+
+
+def _is_removal_store_path(relative: str) -> bool:
+    """Return whether *relative* names the removal recovery store or a child."""
+    prefix = _remove_recovery.RECOVERY_DIRECTORY.as_posix()
+    return relative == prefix or relative.startswith(prefix + "/")
 
 
 def _target_entry_snapshot(
@@ -446,6 +453,9 @@ def _verify_backup_paths(
     expected = {path: (dev, ino) for path, dev, ino in snapshot}
     expected.pop(".quickscale", None)
     expected.pop(".quickscale/state.lock", None)
+    for name in list(expected):
+        if _is_removal_store_path(name):
+            expected.pop(name, None)
     for name in preserved_names:
         expected.pop(name, None)
     try:
@@ -455,6 +465,9 @@ def _verify_backup_paths(
             f"Failed to inspect the backup of {output_path}: {error}"
         ) from error
     actual.pop(".quickscale", None)
+    for name in list(actual):
+        if _is_removal_store_path(name):
+            actual.pop(name, None)
     if actual != expected:
         raise _BackupChangedError(
             "The apply target changed while apply backed it up: "
@@ -473,7 +486,8 @@ def _verify_backup_paths(
             f"Failed to inspect the apply target {output_path}: {error}"
         ) from error
     if any(entry.name not in allowed_top for entry in residual) or any(
-        entry.name != "state.lock" for entry in state_residual
+        entry.name != "state.lock" and not _remove_recovery.is_recovery_store(entry)
+        for entry in state_residual
     ):
         raise _BackupChangedError(
             "The apply target changed while apply backed it up: "

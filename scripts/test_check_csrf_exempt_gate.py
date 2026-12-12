@@ -1,5 +1,5 @@
 """
-Focused regression tests for the SA46 CSRF-exempt AST gate.
+Focused regression tests for the CSRF-exempt AST gate.
 
 These tests validate that the tightened AST gate correctly:
 
@@ -9,15 +9,20 @@ These tests validate that the tightened AST gate correctly:
   blog),
 * **rejects** missing helper calls.
 
-Each test exercises the module's internal helpers or the full
+Most tests exercise the module's internal helpers or the full
 ``_CsrfExemptVisitor`` with synthetic AST trees constructed from source
-strings — no filesystem fixtures required.
+strings; the file-backed CLI controls in the second half add temporary
+module trees for ``main()`` output and recorded-exemption behavior.
 """
 
 from __future__ import annotations
 
 import ast
+from pathlib import Path
 
+import pytest
+
+from scripts import check_csrf_exempt_gate as gate
 from scripts.check_csrf_exempt_gate import (
     _body_always_exits,
     _body_contains_helper_call,
@@ -235,7 +240,7 @@ class TestBodyAlwaysExits:
 
 
 # ---------------------------------------------------------------------------
-# _literal_truthiness  —  direct literal-truthiness tests (CR-SA46-REV-002)
+# _literal_truthiness  —  direct literal-truthiness tests (literal-folding review)
 # ---------------------------------------------------------------------------
 
 
@@ -322,7 +327,7 @@ class TestLiteralTruthiness:
     def test_nonempty_set(self) -> None:
         assert self._truth("{1}") is True
 
-    # --- Unpacked containers (CR-SA46-REV-UNPACK-001) ----------------------
+    # --- Unpacked containers (unpacked-container review) ----------------------
 
     def test_starred_list_is_uncertain(self) -> None:
         """``[*x]`` — starred unpack makes runtime length uncertain."""
@@ -340,7 +345,7 @@ class TestLiteralTruthiness:
         """``{**x}`` — dict unpack makes runtime length uncertain."""
         assert self._truth("{**x}") is None
 
-    # --- Mixed fixed+unpack containers (CR-SA46-REV-UNPACK-001) ------------
+    # --- Mixed fixed+unpack containers (unpacked-container review) ------------
 
     def test_mixed_list_guaranteed_truthy(self) -> None:
         """``[1, *x]`` — mixed fixed+unpack is guaranteed nonempty."""
@@ -416,7 +421,7 @@ class TestLiteralTruthiness:
         """``--1`` (nested unary) is not folded — operand is not Constant."""
         assert self._truth("--1") is None
 
-    # --- ``ast.Not`` literal folding (CR-SA46-REV-003) ---------------------
+    # --- ``ast.Not`` literal folding (signed-literal review) ---------------------
 
     def test_not_true(self) -> None:
         """``not True`` is falsey."""
@@ -506,7 +511,7 @@ class TestLiteralTruthiness:
         """``not x`` (non-constant) is not folded."""
         assert self._truth("not x") is None
 
-    # --- ``ast.Not`` on unpacked containers (CR-SA46-REV-UNPACK-001) ------
+    # --- ``ast.Not`` on unpacked containers (unpacked-container review) ------
 
     def test_not_starred_list_is_uncertain(self) -> None:
         """``not [*x]`` — starred unpack makes operand uncertain."""
@@ -524,7 +529,7 @@ class TestLiteralTruthiness:
         """``not {**x}`` — dict unpack makes operand uncertain."""
         assert self._truth("not {**x}") is None
 
-    # --- ``not`` on mixed fixed+unpack containers (CR-SA46-REV-UNPACK-001)
+    # --- ``not`` on mixed fixed+unpack containers (unpacked-container review)
 
     def test_not_mixed_list_guaranteed_falsey(self) -> None:
         """``not [1, *x]`` — mixed fixed+unpack is guaranteed truthy, not is falsey."""
@@ -542,7 +547,7 @@ class TestLiteralTruthiness:
         r"""``not {\"k\": 1, **x}`` — mixed fixed+unpack is guaranteed truthy, not is falsey."""
         assert self._truth('not {"k": 1, **x}') is False
 
-    # --- ``ast.Invert`` literal folding (CR-SA46-REV-003) ------------------
+    # --- ``ast.Invert`` literal folding (signed-literal review) ------------------
 
     def test_invert_int_zero(self) -> None:
         """``~0`` is truthy (``~0 == -1``)."""
@@ -564,7 +569,7 @@ class TestLiteralTruthiness:
         """``~x`` (non-constant) is not folded."""
         assert self._truth("~x") is None
 
-    # --- ``UAdd``/``USub`` over ``bool`` (CR-SA46-REV-003) -----------------
+    # --- ``UAdd``/``USub`` over ``bool`` (signed-literal review) -----------------
 
     def test_uadd_bool_true(self) -> None:
         """``+True`` is truthy."""
@@ -942,7 +947,7 @@ class TestCsrfExemptVisitorFunctionLevel:
         assert _get_violation_count(source) == 0
 
     # ------------------------------------------------------------------
-    # Compile-time truthy literal handling (CR-SA46-001)
+    # Compile-time truthy literal handling (literal-coverage review)
     # ------------------------------------------------------------------
 
     def test_helper_under_if_true_else_unreachable_fails(self) -> None:
@@ -1005,7 +1010,7 @@ class TestCsrfExemptVisitorFunctionLevel:
         assert _get_violation_count(source) == 1
 
     # ------------------------------------------------------------------
-    # Additional literal type coverage (CR-SA46-001 resolution)
+    # Additional literal type coverage (literal-coverage review resolution)
     # ------------------------------------------------------------------
 
     def test_helper_under_if_nonzero_float_is_reachable_passes(self) -> None:
@@ -1123,7 +1128,7 @@ class TestCsrfExemptVisitorFunctionLevel:
         assert _get_violation_count(source) == 1
 
     # ------------------------------------------------------------------
-    # complex and Ellipsis literal coverage  (CR-SA46-REV-002)
+    # complex and Ellipsis literal coverage  (literal-folding review)
     # ------------------------------------------------------------------
 
     def test_helper_under_if_nonzero_complex_is_reachable_passes(self) -> None:
@@ -1186,7 +1191,7 @@ class TestCsrfExemptVisitorFunctionLevel:
         assert _get_violation_count(source) == 1
 
     # ------------------------------------------------------------------
-    # ast.Set literal coverage  (CR-SA46-REV-002)
+    # ast.Set literal coverage  (literal-folding review)
     # ------------------------------------------------------------------
 
     def test_helper_under_if_nonempty_set_is_reachable_passes(self) -> None:
@@ -1214,7 +1219,7 @@ class TestCsrfExemptVisitorFunctionLevel:
         assert _get_violation_count(source) == 1
 
     # ------------------------------------------------------------------
-    # Signed numeric literal reachability  (CR-SA46-REV-002)
+    # Signed numeric literal reachability  (literal-folding review)
     # ------------------------------------------------------------------
 
     def test_helper_under_if_neg_int_reachable_passes(self) -> None:
@@ -1263,7 +1268,7 @@ class TestCsrfExemptVisitorFunctionLevel:
 
     # ------------------------------------------------------------------
     # Unary literal reachability — ``not`` / ``~`` / unary-on-bool
-    # (CR-SA46-REV-003)
+    # (signed-literal review)
     # ------------------------------------------------------------------
 
     def test_helper_under_if_not_zero_is_reachable_passes(self) -> None:
@@ -1367,7 +1372,7 @@ class TestCsrfExemptVisitorFunctionLevel:
         )
         assert _get_violation_count(source) == 0
 
-    # --- Unpacked-container reachability (CR-SA46-REV-UNPACK-001) --------
+    # --- Unpacked-container reachability (unpacked-container review) --------
 
     def test_helper_under_if_not_starred_list_is_reachable_passes(self) -> None:
         """Helper inside ``if not [*x]:`` is reachable (uncertain condition)."""
@@ -1461,7 +1466,7 @@ class TestCsrfExemptVisitorFunctionLevel:
         )
         assert _get_violation_count(source) == 0
 
-    # --- Mixed fixed+unpack container reachability (CR-SA46-REV-UNPACK-001)
+    # --- Mixed fixed+unpack container reachability (unpacked-container review)
 
     def test_helper_under_if_not_mixed_list_is_unreachable_fails(self) -> None:
         """Helper inside ``if not [1, *x]:`` is unreachable (guaranteed truthy)."""
@@ -1556,7 +1561,7 @@ class TestCsrfExemptVisitorFunctionLevel:
         assert _get_violation_count(source) == 1
 
     # ------------------------------------------------------------------
-    # Terminal-exit propagation through if/elif/else  (CR-SA46-REV-001)
+    # Terminal-exit propagation through if/elif/else  (terminal-exit review)
     # ------------------------------------------------------------------
 
     def test_helper_after_if_true_return_unreachable_fails(self) -> None:
@@ -1729,3 +1734,113 @@ class TestMissingHelperDetected:
         """A non-csrf_exempt function should never be flagged."""
         source = "def normal_view(request):\n    return JsonResponse({'ok': True})\n"
         assert _get_violation_count(source) == 0
+
+
+# ---------------------------------------------------------------------------
+# Retired split-control diagnostics — behavior owned here
+# ---------------------------------------------------------------------------
+
+CLEAN_OUTPUT = (
+    "No unprotected csrf_exempt usage found — "
+    "all csrf_exempt-annotated scopes pair with an approved "
+    "verification helper.\n"
+)
+
+VIOLATING_SOURCE = (
+    "from django.views.decorators.csrf import csrf_exempt\n"
+    "\n"
+    "\n"
+    "@csrf_exempt\n"
+    "def get(request):\n"
+    "    return None\n"
+)
+
+
+def test_invert_neg_one_is_uncertain() -> None:
+    """``~-1`` is not folded — the operand is not a Constant."""
+    node = ast.parse("~-1", mode="eval").body
+    assert _literal_truthiness(node) is None
+
+
+def test_binop_is_uncertain() -> None:
+    """``x + 1`` is not folded."""
+    node = ast.parse("x + 1", mode="eval").body
+    assert _literal_truthiness(node) is None
+
+
+def test_clean_scan_keeps_its_exact_output(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An empty module tree keeps the exact success line and exit code."""
+    (tmp_path / "quickscale_modules").mkdir()
+    assert gate.main([str(tmp_path)]) == 0
+    assert capsys.readouterr().out == CLEAN_OUTPUT
+
+
+def test_missing_modules_directory_keeps_its_exact_output(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A repo root without the module workspace keeps its exact diagnostic."""
+    absent = (tmp_path / "quickscale_modules").resolve()
+    assert gate.main([str(tmp_path)]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == f"ERROR: Modules directory not found: {absent}\n"
+
+
+def test_violation_keeps_its_exact_findings_output(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A violating module keeps the exact header, line, and hard-fail block."""
+    source_dir = tmp_path / "quickscale_modules" / "demo" / "src"
+    source_dir.mkdir(parents=True)
+    source_file = source_dir / "views.py"
+    source_file.write_text(VIOLATING_SOURCE, encoding="utf-8")
+    lineno = ast.parse(VIOLATING_SOURCE).body[-1].lineno
+
+    assert gate.main([str(tmp_path)]) == 1
+    assert capsys.readouterr().out == (
+        "[demo] Unprotected csrf_exempt usage:\n"
+        f"  views.py:{lineno}  function get applies csrf_exempt without calling an "
+        "approved verification helper (_enforce_csrf)\n"
+        "\n"
+        "❌ 1 unprotected csrf_exempt usage(s) found (hard-fail after the CSRF-exempt gate).\n"
+        "Every csrf_exempt callsite must call one of:\n"
+        "    _enforce_csrf\n"
+        "\n"
+    )
+
+
+def test_package_root_scan_catches_an_unrecorded_csrf_exempt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A workspace package root is scanned, not only the module workspace."""
+    (tmp_path / "quickscale_modules").mkdir()
+    source_dir = tmp_path / "demo" / "src"
+    source_dir.mkdir(parents=True)
+    (source_dir / "views.py").write_text(VIOLATING_SOURCE, encoding="utf-8")
+    monkeypatch.setattr(gate._workspace_packages, "gate_roots", lambda _gate: ("demo/src",))
+
+    assert gate.main([str(tmp_path)]) == 1
+    output = capsys.readouterr().out
+    assert "[demo] Unprotected csrf_exempt usage:" in output
+    assert "1 unprotected csrf_exempt usage(s)" in output
+
+
+def test_recorded_exemption_skips_only_that_scope(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A named exception is the only way a package callsite is skipped."""
+    (tmp_path / "quickscale_modules").mkdir()
+    source_dir = tmp_path / "demo" / "src"
+    source_dir.mkdir(parents=True)
+    (source_dir / "views.py").write_text(VIOLATING_SOURCE, encoding="utf-8")
+    monkeypatch.setattr(gate._workspace_packages, "gate_roots", lambda _gate: ("demo/src",))
+    monkeypatch.setattr(gate, "EXEMPT_SCOPES", {("demo/src/views.py", "get"): "test exemption"})
+
+    assert gate.main([str(tmp_path)]) == 0
+
+
+def test_kit_csp_report_is_a_recorded_exemption() -> None:
+    """The kit's intentionally exempt CSP endpoint is recorded by name."""
+    assert ("quickscale_ui/src/quickscale_ui/reporting.py", "csp_report") in (gate.EXEMPT_SCOPES)

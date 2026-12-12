@@ -12,9 +12,10 @@ a replacement at the private quarantine name; cleanup's mode restore can
 overwrite a mode changed between its final read and the restore; and a
 non-regular lock path that appears inside a no-follow open is reported as a
 stale-clear refusal.  The exact ``.qs-fifo-<16 hex>`` FIFO name is reserved to
-apply: the retry treats that form as an interrupted private entry and removes
-it, while another filesystem type under that name is preserved.  Cooperative
-operations serialized by the project lock are covered.
+apply: the retry moves that form into a marker-recorded ``.qs-discard-*``
+quarantine and removes it only after the moved inode is re-proved, while
+another filesystem type under that name is preserved.  Cooperative operations
+serialized by the project lock are covered.
 """
 
 from __future__ import annotations
@@ -54,6 +55,7 @@ from quickscale_cli.commands._generation_snapshot import (
     _verify_target_entry_snapshot as _verify_target_entry_snapshot,
 )
 from quickscale_cli.commands._generation_descriptor import (
+    _discard_fifo_at as _discard_fifo_at,
     _discard_private_directory_at as _discard_private_directory_at,
     _rename_no_replace_at as _rename_no_replace_at,
 )
@@ -68,6 +70,8 @@ from quickscale_cli.commands._generation_stale import (
     _shape_matches_at as _shape_matches_at,
     _stale_apply_entry as _stale_apply_entry,
     _stale_shape_still_matches as _stale_shape_still_matches,
+)
+from quickscale_cli.commands._generation_stale_fifo import (
     _unlink_stale_fifo as _unlink_stale_fifo,
 )
 
@@ -159,6 +163,7 @@ def _remove_stale_apply_staging(
         discard_directory=_discard_private_directory_status,
         discard_directory_at=_discard_private_directory_at,
         discard_fifo=_unlink_stale_fifo,
+        discard_fifo_at=_discard_fifo_at,
         shape_matches=_stale_shape_still_matches,
     )
 
@@ -345,6 +350,15 @@ def _private_temp_parent(parent: Path) -> Path:
     return parent
 
 
+def _report_fifo_cleanup_warning(message: str) -> None:
+    """Write a FIFO cleanup warning without replacing the handled failure."""
+    try:
+        click.echo(f"⚠️ {message}", err=True)
+    except OSError, ValueError:
+        # A failed report is secondary; the original failure still propagates.
+        pass
+
+
 def _install_fifo_copy(
     source: Path,
     dest: Path,
@@ -395,10 +409,23 @@ def _install_fifo_copy(
         except BaseException:
             # Before the FIFO is opened and identified, the name is not proved
             # ours: a pre-existing occupant must survive, and a FIFO this run
-            # created stays as a recognised retry entry instead of being
-            # unlinked by pathname.
+            # created is quarantined only when its moved inode still matches.
+            # The original failure is re-raised after naming any retained copy.
             if identity is not None:
-                _unlink_stale_fifo(temporary, identity)
+                try:
+                    outcome = _unlink_stale_fifo(temporary, identity)
+                except BaseException as cleanup_error:
+                    _report_fifo_cleanup_warning(
+                        "Could not clean up an apply-owned FIFO copy: "
+                        f"{cleanup_error}. The original failure is preserved."
+                    )
+                else:
+                    if not outcome.removed:
+                        retained = outcome.retained or temporary
+                        _report_fifo_cleanup_warning(
+                            "Could not remove an apply-owned FIFO copy; the "
+                            f"retained copy is at {retained}."
+                        )
             raise
     raise OSError(
         errno.EEXIST,

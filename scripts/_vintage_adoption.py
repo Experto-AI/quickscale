@@ -1,5 +1,5 @@
 """
-Runtime-adoption activation for the SA463 vintage rule.
+Runtime-adoption activation for the runtime-adoption rule.
 
 The class rule's runtime clause is not retroactive: it governs the commit that
 introduces ``runtime_adoption_since`` and its descendants, exempts ancestors,
@@ -22,7 +22,7 @@ from _vintage_git import (
 )
 from _vintage_manifest import DECLARATION_PATH
 
-#: Declaration key that activates the runtime-adoption clause (SA463).
+#: Declaration key that activates the runtime-adoption clause.
 RUNTIME_ADOPTION_FIELD = "runtime_adoption_since"
 _RUNTIME_ADOPTION_BASELINES: dict[str, str | None] = {}
 _COMMIT_TIMESTAMPS: dict[str, int] = {}

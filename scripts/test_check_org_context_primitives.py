@@ -1,5 +1,5 @@
 """
-Fixture controls for the org-context primitives gate (SA326).
+Fixture controls for the org-context primitives gate.
 
 Each control pins one accepted or rejected form: the direct
 ``from quickscale_modules_orgs.current_org import <primitive>`` import, the

@@ -164,7 +164,7 @@ def rule_35_secrets(corpus: Corpus) -> list[str]:
 
 def rule_39_module_dependencies(corpus: Corpus) -> list[str]:
     """
-    Rule 39: declared dependency names, and their pyproject specs (SA260).
+    Rule 39: declared dependency names, and their pyproject specs.
 
     ``required_modules`` and ``dependencies`` are always present; both list
     bare names, the specs live in the module ``pyproject.toml``, and every

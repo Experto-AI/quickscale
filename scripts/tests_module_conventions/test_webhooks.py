@@ -718,3 +718,153 @@ def test_webhook_returned_helper_is_credited() -> None:
         "    return _verify(body=body, signature=signature)\n"
     )
     assert _violations(checker.rule_26_webhooks, good) == []
+
+
+def _webhook_route_module(*patterns: str, views: str, services: str):
+    module = _golden_module()
+    rendered = ",\n    ".join(patterns)
+    urls = module.files["urls.py"].replace(
+        "urlpatterns = [path('', views.IndexView.as_view(), name='index')]",
+        f"urlpatterns = [\n    {rendered}\n]",
+    )
+    return _with_files(module, urls=urls, views=views, **{"services.py": services})
+
+
+def test_webhook_route_and_view_guard_controls() -> None:
+    """Every mounted webhook route and its view guards stay rejected."""
+    partial_view = (
+        "from rest_framework.views import APIView\n"
+        "from quickscale_modules_demo.services import handle\n\n\n"
+        "class IndexView(APIView):\n"
+        "    authentication_classes = []\n"
+        "    permission_classes = []\n\n"
+        "    def post(self, request):\n"
+        "        return handle(data=request.data, signature=request.headers.get('X-Sig', ''))\n"
+    )
+    no_post_view = (
+        "from quickscale_modules_demo.services import handle\n\n\n"
+        "class IndexView:\n"
+        "    authentication_classes = []\n"
+    )
+    compare_raise = (
+        "import hmac\n\n\n"
+        "def handle(*, body, signature):\n"
+        "    if not hmac.compare_digest(signature, _expected(body)):\n"
+        "        raise ValueError('bad signature')\n"
+        "    return body\n"
+    )
+    routes = _webhook_route_module(
+        "path('webhooks/vendor/', name='vendor_webhook')",
+        "path('webhooks/bare/', views.IndexView, name='bare_webhook')",
+        "path('webhooks/bad/', views.IndexView['x'].as_view(), name='bad_webhook')",
+        "path('webhooks/vendor/', views.IndexView.as_view(), name='vendor_webhook')",
+        "path('inbound/retry/', views.IndexView.as_view(), name='retry_webhook')",
+        views=partial_view,
+        services=compare_raise,
+    )
+    assert _violations(checker.rule_26_webhooks, routes) == [
+        "rule 26: demo: webhook route 'webhooks/vendor/' has no view",
+        "rule 26: demo: webhook route 'webhooks/bare/' does not mount an "
+        "APIView.as_view() callable",
+        "rule 26: demo: webhook route 'webhooks/bad/' does not resolve to an APIView class",
+        "rule 26: demo: IndexView does not declare empty throttle_classes",
+        "rule 26: demo: IndexView does not pass request.body to a service",
+        "rule 26: demo: IndexView does not declare empty throttle_classes",
+        "rule 26: demo: IndexView does not pass request.body to a service",
+    ]
+    view_guards = _webhook_route_module(
+        "path('webhooks/vendor/', views.IndexView.as_view(), name='vendor_webhook')",
+        views=no_post_view,
+        services=compare_raise,
+    )
+    assert _violations(checker.rule_26_webhooks, view_guards) == [
+        "rule 26: demo: IndexView is not a DRF APIView",
+        "rule 26: demo: IndexView does not declare empty permission_classes",
+        "rule 26: demo: IndexView does not declare empty throttle_classes",
+        "rule 26: demo: IndexView defines no post()",
+    ]
+
+
+def test_webhook_signature_negative_controls() -> None:
+    """Dead returns, byte signatures and module calls keep verification."""
+    module = _golden_module()
+    assert _violations(checker.rule_26_webhooks, module) == []
+    dead_return = _webhook_module(
+        "import hmac\n\n\n"
+        "def handle(*, body, signature):\n"
+        "    if False:\n"
+        "        return body\n"
+        "    if not hmac.compare_digest(signature, _expected(body)):\n"
+        "        raise ValueError('bad signature')\n"
+        "    return body\n"
+    )
+    assert _violations(checker.rule_26_webhooks, dead_return) == []
+    bytes_signature = _webhook_module(
+        "import hmac\n\n\n"
+        "def handle(*, body, signature):\n"
+        "    if not hmac.compare_digest(bytes(signature, 'utf-8'), _expected(body)):\n"
+        "        raise ValueError('bad signature')\n"
+        "    return body\n"
+    )
+    assert _violations(checker.rule_26_webhooks, bytes_signature) == []
+    module_call = _webhook_route_module(
+        "path('webhooks/vendor/', views.IndexView.as_view(), name='vendor_webhook')",
+        views=(
+            "from rest_framework.views import APIView\n"
+            "from quickscale_modules_demo import services\n\n\n"
+            "class IndexView(APIView):\n"
+            "    authentication_classes = []\n"
+            "    permission_classes = []\n"
+            "    throttle_classes = []\n\n"
+            "    def post(self, request):\n"
+            "        return services.handle(\n"
+            "            body=request.body,\n"
+            "            signature=request.headers['X-Signature'],\n"
+            "        )\n"
+        ),
+        services=(
+            "import hmac\n\n\n"
+            "def handle(*, body, signature):\n"
+            "    if not hmac.compare_digest(signature, _expected(body)):\n"
+            "        raise ValueError('bad signature')\n"
+            "    return body\n"
+        ),
+    )
+    assert _violations(checker.rule_26_webhooks, module_call) == []
+
+
+def test_webhook_candidate_loop_controls() -> None:
+    """A signature-candidate loop verifies only with a match and a later raise."""
+    candidate_loop = _webhook_module(
+        "import hmac\n\n\n"
+        "def handle(*, body, signature):\n"
+        "    for candidate in signature.split(' '):\n"
+        "        if hmac.compare_digest(candidate, _expected(body)):\n"
+        "            return body\n"
+        "    raise ValueError('bad signature')\n"
+    )
+    assert _violations(checker.rule_26_webhooks, candidate_loop) == []
+    no_raise = _webhook_module(
+        "import hmac\n\n\n"
+        "def handle(*, body, signature):\n"
+        "    for candidate in signature.split(' '):\n"
+        "        if hmac.compare_digest(candidate, _expected(body)):\n"
+        "            return body\n"
+        "    return body\n"
+    )
+    assert _violations(checker.rule_26_webhooks, no_raise) == [
+        "rule 26: demo: IndexView calls handle, which does not verify a signature",
+    ]
+    loop_else = _webhook_module(
+        "import hmac\n\n\n"
+        "def handle(*, body, signature):\n"
+        "    for candidate in signature.split(' '):\n"
+        "        if hmac.compare_digest(candidate, _expected(body)):\n"
+        "            return body\n"
+        "    else:\n"
+        "        return None\n"
+        "    raise ValueError('bad signature')\n"
+    )
+    assert _violations(checker.rule_26_webhooks, loop_else) == [
+        "rule 26: demo: IndexView calls handle, which does not verify a signature",
+    ]

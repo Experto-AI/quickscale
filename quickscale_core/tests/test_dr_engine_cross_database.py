@@ -549,6 +549,14 @@ def _decision(
     )
 
 
+def _execute_restore_with_marker(*_args: Any, **kwargs: Any) -> RestoreResult:
+    """Run the marker callback the way the real executor does."""
+    before_restore = kwargs.get("before_restore")
+    if callable(before_restore):
+        before_restore()
+    return RestoreResult(executed=True, dry_run=False, message="done")
+
+
 def test_restore_passes_the_external_history_to_both_preflights(
     tmp_path: Path,
 ) -> None:
@@ -599,7 +607,7 @@ def test_restore_passes_the_external_history_to_both_preflights(
         patch.object(
             _restore,
             "_core_execute_restore_for_resolved_source",
-            return_value=RestoreResult(executed=True, dry_run=False, message="done"),
+            side_effect=_execute_restore_with_marker,
         ),
         patch.object(
             _restore,
@@ -720,7 +728,7 @@ def test_restore_warns_when_the_source_is_acknowledged_lost(
         patch.object(
             _restore,
             "_core_execute_restore_for_resolved_source",
-            return_value=RestoreResult(executed=True, dry_run=False, message="done"),
+            side_effect=_execute_restore_with_marker,
         ),
         patch.object(
             _restore,

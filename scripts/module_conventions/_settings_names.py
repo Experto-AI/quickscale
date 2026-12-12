@@ -136,7 +136,7 @@ def _env_var_default_violations(
     credential_options: set[str],
     violations: list[str],
 ) -> None:
-    """Rule 1's env-var default clauses, including SA263's credential vocabulary."""
+    """Rule 1's env-var default clauses, including the credential vocabulary."""
     default = option.get("default")
     if not key.endswith("_env_var"):
         return

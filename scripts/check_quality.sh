@@ -2,7 +2,7 @@
 # QuickScale Code Quality Analysis Script
 # Integrates: vulture (dead code), radon (complexity), pylint (duplication)
 # Outputs: JSON (machine-readable) + Markdown (LLM-readable)
-# Gate: fixed fail/warn thresholds, no baseline and no waivers (SA243).
+# Gate: fixed fail/warn thresholds, no baseline and no waivers.
 #   - vulture:  100% confidence fails; 80-99% warns
 #   - radon CC: >= 21 fails; 11-20 warns
 #   - file size: >= 800 lines fails; 500-799 warns
@@ -10,7 +10,7 @@
 # A warn-column finding prints and still exits 0; a fail-column finding exits 1.
 # Scope: every package src/ tree plus the governance Python under scripts/
 # that is not a test file (test_*.py), so the gate scripts and module
-# conventions meet the same bar as product source (SA278b).
+# conventions meet the same bar as product source.
 
 set -euo pipefail
 
@@ -157,7 +157,7 @@ discover_python_modules() {
     done < <(find "$ROOT" \( -type d ! -path "$ROOT" \( -name ".*" -o -name node_modules \) \) -prune \
         -o -name "pyproject.toml" -type f ! -path "$ROOT/pyproject.toml" -print 2>/dev/null)
 
-    # SA278(b): the governance code under scripts/ meets the same quality bar
+    # The governance code under scripts/ meets the same quality bar
     # as package source.  Its test files stay out, named the way this
     # repository names test code everywhere else (test_*.py): package tests
     # live outside the scanned src/ trees, and the scripts tests are the same
@@ -183,7 +183,7 @@ get_module_paths() {
     # Returns the discovered module src/ paths.
     #
     # Discovery is the only source: when it finds nothing, the gate fails
-    # closed instead of silently analyzing a hardcoded fallback list (SA259).
+    # closed instead of silently analyzing a hardcoded fallback list.
     # main() discovers once into DISCOVERED_MODULE_PATHS; each analyzer reads
     # that result instead of repeating the filesystem walk.
     local discovered
@@ -372,7 +372,7 @@ except:
 " 2>/dev/null || echo "0")
     echo "$error_complexity_count" > "$OUTPUT_DIR/error_complexity_count.txt"
 
-    # SA242: name every failure-column function so the gate reports it, not
+    # Name every failure-column function so the gate reports it, not
     # just a count. The warning-column file backs the warn-naming in reports.
     # Radon class aggregates are not functions and are excluded from the fail
     # column; nested functions are included through --show-closures.

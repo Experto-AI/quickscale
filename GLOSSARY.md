@@ -150,7 +150,7 @@ quickscale/
 **Definition**: Minimal starter theme demonstrating QuickScale's frontend capabilities with minimal code, designed as a foundation for custom development.
 
 **Current Theme**:
-- `showcase_react` - React + TypeScript + Vite + shadcn/ui (the only theme)
+- `showcase_react` - Django templates on the QuickScale UI kit, with htmx and Alpine and React/TypeScript only for declared islands built with Vite (the only theme)
 
 **Characteristics**:
 - Minimal code (ready for customization)

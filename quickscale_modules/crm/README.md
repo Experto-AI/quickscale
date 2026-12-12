@@ -101,8 +101,8 @@ the configured login entry, an authenticated caller below `viewer` receives `403
 `QS_CRM_API_ENABLED` is `false`, the
 `crm/api/` routes remain hidden and return `404`.
 
-The list endpoints keep rule 9's bare-list shape — a page is the whole response body — so the
-React workspace's stat cards take their totals from `crm/api/stats/` instead: it answers
+The list endpoints keep rule 9's bare-list shape — a page is the whole response body. The Django
+dashboard computes its own totals; API clients can use `crm/api/stats/`, which answers
 `{"contacts": <int>, "companies": <int>, "deals": <int>, "tags": <int>}` for the active
 organization, counting every row of each resource in that organization.
 
