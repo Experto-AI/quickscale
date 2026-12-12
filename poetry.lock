@@ -477,14 +477,14 @@ django = ">=4.2"
 
 [[package]]
 name = "django"
-version = "6.0.8"
+version = "6.0.11"
 description = "A high-level Python web framework that encourages rapid development and clean, pragmatic design."
 optional = false
 python-versions = ">=3.12"
 groups = ["main", "dev"]
 files = [
-    {file = "django-6.0.8-py3-none-any.whl", hash = "sha256:9b98b7e1902e0e575ea4f42c175fc9512784f7f2580898286aee3388b322219d"},
-    {file = "django-6.0.8.tar.gz", hash = "sha256:cb0bd962d27fc866f3c514b20aae6a7df56ec80b488f9899da46d675cd051526"},
+    {file = "django-6.0.11-py3-none-any.whl", hash = "sha256:409d1ecf060c390f3538f782bfdd89c459152f477b530eb0285d1e73d17561ed"},
+    {file = "django-6.0.11.tar.gz", hash = "sha256:54959d52de552eca94266c7d1ca5eff780245457432b0e8c4b26d43637bbc04e"},
 ]
 
 [package.dependencies]
