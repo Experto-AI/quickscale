@@ -18,9 +18,6 @@ Preferred maintainer-facing command map:
 | `poetry run python scripts/website_migrate.py fresh-first --donor /abs/path --recipient /abs/path --dry-run --report-path /abs/path/report.json` | `make website-migrate-fresh DONOR=/abs/path RECIPIENT=/abs/path DRY_RUN=1 REPORT=/abs/path/report.json` |
 | `poetry run python scripts/website_migrate.py iterate --donor /abs/path --recipient /abs/path` | `make website-migrate-iterate DONOR=/abs/path RECIPIENT=/abs/path` |
 | `poetry run python scripts/website_migrate.py iterate --donor /abs/path --recipient /abs/path --dry-run --report-path /abs/path/report.json` | `make website-migrate-iterate DONOR=/abs/path RECIPIENT=/abs/path DRY_RUN=1 REPORT=/abs/path/report.json` |
-| `./scripts/quickscale_legacy_symlink.sh mount` | `make legacy-mount` |
-| `./scripts/quickscale_legacy_symlink.sh unmount` | `make legacy-unmount` |
-| `./scripts/quickscale_legacy_symlink.sh status` | `make legacy-status` |
 | `./scripts/check_ci_locally.sh` | `make ci` or `make ci-e2e` (stage selection: `make ci ONLY=<stage>`, `FROM=<stage>`, `SKIP_INSTALL=1`) |
 | `poetry run python scripts/check_fast.py` | `make check-fast` (`CHECK_FAST_BASE_REF=<ref>` selects the range base) |
 | `./scripts/check_quality.sh` | `make quality` |
@@ -70,7 +67,6 @@ If a script is part of a larger repo workflow, assume the Makefile is the prefer
 
 - [bootstrap.sh](./bootstrap.sh) — bootstraps the local development environment with Poetry (`make bootstrap`)
 - [install_global.sh](./install_global.sh) — installs the global QuickScale command for local use (`make install`)
-- [quickscale_legacy_symlink.sh](./quickscale_legacy_symlink.sh) — manages legacy compatibility symlinks (prefer `make legacy-mount`, `make legacy-unmount`, or `make legacy-status`)
 
 ### Website-migration maintainer workflows
 

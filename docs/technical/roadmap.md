@@ -14,7 +14,8 @@
 
 1. Deliver the post-release work below on `v91`. Every task is Optional until the user records the
    v0.91 contents under Decisions locked.
-2. SA573 re-verifies update delivery on the two migrated v0.90 sites first; most tracks wait for it.
+2. SA573 re-verifies update delivery on the two migrated v0.90 sites. Only tasks that change a
+   surface a site can own or mask wait for it (see Schedule and parallel execution).
 3. SA339 stays on the watchlist until a real upload, erasure obligation or MIG move by restore
    requires a recovery decision.
 4. Every open audit finding is a Tier 1/2 task below or a retained watch with a trigger.
@@ -177,7 +178,13 @@ purge executors; Compose as the owner of its project's containers.
 
 All work integrates into `v91`, the v0.91 release branch (local only; `develop` carries it to the
 remote). Track 1 runs SA573 first: it re-verifies post-release update delivery on the migrated
-v0.90 sites, and most tasks wait for it.
+v0.90 sites.
+
+User decision (2026-12-12): a task depends on SA573 only when it changes a generated or
+user-owned file, a module template a site can override, URL wiring, public page metadata, or
+reuses SA573's fixtures by its own acceptance (SA488, SA489, SA535, SA537, SA555, SA567, SA568,
+SA576, SA616). A fix inside a module's or package's own code reaches both sites through the
+ordinary sealed update and does not wait for SA573.
 
 Use the installed [update contract](user_manual.md#what-quickscale-update-changes-and-what-stays-yours)
 to place work. A compatible sealed module, package runtime called by the migrated site, or managed
@@ -190,38 +197,38 @@ publication. Upstream-only improvements that do not affect those operations go a
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA489 | Gate live serving on unfinished restore evidence | 3 | SA573 | Optional |
+| SA489 | Serve maintenance mode while a restore is unfinished | 3 | SA573 | Optional |
 | SA514 | Use named apply descriptors for the remaining stages | 3 | — | Optional |
 | SA573 | Re-verify post-release update delivery on migrated vintages | 1 | — | Optional |
 | SA488 | Retire active checks older than the migrated v0.90 baseline | 1 | SA573 | Optional |
-| SA521 | Publish local media replacements atomically | 3 | SA573 | Optional |
-| SA522 | Separate artifact validation from restore ownership | 3 | SA573 | Optional |
-| SA519 | Use a single owned outcome for scheduled snapshot capture | 3 | SA522, SA573 | Optional |
+| SA521 | Publish local media replacements atomically | 3 | — | Optional |
+| SA522 | Separate artifact validation from restore ownership | 3 | — | Optional |
+| SA519 | Use a single owned outcome for scheduled snapshot capture | 3 | SA522 | Optional |
 | SA523 | Rehearse exclusive backup maintenance and interrupted cleanup | 3 | SA522 | Optional |
-| SA524 | Enforce exclusive maintenance for prune, pins and restore sources | 3 | SA523, SA573 | Optional |
-| SA525 | Publish verification reports without losing history | 3 | SA522, SA573 | Optional |
-| SA528 | Serialize invitation revoke and acceptance | 2 | SA573 | Optional |
+| SA524 | Enforce exclusive maintenance for prune, pins and restore sources | 3 | SA523 | Optional |
+| SA525 | Publish verification reports without losing history | 3 | SA522 | Optional |
+| SA528 | Serialize invitation revoke and acceptance | 2 | — | Optional |
 | SA529 | Make organization slug promotion atomic | 2 | SA528 | Optional |
-| SA530 | Validate Forms answers through the scalar field contract | 4 | SA573 | Optional |
+| SA530 | Validate Forms answers through the scalar field contract | 4 | — | Optional |
 | SA531 | Render Forms field feedback and required state through the kit | 4 | SA530 | Optional |
-| SA532 | Bound Forms retention work by batch | 4 | SA530, SA573 | Optional |
+| SA532 | Bound Forms retention work by batch | 4 | SA530 | Optional |
 | SA533 | Preserve analytics request policy in Forms adapters | 4 | SA530 | Optional |
-| SA534 | Validate CRM nested notes before merging parent context | 4 | SA573 | Optional |
+| SA534 | Validate CRM nested notes before merging parent context | 4 | — | Optional |
 | SA535 | Classify the public Billing pricing page through the kit | 4 | SA573 | Optional |
 | SA537 | Wire the Stripe portal and confirmed cancellation in Billing | 4 | SA535, SA573 | Optional |
 | SA538 | Preserve Billing provider failure classification | 4 | SA537 | Optional |
-| SA539 | Protect media writes when a Blog insert fails | 4 | SA573 | Optional |
-| SA540 | Bind Social cache fill to publication generation | 4 | SA573 | Optional |
-| SA541 | Prove disabled provider projections on a configured profile | 4 | SA573 | Optional |
-| SA551 | Cache full-page and fragment responses by their actual variants | 1 | SA573 | Optional |
-| SA552 | Use a bounded report decoder and dependable throttle | 1 | SA573 | Optional |
+| SA539 | Protect media writes when a Blog insert fails | 4 | — | Optional |
+| SA540 | Bind Social cache fill to publication generation | 4 | — | Optional |
+| SA541 | Prove disabled provider projections on a configured profile | 4 | — | Optional |
+| SA551 | Cache full-page and fragment responses by their actual variants | 1 | — | Optional |
+| SA552 | Use a bounded report decoder and dependable throttle | 1 | — | Optional |
 | SA553 | Bound discarded browser report work | 1 | SA552 | Optional |
 | SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 4 | SA539, SA551 | Optional |
 | SA555 | Use the kit controls for VIEW-AS | 2 | SA573 | Optional |
 | SA564 | Check post-redirect-get at its shared behavior boundary | 4 | SA531 | Optional |
 | SA567 | Classify Social public pages in both runtime modes | 4 | SA573 | Optional |
 | SA568 | Give account paths one effective owner | 2 | SA573 | Optional |
-| SA527 | Scope profile saves to user-editable fields | 2 | SA573, SA568 | Optional |
+| SA527 | Scope profile saves to user-editable fields | 2 | SA568 | Optional |
 | SA536 | Exclude anonymous Auth utility pages from search indexing | 2 | SA568 | Optional |
 | SA569 | Retain provider configuration through module disable | 4 | SA541 | Optional |
 | SA557 | Apply direct typed snapshot reads where rule 42 governs | 4 | SA569 | Optional |
@@ -230,7 +237,6 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA574 | Verify a backend’s zero-send result is a delivery failure | 4 | SA569 | Optional |
 | SA576 | Apply Forms public metadata through the packaged hook | 4 | SA573 | Optional |
 | SA616 | Derive the PostHog CSP origins from the configured host, with no fallback | 4 | SA573 | Optional |
-| QST17 | Upgrade the PostHog SDKs and clear dependency alerts | 4 | — | Optional |
 | SA617 | Ship the whole frontend build output in the production image | 1 | — | Optional |
 | SA618 | Keep a project app's applied migrations through the website migration | 1 | — | Optional |
 | QST18 | Key contract steps by release version | 1 | SA488 | Optional |
@@ -257,26 +263,25 @@ a join and reads the merged files.
 |---|---|---|---|
 | 1 | — | — | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
 | 2 | — | — | SA528 → SA529 → SA555 → SA568 → SA527 → SA536 → QST15 → QST20 → QST21 → QST22 |
-| 3 | — | — | SA489 → SA514 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 |
-| 4 | — | — | QST17 → SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
+| 3 | — | — | SA514 → SA489 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 |
+| 4 | — | — | SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA573 → SA488 … QST19
 Track 2: — ► — ► SA528 → SA529 … QST22
-Track 3: — ► — ► SA489 → SA514 … SA525
-Track 4: — ► — ► QST17 → SA530 … SA616
-Next ready work: SA573 (Track 1), QST17 (Track 4)
+Track 3: — ► — ► SA514 → SA489 … SA525
+Track 4: — ► — ► SA530 → SA531 … SA616
+Next ready work: SA573 (Track 1), SA514 (Track 3), SA530 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA573 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 2 | SA528 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | SA573 |
-| 3 | SA489 | no: SA573 | no: waits for SA573 | task tier | into `v91` after review, serialized queue | SA573 |
-| 4 | QST17 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 2 | SA528 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 3 | SA514 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA530 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
-Track 4's SA530 WIP checkpoint (`ad03915a4`, no delta found) waits on `archive/sa530-wip-checkpoint`.
 
 ### Audit integration and sizing
 
@@ -378,8 +383,9 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   eligible older active predicates while preserving immutable history and existing adoption IDs.
   Document how older sites reach the migrated baseline through the existing migration or adoption
   path, including v0.89. Require a reason for any new manual step affecting a user-owned target.
-  **Files** `project_contract.yml` schema/loader, `scripts/check_project_contract_vintage.py`,
-  `scripts/_vintage_adoption.py`, upgrade guidance and focused tests.
+  **Files** `project_contract.yml` schema/loader, the core and CLI adoption readers, upgrade
+  guidance and focused tests. Leave `scripts/check_project_contract_vintage.py` and
+  `scripts/_vintage_*.py` unchanged: QST19 replaces that gate.
   **Acceptance** Rerun SA573’s two migrated-v0.90 upgrade fixtures with the new floor in effect.
   A pre-floor fixture receives a clear intermediate-path instruction. Exercise that documented
   path from a representative v0.89 fixture. Current applicable checks still reject missing
@@ -392,7 +398,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 - [ ] **SA573 — Re-verify post-release update delivery on migrated vintages. Tier 2-full, Track 1.**
   After release. **Ownership** disposable fixtures from both migration shapes and installed-version
   update proof. **Scope and acceptance** Apply the supported version upgrade and sealed update to
-  both migrated v0.90 fixtures, using the site inventories in the [M5 intake rehearsal](../planning/migrations/v0.90-candidate.md#candidate-fixture-rehearsal-v090) and a sealed candidate with
+  both migrated v0.90 fixtures, using the site inventories recovered in [sa573-post-release-update-evidence.md](../planning/sa573-post-release-update-evidence.md#baseline-shapes) and a sealed candidate with
   an observable module or managed-output change. Verify the new behavior after a normal redeploy,
   compare user-owned files before and after, and run status for managed drift. Use these fixtures
   as the baseline for SA488 and the deferred site-facing batches. Flag any site edit that defeats
@@ -401,12 +407,23 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   Save the baseline and candidate SHAs, artifact provenance, redeploy and status commands,
   ownership comparisons and observed behavior. Dependent tasks reuse both fixture shapes and
   rerun the affected assertions against their own candidate when claiming D1 delivery.
+  **Progress (2026-12-12):** bounded slice delivered — two-shape migrated-fixture sealed-update
+  probe and interim evidence in [sa573-post-release-update-evidence.md](../planning/sa573-post-release-update-evidence.md)
+  on product base `4ae563e5e` plus the probe identified in that record. Task stays open.
+  **Closure criteria:** the remainder in that evidence record — disposable copies of both sites
+  with overlays, real 0.90.0 seals updated to a locally sealed v91 candidate carrying one throwaway
+  served marker (orgs, the only changed shared module, is 404 in both sites' solo mode), repin/lock
+  and wiring regeneration, Compose redeploy (never Railway) serving the marker, ownership
+  comparison, status with no managed drift beyond its pre-update baseline, and recorded
+  recreation commands. Published-seal transport is release-time work, not this task.
+  **Resume:** read the evidence record first. First check whether the 0.91 version-stamp red in
+  `test_generation_wheelhouse` breaks the candidate-wheel lock refresh; if so, fix it first.
 
 - [ ] **SA551 — Cache full-page and fragment responses by their actual variants. Tier 2-fast, Track 1.**
   After release. **Ownership** kit htmx and cache helpers. **Scope and acceptance** Vary on every
   request field used for history selection and preserve explicit revalidation. Exercise full,
   fragment and restore responses and explicit no-cache.
-  **Audit** T `ui-htmx-history-vary`,`ui-public-cache-overwrites-no-cache`. **Dependencies** SA573.
+  **Audit** T `ui-htmx-history-vary`,`ui-public-cache-overwrites-no-cache`. **Dependencies** none.
 
 - [ ] **SA552 — Use a bounded report decoder and dependable throttle. Tier 2-full, Track 1.**
   After release. **Ownership** kit reporting parser and cache limiter. **Scope and acceptance**
@@ -414,7 +431,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   supported fallback with backend-specific tests. Exercise concurrent no-Redis reports, Redis and
   valid shallow input.
   **Audit** T `ui-client-report-json-depth`,`ui-database-cache-throttle-count-race`. **Dependencies**
-  SA573.
+  none.
   Use the supported database-cache production profile alongside Redis. Preserve the configured
   budget and time window, and assert the concurrent accepted count and expected bad-input and
   throttled responses. Document the parser's supported shape and bound.
@@ -444,7 +461,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   installed distribution metadata for core and UI. Test a mismatch in each source and a missing
   distribution. An unsupported or incomplete install must leave current adoption proof unsatisfied.
 
-- [ ] **SA617 — Ship the whole frontend build output in the production image. Tier 2-light, Track 1.**
+- [ ] **SA617 — Ship the whole frontend build output in the production image. Tier 2-fast, Track 1.**
   After release. **Problem** (measured 2026-12-09 on bap-web develop): the generated
   `Dockerfile.j2` (showcase_react block) copies only `static/frontend/assets`, `favicon.svg` and
   `.vite` from the `frontend-builder` stage. Vite copies everything under `frontend/public/` into
@@ -544,7 +561,8 @@ current release file.
   with merge, staged-index, exemption and identity handling spread over `scripts/_vintage_*.py`.
   Once QST18 makes the release version the identity, reuse is impossible by construction.
   **Scope** Replace the gate with two checks on the base...head diff only, no per-commit walk:
-  (a) a release file for a published version (an existing `v<version>` tag) must not change,
+  (a) a release file for a published version (an existing release tag such as `0.90.0`; release
+  tags carry no `v` prefix) must not change,
   except prose edits that carry the existing reviewed marker; only the release in progress (the
   `pyproject` version) may change. (b) If the diff touches a template in the generator's emission
   mapping, a public `quickscale_core.runtime` module or the generator package's emitted file set,
@@ -556,7 +574,7 @@ current release file.
   project predates 0.90 (SA488 sets the v0.90 floor), so the new gate reads nothing older than the
   `0.90.0` tag: no full-history checkout, no walk back past 0.90, and no ID-reuse check against
   revisions before it. Released files are judged against the published tags from `0.90.0` on.
-  **v90 interim state (inherited when v90 merges into v91)** The 0.90.0 tag's Publish run and the
+  **v90 interim state (inherited by v91 in the 2026-12-12 merge)** The 0.90.0 tag's Publish run and the
   main CI run stalled on this gate on 2026-12-11. For each commit in 0.89.0..0.90.0 (1828 commits)
   that touched `project_contract.yml`, `_historical_step_ids` re-parsed every past revision of the
   declaration (601 revisions of a 257 KB file, about 150k pure-Python YAML parses at 0.12 s each).
@@ -639,7 +657,7 @@ current release file.
   After release. **Ownership** orgs invitation state transition. **Scope and acceptance** Use one
   locked invitation-state transition for both writers and keep authorization semantics and mail
   outcomes. Test mutually exclusive terminal outcomes and ordinary acceptance.
-  **Audit** T `orgs-invite-revoke-accept-race`. **Dependencies** SA573.
+  **Audit** T `orgs-invite-revoke-accept-race`. **Dependencies** none.
   Check both race orders and assert only the winning transition changes state. Preserve the
   already-completed or unavailable invitation responses for the losing action.
 
@@ -664,7 +682,7 @@ current release file.
   After release. **Ownership** auth profile form and save path. **Scope and acceptance** Write only
   profile fields and preserve concurrent authoritative account changes. Exercise a stale form
   instance and normal profile refresh.
-  **Audit** `auth-profile-stale-user-write`. **Dependencies** SA573, SA568.
+  **Audit** `auth-profile-stale-user-write`. **Dependencies** SA568.
   Use the profile form’s declared editable fields as the write set. Verify two saves from a
   stale form instance with an authoritative account field changed by a concurrent writer.
 
@@ -764,7 +782,7 @@ them is out of scope.
   (3) `make check-release` runs the full `make ci-github` lane set plus the `release-gate` lanes
   that `ci-github` does not already run, added as `ci-github` lanes so that `make retry` replays
   them. Like `ci-github`, it refuses the scoping variables with exit 2.
-  `release-gate` has four lanes of its own (Makefile on `v90`, 2026-12-12):
+  `release-gate` has four lanes of its own (Makefile on `v91`, 2026-12-12):
   - module seal freshness (`release-check-module-seals`). It does not move into
     `check-release` (see below).
   - `quickscale_core/tests/test_module_migration_topology.py`, which has no `e2e` mark. Confirm
@@ -837,7 +855,7 @@ them is out of scope.
   them.
   (5) Change every other caller found by
   `git grep -nE 'release-gate|SKIP_STEPS_COVERED_BY_CI_E2E|make ci-e2e|make check-fast'`. On
-  `v91`, 2026-12-12, before the v90 merge, that matched `docs/contrib/testing.md`, `docs/index.md`,
+  `v91`, 2026-12-12, before the final v90 merge, that matched `docs/contrib/testing.md`, `docs/index.md`,
   `docs/technical/{ai_context,development,release_gates_policy,roadmap}.md`, the three
   package `adaptive.rules.md` files, `scripts/README.md`, `scripts/gate_registry.json`,
   `scripts/gates.mk`, `scripts/check_gate_parity.py`, `scripts/_sync_ci_gate_catalog.py`,
@@ -910,7 +928,7 @@ against its integration branch and by inspecting its working tree.
   After release. **Ownership** DR local media writer. **Scope and acceptance** Stage in the
   destination directory and replace only after verified complete copy. Test failed copy preserves
   the previous file and a complete transfer publishes exactly once.
-  **Audit** `backup-local-media-copy-clobbers-destination`. **Dependencies** SA573.
+  **Audit** `backup-local-media-copy-clobbers-destination`. **Dependencies** none.
 
 - [ ] **SA522 — Separate artifact validation from restore ownership. Tier 2-full, Track 3.**
   After release. **Ownership** backups restore command and report/catalog status writer. **Scope and
@@ -918,7 +936,7 @@ against its integration branch and by inspecting its working tree.
   for restore claims and refuse stale status writes. Prove a concurrent restore claim survives both
   operations.
   **Audit** T `backup-restore-dry-run-mutates-claim`,`backup-validation-overwrites-restore-claim`.
-  **Dependencies** SA573.
+  **Dependencies** none.
   Document the checked status and allowed validation metadata at the catalog owner.
   A validator may record its own permitted evidence while preserving the active restore
   claim and its status. Test delayed validation and dry-run against the same claim.
@@ -927,7 +945,7 @@ against its integration branch and by inspecting its working tree.
   After release. **Ownership** backups capture adapter and command outcome. **Scope and acceptance**
   Represent dump-only and full snapshot outcomes explicitly and propagate full-snapshot failure
   through the existing result. Prove the dump remains readable and the scheduler gets nonzero.
-  **Audit** `backup-incomplete-capture-exits-success`. **Dependencies** SA522, SA573.
+  **Audit** `backup-incomplete-capture-exits-success`. **Dependencies** SA522.
   Assert the scheduled command's result and output for successful dump-only and complete
   snapshots, and for a requested full snapshot whose media capture fails after its dump.
 
@@ -952,7 +970,7 @@ against its integration branch and by inspecting its working tree.
   ownership. Use the existing failed-delete reconciliation path or stop while its result remains
   unproved. Verify all supported entry points, including scheduled retention, on a fixture catalog
   and fake storage. **Decision** D5.
-  **Audit** `backup-prune-races-rollback-pin`. **Dependencies** SA523, SA573.
+  **Audit** `backup-prune-races-rollback-pin`. **Dependencies** SA523.
   List the supported entry points and their eligibility checks. Document the existing
   failed-delete recovery command and accepted evidence, or record an explicit refusal when
   the outcome or recoverable copy count cannot be proven.
@@ -961,7 +979,7 @@ against its integration branch and by inspecting its working tree.
   After release. **Ownership** DR report and sidecar writer. **Scope and acceptance** Serialize
   append at the shared writer and atomically publish the new report. Distinguish absent from
   unreadable evidence. Inject failure after staging and race two appends.
-  **Audit** T `backup-verification-report-rewrite-truncates-sidecar`. **Dependencies** SA522, SA573.
+  **Audit** T `backup-verification-report-rewrite-truncates-sidecar`. **Dependencies** SA522.
   Use separate processes for the two appenders. Assert both entries survive and an
   unreadable existing report keeps its original bytes while the writer reports failure.
 
@@ -979,37 +997,7 @@ against its integration branch and by inspecting its working tree.
 
 - [x] **QST14 — Green the task tier on `v91`. Tier 2-fast, Track 4.**
 
-- [ ] **QST17 — Upgrade the PostHog SDKs and clear dependency alerts. Tier 2-fast, Track 4. Priority: queue head.**
-  After release. **Problem** PostHog SDK Health (2026-12-11) flags both SDKs as outdated. The
-  generated `showcase_react` frontend locks `posthog-js` 1.438.5 (`^1.407.7` in `package.json.j2`;
-  latest 1.458.9), and that version sent more than 20% of the last week's web events. The analytics
-  module caps `posthog = ">=7.33.0,<8.0.0"`, so deployed projects stay on 7.x (7.91.4 observed)
-  while 8.16.1 is current. Separately, the push of `52cd593a5` reported 41 Dependabot alerts on
-  `main` (7 high: undici, dompurify, cross-spawn, zod in the `showcase_react` lockfile; the rest are
-  filelock in `poetry.lock`). `develop` already locks patched versions of all of them, so they
-  should have closed when v0.90 reached `main` (2026-12-12). **Scope** (1) Raise the `posthog-js` floor and
-  refresh the `showcase_react` lockfile to the current 1.x release; keep `posthog-js.d.ts` in step
-  with the options `analytics.ts` passes. (2) Move the module pin to `posthog = ">=8.16.1,<9.0.0"`
-  and refresh `poetry.lock`. Per the 7.x→8.0 migration guide, the client must keep building with
-  keyword arguments after `host` (it does in `services.py`), and the module must not use the
-  removed `gzip`, `capture_mode` or `CaptureV1Error`, or `alias()` without a `distinct_id`. Record
-  the 8.x defaults that change captured data: the Django middleware drops the query string from
-  `$current_url` (8.9.0), reads `X-PostHog-*` tracing headers by default, and treats an empty
-  `distinct_id` as missing. Decide whether the module keeps or opts out of each, and test the choice.
-  (3) List the open Dependabot alerts
-  (`gh api repos/Experto-AI/quickscale/dependabot/alerts?state=open`) and fix any that remain at
-  their lockfile. (4) `quickscale update` moves existing projects to `posthog` 8.x through its
-  `poetry lock` refresh, but never touches the user-owned `frontend/pnpm-lock.yaml` or
-  `frontend/package.json`. Add a CHANGELOG upgrade note telling existing projects to run
-  `pnpm update posthog-js` in `frontend/` and redeploy. **Files** `quickscale_modules/analytics/pyproject.toml`,
-  `quickscale_modules/analytics/src/quickscale_modules_analytics/services.py`, `poetry.lock`,
-  `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/package.json.j2`,
-  its `pnpm-lock.yaml` and `src/posthog-js.d.ts`. Coordinate with SA616, which owns the PostHog CSP
-  origins. **Acceptance** A generated project resolves `posthog-js` ≥ the current 1.x release and
-  `posthog` 8.x; the analytics module tests and the generated frontend build and tests pass; capture
-  with a configured key still sends one event with the expected distinct ID and properties; no
-  Dependabot alert stays open on `main`; the CHANGELOG carries the existing-project web upgrade step. **Dependencies** none. **Gate** Task tier with the
-  analytics module suite and the generated-frontend checks.
+- [x] **QST17 — Upgrade the PostHog SDKs and clear dependency alerts. Tier 2-fast, Track 4.**
 
 - [ ] **SA530 — Validate Forms answers through the scalar field contract. Tier 2-full, Track 4.**
   After release. **Ownership** Forms field schema and HTML/JSON submission normalization. **Scope
@@ -1017,19 +1005,11 @@ against its integration branch and by inspecting its working tree.
   and internal-name collisions at their owner. Preserve boolean and legacy string payload shape.
   Exercise valid values through both entry points.
   **Audit** T
-  `forms-option-checkbox-single-value`,`forms-reserved-honeypot-collides-with-field`,`forms-submit-typed-field-validation`. **Dependencies** SA573.
+  `forms-option-checkbox-single-value`,`forms-reserved-honeypot-collides-with-field`,`forms-submit-typed-field-validation`. **Dependencies** none.
   Add rejecting controls for repeated values, invalid types, and newly configured
   internal-name collisions on both inputs. Rehearse existing choice-checkbox fields and
   existing reserved-name collisions, preserving stored strings. Record an owner-reviewed
   remediation for any existing config that would otherwise silently lose submissions.
-  **Progress (2026-11-30):** no Track 4 delivery was in flight; the checkpoint `ad03915a4` on
-  `wt-track4` is empty and not merged, green: QST14 task tier. SA530 is blocked by SA573 (v0.90 has since been published);
-  the track worktree is clean at `f124d761f` and behind `v91` `b9b7022f2`.
-  **Closure criteria:** the SA530 acceptance items above (exclusive choice controls, rejection of
-  repeated/invalid/internal-name collisions on both inputs, preserved boolean/legacy payloads, the
-  rehearsed existing choice-checkbox and reserved-name cases, and the owner-reviewed remediation).
-  **Resume:** Read `git log -1 ad03915a4` first. The next delivery reviews `f124d761f..HEAD` as
-  one delta, checkpoint included; it starts only after SA573 lands.
 
 - [ ] **SA531 — Render Forms field feedback and required state through the kit. Tier 2-full, Track 4.**
   After release. **Ownership** Forms field template and kit control attributes. **Scope and
@@ -1041,7 +1021,7 @@ against its integration branch and by inspecting its working tree.
   After release. **Ownership** Forms retention command helper. **Scope and acceptance** Use an owned
   scoped predicate and bounded batches with a read-only preview. Test backlog size, cutoff
   boundaries and unchanged protected records.
-  **Audit** T `forms-retention-unbounded-pk-materialization`. **Dependencies** SA530, SA573.
+  **Audit** T `forms-retention-unbounded-pk-materialization`. **Dependencies** SA530.
 
 - [ ] **SA533 — Preserve analytics request policy in Forms adapters. Tier 2-full, Track 4.**
   After release. **Ownership** Forms request adapter and analytics policy context. **Scope and
@@ -1057,7 +1037,7 @@ against its integration branch and by inspecting its working tree.
   acceptance** Check both parsed bodies are objects before applying authoritative parent context.
   Reuse the normal validation response and verify authoritative parent and tenant scope are
   preserved.
-  **Audit** T `api-nested-note-object-validation`. **Dependencies** SA573.
+  **Audit** T `api-nested-note-object-validation`. **Dependencies** none.
 
 - [ ] **SA535 — Classify the public Billing pricing page through the kit. Tier 2-fast, Track 4.**
   After release. **Ownership** Billing pricing view and kit metadata contract. **Scope and
@@ -1083,7 +1063,7 @@ against its integration branch and by inspecting its working tree.
   After release. **Ownership** Blog upload service and storage allocation boundary. **Scope and
   acceptance** Use the generated object identity and compensate only a definitely failed insertion.
   Prove concurrent or pre-existing objects survive and retry remains safe.
-  **Audit** T `blog-upload-orphan-on-row-save`. **Dependencies** SA573.
+  **Audit** T `blog-upload-orphan-on-row-save`. **Dependencies** none.
   Compensate only when the allocated identity is owned by the failed attempt and
   no durable or competing row can reference it. Retain ambiguous objects and cover a shared
   or pre-existing object in the failure regression.
@@ -1092,7 +1072,7 @@ against its integration branch and by inspecting its working tree.
   After release. **Ownership** Social service cache and model invalidation boundary. **Scope and
   acceptance** Capture the cache generation before querying and reject an older generation after
   withdrawal. Exercise controlled concurrent fill and publication without changing authorization.
-  **Audit** T `social-cache-stale-refill-after-unpublish`. **Dependencies** SA573.
+  **Audit** T `social-cache-stale-refill-after-unpublish`. **Dependencies** none.
   Prove a stale fill cannot publish after invalidation and a new fill using the
   current generation still caches. Exercise the cache backend semantics used by the fixture.
 
@@ -1100,7 +1080,7 @@ against its integration branch and by inspecting its working tree.
   After release. **Ownership** Notifications fixture and off-switch profile controls. **Scope and
   acceptance** Add a non-default valid profile and establish which setting keys and runtime delivery
   behavior belong to the switch contract before changing the provider adapter. **Decision** D11.
-  **Audit** `module-enabled-switch` D11. **Dependencies** SA573.
+  **Audit** `module-enabled-switch` D11. **Dependencies** none.
   Close with a passing characterization and an evidence matrix of configured
   on/off keys, including `ANYMAIL`, and delivery behavior. Record the current mismatch and
   hand the rejecting regression for the corrected invariant to SA569.
@@ -1194,14 +1174,14 @@ against its integration branch and by inspecting its working tree.
   `connect-src`, plus `worker-src 'self' blob: data:` for session replay. It advises against
   stricter lists because "the exact subdomains may change". Behind a reverse proxy, only the
   proxy's own domain is needed, with `ui_host` set to the PostHog app host. SDK conformance gaps
-  found in the same review: `capture_event`'s `TypeError` retry `capture(distinct_id, event,
-  payload)` cannot work on the `capture(event, **kwargs)` signature of SDK 6 and later, and it is
-  itself a fallback. Server-side anonymous IDs (`anonymous:<hex>`) create person profiles; the docs
+  found in the same review (the QST17 upgrade removed `capture_event`'s `TypeError` retry, which
+  could not work on the `capture(event, **kwargs)` signature of SDK 6 and later, and moved the
+  module to the Python SDK 8.x): server-side anonymous IDs (`anonymous:<hex>`) create person profiles; the docs
   mark such events personless (`process_person_profile: False`). The browser `posthog.init` omits
   the recommended `defaults` snapshot, and `capture_pageview: true` records only the first load, not
-  client-side React route changes (`'history_change'`). The docs now cover the Python SDK 8.x; the
-  module pins `<8`. Verified fine: the client is built in `ready()` (gunicorn does not preload), and
-  SDK 7.91 registers its own exit flush.
+  client-side React route changes (`'history_change'`). The docs now cover the Python SDK 8.x, which the
+  module now pins. Verified fine: the client is built in `ready()` (gunicorn does not preload), and
+  the SDK registers its own exit flush (verified on 8.x).
   **Slices** (dispatch one at a time):
   (a) **Plan and decide**: a read-only Adaptive-mini cycle that writes a **Plan** block into this
   ticket and stops for the user's decision; no code. Present each option plainly with its
@@ -1222,7 +1202,7 @@ against its integration branch and by inspecting its working tree.
   `analytics.ts`, and drops the retired option, plus the CLI finalize text; (vi) shared files with SA569 and SA557 (both touch
   module settings) and the dependency edges they need; (vii) the documented wildcard against
   exact derived origins (the wildcard covers both clouds but not self-hosting or a proxy); (viii)
-  one browser config source, server JSON or build-time `VITE_*`; (ix) whether the SDK conformance
+  one browser config source, server JSON or build-time `VITE_*`; (ix) whether the remaining SDK conformance
   gaps above stay in this ticket or become their own, within the slice size. A choice the user
   makes is recorded in the ticket with its date.
   (b) **Implement** the decided plan.
@@ -1262,7 +1242,7 @@ in generated projects.
 | SA457 | **Track 3.** Coherence `core-module-name-references` remainder: orgs declares its tombstone lookup through the purge-history registrar (`register_purge_history_table`); `_purge_barrier.py` stops probing orgs by name; drop that rule 37 exception (Tier 2-full). | v0.90 released; earlier on a second purge consumer |
 | SA587 | **Track 3.** Retired SA511b slice B (user decision 2026-11-27): an automated serial Docker/PostgreSQL restart drill (the per-node E2E namespace itself landed in SA511b slice C), the daemon-clock comparison fix and the replacement-claim narrowing recorded as SA511b leads, and any hardening against a competing apply on one project namespace. The unreviewed starting point is `archive/sa511b-b` (`a8aa1685b`); its open findings were SA511b's former closure criteria (10)–(21). Write the threat model and decide the concurrent-apply actor before dispatch (Tier 2-full). | v0.90 released; earlier if concurrent applies on one namespace become supported |
 | SA588 | **Track 4.** SA586 remainder (user decision 2026-11-27), outside SA586's two recorded helper windows: an interrupted FIFO quarantine whose marker is unreadable under an inherited default ACL is recoverable by plain retry or refused before the quarantine is left, with pre-lock inspection read-only; the locked permission recovery restores the original mode of any entry it cannot prove apply-owned, and foreign directory and marker cases keep their permissions (Tier 2-full). Also covers the same-uid replacement windows left after SA586 at the post-check path/name actions in `_generation_stale._marker_matches_at`, `_generation_stale_cleanup._revoke_marker_path`/`_revoke_marker_at`, `_generation_private._unlink_owned`, `_create_private_directory`, `_install_fifo_copy`, and the `.quickscale` merge and empty-target `rmdir` (outside the cooperative lock contract). | —; earlier on a reported unreadable quarantine or a supported host with default ACLs on project directories |
-| SA626 | **Track 1.** Railway CDN for generated projects (raised 2026-12-11), two phases. **Phase 1, exploratory and user-decided (no product code):** enable Railway's per-service CDN caching (`railway cdn enable`, free, honors origin `s-maxage`/`max-age`, never caches `Set-Cookie`, `private`/`no-store` or `Vary: Cookie`) on one migrated site's non-production service and record `x-cache`/`age` for collected static files, the Vite island output under `static/frontend/`, public HTML, logged-in pages and htmx partials. Confirm or refute: WhiteNoise sends `max-age=60` for the Vite output because `production.py.j2` uses `CompressedStaticFilesStorage` and no `WHITENOISE_IMMUTABLE_FILE_TEST` is set; the edge keeps `Vary: HX-Request` apart, or htmx partials are not cacheable; query-string fragmentation and the default purge-HTML-on-deploy are acceptable. Then explain the options plainly and record the user's choice here: (A) operator docs only; (B) A plus a generated immutable-file test for Vite's hashed names; (C) B plus `quickscale deploy railway` enabling the CDN and its purge and HTML modes through the API; (D) Railway Websites as a separate static origin, expected to be rejected (cross-origin CORS and CSP, deploy ordering, a second service). **Phase 2:** deliver the chosen option with a project-contract step for existing projects and enable it on bap-web and experto-ai-web. Acceptance: after a deploy, hashed static files return `x-cache: HIT` with a long `max-age`; logged-in pages, htmx partials and responses that set cookies never return HIT; the CSP is unchanged (Tier 2-light for phase 1; phase 2 tier set by the decision). | N11 |
+| SA626 | **Track 1.** Railway CDN for generated projects (raised 2026-12-11), two phases. **Phase 1, exploratory and user-decided (no product code):** enable Railway's per-service CDN caching (`railway cdn enable`, free, honors origin `s-maxage`/`max-age`, never caches `Set-Cookie`, `private`/`no-store` or `Vary: Cookie`) on one migrated site's non-production service and record `x-cache`/`age` for collected static files, the Vite island output under `static/frontend/`, public HTML, logged-in pages and htmx partials. Confirm or refute: WhiteNoise sends `max-age=60` for the Vite output because `production.py.j2` uses `CompressedStaticFilesStorage` and no `WHITENOISE_IMMUTABLE_FILE_TEST` is set; the edge keeps `Vary: HX-Request` apart, or htmx partials are not cacheable; query-string fragmentation and the default purge-HTML-on-deploy are acceptable. Then explain the options plainly and record the user's choice here: (A) operator docs only; (B) A plus a generated immutable-file test for Vite's hashed names; (C) B plus `quickscale deploy railway` enabling the CDN and its purge and HTML modes through the API; (D) Railway Websites as a separate static origin, expected to be rejected (cross-origin CORS and CSP, deploy ordering, a second service). **Phase 2:** deliver the chosen option with a project-contract step for existing projects and enable it on bap-web and experto-ai-web. Acceptance: after a deploy, hashed static files return `x-cache: HIT` with a long `max-age`; logged-in pages, htmx partials and responses that set cookies never return HIT; the CSP is unchanged (Tier 2-fast for phase 1; phase 2 tier set by the decision). | N11 |
 
 **Naming migration slices (reviewed; unscheduled).** MIG and ENV are decided (see Decisions locked).
 Before promoting any slice, record the pre-freeze and new baselines and the compatibility or
@@ -1325,6 +1305,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The quality gate reports four fail-column findings: `_remove_recovery.py` at CC 66 and 1976 lines, `remove_command.py` at 1098 lines, and `development_commands.py` at 801 lines; the same counts are present on `v91`. (found in QST7)
 - The coverage policy reports `_purge_authority_events.py`, `_purge_authority_files.py` and `_purge_authority_journal.py` below the per-file floor; the same percentages are present on `v91`. (found in QST7)
 - The module-seal check reports backups, billing, crm, forms and orgs stale against the `0.90.0` tags; the module trees and split inputs are identical on `v91`. (found in QST7)
+- Rerun one migrated-site fixture update against the published 0.91 seals on the canonical remote once the v0.91 publication pushes them; SA573 proves delivery from a locally sealed candidate only. (found in SA573)
 - The generated core E2E harness failed once on a JavaScript error at `/accounts/login/` and passed alone on retry; the base `v91` core run passed alone. (found in QST7)
 - `quickscale update` records `informational` contract steps (here the 2026-12-09 CI action pins and
   the React lockfile advisories) as adopted without any site file changing; both sites still had the
@@ -1386,15 +1367,6 @@ In this naming batch, durable-record changes are limited to the accepted table r
   namespace vacancy through the daemon (labelled containers and volumes, unreachable daemon fails),
   rebuild the fixture after a split repair after stopping and verifying its owned stack, and,
   optionally and never enforced, pin `manage` commands to the fixture's project. (found in SA624)
-- `v91` joined `develop` on 2026-12-12: SA550, SA549, SA548, SA560, SA563, SA561, SA556, SA566,
-  SA558, SA589 and SA586 now ship together with the v0.90 code, so close their audit entries (tech/coherence
-  `extension-example-registration-idempotence`, coherence `generated-lockstep-floor-release-patch`,
-  `release-wheel-dependency-rewrite-parity`, `starter-rendering-guides-current`,
-  `global-install-activation-loses-previous`, `secret-scan-acquisition-temp-leak`,
-  `plan-custom-config-next-command`, coherence `forms-admin-anonymous-status-documentation`,
-  `module-json-action-input-policy`, `cli-development-child-exit-contract`,
-  `cli-container-failure-diagnostics`) and tech `e2e-wheel-transitive-input-trigger-gap` in the
-  audits. (found in SA397)
 
 **Additional activation watches.** Promote automated restore fencing only through the writer
 authority fencing watch, with successful archive, migration and replay drills and separate

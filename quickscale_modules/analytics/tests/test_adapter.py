@@ -60,6 +60,12 @@ def test_disabled_analytics_keeps_apps_and_drops_public_urls() -> None:
     )
 
 
+def test_manifest_wires_no_middleware() -> None:
+    """The module ships no PostHog middleware in either enabled state."""
+    assert _analytics_manifest_adapter({}).middleware == ()
+    assert _analytics_manifest_adapter({"enabled": False}).middleware == ()
+
+
 def test_manifest_projects_secret_settings_from_env_var_names() -> None:
     result = _analytics_manifest_adapter({})
 

@@ -21,7 +21,7 @@ scopes") is SA612 here.
 
 ## 2. Timings
 
-All times are wall seconds. Logs named in brackets are in the raw-log folder (§6).
+All times are wall seconds. Names in brackets are the source logs, since discarded (§6).
 
 ### `make ci-e2e`, green end to end [ci-e2e-full3.log]
 
@@ -183,10 +183,9 @@ for f, t in tot.most_common(int(sys.argv[2]) if len(sys.argv) > 2 else 15):
 
 ## 6. Raw material
 
-The raw logs and the exact scripts used are outside the repository, in
-`~/code/quickscale-lane-baseline-2026-12-07/` (`logs/`, `harness/chain.sh` runs §5 steps 1–2,
-`harness/gatewatch.sh`, `harness/sumdur.py`). They are local to the machine that produced them; this
-document holds every number the tickets rely on.
+The raw logs and helper scripts were kept outside the repository and were discarded on 2026-12-12,
+after the tickets landed. This document holds every number the tickets rely on; bracketed log names
+in §2 are kept only as labels. To re-measure, follow §5, which includes the per-file sum script.
 
 ## 7. `loadfile` test-file split re-measure (2026-12-07)
 

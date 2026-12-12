@@ -168,7 +168,8 @@
     "sa415": "Regenerated 2026-11-17 \u2014 SA415 moves the kit's page-shell wiring into the kit: templates/base.html renders the bootstrap and kit scripts through {% qs_shell_head %} and {% qs_shell_scripts %}, and testproject/settings/base.py imports KIT_APPS, KIT_MIDDLEWARE and kit_csp_script_sources() from quickscale_ui.settings instead of copying the app list, middleware pair and CSP hash. 2 fixture hashes updated per variant: templates/base.html, testproject/settings/base.py. All unrelated paths, hashes, and modes remain authoritative.",
     "sa417": "Regenerated 2026-11-17 \u2014 SA417 moves the orgs VIEW-AS debug banner into the kit-owned page shell: templates/base.html calls {% qs_shell_banner %} once at the top of the body, the kit tag renders the orgs warning partial while a debug session is active (and nothing without the orgs module), and the blog, CRM, listings and orgs bases drop their local includes. 1 fixture hash updated per variant: templates/base.html. All unrelated paths, hashes, and modes remain authoritative.",
     "railway-service-settings": "Regenerated 2026-12-02 \u2014 the generated project stops emitting railway.json: the service settings now come from the project contract and `quickscale deploy railway` applies them through the Railway API. Removed railway.json from all three variants; re-hashed README.md, OPERATIONS.md, start.sh, predeploy.sh and Dockerfile for the API-applied settings prose. All unrelated paths, hashes, and modes remain authoritative.",
-    "react-lock-advisories-2026-12": "Regenerated 2026-12-09 \u2014 the React starter lockfile resolves DOMPurify 3.5.1 (through posthog-js) and cross-spawn 7.1.2 and minimatch 11.0.11 (through ESLint) to clear the open advisories. 1 fixture hash updated per variant: frontend/pnpm-lock.yaml. All unrelated paths, hashes, and modes remain authoritative."
+    "react-lock-advisories-2026-12": "Regenerated 2026-12-09 \u2014 the React starter lockfile resolves DOMPurify 3.5.1 (through posthog-js) and cross-spawn 7.1.2 and minimatch 11.0.11 (through ESLint) to clear the open advisories. 1 fixture hash updated per variant: frontend/pnpm-lock.yaml. All unrelated paths, hashes, and modes remain authoritative.",
+    "posthog-frontend-sdk-refresh-2026-12": "Regenerated 2026-12-12 \u2014 the React starter resolves posthog-js 1.458.9 (through the raised frontend floor) instead of 1.438.5. 2 fixture hashes updated per variant: frontend/package.json, frontend/pnpm-lock.yaml. All unrelated paths, hashes, and modes remain authoritative."
   },
   "react_default": {
     ".dockerignore": {
@@ -289,7 +290,7 @@
     },
     "frontend/package.json": {
       "mode": "644",
-      "sha256": "2aaea3846819ee8c42398de86cded72f75335cc3cde4787297f9742eecc07f29"
+      "sha256": "97e53a592f49bccae42660c8cca98019241499b2aabd65b929ce9f0d6e1b4a37"
     },
     "frontend/playwright.config.ts": {
       "mode": "644",
@@ -297,7 +298,7 @@
     },
     "frontend/pnpm-lock.yaml": {
       "mode": "644",
-      "sha256": "144840cd9408d7b256997f90e3e8ec5d97a0c4c18a78bacfe1368a5733d67e4a"
+      "sha256": "0d155085ddb269bfd9d1ef83b73551318c649c8fc63bdb0731c6b0d52653c4a9"
     },
     "frontend/pnpm-workspace.yaml": {
       "mode": "644",
@@ -647,7 +648,7 @@
     },
     "frontend/package.json": {
       "mode": "644",
-      "sha256": "2aaea3846819ee8c42398de86cded72f75335cc3cde4787297f9742eecc07f29"
+      "sha256": "97e53a592f49bccae42660c8cca98019241499b2aabd65b929ce9f0d6e1b4a37"
     },
     "frontend/playwright.config.ts": {
       "mode": "644",
@@ -655,7 +656,7 @@
     },
     "frontend/pnpm-lock.yaml": {
       "mode": "644",
-      "sha256": "144840cd9408d7b256997f90e3e8ec5d97a0c4c18a78bacfe1368a5733d67e4a"
+      "sha256": "0d155085ddb269bfd9d1ef83b73551318c649c8fc63bdb0731c6b0d52653c4a9"
     },
     "frontend/pnpm-workspace.yaml": {
       "mode": "644",
@@ -1005,7 +1006,7 @@
     },
     "frontend/package.json": {
       "mode": "644",
-      "sha256": "2aaea3846819ee8c42398de86cded72f75335cc3cde4787297f9742eecc07f29"
+      "sha256": "97e53a592f49bccae42660c8cca98019241499b2aabd65b929ce9f0d6e1b4a37"
     },
     "frontend/playwright.config.ts": {
       "mode": "644",
@@ -1013,7 +1014,7 @@
     },
     "frontend/pnpm-lock.yaml": {
       "mode": "644",
-      "sha256": "144840cd9408d7b256997f90e3e8ec5d97a0c4c18a78bacfe1368a5733d67e4a"
+      "sha256": "0d155085ddb269bfd9d1ef83b73551318c649c8fc63bdb0731c6b0d52653c4a9"
     },
     "frontend/pnpm-workspace.yaml": {
       "mode": "644",

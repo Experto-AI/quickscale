@@ -55,6 +55,7 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     template when Git proves the upstream changed after the copy's content last matched it (or
     after its first commit when it never matched), and warns about a file or folder under a
     module's app label or package name that shadows no module template.
+  - **PostHog SDKs are refreshed.** Generated projects resolve PostHog 8.x in Python and the current `posthog-js` 1.x browser SDK; existing projects first raise the `posthog-js` floor in `frontend/package.json` to `^1.458.9`, run `pnpm update posthog-js` in `frontend/` and commit, then run `quickscale update` to refresh the embedded analytics module before redeploying.
   - **Ticket-ID placement is enforced across the tree.** `roadmap_tool.py check-ids` refuses
     schedule ticket IDs outside the roadmap, audits and planning docs, while declared
     contract-step identities and recorded compatibility keeps stay recognized by exact
