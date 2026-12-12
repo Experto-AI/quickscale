@@ -19,7 +19,6 @@ import roadmap_tool as tool
 
 ROOT = Path(__file__).resolve().parents[1]
 ROADMAP = ROOT / "docs/technical/roadmap.md"
-BACKLOG = ROOT / "docs/technical/roadmap-v91.md"
 _STATES_HEADER = "| " + " | ".join(state.STATE_COLUMNS) + " |"
 
 ROADMAP_TEXT = f"""# Roadmap
@@ -125,17 +124,9 @@ def test_live_roadmap_parses() -> None:
     assert tuple(sorted(roadmap.open_ids)) == tuple(sorted(roadmap.rows))
 
 
-def test_live_backlog_parses_against_the_release_plan() -> None:
-    upstream = state.upstream_index([ROADMAP.read_text()])
-    roadmap = state.parse(BACKLOG.read_text(), upstream)
-    assert tuple(sorted(roadmap.open_ids)) == tuple(sorted(roadmap.rows))
-    assert state.check_sync(BACKLOG.read_text(), upstream)[0] == 0
-
-
 def test_docs_index_links_to_roadmap() -> None:
     text = (ROOT / "docs/index.md").read_text()
     assert re.search(r"\[[^\]]+\]\(technical/roadmap\.md\)", text)
-    assert re.search(r"\[[^\]]+\]\(technical/roadmap-v91\.md\)", text)
 
 
 AUDIT_INDEXES: dict[str, dict[str, Any]] = {
@@ -146,12 +137,7 @@ AUDIT_INDEXES: dict[str, dict[str, Any]] = {
 
 
 def test_audit_links_live() -> None:
-    tool.check_audits(ROADMAP.read_text(), upstream_texts=[BACKLOG.read_text()])
-    tool.check_audits(
-        BACKLOG.read_text(),
-        upstream=state.upstream_index([ROADMAP.read_text()]),
-        upstream_texts=[ROADMAP.read_text()],
-    )
+    tool.check_audits(ROADMAP.read_text())
 
 
 def test_audit_links_require_a_cited_open_slug() -> None:

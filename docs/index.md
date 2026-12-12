@@ -29,8 +29,7 @@ rules are binding and use MUST / MUST NOT wording. decisions.md wins any conflic
 - [organizations.md](technical/organizations.md): multi-tenant orgs model
 - [quality_tools.md](technical/quality_tools.md): analyzers and threshold gate
 - [versioning.md](technical/versioning.md): `VERSION` single source
-- [roadmap.md](technical/roadmap.md): the v0.90 release plan and scheduling rules
-- [roadmap-v91.md](technical/roadmap-v91.md): the post-release (v0.91) backlog
+- [roadmap.md](technical/roadmap.md): the v0.91 release plan and scheduling rules
 - [user_manual.md](technical/user_manual.md): `quickscale` CLI workflows and examples
 - [development.md](technical/development.md): contributor environment, repository commands, E2E setup, local wheelhouse
 - [docker_workflows.md](technical/docker_workflows.md): Docker workflows
