@@ -73,6 +73,9 @@ def _isolated_make_environment() -> dict[str, str]:
         "MAKEOVERRIDES",
         "MFLAGS",
         "QUIET",
+        # The local-CI coverage stage's report file for `make test-cov`: a
+        # fixture recipe must not write a caller's coverage-gate result.
+        "_QS_COVERAGE_GATE_STATUS",
     ):
         environment.pop(key, None)
     return environment

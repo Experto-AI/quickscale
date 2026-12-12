@@ -205,8 +205,15 @@ stage_enabled() {
 # sessions.  Only ever called from the command tail, never from the declaration
 # prefix that derives the registry inventory and must stay side-effect free.
 declare -A STAGE_STARTED_AT=()
+# `make ci-github` passes _QS_CI_STAGE_TRACE so its summary can name the stages
+# a failing run never reached.  Tracing is a report only and never fails a run.
+trace_stage() {
+    [ -n "${_QS_CI_STAGE_TRACE:-}" ] || return 0
+    printf '%s\n' "$1" >> "$_QS_CI_STAGE_TRACE" 2>/dev/null || true
+}
 mark_stage_start() {
     local stage="$1"
+    trace_stage "$stage"
     STAGE_STARTED_AT["$stage"]="$(date +%s)"
     rm -f \
         "$ROOT"/.pytest_cache/v/cache/lastfailed \
@@ -237,6 +244,13 @@ record_stage_failure() {
     case "$stage" in
         coverage)
             path_args=(--include-paths "quickscale_core/,quickscale_cli/,quickscale_ui/,quickscale_modules/backups/")
+            # The stage's gate is the combined coverage policy.  Unless
+            # `make test-cov` reported that it passed, the retry re-runs the
+            # whole stage: a focused rerun of the failing tests alone would
+            # never recheck the policy.
+            if [ "$(cat "${COVERAGE_GATE_STATUS:-/nonexistent}" 2>/dev/null)" != passed ]; then
+                fallback_args=(--always-fallback)
+            fi
             ;;
         integration)
             path_args=(--include-paths "quickscale_modules/")
@@ -357,6 +371,7 @@ source "$ROOT/scripts/_qs_jobs.sh"
 WORKER_TEMP_DIR=""
 COVERAGE_HANDOFF_DIR=""
 DATABASE_STAGE_TEMP_DIR=""
+COVERAGE_GATE_STATUS=""
 declare -a WORKER_PIDS=()
 declare -a WORKER_ORDER=()
 WORKER_TRAP_TERM=""
@@ -386,6 +401,9 @@ cleanup_temp_files() {
     fi
     if [ -n "${COVERAGE_HANDOFF_DIR:-}" ] && [ -d "$COVERAGE_HANDOFF_DIR" ]; then
         rm -rf "$COVERAGE_HANDOFF_DIR"
+    fi
+    if [ -n "${COVERAGE_GATE_STATUS:-}" ]; then
+        rm -f "$COVERAGE_GATE_STATUS"
     fi
 }
 
@@ -607,15 +625,23 @@ if [ "$PARTIAL_RUN" = true ]; then
     echo ""
 fi
 
+# Hosted CI always lints the rendered frontend.  `make ci-github` sets
+# _QS_REQUIRE_FRONTEND_LINT=1 so a missing Node.js or pnpm fails the run
+# instead of skipping the lane.
 run_frontend_lint() {
-    if ! command -v node >/dev/null 2>&1; then
-        echo "ℹ️ Skipping rendered frontend lint (Node.js is not available)."
-        return 0
-    fi
-    if ! command -v pnpm >/dev/null 2>&1; then
-        echo "ℹ️ Skipping rendered frontend lint (pnpm is not available)."
-        return 0
-    fi
+    local tool label
+    for tool in node pnpm; do
+        label="$tool"
+        [ "$tool" = "node" ] && label="Node.js"
+        if ! command -v "$tool" >/dev/null 2>&1; then
+            if [ "${_QS_REQUIRE_FRONTEND_LINT:-}" = "1" ]; then
+                echo "ERROR: rendered frontend lint needs $label (_QS_REQUIRE_FRONTEND_LINT=1)." >&2
+                return 1
+            fi
+            echo "ℹ️ Skipping rendered frontend lint ($label is not available)."
+            return 0
+        fi
+    done
     make lint-frontend
 }
 
@@ -791,7 +817,7 @@ run_static_gates_serial() {
     local FAILED=false
 
     echo "[2/${TOTAL_STAGES}] Running linters (ruff)..."
-    make lint -- --core --cli --modules --devtools --ui
+    make lint
     echo "✓ Linting passed"
 
     local i
@@ -804,7 +830,7 @@ run_static_gates_serial() {
 
     echo ""
     echo "[8/${TOTAL_STAGES}] Running type checks (mypy)..."
-    make typecheck -- --core --cli --modules --devtools --ui
+    make typecheck
     echo "✓ Type checks passed"
 
     echo ""
@@ -946,7 +972,7 @@ run_static_gates_parallel() {
     # in replay/failure attribution. The scripts harness suites run only through
     # the registered check-gate-suites gate, so they are not separate workers.
     launch_static_gate lint 2 "Running linters (ruff)..." "✓ Linting passed" "Linting" \
-        make lint -- --core --cli --modules --devtools --ui
+        make lint
     for i in "${!LOCAL_CONFORMANCE_GATE_TARGETS[@]}"; do
         target="${LOCAL_CONFORMANCE_GATE_TARGETS[$i]}"
         describe_local_conformance_gate "$target"
@@ -955,7 +981,7 @@ run_static_gates_parallel() {
             make "$target"
     done
     launch_static_gate typecheck 8 "Running type checks (mypy)..." "✓ Type checks passed" \
-        "Type Checks" make typecheck -- --core --cli --modules --devtools --ui
+        "Type Checks" make typecheck
     launch_static_gate frontend-lint 9 "Running rendered frontend lint..." \
         "✓ Rendered frontend lint passed" "Frontend Lint" run_frontend_lint
 
@@ -1008,6 +1034,7 @@ run_static_gates_parallel() {
 
 echo "[1/${TOTAL_STAGES}] Installing dependencies..."
 if stage_enabled install; then
+    trace_stage install
     poetry install --with dev
 else
     echo "  (skipped)"
@@ -1025,6 +1052,7 @@ unset _QS_POSTGRES_LEASE _QS_POSTGRES_LEASE_TOKEN \
     _QS_POSTGRES_LEASE_VALIDATED PGHOST PGPORT
 
 if stage_enabled static; then
+    trace_stage static
     if [ "${_QS_CI_PARALLEL:-1}" = "0" ]; then
         run_static_gates_serial
     else
@@ -1299,6 +1327,12 @@ run_integration_stage() {
         ./scripts/test_integration.sh
     fi
 }
+
+# `make test-cov` reports here whether the coverage policy itself passed.
+if stage_enabled coverage; then
+    COVERAGE_GATE_STATUS="$(mktemp "${TMPDIR:-/tmp}/quickscale-ci-coverage-gate.XXXXXX")"
+    export _QS_COVERAGE_GATE_STATUS="$COVERAGE_GATE_STATUS"
+fi
 
 if stage_enabled coverage && stage_enabled integration; then
     COVERAGE_HANDOFF_ENABLED=true

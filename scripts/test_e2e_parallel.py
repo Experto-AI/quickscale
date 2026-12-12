@@ -26,7 +26,12 @@ from pathlib import Path
 
 args = sys.argv[1:]
 if args[:3] == ["run", "playwright", "install"]:
-    raise SystemExit(0)
+    raise SystemExit(1 if os.environ.get("FAKE_E2E_PLAYWRIGHT_INSTALL_FAIL") == "1" else 0)
+if args[:2] == ["run", "python"] and "sync_playwright" in " ".join(args):
+    # The _QS_REQUIRE_BROWSER=1 Chromium launch check.
+    with open(os.environ["FAKE_E2E_EVENT_LOG"], "a", encoding="utf-8") as stream:
+        stream.write("LAUNCH_CHECK\n")
+    raise SystemExit(1 if os.environ.get("FAKE_E2E_CHROMIUM_FAIL") == "1" else 0)
 
 assert args[:2] == ["run", "pytest"], args
 lane = os.environ["_QS_E2E_LANE"]
@@ -247,6 +252,9 @@ exec "{real_python}" "$@"
     environment.pop("FAKE_E2E_OPEN_LOCK", None)
     environment.pop("FAKE_E2E_CRASH", None)
     environment.pop("FAKE_E2E_REAL_COLLECTION", None)
+    environment.pop("FAKE_E2E_PLAYWRIGHT_INSTALL_FAIL", None)
+    environment.pop("FAKE_E2E_CHROMIUM_FAIL", None)
+    environment.pop("_QS_REQUIRE_BROWSER", None)
     environment["PATH"] = f"{bin_dir}:{environment['PATH']}"
     environment["FAKE_E2E_EVENT_LOG"] = str(tmp_path / "events.log")
     environment["FAKE_E2E_DOCKER_LOG"] = str(tmp_path / "docker.log")
@@ -775,6 +783,41 @@ def test_memory_guard_can_be_disabled(tmp_path: Path) -> None:
     assert all(" -n 4 " in event for event in calls)
     assert all("--dist loadscope" in event for event in calls)
     assert "Low memory headroom" not in result.stderr
+
+
+def test_browser_setup_failure_only_warns_by_default(tmp_path: Path) -> None:
+    result = _run(tmp_path, FAKE_E2E_PLAYWRIGHT_INSTALL_FAIL="1")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Continuing anyway..." in result.stdout
+    assert "LAUNCH_CHECK" not in _events(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("failure", "message"),
+    (
+        ("FAKE_E2E_PLAYWRIGHT_INSTALL_FAIL", "Playwright browser installation failed"),
+        ("FAKE_E2E_CHROMIUM_FAIL", "Chromium cannot launch"),
+    ),
+)
+def test_required_browser_fails_before_any_lane(tmp_path: Path, failure: str, message: str) -> None:
+    """Under _QS_REQUIRE_BROWSER=1 (make ci-github) browser setup must work."""
+    result = _run(tmp_path, _QS_REQUIRE_BROWSER="1", **{failure: "1"})
+
+    assert result.returncode != 0
+    assert message in result.stderr
+    events_log = tmp_path / "events.log"
+    events = events_log.read_text(encoding="utf-8").splitlines() if events_log.exists() else []
+    assert not any(event.startswith("START") for event in events)
+
+
+def test_required_browser_runs_the_launch_check_then_the_lanes(tmp_path: Path) -> None:
+    result = _run(tmp_path, _QS_REQUIRE_BROWSER="1")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    events = _events(tmp_path)
+    assert events[0] == "LAUNCH_CHECK"
+    assert any(event.startswith("START") for event in events)
 
 
 def test_cli_only_failure_is_attributed_and_nonzero(tmp_path: Path) -> None:

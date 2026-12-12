@@ -247,6 +247,62 @@ def test_two_stages_keep_separate_records_and_both_replay(fake_repo: Path, capsy
     ]
 
 
+def test_fallback_only_records_the_step_command_and_ignores_caches(fake_repo: Path, capsys) -> None:
+    """A ci-github step replays its own command, never a stray node id."""
+    _write_lastfailed(fake_repo / "quickscale_core", {"tests/t.py::test_stray": True})
+    assert (
+        record_failures.main(
+            [
+                "record",
+                "--stage",
+                "hosted-ui-snapshots",
+                "--fallback",
+                "make ui-snapshots",
+                "--fallback-only",
+            ]
+        )
+        == 0
+    )
+    capsys.readouterr()
+    assert record_failures.main(["replay", "--quiet", "--stage-map"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "hosted-ui-snapshots:fallback\tmake ui-snapshots"
+    ]
+
+
+def test_forget_drops_only_the_named_stage(fake_repo: Path, capsys) -> None:
+    """A step that passes clears its own record and keeps the others."""
+    for stage, command in (
+        ("hosted-ui-snapshots", "make ui-snapshots"),
+        ("hosted-gate-parity", "make check-gate-parity"),
+    ):
+        assert (
+            record_failures.main(
+                ["record", "--stage", stage, "--fallback", command, "--fallback-only"]
+            )
+            == 0
+        )
+    assert record_failures.main(["forget", "--stage", "hosted-ui-snapshots"]) == 0
+    capsys.readouterr()
+    assert record_failures.main(["replay", "--quiet"]) == 0
+    assert capsys.readouterr().out.splitlines() == ["make check-gate-parity"]
+
+    assert record_failures.main(["forget", "--stage", "hosted-gate-parity"]) == 0
+    assert not record_failures.RECORD_PATH.exists()
+    # Forgetting with no record file is a no-op.
+    assert record_failures.main(["forget", "--stage", "hosted-gate-parity"]) == 0
+
+
+def test_forget_drops_every_named_stage_in_one_call(fake_repo: Path, capsys) -> None:
+    """A lane that owns several stages clears them all at once."""
+    for stage in ("coverage", "integration", "e2e"):
+        assert record_failures.main(["record", "--stage", stage, "--fallback-only"]) == 0
+    assert record_failures.main(["forget", "--stage", "coverage", "--stage", "integration"]) == 0
+    capsys.readouterr()
+    assert record_failures.main(["replay", "--quiet"]) == 0
+    assert capsys.readouterr().out.splitlines() == ["make test-e2e"]
+
+
 def test_each_stage_keeps_its_own_threshold_fallback(fake_repo: Path, capsys) -> None:
     """A threshold-only failure in each stage keeps that stage's rerun command."""
     assert record_failures.main(["record", "--stage", "coverage"]) == 0
