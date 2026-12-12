@@ -68,7 +68,13 @@ def _paths_z(output: bytes) -> tuple[str, ...]:
 
 
 def event_base_ref(error_cls: type[Exception]) -> str | None:
-    """Return the GitHub event payload's base commit, when one is present."""
+    """
+    Return the GitHub event payload's base commit, when one is present.
+
+    A tag push has no usable base.  ``before`` is all zeros for a new tag, and
+    for a moved tag it names the replaced tag object, which a fresh checkout
+    cannot fetch.  Both return ``None`` so a moved tag is checked like a new one.
+    """
     event_path_text = os.environ.get("GITHUB_EVENT_PATH", "").strip()
     if not event_path_text:
         return None
@@ -87,6 +93,9 @@ def event_base_ref(error_cls: type[Exception]) -> str | None:
             sha = base.get("sha")
             if isinstance(sha, str) and sha:
                 return sha
+    pushed_ref = event.get("ref")
+    if isinstance(pushed_ref, str) and pushed_ref.startswith("refs/tags/"):
+        return None
     before = event.get("before")
     if isinstance(before, str) and before and not ZERO_SHA_RE.fullmatch(before):
         return before
