@@ -65,9 +65,6 @@
 #   make seal-status          - Show seal status (VERSION=<version>)
 #   make check-module-seals   - Fail when a module changed after its split tag was sealed
 #   make release-tag-check    - Before pushing a release tag: run what only the tag run checks, on HEAD
-#   make legacy-mount         - Mount legacy quickscale symlink
-#   make legacy-unmount       - Unmount legacy quickscale symlink
-#   make legacy-status        - Show legacy symlink status
 #   make clean                - Remove build artifacts
 
 .PHONY: setup bootstrap install \
@@ -81,7 +78,6 @@
 		website-migrate-iterate \
         publish-build publish-test publish-prod publish-full publish-module publish-modules \
         seal-module seal-modules seal-status \
-        legacy-mount legacy-unmount legacy-status \
         version-check version-update bump-version \
         check-gate-suites check-workspace-environments isolation-conformance \
         security-negative-probes refresh-action-pins \
@@ -391,11 +387,6 @@ help:
 	@echo "                             Requires repo-local credential.helper, user.name, and user.email; global/system Git config is ignored"
 	@echo "  make seal-status          - Show seal status (VERSION=<version>)"
 	@echo "  make clean                - Remove build artifacts"
-	@echo ""
-	@echo "Legacy:"
-	@echo "  make legacy-mount         - Create symlink to ../quickscale-legacy"
-	@echo "  make legacy-unmount       - Remove legacy symlink"
-	@echo "  make legacy-status        - Show legacy symlink status"
 	@echo ""
 	@echo "Repository gates (auto-run by \`make check\` — run solo only to debug drift):"
 	@# BEGIN GENERATED: makefile-gate-help
@@ -1725,20 +1716,6 @@ clean:
 	rm -rf htmlcov/ htmlcov_*/ .coverage coverage.json
 	find . -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
 	@echo "✅ Cleaned!"
-
-# --- Legacy Symlink ---
-
-# Mount symlink pointing to ../quickscale-legacy
-legacy-mount:
-	@scripts/quickscale_legacy_symlink.sh mount
-
-# Remove legacy symlink
-legacy-unmount:
-	@scripts/quickscale_legacy_symlink.sh unmount
-
-# Show legacy symlink status
-legacy-status:
-	@scripts/quickscale_legacy_symlink.sh status
 
 # --- Version Management ---
 # Single source of truth: VERSION file
