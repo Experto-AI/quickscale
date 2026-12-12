@@ -871,8 +871,23 @@ setting sending this still-unpublished local tag along with a replacement `devel
 Here the explicit tag ref is the only tag that moves, and the sequence is chained with
 `&&` so the push runs only after the annotated tag is created on this exact commit:
 
+First run the pre-tag check on that commit. A tag push takes paths no branch run takes: its event
+has no base commit, and the module-seal check runs only there. `make release-tag-check` runs them on
+`HEAD` under both a new-tag and a moved-tag event, and refuses a dirty tree, stale version
+metadata, or a commit whose own hosted CI run is not green. It never touches a tag.
+
+It also refuses a distribution that has no project on TestPyPI or PyPI yet, because Trusted
+Publishing cannot create one without a pending publisher. An index accepts one pending publisher per
+workflow and environment, so when exactly one project is new, register it and confirm with
+`make release-tag-check PENDING_PUBLISHERS="pypi:<name>"`. When several are new, upload all but one
+manually once and add a publisher in each project's settings: owner `Experto-AI`, repository
+`quickscale`, workflow `publish.yml`, environment `testpypi` or `pypi`. If the upload still fails
+there, fix the publisher and use **Re-run failed jobs** on the same run: it reuses the verified
+files, while moving the tag would rebuild them.
+
 ```bash
 cd <repository-root> && \
+make release-tag-check && \
 git tag -d X.Y.Z && \
 git tag -a X.Y.Z -m "vX.Y.Z: QuickScale X.Y.Z" && \
 git push --no-follow-tags origin X.Y.Z

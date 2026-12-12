@@ -358,6 +358,38 @@ def test_pull_request_base_wins_over_synchronize_before(
     assert missed[:12] in result.stderr
 
 
+@pytest.mark.parametrize("before", ["0" * 40, "bd300c03" * 5], ids=["created", "moved"])
+@pytest.mark.parametrize(("subject", "expected"), [("v90: retune", 0), ("untitled", 1)])
+def test_tag_push_checks_head_range_whatever_its_before(
+    repository: tuple[Path, str], before: str, subject: str, expected: int
+) -> None:
+    """A moved tag's ``before`` is the replaced tag object, absent from the checkout."""
+    repo, _ = repository
+    _commit(repo, subject, {".github/workflows/ci.yml": "name: CI\n"})
+    event_path = repo / "tag-event.json"
+    event_path.write_text(
+        json.dumps({"ref": "refs/tags/0.90.0", "before": before}), encoding="utf-8"
+    )
+
+    result = _run(repo, environment={"GITHUB_EVENT_PATH": str(event_path)})
+
+    assert result.returncode == expected, result.stderr
+
+
+def test_branch_push_with_missing_before_still_fails_closed(
+    repository: tuple[Path, str],
+) -> None:
+    repo, _ = repository
+    event_path = repo / "branch-event.json"
+    event_path.write_text(
+        json.dumps({"ref": "refs/heads/develop", "before": "bd300c03" * 5}), encoding="utf-8"
+    )
+
+    result = _run(repo, environment={"GITHUB_EVENT_PATH": str(event_path)})
+
+    assert result.returncode == 2
+
+
 def test_default_range_checks_head_commit(repository: tuple[Path, str]) -> None:
     repo, _ = repository
     _commit(repo, "untitled", {".github/workflows/ci.yml": "name: CI\n"})
