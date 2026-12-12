@@ -1106,9 +1106,25 @@ echo ""
 
 echo -e "${BLUE}[2/4] Installing Playwright browsers...${NC}"
 echo -e "${YELLOW}Note: This may prompt for sudo password to install system dependencies${NC}"
+# _QS_REQUIRE_BROWSER=1 (set by `make ci-github`) matches hosted CI, where a
+# failed browser setup fails the job: an install failure or a Chromium that
+# cannot launch stops the run instead of letting the browser tests skip.
 if ! poetry run playwright install chromium; then
+    if [ "${_QS_REQUIRE_BROWSER:-}" = "1" ]; then
+        echo -e "${RED}Error: Playwright browser installation failed (_QS_REQUIRE_BROWSER=1)${NC}" >&2
+        exit 1
+    fi
     echo -e "${YELLOW}Warning: Playwright browser installation had issues${NC}"
     echo "Continuing anyway..."
+fi
+if [ "${_QS_REQUIRE_BROWSER:-}" = "1" ]; then
+    if ! poetry run python -c 'from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    p.chromium.launch(headless=True, args=["--no-sandbox"]).close()'; then
+        echo -e "${RED}Error: Chromium cannot launch (_QS_REQUIRE_BROWSER=1).${NC}" >&2
+        echo "Install its system libraries: poetry run playwright install-deps chromium" >&2
+        exit 1
+    fi
 fi
 echo -e "${GREEN}✓ Playwright browsers ready${NC}"
 echo ""

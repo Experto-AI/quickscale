@@ -46,6 +46,7 @@
 #   make quality              - Run full code quality analysis
 #   make ci                   - Run primary local development checks (lint + typecheck + unit tests; integration when PostgreSQL available)
 #   make ci-e2e               - Run CI checks including E2E tests
+#   make ci-github            - make ci plus every other hosted CI step, E2E included (fix loop: make retry)
 #   make docs                 - Mirror docs/contrib guides into .cursor/rules
 #   make install              - Install QuickScale globally
 #   make website-migrate-fresh DONOR=/abs/path RECIPIENT=/abs/path - Run fresh-first website migration on a throwaway recipient
@@ -72,7 +73,7 @@
         test test-unit test-integration test-bypassrls test-cov test-cov-policy test-integration-worker-pool test-ci-local-parallel test-e2e test-postgres-provisioning \
         ui-snapshots-update \
         lint lint-fix lint-frontend lint-agent typecheck format \
-        fix check check-fast ci ci-e2e ci-handoff-retry release-gate check-module-seals retry retry-show \
+        fix check check-fast ci ci-e2e ci-github ci-handoff-retry release-gate check-module-seals retry retry-show \
         docs \
         build build-core clean \
 		website-migrate-fresh \
@@ -318,6 +319,7 @@ help:
 	@echo "  make check QUIET=1        - Same commands as check, output captured on success"
 	@echo "  make ci                   - Full local-CI parity (adds integration when PostgreSQL available)"
 	@echo "  make ci-e2e               - Full local CI including E2E (slow — Docker + Playwright)"
+	@echo "  make ci-github            - make ci plus every other hosted verify.yml step (E2E included); then make retry until green"
 	@echo ""
 	@echo "Iterating on a failure (fast reruns):"
 	@echo "  make retry                - Re-run only the tests that failed last time"
@@ -744,6 +746,12 @@ ui-snapshots-update:
 #   make test-cov                          — standalone (backups optional)
 #   make test-cov REQUIRE_BACKUPS_COVERAGE=1 — CI mode (backups required)
 #   make test-cov QUIET=1                  — same phases with output captured
+#
+# Under _QS_COVERAGE_GATE_STATUS=<file> (set by scripts/check_ci_locally.sh)
+# the recipe writes `passed` there only when the coverage policy ran and
+# passed, `failed` otherwise: the local-CI recorder then keeps the whole
+# coverage stage in `make retry`, because a focused rerun of the failing tests
+# never rechecks the policy.
 test-cov:
 	@set -e; \
 	if [ -n "$(QUIET)" ]; then \
@@ -753,6 +761,8 @@ test-cov:
 		exit 0; \
 	fi; \
 	overall_exit=0; \
+	gate_status_file="$${_QS_COVERAGE_GATE_STATUS:-}"; \
+	if [ -n "$$gate_status_file" ]; then printf 'failed\n' > "$$gate_status_file" || true; fi; \
 	coverage_dir="$${_QS_CI_COVERAGE_DIR:-}"; \
 	coverage_dir_owned=false; \
 	if [ -z "$$coverage_dir" ]; then \
@@ -911,6 +921,8 @@ test-cov:
 				if [ $$policy_exit -ne 0 ]; then \
 					echo "⚠️  Phase 4 — Coverage policy check failed (exit $$policy_exit)"; \
 					record_failure "$$policy_exit"; \
+				elif [ -n "$$gate_status_file" ]; then \
+					printf 'passed\n' > "$$gate_status_file" || true; \
 				fi; \
 			fi; \
 		fi; \
@@ -1666,6 +1678,28 @@ ci-e2e:
 ifeq ($(strip $(CI_STAGE_ARGS)),)
 	@$(MAKE) test-bypassrls
 endif
+
+# Run everything hosted CI (.github/workflows/verify.yml) checks as
+# independent lanes: make ci's stages split in two (install and the static
+# fan-out with the local-only vintage and quality gates, without PostgreSQL;
+# then coverage and integration under it), then every other hosted step, E2E
+# and BYPASSRLS included.  It keeps going after a failure and records one
+# retry record per failed lane, so `make retry` re-runs only what failed.
+# scripts/test_ci_github.py pins every verify.yml job and command to a lane.
+#
+# Always a full run.  The scoping variables are refused here, from the command
+# line or the environment: GNU Make would otherwise pass a command-line
+# assignment to every nested make through MAKEFLAGS, narrowing the lanes the
+# driver runs.  Only the names are printed, never the caller-controlled values.
+CI_GITHUB_SCOPE_VARIABLES := ONLY FROM SKIP_INSTALL K ARGS SECTIONS SECTION MODULE
+CI_GITHUB_SCOPED := $(strip $(foreach v,$(CI_GITHUB_SCOPE_VARIABLES),$(if $(strip $(call transport_value,$(v))),$(v))))
+ci-github:
+ifneq ($(strip $(CI_GITHUB_SCOPED) $(SECTION_FLAG_ARGS)),)
+	@echo "ERROR: make ci-github is always a full run; it refuses $(strip $(CI_GITHUB_SCOPED) $(SECTION_FLAG_ARGS))." >&2; \
+	echo "       Re-run one failed part with 'make retry', or use make ci ONLY=<stage>." >&2; \
+	exit 2
+endif
+	@_QS_CI_PARALLEL=$(call shell_quote,$(CI_PARALLEL_TRANSPORT)) scripts/ci_github.sh
 
 # Re-run the overlapped coverage/integration pair and report only the
 # integration stage's status.  The recorded integration-stage fallback invokes

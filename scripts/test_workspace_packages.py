@@ -20,6 +20,8 @@ from scripts._gate_registry_schema import SchemaValidationError, _validate_regis
 # Every publish/release station that reads the coordinated-release roster.
 RELEASE_STATIONS: tuple[str, ...] = (
     ".github/workflows/verify.yml",
+    "scripts/ci_build_candidate.sh",
+    "scripts/ci_docker_build_test.sh",
     "scripts/check_release_published.py",
     "scripts/check_release_wheel_metadata.py",
     "scripts/release_candidate.py",
@@ -624,20 +626,17 @@ def test_guard_rejects_each_reintroduced_literal_shape(tmp_path: Path) -> None:
 
 
 def test_guard_rejects_the_original_publish_build_list(tmp_path: Path) -> None:
-    """Restoring the former workflow array is rejected by the station guard."""
-    workflow_path = roster.ROOT / ".github/workflows/verify.yml"
-    workflow = workflow_path.read_text(encoding="utf-8")
+    """Restoring the former hosted build array is rejected by the station guard."""
+    build_path = roster.ROOT / "scripts/ci_build_candidate.sh"
+    build = build_path.read_text(encoding="utf-8")
     current = (
-        '          read -r -a PACKAGES <<< "$(python3 '
-        '"$ROOT/scripts/workspace_packages.py" --format=shell)"'
+        'read -r -a PACKAGES <<< "$("$PY" "$ROOT/scripts/workspace_packages.py" --format=shell)"'
     )
-    original = (
-        '          PACKAGES=("quickscale_core" "quickscale_ui" "quickscale_cli" "quickscale")'
-    )
-    assert current in workflow
-    mutated = workflow.replace(current, original, 1)
-    assert mutated != workflow
-    station = tmp_path / "verify.yml"
+    original = 'PACKAGES=("quickscale_core" "quickscale_ui" "quickscale_cli" "quickscale")'
+    assert current in build
+    mutated = build.replace(current, original, 1)
+    assert mutated != build
+    station = tmp_path / "ci_build_candidate.sh"
     station.write_text(mutated, encoding="utf-8")
     assert _literal_distribution_lists(station)
 

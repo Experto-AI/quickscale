@@ -312,6 +312,29 @@ make ci
 make ci-e2e
 ```
 
+**Clearing a red hosted run locally** — `make ci-github` runs every hosted
+`verify.yml` check as independent lanes: `make ci`'s stages as two lanes (`static`:
+install, lint, typecheck and the gates, without PostgreSQL; `database`: coverage and
+integration), then each other hosted step (the backups suite, testimony, gate parity,
+UI snapshots, unit, isolation, BYPASSRLS, E2E, the release-candidate build and smoke,
+the generated-project Docker build, …). It keeps going after a failure, names the
+stages a failure kept from running, and leaves one retry record per failing lane:
+```bash
+make ci-github     # once: every local and hosted check, with a summary
+make retry         # after each fix: re-run only what failed (make retry-show lists it)
+make ci-github     # once more on the final tree
+```
+It is always a full run and refuses scoping (`ONLY=`, `FROM=`, `K=`, `ARGS=`,
+`SECTIONS=`, `MODULE=`, `-- --core`, …), on the command line or in the environment,
+with exit 2. An interrupted run keeps the saved failures. Like hosted CI it fails when the rendered
+frontend lint cannot run or Chromium cannot install or launch. Commit testimony
+checks every commit `origin/main` lacks; to replay one hosted run's range, set
+`TESTIMONY_BASE_REF` to that run's base (the push's previous head, or the pull
+request's base branch); `make retry` keeps the range a failed run used.
+Then push to the release branch and confirm the hosted run before merging onward:
+the hosted runner's size, load, fresh images and network are not reproducible
+locally. Details: [validation_policy.md](./validation_policy.md).
+
 Concurrency, memory-guard, and progress-reporting environment variables for these
 runners — plus how to tell a stuck lane from an out-of-date checkout during a long
 E2E run — are documented in

@@ -283,11 +283,20 @@ def docker_available() -> None:
 
 @pytest.fixture(scope="session")
 def playwright_browser_available(playwright) -> None:
-    """Skip browser E2E tests if Playwright Chromium cannot launch."""
+    """
+    Skip browser E2E tests if Playwright Chromium cannot launch.
+
+    Under ``_QS_REQUIRE_BROWSER=1`` (``make ci-github``, matching hosted CI) a
+    Chromium that cannot launch fails the tests instead.
+    """
     try:
         browser = playwright.chromium.launch(headless=True, args=["--no-sandbox"])
         browser.close()
     except Exception as exc:
+        if os.environ.get("_QS_REQUIRE_BROWSER") == "1":
+            pytest.fail(
+                f"Playwright browser is unavailable (_QS_REQUIRE_BROWSER=1): {exc}"
+            )
         pytest.skip(f"Playwright browser is unavailable: {exc}")
 
 

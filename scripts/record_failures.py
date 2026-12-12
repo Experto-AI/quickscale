@@ -20,6 +20,13 @@ still fails (dropping a fixed entry inside a still-red stage) and drop the
 rest; a green retry clears every record it replayed.  A legacy single-record
 file is still read.
 
+``record --fallback-only`` records only a stage's own rerun command, for a
+step whose setup a focused node-id command would skip (each ``make
+ci-github`` hosted-parity step records one).  ``forget --stage`` drops the
+named stages' records when that step passes again; with ``--recorded-before``
+it drops only the ones an earlier run wrote, so a failing lane keeps what it
+just recorded.  ``stages`` lists the recorded stage names.
+
 The local-CI coverage and integration stages run concurrently, so each records
 with ``--include-paths``/``--exclude-paths`` over the test paths it owns: a
 failure another stage produced is not attributed to both records.  A stage
@@ -390,15 +397,25 @@ def _cmd_record(args: argparse.Namespace) -> int:
     except OSError, ValueError:
         # Recording is a convenience; a corrupt record must not fail the stage.
         records = []
-    record = _collect(
-        args.stage,
-        args.since,
-        args.failed_sections_file,
-        _path_prefixes(args.include_paths),
-        _path_prefixes(args.exclude_paths),
-        args.fallback or None,
-        args.always_fallback,
-    )
+    if args.fallback_only:
+        # The step's own command is the only faithful rerun (it owns setup a
+        # focused node-id command would skip), so no pytest cache is read.
+        record = {
+            "stage": args.stage,
+            "recorded_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "entries": [],
+            "fallback_repro": args.fallback or STAGE_FALLBACK.get(args.stage, "make ci"),
+        }
+    else:
+        record = _collect(
+            args.stage,
+            args.since,
+            args.failed_sections_file,
+            _path_prefixes(args.include_paths),
+            _path_prefixes(args.exclude_paths),
+            args.fallback or None,
+            args.always_fallback,
+        )
     if args.clear_when_empty and not record["entries"]:
         if args.since is None:
             records = []
@@ -428,6 +445,43 @@ def _cmd_record(args: argparse.Namespace) -> int:
         # No cache means the stage failed outside pytest, or ran with
         # -p no:cacheprovider. The stage-level command is still worth having.
         print("No fresh pytest failure cache found — re-run the stage with: make retry")
+    return 0
+
+
+def _cmd_forget(args: argparse.Namespace) -> int:
+    """Drop the named stages' records, leaving every other stage's record in place."""
+    if not RECORD_PATH.is_file():
+        return 0
+    try:
+        records = _read_records()
+    except (OSError, ValueError) as exc:
+        print(f"ERROR: unreadable {RECORD_PATH}: {exc}", file=sys.stderr)
+        return 2
+    kept = [
+        record
+        for record in records
+        if record.get("stage") not in args.stage
+        or (args.recorded_before is not None and not _recorded_before(record, args.recorded_before))
+    ]
+    if len(kept) == len(records):
+        return 0
+    if kept:
+        _write_records(kept)
+    else:
+        RECORD_PATH.unlink(missing_ok=True)
+    return 0
+
+
+def _cmd_stages(_args: argparse.Namespace) -> int:
+    """Print every recorded stage name, one per line."""
+    try:
+        records = _read_records()
+    except (OSError, ValueError) as exc:
+        print(f"ERROR: unreadable {RECORD_PATH}: {exc}", file=sys.stderr)
+        return 2
+    for record in records:
+        if isinstance(record.get("stage"), str):
+            print(record["stage"])
     return 0
 
 
@@ -670,7 +724,31 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="replay the stage fallback even when individual node ids were recorded",
     )
+    record.add_argument(
+        "--fallback-only",
+        action="store_true",
+        help="record only the stage fallback command and read no pytest cache",
+    )
     record.set_defaults(func=_cmd_record)
+
+    forget = sub.add_parser("forget", help="drop stages' records (they passed)")
+    forget.add_argument(
+        "--stage",
+        required=True,
+        action="append",
+        help="stage whose record to drop; repeat for several",
+    )
+    forget.add_argument(
+        "--recorded-before",
+        type=float,
+        default=None,
+        metavar="EPOCH",
+        help="drop only records written before this Unix time (an earlier run's)",
+    )
+    forget.set_defaults(func=_cmd_forget)
+
+    stages = sub.add_parser("stages", help="print the recorded stage names")
+    stages.set_defaults(func=_cmd_stages)
 
     replay = sub.add_parser("replay", help="print the commands that re-run the failures")
     replay.add_argument(
