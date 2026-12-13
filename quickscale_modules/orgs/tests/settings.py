@@ -79,6 +79,7 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "allauth.account.middleware.AccountMiddleware",
+    "quickscale_modules_orgs.middleware.RestoreMaintenanceMiddleware",
     "quickscale_modules_orgs.middleware.TenantMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     # The suite renders blog, listings and CRM pages through the kit's htmx

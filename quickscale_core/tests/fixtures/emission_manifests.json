@@ -214,7 +214,7 @@
     },
     "OPERATIONS.md": {
       "mode": "644",
-      "sha256": "b3640e3f66a445a561a4b69d8f07b122b0670f78b1558388462e9d381bb0386c"
+      "sha256": "75810d058f92e27198704a92d5a007b6c85b94a5ac7a9c48836c3b3dd8155223"
     },
     "README.md": {
       "mode": "644",
@@ -518,7 +518,7 @@
     },
     "tests/test_performance_budgets.py": {
       "mode": "644",
-      "sha256": "703cad0b7dc8af955867895d5292bd26472629085373a82f90046de4f9bd6562"
+      "sha256": "13193977566fde9a8968ea74a0facf2e749c7de9c2c0aa017b92999817c991e9"
     },
     "tests/test_public_caching.py": {
       "mode": "644",
@@ -572,7 +572,7 @@
     },
     "OPERATIONS.md": {
       "mode": "644",
-      "sha256": "b3640e3f66a445a561a4b69d8f07b122b0670f78b1558388462e9d381bb0386c"
+      "sha256": "75810d058f92e27198704a92d5a007b6c85b94a5ac7a9c48836c3b3dd8155223"
     },
     "README.md": {
       "mode": "644",
@@ -876,7 +876,7 @@
     },
     "tests/test_performance_budgets.py": {
       "mode": "644",
-      "sha256": "703cad0b7dc8af955867895d5292bd26472629085373a82f90046de4f9bd6562"
+      "sha256": "13193977566fde9a8968ea74a0facf2e749c7de9c2c0aa017b92999817c991e9"
     },
     "tests/test_public_caching.py": {
       "mode": "644",
@@ -930,7 +930,7 @@
     },
     "OPERATIONS.md": {
       "mode": "644",
-      "sha256": "b3640e3f66a445a561a4b69d8f07b122b0670f78b1558388462e9d381bb0386c"
+      "sha256": "75810d058f92e27198704a92d5a007b6c85b94a5ac7a9c48836c3b3dd8155223"
     },
     "README.md": {
       "mode": "644",
@@ -1238,7 +1238,7 @@
     },
     "tests/test_performance_budgets.py": {
       "mode": "644",
-      "sha256": "703cad0b7dc8af955867895d5292bd26472629085373a82f90046de4f9bd6562"
+      "sha256": "13193977566fde9a8968ea74a0facf2e749c7de9c2c0aa017b92999817c991e9"
     },
     "tests/test_public_caching.py": {
       "mode": "644",
