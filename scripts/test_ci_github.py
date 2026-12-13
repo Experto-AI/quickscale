@@ -127,6 +127,13 @@ def _driver_lanes() -> list[str]:
     return result.stdout.split()
 
 
+def _driver_release_lanes() -> list[str]:
+    result = subprocess.run(
+        [str(DRIVER), "--release-list"], capture_output=True, text=True, check=True, cwd=ROOT
+    )
+    return result.stdout.split()
+
+
 def _gates() -> list[dict]:
     return json.loads(REGISTRY.read_text(encoding="utf-8"))["gates"]
 
@@ -667,7 +674,7 @@ def test_make_ci_github_never_expands_a_scoping_value(tmp_path: Path) -> None:
         {"MAKEFLAGS": "s -- K=foo CI_PARALLEL=0"},
     ),
 )
-@pytest.mark.parametrize("args", ((), ("--step", "static")))
+@pytest.mark.parametrize("args", ((), ("--step", "static"), ("--release",)))
 def test_driver_refuses_scoping_variables(
     tmp_path: Path, extra: dict[str, str], args: tuple[str, ...]
 ) -> None:
@@ -700,3 +707,81 @@ def test_lane_selection_is_validated(tmp_path: Path, lanes: str, message: str) -
     assert run.returncode == 2, run.stdout + run.stderr
     assert message in run.stderr
     assert _make_calls(env) == []
+
+
+def test_release_lanes_are_the_ci_github_lanes_without_the_seal_lane() -> None:
+    """
+    `make check-release` adds no lane ci-github lacks and drops only the seal lane.
+
+    Every release-gate lane is already covered by this set: the migration
+    topology suite through the database lane's coverage stage, the
+    generated-project proof through the e2e lane, and ui-snapshots as its
+    own lane.  The seal lane is the one exclusion, because seal freshness is
+    a publish step and a validation verdict must not flip on a tag.
+    """
+    assert _driver_release_lanes() == [lane for lane in _driver_lanes() if lane != "module-seals"]
+
+
+def test_release_mode_refuses_lane_narrowing_before_dispatch(tmp_path: Path) -> None:
+    # The test-only lane selector must never narrow (or re-include the seal
+    # lane in) a release run: refusal happens before any lane executes.
+    repo, env = _driver_sandbox(tmp_path)
+    run = _drive(repo, env, "--release", _QS_CI_GITHUB_LANES="module-seals")
+    assert run.returncode == 2, run.stdout + run.stderr
+    assert "refuses _QS_CI_GITHUB_LANES lane narrowing" in run.stderr
+    assert _make_calls(env) == []
+
+
+def test_make_check_release_dispatches_release_lanes_on_a_tag(tmp_path: Path) -> None:
+    """A tagged dispatch runs the release lanes and never a publication step."""
+    repo, env = _driver_sandbox(tmp_path)
+    for name in ("ci_build_candidate.sh", "ci_docker_build_test.sh"):
+        script = repo / "scripts" / name
+        script.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+        script.chmod(0o755)
+    # Seed a working smoke venv (config + lib link) so the driver reuses it
+    # instead of provisioning one with a real package install.
+    smoke_venv = repo / ".quickscale" / "ci-github" / "smoke-python"
+    venv_bin = smoke_venv / "bin"
+    venv_bin.mkdir(parents=True)
+    (venv_bin / "python").symlink_to(sys.executable)
+    real_venv = Path(sys.executable).parents[1]
+    (smoke_venv / "pyvenv.cfg").write_text(
+        (real_venv / "pyvenv.cfg").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    (smoke_venv / "lib").symlink_to(real_venv / "lib", target_is_directory=True)
+    _git(repo, "tag", "0.91.0")
+
+    run = _real_make(repo, env, "check-release", PIP_NO_INDEX="1")
+    assert run.returncode == 0, run.stdout + run.stderr
+    calls = _make_calls(env)
+    assert not any(
+        "release-check-module-seals" in call or "release-tag-check" in call for call in calls
+    )
+    assert "make check-release summary" in run.stdout
+    assert "module-seals" not in run.stdout
+    for lane in _driver_release_lanes():
+        assert f"✓ {lane}" in run.stdout
+
+
+@pytest.mark.parametrize(
+    ("make_args", "make_env"),
+    (
+        (("ONLY=install",), {}),
+        (("SECTIONS=core",), {}),
+        (("MODULE=auth",), {}),
+        ((), {"K": "foo"}),
+        (("--", "--core"), {}),
+        ((), {"_QS_CI_GITHUB_LANES": "module-seals"}),
+    ),
+)
+def test_make_check_release_refuses_scoping(
+    tmp_path: Path, make_args: tuple[str, ...], make_env: dict[str, str]
+) -> None:
+    """The real release target refuses scoping before any lane, exit 2."""
+    repo, env = _driver_sandbox(tmp_path)
+    run = _real_make(repo, env, "check-release", *make_args, **make_env)
+    assert run.returncode == 2, run.stdout + run.stderr
+    assert "always a full run" in run.stderr
+    assert _make_calls(env) == []
+    assert not _record_path(repo).exists()

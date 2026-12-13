@@ -11,6 +11,9 @@
 #   make check                - Fast pre-commit gate (lint + typecheck + unit + gates)
 #   make check QUIET=1        - Same commands as `check`, output captured on success
 #   make check-fast           - Change-aware inner loop: touched sections + matching registry gates
+#   make check-change         - Change tier: check-fast plus an optional focused pytest node (T=)
+#   make check-task           - Task tier: detected per-section unit + per-module integration suites
+#   make check-release        - Release tier: hosted CI lanes locally, seal publish step excluded
 #   make ci                   - Full local-CI parity (adds integration)
 #   make test                 - Run all tests
 #   make test-unit            - Run unit tests only
@@ -71,7 +74,7 @@
         test test-unit test-integration test-bypassrls test-cov test-cov-policy test-integration-worker-pool test-ci-local-parallel test-e2e test-postgres-provisioning \
         ui-snapshots-update \
         lint lint-fix lint-frontend lint-agent typecheck format \
-        fix check check-fast ci ci-e2e ci-github ci-handoff-retry release-gate check-module-seals release-tag-check retry retry-show \
+        fix check check-fast check-change check-task check-release ci ci-e2e ci-github ci-handoff-retry release-gate check-module-seals release-tag-check retry retry-show \
         docs \
         build build-core clean \
 		website-migrate-fresh \
@@ -90,7 +93,7 @@ MAKEFILE_ROOT := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 # Do not export caller-controlled Make syntax into subprocesses.  In
 # particular, GNU Make may expand command-line variable values while preparing
 # the environment even when the recipe uses ``value`` to preserve the text.
-unexport MODULE EXPECTED_REMOTE_SHA K ARGS ONLY FROM DONOR RECIPIENT REPORT DRY_RUN JOBS CI_PARALLEL
+unexport MODULE EXPECTED_REMOTE_SHA K ARGS ONLY FROM DONOR RECIPIENT REPORT DRY_RUN JOBS CI_PARALLEL T
 # Keep command-line data in one shell argument.  ``value`` prevents recursive
 # Make expansion of hostile input such as ``$(shell ...)`` before the shell
 # quoting is applied.
@@ -164,6 +167,9 @@ FOCUS_K := $(call transport_value,K)
 FOCUS_ARGS := $(call transport_value,ARGS)
 PYTEST_FOCUS_ARGS := $(strip $(if $(FOCUS_K),-k $(call shell_quote,$(FOCUS_K)),) $(FOCUS_ARGS))
 PYTEST_FOCUSED := $(strip $(FOCUS_K)$(FOCUS_ARGS))
+# `check-change` focused node transport: same literal-reading rule as K/ARGS,
+# so a path-or-node carrying Make syntax reaches pytest as data.
+T_TRANSPORT := $(call transport_value,T)
 # A focused single-module run must select at least one test, so a mistyped -k
 # fails instead of reporting green with no tests. A focused all-module run may
 # match none in some modules, but must match at least one across the selection.
@@ -296,6 +302,15 @@ TEST_DIRS := $(WS_TESTS_core) $(WS_TESTS_cli)
 help:
 	@echo "QuickScale Development Commands"
 	@echo ""
+	@echo "Validation tiers:"
+	@echo "  make check-change [T=<path-or-node>] - Change tier: make check-fast, plus the focused pytest node when T= is given"
+	@echo "  make check-task [SECTIONS=...] [MODULE=...] - Task tier: per-section unit runs and per-module integration detected from the change (explicit values replace detection)"
+	@echo "  make check-release            - Release tier: every hosted verify.yml lane locally except the publish-only seal lane; a green hosted run finishes it"
+	@echo ""
+	@echo "Release steps (publish steps, not validation tiers):"
+	@echo "  make release-check-module-seals - Publish step: fail when a module changed after its split tag was sealed"
+	@echo "  make release-tag-check    - Before pushing a release tag: run what only the tag run checks, on HEAD"
+	@echo ""
 	@echo "Setup:"
 	@echo "  make setup                - Install Poetry dependencies only"
 	@echo "  make bootstrap            - Full bootstrap (Python check + poetry install)"
@@ -388,7 +403,7 @@ help:
 	@echo "  make seal-status          - Show seal status (VERSION=<version>)"
 	@echo "  make clean                - Remove build artifacts"
 	@echo ""
-	@echo "Repository gates (auto-run by \`make check\` — run solo only to debug drift):"
+	@echo "Repository gates (run solo only to debug drift):"
 	@# BEGIN GENERATED: makefile-gate-help
 	@echo "  make check-core-compat            - Module core imports resolve, and the lockstep pin matches VERSION"
 	@echo "  make check-module-core-imports    - Module code imports only from quickscale_core.runtime"
@@ -1271,6 +1286,27 @@ fix: format lint-fix
 check-fast:
 	@MAKE="$(MAKE)" QUIET="$(QUIET)" $(PYTHON) "$(MAKEFILE_ROOT)scripts/check_fast.py" --registry "$(GATE_REGISTRY)"
 
+# Change tier: the check-fast selection, then (with T=) exactly one focused
+# pytest run over the named path-or-node with coverage off.  Nothing else runs.
+check-change:
+	@$(MAKE) check-fast QUIET=1
+	@if [ -n $(call shell_quote,$(T_TRANSPORT)) ]; then \
+		case $(call shell_quote,$(T_TRANSPORT)) in \
+			-*) echo "ERROR: make check-change T=<path-or-node> must not be a flag." >&2; exit 2;; \
+		esac; \
+		$(PYTHON) -m pytest --tb=short -m "not e2e" -o addopts= --no-cov -- $(call shell_quote,$(T_TRANSPORT)); \
+	fi
+
+# Task tier: scripts/check_fast.py --task detects the touched sections and
+# modules like check-fast and runs one full unit run per unit section plus
+# one integration run per module; a shared gate path, an unplaced path, a
+# detached HEAD or a gate-trigger match runs `make check` instead (scoped to
+# the detected sections on a trigger match).  SECTIONS=/MODULE= replace
+# detection; they travel as quoted planner arguments, never through the
+# environment the nested makes would inherit.
+check-task:
+	@MAKE="$(MAKE)" QUIET="$(QUIET)" $(PYTHON) "$(MAKEFILE_ROOT)scripts/check_fast.py" --task --registry "$(GATE_REGISTRY)" --sections $(call shell_quote,$(call transport_value,SECTIONS)) --module $(call shell_quote,$(call transport_value,MODULE))
+
 # Fast pre-commit gate: lint + typecheck + UNIT tests + repository gates.
 # (Integration/E2E live in `make ci` / `make ci-e2e`.)
 #
@@ -1467,6 +1503,18 @@ ifneq ($(strip $(CI_GITHUB_SCOPED) $(SECTION_FLAG_ARGS)),)
 	exit 2
 endif
 	@_QS_CI_PARALLEL=$(call shell_quote,$(CI_PARALLEL_TRANSPORT)) scripts/ci_github.sh
+
+# Release tier: the ci-github lane set minus the module-seals lane (seal
+# freshness is a publish step, so this verdict is the same whether or not
+# HEAD is a tag), plus any release-gate lane ci-github does not already run
+# through the driver.  Like ci-github it refuses every scoping variable.
+check-release:
+ifneq ($(strip $(CI_GITHUB_SCOPED) $(SECTION_FLAG_ARGS)),)
+	@echo "ERROR: make check-release is always a full run; it refuses $(strip $(CI_GITHUB_SCOPED) $(SECTION_FLAG_ARGS))." >&2; \
+	echo "       Re-run one failed part with 'make retry', or use make ci ONLY=<stage>." >&2; \
+	exit 2
+endif
+	@_QS_CI_PARALLEL=$(call shell_quote,$(CI_PARALLEL_TRANSPORT)) scripts/ci_github.sh --release
 
 # Re-run the overlapped coverage/integration pair and report only the
 # integration stage's status.  The recorded integration-stage fallback invokes

@@ -7,6 +7,7 @@ the modules recorded in ``.quickscale/state.yml`` still regenerate.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -163,11 +164,35 @@ def test_step_three_wires_the_post_embed_applied_set(tmp_path: Path) -> None:
             ctx,
             post_embed_state=post_embed_state,
             checkpoint_tree_id="a" * 40,
-            should_run=lambda order: order == 3,
+            should_run=lambda step_id: step_id == "managed module wiring generation",
             checkpoint_step=Mock(),
         )
 
     regenerate.assert_called_once_with(ctx, ["notifications"])
+
+
+def test_non_docker_apply_stages_gate_and_checkpoint_by_step_name() -> None:
+    """The non-Docker stage files gate and checkpoint by step name.
+
+    A literal integer order gate or registry subscript in those files would
+    silently reintroduce positional dispatch that a registry reorder could
+    break, so the guard rejects the literal-integer spellings it detects,
+    signed ones included.
+    """
+    commands_dir = _REPO_ROOT / "quickscale_cli/src/quickscale_cli/commands"
+    offenders: list[str] = []
+    for name in (
+        "_steps.py",
+        "_steps_stages.py",
+        "_steps_helpers.py",
+        "_steps_recovery.py",
+    ):
+        text = (commands_dir / name).read_text()
+        for pattern in (r"should_run\(\s*-?\d", r"APPLY_STEPS\[\s*-?\d+\s*\]"):
+            for match in re.finditer(pattern, text):
+                line = text.count("\n", 0, match.start()) + 1
+                offenders.append(f"{name}:{line}")
+    assert offenders == []
 
 
 def test_fresh_apply_with_no_modules_writes_empty_wiring_and_stays_pending(
