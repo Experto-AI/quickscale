@@ -241,11 +241,17 @@ def _run_final_apply_steps(
     ledger, and writing another would recreate a stale one (AF5-CR-001).
     """
     if should_run("railway deploy"):
-        _finalize._exec_step_railway_deploy(
+        already_submitted = _finalize._reconcile_ambiguous_railway_deploy(
             ctx,
             post_embed_state,
             checkpoint_tree_id=checkpoint_tree_id,
         )
+        if not already_submitted:
+            _finalize._exec_step_railway_deploy(
+                ctx,
+                post_embed_state,
+                checkpoint_tree_id=checkpoint_tree_id,
+            )
         checkpoint_step(_apply.step_by_id("railway deploy"))
 
     if should_run("authoritative state persistence"):

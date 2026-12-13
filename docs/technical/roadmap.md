@@ -189,7 +189,6 @@ publication. Upstream-only improvements that do not affect those operations go a
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| QST23 | Recover ambiguous Railway deploy submission after interrupted apply | 3 | — | Optional |
 | SA522 | Separate artifact validation from restore ownership | 3 | — | Optional |
 | SA519 | Use a single owned outcome for scheduled snapshot capture | 3 | SA522 | Optional |
 | SA523 | Rehearse exclusive backup maintenance and interrupted cleanup | 3 | SA522 | Optional |
@@ -244,24 +243,24 @@ a join and reads the merged files.
 |---|---|---|---|
 | 1 | — | — | SA551 → SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
 | 2 | — | — | QST22 → SA555 → SA568 → SA527 → SA536 → QST21 |
-| 3 | — | — | QST23 → SA522 → SA519 → SA523 → SA524 → SA525 → SA445 → SA457 → SA446 |
+| 3 | — | — | SA522 → SA519 → SA523 → SA524 → SA525 → SA445 → SA457 → SA446 |
 | 4 | — | — | SA539 → SA537 → SA538 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA551 → SA552 … QST19
 Track 2: — ► — ► QST22 → SA555 … QST21
-Track 3: — ► — ► QST23 → SA522 … SA446
+Track 3: — ► — ► SA522 → SA519 … SA446
 Track 4: — ► — ► SA539 → SA537 … SA616
-Next ready work: SA551 (Track 1), QST23 (Track 3)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA551 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 2 | QST22 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 3 | QST23 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 4 | SA539 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 1 | SA551 | in progress in `quickscale-wt-track1` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 2 | QST22 | in progress in `quickscale-wt-track2` (1 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 3 | SA522 | in progress in `quickscale-wt-track3` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA539 | in progress in `quickscale-wt-track4` (1 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 
 ### Audit integration and sizing
@@ -687,9 +686,7 @@ against its integration branch and by inspecting its working tree.
 
 - [x] **SA514 — Use named apply descriptors for the remaining stages. Tier 2-full, Track 3.**
 
-- [ ] **QST23 — Recover ambiguous Railway deploy submission after interrupted apply. Tier 2-full, Track 3.**
-  After release. **Threat model:** interruption after the detached Railway trigger is submitted but before step 14 checkpoints, then the same operator retries; no other actor.
-  **Scope/acceptance:** prove or reconcile the first submission's outcome before any second `up --detach`; fake-deploy controls cover both interruption after acknowledgement and a lost-acknowledgement timeout abort, and assert no second submission without an outcome proof in either case, or a clear refusal naming the ambiguous deployment. **Files** `quickscale_cli/src/quickscale_cli/commands/_steps_stages.py` (step 14), `_finalize.py`, `utils/_railway_cli.py`, their tests. **Dependencies** none (step 14's named gate landed with SA514). **Gate** Task tier. why → SA514's Plan-first inventory: step 14's local guarantee is submission-acknowledged only
+- [x] **QST23 — Recover ambiguous Railway deploy submission after interrupted apply. Tier 2-full, Track 3.**
 
 - [ ] **SA522 — Separate artifact validation from restore ownership. Tier 2-full, Track 3.**
   After release. **Ownership** backups restore command and report/catalog status writer. **Scope and

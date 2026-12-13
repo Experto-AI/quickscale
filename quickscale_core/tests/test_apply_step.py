@@ -187,7 +187,7 @@ class TestStepById:
         step = step_by_id("railway deploy")
         assert step.order == 14
         assert step.failed_step_label == "railway deploy"
-        assert step.resume == "idempotent-rerun"
+        assert step.resume == "reconcile-before-rerun"
 
     def test_lookup_last_step(self) -> None:
         step = step_by_id("display next steps")
@@ -300,7 +300,10 @@ _EXPECTED_ACTION_RESUME: tuple[tuple[str, str], ...] = (
     ("apply mutable config", "idempotent-rerun"),  # step 11
     ("docker startup", "idempotent-rerun"),  # step 12
     ("database migrations", "idempotent-rerun"),  # step 13
-    ("railway deploy", "idempotent-rerun"),  # step 14 — F12.3b
+    (
+        "railway deploy",
+        "reconcile-before-rerun",
+    ),  # step 14 — reconcile, never blind-rerun
     ("finalize apply state", "finalize"),  # step 15 — differs from step_id
     ("display next steps", "display"),  # step 16 — resume=display, not idempotent-rerun
 )
@@ -309,7 +312,8 @@ _EXPECTED_ACTION_RESUME: tuple[tuple[str, str], ...] = (
 class TestApplyStepsActionResume:
     """apply_action and resume values must match the authoritative sequence verbatim.
 
-    Steps 15 and 16 are intentionally different from the general pattern:
+    Steps 14, 15 and 16 are intentionally different from the general pattern:
+    - step 14: resume='reconcile-before-rerun' (not a presence-gated rerun)
     - step 15: apply_action='finalize apply state' (not the step_id), resume='finalize'
     - step 16: resume='display' (not 'idempotent-rerun')
     Any future edit to step.py that silently changes these will cause a test failure.
@@ -319,11 +323,11 @@ class TestApplyStepsActionResume:
         actual = tuple((step.apply_action, step.resume) for step in APPLY_STEPS)
         assert actual == _EXPECTED_ACTION_RESUME
 
-    def test_idempotent_rerun_steps_are_1_through_14(self) -> None:
+    def test_idempotent_rerun_steps_are_1_through_13(self) -> None:
         idempotent_orders = [
             step.order for step in APPLY_STEPS if step.resume == "idempotent-rerun"
         ]
-        assert idempotent_orders == list(range(1, 15))
+        assert idempotent_orders == list(range(1, 14))
 
     def test_step_15_has_finalize_resume(self) -> None:
         step = APPLY_STEPS[14]  # 0-based index for order=15
@@ -350,8 +354,13 @@ class TestApplyStepsActionResume:
             )
 
     def test_resume_values_are_from_known_set(self) -> None:
-        """resume must be one of the three documented sentinel values."""
-        allowed = {"idempotent-rerun", "finalize", "display"}
+        """resume must be one of the four documented sentinel values."""
+        allowed = {
+            "idempotent-rerun",
+            "reconcile-before-rerun",
+            "finalize",
+            "display",
+        }
         for step in APPLY_STEPS:
             assert step.resume in allowed, (
                 f"step {step.order}: unexpected resume={step.resume!r}"

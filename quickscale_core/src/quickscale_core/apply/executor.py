@@ -33,6 +33,7 @@ No imports from ``quickscale_cli`` are permitted here; this module is pure
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Callable
 
@@ -314,6 +315,18 @@ class ApplyExecutor:
             docker_namespace=(
                 existing.docker_namespace if existing is not None else None
             ),
+            railway_deploy_submitted_at=(
+                None
+                if step.step_id == "railway deploy"
+                else (
+                    existing.railway_deploy_submitted_at
+                    if existing is not None
+                    else None
+                )
+            ),
+            railway_deploy_tracking_format=(
+                existing.railway_deploy_tracking_format if existing is not None else 0
+            ),
             git_index_checkpoint=gic,
         )
 
@@ -346,7 +359,60 @@ class ApplyExecutor:
             docker_startup_attempted=True,
             docker_evidence=existing.docker_evidence,
             docker_namespace=docker_namespace or existing.docker_namespace,
+            railway_deploy_submitted_at=existing.railway_deploy_submitted_at,
+            railway_deploy_tracking_format=existing.railway_deploy_tracking_format,
             git_index_checkpoint=existing.git_index_checkpoint,
+        )
+        self._ledger_manager.save(ledger)
+        return ledger
+
+    def mark_railway_deploy_submitted(self, submitted_at: str) -> RecoveryLedger:
+        """Record that a detached Railway deploy is about to be submitted.
+
+        The marker is written *before* the submission call and survives a
+        crash between Railway accepting it and the step-14 checkpoint, so a
+        retry can tell an ambiguous submission from one that never happened.
+        When no recovery ledger exists yet, one is created with the pending
+        git checkpoint placeholder — the same fallback the recovery-state
+        save uses — so the submission is never dispatched without a durable
+        marker.
+        """
+        if not submitted_at:
+            raise LedgerError(
+                "Cannot record a Railway deploy submission without a timestamp."
+            )
+        existing = self._ledger_manager.load()
+        if existing is None:
+            ledger = RecoveryLedger(
+                git_index_checkpoint="pending",
+                railway_deploy_submitted_at=submitted_at,
+                railway_deploy_tracking_format=1,
+            )
+            self._ledger_manager.save(ledger)
+            return ledger
+        ledger = replace(
+            existing,
+            railway_deploy_submitted_at=submitted_at,
+        )
+        self._ledger_manager.save(ledger)
+        return ledger
+
+    def clear_railway_deploy_submitted(self) -> RecoveryLedger:
+        """Clear the Railway deploy submission marker after a proved outcome.
+
+        Used only when the command was proved never to have been dispatched
+        (for example the Railway CLI is missing), never for a mere failed
+        exit, so a retry may submit again.  It refuses when the recovery
+        ledger is absent.
+        """
+        existing = self._ledger_manager.load()
+        if existing is None:
+            raise LedgerError(
+                "Cannot clear a Railway deploy submission without a recovery ledger."
+            )
+        ledger = replace(
+            existing,
+            railway_deploy_submitted_at=None,
         )
         self._ledger_manager.save(ledger)
         return ledger

@@ -517,6 +517,8 @@ def _bind_apply_intent(
     intent: _apply.ApplyIntentRecord,
     *,
     first_provision: bool = False,
+    railway_deploy_submitted_at: str | None = None,
+    railway_deploy_tracking_format: int = 1,
 ) -> bool:
     """Write a fresh recovery ledger bound to *intent*.
 
@@ -526,7 +528,10 @@ def _bind_apply_intent(
     after this write re-runs the workflow from the first step under the same
     intent.  *first_provision* records that this run started without
     authoritative state, so a later resume keeps the first-start volume guard
-    even after the post-embed snapshot writes ``state.yml``.
+    even after the post-embed snapshot writes ``state.yml``.  The optional
+    Railway deploy marker fields carry an unresolved ambiguous submission
+    across a ``--discard-recovery`` rebind, so discarding the resume pointer
+    never erases the evidence a retry must reconcile before submitting again.
     """
     try:
         mgr = _get_apply_recovery_manager(output_path)
@@ -535,6 +540,8 @@ def _bind_apply_intent(
                 git_index_checkpoint="pending",
                 intent=intent,
                 first_provision=first_provision,
+                railway_deploy_submitted_at=railway_deploy_submitted_at,
+                railway_deploy_tracking_format=railway_deploy_tracking_format,
             )
         )
         return True
@@ -665,13 +672,28 @@ def _clear_apply_recovery_state(output_path: Path) -> None:
 
 
 def _finish_partial_embed_recovery(output_path: Path, config: QuickScaleConfig) -> None:
-    """Clear a failed embed's cursor only if first provisioning is not pending."""
+    """Clear a failed embed's cursor only if first provisioning is not pending.
+
+    An unresolved Railway ambiguity retains the ledger: a recorded
+    submission timestamp, or a pre-tracking (format 0) ledger on a
+    Railway-linked project, whose missing timestamp cannot prove the
+    earlier CLI never submitted.  Clearing either would erase the evidence
+    a later retry needs to refuse a second step-14 submission.
+    """
     # Like the intent binder, this distinguishes real applies from loose mocks.
     ledger = (
         _load_apply_recovery_ledger(output_path)
         if isinstance(config, QuickScaleConfig)
         else None
     )
+    if ledger is not None and (
+        ledger.railway_deploy_submitted_at is not None
+        or (
+            ledger.railway_deploy_tracking_format < 1
+            and (output_path / ".railway").is_dir()
+        )
+    ):
+        return
     if ledger is None or ledger.first_provision is False:
         _clear_apply_recovery_state(output_path)
 
