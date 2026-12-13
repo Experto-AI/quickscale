@@ -210,10 +210,9 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA524 | Enforce exclusive maintenance for prune, pins and restore sources | 3 | SA523 | Optional |
 | SA525 | Publish verification reports without losing history | 3 | SA522 | Optional |
 | SA529 | Make organization slug promotion atomic | 2 | — | Optional |
-| SA530 | Validate Forms answers through the scalar field contract | 4 | — | Optional |
-| SA531 | Render Forms field feedback and required state through the kit | 4 | SA530 | Optional |
-| SA532 | Bound Forms retention work by batch | 4 | SA530 | Optional |
-| SA533 | Preserve analytics request policy in Forms adapters | 4 | SA530 | Optional |
+| SA531 | Render Forms field feedback and required state through the kit | 4 | — | Optional |
+| SA532 | Bound Forms retention work by batch | 4 | — | Optional |
+| SA533 | Preserve analytics request policy in Forms adapters | 4 | — | Optional |
 | SA534 | Validate CRM nested notes before merging parent context | 4 | — | Optional |
 | SA535 | Classify the public Billing pricing page through the kit | 4 | SA573 | Optional |
 | SA537 | Wire the Stripe portal and confirmed cancellation in Billing | 4 | SA535, SA573 | Optional |
@@ -265,14 +264,14 @@ a join and reads the merged files.
 | 1 | — | — | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
 | 2 | — | — | SA529 → SA555 → SA568 → SA527 → SA536 → QST15 → QST20 → QST21 → QST22 |
 | 3 | — | — | QST24 → SA514 → QST23 → SA489 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 |
-| 4 | — | — | SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
+| 4 | — | — | SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA573 → SA488 … QST19
 Track 2: — ► — ► SA529 → SA555 … QST22
 Track 3: — ► — ► QST24 → SA514 … SA525
-Track 4: — ► — ► SA530 → SA531 … SA616
+Track 4: — ► — ► SA531 → SA532 … SA616
 Next ready work: SA529 (Track 2), QST24 (Track 3)
 ```
 
@@ -281,7 +280,7 @@ Next ready work: SA529 (Track 2), QST24 (Track 3)
 | 1 | SA573 | in progress in `quickscale-wt-track1` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 2 | SA529 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | QST24 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 4 | SA530 | in progress in `quickscale-wt-track4` (2 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA531 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 
 ### Audit integration and sizing
@@ -1006,35 +1005,25 @@ against its integration branch and by inspecting its working tree.
 
 - [x] **QST17 — Upgrade the PostHog SDKs and clear dependency alerts. Tier 2-fast, Track 4.**
 
-- [ ] **SA530 — Validate Forms answers through the scalar field contract. Tier 2-full, Track 4.**
-  After release. **Ownership** Forms field schema and HTML/JSON submission normalization. **Scope
-  and acceptance** Make choice controls exclusive and reject multiple values, invalid typed values
-  and internal-name collisions at their owner. Preserve boolean and legacy string payload shape.
-  Exercise valid values through both entry points.
-  **Audit** T
-  `forms-option-checkbox-single-value`,`forms-reserved-honeypot-collides-with-field`,`forms-submit-typed-field-validation`. **Dependencies** none.
-  Add rejecting controls for repeated values, invalid types, and newly configured
-  internal-name collisions on both inputs. Rehearse existing choice-checkbox fields and
-  existing reserved-name collisions, preserving stored strings. Record an owner-reviewed
-  remediation for any existing config that would otherwise silently lose submissions.
+- [x] **SA530 — Validate Forms answers through the scalar field contract. Tier 2-full, Track 4.**
 
 - [ ] **SA531 — Render Forms field feedback and required state through the kit. Tier 2-full, Track 4.**
   After release. **Ownership** Forms field template and kit control attributes. **Scope and
   acceptance** Share the help, error and required attributes with kit rendering. Exercise all
   configurable controls with keyboard, grouping and browser/server validation.
-  **Audit** T `forms-configurable-fields-accessible-feedback` `forms-required-control-semantics` arch `kit-form-markup-two-sources`. **Dependencies** SA530.
+  **Audit** T `forms-configurable-fields-accessible-feedback` `forms-required-control-semantics` arch `kit-form-markup-two-sources`. **Dependencies** none.
 
 - [ ] **SA532 — Bound Forms retention work by batch. Tier 2-fast, Track 4.**
   After release. **Ownership** Forms retention command helper. **Scope and acceptance** Use an owned
   scoped predicate and bounded batches with a read-only preview. Test backlog size, cutoff
   boundaries and unchanged protected records.
-  **Audit** T `forms-retention-unbounded-pk-materialization`. **Dependencies** SA530.
+  **Audit** T `forms-retention-unbounded-pk-materialization`. **Dependencies** none.
 
 - [ ] **SA533 — Preserve analytics request policy in Forms adapters. Tier 2-full, Track 4.**
   After release. **Ownership** Forms request adapter and analytics policy context. **Scope and
   acceptance** Preserve only policy inputs the analytics owner requires. Test excluded and eligible
   actors on both request paths while retaining public endpoint permission semantics.
-  **Audit** T `analytics-request-policy-conformance`. **Dependencies** SA530.
+  **Audit** T `analytics-request-policy-conformance`. **Dependencies** none.
   List the HTML service and JSON request-adapter entry points and the exclusion
   inputs the analytics service consumes. Use those same configured exclusions in both
   routes and keep optional analytics contexts supported.

@@ -2663,3 +2663,19 @@ steps:
     adoption_steps:
       - "Update the embedded orgs module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded): invitation acceptance and revocation now run as one locked transition on the invitation row, so a revoke racing an acceptance (or the reverse) loses with the existing not-found outcome and only the winning action changes state. The check reads the shared locked fetch in the shipped services module, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed."
       - "Sequential behavior is unchanged: revoking an accepted or expired invitation keeps its existing refusal, and neither transition sends invitation mail."
+
+  - id: forms-scalar-field-contract
+    class: manual
+    content_check:
+      requires_modules: [forms]
+      targets:
+        - path: "modules/forms/src/quickscale_modules_forms/services.py"
+          contains: "Choose only one option."
+        - path: "modules/forms/src/quickscale_modules_forms/services.py"
+          contains: "_typed_value_error"
+        - path: "modules/forms/src/quickscale_modules_forms/models.py"
+          contains: "is reserved"
+    minimum: "0.91.0"
+    title: "Adopt scalar validation for public form answers"
+    adoption_steps:
+      - "Before updating, check every organization for a field configured with the reserved internal name `_hp_name` and rename each hit first: in the project shell, for each organization with `org_scope(org)` active, run `FormField.objects.filter(name=\"_hp_name\")` — an unscoped query can miss rows under row-level security — and rename any hit in the admin (past submissions keep their snapshot names and stored strings; the embedded module README delivered by this update carries the full procedure). Then update the embedded forms module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: choice fields offer exclusive selection (an option-backed checkbox renders as a radio group) and a submission carrying several values for one field is rejected with a field error on the form page and the JSON API instead of silently keeping the first or last value; number, date, and URL fields are type-checked by the shared submission service (a number field's `validation_rules` may declare numeric `min`/`max` bounds), with empty optional values still valid and submitted strings stored verbatim; the boolean checkbox keeps its literal `true`/`false` payload. The check reads the shipped forms module, so a stale embedded copy leaves the step outstanding. Projects that override `templates/quickscale_forms/form_page.html` must also render each option-backed choice field as a single-select control (radio inputs) while keeping the optionless boolean checkbox's checked-plus-hidden pair; projects using the shipped template need no other project-side edit."
