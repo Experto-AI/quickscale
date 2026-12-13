@@ -393,17 +393,20 @@ def test_status_reports_sealed_but_stale_as_blocking(
     monkeypatch.setattr(git_module, "_warn_uncommitted_changes", lambda runner: None)
     monkeypatch.setattr(status_module, "_show_provenance_diagnostics", lambda runner: True)
     monkeypatch.setattr(
-        status_module,
-        "_get_module_publish_state",
-        lambda module, runner: ("up-to-date", current_sha, current_sha, "remote-live"),
+        git_module,
+        "resolve_module_path",
+        lambda module: f"quickscale_modules/{module}",
+    )
+    monkeypatch.setattr(git_module, "_get_local_split_sha", lambda path, runner: current_sha)
+    monkeypatch.setattr(git_module, "resolve_head_commit", lambda runner: current_sha)
+    monkeypatch.setattr(git_module, "resolve_split_cache_dir", lambda head_sha, runner: None)
+    monkeypatch.setattr(
+        git_module,
+        "resolve_remote_seal_refs",
+        lambda version, modules, *, runner: ({MODULE: stale_sha}, {MODULE: current_sha}),
     )
     monkeypatch.setattr(
         git_module, "resolve_split_tag", lambda module, version: "splits/auth-module/0.89.0"
-    )
-    monkeypatch.setattr(
-        git_module,
-        "resolve_remote_ref",
-        lambda remote, ref, **kwargs: stale_sha,
     )
     monkeypatch.setattr(
         git_module,

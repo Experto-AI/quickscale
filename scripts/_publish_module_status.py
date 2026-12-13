@@ -3,15 +3,22 @@ Read-only publish status diagnostics for the ``publish_module`` split.
 
 Status is advisory: it never fails closed on untagged HEAD or an unobservable
 remote, and it reports one row per module plus explicit next-action guidance.
-Every git collaborator is resolved through :mod:`_publish_module_git` at call
-time (decisions.md, Split-Facade Seams).
+Per-module inspection runs in parallel (subtree splits dominate the cost),
+remote branches and seal tags are read in one batched ``ls-remote``, and
+split SHAs are reused from a per-commit cache; rows are still printed and
+accumulated in frozen module order.  Every git collaborator is resolved
+through :mod:`_publish_module_git` at call time (decisions.md,
+Split-Facade Seams).
 """
 
 from __future__ import annotations
 
+import os
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
+from typing import cast
 
 import _publish_module_core as _core
 import _publish_module_git as _git
@@ -20,6 +27,10 @@ from _publish_module_git import GitError, GitRunner, SealError
 #: Status label for a module whose immutable ``VERSION`` seal tag no longer
 #: names the module's current subtree split.
 SEAL_STALE = "sealed but stale"
+
+#: Marks "no precomputed value supplied" for the status helpers, distinct
+#: from ``None`` (an observed failure) and ``""`` (an observed absence).
+_MISSING: object = object()
 
 
 def _show_provenance_diagnostics(runner: GitRunner) -> bool:
@@ -49,20 +60,35 @@ def _show_provenance_diagnostics(runner: GitRunner) -> bool:
 def _get_module_publish_state(
     module_name: str,
     runner: GitRunner,
+    *,
+    local_split_sha: object = _MISSING,
+    observed_branch_sha: object = _MISSING,
 ) -> tuple[str, str, str, str]:
-    """Return state from the computed local split and the live remote branch tip."""
+    """
+    Return state from the computed local split and the live remote branch tip.
+
+    Callers that already computed the split (for example from the split
+    cache) or observed the branch (the collector's single batched read)
+    supply those values; omitted values are observed here, live, as before.
+    """
     try:
         module_path = _git.resolve_module_path(module_name)
     except GitError as e:
         _core._print_error(str(e))
         sys.exit(1)
 
-    local_sha = _git._get_local_split_sha(module_path, runner)
+    if local_split_sha is _MISSING:
+        local_sha = _git._get_local_split_sha(module_path, runner)
+    else:
+        local_sha = cast("str | None", local_split_sha)
     if local_sha is None:
         _core._print_error(f"Could not compute subtree split for module '{module_name}'")
         sys.exit(1)
 
-    published_sha = _git._observe_remote_branch_sha(module_name, runner)
+    if observed_branch_sha is _MISSING:
+        published_sha = _git._observe_remote_branch_sha(module_name, runner)
+    else:
+        published_sha = cast("str | None", observed_branch_sha)
 
     if published_sha is None:
         return "unobservable", local_sha, "", "none"
@@ -171,9 +197,23 @@ def _get_module_seal_state(
     version: str,
     split_sha: str,
     runner: GitRunner,
+    *,
+    peeled_sha: object = _MISSING,
 ) -> str:
-    """Return the read-only status label for one module's seal tag."""
-    inspection = _inspect_module_seal(module_name, version, split_sha, runner)
+    """
+    Return the read-only status label for one module's seal tag.
+
+    A caller that already resolved the remote tag (the collector's batched
+    read) supplies *peeled_sha*, where ``""`` means the tag is absent; when
+    omitted the tag is resolved here, live, as before.
+    """
+    inspection = _inspect_module_seal(
+        module_name,
+        version,
+        split_sha,
+        runner,
+        peeled_sha=None if peeled_sha is _MISSING else cast(str, peeled_sha),
+    )
     if inspection.state == "sealed":
         return f"sealed@{version}"
     if inspection.state == "stale":
@@ -237,21 +277,160 @@ def _print_module_status(
         print(f"  {'':<16} remote branch now: {remote_state}")
 
 
+def _batched_remote_refs(
+    frozen_modules: list[str],
+    version: str,
+    runner: GitRunner,
+) -> tuple[dict[str, str], dict[str, str], bool]:
+    """Resolve every seal tag and split branch in one remote read."""
+    try:
+        tag_shas, branch_shas = _git.resolve_remote_seal_refs(
+            version,
+            list(frozen_modules),
+            runner=runner,
+        )
+    except GitError, ModuleNotFoundError, OSError:
+        return {}, {}, False
+    return tag_shas, branch_shas, True
+
+
+def _status_split_cache(runner: GitRunner) -> tuple[Path | None, str | None]:
+    """Resolve the per-commit split cache for this pass, or disable caching."""
+    try:
+        head_sha = _git.resolve_head_commit(runner)
+        cache_dir = _git.resolve_split_cache_dir(head_sha, runner)
+    except (GitError, OSError, AttributeError, TypeError, ValueError) as exc:
+        _core._print_warning(f"Split cache unavailable ({exc}); computing splits directly.")
+        return None, None
+    if cache_dir is None:
+        return None, None
+    try:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        _core._print_warning(f"Split cache unavailable ({exc}); computing splits directly.")
+        return None, None
+    return cache_dir, head_sha
+
+
+def _inspect_one_module_status(
+    module_name: str,
+    version: str,
+    runner: GitRunner,
+    *,
+    cache_dir: Path | None,
+    head_sha: str | None,
+    batch_tags: dict[str, str],
+    batch_branches: dict[str, str],
+    batch_ok: bool,
+) -> tuple[str, str, str, str, str]:
+    """Inspect one module: cached-or-computed split, batched-or-live remote reads."""
+    local_override: object = _MISSING
+    module_path: str | None = None
+    cache_miss = False
+    if cache_dir is not None and head_sha is not None:
+        try:
+            module_path = _git.resolve_module_path(module_name)
+        except GitError:
+            module_path = None
+    if module_path is not None and cache_dir is not None and head_sha is not None:
+        cached_sha = _git.read_cached_split_sha(cache_dir, head_sha, module_path, runner=runner)
+        if cached_sha is not None:
+            local_override = cached_sha
+        else:
+            cache_miss = True
+
+    if batch_ok:
+        state, local_sha, pub_sha, pub_source = _get_module_publish_state(
+            module_name,
+            runner,
+            local_split_sha=local_override,
+            observed_branch_sha=batch_branches.get(module_name, ""),
+        )
+        seal_state = _get_module_seal_state(
+            module_name,
+            version,
+            local_sha,
+            runner,
+            peeled_sha=batch_tags.get(module_name, ""),
+        )
+    else:
+        state, local_sha, pub_sha, pub_source = _get_module_publish_state(
+            module_name,
+            runner,
+            local_split_sha=local_override,
+        )
+        seal_state = _get_module_seal_state(module_name, version, local_sha, runner)
+
+    if cache_miss and module_path is not None and cache_dir is not None and head_sha is not None:
+        _git.store_cached_split_sha(cache_dir, head_sha, module_path, local_sha)
+    return state, seal_state, local_sha, pub_sha, pub_source
+
+
+def _run_module_inspections(
+    frozen_modules: list[str],
+    version: str,
+    runner: GitRunner,
+    *,
+    cache_dir: Path | None,
+    head_sha: str | None,
+    batch_tags: dict[str, str],
+    batch_branches: dict[str, str],
+    batch_ok: bool,
+) -> list[tuple[str, str, str, str, str]]:
+    """Inspect modules in parallel, returning results in frozen module order."""
+
+    def inspect_one(module_name: str) -> tuple[str, str, str, str, str]:
+        return _inspect_one_module_status(
+            module_name,
+            version,
+            runner,
+            cache_dir=cache_dir,
+            head_sha=head_sha,
+            batch_tags=batch_tags,
+            batch_branches=batch_branches,
+            batch_ok=batch_ok,
+        )
+
+    if len(frozen_modules) <= 1:
+        return [inspect_one(module_name) for module_name in frozen_modules]
+    workers = min(len(frozen_modules), os.cpu_count() or 1)
+    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="module-status") as pool:
+        futures = [pool.submit(inspect_one, module_name) for module_name in frozen_modules]
+        # Reading results in frozen order re-raises the first failure in
+        # module order, matching the previous serial pass deterministically.
+        return [future.result() for future in futures]
+
+
 def _collect_module_statuses(
     frozen_modules: list[str],
     version: str,
     runner: GitRunner,
 ) -> _StatusRoll:
     """Inspect every frozen module and accumulate the status categories."""
+    batch_tags, batch_branches, batch_ok = _batched_remote_refs(frozen_modules, version, runner)
+    cache_dir, head_sha = _status_split_cache(runner)
+    inspections = _run_module_inspections(
+        frozen_modules,
+        version,
+        runner,
+        cache_dir=cache_dir,
+        head_sha=head_sha,
+        batch_tags=batch_tags,
+        batch_branches=batch_branches,
+        batch_ok=batch_ok,
+    )
+
     outdated: list[str] = []
     unpublished: list[str] = []
     unobservable: list[str] = []
     sealed_stale: list[str] = []
     all_sealed = True
     remote_shas: dict[str, str] = {}
-    for module_name in frozen_modules:
-        state, local_sha, pub_sha, pub_source = _get_module_publish_state(module_name, runner)
-        seal_state = _get_module_seal_state(module_name, version, local_sha, runner)
+    for module_name, (state, seal_state, local_sha, pub_sha, pub_source) in zip(
+        frozen_modules,
+        inspections,
+        strict=True,
+    ):
         remote_shas[module_name] = pub_sha
         _print_module_status(module_name, state, seal_state, local_sha, pub_sha, pub_source)
         if state == "outdated":
@@ -308,9 +487,7 @@ def _print_next_actions(roll: _StatusRoll, *, is_auth: bool) -> None:
         ready = [name for name in roll.outdated if roll.remote_shas.get(name)]
         if ready:
             print()
-            _core._print_info(
-                "  Observed just now -- re-observe if anything else may have pushed since:"
-            )
+            _core._print_info("  Observed during this pass -- re-observe before publishing:")
             for name in ready:
                 _core._print_info(
                     f"    make publish-module MODULE={name} "

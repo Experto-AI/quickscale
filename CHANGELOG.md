@@ -71,6 +71,7 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     projects record the new manual contract step `org-slug-promotion-atomic` after updating
     the embedded orgs module.
   - **Forms choice and typed answers are validated on the server.** Option-backed choice fields render exclusive controls and reject multiple submitted values, number, date and URL fields reject invalid values through the shared submission service on both the form page and the JSON API, and the honeypot field name `_hp_name` is reserved when configuring fields.
+  - **Module status checks reuse computed splits.** `make seal-status` and `make publish-module-status` compute each module's subtree split in parallel and reuse tree-verified cached results on later runs on the same commit when available, reading split branches and seal tags in a single remote query; seal and publish verification reads stay live.
 
 - v0.90.0 — released 2026-12-10 — [Post-Cutover Maintenance](docs/releases/release-v0.90.0.md). Refreshes the generated React theme dependencies, moves every QuickScale-defined environment variable to `QS_`, and consolidates the post-0.89 fixes across the design system, contract adoption, media ownership and purge authority, disaster recovery, organizations, publication, and the CLI.
   - **Deploys report every missing module credential up front.** `quickscale deploy railway`
