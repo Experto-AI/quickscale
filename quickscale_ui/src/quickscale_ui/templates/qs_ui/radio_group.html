@@ -1,1 +1,1 @@
-<fieldset class="qs-radio-group"{{ attributes }}>{% if legend %}<legend class="qs-label">{{ legend }}</legend>{% endif %}{{ content }}</fieldset>
+<fieldset class="qs-radio-group"{% if describedby %} aria-describedby="{{ describedby }}"{% endif %}{{ attributes }}>{% if legend %}<legend class="qs-label">{{ legend }}</legend>{% endif %}{{ content }}</fieldset>
