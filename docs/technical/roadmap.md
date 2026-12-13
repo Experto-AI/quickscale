@@ -261,23 +261,23 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | — | — | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
-| 2 | — | — | QST15 → SA555 → SA568 → SA527 → SA536 → QST20 → QST21 → QST22 |
+| 2 | — | — | QST15 → QST20 → SA555 → SA568 → SA527 → SA536 → QST21 → QST22 |
 | 3 | — | — | QST24 → SA521 → SA514 → QST23 → SA489 → SA522 → SA519 → SA523 → SA524 → SA525 |
 | 4 | — | — | SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA573 → SA488 … QST19
-Track 2: — ► — ► QST15 → SA555 … QST22
+Track 2: — ► — ► QST15 → QST20 … QST22
 Track 3: — ► — ► QST24 → SA521 … SA525
 Track 4: — ► — ► SA531 → SA532 … SA616
-Next ready work: QST24 (Track 3), SA531 (Track 4)
+Next ready work: QST15 (Track 2), QST24 (Track 3), SA531 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA573 | in progress in `quickscale-wt-track1` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 2 | QST15 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 2 | QST15 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | QST24 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 4 | SA531 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
@@ -1358,6 +1358,9 @@ In this naming batch, durable-record changes are limited to the accepted table r
   namespace vacancy through the daemon (labelled containers and volumes, unreachable daemon fails),
   rebuild the fixture after a split repair after stopping and verifying its owned stack, and,
   optionally and never enforced, pin `manage` commands to the fixture's project. (found in SA624)
+- The orgs throttle-inventory test pins the Forms `submit_public_form` resolver call at
+  `services.py:228`, while the scalar-field delivery moved it to line 254; the pin fails
+  identically on `v91` until the owning orgs test is updated. (found in SA529)
 
 **Additional activation watches.** Promote automated restore fencing only through the writer
 authority fencing watch, with successful archive, migration and replay drills and separate
