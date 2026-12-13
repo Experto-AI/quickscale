@@ -22,9 +22,10 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
-from typing import Any, Final
+from typing import Any, Final, cast
 
 from django.conf import settings
+from django.contrib.auth import get_user
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.validators import URLValidator
 from django.db import transaction
@@ -429,6 +430,71 @@ def _create_field_values(
         )
 
 
+@dataclass(frozen=True)
+class _AnalyticsPolicyContext:
+    """The only request inputs the analytics policy reads: ``user``, ``session``.
+
+    Analytics decides staff exclusion and authenticated identity linkage from
+    ``user`` and mints the anonymous identifier in ``session`` (its rules 21
+    and 22); nothing else on the request — body, headers, submitted data —
+    reaches the on-commit analytics callback.
+    """
+
+    user: Any | None
+    session: Any | None
+
+
+def _session_actor(django_request: Any) -> Any | None:
+    """Return the signed-in actor Django resolves from the request session.
+
+    A missing session yields no actor. A session that is present but cannot
+    be read raises: the caller treats an unknown actor as a skipped capture
+    (fail-closed for exclusions) rather than mistaking the submitter for an
+    anonymous one, and the persisted submission still answers normally.
+    """
+    if getattr(django_request, "session", None) is None:
+        return None
+    return get_user(django_request)
+
+
+def _analytics_policy_context(
+    request: HttpRequest | Request,
+) -> _AnalyticsPolicyContext:
+    """Snapshot the analytics policy inputs for one submission.
+
+    The HTML page passes a plain Django request whose ``user`` the
+    authentication middleware set from the session. The JSON adapter is a
+    DRF view with no authenticators (``authentication_classes = []``,
+    ``AllowAny`` — permission semantics unchanged), and DRF replaces the
+    underlying request's user with an anonymous one on that path, so a
+    signed-in submitter would look anonymous to analytics and configured
+    staff exclusion would be bypassed. When the presented user is not
+    authenticated, resolve the actor from the session the way Django does;
+    the result feeds only the analytics policy read, never authorization.
+    A session that cannot be read raises; the caller logs the failure and
+    skips the capture instead of mistaking the submitter for an anonymous
+    one.
+    """
+    django_request = getattr(request, "_request", request)
+    presented_user = getattr(request, "user", None)
+    if presented_user is not None and getattr(
+        presented_user, "is_authenticated", False
+    ):
+        user = presented_user
+    else:
+        underlying_user = getattr(django_request, "user", None)
+        if underlying_user is not None and getattr(
+            underlying_user, "is_authenticated", False
+        ):
+            user = underlying_user
+        else:
+            user = _session_actor(django_request) or presented_user or underlying_user
+    session = getattr(django_request, "session", None)
+    if session is None:
+        session = getattr(request, "session", None)
+    return _AnalyticsPolicyContext(user=user, session=session)
+
+
 def _capture_submission_analytics(
     submission: FormSubmission, request: HttpRequest | Request
 ) -> None:
@@ -437,27 +503,42 @@ def _capture_submission_analytics(
     Analytics is a required module (rule 43), so its services are imported
     directly and asked ``is_enabled()``: a switched-off analytics module
     registers no callback, and forms never probes the app registry for it.
+    The callback receives only the analytics policy context snapshotted
+    here, so both request adapters enforce the same configured exclusions.
     """
     from quickscale_modules_analytics.services import is_enabled as analytics_enabled
 
     if not analytics_enabled():
         return
 
-    transaction.on_commit(lambda: _emit_submission_event(submission, request))
+    try:
+        context = _analytics_policy_context(request)
+    except Exception as exc:
+        # No traceback: a backend error can carry actor-identifying text, and
+        # the diagnostic must stay redaction-safe (rule 3.2).
+        logger.warning(
+            "Failed to resolve the analytics actor for submission #%s (form: %s, "
+            "error: %s); skipping analytics capture.",
+            submission.pk,
+            submission.form.slug,
+            type(exc).__name__,
+        )
+        return
+    transaction.on_commit(lambda: _emit_submission_event(submission, context))
 
 
 def _emit_submission_event(
-    submission: FormSubmission, request: HttpRequest | Request
+    submission: FormSubmission, context: _AnalyticsPolicyContext
 ) -> None:
     """Best-effort emission of the forms-owned submission event (rule 22)."""
     # Lazy import — analytics is a required module, so these symbols resolve at
     # runtime, not at module load time.
     from quickscale_modules_analytics.services import capture_event, get_distinct_id
 
-    django_request = getattr(request, "_request", request)
-
     try:
-        distinct_id = get_distinct_id(django_request)
+        # The policy context carries exactly the ``user``/``session`` inputs
+        # ``get_distinct_id`` reads; the cast names that duck-typed seam.
+        distinct_id = get_distinct_id(cast(HttpRequest, context))
         if not distinct_id.strip():
             return
 
