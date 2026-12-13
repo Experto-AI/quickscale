@@ -40,6 +40,9 @@ from quickscale_cli.commands import _module_update
 from quickscale_cli.commands import _module_update_seal as _seal_module
 from quickscale_cli.commands._module_update import update
 from quickscale_cli.commands._module_update_journal import _update_journal_path
+from quickscale_cli.commands._module_update_io import (
+    _regenerate_and_record_managed_wiring,
+)
 
 # Captured at import time, before the suite-wide autouse fixture stubs seal
 # resolution with a placeholder SHA and the required-module check with a
@@ -374,3 +377,75 @@ def test_sealed_update_delivers_candidate_to_each_migrated_shape(
     assert _git(project, "status", "--porcelain") == ""
     messages = _git(project, "log", "--pretty=%s").splitlines()
     assert messages.count("chore(modules): update installed modules") == 1
+
+
+@pytest.mark.parametrize(
+    "shape,package,modules",
+    [
+        ("listings", "bapapp", _LISTINGS_SHAPE),
+        ("blog", "expertoapp", _BLOG_SHAPE),
+    ],
+    ids=["listings-shape", "blog-shape"],
+)
+def test_candidate_manifest_regenerates_guard_wiring_on_each_migrated_shape(
+    tmp_path: Path,
+    shape: str,
+    package: str,
+    modules: tuple[str, ...],
+) -> None:
+    """Post-pull regeneration from the embedded candidate manifests installs the guard.
+
+    The sealed-update fixture above stubs the wiring seam because its
+    synthetic trees carry minimal manifests.  Here each migrated shape's
+    embedded trees instead carry the candidate manifests (and the orgs
+    candidate middleware module), and the real post-pull regeneration
+    seam rebuilds the managed wiring from those embedded manifests —
+    the same seam a sealed update runs after pulling the candidate
+    trees.  The guard must land ahead of tenant middleware and every
+    user-owned sentinel file must survive byte-identical.
+    """
+    remote, initials, _targets = _write_split_remote(tmp_path, modules)
+    project, sentinels_before = _write_migrated_fixture(
+        tmp_path,
+        shape=shape,
+        package=package,
+        modules=modules,
+        remote=remote,
+        initials=initials,
+    )
+
+    repo_root = Path(__file__).resolve().parents[3]
+    for name in modules:
+        candidate_manifest = (
+            repo_root / "quickscale_modules" / name / "module.yml"
+        ).read_text()
+        (project / _PREFIX / name / "module.yml").write_text(candidate_manifest)
+    embedded_middleware = (
+        project / _PREFIX / "orgs" / "src" / "quickscale_modules_orgs" / "middleware.py"
+    )
+    embedded_middleware.parent.mkdir(parents=True, exist_ok=True)
+    embedded_middleware.write_text(
+        (
+            repo_root
+            / "quickscale_modules"
+            / "orgs"
+            / "src"
+            / "quickscale_modules_orgs"
+            / "middleware.py"
+        ).read_text()
+    )
+
+    state = StateManager(project).load()
+    assert state is not None
+    success, message = _regenerate_and_record_managed_wiring(project, package, state)
+    assert success, message
+
+    modules_py = (project / package / "settings" / "modules.py").read_text()
+    guard = "quickscale_modules_orgs.middleware.RestoreMaintenanceMiddleware"
+    tenant = "quickscale_modules_orgs.middleware.TenantMiddleware"
+    assert guard in modules_py
+    assert tenant in modules_py
+    assert modules_py.index(guard) < modules_py.index(tenant)
+
+    for relative, before in sentinels_before.items():
+        assert (project / relative).read_bytes() == before, relative

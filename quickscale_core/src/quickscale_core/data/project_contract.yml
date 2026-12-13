@@ -2780,3 +2780,16 @@ steps:
     title: "Adopt the Billing pricing page's public metadata"
     adoption_steps:
       - "Update the embedded billing module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the public pricing page is classified public and supplies canonical metadata (title, description and absolute canonical URL) through the shared seo builder, so it renders indexable head metadata instead of the title-only noindex fallback, and a classified public page that supplies no metadata object fails instead of guessing. The check reads the shipped billing views module, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
+
+  - id: orgs-restore-maintenance-guard
+    class: manual
+    content_check:
+      requires_modules: [orgs]
+      targets:
+        - path: "modules/orgs/src/quickscale_modules_orgs/middleware.py"
+          contains: "RestoreMaintenanceMiddleware"
+    minimum: "0.91.0"
+    title: "Adopt the orgs restore-maintenance guard"
+    adoption_steps:
+      - "Update the embedded orgs module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: while a database restore's replay marker is set — or its state cannot be read — the shipped middleware answers 503 with a maintenance page on pages and `/ready/`, keeps `/healthcheck/` independent, and resumes serving on the next request after the marker clears. The check reads the shipped orgs middleware module, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed for the guard itself and no data migration runs; a plain module update is never refused for want of a test-file edit."
+      - "Adapt the generated performance budgets to the guard's one marker read per request: copy the current `tests/test_performance_budgets.py` when the project keeps that scaffold suite, or apply the same adjustment wherever the project's own public-page budgets live — when orgs is installed each budget allows one additional query (the anonymous login budget becomes 1 instead of 0) and without orgs the budgets are unchanged. Test-only: no project runtime behavior changes, and this adaptation is not a prerequisite for the module update above."

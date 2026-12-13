@@ -1,5 +1,7 @@
 """Focused regressions for the generated project's test entrypoints."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -471,3 +473,33 @@ def test_generated_performance_budget_accepts_the_development_stylesheet() -> No
     assert asset_violations(
         stylesheet, debug=True, frontend_origin="http://127.0.0.1:5173"
     )
+
+
+def test_generated_performance_budget_accounts_for_the_orgs_marker_query() -> None:
+    """Orgs-enabled budgets allow the guard's one read; no-orgs budgets stay exact."""
+    output = _render("tests/test_performance_budgets.py.j2")
+    namespace: dict[str, Any] = {}
+    exec(compile(output, "tests/test_performance_budgets.py", "exec"), namespace)
+    assert namespace["MAX_QUERIES"]["/accounts/login/"] == 0
+
+    budgets_seen: list[int] = []
+
+    @contextmanager
+    def fake_assert_max_num_queries(budget: int) -> Iterator[None]:
+        budgets_seen.append(budget)
+        yield
+
+    class _Client:
+        def get(self, _path: str) -> SimpleNamespace:
+            return SimpleNamespace(status_code=200)
+
+    namespace["resolve"] = lambda _path: object()
+    query_budget_test = cast(Any, namespace["test_public_page_query_budget"])
+    for module_middleware, expected in (
+        (["quickscale_modules_orgs.middleware.RestoreMaintenanceMiddleware"], 1),
+        ([], 0),
+    ):
+        namespace["settings"] = SimpleNamespace(MODULE_MIDDLEWARE=module_middleware)
+        budgets_seen.clear()
+        query_budget_test(_Client(), fake_assert_max_num_queries, "/accounts/login/")
+        assert budgets_seen == [expected]

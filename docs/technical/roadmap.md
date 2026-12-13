@@ -189,7 +189,6 @@ publication. Upstream-only improvements that do not affect those operations go a
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA489 | Serve maintenance mode while a restore is unfinished | 3 | — | Optional |
 | QST23 | Recover ambiguous Railway deploy submission after interrupted apply | 3 | — | Optional |
 | SA522 | Separate artifact validation from restore ownership | 3 | — | Optional |
 | SA519 | Use a single owned outcome for scheduled snapshot capture | 3 | SA522 | Optional |
@@ -245,14 +244,14 @@ a join and reads the merged files.
 |---|---|---|---|
 | 1 | — | — | SA551 → SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
 | 2 | — | — | QST22 → SA555 → SA568 → SA527 → SA536 → QST21 |
-| 3 | — | — | SA489 → QST23 → SA522 → SA519 → SA523 → SA524 → SA525 → SA445 → SA457 → SA446 |
+| 3 | — | — | QST23 → SA522 → SA519 → SA523 → SA524 → SA525 → SA445 → SA457 → SA446 |
 | 4 | — | — | SA539 → SA537 → SA538 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA551 → SA552 … QST19
 Track 2: — ► — ► QST22 → SA555 … QST21
-Track 3: — ► — ► SA489 → QST23 … SA446
+Track 3: — ► — ► QST23 → SA522 … SA446
 Track 4: — ► — ► SA539 → SA537 … SA616
 Next ready work: SA551 (Track 1)
 ```
@@ -261,8 +260,8 @@ Next ready work: SA551 (Track 1)
 |---|---|---|---|---|---|---|
 | 1 | SA551 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 2 | QST22 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 3 | SA489 | in progress in `quickscale-wt-track3` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 4 | SA539 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 3 | QST23 | in progress in `quickscale-wt-track3` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA539 | in progress in `quickscale-wt-track4` (1 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 
 ### Audit integration and sizing
@@ -684,16 +683,7 @@ against its integration branch and by inspecting its working tree.
 
 #### Post-release audit work
 
-- [ ] **SA489 — Serve maintenance mode while a restore is unfinished. Tier 2-full, Track 3.**
-  After release. **Scope** An orgs middleware returns 503 with a maintenance page while the replay marker is set
-  (core stays module-neutral); the runbook says to restore from the CLI or a one-off job, not the web
-  admin. **Files** an orgs middleware module, its registration, tests, the backups runbook. **Acceptance** Pages and readiness return 503 while the marker is set and recover after
-  it clears. Ordinary requests perform at most one inexpensive marker read. **Dependencies** none (the middleware reaches both migrated sites by module update; reuse the migrated-site fixtures for the D1 delivery claim). Prove the maintenance response against an already-running process. M5 uses traffic isolation (D4). **Sizing** One middleware.
-  **Gate** Task tier with the orgs PostgreSQL suite. why → arch `async-work-has-no-owner`
-  Return 503 from `/ready/` while restore evidence blocks serving, and keep `/healthcheck/`
-  independent under D8. Explicitly list middleware bypass paths and distinguish an absent
-  marker from unavailable evidence. Bound the normal request path to one inexpensive marker
-  read and exercise both endpoint outcomes during recovery.
+- [x] **SA489 — Serve maintenance mode while a restore is unfinished. Tier 2-full, Track 3.**
 
 - [x] **SA514 — Use named apply descriptors for the remaining stages. Tier 2-full, Track 3.**
 

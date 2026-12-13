@@ -161,6 +161,15 @@ def test_public_page_query_budget(client, django_assert_max_num_queries, path):
         pytest.skip(f"{path} belongs to a module that is not installed")
     warm_up = client.get(path)
     assert warm_up.status_code == 200
-    with django_assert_max_num_queries(MAX_QUERIES[path]):
+    budget = MAX_QUERIES[path]
+    module_middleware = getattr(settings, "MODULE_MIDDLEWARE", [])
+    if any(
+        entry.endswith("RestoreMaintenanceMiddleware") for entry in module_middleware
+    ):
+        # The restore-maintenance guard wired by the orgs module reads the
+        # replay marker once per guarded request; account for that single
+        # query. Without the guard the budget is unchanged.
+        budget += 1
+    with django_assert_max_num_queries(budget):
         response = client.get(path)
     assert response.status_code == 200
