@@ -23,6 +23,8 @@ from django_htmx.middleware import HtmxDetails
 from quickscale_ui.templatetags.qs_ui import serialize_messages
 
 HX_REQUEST: Final[str] = "HX-Request"
+HX_HISTORY_RESTORE_REQUEST: Final[str] = "HX-History-Restore-Request"
+HX_CURRENT_URL: Final[str] = "HX-Current-URL"
 
 
 def htmx_details(request: HttpRequest) -> HtmxDetails:
@@ -73,7 +75,9 @@ def fragment_response(
     without ``HX-History-Restore-Request``, which gets ``template_name#partial``.
     ``parent_url`` marks a fragment URL: a non-htmx request, or a history
     restore, redirects to the parent page.  Every response varies on
-    ``HX-Request`` so fragment responses are never page-cached.
+    ``HX-Request`` and ``HX-History-Restore-Request`` — both fields that
+    select the response — so a shared cache never serves a fragment where
+    the restored full page belongs, or the reverse.
     """
     if not is_htmx_request(request) or is_history_restore_request(request):
         if parent_url is not None:
@@ -86,7 +90,7 @@ def fragment_response(
         )
     else:
         response = _render(f"{template_name}#{partial}", context, request, status)
-    patch_vary_headers(response, (HX_REQUEST,))
+    patch_vary_headers(response, (HX_REQUEST, HX_HISTORY_RESTORE_REQUEST))
     return response
 
 
