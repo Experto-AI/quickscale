@@ -259,7 +259,7 @@ Next ready work: SA552 (Track 1)
 | 1 | SA552 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 2 | QST22 | in progress in `quickscale-wt-track2` (1 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA522 | in progress in `quickscale-wt-track3` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 4 | SA539 | in progress in `quickscale-wt-track4` (1 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA539 | in progress in `quickscale-wt-track4` (2 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 
 ### Audit integration and sizing
@@ -798,6 +798,9 @@ against its integration branch and by inspecting its working tree.
   Compensate only when the allocated identity is owned by the failed attempt and
   no durable or competing row can reference it. Retain ambiguous objects and cover a shared
   or pre-existing object in the failure regression.
+  **Progress:** checkpoint `aad3e55aee1499e59bdac302ddf037788bc737d1` on `wt-track4` (detached HEAD), not merged, green (focused blog/storage suites on the checkpoint code tree; roadmap check-ids red: ticket-ID thread labels in blog tests). Two delivery cycles ended without a clean round, so per **Review convergence** the next dispatch is user triage of the closure criteria below (keep, defer or drop each) before any new review cycle; a recorded triage restarts the count with one allowed cycle.
+  **Closure criteria — Slice A (first):** thread labels use behavior names and `check-ids` passes; extracting the store phase brings `create_blog_media_asset_from_request` below CC 21 without weakening controls; only proven no-overwrite write implementations are admitted (exact filesystem exclusive create or explicit guarantee, sized for conditional put); the blog adoption witness independently rejects the earlier unsafe blog copy with Storage absent; the lock-loss control binds the paused final key's lock hash to the terminated PID. **Slice B (depends on A):** the shared backend preserves configured multipart thresholds and unknown-length managed streaming while blog writes stay conditional (SDK-boundary tests for both paths); compensation delete is bound to a versioned incarnation or retained when unprovable, with an identical-content lost-reply/lock-loss control reloading the competitor row; a filesystem collision at the field limit creates no alternate object and never deletes when lock/reference checks cannot complete. Texts (contract, audit, CHANGELOG) reconciled to the final behavior. **Sizing (remaining):** Tier 2-full for each slice (re-review of `6a2bd9c63..checkpoint` plus the edits above). **Files — A:** `quickscale_modules/blog/src/quickscale_modules_blog/services.py`, `quickscale_modules/blog/tests/test_services.py`, `quickscale_core/src/quickscale_core/data/project_contract.yml`. **B:** `quickscale_modules/storage/src/quickscale_modules_storage/_backends.py`, `quickscale_modules/storage/tests/test_manifest_adapter.py`, blog services/tests above.
+  **Resume:** Read `git log -1 aad3e55aee1499e59bdac302ddf037788bc737d1` first. The next delivery reviews `6a2bd9c6309eb4f9a132f3b454fc33305731c13c..HEAD` as one delta, checkpoint included, only after triage is recorded in this body.
 
 - [ ] **SA540 — Bind Social cache fill to publication generation. Tier 2-full, Track 4.**
   After release. **Ownership** Social service cache and model invalidation boundary. **Scope and
@@ -1100,6 +1103,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The Forms retention backlog test matches the SQL batch limit as a substring (`LIMIT 2` also matches `LIMIT 200`); compare the numeric limit token instead. (found in SA532)
 - The named-step guard test accepts unsigned and minus-prefixed decimal spellings only; an explicit unary plus would pass it. (found in SA514)
 - CLI apply's locked runner still calls its stage groups in source order rather than iterating the registry; SA514 landed the named gates and checkpoints, not registry-driven dispatch. (found in SA514)
+- Admin and model-form Blog image uploads (`Post.featured_image`, `AuthorProfile.avatar`) write their file before the row insert with no compensation when the insert fails; the same orphan class as the API upload service, for its own scoped task. (found in SA539)
 - The release wheel long-description check renders with readme_renderer but inspects wheels only, not sdists; extend it to sdists. (found in QST22)
 - The website-migration supported source-version declaration still ends at 0.90.0 while the running release is 0.91.0, so its three window tests fail identically on `v91`. (found in QST25)
 
