@@ -8,6 +8,7 @@ paths and test patch targets keep working.
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections.abc import Callable
 from pathlib import Path
@@ -16,6 +17,13 @@ from typing import Any, Mapping
 from quickscale_cli.utils._dependency_io import ProjectDependencySyncResult
 import quickscale_cli.utils._dependency_io as _dependency_io
 import quickscale_cli.utils._dependency_write as _dependency_write
+from quickscale_cli.utils._dependency_wheel_decision import (
+    _accepted_lockstep_candidates,
+    _lockstep_spec_values,
+    _version_satisfies_bounded_pin,
+    _wheel_distribution_version,
+    _wheel_pin_files,
+)
 import quickscale_core.manifest.loader as _loader
 import quickscale_core.manifest.loader_errors as _loader_errors
 
@@ -150,40 +158,6 @@ def _apply_pending_dependency_updates(
     return filtered_updates
 
 
-def _wheel_distribution_version(filename: str, distribution_name: str) -> str | None:
-    """Return the version component of a wheel for *distribution_name*."""
-    if not filename.endswith(".whl"):
-        return None
-    parts = filename[: -len(".whl")].split("-")
-    if len(parts) < 5:
-        return None
-    if (
-        re.sub(r"[-_.]+", "_", parts[0]).lower()
-        != re.sub(r"[-_.]+", "_", distribution_name).lower()
-    ):
-        return None
-    return parts[1]
-
-
-def _version_satisfies_bounded_pin(version: str, pin: str) -> bool:
-    """Return whether *version* falls inside a ``>=floor,<ceiling`` pin."""
-    match = re.fullmatch(
-        r">=\s*([0-9]+(?:\.[0-9]+)*)\s*,\s*<\s*([0-9]+(?:\.[0-9]+)*)",
-        pin.strip(),
-    )
-    if match is None:
-        return False
-    try:
-        candidate = tuple(int(part) for part in version.split("."))
-        floor = tuple(int(part) for part in match.group(1).split("."))
-        ceiling = tuple(int(part) for part in match.group(2).split("."))
-    except ValueError:
-        return False
-    if len(candidate) < len(floor):
-        candidate = candidate + (0,) * (len(floor) - len(candidate))
-    return floor <= candidate < ceiling
-
-
 def lockstep_wheels_available(
     wheelhouse: Path,
     pins: Mapping[str, str],
@@ -289,6 +263,198 @@ def sync_project_ui_dependency(
     return _sync_project_lockstep_dependency(project_path, "quickscale-ui", wheelhouse)
 
 
+def _existing_wheel_repin_value(
+    project_path: Path,
+    dependency_name: str,
+    current_value: Any,
+    wheelhouse: Path | None,
+    *,
+    repin_existing: bool,
+    stage_dir: Path | None,
+    on_prepare: Callable[[Path, bytes], None] | None,
+    on_publish: Callable[[Path, bytes], None] | None,
+    accepted_candidate: Path | None = None,
+    use_accepted: bool = False,
+    pinned_wheel_files: list[Path] | None = None,
+) -> dict[str, str] | None:
+    """Return the candidate wheel dict a sync should pend for one wheel pin.
+
+    The decision comes before any copy: only an accepted candidate in
+    repin mode is resolved (copied), and only when it will be used.
+    Missing or ambiguous wheelhouses keep the resolver's fail-hard
+    behavior without staging bytes; every other outcome preserves the
+    committed pin.  A candidate whose bytes conflict with an artifact
+    another pin already references under the same filename refuses
+    before any copy.
+    """
+    candidate = (
+        accepted_candidate
+        if use_accepted
+        else _dependency_write._superseding_candidate_wheel(
+            dependency_name, current_value, wheelhouse
+        )
+    )
+    supersedes = (
+        repin_existing
+        and candidate is not None
+        and candidate.name != Path(str(current_value.get("path", ""))).name
+    )
+    if supersedes and candidate is not None and pinned_wheel_files:
+        candidate_digest = hashlib.sha256(candidate.read_bytes()).hexdigest()
+        for pinned_file in pinned_wheel_files:
+            if pinned_file.name == candidate.name and (
+                hashlib.sha256(pinned_file.read_bytes()).hexdigest() != candidate_digest
+            ):
+                raise _dependency_io.DependencySyncError(
+                    f"Conflicting {dependency_name} wheel bytes for "
+                    f"{candidate.name}: the staged candidate differs from "
+                    "a pinned artifact already in the wheel cache; align "
+                    "the staged wheel with the pinned artifact and re-run."
+                )
+    if not supersedes:
+        if (
+            len(_dependency_write._wheelhouse_candidates(dependency_name, wheelhouse))
+            != 1
+        ):
+            _dependency_io._resolve_local_wheel_dependency(
+                project_path,
+                project_path,
+                dependency_name,
+                wheelhouse,
+                stage_dir=stage_dir,
+                on_prepare=on_prepare,
+                on_publish=on_publish,
+            )
+        return None
+    local_wheel = _dependency_io._resolve_local_wheel_dependency(
+        project_path,
+        project_path,
+        dependency_name,
+        wheelhouse,
+        stage_dir=stage_dir,
+        on_prepare=on_prepare,
+        on_publish=on_publish,
+    )
+    if local_wheel is None or local_wheel == current_value:
+        return None
+    return local_wheel
+
+
+def _pend_undeclared_lockstep_repins(
+    project_path: Path,
+    project_dependencies: Mapping[str, Any],
+    declared_dependency_names: set[str],
+    wheelhouse: Path | None,
+    pending_package_updates: dict[str, Any],
+    *,
+    stage_dir: Path | None,
+    on_prepare: Callable[[Path, bytes], None] | None,
+    on_publish: Callable[[Path, bytes], None] | None,
+    accepted_candidates: Mapping[str, Path | None] | None = None,
+    wheel_pin_files: Mapping[str, list[Path]] | None = None,
+) -> None:
+    """Pend repins for root lockstep wheel pins no installed module declares.
+
+    Generated projects declare ``quickscale-ui`` at the root whether or
+    not an installed module declares it, so repin mode considers both
+    lockstep pins; absent pins are never added and add-only mode never
+    reaches this helper.
+    """
+    for dependency_name in ("quickscale-core", "quickscale-ui"):
+        if (
+            dependency_name in declared_dependency_names
+            or dependency_name not in project_dependencies
+        ):
+            continue
+        current_value = project_dependencies[dependency_name]
+        if not _dependency_write._is_existing_wheel_path_dependency(
+            project_path, current_value
+        ):
+            continue
+        value = _existing_wheel_repin_value(
+            project_path,
+            dependency_name,
+            current_value,
+            wheelhouse,
+            repin_existing=True,
+            stage_dir=stage_dir,
+            on_prepare=on_prepare,
+            on_publish=on_publish,
+            accepted_candidate=(accepted_candidates or {}).get(dependency_name),
+            use_accepted=accepted_candidates is not None,
+            pinned_wheel_files=(wheel_pin_files or {}).get(dependency_name),
+        )
+        if value is not None:
+            pending_package_updates[dependency_name] = value
+
+
+def _wheel_pin_values(
+    project_path: Path,
+    module_options_by_name: Mapping[str, Mapping[str, Any] | None],
+    project_dependencies: Mapping[str, Any],
+) -> dict[str, list[Any]]:
+    """Collect existing wheel pin values per lockstep distribution (root + modules)."""
+    pins: dict[str, list[Any]] = {}
+    for dependency_name in ("quickscale-core", "quickscale-ui"):
+        root_value = project_dependencies.get(dependency_name)
+        if (
+            root_value is not None
+            and _dependency_write._is_existing_wheel_path_dependency(
+                project_path, root_value
+            )
+        ):
+            pins.setdefault(dependency_name, []).append(root_value)
+    for module_name in sorted(module_options_by_name):
+        install_path = _dependency_io.resolve_embedded_module_install_path(
+            project_path, module_name
+        )
+        if install_path is None:
+            continue
+        module_pyproject_path = install_path / "pyproject.toml"
+        module_dependencies = _dependency_io._load_poetry_dependencies(
+            module_pyproject_path,
+            _dependency_io._load_toml_file(module_pyproject_path),
+        )
+        for dependency_name in ("quickscale-core", "quickscale-ui"):
+            value = module_dependencies.get(dependency_name)
+            if (
+                value is not None
+                and _dependency_write._is_existing_wheel_path_dependency(
+                    install_path, value
+                )
+            ):
+                pins.setdefault(dependency_name, []).append(value)
+    return pins
+
+
+def _refuse_divergent_wheel_pins(
+    wheel_pins: Mapping[str, list[Any]],
+    accepted_candidates: Mapping[str, Path | None],
+    *,
+    repin_existing: bool,
+) -> None:
+    """Refuse a repin whose lockstep pins diverge and no candidate settles them.
+
+    Root and module pins on different wheel artifacts cannot both move
+    to a staged candidate that orders below the newest pin.  Refusing
+    before any copy or pin rewrite keeps every pin on its current
+    artifact; the diagnostic names the remedy.
+    """
+    if not repin_existing:
+        return
+    for dependency_name, values in wheel_pins.items():
+        filenames = sorted({Path(str(value.get("path", ""))).name for value in values})
+        if len(filenames) <= 1:
+            continue
+        if accepted_candidates.get(dependency_name) is None:
+            raise _dependency_io.DependencySyncError(
+                f"Conflicting {dependency_name} wheel pins "
+                f"({', '.join(filenames)}) cannot be settled by the staged "
+                "candidate; align every pin to one wheel artifact and "
+                "re-run the update."
+            )
+
+
 def sync_project_module_dependencies(
     project_path: Path,
     module_options_by_name: Mapping[str, Mapping[str, Any] | None],
@@ -308,8 +474,11 @@ def sync_project_module_dependencies(
     that differ are replaced inline.  This is used by the update path to
     repin older path-style or out-of-range entries to the correct
     compatible version range.  An existing path to a wheel already on disk is
-    left unchanged: it is a committed local artifact, not a stale monorepo
-    path.
+    left unchanged in add-only mode, and in repin mode unless a staged
+    candidate wheel supersedes it: it is a committed local artifact, not a
+    stale monorepo path, but a version upgrade staged through a wheelhouse
+    must be able to replace it.  A candidate is copied into the project
+    only when it will be used.
     """
     if not module_options_by_name:
         return _dependency_io.ProjectDependencySyncResult()
@@ -326,10 +495,50 @@ def sync_project_module_dependencies(
         pyproject_path, project_pyproject
     )
     existing_dependency_names = set(project_dependencies.keys())
+    wheel_pins = _wheel_pin_values(
+        project_path, module_options_by_name, project_dependencies
+    )
+    accepted_candidates = _accepted_lockstep_candidates(
+        wheel_pins,
+        _lockstep_spec_values(
+            project_path, module_options_by_name, project_dependencies
+        ),
+        wheelhouse,
+    )
+    wheel_pin_files = _wheel_pin_files(
+        project_path, module_options_by_name, project_dependencies
+    )
+    _refuse_divergent_wheel_pins(
+        wheel_pins, accepted_candidates, repin_existing=repin_existing
+    )
+
+    def _resolve_for(dependency_name: str) -> dict[str, str] | None:
+        # A present-but-rejected candidate is never copied for spec or
+        # absent entries either; missing/ambiguous wheelhouses still
+        # reach the resolver and fail hard there.
+        if (
+            dependency_name in accepted_candidates
+            and accepted_candidates[dependency_name] is None
+            and len(
+                _dependency_write._wheelhouse_candidates(dependency_name, wheelhouse)
+            )
+            == 1
+        ):
+            return None
+        return _dependency_io._resolve_local_wheel_dependency(
+            project_path,
+            project_path,
+            dependency_name,
+            wheelhouse,
+            stage_dir=stage_dir,
+            on_prepare=on_prepare,
+            on_publish=on_publish,
+        )
 
     pending_path_dependencies: dict[str, Any] = {}
     pending_package_dependencies: dict[str, Any] = {}
     pending_package_updates: dict[str, Any] = {}
+    declared_dependency_names: set[str] = set()
 
     for module_name in sorted(module_options_by_name):
         module_options = module_options_by_name.get(module_name) or {}
@@ -382,29 +591,40 @@ def sync_project_module_dependencies(
                 module_name, dependency_name, module_options
             ):
                 continue
-
-            local_wheel = _dependency_io._resolve_local_wheel_dependency(
-                project_path,
-                project_path,
-                dependency_name,
-                wheelhouse,
-                stage_dir=stage_dir,
-                on_prepare=on_prepare,
-                on_publish=on_publish,
-            )
+            declared_dependency_names.add(dependency_name)
 
             if dependency_name in existing_dependency_names:
+                current_value = project_dependencies[dependency_name]
                 # A committed wheel path is a deliberate local resolution —
                 # typically an unpublished quickscale-core build — and must
                 # not be repinned to an index version that does not exist.
+                # Only repin mode lets a staged candidate wheel at least as
+                # new as the pinned wheel supersede it (an unpublished
+                # version upgrade).  The decision comes before any copy, so
+                # a rejected candidate never stages bytes the pin will not
+                # reference; missing/ambiguous explicit wheelhouses still
+                # fail hard through the resolver.
                 if _dependency_write._is_existing_wheel_path_dependency(
-                    project_path, project_dependencies[dependency_name]
+                    project_path, current_value
                 ):
+                    wheel_value = _existing_wheel_repin_value(
+                        project_path,
+                        dependency_name,
+                        current_value,
+                        wheelhouse,
+                        repin_existing=repin_existing,
+                        stage_dir=stage_dir,
+                        on_prepare=on_prepare,
+                        on_publish=on_publish,
+                        accepted_candidate=accepted_candidates.get(dependency_name),
+                        use_accepted=True,
+                        pinned_wheel_files=wheel_pin_files.get(dependency_name),
+                    )
+                    if wheel_value is not None:
+                        pending_package_updates[dependency_name] = wheel_value
                     continue
-                if (
-                    local_wheel is not None
-                    and project_dependencies[dependency_name] != local_wheel
-                ):
+                local_wheel = _resolve_for(dependency_name)
+                if local_wheel is not None and current_value != local_wheel:
                     pending_package_updates[dependency_name] = local_wheel
                     continue
                 # Repin mode: replace existing entries that differ from the
@@ -423,12 +643,27 @@ def sync_project_module_dependencies(
                 dependency_name=dependency_name,
                 module_poetry_dependencies=module_poetry_dependencies,
             )
+            local_wheel = _resolve_for(dependency_name)
             if local_wheel is not None:
                 dependency_value = local_wheel
 
             _merge_preferred_dependency(
                 pending_package_dependencies, dependency_name, dependency_value
             )
+
+    if repin_existing:
+        _pend_undeclared_lockstep_repins(
+            project_path,
+            project_dependencies,
+            declared_dependency_names,
+            wheelhouse,
+            pending_package_updates,
+            stage_dir=stage_dir,
+            on_prepare=on_prepare,
+            on_publish=on_publish,
+            accepted_candidates=accepted_candidates,
+            wheel_pin_files=wheel_pin_files,
+        )
 
     # Apply updates to existing entries (repin mode) before appending new ones.
     # Entries whose cross-module maximum already matches the current project
@@ -471,6 +706,7 @@ def sync_project_module_dependencies(
         on_prepare=on_prepare,
         on_publish=on_publish,
         stage_dir=stage_dir,
+        supersede_wheel_pins=repin_existing,
     )
 
     return _dependency_io.ProjectDependencySyncResult(

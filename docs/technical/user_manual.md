@@ -188,7 +188,17 @@ Before the first pull, the update also resolves each module's immutable
 `splits/<module>-module/<version>` tag for the running QuickScale version and requires the split
 branch tip to carry the same tree. A missing tag or a branch that moved after sealing stops the
 update before any module is touched, so a fixed version label cannot silently change content. After
-the pulls, it refreshes `poetry.lock` once for the whole updated set. When a fix must reach an
+the pulls, it refreshes `poetry.lock` once for the whole updated set. When the running CLI resolves
+`quickscale-core` or `quickscale-ui` from a local wheelhouse (`QS_LOCAL_WHEELHOUSE`, or the
+wheelhouse staged beside a locally installed CLI), the update's dependency sync also repins
+committed wheel pins in `pyproject.toml` and in embedded module `pyproject.toml` files to a staged
+candidate wheel that orders at or after the pinned wheel, and the new wheel files join the set
+commit under `.quickscale/wheels/`; an older candidate, a same-name wheel, and the
+no-wheelhouse case leave committed wheel pins untouched, local labels and pre-release-plus-post
+forms never supersede a pin, and an unresolvable embedded path may still be rewritten to the
+pinned wheel or the published spec. If an interrupted update published a wheel, resuming it
+requires a wheelhouse containing that exact wheel; without it the resume refuses and names the
+wheel. When a fix must reach an
 existing or migrated site before publication, follow the
 [downstream-site re-entry note](publish_procedure.md#downstream-site-re-entry): a module fix is
 republished and its unpublished seal tag is recreated, a core or UI fix rebuilds the wheel and

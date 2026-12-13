@@ -349,8 +349,20 @@ def _wheel_output_proves(
     outputs: dict[str, tuple[str, ...]],
     intents: dict[str, str],
     relative: str,
+    set_commit: str | None = None,
+    journal: Any = None,
 ) -> bool:
-    """Return whether the local-wheel cache still holds its final image."""
+    """Return whether the local-wheel cache still holds its final image.
+
+    An intent whose rename never landed leaves the baseline preimage
+    (or absence) in place; that proves the completed set only when no
+    pin at the set commit references the missing wheel.  A published
+    wheel that went missing never proves.
+    """
+    from quickscale_cli.commands._module_update_wheel_cache import (
+        _set_commit_references_wheel,
+    )
+
     expected = intents.get(relative)
     if expected is None:
         recorded = outputs.get(relative, ())
@@ -358,7 +370,20 @@ def _wheel_output_proves(
     if expected is None:
         return False
     current = _module_update_ownership._path_digest(project_path / relative)
-    return current != "absent" and current == expected
+    if current != "absent" and current == expected:
+        return True
+    if outputs.get(relative):
+        return False
+    if set_commit is None or journal is None:
+        return False
+    baseline = _module_update_ownership._commit_path_digest(
+        project_path, journal.pre_update_head, relative
+    )
+    if current != baseline:
+        return False
+    return not _set_commit_references_wheel(
+        project_path, set_commit, journal, Path(relative).name
+    )
 
 
 def _tracked_deletion_state(
@@ -446,7 +471,9 @@ def _journal_outputs_prove_set(project_path: Path, journal: Any) -> bool:
         return diff.returncode == 0
     for relative in set(outputs) | set(intents):
         if relative.startswith(".quickscale/wheels/"):
-            if not _wheel_output_proves(project_path, outputs, intents, relative):
+            if not _wheel_output_proves(
+                project_path, outputs, intents, relative, set_commit, journal
+            ):
                 return False
             continue
         if not _tracked_output_proves(

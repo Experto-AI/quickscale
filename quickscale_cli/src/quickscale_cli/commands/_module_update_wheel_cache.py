@@ -1,0 +1,192 @@
+"""Wheel-cache staging helpers for the module update flow.
+
+Implementation detail of :mod:`quickscale_cli.commands._module_update_io`,
+which re-exports these names so existing import paths keep working.
+"""
+
+import subprocess
+from pathlib import Path
+import tomllib
+from typing import Any
+
+import quickscale_cli.commands._module_update_journal as _module_update_journal
+
+
+def _referenced_wheel_paths(module_names: list[str]) -> list[Path]:
+    """Return wheel-cache files the current project pins reference.
+
+    The set commit stages exactly those artifacts: a wheel the final
+    pins do not reference (a rejected candidate left in the cache by an
+    interrupted run) never enters Git through an update.  Module pins
+    are read from the same install path dependency sync resolves,
+    including the nested ``quickscale_modules/<name>`` layout.
+    """
+    from quickscale_cli.utils._dependency_io import (
+        _load_poetry_dependencies,
+        _load_toml_file,
+        resolve_embedded_module_install_path,
+    )
+
+    root = Path.cwd().resolve()
+    seen: dict[str, Path] = {}
+
+    def _collect(pyproject_path: Path) -> None:
+        if not pyproject_path.is_file():
+            return
+        dependencies = _load_poetry_dependencies(
+            pyproject_path, _load_toml_file(pyproject_path)
+        )
+        for dep_value in dependencies.values():
+            if not isinstance(dep_value, dict):
+                continue
+            raw_path = dep_value.get("path")
+            if not isinstance(raw_path, str) or not raw_path.lower().endswith(".whl"):
+                continue
+            candidate = Path(raw_path)
+            resolved = (
+                (pyproject_path.parent / candidate).resolve()
+                if not candidate.is_absolute()
+                else candidate.resolve()
+            )
+            try:
+                relative = resolved.relative_to(root)
+            except ValueError:
+                continue
+            if relative.parts[:2] == (".quickscale", "wheels"):
+                seen.setdefault(relative.as_posix(), relative)
+
+    _collect(Path("pyproject.toml"))
+    for module_name in module_names:
+        install_path = resolve_embedded_module_install_path(root, module_name)
+        if install_path is not None:
+            _collect(install_path / "pyproject.toml")
+    return list(seen.values())
+
+
+def _unstage_wheel_cache(project_path: Path) -> None:
+    """Unstage staged wheel-cache entries so a rollback commit cannot sweep them in.
+
+    An interrupted set commit may already have staged a candidate wheel.
+    The rollback commit must contain only restored paths: a wheel swept
+    into it would make the next resume classify its own recovery commit
+    as foreign.  Unstaging leaves the files in the worktree, still owned
+    per file by their journal receipts, for the resumed set commit to
+    stage again.
+    """
+    staged = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+        ["git", "ls-files", "--cached", "--", ".quickscale/wheels"],  # noqa: S607 - PATH-resolved executable by design
+        cwd=project_path,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    if not staged.stdout.strip():
+        return
+    subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+        ["git", "restore", "--staged", "--", ".quickscale/wheels"],  # noqa: S607 - PATH-resolved executable by design
+        cwd=project_path,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+
+_WHEEL_CACHE_PREFIX = ".quickscale/wheels/"
+
+
+def _unreproduced_journal_wheels(project_path: Path, journal: Any) -> list[str]:
+    """Return live receipted wheel paths the current wheelhouse cannot reproduce.
+
+    A wheel the interrupted run actually published is receipted by intent
+    and output digest.  An intent whose atomic rename never landed has
+    no live file and needs no reproduction; a live file (receipted by
+    intent or output) does.  Resuming without a wheelhouse holding those
+    exact bytes would restore root pins while module repins keep
+    candidate references — divergent pins or unowned residue — so
+    refuse instead.
+    """
+    from quickscale_cli.commands._module_update_ownership import _commit_path_digest
+    from quickscale_cli.utils._dependency_io import _resolve_wheelhouse_dir
+
+    recorded: dict[str, set[str]] = {}
+    for relative, digests in (getattr(journal, "outputs", {}) or {}).items():
+        recorded.setdefault(relative, set()).update(digests)
+    for relative, digest in (getattr(journal, "intents", {}) or {}).items():
+        recorded.setdefault(relative, set()).add(digest)
+    wheelhouse = _resolve_wheelhouse_dir()
+    missing: list[str] = []
+    for relative in sorted(recorded):
+        if not (
+            relative.startswith(_WHEEL_CACHE_PREFIX)
+            and relative.lower().endswith(".whl")
+        ):
+            continue
+        if not (project_path / relative).is_file():
+            continue
+        baseline = _commit_path_digest(
+            project_path, getattr(journal, "pre_update_head", ""), relative
+        )
+        live = project_path / relative
+        if _module_update_journal._digest_bytes(live.read_bytes()) == baseline:
+            continue
+        candidate = wheelhouse / Path(relative).name if wheelhouse else None
+        reproduced = (
+            candidate is not None
+            and candidate.is_file()
+            and (
+                _module_update_journal._digest_bytes(candidate.read_bytes())
+                in recorded[relative]
+            )
+        )
+        if not reproduced:
+            missing.append(relative)
+    return missing
+
+
+def _journal_wheel_refusal(project_path: Path, journal: Any) -> str | None:
+    """Return the resume refusal message for unreproduced wheels, if any."""
+    unreproduced = _unreproduced_journal_wheels(project_path, journal)
+    if not unreproduced:
+        return None
+    return (
+        "The interrupted update published wheel(s) the current "  # noqa: S608
+        f"wheelhouse cannot reproduce: {', '.join(unreproduced)}. "
+        "Restore QS_LOCAL_WHEELHOUSE (or the staged install wheelhouse) "
+        "containing those exact wheels and re-run 'quickscale update', "
+        "or remove the published wheel file(s) from .quickscale/wheels "
+        "and reconcile the module set manually."
+    )
+
+
+def _set_commit_references_wheel(
+    project_path: Path, set_commit: str, journal: Any, filename: str
+) -> bool:
+    """Return whether any pyproject at *set_commit* pins the named wheel file."""
+    targets = getattr(journal, "targets", ()) or ()
+    paths = ["pyproject.toml"]
+    for target in targets:
+        paths.append(f"modules/{target.name}/pyproject.toml")
+        paths.append(
+            f"modules/{target.name}/quickscale_modules/{target.name}/pyproject.toml"
+        )
+    for relative in paths:
+        shown = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+            ["git", "show", f"{set_commit}:{relative}"],  # noqa: S607
+            cwd=project_path,
+            capture_output=True,
+            check=False,
+        )
+        if shown.returncode != 0:
+            continue
+        try:
+            data = tomllib.loads(shown.stdout.decode())
+        except tomllib.TOMLDecodeError, UnicodeDecodeError:
+            continue
+        dependencies = data.get("tool", {}).get("poetry", {}).get("dependencies", {})
+        for dep_value in dependencies.values():
+            if (
+                isinstance(dep_value, dict)
+                and Path(str(dep_value.get("path", ""))).name == filename
+            ):
+                return True
+    return False

@@ -1,20 +1,32 @@
-# Post-release update delivery on migrated vintages — interim evidence
+# Post-release update delivery on migrated vintages — evidence
 
-> Related docs: [Roadmap](../technical/roadmap.md) (SA573 body) |
+> Related docs: [Roadmap](../technical/roadmap.md) (SA573) |
 > [Project migration procedure](../technical/project_migration_procedure.md) |
 > [User manual update contract](../technical/user_manual.md)
 
-Interim evidence for SA573, recorded 2026-12-12 on Track 1. The product
-source base is `4ae563e5e15a915d1dbea86ee5852343c19cf3a6` (`v91`, VERSION
-`0.91.0`); the tested tree is that base plus this slice's delta, whose probe
-file blob is `0ce2c19e60decbd6e3047afcc534350dd29f20a9`. The delta changes no
-product code, so the product SHA under test is the base — but the probe
-itself exists only in the delta, not at the base SHA. No
-`0.91.0` release tag or module seal tags exist yet, so the sealed candidate
-here is local: split branches plus annotated seal tags on a disposable bare
-remote, the same local-remote technique the v0.90 candidate rehearsal used.
-This record proves a bounded slice; the remainder stays in SA573's closure
-criteria in the roadmap.
+Final evidence for SA573, recorded 2026-12-13 on Track 1. The bounded slice
+(2026-12-12, below) proved sealed subtree delivery on synthetic fixtures;
+this record proves the remainder on disposable copies of both promoted
+sites: real seal preflight, real dependency repin and lock refresh against
+locally built candidate wheels, managed-wiring regeneration from the real
+manifests, Compose redeploy serving a throwaway marker, `quickscale status`
+before/after, and byte-level ownership comparison.
+
+Candidate provenance: product base `9bfca318f993ff7eeb68a16b29a57ddbb36893d8`
+(the `v91` tip when this dispatch started) plus this delivery's delta, whose
+only product change is the candidate-wheel repin fix described under
+Findings. The sealed candidate used for the site runs is a scratch clone of
+that base plus one throwaway marker commit (below); the marker commit is
+disposable and never merges. No `0.91.0` release tag or published module
+seal tags exist yet, so the candidate was sealed locally: subtree splits
+plus annotated seal tags on a disposable bare remote, the same local-remote
+technique the v0.90 candidate rehearsal and the bounded-slice probe used.
+Published-seal transport on the canonical remote remains release-time work
+(the roadmap's pending lead), and Railway was not touched (operator gate).
+Independent review of the CLI delta found remaining defects in the repin
+and interrupted-recovery seams (see Open defects); SA573 stays open until
+they close, and the copy proof above is the operational evidence those
+fixes must preserve.
 
 ## Baseline shapes
 
@@ -23,15 +35,17 @@ Recovered from the retired candidate record at `673dc14d6`
 one disposable fixture per site shape, rendered with the site's module set,
 no site content, secret, or recovery ledger copied.
 
-| Shape | Modules | Live site baseline observed 2026-12-12 |
+| Shape | Modules | Live site baseline observed 2026-12-12, re-verified 2026-12-13 |
 |---|---|---|
 | listings (bap-web) | auth, listings, forms, analytics, notifications, orgs, storage | `bap-web` `develop` `423b948827e2f86ee140127ce9f7d559f48be361`, clean tree, `project_contract: 0.90.0`, local 0.90.0 wheel pins |
 | blog (experto-ai-web) | auth, forms, blog, analytics, notifications, orgs, storage | `experto-ai-web` `develop` `ceda5b340c5326839a521f4b70e647a4529aea0b`, clean tree, `project_contract: 0.90.0`, local 0.90.0 wheel pins |
 
 The disposable v0.90 recipient directories from the migrations no longer
-exist on this host; the live sites above are the baselines, read-only.
+exist on this host; the live sites above are the baselines, read-only. After
+all runs below, both live sites were re-checked: still at the baseline SHAs
+with clean trees.
 
-## Slice delivered
+## Bounded slice delivered (2026-12-12)
 
 `quickscale_cli/tests/commands/test_post_release_migrated_shapes_update.py`
 runs, for each shape, a real `quickscale update` against a fixture that
@@ -73,43 +87,322 @@ Observed on both shapes:
   hand-written PostHog CSP origins setting — both are the kind of site edit
   a D1 delivery claim must flag, and here they survived untouched.
 
-## Not proved — SA573 remainder
+## Remainder delivered (2026-12-13)
 
-Remainder scope, as clarified on 2026-12-12:
+### Candidate
 
-- Real site copies: disposable copies of both promoted sites at the
-  baseline SHAs above, with their own overlays (project apps, template
-  overrides, seeded form definitions, settings), isolated databases,
-  Compose project names, ports, volumes and build paths. The live sites are
-  never mutated.
-- Real trees and candidate: the published `splits/<module>/0.90.0` seals
-  as the baseline trees, updated to a candidate split from the `v91` tip
-  and sealed on a disposable local bare remote, plus one throwaway marker
-  commit in a module-owned element both sites serve. The marker is needed
-  because the only real code change since `0.90.0` in either site's module
-  set is in orgs, and both sites run `QS_ORGS_MODE: 'solo'`, where every
-  orgs API route answers 404. If a site overrides the marked element, record
-  that as a D1-defeating site edit rather than moving the marker.
-- Repin and lock: dependency repin and `poetry.lock` refresh against
-  locally built candidate wheels, and managed-wiring regeneration from the
-  real manifests. Check first whether the pre-existing 0.91 version-stamp
-  failure in `test_generation_wheelhouse` (explicit-wheelhouse generation
-  returns False) also breaks this refresh; if it does, that fix lands first.
-- Redeploy: the sites' documented Docker Compose path (build,
-  `predeploy.sh`, up) on each updated copy, with the marker observed served.
-  Railway is out of scope (operator gate).
-- Status: `quickscale status` recorded on each copy before the update;
-  after it, no managed drift beyond that baseline. Status alone cannot prove
-  user-owned files; the before/after byte comparison is the ownership proof.
-- Recreation: record the exact commands that build both copies and the
-  candidate, so dependent tasks can recreate the fixtures against their own
-  candidate. Commands in this record, not a new script.
-- Not this task: published-seal transport on the canonical remote happens
-  only at the v0.91 publication (operator-gated push and tag); it is a
-  pending lead in the roadmap.
-- Flagged D1-defeating site edits already known from the roadmap: both
-  sites hand-added the Dockerfile `images` COPY line (tracked by the
-  frontend-image task), and both sites hand-wrote PostHog host handling
-  (tracked by the PostHog CSP task); neither needs a site edit to receive
-  this slice's module update, which is exactly the boundary to re-verify
-  on the real copies.
+Scratch clone of the Track 1 worktree at the base above, plus one marker
+commit (`92b279a2a3fbddcea38f4831c44f2bfbce9757a9`, disposable, never
+merged): one hidden line in the orgs module-owned shell partial
+`templates/quickscale_orgs/_debug_banner.html`, placed outside the
+`{% if is_debug_active %}` block so it renders anonymously on every shell
+page. The marker is needed in the orgs tree because the only real code
+change since `0.90.0` in either site's module set is in orgs, and both
+sites run `QS_ORGS_MODE: 'solo'`, where every orgs API route answers 404.
+The banner partial is rendered into every page by the kit's
+`{% qs_shell_banner %}` tag; both sites' `templates/base.html` carry the
+tag (their recorded `project_contract: 0.90.0` includes its content check)
+and neither site overrides `templates/quickscale_orgs/` — verified on the
+copies before the update, so the marker surface was not site-defeated.
+
+Each union module (auth, blog, forms, listings, notifications, orgs,
+storage) was split from the candidate commit and ancestor-checked against
+its published `splits/<module>-module/0.90.0` seal commit (all eight
+ancestors verified), then sealed on a disposable bare remote with an
+annotated `splits/<module>-module/0.91.0` tag at each branch tip:
+
+| Module | Split tip | Seal tag object |
+|---|---|---|
+| analytics | `1cd83e77c891ec0d3ab7ae0db1175a5a77990dc4` | `8e55d7e8c0721be18846bf3c4bbb35d1c4dc22bb` |
+| auth | `50f3dd5b245f1c70234aaa63960eb0911c34a6c2` | `a2b91d7fc48db1ea5f3397d025ae6177536de42a` |
+| blog | `3b20a5fc59ddfaba3f490ef2ed2da9381bced756` | `d9acfd15e7d82c22a9ca2196fbeab82085ac43af` |
+| forms | `fe551cc37a9d6f7895a24483b3dd314f22603afd` | `7e622e3f2f510336c1a42874d6ba68ae7b37d357` |
+| listings | `a30d24cfbb410d85dd220878cdd4f0680418b6ac` | `0ee18cf9e1a8d679932606dc6418207832d3aa85` |
+| notifications | `09735de6767a3362f301e1624958cab947a02856` | `452783dba21830fb270312ef8f25dcb88d26a93b` |
+| orgs | `11d71a25f64bd74666e8565f7b133331dc96dbb2` | `3627da5ccf8f09c22f4a3a6388c53d62234cfa30` |
+| storage | `1b29fead68300c40dd41e9fc23120651802daf1f` | `14f6d96a712ca64f4150d08a72f149a2f5e72009` |
+
+Candidate wheels were built in the scratch clone (`poetry install`, then
+`make build`) and staged as an explicit wheelhouse holding exactly
+`quickscale_core-0.91.0-py3-none-any.whl`
+(sha256 `f1070a4f6ee520f90d361e5eabb0de84a759efcc5e00426181ea6aec2d98b576`)
+and `quickscale_ui-0.91.0-py3-none-any.whl`
+(sha256 `7fcb9bee2ec44b426a1ae02c2f0bcecf61d320df75b9baffeaeeefb6acad6af4`).
+
+### Disposable copies and isolation
+
+Each copy is a full-tree copy of the live site (including `.git`, so subtree
+history is real). The live `.env` and `.env.prod.local` were excluded from
+use — removed in the copy before any command ran there and replaced with
+fresh files (recreators exclude them at copy time with rsync, as in the
+Recreation commands below) — and only gitignored bulk (`.venv`,
+`frontend/node_modules`, caches, `__pycache__`) was left behind. The live
+sites were never mutated. Isolation per copy (all values recorded so the
+copies collide neither with the live stacks nor each other):
+
+| Knob | bap-web copy | experto-ai-web copy |
+|---|---|---|
+| Copy path | `sa573-remainder/bap/bap-web` | `sa573-remainder/experto/experto-ai-web` |
+| `COMPOSE_PROJECT_NAME` | `bap-sa573` | `experto-sa573` |
+| `QS_RESOURCE_PREFIX` | `bapsa573` | `expertosa573` |
+| `QS_BACKEND_IMAGE` | `bap-web-sa573:local` | `experto-ai-web-sa573:local` |
+| `PORT` (host, serve proof) | `18101` | `18102` |
+| `QS_FRONTEND_HOST_PORT` | `15173` | `15174` |
+| `QS_DB_HOST_PORT` | — (db publishes no host port) | `15435` |
+| `PROD_LOCAL_IMAGE` | `bap-web-sa573-prodlocal:latest` | `experto-ai-web-sa573-prodlocal:latest` |
+
+Each copy got a fresh `.env` derived from the site's `.env.example` with
+invented local-only values (no live secret used) and a fresh
+`.env.prod.local` with the documented rehearsal keys
+(`ALLOWED_HOSTS`, `QS_RUNTIME_DB_PASSWORD` invented,
+`QS_ALLOW_LOCAL_MEDIA=1`). The update's hard-coded canonical remote was
+redirected to the local bare with a copy-local rewrite
+(`git config url."<bare>".insteadOf "https://github.com/Experto-AI/quickscale.git"`);
+no product code was patched to do it.
+
+### Update runs
+
+Per copy, in order: sha256 snapshot of every tracked/non-ignored file
+(bap-web 621 files, experto-ai-web 606 files), `quickscale status --json`
+baseline, then the candidate CLI (the Track 1 worktree's 0.91.0
+`quickscale`):
+
+```bash
+QS_LOCAL_WHEELHOUSE=<wheelhouse> quickscale update \
+  --no-preview --yes --confirm-contract-adoption
+```
+
+Observed on both copies:
+
+- exit 0; seven subtree pulls (the site's module set), dependency entries
+  synced, `poetry.lock` refreshed in isolation, managed wiring
+  regenerated, exactly one `chore(modules): update installed modules`
+  set commit (bap-web `109e7529e300806885a9448eef31ac4771d02a24`,
+  experto-ai-web `0610505445019b6d0d93aa1561316285ed62b084`), journal
+  consumed, tree clean afterwards;
+- project and embedded-module `quickscale-core`/`quickscale-ui` pins
+  repinned to the 0.91.0 candidate wheels; `poetry.lock` resolves both at
+  `0.91.0`; the new wheel files are tracked in the set commit (the
+  superseded 0.90.0 wheels remain tracked alongside);
+- changed paths are only `modules/<site modules>/**`,
+  `frontend/src/quickscaleUi.css` (managed), `.quickscale/state.yml`,
+  `.quickscale/wheels/*0.91.0*`, `pyproject.toml`, and `poetry.lock` — the
+  before/after sha256 snapshot diff is exactly that set. No user-owned
+  file changed: package settings (including both sites' hand-written
+  PostHog CSP handling), project apps, `templates/`, `Dockerfile`
+  (including both sites' hand-added `images` COPY line), `Makefile`, and
+  `frontend/package.json` are byte-identical. The known hand edits
+  therefore did not need a site edit to receive the module update; they
+  are still the D1-boundary edits the frontend-image and PostHog-CSP
+  tasks own;
+- the marker line is present in each copy's pulled orgs banner partial.
+
+`quickscale status` after vs before, both copies:
+
+- contract steps behind: 11 → 2. The update recorded the passing 0.91
+  steps; the two still outstanding on both sites are manual steps whose
+  targets do not contain the declared text:
+  `merged-ignore-and-redaction-resolution` (`.dockerignore`) and
+  `posthog-frontend-sdk-refresh-2026-12` (`frontend/package.json`,
+  `frontend/pnpm-lock.yaml`). Those need manual site adoption; they did
+  not block module delivery;
+- no managed-file, managed-region, or module-content drift
+  (`module_content_drift` entries keep `changed_paths: []`; only the
+  recorded module commit SHAs changed, to the candidate tips above);
+- one new informational item: `drift.version_drift` reports the legacy
+  `.quickscale/config.yml` mirror at module version `0.90.0` against
+  `state.yml` at `0.91.0` (the authoritative store). The update does not
+  rewrite the legacy mirror; status alone cannot prove user-owned files,
+  so the snapshot diff above is the ownership proof.
+
+### Redeploy and served marker
+
+Each updated copy then ran its documented production rehearsal
+(`make prod-local` with the isolation env above): production image built
+(`INSTALL_DEV=false`), disposable `<package>_prodlocal` database created
+on the copy's own Compose database, `./predeploy.sh` migrations and cache
+table, `./start.sh` serving, `/ready/` answered HTTP 200 — exit 0 on both
+copies. `prod-local` stops its serving container, so the marker was
+observed on a replica of the sites' `prod-local-serve` shape with the
+copy's invented secret, port, and container name (the sites' own serve
+target publishes loopback `8000`, which the live stacks hold):
+
+```bash
+docker run -d --name <site>-sa573-serve --network <copy-network> \
+  --env-file .env --env-file .env.prod.local \
+  -e DATABASE_URL="postgresql://postgres:postgres@db:5432/<package>_prodlocal" \
+  -e QS_RUNTIME_DB_ROLE="quickscale_runtime_prodlocal" \
+  -e QS_RUNTIME_DB_URL="postgresql://quickscale_runtime_prodlocal:<pw>@db:5432/<package>_prodlocal" \
+  -e SECRET_KEY="<invented-local-secret>" -e PORT=8000 \
+  -e QS_DISPOSABLE_TARGET=1 -e SECURE_SSL_REDIRECT=False \
+  -p 127.0.0.1:<18101|18102>:8000 <prod-local-image> ./start.sh
+```
+
+Observed on both copies: `/ready/` HTTP 200 within seconds,
+`/healthcheck/` 200, and the marker token served exactly once on both
+`/accounts/login/` and `/` — the throwaway orgs change reached the served
+page through the sealed subtree pull and the production image build.
+Caution for recreators: resolve the copy network from the copy's database
+container (`docker inspect <QS_RESOURCE_PREFIX>_db`), never from
+`docker compose ps` without the project env — both copies share the live
+sites' directory basenames, so an unscoped compose lookup resolves the
+live project's network (one such attempt during this proof authenticated
+against the live database, was refused, and mutated nothing).
+
+Stacks were torn down with `docker compose down -v` under the same
+isolation env and the prod-local images removed; the live stacks stayed
+healthy throughout.
+
+### Findings fixed by this delivery
+
+1. **Candidate-wheel repin never landed for wheel-pinned projects.** The
+   first bap-web run (before the fix) updated every subtree and the state
+   correctly, but the project and module pins stayed on the tracked
+   0.90.0 wheels, `poetry.lock` still resolved core/ui at 0.90.0, and the
+   staged 0.91.0 wheels were left untracked: dependency sync discarded
+   the candidate wheel whenever a committed wheel path existed, the
+   module patcher skipped resolvable wheel pins, and the update commit
+   never staged `.quickscale/wheels`. A wheel-pinned migrated site
+   therefore could not adopt a version upgrade without editing its own
+   `pyproject.toml`. Fixed in `_dependency_sync_ops.py` /
+   `_dependency_write.py` (in repin mode, a staged candidate wheel
+   ordering at or after the pinned wheel supersedes it — local labels and
+   pre-release-plus-post forms are refused and never supersede — in the
+   project and in embedded module pyprojects, decided before any copy;
+   older candidates and add-only mode never downgrade or move a pin, and
+   module trees reuse the pinned artifact) and `_module_update_io.py`
+   (the set commit stages only wheel files the final pins reference;
+   rollback tracking stays per-file through journal receipts, staged
+   wheels are unstaged before the rollback commit, and that commit is
+   scoped to the staged subset of restored paths), with regression tests in
+   `quickscale_cli/tests/commands/test_repin_candidate_wheels.py` and
+   `test_update_journal.py`. The
+   copies above were redone from pristine baselines with the fixed CLI.
+   The re-check the ticket's resume note asked for (does the
+   `test_generation_wheelhouse` red break the candidate-wheel lock
+   refresh?) is answered by finding 1 plus the runs above: the fixture
+   red itself did not break refresh with real 0.91.0 wheels, but the
+   repin guard did.
+2. **`test_generation_wheelhouse` version-stamp red.** Its fixture wheels
+   were hardcoded at 0.90.0 while the lockstep pins derive from VERSION
+   0.91.0, so explicit-wheelhouse generation returned False (2 failed, 7
+   passed on the base). Fixture wheels are now derived from the running
+   core version (`quickscale_cli/tests/test_generation_wheelhouse.py`).
+3. **Journaled-update tests expected the 0.90 pin.** Three tests in
+   `test_update_journal.py` asserted the hardcoded
+   `>=0.90.0,<0.91.0` spec (failing on the base identically); they now
+   derive the expectation from `QS_CORE_PIN`.
+
+### Open defects (review, 2026-12-13)
+
+1. One artifact decision per distribution is not yet enforced on every
+   write: the module writer can still copy a candidate the root decision
+   rejected (root version spec, module wheel 0.89.0, candidate 0.90.0),
+   and a spec-pinned or absent root entry can still overwrite a
+   module-pinned same-name artifact with different candidate bytes.
+   Closure: thread the shared decision through the module writer and run
+   the byte-conflict check before every candidate copy; regress both
+   mixed-pin orderings and both root shapes (spec and absent).
+2. Interrupted recovery without a wheelhouse is not yet coherent at both
+   crash points (after wheel publication, after set staging), and the
+   reproduction check accepts any historical receipt digest instead of
+   the live wheel's exact bytes. Closure: settle coherently or refuse
+   with the journal retained at both points, and require exact live
+   reproduction; regress an abandoned intent superseded by a second
+   publication under the same filename.
+3. Completed-set proof scans both module layouts by basename while
+   staging uses the effective nested-first install path, so a shadowed
+   flat pyproject naming an abandoned wheel strands a completed set.
+   Closure: resolve referenced wheels from effective pyprojects at the
+   set commit with the same precedence as staging; prove the shadowed
+   case clears and a real missing reference still refuses.
+
+## Recreation commands
+
+Dependent tasks reuse these shapes against their own candidate. `<scratch>`
+is a disposable root outside every live checkout (this proof used
+`/tmp/opencode/sa573-remainder`); `<cli>` is the candidate worktree's
+`.venv/bin/quickscale`, and `<cli> --version` must print the candidate
+version before any site command runs.
+
+Candidate (once):
+
+```bash
+git clone <quickscale-wt> <scratch>/candidate
+git -C <scratch>/candidate checkout -b sa573-candidate
+# marker commit: one hidden line in the orgs banner partial, outside the
+# debug-active if-block (see Candidate above), committed in scratch only
+git -C <scratch>/candidate add quickscale_modules/orgs/src/quickscale_modules_orgs/templates/quickscale_orgs/_debug_banner.html
+git -C <scratch>/candidate commit -m "throwaway served marker (disposable candidate)"
+for m in auth listings blog forms analytics notifications orgs storage; do
+  git -C <scratch>/candidate subtree split \
+    --prefix=quickscale_modules/$m -b splits/$m-module-candidate --ignore-joins HEAD
+  git -C <scratch>/candidate merge-base --is-ancestor \
+    "splits/$m-module/0.90.0^{commit}" "splits/$m-module-candidate"
+done
+git init --bare <scratch>/remote.git
+for m in auth listings blog forms analytics notifications orgs storage; do
+  git -C <scratch>/candidate tag -a "splits/$m-module/0.91.0" \
+    -m "seal $m 0.91.0 local candidate" "splits/$m-module-candidate"
+  git -C <scratch>/candidate push <scratch>/remote.git \
+    "splits/$m-module-candidate:splits/$m-module" "refs/tags/splits/$m-module/0.91.0"
+done
+poetry --directory <scratch>/candidate install
+poetry --directory <scratch>/candidate run make build
+mkdir -p <scratch>/wheelhouse
+cp <scratch>/candidate/quickscale_core/dist/quickscale_core-*.whl \
+   <scratch>/candidate/quickscale_ui/dist/quickscale_ui-*.whl \
+   <scratch>/wheelhouse/
+```
+
+Per site (values from the isolation table; `bap-web` shown, experto-ai-web
+substitutes its own row):
+
+```bash
+mkdir -p <scratch>/bap/bap-web
+rsync -a --exclude=.env --exclude=.env.prod.local --exclude=.venv \
+  --exclude=frontend/node_modules --exclude=.ruff_cache \
+  --exclude=.mypy_cache --exclude=__pycache__/ \
+  /home/victor/code/bap-web/ <scratch>/bap/bap-web/
+# live env files are excluded at copy time and never materialize in
+# scratch; create fresh .env (site's .env.example, invented local values)
+# and .env.prod.local (ALLOWED_HOSTS, QS_RUNTIME_DB_PASSWORD invented,
+# QS_ALLOW_LOCAL_MEDIA=1)
+git -C <scratch>/bap/bap-web rev-parse HEAD
+# must print the recorded baseline SHA for the shape (bap-web:
+# 423b948827e2f86ee140127ce9f7d559f48be361) and the tree must be clean:
+git -C <scratch>/bap/bap-web status --porcelain
+git -C <scratch>/bap/bap-web config \
+  url."<scratch>/remote.git".insteadOf "https://github.com/Experto-AI/quickscale.git"
+(cd <scratch>/bap/bap-web && git ls-files -co --exclude-standard -z | sort -z \
+  | xargs -0 sha256sum > <evidence>/hashes-before.txt)
+(cd <scratch>/bap/bap-web && <cli> status --json > <evidence>/status-before.json)
+(cd <scratch>/bap/bap-web && QS_LOCAL_WHEELHOUSE=<scratch>/wheelhouse \
+  <cli> update --no-preview --yes --confirm-contract-adoption)
+(cd <scratch>/bap/bap-web && <cli> status --json > <evidence>/status-after.json)
+(cd <scratch>/bap/bap-web && git ls-files -co --exclude-standard -z | sort -z \
+  | xargs -0 sha256sum > <evidence>/hashes-after.txt)
+diff <(sort -k2 <evidence>/hashes-before.txt) <(sort -k2 <evidence>/hashes-after.txt)
+env COMPOSE_PROJECT_NAME=bap-sa573 QS_RESOURCE_PREFIX=bapsa573 \
+    QS_BACKEND_IMAGE=bap-web-sa573:local PORT=18101 QS_FRONTEND_HOST_PORT=15173 \
+    make -C <scratch>/bap/bap-web prod-local \
+    PROD_LOCAL_IMAGE=bap-web-sa573-prodlocal:latest
+# serve replica as in Redeploy above (network from the copy's db container:
+# docker inspect <QS_RESOURCE_PREFIX>_db), then verify the served marker:
+curl -s http://127.0.0.1:18101/accounts/login/ | grep -c post-release-update-marker
+curl -s http://127.0.0.1:18101/ | grep -c post-release-update-marker
+env COMPOSE_PROJECT_NAME=bap-sa573 QS_RESOURCE_PREFIX=bapsa573 \
+    docker compose -f <scratch>/bap/bap-web/docker-compose.yml down -v
+```
+
+## Not proved — remaining
+
+- Published-seal transport on the canonical remote happens only at the
+  v0.91 publication (operator-gated push and tag); it is a pending lead in
+  the roadmap. Rerun one migrated-site fixture update against the
+  published 0.91 seals once they exist.
+- Railway is out of scope (operator gate); redeploy proof is the local
+  Compose production path.
+- Both sites still owe manual adoption of the two outstanding contract
+  steps named under Update runs, and their superseded 0.90.0 wheel files
+  remain tracked after the repin; neither blocks module delivery.
