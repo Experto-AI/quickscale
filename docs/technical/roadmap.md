@@ -263,7 +263,7 @@ Next ready work: QST22 (Track 2), SA514 (Track 3), SA535 (Track 4)
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA488 | in progress in `quickscale-wt-track1` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 1 | SA488 | in progress in `quickscale-wt-track1` (1 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 2 | QST22 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA514 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 4 | SA535 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
@@ -364,6 +364,19 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   why → arch `upgrade-path-manual-ledger`
   Record the exact baseline and the active predicates being retired, with the evidence owner
   for each. Keep the separate website-migration donor window under its existing policy.
+  **Progress:** checkpoint `c20e9ca57d18e64530301e88bd09c08d9c7dc676` on `wt-track1`, not
+  merged, green (focused suites on the checkpoint tree: enforcement, probe, floor and deploy
+  suites, 239 passed; full task-tier + vintage gate not yet run).
+  **Closure criteria:** (1) command-boundary regressions proving `--confirm-contract-adoption`
+  on update and deploy refuses a known pre-floor project before pull or remote dispatch with
+  the floor instruction and unchanged state; (2) a confirming deploy prints the same
+  instruction even when a retired-only witness path is unreadable (admission precedence on the
+  confirming path); (3) full task-tier + vintage gate, merge-back, then closeout.
+  **Resume:** Read `git log -1 c20e9ca57d18e64530301e88bd09c08d9c7dc676` first. The next
+  delivery reviews `8c3dbf15b29bdf2b5575c97e50ae49ec2786a1a8..HEAD` as one delta, checkpoint
+  included. Two cycles ended without a clean round: per **Review convergence** the next
+  dispatch is user triage of the closure criteria above (keep, defer or drop each) before
+  another review cycle.
 
 - [ ] **QST25 — Settle wheelhouse-free update recovery at both crash points. Tier 2-full, Track 1.**
   After release. **Threat model:** `quickscale update` killed at either journal crash point, then the same operator re-runs without a wheelhouse; no other actor.
