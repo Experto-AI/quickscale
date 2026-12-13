@@ -65,6 +65,11 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     with the existing not-found outcome and only the winning action changes state; revoking
     an accepted or expired invitation keeps its existing refusal, and existing projects
     record the new manual contract step after updating the embedded orgs module.
+  - **Organization slug promotion is atomic.** `quickscale_orgs_promote_to_saas` applies every
+    personal-organization slug change in one transaction, so a mid-run failure rolls back the
+    whole set and reports nothing, while `--dry-run` still reports without writing; existing
+    projects record the new manual contract step `org-slug-promotion-atomic` after updating
+    the embedded orgs module.
 
 - v0.90.0 — released 2026-12-10 — [Post-Cutover Maintenance](docs/releases/release-v0.90.0.md). Refreshes the generated React theme dependencies, moves every QuickScale-defined environment variable to `QS_`, and consolidates the post-0.89 fixes across the design system, contract adoption, media ownership and purge authority, disaster recovery, organizations, publication, and the CLI.
   - **Deploys report every missing module credential up front.** `quickscale deploy railway`

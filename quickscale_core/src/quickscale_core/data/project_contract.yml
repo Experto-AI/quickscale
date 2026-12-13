@@ -2663,3 +2663,17 @@ steps:
     adoption_steps:
       - "Update the embedded orgs module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded): invitation acceptance and revocation now run as one locked transition on the invitation row, so a revoke racing an acceptance (or the reverse) loses with the existing not-found outcome and only the winning action changes state. The check reads the shared locked fetch in the shipped services module, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed."
       - "Sequential behavior is unchanged: revoking an accepted or expired invitation keeps its existing refusal, and neither transition sends invitation mail."
+
+  - id: org-slug-promotion-atomic
+    class: manual
+    content_check:
+      requires_modules: [orgs]
+      targets:
+        - path: "modules/orgs/src/quickscale_modules_orgs/management/commands/_promotion.py"
+          contains: "def promote_personal_organization_slugs("
+        - path: "modules/orgs/src/quickscale_modules_orgs/management/commands/_promotion.py"
+          contains: "with transaction.atomic():"
+    minimum: "0.91.0"
+    title: "Adopt atomic organization slug promotion"
+    adoption_steps:
+      - "Update the embedded orgs module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: `quickscale_orgs_promote_to_saas` now applies every personal-organization slug change in one transaction owned by its promotion support module, so a failure part-way through a run rolls back the whole set instead of leaving earlier renames committed; `--dry-run` still reports the planned changes without writing, and a successful or idempotent rerun keeps its existing output. The check reads the shipped promotion support module, so a stale embedded copy leaves the step outstanding. No other project-side file edit is needed and no data migration runs."
