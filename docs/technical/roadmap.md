@@ -275,7 +275,7 @@ Next ready work: SA521 (Track 3)
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA573 | in progress in `quickscale-wt-track1` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 1 | SA573 | in progress in `quickscale-wt-track1` (1 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 2 | QST15 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA521 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 4 | SA531 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
@@ -384,7 +384,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   **Files** `project_contract.yml` schema/loader, the core and CLI adoption readers, upgrade
   guidance and focused tests. Leave `scripts/check_project_contract_vintage.py` and
   `scripts/_vintage_*.py` unchanged: QST19 replaces that gate.
-  **Acceptance** Rerun SA573’s two migrated-v0.90 upgrade fixtures with the new floor in effect.
+  **Acceptance** Rerun SA573’s two migrated-v0.90 upgrade fixtures ([evidence and recreation commands](../planning/sa573-post-release-update-evidence.md)) with the new floor in effect.
   A pre-floor fixture receives a clear intermediate-path instruction. Exercise that documented
   path from a representative v0.89 fixture. Current applicable checks still reject missing
   adoption and the historical evidence remains readable. **Decision** D14.
@@ -408,14 +408,23 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   **Progress (2026-12-12):** bounded slice delivered — two-shape migrated-fixture sealed-update
   probe and interim evidence in [sa573-post-release-update-evidence.md](../planning/sa573-post-release-update-evidence.md)
   on product base `4ae563e5e` plus the probe identified in that record. Task stays open.
-  **Closure criteria:** the remainder in that evidence record — disposable copies of both sites
-  with overlays, real 0.90.0 seals updated to a locally sealed v91 candidate carrying one throwaway
-  served marker (orgs, the only changed shared module, is 404 in both sites' solo mode), repin/lock
-  and wiring regeneration, Compose redeploy (never Railway) serving the marker, ownership
-  comparison, status with no managed drift beyond its pre-update baseline, and recorded
-  recreation commands. Published-seal transport is release-time work, not this task.
-  **Resume:** read the evidence record first. First check whether the 0.91 version-stamp red in
-  `test_generation_wheelhouse` breaks the candidate-wheel lock refresh; if so, fix it first.
+  **Progress (2026-12-13):** remainder executed on disposable copies of both live sites —
+  locally sealed v91 candidate with throwaway orgs banner marker, real sealed updates
+  (repin/lock, wiring regeneration), Compose redeploys serving the marker, status and
+  ownership proof recorded in [sa573-post-release-update-evidence.md](../planning/sa573-post-release-update-evidence.md).
+  Checkpoint `19c9cac5e3469eeea3ddcd8964c4c461e09bb281` on `wt-track1`, not merged, red:
+  4 pre-existing failures also on base (all other focused controls green). Two delivery
+  cycles ended without a clean review round; the next dispatch is user triage of the
+  closure criteria below, recorded here, before any further review cycle.
+  **Closure criteria:** (1) one per-distribution artifact decision governs every write: module
+  writers must not copy a root-rejected candidate, spec/absent root entries must not overwrite a
+  module-pinned same-name artifact (refuse byte conflicts before any copy), and both mixed-pin
+  orderings settle on one artifact or refuse before any change; (2) wheelhouse-free recovery
+  settles coherently or refuses retaining the journal at both crash points, with reproduction
+  matching the live wheel's exact digest; (3) completed-set proof uses the effective
+  nested-first layout exactly as staging does. Published-seal transport remains release-time.
+  **Resume:** Read `git log -1 19c9cac5e3469eeea3ddcd8964c4c461e09bb281` first. The next
+  delivery reviews `9bfca318f..HEAD` as one delta, checkpoint included.
 
 - [ ] **SA551 — Cache full-page and fragment responses by their actual variants. Tier 2-fast, Track 1.**
   After release. **Ownership** kit htmx and cache helpers. **Scope and acceptance** Vary on every
@@ -1295,6 +1304,8 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The coverage policy reports `_purge_authority_events.py`, `_purge_authority_files.py` and `_purge_authority_journal.py` below the per-file floor; the same percentages are present on `v91`. (found in QST7)
 - The module-seal check reports backups, billing, crm, forms and orgs stale against the `0.90.0` tags; the module trees and split inputs are identical on `v91`. (found in QST7)
 - Rerun one migrated-site fixture update against the published 0.91 seals on the canonical remote once the v0.91 publication pushes them; SA573 proves delivery from a locally sealed candidate only. (found in SA573)
+- Both migrated sites still owe manual adoption of the `merged-ignore-and-redaction-resolution` and `posthog-frontend-sdk-refresh-2026-12` contract steps; a sealed update records the other 0.91 steps and names these two as outstanding. (found in SA573)
+- `quickscale status` reports legacy-config version drift (the `.quickscale/config.yml` mirror at the old module version vs `state.yml`) after a sealed update until the legacy mirror is refreshed, and superseded wheels stay tracked in `.quickscale/wheels` after a repin. (found in SA573)
 - The generated core E2E harness failed once on a JavaScript error at `/accounts/login/` and passed alone on retry; the base `v91` core run passed alone. (found in QST7)
 - `quickscale update` records `informational` contract steps (here the 2026-12-09 CI action pins and
   the React lockfile advisories) as adopted without any site file changing; both sites still had the
