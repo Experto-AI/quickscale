@@ -199,7 +199,9 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA523 | Rehearse exclusive backup maintenance and interrupted cleanup | 3 | SA522 | Optional |
 | SA524 | Enforce exclusive maintenance for prune, pins and restore sources | 3 | SA523 | Optional |
 | SA525 | Publish verification reports without losing history | 3 | SA522 | Optional |
-| SA533 | Preserve analytics request policy in Forms adapters | 4 | — | Optional |
+| SA445 | Let storage declare its media-handle capability to the DR engine | 3 | — | Optional |
+| SA457 | Let orgs declare its purge tombstone lookup through the registrar | 3 | — | Optional |
+| SA446 | Pass the backup connection through the backups DR policy | 3 | — | Optional |
 | SA534 | Validate CRM nested notes before merging parent context | 4 | — | Optional |
 | SA535 | Classify the public Billing pricing page through the kit | 4 | — | Optional |
 | SA537 | Wire the Stripe portal and confirmed cancellation in Billing | 4 | SA535 | Optional |
@@ -249,24 +251,24 @@ a join and reads the merged files.
 |---|---|---|---|
 | 1 | — | — | SA488 → QST25 → SA551 → SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
 | 2 | — | — | QST20 → QST22 → SA555 → SA568 → SA527 → SA536 → QST21 |
-| 3 | — | — | SA514 → QST23 → SA489 → SA522 → SA519 → SA523 → SA524 → SA525 |
-| 4 | — | — | SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
+| 3 | — | — | SA514 → QST23 → SA489 → SA522 → SA519 → SA523 → SA524 → SA525 → SA445 → SA457 → SA446 |
+| 4 | — | — | SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA488 → QST25 … QST19
 Track 2: — ► — ► QST20 → QST22 … QST21
-Track 3: — ► — ► SA514 → QST23 … SA525
-Track 4: — ► — ► SA533 → SA534 … SA616
-Next ready work: SA514 (Track 3)
+Track 3: — ► — ► SA514 → QST23 … SA446
+Track 4: — ► — ► SA534 → SA535 … SA616
+Next ready work: SA534 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA488 | in progress in `quickscale-wt-track1` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 2 | QST20 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 3 | SA514 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 4 | SA533 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 3 | SA514 | in progress in `quickscale-wt-track3` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA534 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 
 ### Audit integration and sizing
@@ -287,17 +289,10 @@ SA570 consumes the fired `ui-contract-not-kit-surface-bound` watch. Other watche
 recorded triggers. Coherence gaps without a demonstrated defect, unverified historical IDs and
 source-only package concerns remain verification scope.
 
-
-Tier 2-full covers bounded caller discovery, integration or state planning inside one
-Adaptive-mini delivery. Tier 2-fast
-entries have known targets and focused acceptance. Each task owns tests and contract/adoption
-evidence with its change. Shared CI, test infrastructure and release-build tasks use the
-release-tier checks in Rules. Generated output also takes the generated-project lane.
 Production database or storage risk is bounded by read-only checks, preflight refusal,
 compatible behavior or scratch rehearsals. Archive, schema migration and replay fencing are
-separate proofs. Artifact deletion claims and delegation changes require further review before
-production activation. An implementation task whose deployment would still have high-risk
-failure modes must return to the sizing and risk rules before any live transition.
+separate proofs; artifact deletion claims and delegation changes need further review before
+production activation.
 
 ### Ownership and merge coordination
 
@@ -376,7 +371,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   After release. **Threat model:** `quickscale update` killed at either journal crash point, then the same operator re-runs without a wheelhouse; no other actor.
   **Scope/acceptance:** recovery settles coherently or refuses with the journal retained at both crash points; resume accepts a wheelhouse wheel only when it reproduces the live receipted wheel's exact digest (intent A superseded by live B never accepts A). **Files** `quickscale_cli/src/quickscale_cli/commands/_module_update_wheel_cache.py`, `_module_update_io.py`, `quickscale_cli/tests/commands/test_update_journal.py`. **Dependencies** none. **Gate** Task tier. why → SA573 triage 2026-12-13: criterion (2) deferred
 
-- [ ] **SA551 — Cache full-page and fragment responses by their actual variants. Tier 2-fast, Track 1.**
+- [ ] **SA551 — Cache full-page and fragment responses by their actual variants. Tier 2-full, Track 1.**
   After release. **Ownership** kit htmx and cache helpers. **Scope and acceptance** Vary on every
   request field used for history selection and preserve explicit revalidation. Exercise full,
   fragment and restore responses and explicit no-cache.
@@ -418,7 +413,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   installed distribution metadata for core and UI. Test a mismatch in each source and a missing
   distribution. An unsupported or incomplete install must leave current adoption proof unsatisfied.
 
-- [ ] **SA617 — Ship the whole frontend build output in the production image. Tier 2-fast, Track 1.**
+- [ ] **SA617 — Ship the whole frontend build output in the production image. Tier 2-full, Track 1.**
   After release. **Problem** (measured 2026-12-09 on bap-web develop): the generated
   `Dockerfile.j2` (showcase_react block) copies only `static/frontend/assets`, `favicon.svg` and
   `.vite` from the `frontend-builder` stage. Vite copies everything under `frontend/public/` into
@@ -466,9 +461,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 User decision (2026-12-11): identify generated-project contract steps by the QuickScale release
 that ships them (`major.minor.patch`), not by global step IDs whose uniqueness is enforced
-by walking git history. This is how Angular `ng update`, Nx `migrate` and Copier track template
-upgrades: the version is the identity, and released step files are append-only. Measured on
-`v91` 2026-12-11: `project_contract.yml` declares 206 steps (`minimum` 0.89.0 ×79, 0.90.0 ×119,
+by walking git history; released step files are append-only. Measured on `v91` 2026-12-11: `project_contract.yml` declares 206 steps (`minimum` 0.89.0 ×79, 0.90.0 ×119,
 0.91.0 ×8; classes manual 148, package 28, informational 27, managed 3); 4 module manifests carry
 a `contract_vintage` block; the vintage gate, its helpers, tests and the CLI/core adoption code
 are about 10,100 lines (`scripts/check_project_contract_vintage.py` plus `scripts/_vintage_*.py`
@@ -530,11 +523,8 @@ current release file.
   project predates 0.90 (SA488 sets the v0.90 floor), so the new gate reads nothing older than the
   `0.90.0` tag: no full-history checkout, no walk back past 0.90, and no ID-reuse check against
   revisions before it. Released files are judged against the published tags from `0.90.0` on.
-  **Current state (v90 commits, inherited by `v91`)** `8b8f1a4a6` caches declared IDs per revision
-  in `scripts/_vintage_manifest.py` and parses with libyaml; 0.89.0..0.90.0 still took 11 min 47 s,
-  spent in the per-commit `git log --full-history` calls of `_historical_manifest_ids` and
-  `_module_declared_ids_at`. `81948d637` raised `test_repository_head_range_is_clean`
-  (`scripts/test_check_project_contract_vintage.py`) to 1200 s. `c2b75d72c` took the gate out of
+  **Current state** 0.89.0..0.90.0 took 11 min 47 s in the per-commit `git log --full-history`
+  calls; `81948d637` raised `test_repository_head_range_is_clean` to 1200 s. `c2b75d72c` took the gate out of
   GitHub Actions: its `scripts/gate_registry.json` entry has `required_contexts: ["local-serial",
   "local-parallel"]` and no `hosted`, `publish` or `bindings.ci_job`; the
   `project-contract-vintage-gate` job and its `test` `needs` entry are gone from
@@ -583,7 +573,7 @@ current release file.
 
 #### Post-release audit work
 
-- [ ] **SA555 — Use the kit controls for VIEW-AS. Tier 2-fast, Track 2.**
+- [ ] **SA555 — Use the kit controls for VIEW-AS. Tier 2-full, Track 2.**
   After release. **Ownership** orgs VIEW-AS fragments and kit control templates. **Scope and
   acceptance** Keep the existing authorized form and method while using the kit control renderer.
   Verify keyboard semantics and role-based availability.
@@ -870,27 +860,37 @@ against its integration branch and by inspecting its working tree.
   Use separate processes for the two appenders. Assert both entries survive and an
   unreadable existing report keeps its original bytes while the writer reports failure.
 
+- [ ] **SA445 — Let storage declare its media-handle capability to the DR engine. Tier 2-full, Track 3.**
+  After release. **Files** `quickscale_core/src/quickscale_core/dr_engine/_media_transfer.py`, `quickscale_core/src/quickscale_core/dr_engine/_metadata.py`,
+  `quickscale_core/src/quickscale_core/dr_engine/_sidecar.py`, `quickscale_modules/storage/src/quickscale_modules_storage/apps.py`, `scripts/module_conventions/rules_identity.py`.
+  **Scope and acceptance** Coherence option (a) remainder: storage registers the capability; `dr_engine` stops importing storage by name; drop that rule 37 exception. The detector passes without the storage entry; backups media capture and restore are unchanged.
+  **Dependencies** none. why → coherence `core-module-name-references`, arch `core-holds-module-vocabulary`
+
+- [ ] **SA457 — Let orgs declare its purge tombstone lookup through the registrar. Tier 2-full, Track 3.**
+  After release. **Files** `quickscale_core/src/quickscale_core/dr_engine/_purge_barrier.py`, `quickscale_core/src/quickscale_core/purge_authority.py`,
+  `quickscale_modules/orgs/src/quickscale_modules_orgs/apps.py`, `scripts/module_conventions/rules_identity.py`, `quickscale_core/tests/test_dr_engine_purge_barrier.py`.
+  **Scope and acceptance** Orgs declares its tombstone lookup through `register_purge_history_table`; `_purge_barrier.py` stops probing orgs by name; drop that rule 37 exception. Restore purge-barrier plans are unchanged with orgs enabled and absent.
+  **Dependencies** none. why → coherence `core-module-name-references`
+
+- [ ] **SA446 — Pass the backup connection through the backups DR policy. Tier 2-full, Track 3.**
+  After release. **Scope and acceptance** Backups passes `db_url` and `allow_host_alias` in its DR policy; core stops reading `QS_BACKUPS_DB_URL`, `QS_BACKUPS_SOURCE_DB_URL` and `QS_BACKUPS_ALLOW_DB_HOST_ALIAS` (rules 5/35); operator env names are unchanged; drop those exceptions. **Slices** (A) policy field and the first readers: **Files** `quickscale_modules/backups/src/quickscale_modules_backups/persistence.py`, `quickscale_core/src/quickscale_core/dr_engine/persistence.py`, `quickscale_core/src/quickscale_core/dr_engine/_primitives.py`, `quickscale_core/src/quickscale_core/dr_engine/_connection.py`, `quickscale_core/src/quickscale_core/dr_engine/adapter.py`;
+  (B) remaining readers and the exceptions: `quickscale_core/src/quickscale_core/dr_engine/_cross_database.py`, `quickscale_core/src/quickscale_core/dr_engine/_lock.py`, `quickscale_core/src/quickscale_core/dr_engine/_restore.py`, `quickscale_modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_restore.py`, `scripts/module_conventions/rules_identity.py`.
+  **Dependencies** none (after SA522–SA525 on the restore command). why → coherence `core-module-name-references`
+
 ### Track 4 — Embedded module behavior
 
 #### Post-release audit work
 
-- [ ] **SA533 — Preserve analytics request policy in Forms adapters. Tier 2-full, Track 4.**
-  After release. **Ownership** Forms request adapter and analytics policy context. **Scope and
-  acceptance** Preserve only policy inputs the analytics owner requires. Test excluded and eligible
-  actors on both request paths while retaining public endpoint permission semantics.
-  **Audit** T `analytics-request-policy-conformance`. **Dependencies** none.
-  List the HTML service and JSON request-adapter entry points and the exclusion
-  inputs the analytics service consumes. Use those same configured exclusions in both
-  routes and keep optional analytics contexts supported.
 
-- [ ] **SA534 — Validate CRM nested notes before merging parent context. Tier 2-fast, Track 4.**
+
+- [ ] **SA534 — Validate CRM nested notes before merging parent context. Tier 2-full, Track 4.**
   After release. **Ownership** CRM nested note actions and existing serializer boundary. **Scope and
   acceptance** Check both parsed bodies are objects before applying authoritative parent context.
   Reuse the normal validation response and verify authoritative parent and tenant scope are
   preserved.
   **Audit** T `api-nested-note-object-validation`. **Dependencies** none.
 
-- [ ] **SA535 — Classify the public Billing pricing page through the kit. Tier 2-fast, Track 4.**
+- [ ] **SA535 — Classify the public Billing pricing page through the kit. Tier 2-full, Track 4.**
   After release. **Ownership** Billing pricing view and kit metadata contract. **Scope and
   acceptance** Supply canonical metadata to public pricing and prove the pageload and
   missing-context checks.
@@ -904,7 +904,7 @@ against its integration branch and by inspecting its working tree.
   **Decision** D9.
   **Audit** T `billing-dashboard-subscription-actions`. **Dependencies** SA535.
 
-- [ ] **SA538 — Preserve Billing provider failure classification. Tier 2-fast, Track 4.**
+- [ ] **SA538 — Preserve Billing provider failure classification. Tier 2-full, Track 4.**
   After release. **Ownership** Billing webhook ingress. **Scope and acceptance** Reuse the adapter
   error boundary. Test invalid input, transient provider failure and valid retry without changing
   signature handling or event idempotence.
@@ -975,7 +975,7 @@ against its integration branch and by inspecting its working tree.
   Inventory the affected Rule 42 producers and existing typed accessor guarantees.
   Exercise accepted direct reads, rejected wrapped reads and unchanged invalid-input behavior.
 
-- [ ] **SA574 — Verify a backend’s zero-send result is a delivery failure. Tier 2-fast, Track 4.**
+- [ ] **SA574 — Verify a backend’s zero-send result is a delivery failure. Tier 2-full, Track 4.**
   After release. **Ownership** Notifications Django delivery adapter and dispatch tests. **Scope and
   acceptance** Propagate failure through the existing state owner. Test zero, positive without a
   provider identifier and disabled service.
@@ -1010,13 +1010,9 @@ against its integration branch and by inspecting its working tree.
   from the server's `POSTHOG_*` values, and so ignores the server's `exclude_debug` and
   `exclude_staff` policy. experto-ai-web replaced it with the server-rendered
   `quickscale-analytics` JSON block that `analytics_public_config_json` fills.
-  (4) **Measured 2026-12-09 on bap-web production** (after the SA396 cutover): no browser events
-  at all. The production image is built without `VITE_POSTHOG_KEY`, so the served `analytics.js`
-  carried no key and never called `posthog.init`. Setting `POSTHOG_API_KEY` in Railway and
-  redeploying could not reach the browser, and the generated CSP would have blocked it anyway.
-  Every migrated showcase_react site ships with browser analytics dead until it is hand-fixed.
-  bap-web `4dc1e59` carries experto-ai-web's server JSON block and `analytics.ts`, and derives
-  the CSP origins from `POSTHOG_HOST` (`<host>` plus `<region>-assets`, US when unset).
+  (4) The production image is built without `VITE_POSTHOG_KEY`, so every migrated showcase_react
+  site ships browser analytics dead until hand-fixed (bap-web production, 2026-12-09); bap-web
+  `4dc1e59` carries experto-ai-web's server JSON block and derives the CSP origins from `POSTHOG_HOST`.
   The migration procedure (Phase 4 item 4, Phase 5 item 13, module environment variables) checks
   the browser path as the interim step.
   **PostHog docs** (read 2026-12-08: `posthog.com/docs/advanced/content-security-policy`,
@@ -1086,11 +1082,8 @@ in generated projects.
 | SA154 | **Track 1.** Tier 1 inventory (property pages are templates): translations, maps, saved searches, profiles, syndication, media, paid placement, cross-links or full-text search only for a concrete consumer; otherwise drop. | SA153 (j) |
 | Template eject | **Track 1.** `quickscale eject <module> <template>` copies a module template into the project and records its version and hash; `quickscale status` reports upstream drift. Before promotion, define the allowed destination and explicit overwrite behavior (extension standardization, option G; Tier 2-full). | a project customizes module templates |
 | Headless theme | **Track 1.** [headless-theme.md](../planning/headless-theme.md) MVP after the design-system release. DRF stays and theme switching is refused permanently (2026-11-11). Assign the story ID when promoted; scheduled only when a real project needs an API-only backend. | design-system release; a concrete consumer |
-| SA445 | **Track 3.** Option (a) remainder: storage declares a media-handle capability; `dr_engine` stops importing storage by name; drop that rule 37 exception (Tier 2-full). Acceptance: detector passes without the storage entry; backups media capture and restore unchanged. | v0.90 released; earlier on a second media provider |
-| SA446 | **Track 3.** Option (a) remainder: backups passes `db_url` and `allow_host_alias` in its DR policy; core stops reading `QS_BACKUPS_DB_URL`, `QS_BACKUPS_SOURCE_DB_URL` and `QS_BACKUPS_ALLOW_DB_HOST_ALIAS` (rules 5/35; all three connection names, coherence 2026-11-18); env names unchanged for operators; drop those exceptions (Tier 2-full). | v0.90 released; earlier on the N5 backups rename |
 | SA447 | **Track 1.** Option (a) remainder: modules register shell fragments with the kit; orgs registers the VIEW-AS banner and `_shell.py` stops naming orgs; drop that exception (arch lead `kit-shell-fragment-registration`; Tier 2-full). | v0.90 released; earlier on a second shell-fragment module |
 | SA478 | **Track 3.** Move core DR state out of `.quickscale/backups/` into a core-owned directory (user decision 2026-11-19, option B). Plan the versioned handoff and choose dual-read or migration for existing lock, journal and record state. Prove mixed-version refusal and rollback, add an adoption step, drop the three rule 37 path-segment exceptions SA474 lists (Tier 2-full). | v0.90 released; with SA446 or the N5 backups rename |
-| SA457 | **Track 3.** Coherence `core-module-name-references` remainder: orgs declares its tombstone lookup through the purge-history registrar (`register_purge_history_table`); `_purge_barrier.py` stops probing orgs by name; drop that rule 37 exception (Tier 2-full). | v0.90 released; earlier on a second purge consumer |
 | SA587 | **Track 3.** Retired SA511b slice B (user decision 2026-11-27): an automated serial Docker/PostgreSQL restart drill (the per-node E2E namespace itself landed in SA511b slice C), the daemon-clock comparison fix and the replacement-claim narrowing recorded as SA511b leads, and any hardening against a competing apply on one project namespace. The unreviewed starting point is `archive/sa511b-b` (`a8aa1685b`); its open findings were SA511b's former closure criteria (10)–(21). Write the threat model and decide the concurrent-apply actor before dispatch (Tier 2-full). | v0.90 released; earlier if concurrent applies on one namespace become supported |
 | SA588 | **Track 4.** SA586 remainder (user decision 2026-11-27), outside SA586's two recorded helper windows: an interrupted FIFO quarantine whose marker is unreadable under an inherited default ACL is recoverable by plain retry or refused before the quarantine is left, with pre-lock inspection read-only; the locked permission recovery restores the original mode of any entry it cannot prove apply-owned, and foreign directory and marker cases keep their permissions (Tier 2-full). Also covers the same-uid replacement windows left after SA586 at the post-check path/name actions in `_generation_stale._marker_matches_at`, `_generation_stale_cleanup._revoke_marker_path`/`_revoke_marker_at`, `_generation_private._unlink_owned`, `_create_private_directory`, `_install_fifo_copy`, and the `.quickscale` merge and empty-target `rmdir` (outside the cooperative lock contract). | —; earlier on a reported unreadable quarantine or a supported host with default ACLs on project directories |
 | SA626 | **Track 1.** Railway CDN for generated projects (raised 2026-12-11), two phases. **Phase 1, exploratory and user-decided (no product code):** enable Railway's per-service CDN caching (`railway cdn enable`, free, honors origin `s-maxage`/`max-age`, never caches `Set-Cookie`, `private`/`no-store` or `Vary: Cookie`) on one migrated site's non-production service and record `x-cache`/`age` for collected static files, the Vite island output under `static/frontend/`, public HTML, logged-in pages and htmx partials. Confirm or refute: WhiteNoise sends `max-age=60` for the Vite output because `production.py.j2` uses `CompressedStaticFilesStorage` and no `WHITENOISE_IMMUTABLE_FILE_TEST` is set; the edge keeps `Vary: HX-Request` apart, or htmx partials are not cacheable; query-string fragmentation and the default purge-HTML-on-deploy are acceptable. Then explain the options plainly and record the user's choice here: (A) operator docs only; (B) A plus a generated immutable-file test for Vite's hashed names; (C) B plus `quickscale deploy railway` enabling the CDN and its purge and HTML modes through the API; (D) Railway Websites as a separate static origin, expected to be rejected (cross-origin CORS and CSP, deploy ordering, a second service). **Phase 2:** deliver the chosen option with a project-contract step for existing projects and enable it on bap-web and experto-ai-web. Acceptance: after a deploy, hashed static files return `x-cache: HIT` with a long `max-age`; logged-in pages, htmx partials and responses that set cookies never return HIT; the CSP is unchanged (Tier 2-fast for phase 1; phase 2 tier set by the decision). | N11 |
@@ -1123,7 +1116,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 | Watch item | Track on promotion | Trigger and disposition |
 |---|---|---|
 | Railway Infrastructure as Code (SA596 option C, then A) | 1 | SA596 sets Railway service settings through the public API because Config as Code is deprecated (2027-01-01 cutoff). Trigger: Railway's Python IaC (`.railway/railway.py`) leaves beta (option C, preferred: no Node toolchain), or the TypeScript `.railway/railway.ts` reference (option A) documents restart policy, Dockerfile path and builder, or Railway deprecates the API settings. On promotion: generate the IaC file from the project contract, apply it from `quickscale deploy railway` (`railway config apply`), retire the API path, and cut both migrated sites over. |
-| Module names left in core and kit (coherence `core-module-name-references` option (c) remainder; arch `core-holds-module-vocabulary`) | 3 for SA445/SA446/SA457/SA478, 1 for SA447 | Scheduled after the release as SA445–SA447 and SA457 (Out of scope), which complete option (a). Promote one earlier when its trigger fires: a second media provider (SA445), the N5 backups rename or a change to the backup env names (SA446), a second module needing a shell fragment (SA447), a second purge consumer (SA457); SA478 rides with SA446 or N5. Rule 37's string-form detector keeps the exception list from growing silently. |
+| Module names left in core and kit (coherence `core-module-name-references` option (c) remainder; arch `core-holds-module-vocabulary`) | 3 for SA478, 1 for SA447 | SA445, SA446 and SA457 are scheduled. SA447 (Out of scope) fired with the v0.90 release and joins Track 1 once that queue is free to edit; SA478 rides with SA446 or N5 after its dual-read or migration choice. Rule 37's string-form detector keeps the exception list from growing silently. |
 | Per-module extension classes (extension standardization, rollout step 4) | 2 | A real project needs to change a module's behavior (auth, billing, storage, orgs, social, crm, blog, listings). Add that module's `<Module>Extension` with only the methods that project needs, following SA405; no speculative methods. |
 | Tenant M2M through-table protection (arch `tenant-m2m-through-unprotected`; SA421 landed) | 2 | MIG re-freeze or the first new tenant M2M. Start with a Tier 2-full inventory and isolated schema/test rehearsal covering CRM's two relations and blog's one. Compare explicit org-scoped through models with RLS against same-org triggers. Prove relation counts and allowed same-org writes before choosing. Stage compatible prep per module. Review the actual conversion separately once MIG's rollback and downstream parity are established. |
 | Preserved-table migration derivation (arch `recovery-lifecycle-protocol-unowned`; formerly `preserved-table-migration-state-hand-coded` option 1) | 3 | MIG planning, or a third dump-excluded table. `register_dump_excluded_table` carries the model, its owning migrations are derived from the migration graph, and one preparer applies one rule; typed restore-attempt outcomes land in the same re-freeze. Acceptance: restore a pre-freeze archive into a post-freeze target. |
@@ -1147,7 +1140,6 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The publish shell scanner treats an escaped-whitespace boundary before a continuation as a comment boundary, and the injected-step continuation tests leave the original smoke step as a second retired invocation, so a synthetic scanner miss is unproven; add that boundary and isolate the injected step when the scanner is next owned. (found in SA544)
 - The apply-intent mismatch diagnostic should distinguish restoring the original intent for an untouched pre-start checkpoint from verifying saved target evidence after startup. (found in SA511b)
 - A hard-killed pytest worker leaves its per-node Docker resources outside the E2E runner's lane-scope cleanup; a rerun in the same lane scope pre-cleans it, and an operator can remove the exact labelled scope with the runner's --cleanup-scope. (found in SA511b)
-
 - A no-op clear control that reruns the finalizer directly leaves a public retry regression unobserved. (found in SA508)
 - The non-merge status readers split the human-readable ` -> ` rename separator; no QuickScale-produced path uses that spelling. (found in SA508)
 - An absent module paired with a nested `pyproject.toml` target can lose the pin path; the combination is not established as produced by current compensation. (found in SA508)
@@ -1236,8 +1228,8 @@ target-bound receipts. Existing scoped commands still report their actual outcom
 
 **Audit-side watches.** The [architecture](../others/arch-audit.md),
 [technical](../others/tech-audit.md) and [coherence](../others/coherence-audit.md) audits retain
-watchlist entries and their promotion triggers. The module-name remainder maps to SA445–SA447 and
-SA457 above.
+watchlist entries and their promotion triggers. The module-name remainder maps to SA445–SA447,
+SA457 and SA478.
 
 **Coverage limits.** Units not `complete`: arch `operability-cost-and-capacity`,
 `frontend-interaction-a11y` (sampled); tech III, V, VII, X (sampled); coherence modules
@@ -1245,7 +1237,6 @@ B C D G M O R S(pending) T V, cli D E J K O R T, django-commands J, http E F H I
 Q R, generated L O R, deployment B, validation M N, release U, adoption R. Continuation run: none
 scheduled; the merged-candidate verification covers the changed migration seams; release/U remote approval and provenance remain.
 Hosted behavior and both site configurations need same-basis evidence.
-
 
 ## References
 
