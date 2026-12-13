@@ -45,6 +45,9 @@ from quickscale_cli.commands._module_update_helpers import (
     _resume_identity_guard as _resume_identity_guard,
     _rollback_failed_module_update as _rollback_failed_module_update,
 )
+from quickscale_cli.commands._module_update_wheel_cache import (
+    _journal_wheel_refusal as _journal_wheel_refusal,
+)
 from quickscale_cli.commands._module_update_flow import (
     _format_required_module_error as _format_required_module_error,
 )
@@ -579,6 +582,10 @@ def _resume_journaled_update(
             "manually and remove "
             f"{_module_update_journal.UPDATE_JOURNAL_RELATIVE_PATH}."  # noqa: S608
         )
+
+    wheel_refusal = _journal_wheel_refusal(project_path, journal)
+    if wheel_refusal is not None:
+        raise _UpdateJournalError(wheel_refusal)
 
     # The interrupted run may have written tracking files before its commit.
     # Restore them to the pre-update baseline so the pulls and the migration

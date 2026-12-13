@@ -516,6 +516,7 @@ def _sync_module_dependencies(
     on_prepare: Callable[[Path, bytes], None] | None = None,
     on_publish: Callable[[Path, bytes], None] | None = None,
     stage_dir: Path | None = None,
+    retry_command: str | None = None,
 ) -> bool:
     """Sync project dependency entries for embedded modules (update path).
 
@@ -559,7 +560,16 @@ def _sync_module_dependencies(
             "Poetry dependency versions",
             err=True,
         )
-        click.echo("   3. Re-run the embed/apply command", err=True)
+        if retry_command is not None:
+            click.echo(
+                f"   3. Correct the cause above, then re-run `{retry_command}`",
+                err=True,
+            )
+        else:
+            click.echo(
+                "   3. Correct the cause above, then re-run the same command",
+                err=True,
+            )
         return False
 
     if sync_result.added_package_dependencies:

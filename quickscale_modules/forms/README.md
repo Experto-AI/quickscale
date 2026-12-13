@@ -67,9 +67,12 @@ it the same way (see Operations). Submission lists accept `status`, `is_spam`, a
 `submitted_at__date__gte` / `submitted_at__date__lte` query filters; a malformed date answers a
 shaped `400`.
 
-Forms emits the `quickscale_forms_submitted` analytics event for each accepted submission
-through analytics' generic `capture_event`; `analytics` is declared in `required_modules` and
-the capture path asks its `is_enabled()` directly, so a disabled analytics module registers no
+Forms emits the `quickscale_forms_submitted` analytics event for each accepted submission the
+analytics policy allows, through analytics' generic `capture_event` — with staff exclusion
+configured, an excluded staff submitter's accepted submission captures nothing; see
+[analytics Configuration](../analytics/README.md#configuration) for the policy. `analytics` is
+declared in `required_modules` and the capture path asks its `is_enabled()` directly, so a
+disabled analytics module registers no
 emission. The module's public service surface (`services.py`) names that event.
 
 The module's `services.py` is the service surface behind the pages and API: it owns public-form
@@ -288,7 +291,8 @@ The server-rendered `FormPageView` (which calls the module service), the optiona
 schema/submit APIs (enabled with `api_enabled: true`), the submission-management API contract,
 and the `quickscale_forms.submission` notification template are the documented surfaces. The form
 model is data-driven, so adding or changing a form is configuration in the admin, not code.
-Forms emits `quickscale_forms_submitted` through analytics' generic `capture_event` service. The
+Forms emits `quickscale_forms_submitted` for policy-allowed accepted submissions through
+analytics' generic `capture_event` service. The
 manifest's `settings` options configure the module, and project overrides under
 `templates/quickscale_forms/` are the presentation surface.
 
@@ -301,6 +305,11 @@ runtime settings. Never edit `modules/forms/`: `quickscale update` refuses a loc
 
 The module provides a server-rendered form page: `FormPageView` resolves the published form,
 renders its fields on the QuickScale UI kit, validates a POST through the same service the JSON
-adapter uses, and redirects on success (or re-renders with HTTP 422). A project
+adapter uses, and redirects on success (or re-renders with HTTP 422). Each visible field's help
+text and errors carry the kit renderer's stable ids and are linked to the control (or, for radio
+groups, the fieldset) with `aria-describedby`, invalid fields are flagged with `aria-invalid`,
+and equivalent required controls expose `required` in the browser while the service keeps
+enforcing it server-side; the optionless boolean checkbox carries no native `required` because
+an unchecked box submits the valid value `false`. A project
 customises it by overriding `templates/quickscale_forms/form_page.html`; an external client uses
 the optional schema/submit APIs after enabling `api_enabled`.

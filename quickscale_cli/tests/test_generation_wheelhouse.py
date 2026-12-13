@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from quickscale_cli.commands._generation import _generate_project
+from quickscale_core import __version__ as CORE_VERSION
 
 
 def _config() -> Mock:
@@ -20,7 +21,7 @@ def _config() -> Mock:
 def _write_lockstep_wheels(wheelhouse: Path) -> Path:
     wheelhouse.mkdir()
     for name in ("quickscale_core", "quickscale_ui"):
-        (wheelhouse / f"{name}-0.90.0-py3-none-any.whl").write_bytes(b"")
+        (wheelhouse / f"{name}-{CORE_VERSION}-py3-none-any.whl").write_bytes(b"")
     return wheelhouse
 
 
@@ -99,7 +100,7 @@ def test_explicit_wheelhouse_without_both_wheels_is_refused(
     """An unusable explicit wheelhouse is rejected before the scaffold exists."""
     wheelhouse = tmp_path / "wheelhouse"
     wheelhouse.mkdir()
-    (wheelhouse / "quickscale_core-0.90.0-py3-none-any.whl").write_bytes(b"")
+    (wheelhouse / f"quickscale_core-{CORE_VERSION}-py3-none-any.whl").write_bytes(b"")
     monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(wheelhouse))
     monkeypatch.delenv("QS_SKIP_POETRY_LOCK", raising=False)
 

@@ -23,6 +23,8 @@ from quickscale_core.apply import (
     APPLY_STEPS,
     ApplyExecutor,
     ResumeCheckpoint,
+    first_step,
+    successor_step,
 )
 from quickscale_core.apply.executor import (
     advance_resume_checkpoint,
@@ -827,6 +829,132 @@ class TestAF5Phase3FaultInjection:
                 make_safe_step_fn(),
                 fail_at_step_id="nonexistent-step",
             )
+
+
+# ===========================================================================
+# Every step id replayed: resume / suspend_after / step_progress
+# ===========================================================================
+
+
+@pytest.mark.parametrize("step", APPLY_STEPS, ids=lambda item: item.step_id)
+class TestEveryStepIdReplay:
+    """Each of the 16 ids replays through load -> resolve -> resume.
+
+    Covers the named-descriptor acceptance for the core executor: every id
+    as ``resume_step_id`` and ``suspend_after_step_id``, checkpoint progress
+    per id, and a fault at each stage resuming at that same stage.
+    """
+
+    def test_resume_and_suspend_ids_load_and_resolve(
+        self,
+        tmp_path: Path,
+        step: Any,
+    ) -> None:
+        mgr = LedgerManager(tmp_path)
+        mgr.save(
+            RecoveryLedger(
+                resume_checkpoint=ResumeCheckpoint(
+                    resume_step_id=step.step_id,
+                    suspend_after_step_id=step.step_id,
+                ),
+                git_index_checkpoint=_GIT_INDEX_CHECKPOINT,
+            )
+        )
+        executor = ApplyExecutor(tmp_path)
+        checkpoint = executor.get_checkpoint()
+        assert checkpoint is not None
+        assert checkpoint.resume_step_id == step.step_id
+        assert checkpoint.suspend_after_step_id == step.step_id
+        assert resolve_resume_step(checkpoint) == step
+        resolved = executor.find_first_unsatisfied_step()
+        assert resolved == step
+        # Feed the reloaded checkpoint's resolved descriptor and suspend ID
+        # back into the executor: dispatch must start at the resolved step
+        # and stop after it, not merely resolve to it.
+        called: list[str] = []
+
+        def step_fn(item: Any) -> bool:
+            called.append(item.step_id)
+            return True
+
+        completed, failed = executor.execute_remaining_steps(
+            resolved,
+            step_fn,
+            suspend_after=checkpoint.suspend_after_step_id,
+        )
+        assert called == [step.step_id]
+        assert [item.step_id for item in completed] == [step.step_id]
+        assert failed == []
+
+    def test_checkpoint_records_progress_and_successor(
+        self,
+        tmp_path: Path,
+        step: Any,
+    ) -> None:
+        executor = ApplyExecutor(tmp_path)
+        executor.checkpoint_step(step)
+
+        ledger = executor.load_ledger()
+        assert ledger is not None
+        assert ledger.step_progress is not None
+        assert ledger.step_progress[step.step_id].status == "completed"
+
+        successor = successor_step(step.step_id)
+        expected_resume_id = successor.step_id if successor else step.step_id
+        assert ledger.resume_checkpoint is not None
+        assert ledger.resume_checkpoint.resume_step_id == expected_resume_id
+        # A fresh executor (simulating a restarted process) resolves the
+        # persisted checkpoint to the same successor step.
+        assert (
+            ApplyExecutor(tmp_path).find_first_unsatisfied_step().step_id
+            == expected_resume_id
+        )
+
+    def test_advance_preserves_suspend_after(self, step: Any) -> None:
+        existing = ResumeCheckpoint(
+            resume_step_id=step.step_id,
+            suspend_after_step_id=step.step_id,
+        )
+        result = advance_resume_checkpoint(
+            existing,
+            completed_step_id=step.step_id,
+        )
+        assert result.suspend_after_step_id == step.step_id
+        successor = successor_step(step.step_id)
+        expected_resume_id = successor.step_id if successor else step.step_id
+        assert result.resume_step_id == expected_resume_id
+
+    def test_suspend_after_stops_at_step(self, tmp_path: Path, step: Any) -> None:
+        called: list[str] = []
+
+        def step_fn(item: Any) -> bool:
+            called.append(item.step_id)
+            return True
+
+        executor = ApplyExecutor(tmp_path)
+        completed, failed = executor.execute_remaining_steps(
+            first_step(),
+            step_fn,
+            suspend_after=step.step_id,
+        )
+        expected_prefix = [item.step_id for item in APPLY_STEPS[: step.order]]
+        assert called == expected_prefix
+        assert [item.step_id for item in completed] == expected_prefix
+        assert failed == []
+
+    def test_fault_at_step_resumes_at_step(self, tmp_path: Path, step: Any) -> None:
+        def step_fn(item: Any) -> bool:
+            return item.step_id != step.step_id
+
+        executor = ApplyExecutor(tmp_path)
+        completed, failed = executor.execute_remaining_steps(first_step(), step_fn)
+
+        expected_prefix = [item.step_id for item in APPLY_STEPS[: step.order - 1]]
+        assert [item.step_id for item in completed] == expected_prefix
+        assert failed == [step]
+        # Load -> resolve after the fault lands back on the failed step,
+        # including step 1 (no checkpoint was ever written).
+        assert ApplyExecutor(tmp_path).find_first_unsatisfied_step() == step
 
 
 # ===========================================================================

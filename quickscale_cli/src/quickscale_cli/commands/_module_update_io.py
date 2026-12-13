@@ -39,6 +39,10 @@ from quickscale_cli.commands._module_update_publication import (
 from quickscale_cli.commands._module_update_restore import (
     _restore_non_region_paths as _restore_non_region_paths,
 )
+from quickscale_cli.commands._module_update_wheel_cache import (
+    _referenced_wheel_paths as _referenced_wheel_paths,
+    _unstage_wheel_cache as _unstage_wheel_cache,
+)
 
 
 #: Build output, VCS data and the update transaction's own transient data are
@@ -515,7 +519,8 @@ def _commit_module_update_set(
 
     ``git subtree pull`` creates its own transport commit per module; this
     single commit carries the set's metadata: every pulled module prefix, the
-    refreshed ``pyproject.toml``/``poetry.lock``, the surviving legacy
+    refreshed ``pyproject.toml``/``poetry.lock``, the staged candidate wheels
+    a repin copied into ``.quickscale/wheels``, the surviving legacy
     tracking file, the one authoritative ``state.yml`` write, and the
     regenerated managed wiring and hash records.  The update journal is never
     staged.  Returns ``True`` when a commit moved ``HEAD`` and ``False`` for a
@@ -526,6 +531,7 @@ def _commit_module_update_set(
     managed_paths: list[Path] = [
         Path(".quickscale") / "config.yml",
         Path(".quickscale") / "state.yml",
+        *_referenced_wheel_paths(module_names),
         Path("pyproject.toml"),
         Path("poetry.lock"),
     ]
@@ -608,6 +614,9 @@ def _managed_update_paths(project_package: str | None) -> list[str]:
 
 def _update_tracking_paths(project_package: str | None) -> list[str]:
     """Return the tracking paths a resume restores from its baseline."""
+    # The wheel cache is deliberately not a tracking path: resume owns it
+    # per file through its journal receipts, and a directory entry would
+    # demand a directory receipt no publication records.
     return [
         *_managed_update_paths(project_package),
         ".quickscale/state.yml",
@@ -692,22 +701,39 @@ def _write_and_stage_region_restorations(
         )
 
 
-def _commit_rollback_changes(project_path: Path) -> None:
-    """Commit the staged rollback changes, or no-op when nothing is staged."""
-    cached_diff = subprocess.run(
-        ["git", "diff", "--cached", "--quiet"],  # noqa: S607 - PATH-resolved executable by design
+def _commit_rollback_changes(project_path: Path, paths: list[str]) -> None:
+    """Commit only the staged changes under the restored *paths*.
+
+    Staged changes outside the restored paths (a module repin the
+    interrupted set commit already staged, for example) stay in the
+    index for the resumed set commit instead of being swept into a
+    rollback commit whose tree would reference artifacts it does not
+    contain.  Selecting the staged subset first keeps every committed
+    pathspec known to git.
+    """
+    _unstage_wheel_cache(project_path)
+    if not paths:
+        return
+    staged = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+        ["git", "diff", "--cached", "--name-only", "--", *paths],  # noqa: S607 - PATH-resolved executable by design
         cwd=project_path,
         capture_output=True,
         text=True,
+        check=True,
     )
-    if cached_diff.returncode == 0:
+    files = [line for line in staged.stdout.splitlines() if line.strip()]
+    if not files:
         return
-    if cached_diff.returncode != 1:
-        raise _git_errors.GitError(
-            "Failed to inspect staged changes before the rollback commit"
-        )
     subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-        ["git", "commit", "-m", "chore: roll back partial module update"],  # noqa: S607 - PATH-resolved executable by design
+        [  # noqa: S607 - PATH-resolved executable by design
+            "git",
+            "commit",
+            "-m",
+            "chore: roll back partial module update",
+            "--only",
+            "--",
+            *files,
+        ],
         cwd=project_path,
         check=True,
         capture_output=True,
@@ -744,7 +770,10 @@ def _roll_back_partial_module_update(
         region_updates = _prepare_region_restorations(project_path, pre_update_head)
         _restore_non_region_paths(project_path, pre_update_head, restore_paths)
         _write_and_stage_region_restorations(project_path, region_updates)
-        _commit_rollback_changes(project_path)
+        _commit_rollback_changes(
+            project_path,
+            [*restore_paths, *[relative for relative, _ in region_updates]],
+        )
     except (
         subprocess.CalledProcessError,
         _git_errors.GitError,

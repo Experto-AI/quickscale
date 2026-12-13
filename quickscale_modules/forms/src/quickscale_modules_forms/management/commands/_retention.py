@@ -9,6 +9,11 @@ transaction of its own (rule 17).
 
 from __future__ import annotations
 
+# Submissions read and updated per batch.  Mirrors the bounded-chunk
+# precedent of the Forms CSV export iterator (chunk_size=200) so an expired
+# backlog never materializes as one Python list or one SQL IN list.
+_BATCH_SIZE = 200
+
 
 def anonymize_expired_submissions(*, dry_run: bool = False) -> list[tuple[str, int]]:
     """Anonymize each form's submissions older than its retention window.
@@ -17,7 +22,9 @@ def anonymize_expired_submissions(*, dry_run: bool = False) -> list[tuple[str, i
     the command module opens no transaction of its own.  Every form is
     visited regardless of which organization the current GUC names, and each
     update runs in its form's own organization scope so FORCE RLS's
-    write-path policy admits it.
+    write-path policy admits it.  Eligible submissions are processed in
+    ``_BATCH_SIZE`` batches by ascending pk, so neither the dry run nor a
+    real run loads the whole backlog into memory.
 
     Args:
         dry_run: Count what a real run would anonymize without writing.
@@ -64,40 +71,59 @@ def anonymize_expired_submissions(*, dry_run: bool = False) -> list[tuple[str, i
 
             cutoff = now - timedelta(days=form.data_retention_days)
 
-            # Phase 2 — Read old submission PKs within the form's org via
-            # the command operator scope.  The update itself runs under
-            # org_scope so FORCE RLS write-path policy allows the
-            # modification.
+            eligible = FormSubmission.all_objects.filter(
+                form=form,
+                submitted_at__lt=cutoff,
+            ).filter(needs_anonymization)
+
+            # Phase 2 — Read eligible submission PKs in bounded batches
+            # within the form's org via the command operator scope.  The
+            # dry run counts the same scoped predicate; a real run walks
+            # it by ascending pk so each bounded update — which drops its
+            # rows out of the predicate — cannot disturb the rows still
+            # to read, and the loop ends exactly at the backlog's end.
+            # The updates themselves run under org_scope so FORCE RLS
+            # write-path policy allows them.
             with operator_access_for_command(
                 command="quickscale_forms_anonymize_submissions",
                 reason="forms_anonymize: read old submission PKs",
             ):
-                old_pks = list(
-                    FormSubmission.all_objects.filter(
-                        form=form,
-                        submitted_at__lt=cutoff,
-                    )
-                    .filter(needs_anonymization)
-                    .values_list("pk", flat=True)
-                )
+                if dry_run:
+                    count = eligible.count()
+                    if count:
+                        results.append((form.slug, count))
+                    continue
 
-            if not old_pks:
-                continue
+                anonymized = 0
+                visited = False
+                last_pk: int | None = None
+                while True:
+                    batch = eligible.order_by("pk")
+                    if last_pk is not None:
+                        batch = batch.filter(pk__gt=last_pk)
+                    batch_pks = list(batch.values_list("pk", flat=True)[:_BATCH_SIZE])
+                    if not batch_pks:
+                        break
+                    visited = True
+                    last_pk = batch_pks[-1]
 
-            if dry_run:
-                results.append((form.slug, len(old_pks)))
-                continue
-
-            # Phase 3 — Update inside the form's owning org scope.
-            # Every write uses the public ``objects`` manager under
-            # ``org_scope`` so FORCE RLS sees the correct
-            # ``app.current_org_id`` (write-path policy).
-            with org_scope(form.organization):
-                count = (
-                    FormSubmission.objects.filter(pk__in=old_pks)
-                    .filter(needs_anonymization)
-                    .update(ip_address=None, user_agent="")
-                )
-                results.append((form.slug, count))
+                    # Phase 3 — Update this batch inside the form's
+                    # owning org scope.  Every write uses the public
+                    # ``objects`` manager under ``org_scope`` so FORCE
+                    # RLS sees the correct ``app.current_org_id``
+                    # (write-path policy), and the needs-anonymization
+                    # predicate alone is re-applied so a row anonymized
+                    # since it was read is not counted again.  The cutoff
+                    # is not rechecked: a concurrent edit moving
+                    # submitted_at inside the window is outside this
+                    # run's actors and remains a known limit.
+                    with org_scope(form.organization):
+                        anonymized += (
+                            FormSubmission.objects.filter(pk__in=batch_pks)
+                            .filter(needs_anonymization)
+                            .update(ip_address=None, user_agent="")
+                        )
+                if visited:
+                    results.append((form.slug, anonymized))
 
     return results

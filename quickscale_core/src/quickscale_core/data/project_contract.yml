@@ -2692,3 +2692,41 @@ steps:
     title: "Adopt scalar validation for public form answers"
     adoption_steps:
       - "Before updating, check every organization for a field configured with the reserved internal name `_hp_name` and rename each hit first: in the project shell, for each organization with `org_scope(org)` active, run `FormField.objects.filter(name=\"_hp_name\")` — an unscoped query can miss rows under row-level security — and rename any hit in the admin (past submissions keep their snapshot names and stored strings; the embedded module README delivered by this update carries the full procedure). Then update the embedded forms module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: choice fields offer exclusive selection (an option-backed checkbox renders as a radio group) and a submission carrying several values for one field is rejected with a field error on the form page and the JSON API instead of silently keeping the first or last value; number, date, and URL fields are type-checked by the shared submission service (a number field's `validation_rules` may declare numeric `min`/`max` bounds), with empty optional values still valid and submitted strings stored verbatim; the boolean checkbox keeps its literal `true`/`false` payload. The check reads the shipped forms module, so a stale embedded copy leaves the step outstanding. Projects that override `templates/quickscale_forms/form_page.html` must also render each option-backed choice field as a single-select control (radio inputs) while keeping the optionless boolean checkbox's checked-plus-hidden pair; projects using the shipped template need no other project-side edit."
+
+  - id: forms-field-feedback-contract
+    class: manual
+    content_check:
+      requires_modules: [forms]
+      targets:
+        - path: "modules/forms/src/quickscale_modules_forms/templates/quickscale_forms/form_page.html"
+          contains: "qs_field_help"
+        - path: "modules/forms/src/quickscale_modules_forms/views.py"
+          contains: "allocated_ids"
+    minimum: "0.91.0"
+    title: "Adopt kit-linked field feedback on public forms"
+    adoption_steps:
+      - "Update the embedded forms module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: every visible field's help text and errors now use the kit renderer's stable ids linked with `aria-describedby` (on the control, or on the fieldset for radio groups), invalid fields carry `aria-invalid`, radio help text renders, and select, textarea and radio controls expose native `required` like text inputs while the service keeps enforcing it server-side; the optionless boolean checkbox keeps its valid unchecked `false` value and deliberately has no native `required`. The check reads the shipped forms template and view, so a stale embedded copy leaves the step outstanding. Projects that override `templates/quickscale_forms/form_page.html` must carry the same wiring into their override — the kit `qs_field_help`/`qs_field_errors` elements under each field's help/error ids with `describedby`, `invalid` and `required` on the controls — or adopt the shipped template; projects using the shipped template need no other project-side edit."
+
+  - id: forms-retention-bounded-batches
+    class: manual
+    content_check:
+      requires_modules: [forms]
+      targets:
+        - path: "modules/forms/src/quickscale_modules_forms/management/commands/_retention.py"
+          contains: "_BATCH_SIZE"
+    minimum: "0.91.0"
+    title: "Adopt bounded Forms retention batches"
+    adoption_steps:
+      - "Update the embedded forms module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: `quickscale_forms_anonymize_submissions` now counts the expired backlog for `--dry-run` and anonymizes expired submissions in bounded batches instead of loading every expired submission id into memory, so a large backlog no longer builds one list for the preview and the update; each form's retention window, the strict cutoff, and the reported per-form counts are unchanged. The check reads the shipped retention support module, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
+
+  - id: forms-analytics-request-policy
+    class: manual
+    content_check:
+      requires_modules: [forms]
+      targets:
+        - path: "modules/forms/src/quickscale_modules_forms/services.py"
+          contains: "_AnalyticsPolicyContext"
+    minimum: "0.91.0"
+    title: "Adopt analytics exclusions in Forms submissions"
+    adoption_steps:
+      - "Update the embedded forms module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the `quickscale_forms_submitted` event now applies analytics' configured exclusions and signed-in identity on both the public form page and the JSON submit adapter, resolving the submitter from the session when an adapter presented an anonymous actor, so an excluded staff submitter captures nothing on either route and an eligible signed-in submitter captures under their account identity; public endpoint permissions are unchanged. The check reads the shipped forms services module, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."

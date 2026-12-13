@@ -29,75 +29,54 @@
                     {% if row.field.field_type == "hidden" %}
                         <input type="hidden" name="{{ row.field.name }}" value="{{ row.value }}">
                     {% elif row.field.field_type == "checkbox" and row.options %}
-                        {% qs_radio_group legend=row.field.label %}
+                        {% qs_radio_group legend=row.field.label describedby=row.describedby %}
                             {% for option in row.options %}
-                                {% qs_radio name=row.field.name value=option.value checked=option.selected %}{{ option.label }}{% endqs_radio %}
+                                {% qs_radio name=row.field.name value=option.value checked=option.selected required=row.field.required invalid=row.invalid %}{{ option.label }}{% endqs_radio %}
                             {% endfor %}
                         {% endqs_radio_group %}
-                        {% if row.field.help_text %}
-                            <p class="text-sm text-muted-foreground">{{ row.field.help_text }}</p>
-                        {% endif %}
-                        {% for error in row.errors %}
-                            {% qs_alert variant="destructive" role="alert" %}{{ error }}{% endqs_alert %}
-                        {% endfor %}
+                        {% if row.help_id %}{% qs_field_help id=row.help_id %}{{ row.field.help_text }}{% endqs_field_help %}{% endif %}
+                        {% if row.error_id %}{% qs_field_errors id=row.error_id %}{% for error in row.errors %}{% qs_alert_description %}{{ error }}{% endqs_alert_description %}{% endfor %}{% endqs_field_errors %}{% endif %}
                     {% elif row.field.field_type == "checkbox" %}
                         <fieldset class="space-y-2">
                             <legend class="text-sm font-medium">{{ row.field.label }}</legend>
-                            {% qs_checkbox name=row.field.name value="true" checked=row.value %}{{ row.field.label }}{% endqs_checkbox %}
+                            {% qs_checkbox name=row.field.name id=row.id value="true" checked=row.value invalid=row.invalid describedby=row.describedby %}{{ row.field.label }}{% endqs_checkbox %}
                             <input type="hidden" name="{{ row.field.name }}" value="false">
-                            {% if row.field.help_text %}
-                                <p class="text-sm text-muted-foreground">{{ row.field.help_text }}</p>
-                            {% endif %}
-                            {% for error in row.errors %}
-                                {% qs_alert variant="destructive" role="alert" %}{{ error }}{% endqs_alert %}
-                            {% endfor %}
+                            {% if row.help_id %}{% qs_field_help id=row.help_id %}{{ row.field.help_text }}{% endqs_field_help %}{% endif %}
+                            {% if row.error_id %}{% qs_field_errors id=row.error_id %}{% for error in row.errors %}{% qs_alert_description %}{{ error }}{% endqs_alert_description %}{% endfor %}{% endqs_field_errors %}{% endif %}
                         </fieldset>
                     {% elif row.field.field_type == "select" %}
                         <div class="space-y-2">
                             {% qs_label for_id=row.id %}{{ row.field.label }}{% endqs_label %}
-                            {% qs_select name=row.field.name id=row.id invalid=row.invalid %}
+                            {% qs_select name=row.field.name id=row.id required=row.field.required invalid=row.invalid describedby=row.describedby %}
                                 <option value="">Choose an option</option>
                                 {% for option in row.options %}
                                     <option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>
                                 {% endfor %}
                             {% endqs_select %}
-                            {% if row.field.help_text %}
-                                <p class="text-sm text-muted-foreground">{{ row.field.help_text }}</p>
-                            {% endif %}
-                            {% for error in row.errors %}
-                                {% qs_alert variant="destructive" role="alert" %}{{ error }}{% endqs_alert %}
-                            {% endfor %}
+                            {% if row.help_id %}{% qs_field_help id=row.help_id %}{{ row.field.help_text }}{% endqs_field_help %}{% endif %}
+                            {% if row.error_id %}{% qs_field_errors id=row.error_id %}{% for error in row.errors %}{% qs_alert_description %}{{ error }}{% endqs_alert_description %}{% endfor %}{% endqs_field_errors %}{% endif %}
                         </div>
                     {% elif row.field.field_type == "radio" %}
-                        {% qs_radio_group legend=row.field.label %}
+                        {% qs_radio_group legend=row.field.label describedby=row.describedby %}
                             {% for option in row.options %}
-                                {% qs_radio name=row.field.name value=option.value checked=option.selected %}{{ option.label }}{% endqs_radio %}
+                                {% qs_radio name=row.field.name value=option.value checked=option.selected required=row.field.required invalid=row.invalid %}{{ option.label }}{% endqs_radio %}
                             {% endfor %}
                         {% endqs_radio_group %}
-                        {% for error in row.errors %}
-                            {% qs_alert variant="destructive" role="alert" %}{{ error }}{% endqs_alert %}
-                        {% endfor %}
+                        {% if row.help_id %}{% qs_field_help id=row.help_id %}{{ row.field.help_text }}{% endqs_field_help %}{% endif %}
+                        {% if row.error_id %}{% qs_field_errors id=row.error_id %}{% for error in row.errors %}{% qs_alert_description %}{{ error }}{% endqs_alert_description %}{% endfor %}{% endqs_field_errors %}{% endif %}
                     {% elif row.field.field_type == "textarea" %}
                         <div class="space-y-2">
                             {% qs_label for_id=row.id %}{{ row.field.label }}{% endqs_label %}
-                            {% qs_textarea name=row.field.name id=row.id rows=5 placeholder=row.field.placeholder invalid=row.invalid %}{{ row.value }}{% endqs_textarea %}
-                            {% if row.field.help_text %}
-                                <p class="text-sm text-muted-foreground">{{ row.field.help_text }}</p>
-                            {% endif %}
-                            {% for error in row.errors %}
-                                {% qs_alert variant="destructive" role="alert" %}{{ error }}{% endqs_alert %}
-                            {% endfor %}
+                            {% qs_textarea name=row.field.name id=row.id rows=5 placeholder=row.field.placeholder required=row.field.required invalid=row.invalid describedby=row.describedby %}{{ row.value }}{% endqs_textarea %}
+                            {% if row.help_id %}{% qs_field_help id=row.help_id %}{{ row.field.help_text }}{% endqs_field_help %}{% endif %}
+                            {% if row.error_id %}{% qs_field_errors id=row.error_id %}{% for error in row.errors %}{% qs_alert_description %}{{ error }}{% endqs_alert_description %}{% endfor %}{% endqs_field_errors %}{% endif %}
                         </div>
                     {% else %}
                         <div class="space-y-2">
                             {% qs_label for_id=row.id %}{{ row.field.label }}{% endqs_label %}
-                            {% qs_input type=row.input_type name=row.field.name id=row.id value=row.value placeholder=row.field.placeholder required=row.field.required invalid=row.invalid %}
-                            {% if row.field.help_text %}
-                                <p class="text-sm text-muted-foreground">{{ row.field.help_text }}</p>
-                            {% endif %}
-                            {% for error in row.errors %}
-                                {% qs_alert variant="destructive" role="alert" %}{{ error }}{% endqs_alert %}
-                            {% endfor %}
+                            {% qs_input type=row.input_type name=row.field.name id=row.id value=row.value placeholder=row.field.placeholder required=row.field.required invalid=row.invalid describedby=row.describedby %}
+                            {% if row.help_id %}{% qs_field_help id=row.help_id %}{{ row.field.help_text }}{% endqs_field_help %}{% endif %}
+                            {% if row.error_id %}{% qs_field_errors id=row.error_id %}{% for error in row.errors %}{% qs_alert_description %}{{ error }}{% endqs_alert_description %}{% endfor %}{% endqs_field_errors %}{% endif %}
                         </div>
                     {% endif %}
                 {% endfor %}

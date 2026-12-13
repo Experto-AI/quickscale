@@ -397,6 +397,173 @@ class TestFormsAnonymizeSubmissions:
         assert sub.ip_address is None
         assert sub.user_agent == "", "retention must clear the stored user agent"
 
+    def test_anonymize_processes_a_backlog_in_bounded_batches(self):
+        """A backlog larger than one batch is fully processed, batch by batch.
+
+        The dry run counts the whole backlog without writing; the real run
+        clears every eligible submission through several bounded updates
+        and leaves recent and already-anonymized submissions unchanged.
+        A second real run afterwards anonymizes nothing.
+        """
+        from datetime import timedelta
+
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        from quickscale_modules_forms.management.commands import _retention
+        from quickscale_modules_orgs.current_org import org_scope
+        from quickscale_modules_orgs.models import Organization
+
+        system_org = Organization.objects.get_system_org()
+        with org_scope(system_org):
+            form = Form.objects.create(
+                title="Batch Retention Backlog",
+                slug="batch-retention-backlog",
+                data_retention_days=30,
+                organization=system_org,
+            )
+            backlog = FormSubmission.objects.bulk_create(
+                [
+                    FormSubmission(
+                        form=form,
+                        organization=system_org,
+                        ip_address=f"10.0.1.{index}",
+                        user_agent="BatchBrowser/1.0",
+                    )
+                    for index in range(5)
+                ]
+            )
+            old = timezone.now() - timedelta(days=31)
+            FormSubmission.objects.filter(form=form).update(submitted_at=old)
+            recent = FormSubmission.objects.create(
+                form=form,
+                organization=system_org,
+                ip_address="10.0.2.1",
+                user_agent="RecentBrowser/1.0",
+            )
+            already = FormSubmission.objects.create(
+                form=form,
+                organization=system_org,
+                ip_address=None,
+                user_agent="",
+            )
+            FormSubmission.objects.filter(pk=already.pk).update(submitted_at=old)
+
+        submissions_table = FormSubmission._meta.db_table
+        with patch.object(_retention, "_BATCH_SIZE", 2):
+            stdout = StringIO()
+            with CaptureQueriesContext(connection) as dry_queries:
+                call_command(
+                    "quickscale_forms_anonymize_submissions",
+                    "--dry-run",
+                    stdout=stdout,
+                    stderr=StringIO(),
+                    verbosity=0,
+                )
+            dry_selects = [
+                query["sql"]
+                for query in dry_queries
+                if query["sql"].startswith("SELECT")
+                and f'"{submissions_table}"' in query["sql"]
+            ]
+            # The preview counts the scoped predicate in the database; it
+            # never reads the backlog's ids into Python, bounded or not.
+            assert any("COUNT(" in sql for sql in dry_selects)
+            assert all("COUNT(" in sql or "LIMIT 2" in sql for sql in dry_selects)
+            with org_scope(system_org):
+                backlog[0].refresh_from_db()
+            assert backlog[0].ip_address == "10.0.1.0"
+            assert "Would anonymize 5 submissions" in stdout.getvalue()
+
+            with CaptureQueriesContext(connection) as queries:
+                call_command("quickscale_forms_anonymize_submissions", verbosity=0)
+
+        updates = [
+            query["sql"]
+            for query in queries
+            if query["sql"].startswith(f'UPDATE "{submissions_table}"')
+        ]
+        assert len(updates) == 3  # five rows in batches of two
+        batch_reads = [
+            query["sql"]
+            for query in queries
+            if query["sql"].startswith("SELECT")
+            and f'"{submissions_table}"' in query["sql"]
+        ]
+        # Every real-run read is one bounded batch, never the whole backlog.
+        assert batch_reads and all("LIMIT 2" in sql for sql in batch_reads)
+
+        with org_scope(system_org):
+            for submission in backlog:
+                submission.refresh_from_db()
+            recent.refresh_from_db()
+            already.refresh_from_db()
+        assert all(s.ip_address is None for s in backlog)
+        assert all(s.user_agent == "" for s in backlog)
+        assert recent.ip_address == "10.0.2.1"
+        assert recent.user_agent == "RecentBrowser/1.0"
+        assert already.ip_address is None
+        assert already.user_agent == ""
+
+        stdout = StringIO()
+        call_command(
+            "quickscale_forms_anonymize_submissions",
+            stdout=stdout,
+            stderr=StringIO(),
+            verbosity=0,
+        )
+        assert "Total submissions anonymized: 0" in stdout.getvalue()
+
+    def test_anonymize_applies_the_cutoff_strictly(self):
+        """Only submissions strictly older than the cutoff are anonymized."""
+        from datetime import timedelta
+
+        from quickscale_modules_orgs.current_org import org_scope
+        from quickscale_modules_orgs.models import Organization
+
+        system_org = Organization.objects.get_system_org()
+        fixed_now = timezone.now()
+        cutoff = fixed_now - timedelta(days=30)
+        with org_scope(system_org):
+            form = Form.objects.create(
+                title="Cutoff Boundary Retention",
+                slug="cutoff-boundary-retention",
+                data_retention_days=30,
+                organization=system_org,
+            )
+            created = [
+                FormSubmission.objects.create(
+                    form=form,
+                    organization=system_org,
+                    ip_address=f"10.0.3.{index}",
+                    user_agent="BoundaryBrowser/1.0",
+                )
+                for index in range(3)
+            ]
+            just_expired, at_cutoff, inside_window = created
+            boundary_times = [
+                cutoff - timedelta(seconds=1),
+                cutoff,
+                cutoff + timedelta(seconds=1),
+            ]
+            for submission, submitted_at in zip(created, boundary_times, strict=True):
+                FormSubmission.objects.filter(pk=submission.pk).update(
+                    submitted_at=submitted_at
+                )
+
+        with patch("django.utils.timezone.now", return_value=fixed_now):
+            call_command("quickscale_forms_anonymize_submissions", verbosity=0)
+
+        with org_scope(system_org):
+            for submission in created:
+                submission.refresh_from_db()
+        assert just_expired.ip_address is None
+        assert just_expired.user_agent == ""
+        assert at_cutoff.ip_address == "10.0.3.1"
+        assert at_cutoff.user_agent == "BoundaryBrowser/1.0"
+        assert inside_window.ip_address == "10.0.3.2"
+        assert inside_window.user_agent == "BoundaryBrowser/1.0"
+
 
 @pytest.mark.django_db
 class TestFormsAnonymizeSubmissionsOperatorPath:
