@@ -201,6 +201,7 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA514 | Use named apply descriptors for the remaining stages | 3 | — | Optional |
 | QST23 | Recover ambiguous Railway deploy submission after interrupted apply | 3 | SA514 | Optional |
 | SA573 | Re-verify post-release update delivery on migrated vintages | 1 | — | Optional |
+| QST25 | Settle wheelhouse-free update recovery at both crash points | 1 | SA573 | Optional |
 | SA488 | Retire active checks older than the migrated v0.90 baseline | 1 | SA573 | Optional |
 | SA521 | Publish local media replacements atomically | 3 | — | Optional |
 | SA522 | Separate artifact validation from restore ownership | 3 | — | Optional |
@@ -259,7 +260,7 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | — | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
+| 1 | — | — | SA573 → SA488 → QST25 → SA551 → SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
 | 2 | — | — | QST15 → QST20 → SA555 → SA568 → SA527 → SA536 → QST21 → QST22 |
 | 3 | — | — | SA521 → SA514 → QST23 → SA489 → SA522 → SA519 → SA523 → SA524 → SA525 |
 | 4 | — | — | SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
@@ -270,14 +271,14 @@ Track 1: — ► — ► SA573 → SA488 … QST19
 Track 2: — ► — ► QST15 → QST20 … QST22
 Track 3: — ► — ► SA521 → SA514 … SA525
 Track 4: — ► — ► SA531 → SA532 … SA616
-Next ready work: SA521 (Track 3)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA573 | in progress in `quickscale-wt-track1` (1 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 1 | SA573 | in progress in `quickscale-wt-track1` (2 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 2 | QST15 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 3 | SA521 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 3 | SA521 | in progress in `quickscale-wt-track3` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 4 | SA531 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 
@@ -414,17 +415,20 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   ownership proof recorded in [sa573-post-release-update-evidence.md](../planning/sa573-post-release-update-evidence.md).
   Checkpoint `19c9cac5e3469eeea3ddcd8964c4c461e09bb281` on `wt-track1`, not merged, red:
   4 pre-existing failures also on base (all other focused controls green). Two delivery
-  cycles ended without a clean review round; the next dispatch is user triage of the
-  closure criteria below, recorded here, before any further review cycle.
+  cycles ended without a clean review round.
+  **Triage (2026-12-13, user decision):** keep (1) and (3), defer (2) to QST25; this is the
+  one remaining cycle, for the kept criteria only (checkpoint pending items 1–3; item 4 → QST25).
   **Closure criteria:** (1) one per-distribution artifact decision governs every write: module
   writers must not copy a root-rejected candidate, spec/absent root entries must not overwrite a
   module-pinned same-name artifact (refuse byte conflicts before any copy), and both mixed-pin
-  orderings settle on one artifact or refuse before any change; (2) wheelhouse-free recovery
-  settles coherently or refuses retaining the journal at both crash points, with reproduction
-  matching the live wheel's exact digest; (3) completed-set proof uses the effective
-  nested-first layout exactly as staging does. Published-seal transport remains release-time.
+  orderings settle on one artifact or refuse before any change; (3) completed-set proof uses the
+  effective nested-first layout exactly as staging does. Published-seal transport remains release-time.
   **Resume:** Read `git log -1 19c9cac5e3469eeea3ddcd8964c4c461e09bb281` first. The next
   delivery reviews `9bfca318f..HEAD` as one delta, checkpoint included.
+
+- [ ] **QST25 — Settle wheelhouse-free update recovery at both crash points. Tier 2-full, Track 1.**
+  After release. **Threat model:** `quickscale update` killed at either journal crash point, then the same operator re-runs without a wheelhouse; no other actor.
+  **Scope/acceptance:** recovery settles coherently or refuses with the journal retained at both crash points; resume accepts a wheelhouse wheel only when it reproduces the live receipted wheel's exact digest (intent A superseded by live B never accepts A). **Files** `quickscale_cli/src/quickscale_cli/commands/_module_update_wheel_cache.py`, `_module_update_io.py`, `quickscale_cli/tests/commands/test_update_journal.py`. **Dependencies** SA573. **Gate** Task tier. why → SA573 triage 2026-12-13: criterion (2) deferred
 
 - [ ] **SA551 — Cache full-page and fragment responses by their actual variants. Tier 2-fast, Track 1.**
   After release. **Ownership** kit htmx and cache helpers. **Scope and acceptance** Vary on every
