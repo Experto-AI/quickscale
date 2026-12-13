@@ -159,7 +159,7 @@ purge executors; Compose as the owner of its project's containers.
 | Decision | Selected policy |
 |---|---|
 | D1 (A) · Migration cutoff | A supported QuickScale package upgrade, sealed `quickscale update`, and normal redeploy count as downstream delivery when both sites can adopt the change without editing their own files. This supersedes the blanket wave-F migration order. |
-| D2 (A) · Project recovery | Apply, update, remove and deploy share locked admission against unfinished work. Each operation keeps its own recovery record and continuation rules. |
+| D2 (A) · Project recovery | Apply, update, remove and deploy share locked admission against unfinished work. Each operation keeps its own recovery record and continuation rules. Reaffirmed 2026-12-13 (user decision): no shared recovery record is promoted with SA514's descriptor migration. |
 | D3 (A) · Forward restore | Use an empty replacement or prove the existing target compatible before any destructive step. Refuse incompatible targets before replacing data. |
 | D4 (A) · Restore execution | Drain ordinary traffic for M5. An operator runs the restore through the CLI or a scoped one-off job. Confirm previous writers have terminated before retrying. Prove automatic writer fencing separately after release. |
 | D5 (B) · Backup retention | Serialize prune, rollback-pin changes and restore source use under exclusive maintenance. Suspend competing retention jobs for M5, preserve pins, and refuse overlapping operations. Concurrent per-artifact claims are outside the adopted design. |
@@ -198,10 +198,10 @@ publication. Upstream-only improvements that do not affect those operations go a
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | SA489 | Serve maintenance mode while a restore is unfinished | 3 | SA573 | Optional |
-| SA514 | Use named apply descriptors for the remaining stages | 3 | QST24 | Optional |
+| SA514 | Use named apply descriptors for the remaining stages | 3 | — | Optional |
 | QST23 | Recover ambiguous Railway deploy submission after interrupted apply | 3 | SA514 | Optional |
-| QST24 | Decide shared project recovery record promotion | 3 | — | Optional |
 | SA573 | Re-verify post-release update delivery on migrated vintages | 1 | — | Optional |
+| QST25 | Settle wheelhouse-free update recovery at both crash points | 1 | SA573 | Optional |
 | SA488 | Retire active checks older than the migrated v0.90 baseline | 1 | SA573 | Optional |
 | SA521 | Publish local media replacements atomically | 3 | — | Optional |
 | SA522 | Separate artifact validation from restore ownership | 3 | — | Optional |
@@ -259,26 +259,26 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | — | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
+| 1 | — | — | SA573 → SA488 → QST25 → SA551 → SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
 | 2 | — | — | QST15 → QST20 → SA555 → SA568 → SA527 → SA536 → QST21 → QST22 |
-| 3 | — | — | QST24 → SA521 → SA514 → QST23 → SA489 → SA522 → SA519 → SA523 → SA524 → SA525 |
+| 3 | — | — | SA521 → SA514 → QST23 → SA489 → SA522 → SA519 → SA523 → SA524 → SA525 |
 | 4 | — | — | SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA573 → SA488 … QST19
 Track 2: — ► — ► QST15 → QST20 … QST22
-Track 3: — ► — ► QST24 → SA521 … SA525
+Track 3: — ► — ► SA521 → SA514 … SA525
 Track 4: — ► — ► SA531 → SA532 … SA616
-Next ready work: QST15 (Track 2), QST24 (Track 3), SA531 (Track 4)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA573 | in progress in `quickscale-wt-track1` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 2 | QST15 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 3 | QST24 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 4 | SA531 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 1 | SA573 | in progress in `quickscale-wt-track1` (2 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 2 | QST15 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 3 | SA521 | in progress in `quickscale-wt-track3` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA531 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 
 ### Audit integration and sizing
@@ -384,7 +384,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   **Files** `project_contract.yml` schema/loader, the core and CLI adoption readers, upgrade
   guidance and focused tests. Leave `scripts/check_project_contract_vintage.py` and
   `scripts/_vintage_*.py` unchanged: QST19 replaces that gate.
-  **Acceptance** Rerun SA573’s two migrated-v0.90 upgrade fixtures with the new floor in effect.
+  **Acceptance** Rerun SA573’s two migrated-v0.90 upgrade fixtures ([evidence and recreation commands](../planning/sa573-post-release-update-evidence.md)) with the new floor in effect.
   A pre-floor fixture receives a clear intermediate-path instruction. Exercise that documented
   path from a representative v0.89 fixture. Current applicable checks still reject missing
   adoption and the historical evidence remains readable. **Decision** D14.
@@ -408,14 +408,26 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   **Progress (2026-12-12):** bounded slice delivered — two-shape migrated-fixture sealed-update
   probe and interim evidence in [sa573-post-release-update-evidence.md](../planning/sa573-post-release-update-evidence.md)
   on product base `4ae563e5e` plus the probe identified in that record. Task stays open.
-  **Closure criteria:** the remainder in that evidence record — disposable copies of both sites
-  with overlays, real 0.90.0 seals updated to a locally sealed v91 candidate carrying one throwaway
-  served marker (orgs, the only changed shared module, is 404 in both sites' solo mode), repin/lock
-  and wiring regeneration, Compose redeploy (never Railway) serving the marker, ownership
-  comparison, status with no managed drift beyond its pre-update baseline, and recorded
-  recreation commands. Published-seal transport is release-time work, not this task.
-  **Resume:** read the evidence record first. First check whether the 0.91 version-stamp red in
-  `test_generation_wheelhouse` breaks the candidate-wheel lock refresh; if so, fix it first.
+  **Progress (2026-12-13):** remainder executed on disposable copies of both live sites —
+  locally sealed v91 candidate with throwaway orgs banner marker, real sealed updates
+  (repin/lock, wiring regeneration), Compose redeploys serving the marker, status and
+  ownership proof recorded in [sa573-post-release-update-evidence.md](../planning/sa573-post-release-update-evidence.md).
+  Checkpoint `19c9cac5e3469eeea3ddcd8964c4c461e09bb281` on `wt-track1`, not merged, red:
+  4 pre-existing failures also on base (all other focused controls green). Two delivery
+  cycles ended without a clean review round.
+  **Triage (2026-12-13, user decision):** keep (1) and (3), defer (2) to QST25; this is the
+  one remaining cycle, for the kept criteria only (checkpoint pending items 1–3; item 4 → QST25).
+  **Closure criteria:** (1) one per-distribution artifact decision governs every write: module
+  writers must not copy a root-rejected candidate, spec/absent root entries must not overwrite a
+  module-pinned same-name artifact (refuse byte conflicts before any copy), and both mixed-pin
+  orderings settle on one artifact or refuse before any change; (3) completed-set proof uses the
+  effective nested-first layout exactly as staging does. Published-seal transport remains release-time.
+  **Resume:** Read `git log -1 19c9cac5e3469eeea3ddcd8964c4c461e09bb281` first. The next
+  delivery reviews `9bfca318f..HEAD` as one delta, checkpoint included.
+
+- [ ] **QST25 — Settle wheelhouse-free update recovery at both crash points. Tier 2-full, Track 1.**
+  After release. **Threat model:** `quickscale update` killed at either journal crash point, then the same operator re-runs without a wheelhouse; no other actor.
+  **Scope/acceptance:** recovery settles coherently or refuses with the journal retained at both crash points; resume accepts a wheelhouse wheel only when it reproduces the live receipted wheel's exact digest (intent A superseded by live B never accepts A). **Files** `quickscale_cli/src/quickscale_cli/commands/_module_update_wheel_cache.py`, `_module_update_io.py`, `quickscale_cli/tests/commands/test_update_journal.py`. **Dependencies** SA573. **Gate** Task tier. why → SA573 triage 2026-12-13: criterion (2) deferred
 
 - [ ] **SA551 — Cache full-page and fragment responses by their actual variants. Tier 2-fast, Track 1.**
   After release. **Ownership** kit htmx and cache helpers. **Scope and acceptance** Vary on every
@@ -908,19 +920,18 @@ against its integration branch and by inspecting its working tree.
   there, before any code. **Ownership** core apply step registry and CLI non-Docker orchestration. **Scope
   and acceptance** Move remaining positional dispatch onto the registry and declare how successors
   recover each necessary postcondition.
-  Replay every previously supported persisted next ID. **Decision** D2, D15. **Audit** `apply-step-ids-persisted-positional`. **Dependencies** QST24 (implementation only; this planning cycle is complete).
+  Replay every previously supported persisted next ID. **Decision** D2, D15. **Audit** `apply-step-ids-persisted-positional`. **Dependencies** none (planning cycle complete; implement from the Plan block).
   **Plan (2026-12-13, planning cycle; no code yet). Threat model:** interruption or kill at any apply step, then the same operator re-runs `quickscale apply` under the project lock; concurrent applies on one namespace are out of scope (SA587); Docker, PostgreSQL and Railway are systems to re-prove or delegate to, never trusted actors. **Inventory (verified 2026-12-13):** `APPLY_STEPS` (`quickscale_core/src/quickscale_core/apply/step.py`) is metadata-only; dispatch is positional — 37 `should_run(N)`/`APPLY_STEPS[k]` sites in `quickscale_cli/src/quickscale_cli/commands/_steps*.py`, plus order arithmetic in `quickscale_core/src/quickscale_core/apply/executor.py`. Already named recovery predicates: steps 1–2 embed/snapshot admission, step 3 effective-module-set wiring, steps 12–13 persisted Docker evidence/live-target re-proof; their gates and checkpoints are still positional.
   Remaining stages and the postcondition a successor needs: 4 capture managed hashes → `state.yml.managed_files` matches the managed paths on disk; 5 backups gitignore hardening → an applicable safe repo-relative path has its rule after success (added, or already present and retained unchanged); absent backups configuration adds no rule and succeeds, and an unsafe path (e.g. a directory outside the checkout) warns, skips and succeeds — all three branches preserved; 6–8 env-example syncs → `.env.example` carries each module's block; 9 module dependency sync → `pyproject.toml` declares the embedded-module entries; 10 post-generation setup → lockfile and installed environment reflect `pyproject.toml` (step 13 depends on it); 11 mutable config → informational report only (the changes were materialised by step 3, whose rerun is the wiring recovery — step 11 proves nothing about wiring); its checkpoint is nevertheless fatal on the Docker path, so the successor postcondition is a durable pre-Docker checkpoint, distinct from the report body; 13 database migrations → three outcomes kept distinct: the Docker branch (persisted evidence/live-target proof as today, then the configured superuser check/creation, which must finish without refusal before step 13 checkpoints — an unproved superuser status aborts without checkpointing; no new Docker cache-table proof claimed, and SA514 expands nothing here beyond gate naming), the selected native branch (local migrations run, cache table created only for a database-backed cache), and the intentional skip (no migration path configured, e.g. a `--no-docker` first provision checkpoints without migrating — not a refusal); 14 railway deploy → remote effect with three branches: no submission (skip, e.g. no `.railway` link), a detached `up --detach` that returned zero (submission acknowledged, completion unproved), or abort before any checkpoint is attempted (a failed or timed-out child; a timeout may lose the acknowledgement after Railway accepted, so the outcome is unknown — that abort is preserved); the checkpoint attempted after success is best-effort (a ledger error warns and apply continues), so an interruption before finalization can leave step 14 eligible to submit again — SA514 bounds step 14 to its named gate and queues ambiguous-submission recovery as QST23 below, whose fake-deploy interruption control is required before that recovery ships; 15 state persistence → `state.yml` authoritative; ledger cleanup is best-effort (an unlink failure warns and apply reports success; a later apply processes a retained ledger through normal recovery and retries cleanup only if it reaches finalization, with no promise of removal), deliberately no checkpoint; 16 display → informational, no checkpoint, no postcondition.
   **Design (audit Option 1, D2/D15):** keep all 16 `step_id` strings and the registry order byte-identical — verified 2026-12-13 that these 16 are every ID in `step.py` history and at tags `0.89.0`/`0.90.0`, so no alias table and no ledger schema change; add name-keyed successor/index helpers based on `step_by_id` in core and switch the executor arithmetic to them; make the registry supply execution order: `_execute_apply_steps_locked` iterates `APPLY_STEPS` from the resume step and dispatches each `step_id` through a handler table (the grouped stage functions become handlers; the sequence comes from the tuple, not from call order in source), inside the existing project-lock sequence, with the destructive-confirmation phase gate (steps 11–16) consulted by named step_id and steps 15–16 handlers returning without checkpointing; replace the CLI integer gates with `should_run(step_id)` resolved against registry position and checkpoints through the named `ApplyStep`; declare each remaining stage's resume postcondition as a named predicate or an explicit idempotent-rerun declaration (steps 4–11, 13 native branch), the bounded named gate (14, recovery in QST23), or the no-checkpoint exception (15–16); fix the step-2 gate that passes a pre-evaluated bool instead of the predicate; suffix entry preserves today's outside-the-gates context loading (a resume at a later step still reloads the applied snapshot and checkpoint tree identity its skipped predecessors would have set) and still runs the post-write adoption recheck and late-phase confirmation before dispatch.
-  **Non-contained effects:** step 14's ambiguous-submission recovery is queued as QST23 below (before any recovery code; SA514 itself only names the gate). The shared project recovery record is NOT adopted here: the choice is queued as decision ticket QST24 below, SA514's implementation cycle is gated on QST24's recorded decision, and D2's per-operation records are the default until then — the trigger change is the user's recorded call, never settled in this plan. Concurrent-apply/Docker-restart hardening is already SA587, and steps 12–13 Docker evidence stays SA511b's (this ticket names only their gates). Implementation stops and splits a ticket if any other postcondition needs remote or second-writer proof. **Slices:** A core (`apply/step.py`, `apply/executor.py` helpers and executor switch, no ledger change) → B CLI non-Docker (`_steps.py`, `_steps_stages.py`, `_steps_helpers.py`, `_steps_recovery.py` named gates and postconditions) → C tail (`_steps_docker.py` steps 12–13 gates only, docs/audit reconciliation); each slice merges clean on its own.
+  **Non-contained effects:** step 14's ambiguous-submission recovery is queued as QST23 below (before any recovery code; SA514 itself only names the gate). The shared project recovery record is NOT adopted here: the user retained D2's per-operation records (2026-12-13), so implementation keeps each command's own record. Concurrent-apply/Docker-restart hardening is already SA587, and steps 12–13 Docker evidence stays SA511b's (this ticket names only their gates). Implementation stops and splits a ticket if any other postcondition needs remote or second-writer proof. **Slices:** A core (`apply/step.py`, `apply/executor.py` helpers and executor switch, no ledger change) → B CLI non-Docker (`_steps.py`, `_steps_stages.py`, `_steps_helpers.py`, `_steps_recovery.py` named gates and postconditions) → C tail (`_steps_docker.py` steps 12–13 gates only, docs/audit reconciliation); each slice merges clean on its own.
   **Tests/acceptance:** a literal snapshot of all 16 IDs and orders independent of `APPLY_STEPS`; every ID replayed as `resume_step_id`, `suspend_after_step_id` and `step_progress` (load → resolve → resume); registry-driven dispatch proven, not merely matching — no `should_run(<int>)`/`APPLY_STEPS[<int>]` site remains in `commands/` and a structural test asserts the locked runner iterates the registry rather than calling stage groups in a hard-coded sequence, plus dispatch order equal to registry order; fault-after-each-stage recovery asserting branch outcomes (step 11's checkpoint failure refuses Docker startup; step 13's Docker, selected-native and intentional-skip outcomes each asserted separately, the skip checkpointing without invoking native migration, and the unproven-superuser Docker control still refusing without verification or checkpointing; step 15's control distinguishes persistence success from retained-ledger cleanup failure); changed-intent refusal at every boundary; a later-ID resume control observes context reload, adoption recheck and late confirmation for suffix entry; `state.yml` stays the sole applied-state owner with no second ledger. **Files** slices A–C, plus `quickscale_core/tests/test_apply_step.py`, `test_apply_executor.py`, `test_apply_ledger.py`, `quickscale_cli/tests/test_apply_recovery_intent.py`, `test_apply_embed_resume.py`, `test_apply_effective_module_set.py`, `quickscale_cli/tests/utils/test_compose_namespace_recovery.py` (its `step == 13` predicate becomes the named gate, refusal assertion preserved), and `docs/technical/implementation_contract.md` only if checkpoint prose changes. **Stop conditions:** any `step_id` rename or registry reorder; a postcondition that cannot be checked locally (split as above); Docker recovery behavior needing change beyond gate naming (back to the SA511b/SA587 boundary); a slice touching files outside the named set.
 
 - [ ] **QST23 — Recover ambiguous Railway deploy submission after interrupted apply. Tier 2-full, Track 3.**
   After release. **Threat model:** interruption after the detached Railway trigger is submitted but before step 14 checkpoints, then the same operator retries; no other actor.
   **Scope/acceptance:** prove or reconcile the first submission's outcome before any second `up --detach`; fake-deploy controls cover both interruption after acknowledgement and a lost-acknowledgement timeout abort, and assert no second submission without an outcome proof in either case, or a clear refusal naming the ambiguous deployment. **Files** `quickscale_cli/src/quickscale_cli/commands/_steps_stages.py` (step 14), `_finalize.py`, `utils/_railway_cli.py`, their tests. **Dependencies** SA514 (needs step 14's named gate). **Gate** Task tier. why → SA514's Plan-first inventory: step 14's local guarantee is submission-acknowledged only
 
-- [ ] **QST24 — Decide shared project recovery record promotion. Tier 2-full, Track 3. Decision.**
-  Question for the user, recorded here with its date once answered: promote one shared recovery record across apply/update/removal with SA514's descriptor migration (the Deferred watch's trigger), or retain D2's per-operation records? Default until answered: D2. SA514's implementation cycle is gated on this decision; no code settles it. why → SA514 Plan (2026-12-13): promotion widens SA514 past its ownership
+- [x] **QST24 — Decide shared project recovery record promotion. Tier 2-full, Track 3. Decision.**
 
 - [x] **SA559 — Document removal’s retained data behavior. Tier 2-fast, Track 3.**
 
@@ -1263,7 +1274,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 | Tenant M2M through-table protection (arch `tenant-m2m-through-unprotected`; SA421 landed) | 2 | MIG re-freeze or the first new tenant M2M. Start with a Tier 2-full inventory and isolated schema/test rehearsal covering CRM's two relations and blog's one. Compare explicit org-scoped through models with RLS against same-org triggers. Prove relation counts and allowed same-org writes before choosing. Stage compatible prep per module. Review the actual conversion separately once MIG's rollback and downstream parity are established. |
 | Preserved-table migration derivation (arch `recovery-lifecycle-protocol-unowned`; formerly `preserved-table-migration-state-hand-coded` option 1) | 3 | MIG planning, or a third dump-excluded table. `register_dump_excluded_table` carries the model, its owning migrations are derived from the migration graph, and one preparer applies one rule; typed restore-attempt outcomes land in the same re-freeze. Acceptance: restore a pre-freeze archive into a post-freeze target. |
 | Writer authority fencing (arch `recovery-lifecycle-protocol-unowned`, tech `dr-advisory-lock-loss-unfenced`) | 3 | Demoted from the schedule on 2026-11-29 (former SA583, SA491, SA584, SA518, SA578; bodies at `5c22f22ab`). Promote on a second web replica, a recorded erasure obligation, a restore incident with a live stale writer, or a real recovery that must clear an unresolved attempt. Then: plan the target-bound writer contract from the guarded restore boundary and `dr_engine/_lock.py`; prove on isolated PostgreSQL that a paused or disconnected archive writer cannot commit after authority transfers; extend the contract to forward migration and replay with the same proof; integrate behind one explicitly selected isolated maintenance path. Activation needs a separate D4 risk decision. |
-| Shared project recovery record (arch `project-recovery-admission-procedural` remainder; SA507 and SA508 delivered each command's durable record) | 3 | Promote only as decision ticket QST24 records; a recovery incident may accelerate that decision but does not authorize promotion without it. Until QST24 decides, SA514 does not promote it (default: per-operation records under D2). Apply, update and removal keep their own durable records and continuation rules under the shared operation lock until then. |
+| Shared project recovery record (arch `project-recovery-admission-procedural` remainder; SA507 and SA508 delivered each command's durable record) | 3 | D2 reaffirmed 2026-12-13 (user decision): not promoted with SA514. Revisit only on a recovery incident, as a new user decision. Apply, update and removal keep their own durable records and continuation rules under the shared operation lock. |
 | Storage-backed snapshot history | 3 | Optional if a concrete deployment needs a shorter recovery window and existing captures do not meet it. First add backward-compatible sidecar metadata and round-trip controls (Tier 2-full). Then validate same-source storage evidence and compare it in an empty-target drill (Tier 2-full). Review provenance, retention and legacy artifacts before relying on that evidence. |
 | Independent per-purge record | 3 | Promote discovery when a real erasure obligation requires protection between captures. Inventory backup-store access, delivery failure policy and retention (Tier 2-full, read-only). Prove idempotent immutable writes and reads against isolated storage (Tier 2-full). Production authority, purge completion and restore cutover require a separate decision with recovery evidence. |
 | Core subject-destruction ledger (arch `recovery-lifecycle-protocol-unowned` option 1) | 3 | A recorded account-erasure obligation, or a second purge consumer (SA457). One core-owned dump-excluded ledger for org purges and account erasure; modules declare tables, subject key and re-apply as data. Lands with MIG so its schema migrates once. Revisit the former SA483 subject-level reporting proposal only if there is a concrete account recovery or erasure obligation. |
@@ -1292,6 +1303,8 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The coverage policy reports `_purge_authority_events.py`, `_purge_authority_files.py` and `_purge_authority_journal.py` below the per-file floor; the same percentages are present on `v91`. (found in QST7)
 - The module-seal check reports backups, billing, crm, forms and orgs stale against the `0.90.0` tags; the module trees and split inputs are identical on `v91`. (found in QST7)
 - Rerun one migrated-site fixture update against the published 0.91 seals on the canonical remote once the v0.91 publication pushes them; SA573 proves delivery from a locally sealed candidate only. (found in SA573)
+- Both migrated sites still owe manual adoption of the `merged-ignore-and-redaction-resolution` and `posthog-frontend-sdk-refresh-2026-12` contract steps; a sealed update records the other 0.91 steps and names these two as outstanding. (found in SA573)
+- `quickscale status` reports legacy-config version drift (the `.quickscale/config.yml` mirror at the old module version vs `state.yml`) after a sealed update until the legacy mirror is refreshed, and superseded wheels stay tracked in `.quickscale/wheels` after a repin. (found in SA573)
 - The generated core E2E harness failed once on a JavaScript error at `/accounts/login/` and passed alone on retry; the base `v91` core run passed alone. (found in QST7)
 - `quickscale update` records `informational` contract steps (here the 2026-12-09 CI action pins and
   the React lockfile advisories) as adopted without any site file changing; both sites still had the

@@ -656,6 +656,20 @@ alias.
 
 ---
 
+### Database Access {#database-access}
+
+**Rule:** Application and module code uses the Django ORM first, Django's `connection.cursor()` when the ORM is not enough, and never `psycopg2.connect()`.
+
+- ✅ **Django ORM** — the default for every read and write.
+- ✅ **`connection.cursor()`** — only when the ORM cannot express the operation (RLS policies, session settings, PostgreSQL locks, catalog queries) or a measured query is too slow. Pass values as query parameters, never by string interpolation. Migrations run their SQL through `schema_editor`.
+- ❌ **`psycopg2.connect()`** in application or module runtime code.
+
+**Why:** Django's connection carries the active transaction and the current-organization setting that RLS policies read. A separate connection has neither: under the restricted runtime role its tenant queries lose their organization scope, and under a role that bypasses RLS they reach every tenant's rows.
+
+**Exceptions:** operations tooling that needs its own connection, database or role — currently core's `dr_engine` and the generated `predeploy.sh` — and tests that need a separate role or session.
+
+---
+
 ### JSON API Endpoint Base Contract {#json-api-endpoint-base-contract}
 
 **Rule:** Every authed, state-changing JSON endpoint subclasses one of exactly two sanctioned bases. There is no third permanent option.
