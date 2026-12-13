@@ -22,10 +22,10 @@ def _dependency_setup_flags(ctx: ApplyContext, *, no_docker: bool) -> tuple[bool
 def _run_mutable_config_step(
     ctx: ApplyContext,
     *,
-    should_run: Callable[[int], bool],
+    should_run: Callable[[str], bool],
     checkpoint_step: Callable[..., None],
 ) -> None:
     """Run step 11: apply the mutable project configuration."""
-    if should_run(11):
+    if should_run("apply mutable config"):
         _finalize._exec_step_apply_mutable_config(ctx)
-        checkpoint_step(_apply.APPLY_STEPS[10])  # step 11
+        checkpoint_step(_apply.step_by_id("apply mutable config"))
