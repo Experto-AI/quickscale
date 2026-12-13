@@ -202,8 +202,7 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA445 | Let storage declare its media-handle capability to the DR engine | 3 | — | Optional |
 | SA457 | Let orgs declare its purge tombstone lookup through the registrar | 3 | — | Optional |
 | SA446 | Pass the backup connection through the backups DR policy | 3 | — | Optional |
-| SA535 | Classify the public Billing pricing page through the kit | 4 | — | Optional |
-| SA537 | Wire the Stripe portal and confirmed cancellation in Billing | 4 | SA535 | Optional |
+| SA537 | Wire the Stripe portal and confirmed cancellation in Billing | 4 | — | Optional |
 | SA538 | Preserve Billing provider failure classification | 4 | SA537 | Optional |
 | SA539 | Protect media writes when a Blog insert fails | 4 | — | Optional |
 | SA540 | Bind Social cache fill to publication generation | 4 | — | Optional |
@@ -250,23 +249,23 @@ a join and reads the merged files.
 | 1 | — | — | SA488 → QST25 → SA551 → SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
 | 2 | — | — | QST22 → SA555 → SA568 → SA527 → SA536 → QST21 |
 | 3 | — | — | SA514 → SA489 → QST23 → SA522 → SA519 → SA523 → SA524 → SA525 → SA445 → SA457 → SA446 |
-| 4 | — | — | SA535 → SA539 → SA537 → SA538 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
+| 4 | — | — | SA539 → SA537 → SA538 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA488 → QST25 … QST19
 Track 2: — ► — ► QST22 → SA555 … QST21
 Track 3: — ► — ► SA514 → SA489 … SA446
-Track 4: — ► — ► SA535 → SA539 … SA616
-Next ready work: QST22 (Track 2), SA514 (Track 3), SA535 (Track 4)
+Track 4: — ► — ► SA539 → SA537 … SA616
+Next ready work: QST22 (Track 2)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA488 | in progress in `quickscale-wt-track1` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 1 | SA488 | in progress in `quickscale-wt-track1` (1 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 2 | QST22 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 3 | SA514 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 4 | SA535 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 3 | SA514 | in progress in `quickscale-wt-track3` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA539 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 
 ### Audit integration and sizing
@@ -816,11 +815,7 @@ against its integration branch and by inspecting its working tree.
 
 - [x] **SA534 — Validate CRM nested notes before merging parent context. Tier 2-full, Track 4.**
 
-- [ ] **SA535 — Classify the public Billing pricing page through the kit. Tier 2-full, Track 4.**
-  After release. **Ownership** Billing pricing view and kit metadata contract. **Scope and
-  acceptance** Supply canonical metadata to public pricing and prove the pageload and
-  missing-context checks.
-  **Audit** T `public-page-seo-head`. **Dependencies** none.
+- [x] **SA535 — Classify the public Billing pricing page through the kit. Tier 2-full, Track 4.**
 
 - [ ] **SA537 — Wire the Stripe portal and confirmed cancellation in Billing. Tier 2-full, Track 4.**
   After release. **Ownership** Billing templates and action views. **Scope and acceptance** Connect
@@ -828,7 +823,7 @@ against its integration branch and by inspecting its working tree.
   control to the existing cancellation flow with confirmation. Reuse permission, POST and CSRF
   behavior. Test both actions as a subscribed owner, denied roles and the unsubscribed view.
   **Decision** D9.
-  **Audit** T `billing-dashboard-subscription-actions`. **Dependencies** SA535.
+  **Audit** T `billing-dashboard-subscription-actions`. **Dependencies** none.
 
 - [ ] **SA538 — Preserve Billing provider failure classification. Tier 2-full, Track 4.**
   After release. **Ownership** Billing webhook ingress. **Scope and acceptance** Reuse the adapter

@@ -2742,3 +2742,15 @@ steps:
     title: "Adopt CRM nested-note object validation"
     adoption_steps:
       - "Update the embedded crm module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: posting a non-object JSON body to a contact or deal nested note route now returns the normal validation error before anything is written instead of a server error, while object bodies still create the note under the URL parent and its organization; the URL parent and tenant scope are unchanged. The check reads the shipped CRM views module, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
+
+  - id: billing-pricing-public-metadata
+    class: manual
+    content_check:
+      requires_modules: [billing]
+      targets:
+        - path: "modules/billing/src/quickscale_modules_billing/views.py"
+          contains: "PublicPageMixin"
+    minimum: "0.91.0"
+    title: "Adopt the Billing pricing page's public metadata"
+    adoption_steps:
+      - "Update the embedded billing module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the public pricing page is classified public and supplies canonical metadata (title, description and absolute canonical URL) through the shared seo builder, so it renders indexable head metadata instead of the title-only noindex fallback, and a classified public page that supplies no metadata object fails instead of guessing. The check reads the shipped billing views module, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
