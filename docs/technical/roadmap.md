@@ -260,14 +260,14 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | — | — | SA573 → SA488 → QST25 → SA551 → SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
-| 2 | — | — | QST20 → SA555 → SA568 → SA527 → SA536 → QST21 → QST22 |
+| 2 | — | — | QST20 → QST22 → SA555 → SA568 → SA527 → SA536 → QST21 |
 | 3 | — | — | SA521 → SA514 → QST23 → SA489 → SA522 → SA519 → SA523 → SA524 → SA525 |
 | 4 | — | — | SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA573 → SA488 … QST19
-Track 2: — ► — ► QST20 → SA555 … QST22
+Track 2: — ► — ► QST20 → QST22 … QST21
 Track 3: — ► — ► SA521 → SA514 … SA525
 Track 4: — ► — ► SA531 → SA532 … SA616
 Next ready work: QST20 (Track 2)
