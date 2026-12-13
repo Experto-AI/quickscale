@@ -432,7 +432,7 @@ def _execute_apply_steps_locked(
     gate sequence's held admission into the Docker steps.
     """
     executor = _apply.ApplyExecutor(ctx.output_path)
-    mutable_config = _apply.APPLY_STEPS[10]
+    mutable_config = _apply.step_by_id("apply mutable config")
     auto_docker, local_migrations = _dependency_setup_flags(ctx, no_docker=no_docker)
     first_step: ApplyStep | None = None
     docker_ledger: _apply.RecoveryLedger | None = None
@@ -462,12 +462,29 @@ def _execute_apply_steps_locked(
         auto_docker=auto_docker,
     )
 
-    def _should_run(step_order: int) -> bool:
-        """Return ``True`` when the step at *step_order* should execute
-        (not be skipped by the recovery checkpoint)."""
-        if first_step is None:
+    first_index = (
+        _apply.step_index(first_step.step_id) if first_step is not None else None
+    )
+
+    def _should_run(step_id: str) -> bool:
+        """Return ``True`` when the named step should execute.
+
+        A step executes when it is not before the recovery checkpoint's
+        first unsatisfied step in registry order.
+        """
+        if first_index is None:
             return True
-        return step_order >= first_step.order
+        return _apply.step_index(step_id) >= first_index
+
+    step_id_by_order = {step.order: step.step_id for step in _apply.APPLY_STEPS}
+
+    def _should_run_by_order(step_order: int) -> bool:
+        """Gate by registry order for the Docker adapters.
+
+        Those adapters still gate by order; translate the order they pass
+        to the named step at this boundary until they gate by name too.
+        """
+        return _should_run(step_id_by_order[step_order])
 
     def _mark_startup_attempted(project_name: str) -> None:
         """Persist the pre-start marker and its namespace before attachment."""
@@ -533,7 +550,7 @@ def _execute_apply_steps_locked(
     )
 
     post_embed_state, checkpoint_tree_id = _resume_post_embed_state(
-        ctx, executor, embed_result, should_run=_should_run(2)
+        ctx, executor, embed_result, should_run=_should_run
     )
 
     # Narrow the optional types: the adapter raises click.Abort on failure,
@@ -545,11 +562,11 @@ def _execute_apply_steps_locked(
     # durable unfinished-apply marker before advancing state.yml, then persist
     # the snapshot.  A crash in between therefore leaves a pending ledger, and
     # the next apply resumes instead of treating the saved state as complete.
-    if _should_run(2):
+    if _should_run("post-embed state snapshot"):
         if not _state._mark_apply_in_progress(
             ctx.output_path,
             checkpoint_tree_id=checkpoint_tree_id,
-            resume_step_id=_apply.APPLY_STEPS[1].step_id,
+            resume_step_id="post-embed state snapshot",
         ):
             _finalize._print_apply_failure_summary(
                 failed_step="authoritative state persistence",
@@ -574,7 +591,7 @@ def _execute_apply_steps_locked(
     _checkpoint_post_embed_steps(
         embed_result,
         checkpoint_tree_id=checkpoint_tree_id,
-        should_run=_should_run(2),
+        should_run=_should_run,
         checkpoint_step=_checkpoint_step,
     )
     _run_managed_artifact_steps(
@@ -647,7 +664,7 @@ def _execute_apply_steps_locked(
             checkpoint_tree_id=checkpoint_tree_id,
             should_auto_start_docker=auto_docker,
             verbose_docker=verbose_docker,
-            should_run=_should_run,
+            should_run=_should_run_by_order,
             checkpoint_step=_checkpoint_step,
             namespace_lock=docker_namespace,
             saved_evidence=saved_evidence,
@@ -662,7 +679,7 @@ def _execute_apply_steps_locked(
             should_auto_start_docker=auto_docker,
             docker_started=docker_started,
             should_run_local_migrations=local_migrations,
-            should_run=_should_run,
+            should_run=_should_run_by_order,
             checkpoint_step=_checkpoint_step,
             compose_preflight=docker_preflight,
             saved_evidence=saved_evidence,

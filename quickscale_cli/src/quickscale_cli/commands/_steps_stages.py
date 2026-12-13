@@ -22,7 +22,7 @@ def _resume_post_embed_state(
     executor: _apply.ApplyExecutor,
     embed_result: Any,
     *,
-    should_run: bool,
+    should_run: Callable[[str], bool],
 ) -> tuple[Any, Any]:
     """Return the post-embed state snapshot and its checkpoint tree id.
 
@@ -30,7 +30,7 @@ def _resume_post_embed_state(
     resuming past step 2, the authoritative ``state.yml`` is the source of
     applied state; the ledger contributes only its git index checkpoint.
     """
-    if should_run:
+    if should_run("post-embed state snapshot"):
         return _finalize._exec_step_post_embed_snapshot(
             ctx,
             embed_result.embedded_modules,
@@ -56,7 +56,7 @@ def _checkpoint_post_embed_steps(
     embed_result: Any,
     *,
     checkpoint_tree_id: Any,
-    should_run: bool,
+    should_run: Callable[[str], bool],
     checkpoint_step: Callable[..., None],
 ) -> None:
     """Write the step 1 and step 2 recovery checkpoints after the snapshot.
@@ -65,17 +65,17 @@ def _checkpoint_post_embed_steps(
     embedded, so every later checkpoint has an authoritative post-embed state
     in ``state.yml`` to resume from.  The ledger carries the checkpoint only.
     """
-    if not should_run:
+    if not should_run("post-embed state snapshot"):
         return
     if _embedding._embed_modules_ran_successfully(embed_result):
         checkpoint_step(
-            _apply.APPLY_STEPS[0],
+            _apply.step_by_id("module embedding"),
             checkpoint_tree_id=checkpoint_tree_id,
-        )  # step 1 — embed modules
+        )
     checkpoint_step(
-        _apply.APPLY_STEPS[1],
+        _apply.step_by_id("post-embed state snapshot"),
         checkpoint_tree_id=checkpoint_tree_id,
-    )  # step 2 — post-embed snapshot
+    )
 
 
 def _run_managed_artifact_steps(
@@ -83,11 +83,11 @@ def _run_managed_artifact_steps(
     *,
     post_embed_state: Any,
     checkpoint_tree_id: Any,
-    should_run: Callable[[int], bool],
+    should_run: Callable[[str], bool],
     checkpoint_step: Callable[..., None],
 ) -> None:
     """Run steps 3 and 4: managed wiring and managed-file hash capture."""
-    if should_run(3):
+    if should_run("managed module wiring generation"):
         # Step 3 wires the applied set the post-embed snapshot just recorded,
         # not the desired configuration: a module that embedding skipped
         # (--no-modules) stays out of managed wiring until a later apply
@@ -100,9 +100,9 @@ def _run_managed_artifact_steps(
                 failed_step=_FAILED_STEP["managed module wiring generation"],
                 reason="unable to render managed settings, URL, and integration files",
             )
-        checkpoint_step(_apply.APPLY_STEPS[2])  # step 3
+        checkpoint_step(_apply.step_by_id("managed module wiring generation"))
 
-    if should_run(4):
+    if should_run("capture managed file hashes"):
         step4_outcome = _state._capture_managed_file_hashes_after_apply(
             ctx.output_path, ctx.qs_config, post_embed_state
         )
@@ -123,7 +123,7 @@ def _run_managed_artifact_steps(
                     "save .quickscale/state.yml"
                 ),
             )
-        checkpoint_step(_apply.APPLY_STEPS[3])  # step 4
+        checkpoint_step(_apply.step_by_id("capture managed file hashes"))
 
 
 def _run_env_example_sync_steps(
@@ -131,11 +131,11 @@ def _run_env_example_sync_steps(
     *,
     post_embed_state: Any,
     checkpoint_tree_id: Any,
-    should_run: Callable[[int], bool],
+    should_run: Callable[[str], bool],
     checkpoint_step: Callable[..., None],
 ) -> None:
     """Run steps 5-7: gitignore hardening and env-example synchronization."""
-    if should_run(5):
+    if should_run("backups gitignore hardening"):
         if not _runtime._ensure_backups_gitignore_rules(ctx.output_path, ctx.qs_config):
             _finalize._abort_after_post_embed_failure(
                 ctx,
@@ -143,9 +143,9 @@ def _run_env_example_sync_steps(
                 failed_step=_FAILED_STEP["backups gitignore hardening"],
                 reason="Unable to update .gitignore with the configured private backups directory.",
             )
-        checkpoint_step(_apply.APPLY_STEPS[4])  # step 5
+        checkpoint_step(_apply.step_by_id("backups gitignore hardening"))
 
-    if should_run(6):
+    if should_run("notifications env example sync"):
         if not _runtime._sync_notifications_env_example(ctx.output_path, ctx.qs_config):
             _finalize._abort_after_post_embed_failure(
                 ctx,
@@ -153,9 +153,9 @@ def _run_env_example_sync_steps(
                 failed_step=_FAILED_STEP["notifications env example sync"],
                 reason="Unable to update .env.example with the configured notifications env-var names.",
             )
-        checkpoint_step(_apply.APPLY_STEPS[5])  # step 6
+        checkpoint_step(_apply.step_by_id("notifications env example sync"))
 
-    if should_run(7):
+    if should_run("analytics env example sync"):
         if not _runtime._sync_analytics_env_example(ctx.output_path, ctx.qs_config):
             _finalize._abort_after_post_embed_failure(
                 ctx,
@@ -163,7 +163,7 @@ def _run_env_example_sync_steps(
                 failed_step=_FAILED_STEP["analytics env example sync"],
                 reason="Unable to update .env.example with the configured analytics env-var names.",
             )
-        checkpoint_step(_apply.APPLY_STEPS[6])  # step 7
+        checkpoint_step(_apply.step_by_id("analytics env example sync"))
 
 
 def _run_module_dependency_steps(
@@ -171,11 +171,11 @@ def _run_module_dependency_steps(
     *,
     post_embed_state: Any,
     checkpoint_tree_id: Any,
-    should_run: Callable[[int], bool],
+    should_run: Callable[[str], bool],
     checkpoint_step: Callable[..., None],
 ) -> None:
     """Run steps 8 and 9: billing env example and module dependency sync."""
-    if should_run(8):
+    if should_run("billing env example sync"):
         if not _runtime._sync_billing_env_example(ctx.output_path, ctx.qs_config):
             _finalize._abort_after_post_embed_failure(
                 ctx,
@@ -183,9 +183,9 @@ def _run_module_dependency_steps(
                 failed_step=_FAILED_STEP["billing env example sync"],
                 reason="Unable to update .env.example with the configured billing env-var names.",
             )
-        checkpoint_step(_apply.APPLY_STEPS[7])  # step 8
+        checkpoint_step(_apply.step_by_id("billing env example sync"))
 
-    if should_run(9):
+    if should_run("module dependency sync"):
         if not _runtime._sync_project_module_dependencies_for_apply(
             ctx.output_path,
             ctx.qs_config,
@@ -196,7 +196,7 @@ def _run_module_dependency_steps(
                 failed_step=_FAILED_STEP["module dependency sync"],
                 reason="Unable to reconcile embedded-module Poetry dependency entries in pyproject.toml.",
             )
-        checkpoint_step(_apply.APPLY_STEPS[8])  # step 9
+        checkpoint_step(_apply.step_by_id("module dependency sync"))
 
 
 def _run_dependency_setup_step(
@@ -204,11 +204,11 @@ def _run_dependency_setup_step(
     *,
     post_embed_state: Any,
     checkpoint_tree_id: Any,
-    should_run: Callable[[int], bool],
+    should_run: Callable[[str], bool],
     checkpoint_step: Callable[..., None],
 ) -> None:
     """Run step 10: poetry lock and dependency installation (no migrations)."""
-    if should_run(10):
+    if should_run("post-generation dependency and migration setup"):
         if not _runtime._run_post_generation_steps(
             ctx.output_path,
         ):
@@ -220,7 +220,9 @@ def _run_dependency_setup_step(
                 ],
                 reason="Poetry lock refresh or dependency installation failed after module dependency sync.",
             )
-        checkpoint_step(_apply.APPLY_STEPS[9])  # step 10
+        checkpoint_step(
+            _apply.step_by_id("post-generation dependency and migration setup")
+        )
 
 
 def _run_final_apply_steps(
@@ -230,7 +232,7 @@ def _run_final_apply_steps(
     checkpoint_tree_id: Any,
     no_docker: bool,
     docker_started: bool | None,
-    should_run: Callable[[int], bool],
+    should_run: Callable[[str], bool],
     checkpoint_step: Callable[..., None],
 ) -> None:
     """Run steps 14-16: Railway deploy, finalize, and next-steps display.
@@ -238,22 +240,22 @@ def _run_final_apply_steps(
     No checkpoint follows finalize or display: those steps clear the recovery
     ledger, and writing another would recreate a stale one (AF5-CR-001).
     """
-    if should_run(14):
+    if should_run("railway deploy"):
         _finalize._exec_step_railway_deploy(
             ctx,
             post_embed_state,
             checkpoint_tree_id=checkpoint_tree_id,
         )
-        checkpoint_step(_apply.APPLY_STEPS[13])  # step 14
+        checkpoint_step(_apply.step_by_id("railway deploy"))
 
-    if should_run(15):
+    if should_run("authoritative state persistence"):
         _finalize._finalize_apply_state(
             ctx,
             post_embed_state,
             checkpoint_tree_id=checkpoint_tree_id,
         )
 
-    if should_run(16):
+    if should_run("display next steps"):
         _finalize._display_next_steps(
             ctx.output_path,
             ctx.qs_config,
