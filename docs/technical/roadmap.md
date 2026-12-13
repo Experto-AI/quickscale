@@ -209,7 +209,6 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA523 | Rehearse exclusive backup maintenance and interrupted cleanup | 3 | SA522 | Optional |
 | SA524 | Enforce exclusive maintenance for prune, pins and restore sources | 3 | SA523 | Optional |
 | SA525 | Publish verification reports without losing history | 3 | SA522 | Optional |
-| SA531 | Render Forms field feedback and required state through the kit | 4 | — | Optional |
 | SA532 | Bound Forms retention work by batch | 4 | — | Optional |
 | SA533 | Preserve analytics request policy in Forms adapters | 4 | — | Optional |
 | SA534 | Validate CRM nested notes before merging parent context | 4 | — | Optional |
@@ -224,7 +223,7 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA553 | Bound discarded browser report work | 1 | SA552 | Optional |
 | SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 4 | SA539, SA551 | Optional |
 | SA555 | Use the kit controls for VIEW-AS | 2 | SA573 | Optional |
-| SA564 | Check post-redirect-get at its shared behavior boundary | 4 | SA531 | Optional |
+| SA564 | Check post-redirect-get at its shared behavior boundary | 4 | — | Optional |
 | SA567 | Classify Social public pages in both runtime modes | 4 | SA573 | Optional |
 | SA568 | Give account paths one effective owner | 2 | SA573 | Optional |
 | SA527 | Scope profile saves to user-editable fields | 2 | SA568 | Optional |
@@ -295,7 +294,7 @@ The `restore-source-evidence-unbound` watch stays under Deferred and monitored. 
 finding can share the same task when it has the same owner and proof. SA478 keeps the three rule
 37 exception retirements. Coherence `module-runtime-step-help-text` stays exempt: it predates the runtime-adoption rule.
 
-SA531 consumes the fired `kit-form-markup-two-sources` watch and SA570 the fired
+SA531 consumed the fired `kit-form-markup-two-sources` watch and SA570 the fired
 `ui-contract-not-kit-surface-bound` watch. Other watches follow their recorded triggers. Coherence gaps
 without a demonstrated defect, unverified historical IDs, and source-only package concerns
 remain verification scope with SA476 as applicable.
@@ -995,11 +994,7 @@ against its integration branch and by inspecting its working tree.
 
 - [x] **SA530 — Validate Forms answers through the scalar field contract. Tier 2-full, Track 4.**
 
-- [ ] **SA531 — Render Forms field feedback and required state through the kit. Tier 2-full, Track 4.**
-  After release. **Ownership** Forms field template and kit control attributes. **Scope and
-  acceptance** Share the help, error and required attributes with kit rendering. Exercise all
-  configurable controls with keyboard, grouping and browser/server validation.
-  **Audit** T `forms-configurable-fields-accessible-feedback` `forms-required-control-semantics` arch `kit-form-markup-two-sources`. **Dependencies** none.
+- [x] **SA531 — Render Forms field feedback and required state through the kit. Tier 2-full, Track 4.**
 
 - [ ] **SA532 — Bound Forms retention work by batch. Tier 2-fast, Track 4.**
   After release. **Ownership** Forms retention command helper. **Scope and acceptance** Use an owned
@@ -1079,7 +1074,7 @@ against its integration branch and by inspecting its working tree.
   After release. **Ownership** module convention tests and successful HTML POST cases. **Scope and
   acceptance** Discover eligible HTML POST successes, accept redirects, reject rendering directly
   after success and retain deliberate error responses.
-  **Audit** `post-redirect-get`. **Dependencies** SA531.
+  **Audit** `post-redirect-get`. **Dependencies** none.
   List eligible HTML command paths, how each indicates successful persistence, and
   intentional direct-response exceptions. Include an accepted redirect, an intended error,
   and a rejecting direct render after confirmed success.
@@ -1356,6 +1351,8 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The orgs throttle-inventory test pins the Forms `submit_public_form` resolver call at
   `services.py:228`, while the scalar-field delivery moved it to line 254; the pin fails
   identically on `v91` until the owning orgs test is updated. (found in SA529)
+- Forms presets set `layout_hint` (`half_left`/`half_right`) and the schema exposes it, but the
+  form page template never reads it, so fields always stack full-width. (found in SA531)
 
 **Additional activation watches.** Promote automated restore fencing only through the writer
 authority fencing watch, with successful archive, migration and replay drills and separate
