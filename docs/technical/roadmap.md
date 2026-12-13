@@ -268,14 +268,14 @@ Track 1: — ► — ► SA573 → SA488 … QST19
 Track 2: — ► — ► QST20 → QST22 … QST21
 Track 3: — ► — ► SA514 → QST23 … SA525
 Track 4: — ► — ► SA532 → SA533 … SA616
-Next ready work: none ready
+Next ready work: SA514 (Track 3)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA573 | in progress in `quickscale-wt-track1` (5 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 2 | QST20 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 3 | SA514 | in progress in `quickscale-wt-track3` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 3 | SA514 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 4 | SA532 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 
