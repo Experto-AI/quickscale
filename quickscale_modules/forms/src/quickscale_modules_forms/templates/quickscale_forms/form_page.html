@@ -28,15 +28,23 @@
                 {% for row in fields %}
                     {% if row.field.field_type == "hidden" %}
                         <input type="hidden" name="{{ row.field.name }}" value="{{ row.value }}">
+                    {% elif row.field.field_type == "checkbox" and row.options %}
+                        {% qs_radio_group legend=row.field.label %}
+                            {% for option in row.options %}
+                                {% qs_radio name=row.field.name value=option.value checked=option.selected %}{{ option.label }}{% endqs_radio %}
+                            {% endfor %}
+                        {% endqs_radio_group %}
+                        {% if row.field.help_text %}
+                            <p class="text-sm text-muted-foreground">{{ row.field.help_text }}</p>
+                        {% endif %}
+                        {% for error in row.errors %}
+                            {% qs_alert variant="destructive" role="alert" %}{{ error }}{% endqs_alert %}
+                        {% endfor %}
                     {% elif row.field.field_type == "checkbox" %}
                         <fieldset class="space-y-2">
                             <legend class="text-sm font-medium">{{ row.field.label }}</legend>
-                            {% for option in row.options %}
-                                {% qs_checkbox name=row.field.name value=option.value checked=option.selected %}{{ option.label }}{% endqs_checkbox %}
-                            {% empty %}
-                                {% qs_checkbox name=row.field.name value="true" checked=row.value %}{{ row.field.label }}{% endqs_checkbox %}
-                                <input type="hidden" name="{{ row.field.name }}" value="false">
-                            {% endfor %}
+                            {% qs_checkbox name=row.field.name value="true" checked=row.value %}{{ row.field.label }}{% endqs_checkbox %}
+                            <input type="hidden" name="{{ row.field.name }}" value="false">
                             {% if row.field.help_text %}
                                 <p class="text-sm text-muted-foreground">{{ row.field.help_text }}</p>
                             {% endif %}

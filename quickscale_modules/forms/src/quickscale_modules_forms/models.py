@@ -1,8 +1,9 @@
 """Data models for QuickScale Forms module"""
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 
 from quickscale_modules_orgs.models import TenantModel
@@ -130,6 +131,38 @@ class FormField(TenantModel):
                 name="quickscale_forms_formfield_id_organization_unique",
             ),
         ]
+
+    def clean(self) -> None:
+        """Reserve the honeypot's internal name for spam protection.
+
+        A configured field with that name can never receive its answer:
+        submission handling reads the same key as the honeypot, so a
+        legitimate value is silently treated as spam.  New definitions
+        are refused here, at the configuration owner.
+        """
+        super().clean()
+        if self.name == HONEYPOT_FIELD_NAME:
+            raise ValidationError(
+                {
+                    "name": (
+                        f"The name `{HONEYPOT_FIELD_NAME}` is reserved "
+                        "for the spam-protection honeypot."
+                    )
+                }
+            )
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        """Save the field after the reserved-name check.
+
+        ``objects.create()`` and the preset seeder's ``get_or_create()``
+        never call ``full_clean()``, so the configuration owner runs
+        ``clean()`` itself on every save.  Rows defined before the
+        reservation keep loading and their stored values stay readable;
+        saving one again requires renaming it away from the reserved
+        name.
+        """
+        self.clean()
+        super().save(*args, **kwargs)
 
     def __str__(self) -> str:
         return f"{self.form.title} — {self.label}"

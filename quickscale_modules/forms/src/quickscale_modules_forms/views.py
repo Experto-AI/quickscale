@@ -11,6 +11,7 @@ Every view is a thin adapter: it validates the request shape, calls one of
 
 from __future__ import annotations
 
+import json
 from datetime import date
 from secrets import token_hex
 from typing import Any
@@ -130,6 +131,45 @@ class FormSchemaAPIView(PublicFormsApiEnabledMixin, RetrieveAPIView):
             return Response(self.get_serializer(form).data)
 
 
+def _raw_json_duplicate_key(request: Request) -> str | None:
+    """Return the first field a raw JSON body submits more than once.
+
+    The JSON parser collapses a repeated object member to its last
+    value before the service can see it, so duplicate answers must be
+    refused here, at the adapter, from the raw body, decoded with the
+    same encoding DRF negotiated for this request.  A malformed body
+    has already failed DRF parsing by the time this runs.
+    """
+    content_type = getattr(request, "content_type", "") or ""
+    if "json" not in content_type.lower():
+        return None
+    encoding = getattr(request._request, "encoding", None) or "utf-8"
+    try:
+        raw_text = request._request.body.decode(encoding)
+    except (AttributeError, LookupError, UnicodeDecodeError) as exc:
+        # DRF already accepted this body under the same encoding
+        # contract, so a decoding failure here fails closed instead of
+        # skipping the duplicate check.
+        raise FormsValidationError(
+            {"non_field_errors": ["Request body must be valid JSON."]}
+        ) from exc
+    duplicates: list[str] = []
+
+    def _without_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        resolved: dict[str, Any] = {}
+        for key, value in pairs:
+            if key in resolved and key not in duplicates:
+                duplicates.append(key)
+            resolved[key] = value
+        return resolved
+
+    try:
+        json.loads(raw_text, object_pairs_hook=_without_duplicates)
+    except ValueError:
+        return None
+    return duplicates[0] if duplicates else None
+
+
 class FormSubmitAPIView(PublicFormsApiEnabledMixin, CreateAPIView):
     """Accept and persist a form submission; honeypot spam check; send notification
 
@@ -169,9 +209,19 @@ class FormSubmitAPIView(PublicFormsApiEnabledMixin, CreateAPIView):
         """
         form = services.public_form(slug=self.kwargs.get("slug"))
         try:
+            data = request.data
+            duplicate_key = _raw_json_duplicate_key(request)
+            if duplicate_key is not None:
+                raise FormsValidationError(
+                    {
+                        "non_field_errors": [
+                            f"Submit the field `{duplicate_key}` only once."
+                        ]
+                    }
+                )
             result = services.submit_public_form(
                 form=form,
-                data=request.data,
+                data=data,
                 request=request,
             )
         except FormsValidationError as exc:
@@ -428,25 +478,45 @@ def _field_rows(
     return rows
 
 
-def _submitted_payload(request: Any, fields: list[FormField]) -> dict[str, str]:
-    """Map the browser form body onto the service's string-valued payload.
+def _has_usable_options(field: FormField) -> bool:
+    """Return whether *field* declares any option carrying a value.
+
+    Rendering, submission normalization, and service validation all
+    classify an option-backed choice field by usable options: a declared
+    entry without a ``value`` cannot be submitted, so a checkbox carrying
+    only such entries stays the boolean control everywhere.
+    """
+    options = field.options if isinstance(field.options, list) else []
+    return any(isinstance(option, dict) and "value" in option for option in options)
+
+
+def _submitted_payload(request: Any, fields: list[FormField]) -> dict[str, Any]:
+    """Map the browser form body onto the service's submitted payload.
 
     A checkbox without declared options is the shipped boolean control: its
     checked state becomes the literal ``"true"`` and its unchecked state
-    ``"false"``.  An option-backed checkbox submits the first checked option
-    value.  Unknown keys are ignored here; the public API keeps its strict
-    unknown-field refusal.
+    ``"false"``; its shipped checked-plus-hidden pair is the one legitimate
+    multi-value submission, and any other repeated shape is forwarded as
+    a list for the service to reject.  Every other field is scalar-backed, so a
+    repeated parameter arrives as the list of values and the service
+    rejects the over-cardinality submission instead of silently keeping
+    the first or last one.  Unknown keys are ignored here; the public API
+    keeps its strict unknown-field refusal.
     """
-    payload: dict[str, str] = {}
+    payload: dict[str, Any] = {}
     for field in fields:
-        if field.field_type == FormField.FieldType.CHECKBOX:
-            values = request.POST.getlist(field.name)
-            if field.options:
-                payload[field.name] = values[0] if values else ""
+        values = request.POST.getlist(field.name)
+        if field.field_type == FormField.FieldType.CHECKBOX and not _has_usable_options(
+            field
+        ):
+            if len(values) > 1 and values != ["true", "false"]:
+                payload[field.name] = values
             else:
                 payload[field.name] = "true" if "true" in values else "false"
+        elif len(values) > 1:
+            payload[field.name] = values
         else:
-            payload[field.name] = request.POST.get(field.name, "")
+            payload[field.name] = values[0] if values else ""
     if HONEYPOT_FIELD_NAME in request.POST:
         payload[HONEYPOT_FIELD_NAME] = request.POST.get(HONEYPOT_FIELD_NAME, "")
     return payload

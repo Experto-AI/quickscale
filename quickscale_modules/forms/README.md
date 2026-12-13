@@ -86,14 +86,71 @@ export rules; views validate the request shape and render its results.
 | `feedback` | full_name (optional), email (optional), rating (1–5), message |
 | `support` | full_name, email, subject, priority (low/medium/high), description |
 
+### Submission field rules
+
+Every field stores one scalar string. Choice fields (select, radio, and checkbox fields with
+declared options) offer exclusive selection — an option-backed checkbox renders as a radio
+group — and a submission carrying several values for one field is rejected with a field error
+on both the form page and the JSON API instead of silently keeping the first or last value.
+The exception is a checkbox without options: the shipped boolean control's checked-plus-hidden
+pair still submits the literal `"true"`/`"false"` strings.
+
+Number, date, and URL fields are type-checked by the shared submission service rather than
+only by browser controls; a number field's `validation_rules` may also declare numeric
+`min`/`max` bounds. An invalid value is rejected with a field error and nothing is stored.
+Stored values remain the submitted strings, and an empty value on an optional field stays
+valid. Telephone fields have no intrinsic format check.
+
 ### Spam protection
 
 When both the global `QS_FORMS_SPAM_PROTECTION_ENABLED` setting and a form's `spam_protection_enabled`
 flag are true, the public schema includes a honeypot field (`_hp_name`) and submission
 handling treats a populated value as spam while still returning success — preventing bot
-enumeration. If either switch is off, `_hp_name` is ignored. Rate limiting
+enumeration. If either switch is off, `_hp_name` is ignored. The name is reserved: a field
+cannot be configured with the internal name `_hp_name`, because submission handling reads the
+same key as the honeypot. A form defined before the reservation keeps its stored values
+readable; rename such a field in the admin to any other internal name — past submissions keep
+their snapshot name and stored strings, and new submissions then store under the new name
+instead of being read as honeypot spam. Rate limiting
 (the scoped throttle with `QS_FORMS_RATE_LIMIT`, keyed by client IP)
 adds a second layer of protection.
+
+A field configured with the reserved name before the reservation existed keeps loading, and
+the admin refuses to save its form while the name is still in use.
+
+**Owner-reviewed remediation** (approved by the QuickScale Forms maintainer for this change,
+2026-12-13): detect colliding fields for every organization before upgrading the embedded
+module, and rename each one found. An unscoped query does not establish visibility: row-level
+security hides other organizations' fields from the restricted runtime role, so run the
+detection once per organization scope in the project shell:
+
+```python
+from quickscale_modules_orgs.current_org import org_scope
+from quickscale_modules_orgs.models import Organization
+from quickscale_modules_forms.models import FormField
+
+for org in Organization.objects.all():
+    with org_scope(org):
+        hits = list(
+            FormField.objects.filter(name="_hp_name").values("form__slug", "label")
+        )
+        if hits:
+            print(org.slug, hits)
+```
+
+A non-empty result blocks the upgrade until those fields are renamed. The remediation is a
+rename, with no data-rewriting step alongside it:
+
+1. In the admin, change that field's internal name to any other slug — the label shown to
+   visitors can stay the same — and save the form.
+2. Stored submissions keep their snapshot field name and stored strings; nothing is rewritten.
+3. Submit the form once and confirm the renamed field's answer is stored on a non-spam
+   submission.
+
+Until a colliding field is renamed, submissions to that form keep the older behavior: the
+JSON endpoint reads a populated `_hp_name` value as honeypot spam, and the form page's own
+honeypot input hides the configured field's answer. Only forms that use the reserved name are
+affected.
 
 ### Email notifications
 

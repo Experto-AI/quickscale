@@ -60,6 +60,7 @@ Those belong elsewhere: planning and ticket state in `docs/technical/roadmap.md`
     schedule ticket IDs outside the roadmap, audits and planning docs, while declared
     contract-step identities and recorded compatibility keeps stay recognized by exact
     location and value.
+  - **Forms choice and typed answers are validated on the server.** Option-backed choice fields render exclusive controls and reject multiple submitted values, number, date and URL fields reject invalid values through the shared submission service on both the form page and the JSON API, and the honeypot field name `_hp_name` is reserved when configuring fields.
 
 - v0.90.0 — released 2026-12-10 — [Post-Cutover Maintenance](docs/releases/release-v0.90.0.md). Refreshes the generated React theme dependencies, moves every QuickScale-defined environment variable to `QS_`, and consolidates the post-0.89 fixes across the design system, contract adoption, media ownership and purge authority, disaster recovery, organizations, publication, and the CLI.
   - **Deploys report every missing module credential up front.** `quickscale deploy railway`
