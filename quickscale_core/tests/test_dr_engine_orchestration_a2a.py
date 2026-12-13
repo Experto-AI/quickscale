@@ -212,6 +212,470 @@ class TestMediaRuntimeAndCopy:
         assert copied is True
         assert (target_root / "nested/photo.jpg").read_bytes() == b"media"
 
+    def test_copy_media_local_to_local_preserves_destination_when_copy_fails(
+        self, tmp_path: Path
+    ) -> None:
+        """A failed copy must not destroy the destination or its siblings."""
+        source_root = tmp_path / "source"
+        target_root = tmp_path / "target"
+        source = source_root / "photo.jpg"
+        target_path = target_root / "photo.jpg"
+        source.parent.mkdir(parents=True)
+        target_path.parent.mkdir(parents=True)
+        source.write_bytes(b"replacement bytes")
+        target_path.write_bytes(b"previous good bytes")
+        target_path.chmod(0o640)
+        neighbor = target_root / "photo.jpg.part"
+        neighbor.write_bytes(b"unrelated operator file")
+
+        def _failing_copy2(source_path: Path, destination_path: Path) -> None:
+            destination_path.write_bytes(b"partial")
+            raise OSError("copy failed")
+
+        with patch("shutil.copy2", side_effect=_failing_copy2):
+            with pytest.raises(OSError, match="copy failed"):
+                _media._copy_media_item(
+                    relative_path="photo.jpg",
+                    source_runtime={
+                        "use_s3_compatible": False,
+                        "media_root": source_root,
+                    },
+                    target_runtime={
+                        "use_s3_compatible": False,
+                        "media_root": target_root,
+                    },
+                )
+
+        assert target_path.read_bytes() == b"previous good bytes"
+        assert stat.S_IMODE(target_path.stat().st_mode) == 0o640
+        assert neighbor.read_bytes() == b"unrelated operator file"
+        assert sorted(path.name for path in target_root.iterdir()) == [
+            "photo.jpg",
+            "photo.jpg.part",
+        ]
+
+    def test_copy_media_local_to_local_publishes_a_complete_copy_exactly_once(
+        self, tmp_path: Path
+    ) -> None:
+        """A complete local copy is staged beside, then published to, the target."""
+        source_root = tmp_path / "source"
+        target_root = tmp_path / "target"
+        source = source_root / "photo.jpg"
+        target_path = target_root / "photo.jpg"
+        source.parent.mkdir(parents=True)
+        target_path.parent.mkdir(parents=True)
+        source.write_bytes(b"replacement bytes")
+        target_path.write_bytes(b"previous good bytes")
+        target_path.chmod(0o640)
+
+        with patch("os.replace", wraps=os.replace) as replace_mock:
+            copied = _media._copy_media_item(
+                relative_path="photo.jpg",
+                source_runtime={
+                    "use_s3_compatible": False,
+                    "media_root": source_root,
+                },
+                target_runtime={
+                    "use_s3_compatible": False,
+                    "media_root": target_root,
+                },
+            )
+
+        assert copied is True
+        assert target_path.read_bytes() == b"replacement bytes"
+        assert stat.S_IMODE(target_path.stat().st_mode) == 0o640
+        assert replace_mock.call_count == 1
+        staged_path, published_path = replace_mock.call_args.args
+        assert Path(published_path) == target_path
+        assert Path(staged_path).parent == target_path.parent
+        assert Path(staged_path).name != target_path.name
+        assert sorted(path.name for path in target_root.iterdir()) == ["photo.jpg"]
+
+    def test_copy_media_local_to_local_publishes_a_near_limit_filename(
+        self, tmp_path: Path
+    ) -> None:
+        """A valid filename at the filesystem limit still copies and publishes."""
+        filename = "a" * os.pathconf(tmp_path, "PC_NAME_MAX")
+        source_root = tmp_path / "source"
+        target_root = tmp_path / "target"
+        source = source_root / filename
+        target_path = target_root / filename
+        source.parent.mkdir(parents=True)
+        target_path.parent.mkdir(parents=True)
+        source.write_bytes(b"replacement bytes")
+        target_path.write_bytes(b"previous good bytes")
+
+        with patch("os.replace", wraps=os.replace) as replace_mock:
+            copied = _media._copy_media_item(
+                relative_path=filename,
+                source_runtime={
+                    "use_s3_compatible": False,
+                    "media_root": source_root,
+                },
+                target_runtime={
+                    "use_s3_compatible": False,
+                    "media_root": target_root,
+                },
+            )
+
+        assert copied is True
+        assert target_path.read_bytes() == b"replacement bytes"
+        assert replace_mock.call_count == 1
+        assert [path.name for path in target_root.iterdir()] == [filename]
+
+    def test_copy_media_local_to_local_refuses_a_short_copy_that_returns_normally(
+        self, tmp_path: Path
+    ) -> None:
+        """A copy that writes fewer bytes than the source must not publish."""
+        source_root = tmp_path / "source"
+        target_root = tmp_path / "target"
+        source = source_root / "photo.jpg"
+        target_path = target_root / "photo.jpg"
+        source.parent.mkdir(parents=True)
+        target_path.parent.mkdir(parents=True)
+        source.write_bytes(b"replacement bytes")
+        target_path.write_bytes(b"previous good bytes")
+
+        def _short_copy2(source_path: Path, destination_path: Path) -> None:
+            destination_path.write_bytes(b"short")
+
+        with (
+            patch("shutil.copy2", side_effect=_short_copy2),
+            patch("os.replace", wraps=os.replace) as replace_mock,
+        ):
+            with pytest.raises(OSError, match="incomplete local media copy"):
+                _media._copy_media_item(
+                    relative_path="photo.jpg",
+                    source_runtime={
+                        "use_s3_compatible": False,
+                        "media_root": source_root,
+                    },
+                    target_runtime={
+                        "use_s3_compatible": False,
+                        "media_root": target_root,
+                    },
+                )
+
+        assert replace_mock.call_count == 0
+        assert target_path.read_bytes() == b"previous good bytes"
+        assert sorted(path.name for path in target_root.iterdir()) == ["photo.jpg"]
+
+    def test_copy_media_local_to_local_preserves_destination_acl(
+        self, tmp_path: Path
+    ) -> None:
+        """A named POSIX ACL granting serving access survives replacement."""
+        import shutil
+        import subprocess
+
+        setfacl = shutil.which("setfacl")
+        if setfacl is None:
+            pytest.skip("setfacl is unavailable")
+        source_root = tmp_path / "source"
+        target_root = tmp_path / "target"
+        source = source_root / "photo.jpg"
+        target_path = target_root / "photo.jpg"
+        source.parent.mkdir(parents=True)
+        target_path.parent.mkdir(parents=True)
+        source.write_bytes(b"replacement bytes")
+        target_path.write_bytes(b"previous good bytes")
+        target_path.chmod(0o640)
+        granted = subprocess.run(
+            [setfacl, "-m", "u:nobody:r--", str(target_path)],
+            capture_output=True,
+            check=False,
+        )
+        if granted.returncode != 0:
+            pytest.skip("the scratch filesystem does not support POSIX ACLs")
+        try:
+            acl_before = os.getxattr(target_path, "system.posix_acl_access")
+        except OSError:
+            pytest.skip("the scratch filesystem does not support POSIX ACLs")
+
+        copied = _media._copy_media_item(
+            relative_path="photo.jpg",
+            source_runtime={"use_s3_compatible": False, "media_root": source_root},
+            target_runtime={"use_s3_compatible": False, "media_root": target_root},
+        )
+
+        assert copied is True
+        assert target_path.read_bytes() == b"replacement bytes"
+        assert os.getxattr(target_path, "system.posix_acl_access") == acl_before
+
+    def test_copy_media_local_to_local_does_not_publish_an_inherited_acl_grant(
+        self, tmp_path: Path
+    ) -> None:
+        """An existing file without an ACL must not gain the directory default."""
+        import shutil
+        import subprocess
+
+        setfacl = shutil.which("setfacl")
+        getfacl = shutil.which("getfacl")
+        if setfacl is None or getfacl is None:
+            pytest.skip("setfacl/getfacl are unavailable")
+        source_root = tmp_path / "source"
+        target_root = tmp_path / "target"
+        source = source_root / "photo.jpg"
+        target_path = target_root / "photo.jpg"
+        source.parent.mkdir(parents=True)
+        target_path.parent.mkdir(parents=True)
+        source.write_bytes(b"replacement bytes")
+        target_path.write_bytes(b"previous good bytes")
+        target_path.chmod(0o640)
+        granted = subprocess.run(
+            [setfacl, "-d", "-m", "u:nobody:r--", str(target_root)],
+            capture_output=True,
+            check=False,
+        )
+        if granted.returncode != 0:
+            pytest.skip("the scratch filesystem does not support POSIX ACLs")
+
+        copied = _media._copy_media_item(
+            relative_path="photo.jpg",
+            source_runtime={"use_s3_compatible": False, "media_root": source_root},
+            target_runtime={"use_s3_compatible": False, "media_root": target_root},
+        )
+
+        assert copied is True
+        assert target_path.read_bytes() == b"replacement bytes"
+        assert stat.S_IMODE(target_path.stat().st_mode) == 0o640
+        listing = subprocess.run(
+            [getfacl, "-p", str(target_path)], capture_output=True, check=False
+        )
+        if listing.returncode != 0:
+            pytest.skip("getfacl cannot read the published file")
+        assert "user:nobody:" not in listing.stdout.decode()
+
+    def test_copy_media_local_to_local_preserves_destination_group(
+        self, tmp_path: Path
+    ) -> None:
+        """Replacing a file keeps the group its readers rely on."""
+        alternate_gids = [gid for gid in os.getgroups() if gid != os.getegid()]
+        if not alternate_gids:
+            pytest.skip("no alternate group is available to the test user")
+        source_root = tmp_path / "source"
+        target_root = tmp_path / "target"
+        source = source_root / "photo.jpg"
+        target_path = target_root / "photo.jpg"
+        source.parent.mkdir(parents=True)
+        target_path.parent.mkdir(parents=True)
+        source.write_bytes(b"replacement bytes")
+        target_path.write_bytes(b"previous good bytes")
+        target_path.chmod(0o640)
+        try:
+            os.chown(target_path, os.geteuid(), alternate_gids[0])
+        except OSError:
+            pytest.skip("the test user cannot chgrp to an alternate group")
+
+        copied = _media._copy_media_item(
+            relative_path="photo.jpg",
+            source_runtime={"use_s3_compatible": False, "media_root": source_root},
+            target_runtime={"use_s3_compatible": False, "media_root": target_root},
+        )
+
+        assert copied is True
+        assert target_path.read_bytes() == b"replacement bytes"
+        assert stat.S_IMODE(target_path.stat().st_mode) == 0o640
+        assert target_path.stat().st_gid == alternate_gids[0]
+
+    def test_copy_media_local_to_local_preserves_destination_user_xattr(
+        self, tmp_path: Path
+    ) -> None:
+        """A destination-only user attribute survives replacement."""
+        if not hasattr(os, "setxattr") or not hasattr(os, "getxattr"):
+            pytest.skip("the host lacks the Linux xattr API")
+        source_root = tmp_path / "source"
+        target_root = tmp_path / "target"
+        source = source_root / "photo.jpg"
+        target_path = target_root / "photo.jpg"
+        source.parent.mkdir(parents=True)
+        target_path.parent.mkdir(parents=True)
+        source.write_bytes(b"replacement bytes")
+        target_path.write_bytes(b"previous good bytes")
+        try:
+            os.setxattr(target_path, "user.media-label", b"serving")
+        except OSError:
+            pytest.skip("the scratch filesystem does not support user xattrs")
+
+        copied = _media._copy_media_item(
+            relative_path="photo.jpg",
+            source_runtime={"use_s3_compatible": False, "media_root": source_root},
+            target_runtime={"use_s3_compatible": False, "media_root": target_root},
+        )
+
+        assert copied is True
+        assert target_path.read_bytes() == b"replacement bytes"
+        assert os.getxattr(target_path, "user.media-label") == b"serving"
+
+    def test_copy_media_local_to_local_updates_symlink_referent_in_place(
+        self, tmp_path: Path
+    ) -> None:
+        """A destination alias stays an alias; its in-root referent is replaced."""
+        source_root = tmp_path / "source"
+        target_root = tmp_path / "target"
+        source = source_root / "photo.jpg"
+        canonical = target_root / "canonical.jpg"
+        alias = target_root / "photo.jpg"
+        source.parent.mkdir(parents=True)
+        canonical.parent.mkdir(parents=True)
+        source.write_bytes(b"replacement bytes")
+        canonical.write_bytes(b"previous good bytes")
+        alias.symlink_to("canonical.jpg")
+
+        copied = _media._copy_media_item(
+            relative_path="photo.jpg",
+            source_runtime={"use_s3_compatible": False, "media_root": source_root},
+            target_runtime={"use_s3_compatible": False, "media_root": target_root},
+        )
+
+        assert copied is True
+        assert alias.is_symlink()
+        assert os.readlink(alias) == "canonical.jpg"
+        assert canonical.read_bytes() == b"replacement bytes"
+        assert alias.read_bytes() == b"replacement bytes"
+        assert sorted(path.name for path in target_root.iterdir()) == [
+            "canonical.jpg",
+            "photo.jpg",
+        ]
+
+    def test_copy_media_local_to_local_refuses_symlink_referent_outside_root(
+        self, tmp_path: Path
+    ) -> None:
+        """A destination alias escaping the media root refuses before any write."""
+        source_root = tmp_path / "source"
+        target_root = tmp_path / "target"
+        outside = tmp_path / "outside.jpg"
+        source = source_root / "photo.jpg"
+        alias = target_root / "photo.jpg"
+        source.parent.mkdir(parents=True)
+        alias.parent.mkdir(parents=True)
+        source.write_bytes(b"replacement bytes")
+        outside.write_bytes(b"outside bytes")
+        alias.symlink_to(outside)
+
+        with pytest.raises(OSError, match="escapes"):
+            _media._copy_media_item(
+                relative_path="photo.jpg",
+                source_runtime={
+                    "use_s3_compatible": False,
+                    "media_root": source_root,
+                },
+                target_runtime={
+                    "use_s3_compatible": False,
+                    "media_root": target_root,
+                },
+            )
+
+        assert alias.is_symlink()
+        assert outside.read_bytes() == b"outside bytes"
+        assert sorted(path.name for path in target_root.iterdir()) == ["photo.jpg"]
+
+    def test_copy_media_local_to_local_refuses_cyclic_symlink_destination(
+        self, tmp_path: Path
+    ) -> None:
+        """A destination symlink loop refuses before any write or staging."""
+        source_root = tmp_path / "source"
+        target_root = tmp_path / "target"
+        source = source_root / "photo.jpg"
+        alias = target_root / "photo.jpg"
+        source.parent.mkdir(parents=True)
+        alias.parent.mkdir(parents=True)
+        source.write_bytes(b"replacement bytes")
+        alias.symlink_to("photo.jpg")
+
+        with pytest.raises(OSError, match="symlink loop"):
+            _media._copy_media_item(
+                relative_path="photo.jpg",
+                source_runtime={
+                    "use_s3_compatible": False,
+                    "media_root": source_root,
+                },
+                target_runtime={
+                    "use_s3_compatible": False,
+                    "media_root": target_root,
+                },
+            )
+
+        assert alias.is_symlink()
+        assert os.readlink(alias) == "photo.jpg"
+        assert sorted(path.name for path in target_root.iterdir()) == ["photo.jpg"]
+
+    def test_copy_media_local_to_local_removes_staging_when_handle_close_fails(
+        self, tmp_path: Path
+    ) -> None:
+        """A failure closing the staging handle still leaves no staging file."""
+        source_root = tmp_path / "source"
+        target_root = tmp_path / "target"
+        source = source_root / "photo.jpg"
+        target_path = target_root / "photo.jpg"
+        source.parent.mkdir(parents=True)
+        target_path.parent.mkdir(parents=True)
+        source.write_bytes(b"replacement bytes")
+        target_path.write_bytes(b"previous good bytes")
+        neighbor = target_root / "photo.jpg.part"
+        neighbor.write_bytes(b"unrelated operator file")
+        real_named_temporary_file = tempfile.NamedTemporaryFile
+
+        class _FailingExitHandle:
+            def __init__(self, handle: object) -> None:
+                self._handle = handle
+
+            def __enter__(self) -> object:
+                return self._handle.__enter__()  # type: ignore[attr-defined]
+
+            def __exit__(self, *exc: object) -> None:
+                self._handle.__exit__(*exc)  # type: ignore[attr-defined]
+                raise OSError("close failed")
+
+        def _failing_named_temporary_file(*args: object, **kwargs: object) -> object:
+            return _FailingExitHandle(real_named_temporary_file(*args, **kwargs))  # type: ignore[arg-type]
+
+        with patch(
+            "tempfile.NamedTemporaryFile", side_effect=_failing_named_temporary_file
+        ):
+            with pytest.raises(OSError, match="close failed"):
+                _media._copy_media_item(
+                    relative_path="photo.jpg",
+                    source_runtime={
+                        "use_s3_compatible": False,
+                        "media_root": source_root,
+                    },
+                    target_runtime={
+                        "use_s3_compatible": False,
+                        "media_root": target_root,
+                    },
+                )
+
+        assert target_path.read_bytes() == b"previous good bytes"
+        assert neighbor.read_bytes() == b"unrelated operator file"
+        assert sorted(path.name for path in target_root.iterdir()) == [
+            "photo.jpg",
+            "photo.jpg.part",
+        ]
+
+    def test_copy_media_local_to_local_replaces_when_xattr_api_is_unavailable(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Hosts without the Linux xattr API still publish an ordinary copy."""
+        source_root = tmp_path / "source"
+        target_root = tmp_path / "target"
+        source = source_root / "photo.jpg"
+        target_path = target_root / "photo.jpg"
+        source.parent.mkdir(parents=True)
+        target_path.parent.mkdir(parents=True)
+        source.write_bytes(b"replacement bytes")
+        target_path.write_bytes(b"previous good bytes")
+        monkeypatch.delattr(os, "getxattr", raising=False)
+
+        copied = _media._copy_media_item(
+            relative_path="photo.jpg",
+            source_runtime={"use_s3_compatible": False, "media_root": source_root},
+            target_runtime={"use_s3_compatible": False, "media_root": target_root},
+        )
+
+        assert copied is True
+        assert target_path.read_bytes() == b"replacement bytes"
+        assert sorted(path.name for path in target_root.iterdir()) == ["photo.jpg"]
+
     def test_copy_media_missing_local_source_is_negative_without_target_call(
         self, tmp_path: Path
     ) -> None:
@@ -691,6 +1155,140 @@ class TestMediaRuntimeAndCopy:
             )
 
         assert (target_root / "clip.mp4").read_bytes() == payload
+
+    def test_copy_media_s3_to_local_publishes_a_near_limit_filename(
+        self, tmp_path: Path
+    ) -> None:
+        """A valid filename at the filesystem limit still downloads and publishes."""
+        filename = "a" * os.pathconf(tmp_path, "PC_NAME_MAX")
+
+        def _download_fileobj(bucket: str, key: str, fileobj: IO[bytes]) -> None:
+            fileobj.write(b"remote bytes")
+
+        client = MagicMock()
+        client.download_fileobj.side_effect = _download_fileobj
+        source_storage = MagicMock()
+        source_storage.location = ""
+        source_storage.connection.meta.client = client
+        target_root = tmp_path / "target"
+
+        assert _media._copy_media_item(
+            relative_path=filename,
+            source_runtime={
+                "use_s3_compatible": True,
+                "storage": source_storage,
+                "bucket_name": "source-bucket",
+            },
+            target_runtime={"use_s3_compatible": False, "media_root": target_root},
+        )
+
+        assert (target_root / filename).read_bytes() == b"remote bytes"
+        assert [path.name for path in target_root.iterdir()] == [filename]
+
+    def test_copy_media_s3_to_local_replaces_when_xattr_api_is_unavailable(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Hosts without the Linux xattr API still publish an ordinary copy."""
+        target_root = tmp_path / "target"
+        target_path = target_root / "video.mp4"
+        target_path.parent.mkdir(parents=True)
+        target_path.write_bytes(b"previous good bytes")
+
+        def _download_fileobj(bucket: str, key: str, fileobj: IO[bytes]) -> None:
+            fileobj.write(b"downloaded bytes")
+
+        client = MagicMock()
+        client.download_fileobj.side_effect = _download_fileobj
+        source_storage = MagicMock()
+        source_storage.location = ""
+        source_storage.connection.meta.client = client
+        monkeypatch.delattr(os, "getxattr", raising=False)
+
+        assert _media._copy_media_item(
+            relative_path="video.mp4",
+            source_runtime={
+                "use_s3_compatible": True,
+                "storage": source_storage,
+                "bucket_name": "source-bucket",
+            },
+            target_runtime={"use_s3_compatible": False, "media_root": target_root},
+        )
+
+        assert target_path.read_bytes() == b"downloaded bytes"
+        assert sorted(path.name for path in target_root.iterdir()) == ["video.mp4"]
+
+    def test_copy_media_s3_to_local_publishes_when_chown_is_unavailable(
+        self, tmp_path: Path
+    ) -> None:
+        """Remote replacement keeps its base behaviour without chown privilege."""
+        target_root = tmp_path / "target"
+        target_path = target_root / "video.mp4"
+        target_path.parent.mkdir(parents=True)
+        target_path.write_bytes(b"previous good bytes")
+        target_path.chmod(0o640)
+
+        def _download_fileobj(bucket: str, key: str, fileobj: IO[bytes]) -> None:
+            fileobj.write(b"downloaded bytes")
+
+        client = MagicMock()
+        client.download_fileobj.side_effect = _download_fileobj
+        source_storage = MagicMock()
+        source_storage.location = ""
+        source_storage.connection.meta.client = client
+
+        with patch("os.chown", side_effect=PermissionError("chown unavailable")):
+            assert _media._copy_media_item(
+                relative_path="video.mp4",
+                source_runtime={
+                    "use_s3_compatible": True,
+                    "storage": source_storage,
+                    "bucket_name": "source-bucket",
+                },
+                target_runtime={"use_s3_compatible": False, "media_root": target_root},
+            )
+
+        assert target_path.read_bytes() == b"downloaded bytes"
+        assert stat.S_IMODE(target_path.stat().st_mode) == 0o640
+        assert sorted(path.name for path in target_root.iterdir()) == ["video.mp4"]
+
+    def test_copy_media_s3_to_local_publishes_when_acl_access_is_denied(
+        self, tmp_path: Path
+    ) -> None:
+        """Remote replacement keeps its base behaviour without ACL access."""
+        if not hasattr(os, "getxattr"):
+            pytest.skip(
+                "the host lacks the Linux xattr API; the no-xattr publication "
+                "tests cover ordinary replacement there"
+            )
+        target_root = tmp_path / "target"
+        target_path = target_root / "video.mp4"
+        target_path.parent.mkdir(parents=True)
+        target_path.write_bytes(b"previous good bytes")
+        target_path.chmod(0o640)
+
+        def _download_fileobj(bucket: str, key: str, fileobj: IO[bytes]) -> None:
+            fileobj.write(b"downloaded bytes")
+
+        client = MagicMock()
+        client.download_fileobj.side_effect = _download_fileobj
+        source_storage = MagicMock()
+        source_storage.location = ""
+        source_storage.connection.meta.client = client
+
+        with patch("os.getxattr", side_effect=PermissionError("acl denied")):
+            assert _media._copy_media_item(
+                relative_path="video.mp4",
+                source_runtime={
+                    "use_s3_compatible": True,
+                    "storage": source_storage,
+                    "bucket_name": "source-bucket",
+                },
+                target_runtime={"use_s3_compatible": False, "media_root": target_root},
+            )
+
+        assert target_path.read_bytes() == b"downloaded bytes"
+        assert stat.S_IMODE(target_path.stat().st_mode) == 0o640
+        assert sorted(path.name for path in target_root.iterdir()) == ["video.mp4"]
 
 
 class TestMediaSyncOrchestration:
