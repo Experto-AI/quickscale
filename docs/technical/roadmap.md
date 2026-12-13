@@ -1313,6 +1313,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
   identically on `v91` until the owning orgs test is updated. (found in SA529)
 - Forms presets set `layout_hint` (`half_left`/`half_right`) and the schema exposes it, but the
   form page template never reads it, so fields always stack full-width. (found in SA531)
+- The Forms retention backlog test matches the SQL batch limit as a substring (`LIMIT 2` also matches `LIMIT 200`); compare the numeric limit token instead. (found in SA532)
 
 **Additional activation watches.** Promote automated restore fencing only through the writer
 authority fencing watch, with successful archive, migration and replay drills and separate
