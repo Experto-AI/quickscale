@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import concurrent.futures
 import logging
+import threading
+import time
 from datetime import timedelta
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from django.db import close_old_connections, connections
 from django.test import RequestFactory, override_settings
 from django.utils import timezone
 
@@ -713,6 +718,43 @@ def test_revoke_invitation_refuses_a_missing_row(org: Organization) -> None:
 
 
 @pytest.mark.django_db
+def test_revoke_invitation_refuses_an_accepted_row(org: Organization) -> None:
+    """An accepted invitation is terminal: revoking it changes nothing."""
+    invitation = _invitation(
+        org,
+        _user("revoke-accepted-inviter"),
+        accepted_at=timezone.now(),
+    )
+
+    with pytest.raises(InvitationNotFoundError):
+        services.revoke_invitation(
+            organization=org,
+            invitation_id=invitation.pk,
+        )
+
+    invitation.refresh_from_db()
+    assert invitation.accepted_at is not None
+
+
+@pytest.mark.django_db
+def test_revoke_invitation_refuses_an_expired_row(org: Organization) -> None:
+    """An expired invitation is not pending, so revoking it changes nothing."""
+    invitation = _invitation(
+        org,
+        _user("revoke-expired-inviter"),
+        expires_at=timezone.now() - timedelta(minutes=1),
+    )
+
+    with pytest.raises(InvitationNotFoundError):
+        services.revoke_invitation(
+            organization=org,
+            invitation_id=invitation.pk,
+        )
+
+    assert OrganizationInvitation.objects.filter(pk=invitation.pk).exists()
+
+
+@pytest.mark.django_db
 def test_invitation_state_reports_each_terminal_state(org: Organization) -> None:
     inviter = _user("state-inviter")
     active = _invitation(org, inviter)
@@ -861,6 +903,203 @@ def test_accept_invitation_refuses_an_unknown_token(org: Organization) -> None:
             token="00000000-0000-0000-0000-000000000000",
             user=_user("accept-missing-user"),
         )
+
+
+def _backend_pid() -> int:
+    """Return this thread's PostgreSQL backend pid on its Django connection."""
+    with connections["default"].cursor() as cursor:
+        cursor.execute("SELECT pg_backend_pid()")
+        return int(cursor.fetchone()[0])
+
+
+def _wait_for_blocked_writer(*, blocked_pid: int, blocking_pid: int) -> None:
+    """Wait until the losing worker's session waits on the winner's lock.
+
+    Both workers record their backend pid before calling the service; joining
+    lock waits to lock grants then proves the losing transition blocked on
+    the winning one, rather than merely observing some lock wait nearby.
+    """
+    deadline = time.monotonic() + 30
+    while True:
+        with connections["default"].cursor() as cursor:
+            # The loser waits either on the winner's transaction id or
+            # directly on a lock granted by the winner's backend; accept
+            # either wait, but only between these two recorded backends.
+            cursor.execute(
+                """
+                SELECT count(*)
+                FROM pg_locks AS waiting
+                WHERE waiting.pid = %s
+                  AND NOT waiting.granted
+                  AND (
+                    (waiting.locktype = 'transactionid' AND waiting.transactionid =
+                        (SELECT backend_xid FROM pg_stat_activity WHERE pid = %s))
+                    OR EXISTS (
+                        SELECT 1 FROM pg_locks AS granted
+                        WHERE granted.pid = %s
+                          AND granted.granted
+                          AND granted.locktype = waiting.locktype
+                          AND granted.relation IS NOT DISTINCT FROM waiting.relation
+                          AND granted.page = waiting.page
+                          AND granted.tuple = waiting.tuple
+                    )
+                  )
+                """,
+                [blocked_pid, blocking_pid, blocking_pid],
+            )
+            blocked = cursor.fetchone()[0]
+        if blocked:
+            return
+        if time.monotonic() >= deadline:
+            raise AssertionError("losing writer never blocked on the winning lock")
+        time.sleep(0.05)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_acceptance_winning_the_revoke_race_keeps_the_accepted_row(
+    org: Organization,
+) -> None:
+    """Acceptance pauses under the invitation lock; the racing revoke waits,
+    then loses with not-found and the accepted row and membership stand."""
+    invitation = _invitation(org, _user("race-accept-inviter"))
+    invitee = _user("race-accept-invitee", email=invitation.email)
+    invitation_pk, token = invitation.pk, invitation.token
+    invitee_pk, organization_pk = invitee.pk, org.pk
+    first_entered = threading.Event()
+    release_first = threading.Event()
+    second_started = threading.Event()
+    backend_pids: dict[str, int] = {}
+
+    original_save = OrganizationInvitation.save
+
+    def paused_save(self: OrganizationInvitation, *args: Any, **kwargs: Any) -> Any:
+        first_entered.set()
+        if not release_first.wait(timeout=30):
+            raise AssertionError("timed out waiting to release the acceptance")
+        return original_save(self, *args, **kwargs)
+
+    def accept() -> str:
+        close_old_connections()
+        try:
+            actor = get_user_model().objects.get(pk=invitee_pk)
+            backend_pids["accept"] = _backend_pid()
+            return services.accept_invitation(token=token, user=actor).outcome
+        except InvitationNotFoundError:
+            return "not_found"
+        finally:
+            connections.close_all()
+
+    def revoke() -> str:
+        close_old_connections()
+        try:
+            organization = Organization.objects.get(pk=organization_pk)
+            backend_pids["revoke"] = _backend_pid()
+            second_started.set()
+            services.revoke_invitation(
+                organization=organization,
+                invitation_id=invitation_pk,
+            )
+            return "revoked"
+        except InvitationNotFoundError:
+            return "not_found"
+        finally:
+            connections.close_all()
+
+    with patch.object(OrganizationInvitation, "save", paused_save):
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+            accept_future = executor.submit(accept)
+            assert first_entered.wait(timeout=30), "the acceptance never locked"
+            revoke_future = executor.submit(revoke)
+            assert second_started.wait(timeout=30), "the revoke never started"
+            _wait_for_blocked_writer(
+                blocked_pid=backend_pids["revoke"],
+                blocking_pid=backend_pids["accept"],
+            )
+            with pytest.raises(concurrent.futures.TimeoutError):
+                revoke_future.result(timeout=0)
+            release_first.set()
+            assert accept_future.result(timeout=30) == "accepted"
+            assert revoke_future.result(timeout=30) == "not_found"
+
+    invitation.refresh_from_db()
+    assert invitation.accepted_at is not None
+    assert OrganizationMembership.objects.filter(
+        organization=org,
+        user=invitee,
+    ).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_revoke_winning_the_acceptance_race_leaves_no_membership(
+    org: Organization,
+) -> None:
+    """Revocation pauses under the invitation lock; the racing acceptance
+    waits, then loses with not-found and no membership is created."""
+    invitation = _invitation(org, _user("race-revoke-inviter"))
+    invitee = _user("race-revoke-invitee", email=invitation.email)
+    invitation_pk, token = invitation.pk, invitation.token
+    invitee_pk, organization_pk = invitee.pk, org.pk
+    first_entered = threading.Event()
+    release_first = threading.Event()
+    second_started = threading.Event()
+    backend_pids: dict[str, int] = {}
+
+    original_delete = OrganizationInvitation.delete
+
+    def paused_delete(self: OrganizationInvitation, *args: Any, **kwargs: Any) -> Any:
+        first_entered.set()
+        if not release_first.wait(timeout=30):
+            raise AssertionError("timed out waiting to release the revoke")
+        return original_delete(self, *args, **kwargs)
+
+    def revoke() -> str:
+        close_old_connections()
+        try:
+            organization = Organization.objects.get(pk=organization_pk)
+            backend_pids["revoke"] = _backend_pid()
+            services.revoke_invitation(
+                organization=organization,
+                invitation_id=invitation_pk,
+            )
+            return "revoked"
+        except InvitationNotFoundError:
+            return "not_found"
+        finally:
+            connections.close_all()
+
+    def accept() -> str:
+        close_old_connections()
+        try:
+            actor = get_user_model().objects.get(pk=invitee_pk)
+            backend_pids["accept"] = _backend_pid()
+            second_started.set()
+            return services.accept_invitation(token=token, user=actor).outcome
+        except InvitationNotFoundError:
+            return "not_found"
+        finally:
+            connections.close_all()
+
+    with patch.object(OrganizationInvitation, "delete", paused_delete):
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+            revoke_future = executor.submit(revoke)
+            assert first_entered.wait(timeout=30), "the revoke never locked"
+            accept_future = executor.submit(accept)
+            assert second_started.wait(timeout=30), "the acceptance never started"
+            _wait_for_blocked_writer(
+                blocked_pid=backend_pids["accept"],
+                blocking_pid=backend_pids["revoke"],
+            )
+            with pytest.raises(concurrent.futures.TimeoutError):
+                accept_future.result(timeout=0)
+            release_first.set()
+            assert revoke_future.result(timeout=30) == "revoked"
+            assert accept_future.result(timeout=30) == "not_found"
+
+    assert not OrganizationInvitation.objects.filter(pk=invitation_pk).exists()
+    assert not OrganizationMembership.objects.filter(
+        organization=org,
+        user=invitee,
+    ).exists()
 
 
 @pytest.mark.django_db

@@ -19,7 +19,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from datetime import UTC, timedelta
+from datetime import timedelta
 from typing import Any, cast
 
 from django.conf import settings
@@ -27,11 +27,11 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import QuerySet
-from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import slugify
 
-from ._constants import ORG_INVITATION_ACCEPT_URL_NAME, RESERVED_ORG_SLUGS
+from ._constants import RESERVED_ORG_SLUGS
+from ._invitation_context import _invitation_notification_context
 from .exceptions import (
     CurrentOrgError,
     InvitationNotFoundError,
@@ -596,18 +596,45 @@ def create_invitation(
             raise OrgsValidationError(_validation_error_data(error)) from error
 
 
+def _locked_invitation(
+    queryset: QuerySet[OrganizationInvitation],
+) -> OrganizationInvitation:
+    """Fetch one invitation under its row lock inside the caller's transaction.
+
+    Both terminal transitions -- acceptance and revocation -- start here, so
+    concurrent writers serialize on the invitation row and recheck its state
+    under the lock; a missing row raises the module's not-found error.
+    """
+    try:
+        return queryset.select_for_update().get()
+    except OrganizationInvitation.DoesNotExist as error:
+        raise InvitationNotFoundError("Invitation not found.") from error
+
+
 def revoke_invitation(
     *,
     organization: Organization,
     invitation_id: Any,
 ) -> str:
-    """Delete one active pending invitation and return its string id."""
-    invitation = pending_invitation(
-        organization=organization,
-        invitation_id=invitation_id,
-    )
-    revoked_id = str(invitation.pk)
-    invitation.delete()
+    """Delete one active pending invitation and return its string id.
+
+    Pending state is rechecked under the row lock, so an acceptance that
+    commits first leaves this revoke with the not-found outcome.
+    """
+    with transaction.atomic():
+        invitation = _locked_invitation(
+            OrganizationInvitation.objects.filter(
+                pk=invitation_id,
+                organization=organization,
+            )
+        )
+        if (
+            invitation.accepted_at is not None
+            or invitation.expires_at <= timezone.now()
+        ):
+            raise InvitationNotFoundError("Invitation not found.")
+        revoked_id = str(invitation.pk)
+        invitation.delete()
     return revoked_id
 
 
@@ -629,39 +656,34 @@ def accept_invitation(*, token: Any, user: Any) -> InvitationAcceptance:
     ``accepted_at`` write share one transaction, so two concurrent acceptances
     cannot both create a membership or revive a terminal invitation.
     """
-    try:
-        with transaction.atomic():
-            invitation = (
-                OrganizationInvitation.objects.select_related(
-                    "organization",
-                    "invited_by",
-                )
-                .select_for_update()
-                .get(token=token)
+    with transaction.atomic():
+        invitation = _locked_invitation(
+            OrganizationInvitation.objects.select_related(
+                "organization",
+                "invited_by",
+            ).filter(token=token)
+        )
+        state = invitation_state(invitation)
+        if state is not None:
+            return InvitationAcceptance(outcome=state, invitation=invitation)
+        if normalize_email(getattr(user, "email", "")) != normalize_email(
+            invitation.email
+        ):
+            return InvitationAcceptance(
+                outcome="email_mismatch",
+                invitation=invitation,
             )
-            state = invitation_state(invitation)
-            if state is not None:
-                return InvitationAcceptance(outcome=state, invitation=invitation)
-            if normalize_email(getattr(user, "email", "")) != normalize_email(
-                invitation.email
-            ):
-                return InvitationAcceptance(
-                    outcome="email_mismatch",
-                    invitation=invitation,
-                )
 
-            OrganizationMembership.objects.get_or_create(
-                user=user,
-                organization=invitation.organization,
-                defaults={
-                    "role": invitation.role,
-                    "invited_by": invitation.invited_by,
-                },
-            )
-            invitation.accepted_at = timezone.now()
-            invitation.save(update_fields=["accepted_at"])
-    except OrganizationInvitation.DoesNotExist as error:
-        raise InvitationNotFoundError("Invitation not found.") from error
+        OrganizationMembership.objects.get_or_create(
+            user=user,
+            organization=invitation.organization,
+            defaults={
+                "role": invitation.role,
+                "invited_by": invitation.invited_by,
+            },
+        )
+        invitation.accepted_at = timezone.now()
+        invitation.save(update_fields=["accepted_at"])
 
     return InvitationAcceptance(outcome="accepted", invitation=invitation)
 
@@ -714,35 +736,6 @@ def update_organization_settings(
     except ValidationError as error:
         raise OrgsValidationError(_validation_error_data(error)) from error
     return organization
-
-
-def _invitation_notification_context(
-    *,
-    invitation: OrganizationInvitation,
-    request: Any,
-    inviter_name: str,
-) -> dict[str, str]:
-    """Return the sender-chosen render data for one invitation email."""
-    # The inviter link travels as the sender's ``about_users`` argument
-    # (rule 50); the context carries render data only.  The sender chooses the
-    # organization's and inviter's names, but each is bounded by its own stored
-    # field (255 for the organization name, the account name fields for the
-    # inviter) — never truncated here, so the stored spelling is the one
-    # account anonymization matches — and the template's autoescaping escapes
-    # it in the HTML body.
-    return {
-        "organization_name": invitation.organization.name,
-        "invitee_email": invitation.email,
-        "inviter_name": inviter_name,
-        "role_display": str(OrgRole(invitation.role).label),
-        "accept_url": request.build_absolute_uri(
-            reverse(
-                ORG_INVITATION_ACCEPT_URL_NAME,
-                kwargs={"token": invitation.token},
-            )
-        ),
-        "expires_at": invitation.expires_at.astimezone(UTC).isoformat(),
-    }
 
 
 def _validation_error_data(error: ValidationError) -> dict[str, list[str]]:
