@@ -168,7 +168,10 @@ For an existing generated project, deploy checks the recorded `project_contract`
 Railway preflight or remote operation. A project recorded below the `0.90.0` direct-upgrade
 floor stops with the intermediate-path instruction instead of a step list: reach the migrated
 `0.90.0` baseline first (install the `0.90.0` release CLI — see the
-[v0.90.0 release notes](../releases/release-v0.90.0.md) — and adopt its contract steps, or take the
+[v0.90.0 release notes](../releases/release-v0.90.0.md) — and adopt its contract steps, through a
+local mirror reset to that release's sealed module tags via a project-scoped git URL rewrite if
+the canonical splits have advanced past it (see the
+[user manual](../technical/user_manual.md)), or take the
 [migration-procedure route](../technical/project_migration_procedure.md#2-choose-the-route)),
 then deploy directly. No flag on this release — plain, `--acknowledge-contract-vintage`, or
 `--confirm-contract-adoption` — bypasses the floor; confirmed adoption applies at or after

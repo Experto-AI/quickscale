@@ -13,15 +13,22 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import cast
 
+from unittest.mock import Mock
+
 import click
 import pytest
+from click.testing import CliRunner
 
 from quickscale_core.manifest import ProjectContractStep, parse_version_tuple
 from quickscale_core.schema.state_schema import (
+    ModuleState,
     ProjectState,
     QuickScaleState,
     StateManager,
 )
+import quickscale_cli.commands._deploy_steps as _deploy_steps
+import quickscale_cli.commands._module_shared as _module_shared
+import quickscale_cli.commands._module_update as _module_update
 from quickscale_cli.commands._contract_vintage_support import (
     active_adoption_step_ids,
     active_contract_steps,
@@ -38,7 +45,10 @@ from quickscale_cli.commands.contract_vintage import (
     record_contract_adoption,
 )
 from quickscale_cli.commands._state import _build_project_state_snapshot
-from quickscale_cli.commands.deployment_commands import _admit_project_snapshot
+from quickscale_cli.commands.deployment_commands import (
+    _admit_project_snapshot,
+    railway as _deploy_railway,
+)
 
 _FLOOR = "0.90.0"
 
@@ -334,13 +344,89 @@ def test_deploy_admission_floor_refusal_precedes_witness_reads(
     )
     (project / retired_only[0]).mkdir(parents=True)
 
+    # Admission refuses unconditionally here; the confirming flag form is
+    # covered at the command boundary below, so a retired-only witness
+    # that cannot be read cannot mask the instruction on either form.
     with pytest.raises(click.Abort):
-        _admit_project_snapshot(project, confirming=False)
+        _admit_project_snapshot(project)
     err = capsys.readouterr().err
     assert "below the direct-upgrade floor 0.90.0" in err
+    assert "Reach that baseline first" in err
     assert "not a regular file" not in err
 
-    # A confirming deploy continues into snapshot verification, where the
-    # unreadable witness surfaces as its own admission error.
-    with pytest.raises(click.ClickException):
-        _admit_project_snapshot(project, confirming=True)
+
+def _state_with_orgs(project_contract: str) -> QuickScaleState:
+    state = _state(project_contract)
+    state.modules = {
+        "orgs": ModuleState(
+            name="orgs",
+            version="0.89.0",
+            prefix="modules/orgs",
+            branch="splits/orgs-module",
+            installed_at="2026-09-16T00:00:00",
+        )
+    }
+    return state
+
+
+def test_update_confirming_below_floor_refuses_before_pull(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+) -> None:
+    """Confirming update stops at the floor: no pull, state untouched."""
+    project = tmp_path / "example"
+    project.mkdir()
+    StateManager(project).save(_state_with_orgs("0.89.0"))
+    state_path = project / ".quickscale" / "state.yml"
+    before = state_path.read_bytes()
+    run_update = Mock()
+
+    monkeypatch.chdir(project)
+    monkeypatch.setattr(_module_shared, "_validate_update_environment", Mock())
+    monkeypatch.setattr(_module_update, "_run_update_under_lock", run_update)
+
+    result = CliRunner().invoke(
+        _module_update.update,
+        ["--no-preview", "--confirm-contract-adoption"],
+    )
+
+    assert result.exit_code == 1
+    assert "below the direct-upgrade floor 0.90.0" in result.output
+    assert "Reach that baseline first" in result.output
+    assert run_update.call_count == 0
+    assert state_path.read_bytes() == before
+
+
+def test_deploy_confirming_below_floor_refuses_before_witness_reads_and_remote(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+) -> None:
+    """Confirming deploy prints the floor instruction, not a witness error."""
+    project = tmp_path / "example"
+    project.mkdir()
+    StateManager(project).save(_state("0.89.0"))
+    state_path = project / ".quickscale" / "state.yml"
+    before = state_path.read_bytes()
+    retired_only = sorted(
+        set(declared_check_target_paths("floorprobe", "0.89.0"))
+        - set(declared_check_target_paths("floorprobe", _FLOOR))
+    )
+    (project / retired_only[0]).mkdir(parents=True)
+    first_step = Mock()
+
+    monkeypatch.chdir(project)
+    monkeypatch.setattr(_deploy_steps, "_check_uncommitted_changes_step", first_step)
+
+    result = CliRunner().invoke(
+        _deploy_railway,
+        ["--project-name", "example", "--confirm-contract-adoption"],
+    )
+
+    assert result.exit_code == 1
+    assert "below the direct-upgrade floor 0.90.0" in result.output
+    assert "Reach that baseline first" in result.output
+    assert "not a regular file" not in result.output
+    assert "cannot be read" not in result.output
+    assert "Deploying to Railway" not in result.output
+    assert first_step.call_count == 0
+    assert state_path.read_bytes() == before

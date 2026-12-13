@@ -15,12 +15,17 @@ shipped package step at the direct-upgrade floor
   (this asserts the installed runtime's routing, not the recorded step's
   own behavior);
 * a pre-floor fixture (recorded 0.90.0's predecessor, 0.89.0) is refused
-  before any pull with the intermediate-path instruction; the shipped
-  recorder, driven with the tagged 0.90.0 declaration's requirements,
-  then produces the baseline ledger, and the shipped plain update
-  preflight accepts that ledger (refusing only the candidate package
-  gap until the candidate pin and witnesses satisfy it) — this fixture
-  ends at preflight, not at a completed update;
+  before any pull with the intermediate-path instruction; the documented
+  intermediate route then runs for real over synthetic split remotes:
+  the canonical split branches have advanced past the sealed 0.90.0
+  tags, so the historical seal refuses there, and updating through a
+  mirror whose branches are reset to the sealed tags pulls the baseline
+  modules and records the baseline ledger through the shipped update
+  path (release identity substituted from the tagged tree, transport
+  real). The shipped plain candidate preflight then accepts that ledger
+  (refusing only the candidate package gap until the candidate pin and
+  witnesses satisfy it) — this fixture ends at preflight, not at a
+  completed candidate update;
 * the retired 0.89.0 capturing pattern is the control: it passes the matched
   segment as a positional argument, so the same request-only view raises
   ``TypeError``;
@@ -28,10 +33,14 @@ shipped package step at the direct-upgrade floor
   and stays unrecorded, so the probe also pins the alternative branch the
   finding accepts.
 
-The module pull, lock refresh, and managed-wiring regeneration are stubbed:
-the probe is about the adoption record and the runtime seam, not the git
-subtree transport.  The contract preflight, the adoption recorder, the state
-write, and the project URLconf import are the real shipped paths.
+In the baseline and control fixtures the module pull, lock refresh, and
+managed-wiring regeneration are stubbed: those are about the adoption
+record and the runtime seam, not git subtree transport.  The pre-floor
+fixture's intermediate route instead pulls for real over synthetic split
+remotes through a project git URL rewrite (dependency sync, managed-
+wiring regeneration, and lockfile refresh remain stubbed seams).  The
+contract preflight, seal verification, adoption recording, state write,
+and project URLconf import are the real shipped paths throughout.
 """
 
 from __future__ import annotations
@@ -54,14 +63,25 @@ from django.test import RequestFactory
 from django.urls import clear_url_caches, re_path, resolve, set_urlconf
 
 from quickscale_cli.commands import _module_update, _module_update_guard
-from quickscale_cli.commands import contract_vintage as _contract_vintage
+from quickscale_cli.commands import _module_update_seal as _seal_module
 from quickscale_cli.commands._module_update import update
 from quickscale_core import __version__ as CORE_VERSION
 from quickscale_core.manifest import load_project_contract_vintage
 from quickscale_core.manifest.loader_sections import _parse_project_contract_vintage
+from quickscale_core.utils import git_tags as _git_tags
+from quickscale_core.utils.git_subtree import run_git_subtree_add
 
 from test_contract_vintage_enforcement import _write_declared_content_checks
 from quickscale_core.schema.state_schema import StateManager
+
+# Captured at import time, before suite fixtures stub the seal seams; the
+# pre-floor route below restores the real checks (as the sealed-update
+# probe in commands/ does) so its synthetic remotes are actually verified.
+_REAL_PREFLIGHT = _seal_module._preflight_update_seals
+_REAL_REMOTE_TREES = _seal_module._remote_trees
+_REAL_RESOLVE_REMOTE_TAG = _git_tags.resolve_remote_tag
+_REAL_MISSING_REQUIRED = _module_update._missing_required_module_error
+_REAL_DRIFT = _module_update_guard._collect_module_content_drift
 
 _MODULES = ("backups", "notifications")
 _PREFIX = "modules"
@@ -421,6 +441,226 @@ def _release_steps(tag: str = "0.90.0") -> tuple[Any, ...]:
     return tuple(_parse_project_contract_vintage(yaml.safe_load(text)).steps)
 
 
+def _write_split_remotes(
+    tmp_path: Path, *, floor: str
+) -> tuple[Path, Path, dict[str, str], dict[str, str]]:
+    """Bare canonical and mirror remotes for the intermediate route.
+
+    Each module carries an initial 0.89.0 commit, a sealed floor commit
+    (annotated ``splits/<module>-module/<floor>`` tag), and an advanced
+    commit on top.  The canonical bare's branch is the advanced tip;
+    the mirror bare's branch is reset to the sealed floor commit — the
+    operator mirror the documented route updates through once the
+    canonical splits have advanced past the floor seal.
+    """
+    canonical = tmp_path / "canonical.git"
+    mirror = tmp_path / "mirror.git"
+    for remote in (canonical, mirror):
+        subprocess.run(
+            ["git", "init", "-q", "--bare", str(remote)],
+            check=True,
+            capture_output=True,
+        )
+    initials: dict[str, str] = {}
+    targets: dict[str, str] = {}
+    for name in _MODULES:
+        work = tmp_path / f"work-{name}"
+        work.mkdir()
+        subprocess.run(["git", "init", "-q"], cwd=work, check=True, capture_output=True)
+        _git(work, "config", "user.name", "Test User")
+        _git(work, "config", "user.email", "test@example.invalid")
+        _git(work, "checkout", "-b", f"splits/{name}-module")
+        for version, content in (
+            ("0.89.0", "# old content\n"),
+            (floor, "# baseline content\n"),
+            (CORE_VERSION, "# advanced content\n"),
+        ):
+            (work / "module.yml").write_text(f'name: {name}\nversion: "{version}"\n')
+            (work / "pulled.py").write_text(content)
+            if version == floor:
+                # Manual targets inside this module's own source arrive
+                # with the pull, not as pre-update local edits: stage
+                # the tagged declaration's required fragments into the
+                # sealed target tree (only src/**/*.py; the manifest and
+                # project files stay the fixture's own above).
+                staging = tmp_path / f"staging-{name}" / _PREFIX / name
+                staging.mkdir(parents=True)
+                (staging / "module.yml").write_text(
+                    f'name: {name}\nversion: "{version}"\n'
+                )
+                (staging / "pulled.py").write_text(content)
+                _write_declared_content_checks(
+                    tmp_path / f"staging-{name}",
+                    package=_PACKAGE,
+                    modules=_MODULES,
+                    steps=_release_steps(floor),
+                )
+                for path in sorted(staging.rglob("*.py")):
+                    relative = path.relative_to(staging)
+                    if relative.parts[0] != "src":
+                        continue
+                    target = work / relative
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text(path.read_text())
+            (work / "pyproject.toml").write_text(
+                f'[project]\nname = "quickscale-module-{name}"\nversion = "{version}"\n'
+                'requires-python = ">=3.14,<3.15"\n\n'
+                '[tool.poetry.dependencies]\npython = ">=3.14,<3.15"\n'
+            )
+            migrations = work / "src" / f"quickscale_modules_{name}" / "migrations"
+            migrations.mkdir(parents=True, exist_ok=True)
+            (migrations / "__init__.py").write_text("")
+            (migrations / "0001_initial.py").write_text(
+                f"# applied migration content for {name}\n"
+            )
+            _git(work, "add", "-A")
+            _git(work, "commit", "-qm", f"{name} {version} content")
+            if version == "0.89.0":
+                initials[name] = _git(work, "rev-parse", "HEAD")
+            elif version == floor:
+                targets[name] = _git(work, "rev-parse", "HEAD")
+                _git(
+                    work,
+                    "tag",
+                    "-a",
+                    f"splits/{name}-module/{floor}",
+                    "-m",
+                    f"seal {name} {floor}",
+                )
+        advanced = _git(work, "rev-parse", "HEAD")
+        _git(
+            work,
+            "push",
+            "-q",
+            str(canonical),
+            f"refs/tags/splits/{name}-module/{floor}",
+        )
+        _git(
+            work,
+            "push",
+            "-q",
+            str(canonical),
+            f"{advanced}:refs/heads/splits/{name}-module",
+        )
+        _git(
+            work,
+            "push",
+            "-q",
+            str(mirror),
+            f"{advanced}:refs/heads/splits/{name}-module",
+            f"refs/tags/splits/{name}-module/{floor}",
+        )
+        # Reset the mirror branch with the documented operator command:
+        # the seal tags are annotated, so the branch must be pointed at
+        # the peeled tag commit, never the tag object itself.
+        _git(
+            mirror,
+            "update-ref",
+            f"refs/heads/splits/{name}-module",
+            f"refs/tags/splits/{name}-module/{floor}^{{commit}}",
+        )
+    return canonical, mirror, initials, targets
+
+
+def _write_pre_floor_route_project(
+    tmp_path: Path,
+    *,
+    remote: Path,
+    initials: dict[str, str],
+    floor: str,
+) -> Path:
+    """A 0.89.0 project with modules embedded by real subtree adds."""
+    project = tmp_path / "project-route"
+    project.mkdir()
+    package = project / _PACKAGE
+    settings_dir = package / "settings"
+    settings_dir.mkdir(parents=True)
+    (package / "__init__.py").write_text("")
+    (settings_dir / "__init__.py").write_text("")
+    (settings_dir / "production.py").write_text(_PRE_FIX_PRODUCTION_SETTINGS)
+    (package / "views.py").write_text(_USER_VIEWS)
+    (package / "urls_modules.py").write_text(_MANAGED_URLCONF)
+    (project / "pyproject.toml").write_text(
+        "[tool.poetry.dependencies]\n"
+        'python = "^3.14"\n'
+        f'quickscale-core = ">={floor},<0.91.0"\n'
+    )
+    (project / ".gitignore").write_text(".quickscale/*.lock\n")
+    (project / "quickscale.yml").write_text(
+        "\n".join(
+            [
+                'version: "1"',
+                "project:",
+                "  slug: probeapp",
+                "  package: probeapp",
+                "  theme: showcase_react",
+                "modules:",
+                *[f"  {name}: {{}}" for name in _MODULES],
+                "docker:",
+                "  start: false",
+                "",
+            ]
+        )
+    )
+    adopted = [step.id for step in _release_steps(floor) if step.minimum == "0.89.0"]
+    state_dir = project / ".quickscale"
+    state_dir.mkdir()
+    (state_dir / "state.yml").write_text(
+        yaml.dump(
+            {
+                "version": "1",
+                "project": {
+                    "slug": "probeapp",
+                    "package": _PACKAGE,
+                    "theme": "showcase_react",
+                    "project_contract": "0.89.0",
+                    "adopted_contract_steps": [*adopted, *_MODULE_VINTAGES],
+                    "created_at": "2025-01-01T00:00:00",
+                    "last_applied": "2025-01-01T00:00:00",
+                },
+                "modules": {
+                    name: {
+                        "name": name,
+                        "version": "0.89.0",
+                        "commit_sha": "c" * 40,
+                        "embedded_at": "2025-01-01T00:00:00",
+                        "prefix": f"{_PREFIX}/{name}",
+                        "branch": f"splits/{name}-module",
+                        "installed_at": "2025-01-01",
+                        "options": {},
+                    }
+                    for name in _MODULES
+                },
+                "managed_files": {},
+            },
+            sort_keys=False,
+        )
+    )
+    for command in (
+        ["init", "-q"],
+        ["config", "user.name", "Test User"],
+        ["config", "user.email", "test@example.invalid"],
+        ["add", "-A"],
+        ["commit", "-qm", "baseline"],
+    ):
+        _git(project, *command)
+    state_path = project / ".quickscale" / "state.yml"
+    state_document = yaml.safe_load(state_path.read_text())
+    for name in _MODULES:
+        run_git_subtree_add(
+            prefix=f"{_PREFIX}/{name}",
+            remote=str(remote),
+            branch=initials[name],
+            squash=True,
+            path=project,
+        )
+        state_document["modules"][name]["commit_sha"] = initials[name]
+    state_path.write_text(yaml.safe_dump(state_document, sort_keys=False))
+    _git(project, "add", "-A")
+    _git(project, "commit", "-qm", "embedded module baseline")
+    return project
+
+
 def test_pre_floor_project_is_refused_then_passes_candidate_preflight_at_baseline(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -440,47 +680,131 @@ def test_pre_floor_project_is_refused_then_passes_candidate_preflight_at_baselin
     assert state.project.project_contract == "0.89.0"
     assert _PACKAGE_STEP not in (state.project.adopted_contract_steps or ())
 
-    # The documented intermediate route, executed against release-bound
-    # inputs: the fixture's modules sit at release-matched 0.90.0 pins,
-    # every applicable manual target is materialized so its check
-    # verifies for real, and the requirements are the tagged 0.90.0
-    # release's own declared steps (parsed from its tree). The recording
-    # mechanism is the shipped confirmed-adoption recorder — the same
-    # code path the historical release used to record — driven directly
-    # here because module transport is stubbed in this probe and the
-    # candidate update rightly refuses non-candidate module versions.
-    # The recorder advances the ledger to the 0.90.0 baseline by
-    # recording verified steps, not by editing the recorded vintage.
+    # The documented intermediate route, exercised through the shipped
+    # update command against real synthetic split remotes: modules are
+    # embedded by real subtree adds at 0.89.0, every applicable manual
+    # target of the tagged 0.90.0 declaration is materialized and
+    # committed as an operator adopting that release would, and the
+    # update runs its real seal preflight, subtree pull, and state
+    # write.  The release identity is substituted from the tagged tree
+    # (running version and declared steps, no floor) because this
+    # candidate tree's update rightly refuses non-candidate module
+    # versions; transport, seal verification, pull, and recording are
+    # the shipped paths, not rewrites of module or ledger state.  The
+    # canonical split branches have advanced past the sealed floor
+    # tags, so the historical seal refuses there; the mirror whose
+    # branches are reset to the sealed tags is the documented route
+    # that still works, and the same command succeeds through it.
     floor = load_project_contract_vintage().direct_upgrade_floor
     assert floor is not None
-    state_path = project / ".quickscale" / "state.yml"
-    document = yaml.safe_load(state_path.read_text())
-    for module_document in document["modules"].values():
-        module_document["version"] = floor
-    state_path.write_text(yaml.dump(document, sort_keys=False))
-    for module_name in _MODULES:
-        (project / _PREFIX / module_name / "module.yml").write_text(
-            f'name: {module_name}\nversion: "{floor}"\n'
+    tagged_steps = _release_steps(floor)
+    canonical, mirror, initials, targets = _write_split_remotes(tmp_path, floor=floor)
+    project = _write_pre_floor_route_project(
+        tmp_path, remote=canonical, initials=initials, floor=floor
+    )
+    pulled_path = project / _PREFIX / "backups" / "pulled.py"
+    assert pulled_path.read_text() == "# old content\n"
+    # Only project-owned targets are adopted by hand before the update;
+    # targets inside embedded module source arrive with the pull (the
+    # sealed target trees above already carry them), so materializing
+    # them here would be the local module edit the drift guard refuses.
+    project_steps = tuple(
+        step
+        for step in tagged_steps
+        if step.content_check is None
+        or all(
+            not target.path.startswith("modules/")
+            for target in step.content_check.targets
         )
+    )
     _write_declared_content_checks(
-        project, package=_PACKAGE, modules=_MODULES, steps=_release_steps(floor)
+        project, package=_PACKAGE, modules=_MODULES, steps=project_steps
     )
     _git(project, "add", "-A")
     _git(project, "commit", "-qm", "materialize 0.90 adoption targets")
-    state = StateManager(project).load()
-    assert state is not None
-    with patch(
-        "quickscale_cli.commands.contract_vintage.load_declared_project_steps",
-        return_value=_release_steps(floor),
-    ):
-        recorded = _contract_vintage.record_contract_adoption(state, project)
-    assert recorded == floor
+
+    monkeypatch.chdir(project)
+    monkeypatch.setattr(_seal_module, "_preflight_update_seals", _REAL_PREFLIGHT)
+    monkeypatch.setattr(_seal_module, "_remote_trees", _REAL_REMOTE_TREES)
+    monkeypatch.setattr(
+        "quickscale_core.utils.git_tags.resolve_remote_tag",
+        _REAL_RESOLVE_REMOTE_TAG,
+    )
+    monkeypatch.setattr(
+        _module_update, "_missing_required_module_error", _REAL_MISSING_REQUIRED
+    )
+    monkeypatch.setattr(
+        _module_update_guard, "_collect_module_content_drift", _REAL_DRIFT
+    )
+
+    def _invoke_historical_update(remote: Path):
+        # Route the hardcoded remote URL at this fixture remote through
+        # project-scoped git configuration — the operator mechanism the
+        # guides document — never by patching the CLI's remote constant.
+        existing = subprocess.run(
+            ["git", "config", "--get-regexp", r"^url\..*\.insteadof$"],
+            cwd=project,
+            capture_output=True,
+            text=True,
+            check=False,
+        ).stdout
+        for line in existing.splitlines():
+            _git(project, "config", "--unset", line.split("=", 1)[0].split(" ", 1)[0])
+        _git(
+            project,
+            "config",
+            f"url.{remote}.insteadOf",
+            _module_update._MODULE_UPDATE_REMOTE,
+        )
+        with (
+            patch(
+                "quickscale_cli.commands.contract_vintage.load_declared_project_steps",
+                return_value=tagged_steps,
+            ),
+            patch(
+                "quickscale_cli.commands.contract_vintage.load_direct_upgrade_floor",
+                return_value=None,
+            ),
+            patch(
+                "quickscale_cli.commands._contract_vintage_support.load_direct_upgrade_floor",
+                return_value=None,
+            ),
+            patch("quickscale_core.__version__", floor),
+            patch("quickscale_core.manifest.loader._core_version", floor),
+            patch(
+                "quickscale_cli.commands._module_embed._sync_module_dependencies",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._module_update_io._regenerate_and_record_managed_wiring",
+                return_value=(True, "regenerated"),
+            ),
+            patch(
+                "quickscale_cli.commands._module_update_io._refresh_update_lockfile",
+                return_value=True,
+            ),
+            patch("click.confirm", return_value=True),
+        ):
+            return CliRunner().invoke(update, ["--no-preview", "--yes"])
+
+    result = _invoke_historical_update(canonical)
+    assert result.exit_code != 0, result.output
+    assert "moved away from sealed tag" in result.output
     assert pulled_path.read_text() == "# old content\n"
+    if _git(project, "status", "--porcelain"):
+        _git(project, "add", "-A")
+        _git(project, "commit", "-qm", "record verified 0.90 steps")
+
+    result = _invoke_historical_update(mirror)
+    assert result.exit_code == 0, result.output
+    assert pulled_path.read_text() == "# baseline content\n"
     state = StateManager(project).load()
     assert state is not None
     assert state.project.project_contract == floor
     assert state.modules["backups"].version == floor
     assert state.modules["notifications"].version == floor
+    assert state.modules["backups"].commit_sha == targets["backups"]
+    assert state.modules["notifications"].commit_sha == targets["notifications"]
 
     # The baseline the route recorded joins the direct path. Negative
     # control first: the shipped plain update preflight (current
@@ -499,7 +823,7 @@ def test_pre_floor_project_is_refused_then_passes_candidate_preflight_at_baselin
     # Satisfy the candidate gaps (core pin at the candidate release and
     # every running-declaration manual target materialized), commit the
     # edits clean as an operator would, and the same shipped plain
-    # preflight passes on the same recorder-produced ledger.
+    # preflight passes on the same route-produced ledger.
     pin_path = project / "pyproject.toml"
     pin_path.write_text(
         pin_path.read_text().replace(">=0.90.0,<0.91.0", ">=0.91.0,<0.92.0")

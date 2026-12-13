@@ -259,7 +259,29 @@ delivery (the evidence owner for this floor). A project recorded below `0.90.0` 
 to reach the baseline first, instead of a step list: adopt the `0.90.0` release's contract
 steps with that release (see the [v0.90.0 release notes](../releases/release-v0.90.0.md)), or take the
 maintainer [migration-procedure route](project_migration_procedure.md#2-choose-the-route) for an
-older donor, then re-run the command to upgrade directly. No flag on this release — plain,
+older donor, then re-run the command to upgrade directly. When the canonical module splits have
+advanced past `0.90.0`, that release's update seal refuses the moved branches by design; update
+through a local mirror instead. The unmodified `0.90.0` CLI hard-codes the canonical remote URL,
+so point the project's git configuration at the mirror for that one run (the acceptance probe
+exercises exactly this routing end to end):
+
+```bash
+git clone --bare https://github.com/Experto-AI/quickscale.git quickscale-mirror.git
+for m in <each installed module>; do
+  git -C quickscale-mirror.git update-ref \
+    refs/heads/splits/$m-module "refs/tags/splits/$m-module/0.90.0^{commit}"
+done
+git -C <project> config \
+  url."<absolute path to quickscale-mirror.git>".insteadOf \
+  https://github.com/Experto-AI/quickscale.git
+# Install the 0.90.0 CLI, adopt its contract steps (see its release notes),
+# then run `quickscale update` in <project>.
+git -C <project> config --unset \
+  url."<absolute path to quickscale-mirror.git>".insteadOf
+```
+
+Remove the rewrite before updating with the current release, so the candidate update uses the
+canonical remote again. No flag on this release — plain,
 `--acknowledge-contract-vintage`, or `--confirm-contract-adoption` — bypasses the floor;
 confirmed adoption applies at or after the floor. At or
 after the floor, the active predicates being retired are the 79 generated-project steps first
