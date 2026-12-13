@@ -108,13 +108,28 @@ class _BlogImageFieldFile(ImageFieldFile):
     receives only the instance and the client filename.  This hook has the
     bytes, so it records the format for the filename builders to map; an upload
     Pillow cannot read records ``None`` and is stored as ``.bin``.
+
+    It also records the name storage returned for the write, once that write
+    returns.  The media upload service compensates a definitely failed row
+    insert by deleting exactly that allocated object, so the recorded name is
+    the only identity a failed attempt may delete; a storage write that never
+    returned leaves it ``None``.
     """
 
     _validated_image_format: str | None = None
+    _stored_name: str | None = None
 
     def save(self, name: str, content: Any, save: bool = True) -> None:
         self._validated_image_format = _content_image_format(content)
         super().save(name, content, save=save)
+        self._stored_name = self.name
+        # ``FieldFile.save`` leaves the stored name string on the instance, so
+        # the next attribute access wraps it in a fresh ``FieldFile``; record
+        # the allocated name there too, where the upload service reads it
+        # after a failed insert.
+        stored_file = getattr(self.instance, self.field.attname, None)
+        if stored_file is not None and stored_file is not self:
+            stored_file._stored_name = self.name
 
 
 class BlogImageField(models.ImageField):
