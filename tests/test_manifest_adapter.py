@@ -676,3 +676,170 @@ class TestCloudUploadKeyUniqueness:
 
         assert saved == "a.b"
         assert storage.payloads == {saved: b"payload"}
+
+    def test_save_is_conditional_and_surfaces_file_exists(self) -> None:
+        """The real SDK put carries IfNoneMatch; a 412 becomes FileExistsError.
+
+        Only the provider response is stubbed (botocore Stubber on the real
+        client): parameter validation and serialization run for real, so a
+        precondition the installed SDK cannot send fails here instead of in
+        production. The conditional put is what makes this backend's _save
+        unable to replace an occupied key even if a caller's allocation
+        lock was lost before the write landed.
+        """
+        pytest.importorskip("storages.backends.s3")
+        from datetime import datetime, timezone
+
+        from botocore.stub import ANY, Stubber
+        from django.core.files.base import ContentFile
+
+        from quickscale_modules_storage._backends import UniqueKeyS3Storage
+
+        spec = _storage_manifest_adapter(
+            {
+                "backend": "s3",
+                "public_base_url": _PUBLIC_MEDIA_BASE,
+                "bucket_name": "bucket",
+            }
+        )
+        options = spec.settings["STORAGES"]["default"]["OPTIONS"]
+        storage = UniqueKeyS3Storage(**options)
+        storage.endpoint_url = "https://s3.amazonaws.com"
+        storage.region_name = "us-east-1"
+        assert storage.guarantees_no_overwrite is True
+
+        key = "org/abc/blog/uploads/blob.bin"
+        expected_params = {
+            "Bucket": "bucket",
+            "Key": key,
+            "Body": ANY,
+            "ContentType": ANY,
+            "IfNoneMatch": "*",
+        }
+        client = storage.bucket.meta.client
+        with Stubber(client) as stubber:
+            stubber.add_response(
+                "put_object",
+                {"ETag": '"etag-1"'},
+                expected_params=expected_params,
+            )
+            stubber.add_response(
+                "head_object",
+                {
+                    "ETag": '"etag-1"',
+                    "LastModified": datetime(2026, 12, 13, 12, 0, tzinfo=timezone.utc),
+                    "ContentLength": 7,
+                    "ContentType": "application/octet-stream",
+                },
+            )
+            saved = storage._save(key, ContentFile(b"payload"))
+            assert saved == key
+
+            stubber.add_client_error(
+                "put_object",
+                http_status_code=412,
+                service_error_code="PreconditionFailed",
+                expected_params=expected_params,
+            )
+            with pytest.raises(FileExistsError):
+                storage._save(key, ContentFile(b"payload"))
+
+            # The recorded incarnation binds the cleanup delete: a 412 (the
+            # object was replaced or already deleted after a lost reply)
+            # is a silent no-op, and the next delete falls back to the
+            # parent's unconditional form.
+            stubber.add_client_error(
+                "delete_object",
+                http_status_code=412,
+                service_error_code="PreconditionFailed",
+                expected_params={
+                    "Bucket": "bucket",
+                    "Key": key,
+                    "IfMatch": '"etag-1"',
+                    "IfMatchLastModifiedTime": ANY,
+                },
+            )
+            storage.delete(key)
+
+            stubber.add_response(
+                "delete_object",
+                {},
+                expected_params={"Bucket": "bucket", "Key": key},
+            )
+            storage.delete(key)
+
+    def test_large_content_keeps_the_managed_transfer_path(self) -> None:
+        """Beyond the conditional-put ceiling, _save delegates to the parent.
+
+        Oversized general writes keep the parent's multipart-capable
+        managed transfer (no direct put); callers needing the no-overwrite
+        guarantee refuse oversized content themselves (blog uploads are
+        size-capped far below this ceiling).
+        """
+        pytest.importorskip("storages.backends.s3")
+        from django.core.files.base import ContentFile
+
+        from quickscale_modules_storage._backends import UniqueKeyS3Storage
+
+        calls: list[str] = []
+
+        class _FakeObject:
+            def put(self, **kwargs: Any) -> dict[str, Any]:
+                calls.append("put")
+                return {}
+
+            def upload_fileobj(self, content: Any, **kwargs: Any) -> None:
+                calls.append("upload_fileobj")
+
+        class _FakeBucket:
+            def Object(self, name: str) -> _FakeObject:
+                return _FakeObject()
+
+        class _Storage(UniqueKeyS3Storage):
+            @property
+            def bucket(self) -> _FakeBucket:
+                return _FakeBucket()
+
+        class _HugeContent:
+            def __init__(self, size: int) -> None:
+                self._size = size
+                self._pos = 0
+
+            def seekable(self) -> bool:
+                return True
+
+            def tell(self) -> int:
+                return self._pos
+
+            def seek(self, offset: int, whence: int = 0) -> int:
+                if whence == 2:
+                    self._pos = self._size + offset
+                elif whence == 1:
+                    self._pos += offset
+                else:
+                    self._pos = offset
+                return self._pos
+
+            def read(self, size: int = -1) -> bytes:
+                return b""
+
+        spec = _storage_manifest_adapter(
+            {
+                "backend": "s3",
+                "public_base_url": _PUBLIC_MEDIA_BASE,
+                "bucket_name": "bucket",
+            }
+        )
+        options = spec.settings["STORAGES"]["default"]["OPTIONS"]
+        storage = _Storage(**options)
+        huge = _HugeContent(storage.conditional_put_max_bytes + 1)
+        assert storage._save("org/abc/blog/uploads/big.bin", huge) == (
+            "org/abc/blog/uploads/big.bin"
+        )
+        assert calls == ["upload_fileobj"]
+
+        calls.clear()
+        assert storage._save("org/abc/blog/uploads/small.bin", ContentFile(b"x")) == (
+            "org/abc/blog/uploads/small.bin"
+        )
+        assert calls == ["put"]
