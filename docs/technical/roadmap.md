@@ -201,13 +201,13 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA514 | Use named apply descriptors for the remaining stages | 3 | — | Optional |
 | QST23 | Recover ambiguous Railway deploy submission after interrupted apply | 3 | SA514 | Optional |
 | SA573 | Re-verify post-release update delivery on migrated vintages | 1 | — | Optional |
+| QST25 | Settle wheelhouse-free update recovery at both crash points | 1 | SA573 | Optional |
 | SA488 | Retire active checks older than the migrated v0.90 baseline | 1 | SA573 | Optional |
 | SA522 | Separate artifact validation from restore ownership | 3 | — | Optional |
 | SA519 | Use a single owned outcome for scheduled snapshot capture | 3 | SA522 | Optional |
 | SA523 | Rehearse exclusive backup maintenance and interrupted cleanup | 3 | SA522 | Optional |
 | SA524 | Enforce exclusive maintenance for prune, pins and restore sources | 3 | SA523 | Optional |
 | SA525 | Publish verification reports without losing history | 3 | SA522 | Optional |
-| SA531 | Render Forms field feedback and required state through the kit | 4 | — | Optional |
 | SA532 | Bound Forms retention work by batch | 4 | — | Optional |
 | SA533 | Preserve analytics request policy in Forms adapters | 4 | — | Optional |
 | SA534 | Validate CRM nested notes before merging parent context | 4 | — | Optional |
@@ -222,7 +222,7 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA553 | Bound discarded browser report work | 1 | SA552 | Optional |
 | SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 4 | SA539, SA551 | Optional |
 | SA555 | Use the kit controls for VIEW-AS | 2 | SA573 | Optional |
-| SA564 | Check post-redirect-get at its shared behavior boundary | 4 | SA531 | Optional |
+| SA564 | Check post-redirect-get at its shared behavior boundary | 4 | — | Optional |
 | SA567 | Classify Social public pages in both runtime modes | 4 | SA573 | Optional |
 | SA568 | Give account paths one effective owner | 2 | SA573 | Optional |
 | SA527 | Scope profile saves to user-editable fields | 2 | SA568 | Optional |
@@ -238,7 +238,6 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA618 | Keep a project app's applied migrations through the website migration | 1 | — | Optional |
 | QST18 | Key contract steps by release version | 1 | SA488 | Optional |
 | QST19 | Replace the history-walking vintage gate with diff checks | 1 | QST18 | Optional |
-| QST15 | Speed up module seal and status checks | 2 | — | Optional |
 | QST22 | Give each published package a PyPI-ready README | 2 | — | Optional |
 | QST20 | Add one make target per validation tier | 2 | — | Optional |
 | QST21 | Point the intake and docs at the tier targets and delete `release-gate` | 2 | QST20 | Optional |
@@ -258,26 +257,26 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | — | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
-| 2 | — | — | QST15 → QST20 → SA555 → SA568 → SA527 → SA536 → QST21 → QST22 |
+| 1 | — | — | SA573 → SA488 → QST25 → SA551 → SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
+| 2 | — | — | QST20 → QST22 → SA555 → SA568 → SA527 → SA536 → QST21 |
 | 3 | — | — | SA514 → QST23 → SA489 → SA522 → SA519 → SA523 → SA524 → SA525 |
-| 4 | — | — | SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
+| 4 | — | — | SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA573 → SA488 … QST19
-Track 2: — ► — ► QST15 → QST20 … QST22
+Track 2: — ► — ► QST20 → QST22 … QST21
 Track 3: — ► — ► SA514 → QST23 … SA525
-Track 4: — ► — ► SA531 → SA532 … SA616
+Track 4: — ► — ► SA532 → SA533 … SA616
 Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA573 | in progress in `quickscale-wt-track1` (2 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 2 | QST15 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 1 | SA573 | in progress in `quickscale-wt-track1` (5 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 2 | QST20 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA514 | in progress in `quickscale-wt-track3` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 4 | SA531 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA532 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 
 ### Audit integration and sizing
@@ -294,7 +293,7 @@ The `restore-source-evidence-unbound` watch stays under Deferred and monitored. 
 finding can share the same task when it has the same owner and proof. SA478 keeps the three rule
 37 exception retirements. Coherence `module-runtime-step-help-text` stays exempt: it predates the runtime-adoption rule.
 
-SA531 consumes the fired `kit-form-markup-two-sources` watch and SA570 the fired
+SA531 consumed the fired `kit-form-markup-two-sources` watch and SA570 the fired
 `ui-contract-not-kit-surface-bound` watch. Other watches follow their recorded triggers. Coherence gaps
 without a demonstrated defect, unverified historical IDs, and source-only package concerns
 remain verification scope with SA476 as applicable.
@@ -383,7 +382,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   **Files** `project_contract.yml` schema/loader, the core and CLI adoption readers, upgrade
   guidance and focused tests. Leave `scripts/check_project_contract_vintage.py` and
   `scripts/_vintage_*.py` unchanged: QST19 replaces that gate.
-  **Acceptance** Rerun SA573’s two migrated-v0.90 upgrade fixtures with the new floor in effect.
+  **Acceptance** Rerun SA573’s two migrated-v0.90 upgrade fixtures ([evidence and recreation commands](../planning/sa573-post-release-update-evidence.md)) with the new floor in effect.
   A pre-floor fixture receives a clear intermediate-path instruction. Exercise that documented
   path from a representative v0.89 fixture. Current applicable checks still reject missing
   adoption and the historical evidence remains readable. **Decision** D14.
@@ -407,14 +406,26 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   **Progress (2026-12-12):** bounded slice delivered — two-shape migrated-fixture sealed-update
   probe and interim evidence in [sa573-post-release-update-evidence.md](../planning/sa573-post-release-update-evidence.md)
   on product base `4ae563e5e` plus the probe identified in that record. Task stays open.
-  **Closure criteria:** the remainder in that evidence record — disposable copies of both sites
-  with overlays, real 0.90.0 seals updated to a locally sealed v91 candidate carrying one throwaway
-  served marker (orgs, the only changed shared module, is 404 in both sites' solo mode), repin/lock
-  and wiring regeneration, Compose redeploy (never Railway) serving the marker, ownership
-  comparison, status with no managed drift beyond its pre-update baseline, and recorded
-  recreation commands. Published-seal transport is release-time work, not this task.
-  **Resume:** read the evidence record first. First check whether the 0.91 version-stamp red in
-  `test_generation_wheelhouse` breaks the candidate-wheel lock refresh; if so, fix it first.
+  **Progress (2026-12-13):** remainder executed on disposable copies of both live sites —
+  locally sealed v91 candidate with throwaway orgs banner marker, real sealed updates
+  (repin/lock, wiring regeneration), Compose redeploys serving the marker, status and
+  ownership proof recorded in [sa573-post-release-update-evidence.md](../planning/sa573-post-release-update-evidence.md).
+  Checkpoint `19c9cac5e3469eeea3ddcd8964c4c461e09bb281` on `wt-track1`, not merged, red:
+  4 pre-existing failures also on base (all other focused controls green). Two delivery
+  cycles ended without a clean review round.
+  **Triage (2026-12-13, user decision):** keep (1) and (3), defer (2) to QST25; this is the
+  one remaining cycle, for the kept criteria only (checkpoint pending items 1–3; item 4 → QST25).
+  **Closure criteria:** (1) one per-distribution artifact decision governs every write: module
+  writers must not copy a root-rejected candidate, spec/absent root entries must not overwrite a
+  module-pinned same-name artifact (refuse byte conflicts before any copy), and both mixed-pin
+  orderings settle on one artifact or refuse before any change; (3) completed-set proof uses the
+  effective nested-first layout exactly as staging does. Published-seal transport remains release-time.
+  **Resume:** Read `git log -1 19c9cac5e3469eeea3ddcd8964c4c461e09bb281` first. The next
+  delivery reviews `9bfca318f..HEAD` as one delta, checkpoint included.
+
+- [ ] **QST25 — Settle wheelhouse-free update recovery at both crash points. Tier 2-full, Track 1.**
+  After release. **Threat model:** `quickscale update` killed at either journal crash point, then the same operator re-runs without a wheelhouse; no other actor.
+  **Scope/acceptance:** recovery settles coherently or refuses with the journal retained at both crash points; resume accepts a wheelhouse wheel only when it reproduces the live receipted wheel's exact digest (intent A superseded by live B never accepts A). **Files** `quickscale_cli/src/quickscale_cli/commands/_module_update_wheel_cache.py`, `_module_update_io.py`, `quickscale_cli/tests/commands/test_update_journal.py`. **Dependencies** SA573. **Gate** Task tier. why → SA573 triage 2026-12-13: criterion (2) deferred
 
 - [ ] **SA551 — Cache full-page and fragment responses by their actual variants. Tier 2-fast, Track 1.**
   After release. **Ownership** kit htmx and cache helpers. **Scope and acceptance** Vary on every
@@ -683,24 +694,7 @@ current release file.
 
 #### Release tooling
 
-- [ ] **QST15 — Speed up module seal and status checks. Tier 2-full, Track 2.**
-  After release. **Problem** Each module's `git subtree split --ignore-joins` takes about 70s
-  (measured 2026-12-04 on the `0.90.0` candidate). `make seal-modules` splits all twelve modules
-  serially to seal, then splits them again for its trailing status (about 28 minutes), and a later
-  `make seal-status` repeats the pass. **Scope** (1) Run the per-module splits in parallel; the
-  modules are independent. (2) Cache split SHAs keyed by source commit and module prefix, so the
-  status pass inside `seal-modules` and later `seal-status`/`publish-module-status` runs on the
-  same commit reuse them. (3) Read the split branches and seal tags with one `ls-remote` instead
-  of two calls per module (small gain). Keep sealing fail-closed: a cached or batched value must
-  never replace the post-push verification, and output stays in module order. **Files**
-  `scripts/_publish_module_git.py`, `_publish_module_seal.py`, `_publish_module_status.py`, their
-  tests (`scripts/test_publish_module*.py`) and the publish procedure if the commands change.
-  **Acceptance** Split SHAs and seal states equal the serial uncached results; a cache entry for a
-  different commit is not reused; `seal-modules` plus `seal-status` on an unchanged commit runs in a
-  few minutes; the publish-module tests pass. **Dependencies** none (QST7's purpose renames are
-  on `v91`). **Sizing** Release tooling only. **Gate** Release tier (release-build
-  tooling).
-  why → Phase 5 seal took about 28 minutes on 0.90.0
+- [x] **QST15 — Speed up module seal and status checks. Tier 2-full, Track 2.**
 
 - [ ] **QST22 — Give each published package a PyPI-ready README. Tier 2-fast, Track 2.**
   After release. **Problem** PyPI renders each distribution's `readme` as its project page, and
@@ -995,11 +989,7 @@ against its integration branch and by inspecting its working tree.
 
 - [x] **SA530 — Validate Forms answers through the scalar field contract. Tier 2-full, Track 4.**
 
-- [ ] **SA531 — Render Forms field feedback and required state through the kit. Tier 2-full, Track 4.**
-  After release. **Ownership** Forms field template and kit control attributes. **Scope and
-  acceptance** Share the help, error and required attributes with kit rendering. Exercise all
-  configurable controls with keyboard, grouping and browser/server validation.
-  **Audit** T `forms-configurable-fields-accessible-feedback` `forms-required-control-semantics` arch `kit-form-markup-two-sources`. **Dependencies** none.
+- [x] **SA531 — Render Forms field feedback and required state through the kit. Tier 2-full, Track 4.**
 
 - [ ] **SA532 — Bound Forms retention work by batch. Tier 2-fast, Track 4.**
   After release. **Ownership** Forms retention command helper. **Scope and acceptance** Use an owned
@@ -1079,7 +1069,7 @@ against its integration branch and by inspecting its working tree.
   After release. **Ownership** module convention tests and successful HTML POST cases. **Scope and
   acceptance** Discover eligible HTML POST successes, accept redirects, reject rendering directly
   after success and retain deliberate error responses.
-  **Audit** `post-redirect-get`. **Dependencies** SA531.
+  **Audit** `post-redirect-get`. **Dependencies** none.
   List eligible HTML command paths, how each indicates successful persistence, and
   intentional direct-response exceptions. Include an accepted redirect, an intended error,
   and a rejecting direct render after confirmed success.
@@ -1290,6 +1280,8 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The coverage policy reports `_purge_authority_events.py`, `_purge_authority_files.py` and `_purge_authority_journal.py` below the per-file floor; the same percentages are present on `v91`. (found in QST7)
 - The module-seal check reports backups, billing, crm, forms and orgs stale against the `0.90.0` tags; the module trees and split inputs are identical on `v91`. (found in QST7)
 - Rerun one migrated-site fixture update against the published 0.91 seals on the canonical remote once the v0.91 publication pushes them; SA573 proves delivery from a locally sealed candidate only. (found in SA573)
+- Both migrated sites still owe manual adoption of the `merged-ignore-and-redaction-resolution` and `posthog-frontend-sdk-refresh-2026-12` contract steps; a sealed update records the other 0.91 steps and names these two as outstanding. (found in SA573)
+- `quickscale status` reports legacy-config version drift (the `.quickscale/config.yml` mirror at the old module version vs `state.yml`) after a sealed update until the legacy mirror is refreshed, and superseded wheels stay tracked in `.quickscale/wheels` after a repin. (found in SA573)
 - The generated core E2E harness failed once on a JavaScript error at `/accounts/login/` and passed alone on retry; the base `v91` core run passed alone. (found in QST7)
 - `quickscale update` records `informational` contract steps (here the 2026-12-09 CI action pins and
   the React lockfile advisories) as adopted without any site file changing; both sites still had the
@@ -1354,6 +1346,8 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The orgs throttle-inventory test pins the Forms `submit_public_form` resolver call at
   `services.py:228`, while the scalar-field delivery moved it to line 254; the pin fails
   identically on `v91` until the owning orgs test is updated. (found in SA529)
+- Forms presets set `layout_hint` (`half_left`/`half_right`) and the schema exposes it, but the
+  form page template never reads it, so fields always stack full-width. (found in SA531)
 
 **Additional activation watches.** Promote automated restore fencing only through the writer
 authority fencing watch, with successful archive, migration and replay drills and separate
