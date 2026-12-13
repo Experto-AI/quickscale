@@ -448,8 +448,24 @@ def _field_rows(
     """
     submitted_values = submitted if submitted is not None else {}
     field_errors = errors or {}
+    fields = list(form.fields.filter(is_active=True).order_by("order"))
+    # Reserve every control id first: a field named ``email_helptext``
+    # owns the control id ``id_email_helptext``, which must not double as
+    # the ``email`` field's help element id.
+    reserved_ids = {f"id_{field.name}" for field in fields}
+    allocated_ids: set[str] = set()
+
+    def feedback_id(base: str) -> str:
+        candidate = base
+        suffix = 2
+        while candidate in reserved_ids or candidate in allocated_ids:
+            candidate = f"{base}_{suffix}"
+            suffix += 1
+        allocated_ids.add(candidate)
+        return candidate
+
     rows: list[dict[str, Any]] = []
-    for field in form.fields.filter(is_active=True).order_by("order"):
+    for field in fields:
         raw_value = submitted_values.get(field.name, "")
         value = raw_value if isinstance(raw_value, str) else ""
         options = []
@@ -464,15 +480,25 @@ def _field_rows(
                     "selected": option_value == value,
                 }
             )
+        errors_for_field = field_errors.get(field.name, [])
+        row_id = f"id_{field.name}"
+        # The kit renderer's stable feedback ids: help first, then errors,
+        # joined once here so every control branch names the same elements.
+        # Allocation skips any id another control already owns.
+        help_id = feedback_id(f"{row_id}_helptext") if field.help_text else ""
+        error_id = feedback_id(f"{row_id}_error") if errors_for_field else ""
         rows.append(
             {
                 "field": field,
-                "id": f"id_{field.name}",
+                "id": row_id,
+                "help_id": help_id,
+                "error_id": error_id,
+                "describedby": " ".join(part for part in (help_id, error_id) if part),
                 "value": value,
                 "input_type": _INPUT_TYPES.get(field.field_type, "text"),
                 "options": options,
-                "errors": field_errors.get(field.name, []),
-                "invalid": bool(field_errors.get(field.name)),
+                "errors": errors_for_field,
+                "invalid": bool(errors_for_field),
             }
         )
     return rows

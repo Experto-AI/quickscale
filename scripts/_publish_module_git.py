@@ -11,8 +11,11 @@ time, so a test's seam is the module that defines the name
 
 from __future__ import annotations
 
+import hashlib
+import os
 import re
 import shutil
+import tempfile
 from pathlib import Path
 
 import _publish_module_core as _core
@@ -134,6 +137,150 @@ def _get_local_split_sha(
         return None
     sha = result.stdout.strip().splitlines()[-1] if result.stdout.strip() else ""
     return sha if sha else None
+
+
+# ---------------------------------------------------------------------------
+# Split-SHA cache (read-only status only)
+# ---------------------------------------------------------------------------
+
+_SPLIT_CACHE_DIRNAME = "quickscale-split-cache"
+
+
+def resolve_head_commit(runner: GitRunner, *, repo_root: Path | None = None) -> str:
+    """Resolve HEAD through the trusted runner, rejecting ambiguous output."""
+    result = runner.run(
+        ["rev-parse", "HEAD"],
+        cwd=repo_root or _core._REPO_ROOT,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        raise GitError(f"Failed to resolve HEAD: {result.stderr}")
+    return _seal_sha(
+        result.stdout,
+        description="HEAD commit",
+        module="split-cache",
+        version="unknown",
+    )
+
+
+def resolve_split_cache_dir(
+    head_sha: str,
+    runner: GitRunner,
+    *,
+    repo_root: Path | None = None,
+) -> Path | None:
+    """
+    Return the per-commit split-cache directory, or ``None`` when unavailable.
+
+    The cache lives under the git common dir, so every worktree of this
+    repository shares entries keyed by the same source commit.  A failure to
+    resolve that directory disables caching; callers compute splits directly.
+    """
+    if not _SEAL_SHA_RE.fullmatch(head_sha):
+        return None
+    root = repo_root or _core._REPO_ROOT
+    try:
+        result = runner.run(
+            ["rev-parse", "--git-common-dir"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+        )
+    except OSError:
+        return None
+    if result.returncode != 0:
+        return None
+    lines = result.stdout.strip().splitlines()
+    if len(lines) != 1 or not lines[0].strip():
+        return None
+    common_dir = Path(lines[0].strip())
+    if not common_dir.is_absolute():
+        common_dir = root / common_dir
+    return common_dir / _SPLIT_CACHE_DIRNAME / head_sha
+
+
+def _split_cache_key(head_sha: str, module_path: str) -> str:
+    """Key a split cache entry by source commit, module prefix, and split mode."""
+    material = f"{head_sha}\0{module_path}\0ignore-joins"
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+
+def read_cached_split_sha(
+    cache_dir: Path,
+    head_sha: str,
+    module_path: str,
+    *,
+    runner: GitRunner,
+    repo_root: Path | None = None,
+) -> str | None:
+    """
+    Return the cached split SHA for one module only after tree verification.
+
+    The entry is accepted only when it names a commit whose tree equals
+    HEAD's tree for the module prefix, so a corrupt or stale entry degrades
+    to a fresh split instead of a wrong status.  The tree check proves
+    content identity, not split-commit identity: a hand-planted same-tree
+    commit in the trusted local cache directory would be accepted on
+    content alone.  This cache is never consulted by mutating publish/seal
+    paths or by post-push verification reads.
+    """
+    cache_file = cache_dir / _split_cache_key(head_sha, module_path)
+    try:
+        raw = cache_file.read_text(encoding="utf-8")
+    except OSError, UnicodeDecodeError:
+        return None
+    sha = raw.strip().lower()
+    if not _SEAL_SHA_RE.fullmatch(sha):
+        return None
+    try:
+        kind = runner.run(
+            ["cat-file", "-t", sha],
+            cwd=repo_root or _core._REPO_ROOT,
+            capture_output=True,
+            text=True,
+        )
+    except GitError, OSError:
+        return None
+    if kind.returncode != 0 or kind.stdout.strip() != "commit":
+        return None
+    try:
+        expected_tree = get_path_tree_sha(module_path, repo_root, runner=runner)
+        cached_tree = get_tree_sha(sha, repo_root, runner=runner)
+    except GitError, OSError:
+        return None
+    return sha if cached_tree == expected_tree else None
+
+
+def store_cached_split_sha(
+    cache_dir: Path,
+    head_sha: str,
+    module_path: str,
+    split_sha: str,
+) -> None:
+    """
+    Atomically store one computed split SHA in the per-commit cache.
+
+    Storing is best-effort: the split was already computed and reported, so
+    an unwritable cache warns and leaves later runs to recompute.
+    """
+    sha = split_sha.strip().lower()
+    if not _SEAL_SHA_RE.fullmatch(sha):
+        return
+    target = cache_dir / _split_cache_key(head_sha, module_path)
+    tmp_name: str | None = None
+    try:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(dir=cache_dir, prefix=".tmp-")
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(f"{sha}\n")
+        os.replace(tmp_name, target)
+        tmp_name = None
+    except OSError as exc:
+        _core._print_warning(f"Could not store split cache for {module_path}: {exc}")
+    finally:
+        if tmp_name is not None:
+            Path(tmp_name).unlink(missing_ok=True)
 
 
 def get_path_tree_sha(
