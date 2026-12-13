@@ -4468,6 +4468,62 @@ def test_wheel_output_proves_abandoned_intent_only_when_unreferenced(
     )
 
 
+def test_wheel_output_proves_uses_the_effective_nested_layout(
+    tmp_path: Path,
+) -> None:
+    """A shadowed flat pyproject cannot strand a set the nested layout completed."""
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "pyproject.toml").write_text("pin-old\n")
+    _git(project, "init", "-q")
+    _git(project, "config", "user.name", "Test User")
+    _git(project, "config", "user.email", "test@example.invalid")
+    _git(project, "add", "-A")
+    _git(project, "commit", "-qm", "baseline")
+    baseline = _git(project, "rev-parse", "HEAD")
+    candidate = "quickscale_core-0.90.0-py3-none-any.whl"
+    relative = f".quickscale/wheels/{candidate}"
+    journal_stub = SimpleNamespace(
+        pre_update_head=baseline, targets=(SimpleNamespace(name="backups"),)
+    )
+    intents = {relative: journal._digest_bytes(b"candidate")}
+    flat = project / "modules" / "backups" / "pyproject.toml"
+    flat.parent.mkdir(parents=True)
+    flat.write_text(
+        "[tool.poetry.dependencies]\n"
+        f'quickscale-core = {{path = "../../../.quickscale/wheels/{candidate}"}}\n'
+    )
+    nested = (
+        project
+        / "modules"
+        / "backups"
+        / "quickscale_modules"
+        / "backups"
+        / "pyproject.toml"
+    )
+    nested.parent.mkdir(parents=True)
+    nested.write_text(
+        '[tool.poetry.dependencies]\nquickscale-core = ">=0.91.0,<0.92.0"\n'
+    )
+    _git(project, "add", "-A")
+    _git(project, "commit", "-qm", "shadowed flat pin")
+    set_commit = _git(project, "rev-parse", "HEAD")
+    assert _module_update_helpers._wheel_output_proves(
+        project, {}, intents, relative, set_commit, journal_stub
+    )
+
+    nested.write_text(
+        "[tool.poetry.dependencies]\n"
+        f'quickscale-core = {{path = "../../../../.quickscale/wheels/{candidate}"}}\n'
+    )
+    _git(project, "add", "-A")
+    _git(project, "commit", "-qm", "effective nested pin")
+    set_commit = _git(project, "rev-parse", "HEAD")
+    assert not _module_update_helpers._wheel_output_proves(
+        project, {}, intents, relative, set_commit, journal_stub
+    )
+
+
 def test_unreproduced_journal_wheels_ignores_unpublished_intent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

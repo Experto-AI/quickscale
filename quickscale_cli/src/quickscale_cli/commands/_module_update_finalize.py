@@ -112,6 +112,7 @@ def _finalize_dependencies(
             project_path, path, content
         ),
         stage_dir=staging_root / "dependencies",
+        retry_command="quickscale update",
     )
     _record_update_outputs(project_path, state, targets)
     return synced

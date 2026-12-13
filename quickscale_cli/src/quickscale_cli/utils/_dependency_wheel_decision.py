@@ -160,3 +160,22 @@ def _accepted_lockstep_candidates(
                 candidate = None
         accepted[dependency_name] = candidate
     return accepted
+
+
+def _rejected_lockstep_candidates(
+    accepted_candidates: Mapping[str, Path | None],
+    wheelhouse: Path | None,
+) -> frozenset[str]:
+    """Return distributions whose present staged candidate was rejected.
+
+    A missing or ambiguous wheelhouse is not a rejection: those cases
+    keep the resolver's fail-hard behaviour.  Only exactly one staged
+    candidate that the per-distribution decision declined counts here.
+    """
+    return frozenset(
+        dependency_name
+        for dependency_name, candidate in accepted_candidates.items()
+        if candidate is None
+        and len(_dependency_write._wheelhouse_candidates(dependency_name, wheelhouse))
+        == 1
+    )

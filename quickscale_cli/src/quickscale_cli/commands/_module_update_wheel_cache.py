@@ -161,21 +161,32 @@ def _journal_wheel_refusal(project_path: Path, journal: Any) -> str | None:
 def _set_commit_references_wheel(
     project_path: Path, set_commit: str, journal: Any, filename: str
 ) -> bool:
-    """Return whether any pyproject at *set_commit* pins the named wheel file."""
-    targets = getattr(journal, "targets", ()) or ()
-    paths = ["pyproject.toml"]
-    for target in targets:
-        paths.append(f"modules/{target.name}/pyproject.toml")
-        paths.append(
-            f"modules/{target.name}/quickscale_modules/{target.name}/pyproject.toml"
-        )
-    for relative in paths:
-        shown = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+    """Return whether any effective pyproject at *set_commit* pins the wheel.
+
+    Staging resolves each module through the nested-first install path, so
+    the proof reads exactly that pyproject per module: the nested layout
+    when it exists at the set commit, otherwise the flat one.  A shadowed
+    flat pyproject naming an abandoned wheel must not strand the set.
+    """
+
+    def _show(relative: str) -> subprocess.CompletedProcess[bytes]:
+        return subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
             ["git", "show", f"{set_commit}:{relative}"],  # noqa: S607
             cwd=project_path,
             capture_output=True,
             check=False,
         )
+
+    shown_results = [_show("pyproject.toml")]
+    for target in getattr(journal, "targets", ()) or ():
+        nested = _show(
+            f"modules/{target.name}/quickscale_modules/{target.name}/pyproject.toml"
+        )
+        if nested.returncode == 0:
+            shown_results.append(nested)
+        else:
+            shown_results.append(_show(f"modules/{target.name}/pyproject.toml"))
+    for shown in shown_results:
         if shown.returncode != 0:
             continue
         try:

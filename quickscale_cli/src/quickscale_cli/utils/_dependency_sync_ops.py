@@ -20,6 +20,7 @@ import quickscale_cli.utils._dependency_write as _dependency_write
 from quickscale_cli.utils._dependency_wheel_decision import (
     _accepted_lockstep_candidates,
     _lockstep_spec_values,
+    _rejected_lockstep_candidates,
     _version_satisfies_bounded_pin,
     _wheel_distribution_version,
     _wheel_pin_files,
@@ -263,6 +264,71 @@ def sync_project_ui_dependency(
     return _sync_project_lockstep_dependency(project_path, "quickscale-ui", wheelhouse)
 
 
+def _refuse_same_name_wheel_byte_conflict(
+    dependency_name: str,
+    candidate: Path,
+    pinned_wheel_files: list[Path] | None,
+) -> None:
+    """Refuse copying a candidate whose bytes conflict with a same-name pin.
+
+    Copying into the wheel cache lands under the candidate's filename, so
+    different bytes under that name would overwrite an artifact another
+    pin already references.  Refusing before any copy keeps every pinned
+    artifact byte-identical.
+    """
+    if not pinned_wheel_files:
+        return
+    candidate_digest = hashlib.sha256(candidate.read_bytes()).hexdigest()
+    for pinned_file in pinned_wheel_files:
+        if pinned_file.name == candidate.name and (
+            hashlib.sha256(pinned_file.read_bytes()).hexdigest() != candidate_digest
+        ):
+            raise _dependency_io.DependencySyncError(
+                f"Conflicting {dependency_name} wheel bytes for "
+                f"{candidate.name}: the staged candidate differs from "
+                "a pinned artifact already in the wheel cache; align "
+                "the staged wheel with the pinned artifact and re-run."
+            )
+
+
+def _refuse_copied_wheel_byte_conflicts(
+    project_path: Path,
+    project_dependencies: Mapping[str, Any],
+    accepted_candidates: Mapping[str, Path | None],
+    wheel_pin_files: Mapping[str, list[Path]],
+    *,
+    repin_existing: bool,
+) -> None:
+    """Refuse every byte-conflicting candidate copy before the sync loop.
+
+    A copy lands under the candidate filename at the root wheel-pin,
+    spec/absent-root, or module-writer sites, in manifest order.
+    Checking only as each dependency resolves would publish an earlier
+    distribution's wheel before a later distribution's conflict
+    refuses, leaving a wheel the pins never adopted.  A candidate no
+    site copies — already pinned everywhere under its filename, or a
+    wheel pin in add-only mode — keeps the reuse/no-op settlement.
+    """
+    for dependency_name in ("quickscale-core", "quickscale-ui"):
+        candidate = accepted_candidates.get(dependency_name)
+        if candidate is None:
+            continue
+        root_value = project_dependencies.get(dependency_name)
+        if _dependency_write._is_existing_wheel_path_dependency(
+            project_path, root_value
+        ):
+            if not repin_existing:
+                continue
+            root_path = (
+                root_value.get("path", "") if isinstance(root_value, dict) else ""
+            )
+            if candidate.name == Path(str(root_path)).name:
+                continue
+        _refuse_same_name_wheel_byte_conflict(
+            dependency_name, candidate, wheel_pin_files.get(dependency_name)
+        )
+
+
 def _existing_wheel_repin_value(
     project_path: Path,
     dependency_name: str,
@@ -299,18 +365,10 @@ def _existing_wheel_repin_value(
         and candidate is not None
         and candidate.name != Path(str(current_value.get("path", ""))).name
     )
-    if supersedes and candidate is not None and pinned_wheel_files:
-        candidate_digest = hashlib.sha256(candidate.read_bytes()).hexdigest()
-        for pinned_file in pinned_wheel_files:
-            if pinned_file.name == candidate.name and (
-                hashlib.sha256(pinned_file.read_bytes()).hexdigest() != candidate_digest
-            ):
-                raise _dependency_io.DependencySyncError(
-                    f"Conflicting {dependency_name} wheel bytes for "
-                    f"{candidate.name}: the staged candidate differs from "
-                    "a pinned artifact already in the wheel cache; align "
-                    "the staged wheel with the pinned artifact and re-run."
-                )
+    if supersedes and candidate is not None:
+        _refuse_same_name_wheel_byte_conflict(
+            dependency_name, candidate, pinned_wheel_files
+        )
     if not supersedes:
         if (
             len(_dependency_write._wheelhouse_candidates(dependency_name, wheelhouse))
@@ -508,8 +566,16 @@ def sync_project_module_dependencies(
     wheel_pin_files = _wheel_pin_files(
         project_path, module_options_by_name, project_dependencies
     )
+    rejected_candidates = _rejected_lockstep_candidates(accepted_candidates, wheelhouse)
     _refuse_divergent_wheel_pins(
         wheel_pins, accepted_candidates, repin_existing=repin_existing
+    )
+    _refuse_copied_wheel_byte_conflicts(
+        project_path,
+        project_dependencies,
+        accepted_candidates,
+        wheel_pin_files,
+        repin_existing=repin_existing,
     )
 
     def _resolve_for(dependency_name: str) -> dict[str, str] | None:
@@ -525,6 +591,15 @@ def sync_project_module_dependencies(
             == 1
         ):
             return None
+        candidates = _dependency_write._wheelhouse_candidates(
+            dependency_name, wheelhouse
+        )
+        if len(candidates) == 1:
+            _refuse_same_name_wheel_byte_conflict(
+                dependency_name,
+                candidates[0],
+                wheel_pin_files.get(dependency_name),
+            )
         return _dependency_io._resolve_local_wheel_dependency(
             project_path,
             project_path,
@@ -707,6 +782,7 @@ def sync_project_module_dependencies(
         on_publish=on_publish,
         stage_dir=stage_dir,
         supersede_wheel_pins=repin_existing,
+        rejected_candidates=rejected_candidates,
     )
 
     return _dependency_io.ProjectDependencySyncResult(

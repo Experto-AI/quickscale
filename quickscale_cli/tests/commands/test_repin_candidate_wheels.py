@@ -434,6 +434,201 @@ def test_same_name_byte_conflict_refuses_before_copy(tmp_path, monkeypatch) -> N
     assert root_wheel in (project / "pyproject.toml").read_text()
 
 
+def test_root_spec_rejection_keeps_module_wheel_pin(tmp_path, monkeypatch) -> None:
+    """A root-rejected candidate never moves a module wheel pin that exists."""
+    existing = "quickscale_core-0.89.0-py3-none-any.whl"
+    candidate = "quickscale_core-0.90.0-py3-none-any.whl"
+    project = _make_project(tmp_path, {existing: b"old"})
+    (project / "pyproject.toml").write_text(_project_pyproject('">=0.91.0,<0.92.0"'))
+    _write_module(
+        project,
+        _module_pyproject(
+            f'{{path = "../../.quickscale/wheels/{existing}", develop = true}}'
+        ),
+    )
+    monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(_wheelhouse(tmp_path, candidate)))
+
+    result = sync_project_module_dependencies(
+        project, {"backups": {}}, repin_existing=True
+    )
+
+    assert result.updated_package_dependencies == []
+    assert (
+        'quickscale-core = ">=0.91.0,<0.92.0"'
+        in (project / "pyproject.toml").read_text()
+    )
+    assert not (project / ".quickscale" / "wheels" / candidate).exists()
+    module_content = (project / "modules" / "backups" / "pyproject.toml").read_text()
+    assert existing in module_content
+    assert candidate not in module_content
+
+
+def test_root_spec_rejection_keeps_module_spec_when_unresolvable(
+    tmp_path, monkeypatch
+) -> None:
+    """A root-rejected candidate never replaces an unresolvable module dep."""
+    candidate = "quickscale_core-0.90.0-py3-none-any.whl"
+    project = _make_project(tmp_path, {})
+    (project / "pyproject.toml").write_text(_project_pyproject('">=0.91.0,<0.92.0"'))
+    _write_module(
+        project,
+        _module_pyproject('{path = "../../quickscale_core", develop = true}'),
+    )
+    monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(_wheelhouse(tmp_path, candidate)))
+
+    sync_project_module_dependencies(project, {"backups": {}}, repin_existing=True)
+
+    assert not (project / ".quickscale" / "wheels" / candidate).exists()
+    module_content = (project / "modules" / "backups" / "pyproject.toml").read_text()
+    assert candidate not in module_content
+    assert 'quickscale-core = ">=0.91.0,<0.92.0"' in module_content
+
+
+def test_spec_root_byte_conflict_refuses_before_copy(tmp_path, monkeypatch) -> None:
+    """A spec-pinned root never overwrites a module-pinned same-name artifact."""
+    pinned = "quickscale_core-0.90.0-py3-none-any.whl"
+    project = _make_project(tmp_path, {pinned: b"module-original"})
+    (project / "pyproject.toml").write_text(_project_pyproject('">=0.90.0,<0.91.0"'))
+    _write_module(
+        project,
+        _module_pyproject(
+            f'{{path = "../../.quickscale/wheels/{pinned}", develop = true}}'
+        ),
+    )
+    monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(_wheelhouse(tmp_path, pinned)))
+
+    with pytest.raises(DependencySyncError, match="wheel bytes"):
+        sync_project_module_dependencies(project, {"backups": {}}, repin_existing=True)
+
+    pinned_path = project / ".quickscale" / "wheels" / pinned
+    assert pinned_path.read_bytes() == b"module-original"
+    assert (
+        'quickscale-core = ">=0.90.0,<0.91.0"'
+        in (project / "pyproject.toml").read_text()
+    )
+
+
+def test_absent_root_byte_conflict_refuses_before_copy(tmp_path, monkeypatch) -> None:
+    """An absent root entry never overwrites a module-pinned same-name artifact."""
+    pinned = "quickscale_core-0.90.0-py3-none-any.whl"
+    project = _make_project(tmp_path, {pinned: b"module-original"})
+    (project / "pyproject.toml").write_text(
+        '[tool.poetry.dependencies]\npython = "^3.14"\nDjango = "^6.0"\n'
+    )
+    _write_module(
+        project,
+        _module_pyproject(
+            f'{{path = "../../.quickscale/wheels/{pinned}", develop = true}}'
+        ),
+    )
+    monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(_wheelhouse(tmp_path, pinned)))
+
+    with pytest.raises(DependencySyncError, match="wheel bytes"):
+        sync_project_module_dependencies(project, {"backups": {}}, repin_existing=True)
+
+    pinned_path = project / ".quickscale" / "wheels" / pinned
+    assert pinned_path.read_bytes() == b"module-original"
+    assert "quickscale-core" not in (project / "pyproject.toml").read_text()
+
+
+def _two_distribution_fixture(tmp_path: Path, ui_root_entry: str | None) -> Path:
+    """A project whose core candidate publishes before its UI conflict is hit.
+
+    The manifest declares core before UI, so a lazy per-dependency byte
+    check would publish the core wheel and only then refuse the UI
+    same-name byte conflict.
+    """
+    core_old = "quickscale_core-0.90.0-py3-none-any.whl"
+    ui_pinned = "quickscale_ui-0.91.0-py3-none-any.whl"
+    project = _make_project(
+        tmp_path, {core_old: b"core-old", ui_pinned: b"ui-original"}
+    )
+    root_lines = [
+        "[tool.poetry.dependencies]",
+        'python = "^3.14"',
+        'Django = "^6.0"',
+        f'quickscale-core = {{path = ".quickscale/wheels/{core_old}"}}',
+    ]
+    if ui_root_entry is not None:
+        root_lines.append(f"quickscale-ui = {ui_root_entry}")
+    (project / "pyproject.toml").write_text("\n".join(root_lines) + "\n")
+    module_dir = project / "modules" / "backups"
+    module_dir.mkdir(parents=True)
+    manifest = (
+        'name: backups\nversion: "0.90.0"\ndependencies:\n'
+        "  - quickscale-core\n  - quickscale-ui\n"
+    )
+    (module_dir / "module.yml").write_text(manifest)
+    (module_dir / "pyproject.toml").write_text(
+        "[project]\n"
+        'name = "quickscale-module-backups"\n\n'
+        "[tool.poetry.dependencies]\n"
+        'python = "^3.14"\n'
+        'quickscale-core = ">=0.90.0,<0.92.0"\n'
+        f'quickscale-ui = {{path = "../../.quickscale/wheels/{ui_pinned}", develop = true}}\n'
+    )
+    wheelhouse = tmp_path / "wheelhouse"
+    wheelhouse.mkdir()
+    (wheelhouse / "quickscale_core-0.91.0-py3-none-any.whl").write_bytes(
+        b"core-candidate"
+    )
+    (wheelhouse / ui_pinned).write_bytes(b"ui-candidate")
+    return project
+
+
+def _assert_no_wheel_was_published(project: Path) -> None:
+    wheels = project / ".quickscale" / "wheels"
+    assert not (wheels / "quickscale_core-0.91.0-py3-none-any.whl").exists()
+    assert (
+        wheels / "quickscale_core-0.90.0-py3-none-any.whl"
+    ).read_bytes() == b"core-old"
+    assert (
+        wheels / "quickscale_ui-0.91.0-py3-none-any.whl"
+    ).read_bytes() == b"ui-original"
+
+
+def test_later_byte_conflict_refuses_before_any_copy_spec_root(
+    tmp_path, monkeypatch
+) -> None:
+    """A UI byte conflict refuses before the earlier core wheel publishes."""
+    project = _two_distribution_fixture(tmp_path, '">=0.91.0,<0.92.0"')
+    monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(tmp_path / "wheelhouse"))
+    root_before = (project / "pyproject.toml").read_text()
+    module_before = (project / "modules" / "backups" / "pyproject.toml").read_text()
+
+    with pytest.raises(
+        DependencySyncError, match="Conflicting quickscale-ui wheel bytes"
+    ):
+        sync_project_module_dependencies(project, {"backups": {}}, repin_existing=True)
+
+    _assert_no_wheel_was_published(project)
+    assert (project / "pyproject.toml").read_text() == root_before
+    assert (
+        project / "modules" / "backups" / "pyproject.toml"
+    ).read_text() == module_before
+
+
+def test_later_byte_conflict_refuses_before_any_copy_absent_root(
+    tmp_path, monkeypatch
+) -> None:
+    """An absent UI root entry refuses before the earlier core wheel publishes."""
+    project = _two_distribution_fixture(tmp_path, None)
+    monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(tmp_path / "wheelhouse"))
+    root_before = (project / "pyproject.toml").read_text()
+    module_before = (project / "modules" / "backups" / "pyproject.toml").read_text()
+
+    with pytest.raises(
+        DependencySyncError, match="Conflicting quickscale-ui wheel bytes"
+    ):
+        sync_project_module_dependencies(project, {"backups": {}}, repin_existing=True)
+
+    _assert_no_wheel_was_published(project)
+    assert (project / "pyproject.toml").read_text() == root_before
+    assert (
+        project / "modules" / "backups" / "pyproject.toml"
+    ).read_text() == module_before
+
+
 def test_module_wheel_pin_repins_to_newer_candidate(tmp_path, monkeypatch) -> None:
     """Embedded module pyprojects follow the candidate wheel, not the old pin."""
     existing = "quickscale_core-0.89.0-py3-none-any.whl"

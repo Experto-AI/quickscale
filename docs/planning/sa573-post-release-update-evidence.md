@@ -24,9 +24,10 @@ technique the v0.90 candidate rehearsal and the bounded-slice probe used.
 Published-seal transport on the canonical remote remains release-time work
 (the roadmap's pending lead), and Railway was not touched (operator gate).
 Independent review of the CLI delta found remaining defects in the repin
-and interrupted-recovery seams (see Open defects); SA573 stays open until
-they close, and the copy proof above is the operational evidence those
-fixes must preserve.
+and interrupted-recovery seams. The 2026-12-13 triage closed the repin and
+completed-set defects and deferred interrupted wheelhouse-free recovery to
+QST25 (see Review defects); the copy proof above is the operational
+evidence those fixes must preserve.
 
 ## Baseline shapes
 
@@ -293,29 +294,45 @@ healthy throughout.
    `>=0.90.0,<0.91.0` spec (failing on the base identically); they now
    derive the expectation from `QS_CORE_PIN`.
 
-### Open defects (review, 2026-12-13)
+### Review defects (2026-12-13 triage cycle)
 
-1. One artifact decision per distribution is not yet enforced on every
-   write: the module writer can still copy a candidate the root decision
-   rejected (root version spec, module wheel 0.89.0, candidate 0.90.0),
-   and a spec-pinned or absent root entry can still overwrite a
-   module-pinned same-name artifact with different candidate bytes.
-   Closure: thread the shared decision through the module writer and run
-   the byte-conflict check before every candidate copy; regress both
-   mixed-pin orderings and both root shapes (spec and absent).
-2. Interrupted recovery without a wheelhouse is not yet coherent at both
-   crash points (after wheel publication, after set staging), and the
+1. **Closed.** One artifact decision per distribution now governs every
+   write: the rejected dispositions derived from the shared
+   accepted-candidate decision are threaded through the module writer
+   (`_patch_module_path_dependencies` / `_build_path_dependency_overrides`),
+   so a candidate the root decision
+   rejected (root version spec, module wheel 0.89.0, candidate 0.90.0)
+   is never copied — an existing module pin is kept and an unresolvable
+   module dependency keeps its published spec. A spec-pinned or absent
+   root entry now runs the same-name byte-conflict digest check, and
+   every byte conflict involving a candidate that would be copied is
+   detected before the first wheel copy in the sync (a later
+   distribution's conflict never leaves an earlier distribution's
+   wheel published), so a candidate with different
+   bytes than a module-pinned artifact refuses instead of overwriting
+   it. Regressions:
+   `test_root_spec_rejection_keeps_module_wheel_pin`,
+   `test_root_spec_rejection_keeps_module_spec_when_unresolvable`,
+   `test_spec_root_byte_conflict_refuses_before_copy`,
+   `test_absent_root_byte_conflict_refuses_before_copy` and
+   `test_later_byte_conflict_refuses_before_any_copy_*` (both root
+   shapes) in `test_repin_candidate_wheels.py`, alongside the earlier
+   divergent-pin ordering regressions.
+2. **Deferred to QST25** by the 2026-12-13 user triage. Interrupted
+   recovery without a wheelhouse is not yet coherent at both crash
+   points (after wheel publication, after set staging), and the
    reproduction check accepts any historical receipt digest instead of
-   the live wheel's exact bytes. Closure: settle coherently or refuse
-   with the journal retained at both points, and require exact live
-   reproduction; regress an abandoned intent superseded by a second
-   publication under the same filename.
-3. Completed-set proof scans both module layouts by basename while
-   staging uses the effective nested-first install path, so a shadowed
-   flat pyproject naming an abandoned wheel strands a completed set.
-   Closure: resolve referenced wheels from effective pyprojects at the
-   set commit with the same precedence as staging; prove the shadowed
-   case clears and a real missing reference still refuses.
+   the live wheel's exact bytes. Closure (owned by QST25): settle
+   coherently or refuse with the journal retained at both points, and
+   require exact live reproduction; regress an abandoned intent
+   superseded by a second publication under the same filename.
+3. **Closed.** Completed-set proof now resolves referenced wheels from
+   the effective pyproject at the set commit with the same nested-first
+   precedence as staging (`_set_commit_references_wheel`): a shadowed
+   flat pyproject naming an abandoned wheel clears the proof, while an
+   effective nested reference still refuses it. Regression:
+   `test_wheel_output_proves_uses_the_effective_nested_layout` in
+   `test_update_journal.py`.
 
 ## Recreation commands
 

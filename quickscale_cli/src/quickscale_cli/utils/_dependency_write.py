@@ -610,6 +610,7 @@ def _build_path_dependency_overrides(
     stage_dir: Path | None = None,
     supersede_wheel_pins: bool = False,
     project_dependencies: Mapping[str, Any] | None = None,
+    rejected_candidates: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
     """Build replacement values for unresolvable path dependencies."""
     overrides: dict[str, Any] = {}
@@ -631,7 +632,7 @@ def _build_path_dependency_overrides(
                 if supersede_wheel_pins
                 else None
             )
-            if candidate is None:
+            if candidate is None or dep_name in rejected_candidates:
                 continue
             pinned_wheel = _pinned_wheel_file(
                 project_path, (project_dependencies or {}).get(dep_name)
@@ -679,18 +680,19 @@ def _build_path_dependency_overrides(
             }
             continue
 
-        local_wheel = _dependency_io._resolve_local_wheel_dependency(
-            project_path,
-            install_path,
-            dep_name,
-            wheelhouse,
-            stage_dir=stage_dir,
-            on_prepare=on_prepare,
-            on_publish=on_publish,
-        )
-        if local_wheel is not None:
-            overrides[dep_name] = local_wheel
-            continue
+        if dep_name not in rejected_candidates:
+            local_wheel = _dependency_io._resolve_local_wheel_dependency(
+                project_path,
+                install_path,
+                dep_name,
+                wheelhouse,
+                stage_dir=stage_dir,
+                on_prepare=on_prepare,
+                on_publish=on_publish,
+            )
+            if local_wheel is not None:
+                overrides[dep_name] = local_wheel
+                continue
 
         spec = _published_path_dependency_spec(dep_name)
         if spec:
@@ -730,6 +732,7 @@ def _patch_module_path_dependencies(
     on_publish: Callable[[Path, bytes], None] | None = None,
     stage_dir: Path | None = None,
     supersede_wheel_pins: bool = False,
+    rejected_candidates: frozenset[str] = frozenset(),
 ) -> None:
     """Replace unresolvable path deps in embedded module pyproject.toml files.
 
@@ -782,6 +785,7 @@ def _patch_module_path_dependencies(
             on_publish=on_publish,
             supersede_wheel_pins=supersede_wheel_pins,
             project_dependencies=current_project_dependencies,
+            rejected_candidates=rejected_candidates,
         )
         if overrides:
             _write_validated_toml(

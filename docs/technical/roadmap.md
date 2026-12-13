@@ -14,8 +14,9 @@
 
 1. Deliver the post-release work below on `v91`. Every task is Optional until the user records the
    v0.91 contents under Decisions locked.
-2. SA573 re-verifies update delivery on the two migrated v0.90 sites. Only tasks that change a
-   surface a site can own or mask wait for it (see Schedule and parallel execution).
+2. SA573 has re-verified update delivery on the two migrated v0.90 sites; its evidence is the
+   baseline later tasks reuse. Only tasks that change a surface a site can own or mask waited
+   for it (see Schedule and parallel execution).
 3. SA339 stays on the watchlist until a real upload, erasure obligation or MIG move by restore
    requires a recovery decision.
 4. Every open audit finding is a Tier 1/2 task below or a retained watch with a trigger.
@@ -177,10 +178,10 @@ purge executors; Compose as the owner of its project's containers.
 ## Schedule and parallel execution
 
 All work integrates into `v91`, the v0.91 release branch (local only; `develop` carries it to the
-remote). Track 1 runs SA573 first: it re-verifies post-release update delivery on the migrated
-v0.90 sites.
+remote). Track 1 started with SA573, which re-verified post-release update delivery on the migrated
+v0.90 sites; its evidence is the baseline dependent tasks reuse.
 
-User decision (2026-12-12): a task depends on SA573 only when it changes a generated or
+User decision (2026-12-12, applied until SA573 landed): a task depended on SA573 only when it changes a generated or
 user-owned file, a module template a site can override, URL wiring, public page metadata, or
 reuses SA573's fixtures by its own acceptance (SA488, SA489, SA535, SA537, SA555, SA567, SA568,
 SA576, SA616). A fix inside a module's or package's own code reaches both sites through the
@@ -197,12 +198,11 @@ publication. Upstream-only improvements that do not affect those operations go a
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA489 | Serve maintenance mode while a restore is unfinished | 3 | SA573 | Optional |
+| SA489 | Serve maintenance mode while a restore is unfinished | 3 | — | Optional |
 | SA514 | Use named apply descriptors for the remaining stages | 3 | — | Optional |
 | QST23 | Recover ambiguous Railway deploy submission after interrupted apply | 3 | SA514 | Optional |
-| SA573 | Re-verify post-release update delivery on migrated vintages | 1 | — | Optional |
-| QST25 | Settle wheelhouse-free update recovery at both crash points | 1 | SA573 | Optional |
-| SA488 | Retire active checks older than the migrated v0.90 baseline | 1 | SA573 | Optional |
+| QST25 | Settle wheelhouse-free update recovery at both crash points | 1 | — | Optional |
+| SA488 | Retire active checks older than the migrated v0.90 baseline | 1 | — | Optional |
 | SA521 | Publish local media replacements atomically | 3 | — | Optional |
 | SA522 | Separate artifact validation from restore ownership | 3 | — | Optional |
 | SA519 | Use a single owned outcome for scheduled snapshot capture | 3 | SA522 | Optional |
@@ -213,8 +213,8 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA532 | Bound Forms retention work by batch | 4 | — | Optional |
 | SA533 | Preserve analytics request policy in Forms adapters | 4 | — | Optional |
 | SA534 | Validate CRM nested notes before merging parent context | 4 | — | Optional |
-| SA535 | Classify the public Billing pricing page through the kit | 4 | SA573 | Optional |
-| SA537 | Wire the Stripe portal and confirmed cancellation in Billing | 4 | SA535, SA573 | Optional |
+| SA535 | Classify the public Billing pricing page through the kit | 4 | — | Optional |
+| SA537 | Wire the Stripe portal and confirmed cancellation in Billing | 4 | SA535 | Optional |
 | SA538 | Preserve Billing provider failure classification | 4 | SA537 | Optional |
 | SA539 | Protect media writes when a Blog insert fails | 4 | — | Optional |
 | SA540 | Bind Social cache fill to publication generation | 4 | — | Optional |
@@ -223,10 +223,10 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA552 | Use a bounded report decoder and dependable throttle | 1 | — | Optional |
 | SA553 | Bound discarded browser report work | 1 | SA552 | Optional |
 | SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 4 | SA539, SA551 | Optional |
-| SA555 | Use the kit controls for VIEW-AS | 2 | SA573 | Optional |
+| SA555 | Use the kit controls for VIEW-AS | 2 | — | Optional |
 | SA564 | Check post-redirect-get at its shared behavior boundary | 4 | SA531 | Optional |
-| SA567 | Classify Social public pages in both runtime modes | 4 | SA573 | Optional |
-| SA568 | Give account paths one effective owner | 2 | SA573 | Optional |
+| SA567 | Classify Social public pages in both runtime modes | 4 | — | Optional |
+| SA568 | Give account paths one effective owner | 2 | — | Optional |
 | SA527 | Scope profile saves to user-editable fields | 2 | SA568 | Optional |
 | SA536 | Exclude anonymous Auth utility pages from search indexing | 2 | SA568 | Optional |
 | SA569 | Retain provider configuration through module disable | 4 | SA541 | Optional |
@@ -234,8 +234,8 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA570 | Replace stale adoption witnesses without rewriting history | 1 | SA488 | Optional |
 | SA571 | Validate adopted package proof against the effective pin | 1 | SA570 | Optional |
 | SA574 | Verify a backend’s zero-send result is a delivery failure | 4 | SA569 | Optional |
-| SA576 | Apply Forms public metadata through the packaged hook | 4 | SA573 | Optional |
-| SA616 | Derive the PostHog CSP origins from the configured host, with no fallback | 4 | SA573 | Optional |
+| SA576 | Apply Forms public metadata through the packaged hook | 4 | — | Optional |
+| SA616 | Derive the PostHog CSP origins from the configured host, with no fallback | 4 | — | Optional |
 | SA617 | Ship the whole frontend build output in the production image | 1 | — | Optional |
 | SA618 | Keep a project app's applied migrations through the website migration | 1 | — | Optional |
 | QST18 | Key contract steps by release version | 1 | SA488 | Optional |
@@ -260,26 +260,26 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | — | SA573 → SA488 → QST25 → SA551 → SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
+| 1 | — | — | SA488 → QST25 → SA551 → SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
 | 2 | — | — | QST15 → QST20 → SA555 → SA568 → SA527 → SA536 → QST21 → QST22 |
 | 3 | — | — | SA521 → SA514 → QST23 → SA489 → SA522 → SA519 → SA523 → SA524 → SA525 |
 | 4 | — | — | SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► — ► SA573 → SA488 … QST19
+Track 1: — ► — ► SA488 → QST25 … QST19
 Track 2: — ► — ► QST15 → QST20 … QST22
 Track 3: — ► — ► SA521 → SA514 … SA525
 Track 4: — ► — ► SA531 → SA532 … SA616
-Next ready work: none ready
+Next ready work: QST15 (Track 2)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA573 | in progress in `quickscale-wt-track1` (2 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 2 | QST15 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 1 | SA488 | in progress in `quickscale-wt-track1` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 2 | QST15 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA521 | in progress in `quickscale-wt-track3` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 4 | SA531 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA531 | in progress in `quickscale-wt-track4` (2 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 
 ### Audit integration and sizing
@@ -389,46 +389,16 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   A pre-floor fixture receives a clear intermediate-path instruction. Exercise that documented
   path from a representative v0.89 fixture. Current applicable checks still reject missing
   adoption and the historical evidence remains readable. **Decision** D14.
-  **Dependencies** SA573. **Gate** Task tier and the vintage gate.
+  **Dependencies** none. **Gate** Task tier and the vintage gate.
   why → arch `upgrade-path-manual-ledger`
   Record the exact baseline and the active predicates being retired, with the evidence owner
   for each. Keep the separate website-migration donor window under its existing policy.
 
-- [ ] **SA573 — Re-verify post-release update delivery on migrated vintages. Tier 2-full, Track 1.**
-  After release. **Ownership** disposable fixtures from both migration shapes and installed-version
-  update proof. **Scope and acceptance** Apply the supported version upgrade and sealed update to
-  both migrated v0.90 fixtures, using the site inventories recovered in [sa573-post-release-update-evidence.md](../planning/sa573-post-release-update-evidence.md#baseline-shapes) and a sealed candidate with
-  an observable module or managed-output change. Verify the new behavior after a normal redeploy,
-  compare user-owned files before and after, and run status for managed drift. Use these fixtures
-  as the baseline for SA488 and the deferred site-facing batches. Flag any site edit that defeats
-  the D1 delivery assumption.
-  **Audit** `upgrade-path-manual-ledger` `public-page-seo-head` `auth-single-allauth-mount`. **Dependencies** none.
-  Save the baseline and candidate SHAs, artifact provenance, redeploy and status commands,
-  ownership comparisons and observed behavior. Dependent tasks reuse both fixture shapes and
-  rerun the affected assertions against their own candidate when claiming D1 delivery.
-  **Progress (2026-12-12):** bounded slice delivered — two-shape migrated-fixture sealed-update
-  probe and interim evidence in [sa573-post-release-update-evidence.md](../planning/sa573-post-release-update-evidence.md)
-  on product base `4ae563e5e` plus the probe identified in that record. Task stays open.
-  **Progress (2026-12-13):** remainder executed on disposable copies of both live sites —
-  locally sealed v91 candidate with throwaway orgs banner marker, real sealed updates
-  (repin/lock, wiring regeneration), Compose redeploys serving the marker, status and
-  ownership proof recorded in [sa573-post-release-update-evidence.md](../planning/sa573-post-release-update-evidence.md).
-  Checkpoint `19c9cac5e3469eeea3ddcd8964c4c461e09bb281` on `wt-track1`, not merged, red:
-  4 pre-existing failures also on base (all other focused controls green). Two delivery
-  cycles ended without a clean review round.
-  **Triage (2026-12-13, user decision):** keep (1) and (3), defer (2) to QST25; this is the
-  one remaining cycle, for the kept criteria only (checkpoint pending items 1–3; item 4 → QST25).
-  **Closure criteria:** (1) one per-distribution artifact decision governs every write: module
-  writers must not copy a root-rejected candidate, spec/absent root entries must not overwrite a
-  module-pinned same-name artifact (refuse byte conflicts before any copy), and both mixed-pin
-  orderings settle on one artifact or refuse before any change; (3) completed-set proof uses the
-  effective nested-first layout exactly as staging does. Published-seal transport remains release-time.
-  **Resume:** Read `git log -1 19c9cac5e3469eeea3ddcd8964c4c461e09bb281` first. The next
-  delivery reviews `9bfca318f..HEAD` as one delta, checkpoint included.
+- [x] **SA573 — Re-verify post-release update delivery on migrated vintages. Tier 2-full, Track 1.**
 
 - [ ] **QST25 — Settle wheelhouse-free update recovery at both crash points. Tier 2-full, Track 1.**
   After release. **Threat model:** `quickscale update` killed at either journal crash point, then the same operator re-runs without a wheelhouse; no other actor.
-  **Scope/acceptance:** recovery settles coherently or refuses with the journal retained at both crash points; resume accepts a wheelhouse wheel only when it reproduces the live receipted wheel's exact digest (intent A superseded by live B never accepts A). **Files** `quickscale_cli/src/quickscale_cli/commands/_module_update_wheel_cache.py`, `_module_update_io.py`, `quickscale_cli/tests/commands/test_update_journal.py`. **Dependencies** SA573. **Gate** Task tier. why → SA573 triage 2026-12-13: criterion (2) deferred
+  **Scope/acceptance:** recovery settles coherently or refuses with the journal retained at both crash points; resume accepts a wheelhouse wheel only when it reproduces the live receipted wheel's exact digest (intent A superseded by live B never accepts A). **Files** `quickscale_cli/src/quickscale_cli/commands/_module_update_wheel_cache.py`, `_module_update_io.py`, `quickscale_cli/tests/commands/test_update_journal.py`. **Dependencies** none. **Gate** Task tier. why → SA573 triage 2026-12-13: criterion (2) deferred
 
 - [ ] **SA551 — Cache full-page and fragment responses by their actual variants. Tier 2-fast, Track 1.**
   After release. **Ownership** kit htmx and cache helpers. **Scope and acceptance** Vary on every
@@ -662,7 +632,7 @@ current release file.
   After release. **Ownership** orgs VIEW-AS fragments and kit control templates. **Scope and
   acceptance** Keep the existing authorized form and method while using the kit control renderer.
   Verify keyboard semantics and role-based availability.
-  **Audit** `orgs-view-as-kit-controls`. **Dependencies** SA573.
+  **Audit** `orgs-view-as-kit-controls`. **Dependencies** none.
 
 - [x] **SA528 — Serialize invitation revoke and acceptance. Tier 2-full, Track 2.**
 
@@ -673,7 +643,7 @@ current release file.
   Auth setup instructions. **Scope and acceptance**
   Align mount priority around one canonical owner while preserving supported reverse names and
   aliases. Inspect effective nested paths with Auth enabled and disabled.
-  **Audit** `auth-single-allauth-mount`. **Dependencies** SA573.
+  **Audit** `auth-single-allauth-mount`. **Dependencies** none.
   Use direct allauth for its account routes and keep QuickScale's named namespace for its own
   routes. Inventory documented reverse names and the two site records. Escalate any required
   alias the canonical resolver cannot support before deleting it. Exercise duplicate-path
@@ -904,7 +874,7 @@ against its integration branch and by inspecting its working tree.
   After release. **Scope** An orgs middleware returns 503 with a maintenance page while the replay marker is set
   (core stays module-neutral); the runbook says to restore from the CLI or a one-off job, not the web
   admin. **Files** an orgs middleware module, its registration, tests, the backups runbook. **Acceptance** Pages and readiness return 503 while the marker is set and recover after
-  it clears. Ordinary requests perform at most one inexpensive marker read. **Dependencies** SA573 (the middleware reaches both migrated sites by module update; reuse SA573's fixtures for the D1 delivery claim). Prove the maintenance response against an already-running process. M5 uses traffic isolation (D4). **Sizing** One middleware.
+  it clears. Ordinary requests perform at most one inexpensive marker read. **Dependencies** none (the middleware reaches both migrated sites by module update; reuse the migrated-site fixtures for the D1 delivery claim). Prove the maintenance response against an already-running process. M5 uses traffic isolation (D4). **Sizing** One middleware.
   **Gate** Task tier with the orgs PostgreSQL suite. why → arch `async-work-has-no-owner`
   Return 503 from `/ready/` while restore evidence blocks serving, and keep `/healthcheck/`
   independent under D8. Explicitly list middleware bypass paths and distinguish an absent
@@ -1045,7 +1015,7 @@ against its integration branch and by inspecting its working tree.
   After release. **Ownership** Billing pricing view and kit metadata contract. **Scope and
   acceptance** Supply canonical metadata to public pricing and prove the pageload and
   missing-context checks.
-  **Audit** T `public-page-seo-head`. **Dependencies** SA573.
+  **Audit** T `public-page-seo-head`. **Dependencies** none.
 
 - [ ] **SA537 — Wire the Stripe portal and confirmed cancellation in Billing. Tier 2-full, Track 4.**
   After release. **Ownership** Billing templates and action views. **Scope and acceptance** Connect
@@ -1053,7 +1023,7 @@ against its integration branch and by inspecting its working tree.
   control to the existing cancellation flow with confirmation. Reuse permission, POST and CSRF
   behavior. Test both actions as a subscribed owner, denied roles and the unsubscribed view.
   **Decision** D9.
-  **Audit** T `billing-dashboard-subscription-actions`. **Dependencies** SA535, SA573.
+  **Audit** T `billing-dashboard-subscription-actions`. **Dependencies** SA535.
 
 - [ ] **SA538 — Preserve Billing provider failure classification. Tier 2-fast, Track 4.**
   After release. **Ownership** Billing webhook ingress. **Scope and acceptance** Reuse the adapter
@@ -1106,7 +1076,7 @@ against its integration branch and by inspecting its working tree.
   After release. **Ownership** Social active and inactive public views. **Scope and acceptance** Use
   the shared metadata contract for preview and runtime public surfaces. Compare active and inactive
   views against direct serving.
-  **Audit** T `public-page-seo-head`. **Dependencies** SA573.
+  **Audit** T `public-page-seo-head`. **Dependencies** none.
   Enumerate the inactive views, previews and enabled runtime routes from the actual
   URLconfs. Record each as public or explicitly noindex under the kit policy and verify
   rendered results in both modes.
@@ -1135,7 +1105,7 @@ against its integration branch and by inspecting its working tree.
 - [ ] **SA576 — Apply Forms public metadata through the packaged hook. Tier 2-full, Track 4.**
   After release. **Ownership** Forms public page view. **Scope and acceptance** Reuse the starter
   metadata contract and prove canonical and missing-context behavior on declared public routes.
-  **Audit** T `public-page-seo-head`. **Dependencies** SA573.
+  **Audit** T `public-page-seo-head`. **Dependencies** none.
   Enumerate declared public routes and cover unpublished, preview, or tokenized access
   where present. The kit must classify these before choosing whether to emit a public canonical.
 
@@ -1217,7 +1187,7 @@ against its integration branch and by inspecting its working tree.
   fails startup. No US default remains in the module manifest, runtime, generated frontend or CLI
   output. A disabled analytics module adds no origins. Tests assert the exact origins in the header
   for each host shape and the refusals.
-  **Dependencies** SA573. **Gate** Task tier with the analytics module suite and a
+  **Dependencies** none. **Gate** Task tier with the analytics module suite and a
   generated-project lane.
 
 ## Out of scope
