@@ -191,7 +191,6 @@ publication. Upstream-only improvements that do not affect those operations go a
 |---|---|---|---|---|
 | SA489 | Serve maintenance mode while a restore is unfinished | 3 | — | Optional |
 | QST23 | Recover ambiguous Railway deploy submission after interrupted apply | 3 | — | Optional |
-| QST25 | Settle wheelhouse-free update recovery at both crash points | 1 | — | Optional |
 | SA522 | Separate artifact validation from restore ownership | 3 | — | Optional |
 | SA519 | Use a single owned outcome for scheduled snapshot capture | 3 | SA522 | Optional |
 | SA523 | Rehearse exclusive backup maintenance and interrupted cleanup | 3 | SA522 | Optional |
@@ -244,23 +243,23 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | — | QST25 → SA551 → SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
+| 1 | — | — | SA551 → SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
 | 2 | — | — | QST22 → SA555 → SA568 → SA527 → SA536 → QST21 |
 | 3 | — | — | SA489 → QST23 → SA522 → SA519 → SA523 → SA524 → SA525 → SA445 → SA457 → SA446 |
 | 4 | — | — | SA539 → SA537 → SA538 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► — ► QST25 → SA551 … QST19
+Track 1: — ► — ► SA551 → SA552 … QST19
 Track 2: — ► — ► QST22 → SA555 … QST21
 Track 3: — ► — ► SA489 → QST23 … SA446
 Track 4: — ► — ► SA539 → SA537 … SA616
-Next ready work: QST25 (Track 1)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST25 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 1 | SA551 | in progress in `quickscale-wt-track1` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 2 | QST22 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA489 | in progress in `quickscale-wt-track3` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 4 | SA539 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
@@ -346,9 +345,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 - [x] **SA488 — Retire active checks older than the migrated v0.90 baseline. Tier 2-full, Track 1.**
 
-- [ ] **QST25 — Settle wheelhouse-free update recovery at both crash points. Tier 2-full, Track 1.**
-  After release. **Threat model:** `quickscale update` killed at either journal crash point, then the same operator re-runs without a wheelhouse; no other actor.
-  **Scope/acceptance:** recovery settles coherently or refuses with the journal retained at both crash points; resume accepts a wheelhouse wheel only when it reproduces the live receipted wheel's exact digest (intent A superseded by live B never accepts A). **Files** `quickscale_cli/src/quickscale_cli/commands/_module_update_wheel_cache.py`, `_module_update_io.py`, `quickscale_cli/tests/commands/test_update_journal.py`. **Dependencies** none. **Gate** Task tier. why → SA573 triage 2026-12-13: criterion (2) deferred
+- [x] **QST25 — Settle wheelhouse-free update recovery at both crash points. Tier 2-full, Track 1.**
 
 - [ ] **SA551 — Cache full-page and fragment responses by their actual variants. Tier 2-full, Track 1.**
   After release. **Ownership** kit htmx and cache helpers. **Scope and acceptance** Vary on every
@@ -1108,6 +1105,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The Forms retention backlog test matches the SQL batch limit as a substring (`LIMIT 2` also matches `LIMIT 200`); compare the numeric limit token instead. (found in SA532)
 - The named-step guard test accepts unsigned and minus-prefixed decimal spellings only; an explicit unary plus would pass it. (found in SA514)
 - CLI apply's locked runner still calls its stage groups in source order rather than iterating the registry; SA514 landed the named gates and checkpoints, not registry-driven dispatch. (found in SA514)
+- The website-migration supported source-version declaration still ends at 0.90.0 while the running release is 0.91.0, so its three window tests fail identically on `v91`. (found in QST25)
 
 **Additional activation watches.** Promote automated restore fencing only through the writer
 authority fencing watch, with successful archive, migration and replay drills and separate
