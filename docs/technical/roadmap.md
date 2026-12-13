@@ -202,7 +202,6 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA445 | Let storage declare its media-handle capability to the DR engine | 3 | — | Optional |
 | SA457 | Let orgs declare its purge tombstone lookup through the registrar | 3 | — | Optional |
 | SA446 | Pass the backup connection through the backups DR policy | 3 | — | Optional |
-| SA534 | Validate CRM nested notes before merging parent context | 4 | — | Optional |
 | SA535 | Classify the public Billing pricing page through the kit | 4 | — | Optional |
 | SA537 | Wire the Stripe portal and confirmed cancellation in Billing | 4 | SA535 | Optional |
 | SA538 | Preserve Billing provider failure classification | 4 | SA537 | Optional |
@@ -252,23 +251,23 @@ a join and reads the merged files.
 | 1 | — | — | SA488 → QST25 → SA551 → SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
 | 2 | — | — | QST20 → QST22 → SA555 → SA568 → SA527 → SA536 → QST21 |
 | 3 | — | — | SA514 → QST23 → SA489 → SA522 → SA519 → SA523 → SA524 → SA525 → SA445 → SA457 → SA446 |
-| 4 | — | — | SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
+| 4 | — | — | SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA488 → QST25 … QST19
 Track 2: — ► — ► QST20 → QST22 … QST21
 Track 3: — ► — ► SA514 → QST23 … SA446
-Track 4: — ► — ► SA534 → SA535 … SA616
-Next ready work: SA534 (Track 4)
+Track 4: — ► — ► SA535 → SA537 … SA616
+Next ready work: SA514 (Track 3)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA488 | in progress in `quickscale-wt-track1` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 2 | QST20 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 3 | SA514 | in progress in `quickscale-wt-track3` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 4 | SA534 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 2 | QST20 | in progress in `quickscale-wt-track2` (2 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 3 | SA514 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA535 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 
 ### Audit integration and sizing
@@ -879,12 +878,7 @@ against its integration branch and by inspecting its working tree.
 
 
 
-- [ ] **SA534 — Validate CRM nested notes before merging parent context. Tier 2-full, Track 4.**
-  After release. **Ownership** CRM nested note actions and existing serializer boundary. **Scope and
-  acceptance** Check both parsed bodies are objects before applying authoritative parent context.
-  Reuse the normal validation response and verify authoritative parent and tenant scope are
-  preserved.
-  **Audit** T `api-nested-note-object-validation`. **Dependencies** none.
+- [x] **SA534 — Validate CRM nested notes before merging parent context. Tier 2-full, Track 4.**
 
 - [ ] **SA535 — Classify the public Billing pricing page through the kit. Tier 2-full, Track 4.**
   After release. **Ownership** Billing pricing view and kit metadata contract. **Scope and

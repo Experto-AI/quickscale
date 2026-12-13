@@ -2730,3 +2730,15 @@ steps:
     title: "Adopt analytics exclusions in Forms submissions"
     adoption_steps:
       - "Update the embedded forms module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the `quickscale_forms_submitted` event now applies analytics' configured exclusions and signed-in identity on both the public form page and the JSON submit adapter, resolving the submitter from the session when an adapter presented an anonymous actor, so an excluded staff submitter captures nothing on either route and an eligible signed-in submitter captures under their account identity; public endpoint permissions are unchanged. The check reads the shipped forms services module, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
+
+  - id: crm-nested-note-object-validation
+    class: manual
+    content_check:
+      requires_modules: [crm]
+      targets:
+        - path: "modules/crm/src/quickscale_modules_crm/views.py"
+          contains: "_object_body"
+    minimum: "0.91.0"
+    title: "Adopt CRM nested-note object validation"
+    adoption_steps:
+      - "Update the embedded crm module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: posting a non-object JSON body to a contact or deal nested note route now returns the normal validation error before anything is written instead of a server error, while object bodies still create the note under the URL parent and its organization; the URL parent and tenant scope are unchanged. The check reads the shipped CRM views module, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
