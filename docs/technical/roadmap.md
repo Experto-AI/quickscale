@@ -203,12 +203,13 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA446 | Pass the backup connection through the backups DR policy | 3 | — | Optional |
 | SA537 | Wire the Stripe portal and confirmed cancellation in Billing | 4 | — | Optional |
 | SA538 | Preserve Billing provider failure classification | 4 | SA537 | Optional |
+| SA539 | Protect media writes when a Blog insert fails | 4 | — | Optional |
 | SA540 | Bind Social cache fill to publication generation | 4 | — | Optional |
 | SA541 | Prove disabled provider projections on a configured profile | 4 | — | Optional |
 | SA551 | Cache full-page and fragment responses by their actual variants | 1 | — | Optional |
 | SA552 | Use a bounded report decoder and dependable throttle | 1 | — | Optional |
 | SA553 | Bound discarded browser report work | 1 | SA552 | Optional |
-| SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 4 | SA551 | Optional |
+| SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 4 | SA539, SA551 | Optional |
 | SA555 | Use the kit controls for VIEW-AS | 2 | — | Optional |
 | SA564 | Check post-redirect-get at its shared behavior boundary | 4 | — | Optional |
 | SA567 | Classify Social public pages in both runtime modes | 4 | — | Optional |
@@ -247,23 +248,23 @@ a join and reads the merged files.
 | 1 | — | — | SA488 → QST25 → SA551 → SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
 | 2 | — | — | QST22 → SA555 → SA568 → SA527 → SA536 → QST21 |
 | 3 | — | — | SA489 → QST23 → SA522 → SA519 → SA523 → SA524 → SA525 → SA445 → SA457 → SA446 |
-| 4 | — | — | SA537 → SA538 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
+| 4 | — | — | SA539 → SA537 → SA538 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA488 → QST25 … QST19
 Track 2: — ► — ► QST22 → SA555 … QST21
 Track 3: — ► — ► SA489 → QST23 … SA446
-Track 4: — ► — ► SA537 → SA538 … SA616
-Next ready work: none ready
+Track 4: — ► — ► SA539 → SA537 … SA616
+Next ready work: SA489 (Track 3), SA539 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA488 | in progress in `quickscale-wt-track1` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 2 | QST22 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 3 | SA489 | in progress in `quickscale-wt-track3` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 4 | SA537 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 3 | SA489 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA539 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 
 ### Audit integration and sizing
@@ -826,7 +827,14 @@ against its integration branch and by inspecting its working tree.
   signature handling or event idempotence.
   **Audit** T `billing-webhook-retry-error-class`. **Dependencies** SA537.
 
-- [x] **SA539 — Protect media writes when a Blog insert fails. Tier 2-full, Track 4.**
+- [ ] **SA539 — Protect media writes when a Blog insert fails. Tier 2-full, Track 4.**
+  After release. **Ownership** Blog upload service and storage allocation boundary. **Scope and
+  acceptance** Use the generated object identity and compensate only a definitely failed insertion.
+  Prove concurrent or pre-existing objects survive and retry remains safe.
+  **Audit** T `blog-upload-orphan-on-row-save`. **Dependencies** none.
+  Compensate only when the allocated identity is owned by the failed attempt and
+  no durable or competing row can reference it. Retain ambiguous objects and cover a shared
+  or pre-existing object in the failure regression.
 
 - [ ] **SA540 — Bind Social cache fill to publication generation. Tier 2-full, Track 4.**
   After release. **Ownership** Social service cache and model invalidation boundary. **Scope and
@@ -849,7 +857,7 @@ against its integration branch and by inspecting its working tree.
   After release. **Ownership** Blog taxonomy routes and links. **Scope and acceptance** Use full
   navigation where current partial swaps cannot update the complete head through the shared
   contract. Prove JS-on, JS-off and history loads agree with direct load.
-  **Audit** T `blog-taxonomy-navigation-head`. **Dependencies** SA551.
+  **Audit** T `blog-taxonomy-navigation-head`. **Dependencies** SA539, SA551.
 
 - [ ] **SA564 — Check post-redirect-get at its shared behavior boundary. Tier 2-full, Track 4.**
   After release. **Ownership** module convention tests and successful HTML POST cases. **Scope and
@@ -1129,7 +1137,6 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The Forms retention backlog test matches the SQL batch limit as a substring (`LIMIT 2` also matches `LIMIT 200`); compare the numeric limit token instead. (found in SA532)
 - The named-step guard test accepts unsigned and minus-prefixed decimal spellings only; an explicit unary plus would pass it. (found in SA514)
 - CLI apply's locked runner still calls its stage groups in source order rather than iterating the registry; SA514 landed the named gates and checkpoints, not registry-driven dispatch. (found in SA514)
-- Admin and model-form Blog image uploads (`Post.featured_image`, `AuthorProfile.avatar`) write their file before the row insert with no compensation when the insert fails; the same orphan class as the fixed API upload service, for its own scoped task. (found in SA539)
 
 **Additional activation watches.** Promote automated restore fencing only through the writer
 authority fencing watch, with successful archive, migration and replay drills and separate
