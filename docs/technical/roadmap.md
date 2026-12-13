@@ -207,8 +207,7 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA523 | Rehearse exclusive backup maintenance and interrupted cleanup | 3 | SA522 | Optional |
 | SA524 | Enforce exclusive maintenance for prune, pins and restore sources | 3 | SA523 | Optional |
 | SA525 | Publish verification reports without losing history | 3 | SA522 | Optional |
-| SA528 | Serialize invitation revoke and acceptance | 2 | — | Optional |
-| SA529 | Make organization slug promotion atomic | 2 | SA528 | Optional |
+| SA529 | Make organization slug promotion atomic | 2 | — | Optional |
 | SA530 | Validate Forms answers through the scalar field contract | 4 | — | Optional |
 | SA531 | Render Forms field feedback and required state through the kit | 4 | SA530 | Optional |
 | SA532 | Bound Forms retention work by batch | 4 | SA530 | Optional |
@@ -262,25 +261,25 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | — | — | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
-| 2 | — | — | SA528 → SA529 → SA555 → SA568 → SA527 → SA536 → QST15 → QST20 → QST21 → QST22 |
+| 2 | — | — | SA529 → SA555 → SA568 → SA527 → SA536 → QST15 → QST20 → QST21 → QST22 |
 | 3 | — | — | SA514 → SA489 → SA521 → SA522 → SA519 → SA523 → SA524 → SA525 |
 | 4 | — | — | SA530 → SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA573 → SA488 … QST19
-Track 2: — ► — ► SA528 → SA529 … QST22
+Track 2: — ► — ► SA529 → SA555 … QST22
 Track 3: — ► — ► SA514 → SA489 … SA525
 Track 4: — ► — ► SA530 → SA531 … SA616
-Next ready work: SA573 (Track 1), SA528 (Track 2), SA514 (Track 3), SA530 (Track 4)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA573 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 2 | SA528 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 3 | SA514 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 4 | SA530 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 1 | SA573 | in progress in `quickscale-wt-track1` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 2 | SA529 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 3 | SA514 | in progress in `quickscale-wt-track3` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA530 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 
 ### Audit integration and sizing
@@ -653,19 +652,13 @@ current release file.
   Verify keyboard semantics and role-based availability.
   **Audit** `orgs-view-as-kit-controls`. **Dependencies** SA573.
 
-- [ ] **SA528 — Serialize invitation revoke and acceptance. Tier 2-full, Track 2.**
-  After release. **Ownership** orgs invitation state transition. **Scope and acceptance** Use one
-  locked invitation-state transition for both writers and keep authorization semantics and mail
-  outcomes. Test mutually exclusive terminal outcomes and ordinary acceptance.
-  **Audit** T `orgs-invite-revoke-accept-race`. **Dependencies** none.
-  Check both race orders and assert only the winning transition changes state. Preserve the
-  already-completed or unavailable invitation responses for the losing action.
+- [x] **SA528 — Serialize invitation revoke and acceptance. Tier 2-full, Track 2.**
 
 - [ ] **SA529 — Make organization slug promotion atomic. Tier 2-full, Track 2.**
   After release. **Ownership** orgs promotion command and mutation helper. **Scope and acceptance**
   Keep preview read-only and apply the entire database set in one transaction. Inject failure after
   an earlier successful write and prove rollback and normal complete promotion.
-  **Audit** T `orgs-promotion-atomicity`. **Dependencies** SA528.
+  **Audit** T `orgs-promotion-atomicity`. **Dependencies** none.
 
 - [ ] **SA568 — Give account paths one effective owner. Tier 2-full, Track 2.**
   After release. **Ownership** the Auth module manifest and URLconf, managed URL generation, and the standalone

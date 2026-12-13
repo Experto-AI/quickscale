@@ -494,7 +494,7 @@ Invitations are active only in SaaS mode. In Solo mode the invitation views stay
     - Redemption happens in `AcceptInvitationView` after auth, and membership side effects run only when the signed-in email matches the invitation email after normalization.
     - New users can complete signup first; the same accept view resumes and redeems the invite after auth succeeds.
 5. Expired or already-accepted tokens return HTTP 410 with a user-facing message.
-6. Revoking an invitation deletes the `OrganizationInvitation` row; the token URL becomes HTTP 404.
+6. Revoking an invitation deletes the `OrganizationInvitation` row; the token URL becomes HTTP 404. Revoke and acceptance serialize on the invitation row: when they overlap, at most one can succeed — if acceptance wins, the accepted row and the membership (newly created or already present) remain and the revoke returns 404; if revoke wins, the row is gone, acceptance returns 404, and no membership is created.
 7. Ordinary SaaS no-membership traffic still goes to `/orgs/new/`; the public invitation accept path is the narrow bootstrap carveout for pending invite continuation.
 
 Both invite paths (the HTML members surface and the JSON API) are throttled through two DRF

@@ -2651,3 +2651,15 @@ steps:
     adoption_steps:
       - "Update the embedded analytics module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded): `capture_event` never captures a blank distinct ID, so the PostHog 8.x SDK cannot synthesize a personless ID for an excluded or malformed caller and send the event under it. The same update refreshes the project's Poetry lock to the module's `posthog` 8.x pin. The check reads the shipped capture guard, so a stale embedded copy leaves the step outstanding. No other project-side file edit is needed."
       - "The module installs no PostHog Django middleware in either enabled state, so the other two 8.x middleware defaults — dropping the query string from `$current_url` and reading `X-PostHog-*` tracing headers by default — do not apply to the shipped capture path; a project that wires PostHog's Django middleware itself takes those defaults from the SDK."
+
+  - id: org-invitation-locked-transition
+    class: manual
+    content_check:
+      requires_modules: [orgs]
+      path: "modules/orgs/src/quickscale_modules_orgs/services.py"
+      contains: "def _locked_invitation("
+    minimum: "0.91.0"
+    title: "Adopt serialized invitation revoke and acceptance"
+    adoption_steps:
+      - "Update the embedded orgs module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded): invitation acceptance and revocation now run as one locked transition on the invitation row, so a revoke racing an acceptance (or the reverse) loses with the existing not-found outcome and only the winning action changes state. The check reads the shared locked fetch in the shipped services module, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed."
+      - "Sequential behavior is unchanged: revoking an accepted or expired invitation keeps its existing refusal, and neither transition sends invitation mail."
