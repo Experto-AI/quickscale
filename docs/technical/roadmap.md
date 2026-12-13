@@ -257,14 +257,14 @@ Track 1: — ► — ► SA488 → QST25 … QST19
 Track 2: — ► — ► QST22 → SA555 … QST21
 Track 3: — ► — ► SA489 → QST23 … SA446
 Track 4: — ► — ► SA535 → SA539 … SA616
-Next ready work: QST22 (Track 2)
+Next ready work: SA489 (Track 3)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA488 | in progress in `quickscale-wt-track1` (1 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 2 | QST22 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 3 | SA489 | in progress in `quickscale-wt-track3` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 1 | SA488 | in progress in `quickscale-wt-track1` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 2 | QST22 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 3 | SA489 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 4 | SA535 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 
