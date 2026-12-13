@@ -24,6 +24,7 @@ from rest_framework.views import APIView
 from quickscale_core.runtime import (
     PlainListPagination,
     QuickscaleSessionAuthentication,
+    build_seo,
 )
 from quickscale_modules_billing.exceptions import (
     BillingError,
@@ -62,6 +63,7 @@ from quickscale_modules_orgs.permissions import (
 )
 from quickscale_modules_orgs.public_context import PublicReadPresentationMixin
 from quickscale_ui.cache import PublicCacheMixin  # type: ignore[import-untyped]
+from quickscale_ui.pages import PublicPageMixin
 
 
 def _request_organization(request: Request) -> Any:
@@ -440,7 +442,9 @@ class BillingPublicReadMixin(PublicReadPresentationMixin):
     """
 
 
-class PricingPageView(PublicCacheMixin, BillingPublicReadMixin, TemplateView):
+class PricingPageView(
+    PublicCacheMixin, PublicPageMixin, BillingPublicReadMixin, TemplateView
+):
     """Public billing pricing mount page."""
 
     template_name = "quickscale_billing/pricing.html"
@@ -460,6 +464,13 @@ class PricingPageView(PublicCacheMixin, BillingPublicReadMixin, TemplateView):
         pricing_url = _pricing_url(organization=None)
         context.update(
             {
+                "seo": build_seo(
+                    "Choose a billing plan",
+                    description=(
+                        "Compare one-time credit packs and recurring subscriptions."
+                    ),
+                    canonical=self.request.build_absolute_uri(self.request.path),
+                ),
                 "plans": plans,
                 "billing_url": (
                     _dashboard_url(organization=None)
