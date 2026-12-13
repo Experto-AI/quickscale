@@ -650,6 +650,104 @@ def test_legacy_single_record_still_replays(fake_repo: Path, capsys) -> None:
     assert capsys.readouterr().out.strip() == "coverage"
 
 
+def test_unit_collection_errors_keep_independent_section_replays(
+    fake_repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Two collection errors must not collapse onto one unscoped replay."""
+    _write_lastfailed(fake_repo / "quickscale_core", {"tests/test_broken.py": True})
+    _write_lastfailed(fake_repo / "quickscale_cli", {"tests/test_broken.py": True})
+    failed = fake_repo / "failed-sections.txt"
+    failed.write_text("core\ncli\n", encoding="utf-8")
+    assert (
+        record_failures.main(["record", "--stage", "unit", "--failed-sections-file", str(failed)])
+        == 0
+    )
+    capsys.readouterr()
+    assert record_failures.main(["replay", "--quiet"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "make test-unit SECTIONS=core",
+        "make test-unit SECTIONS=cli",
+    ]
+
+
+def test_failed_module_without_a_cache_keeps_its_replay(
+    fake_repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A cacheless failed module replays beside a cached module's entries."""
+    (fake_repo / "quickscale_modules" / "orgs" / "tests").mkdir(parents=True)
+    _write_lastfailed(fake_repo / "quickscale_modules" / "blog", {"tests/t.py::test_blog": True})
+    failed = fake_repo / "failed-modules.txt"
+    failed.write_text("blog\norgs\n", encoding="utf-8")
+    assert (
+        record_failures.main(
+            [
+                "record",
+                "--stage",
+                "integration",
+                "--failed-modules-file",
+                str(failed),
+            ]
+        )
+        == 0
+    )
+    capsys.readouterr()
+    assert record_failures.main(["replay", "--quiet"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "make test-integration MODULE=blog K=test_blog",
+        "make test-integration MODULE=orgs",
+    ]
+
+
+def test_failed_module_with_a_non_slug_name_is_never_recorded(
+    fake_repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Only bare-slug module names may become replay command text."""
+    (fake_repo / "quickscale_modules" / "orgs" / "tests").mkdir(parents=True)
+    failed = fake_repo / "failed-modules.txt"
+    # Metacharacters and padding are both refused, never sanitized into a
+    # valid replay.
+    failed.write_text("blog; rm -rf /\nblog \norgs\n", encoding="utf-8")
+    assert (
+        record_failures.main(
+            [
+                "record",
+                "--stage",
+                "integration",
+                "--failed-modules-file",
+                str(failed),
+            ]
+        )
+        == 0
+    )
+    capsys.readouterr()
+    assert record_failures.main(["replay", "--quiet"]) == 0
+    assert capsys.readouterr().out.splitlines() == ["make test-integration MODULE=orgs"]
+
+
+def test_named_module_collection_error_replays_its_own_suite(
+    fake_repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A named module's collection error replays that module, not all of CI."""
+    _write_lastfailed(fake_repo / "quickscale_modules" / "blog", {"tests/test_broken.py": True})
+    failed = fake_repo / "failed-modules.txt"
+    failed.write_text("blog\n", encoding="utf-8")
+    assert (
+        record_failures.main(
+            [
+                "record",
+                "--stage",
+                "integration",
+                "--failed-modules-file",
+                str(failed),
+            ]
+        )
+        == 0
+    )
+    capsys.readouterr()
+    assert record_failures.main(["replay", "--quiet"]) == 0
+    assert capsys.readouterr().out.splitlines() == ["make test-integration MODULE=blog"]
+
+
 def test_module_is_executable_as_a_script(tmp_path: Path) -> None:
     """`make retry` shells out to this file, so the CLI entrypoint must work."""
     environment = dict(os.environ)

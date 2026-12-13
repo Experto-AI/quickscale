@@ -934,6 +934,10 @@ def _persisted_retry_fixture(tmp_path: Path, records: list[dict]) -> tuple[Path,
         REPO_ROOT / "scripts" / "record_failures.py",
         fixture / "scripts" / "record_failures.py",
     )
+    shutil.copy2(
+        REPO_ROOT / "scripts" / "_record_failures_replay.py",
+        fixture / "scripts" / "_record_failures_replay.py",
+    )
     record_dir = fixture / ".quickscale"
     record_dir.mkdir()
     (record_dir / "last-failures.json").write_text(
@@ -1047,6 +1051,10 @@ def test_retry_replays_a_repaired_collection_error_via_the_stage(
     shutil.copy2(
         REPO_ROOT / "scripts" / "record_failures.py",
         fixture / "scripts" / "record_failures.py",
+    )
+    shutil.copy2(
+        REPO_ROOT / "scripts" / "_record_failures_replay.py",
+        fixture / "scripts" / "_record_failures_replay.py",
     )
     tests_dir = fixture / "quickscale_core" / "tests"
     tests_dir.mkdir(parents=True)
@@ -1477,3 +1485,66 @@ def test_release_gate_skip_flag_drops_only_ci_e2e_covered_lanes() -> None:
     ):
         assert kept in full
         assert kept in skipped
+
+
+# --- Validation tier targets ------------------------------------------------
+
+
+def test_check_change_without_t_runs_only_check_fast() -> None:
+    recipe = _recipe("check-change")
+    assert "make check-fast QUIET=1" in recipe
+    # The focused pytest line stays behind an empty-T guard: nothing else runs.
+    assert "[ -n '' ]" in recipe
+
+
+def test_check_change_quoted_node_id_stays_one_literal_argument() -> None:
+    node = 'tests/test_example.py::test_case["two words"]'
+    recipe = _recipe("check-change", f"T={node}")
+    assert f"[ -n '{node}' ]" in recipe
+    assert f"--no-cov -- '{node}'" in recipe
+
+
+def test_check_change_with_t_runs_one_focused_pytest_node() -> None:
+    recipe = _recipe("check-change", "T=scripts/test_example.py::test_node")
+    assert "make check-fast QUIET=1" in recipe
+    assert (
+        "-m pytest --tb=short "
+        "-m \"not e2e\" -o addopts= --no-cov -- 'scripts/test_example.py::test_node'"
+    ) in recipe
+
+
+def test_check_change_make_syntax_in_t_is_literal_data() -> None:
+    # The marker appears only inside the two literal recipe occurrences
+    # (guard and pytest argument); an execution during Make's export
+    # expansion would print it a third time.
+    literal = "$(info QS_MARKER_SHOULD_NOT_PRINT)scripts/test_x.py"
+    recipe = _recipe("check-change", f"T={literal}")
+    # Guard, flag check, and pytest argument carry it literally; an export
+    # expansion would print the marker a fourth time.
+    assert recipe.count(literal) == 3
+    assert recipe.count("QS_MARKER_SHOULD_NOT_PRINT") == 3
+
+
+def test_check_change_rejects_a_flag_shaped_t() -> None:
+    recipe = _recipe("check-change", "T=--version")
+    assert "must not be a flag" in recipe
+
+
+def test_check_task_recipe_reaches_the_task_planner_with_explicit_values() -> None:
+    recipe = _recipe("check-task", "SECTIONS=cli", "MODULE=blog")
+    assert "scripts/check_fast.py" in recipe
+    assert "--task" in recipe
+    assert "--sections 'cli'" in recipe
+    assert "--module 'blog'" in recipe
+
+
+def test_check_release_recipe_dispatches_the_driver_release_mode() -> None:
+    assert "scripts/ci_github.sh --release" in _recipe("check-release")
+
+
+@pytest.mark.parametrize("target", ["check-change", "check-task", "check-release"])
+def test_no_validation_tier_target_invokes_a_publish_step(target: str) -> None:
+    """Seal freshness and the pre-tag check stay publish steps, never tier lanes."""
+    recipe = _recipe(target)
+    assert "release-tag-check" not in recipe
+    assert "release-check-module-seals" not in recipe

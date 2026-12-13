@@ -241,8 +241,7 @@ publication. Upstream-only improvements that do not affect those operations go a
 | QST18 | Key contract steps by release version | 1 | SA488 | Optional |
 | QST19 | Replace the history-walking vintage gate with diff checks | 1 | QST18 | Optional |
 | QST22 | Give each published package a PyPI-ready README | 2 | — | Optional |
-| QST20 | Add one make target per validation tier | 2 | — | Optional |
-| QST21 | Point the intake and docs at the tier targets and delete `release-gate` | 2 | QST20 | Optional |
+| QST21 | Point the intake and docs at the tier targets and delete `release-gate` | 2 | — | Optional |
 
 A dash means the task consumes no other open task. Table order adds no edges. No track delivers in the main checkout. Track N uses
 `../quickscale-wt-trackN`. Integrate all work into `v91`. The readiness tool reports the written queue head and its open dependencies.
@@ -260,25 +259,25 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | — | — | SA573 → SA488 → QST25 → SA551 → SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
-| 2 | — | — | QST20 → QST22 → SA555 → SA568 → SA527 → SA536 → QST21 |
+| 2 | — | — | QST22 → SA555 → SA568 → SA527 → SA536 → QST21 |
 | 3 | — | — | SA521 → SA514 → QST23 → SA489 → SA522 → SA519 → SA523 → SA524 → SA525 |
 | 4 | — | — | SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA573 → SA488 … QST19
-Track 2: — ► — ► QST20 → QST22 … QST21
+Track 2: — ► — ► QST22 → SA555 … QST21
 Track 3: — ► — ► SA521 → SA514 … SA525
 Track 4: — ► — ► SA531 → SA532 … SA616
-Next ready work: QST20 (Track 2)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA573 | in progress in `quickscale-wt-track1` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 2 | QST20 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 2 | QST22 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA521 | in progress in `quickscale-wt-track3` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 4 | SA531 | in progress in `quickscale-wt-track4` (2 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA531 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 
 ### Audit integration and sizing
@@ -743,74 +742,7 @@ validation lane, and neither is the pre-tag check `make release-tag-check` (from
 procedure at them, then deletes `release-gate`. Repository gates keep their own targets: grouping
 them is out of scope.
 
-- [ ] **QST20 — Add one make target per validation tier. Tier 2-full, Track 2.**
-  After release. **Problem** The tier commands are spread over several targets and flags.
-  `adaptive.intake.yml` and the tier table in `validation_policy.md` list two commands for
-  `change`, a choice of three for `task`, and two competing paths for `release`:
-  `ci` or `ci-e2e`, then `release-gate` (optionally with `SKIP_STEPS_COVERED_BY_CI_E2E=1`), or
-  `ci-github` followed by `retry`. The caller has to pick the right one, and the duplicated
-  `release-gate` lanes are why the skip flag exists. **Scope**
-  (1) `make check-change [T=<path-or-node>]` runs `make check-fast QUIET=1`. With `T=` it then
-  runs `$(PYTHON) -m pytest <T> --tb=short -m "not e2e" -o addopts= --no-cov`. It runs nothing
-  else.
-  (2) `make check-task [SECTIONS=…] [MODULE=…]` works out what changed, like `check-fast`, but runs
-  at task depth: the full `make test-unit -- --<section>` for each section touched (coverage on),
-  and `make test-integration MODULE=<name>` for each module touched. Run `make check QUIET=1`
-  instead of the separate unit runs when a gate's `trigger_inputs` match or the delta touches the
-  registry, the `Makefile`, `scripts/gates.mk` or a path that maps to no section: `make check`
-  already covers those unit runs. Reuse the planner in `scripts/check_fast.py` (`collect_changes`,
-  `classify_paths`, `plan_selection`) with a task-depth mode; do not write a second planner. An
-  explicit `SECTIONS=` or `MODULE=` replaces detection. Print the plan and the skipped work the way
-  `check-fast` does.
-  (3) `make check-release` runs the full `make ci-github` lane set plus the `release-gate` lanes
-  that `ci-github` does not already run, added as `ci-github` lanes so that `make retry` replays
-  them. Like `ci-github`, it refuses the scoping variables with exit 2.
-  `release-gate` has four lanes of its own (Makefile on `v91`, 2026-12-12):
-  - module seal freshness (`release-check-module-seals`). It does not move into
-    `check-release` (see below).
-  - `quickscale_core/tests/test_module_migration_topology.py`, which has no `e2e` mark. Confirm
-    that `ci-github`'s coverage stage already runs it.
-  - the generated-project proof
-    `test_generated_project_runtime.py::TestGeneratedProjectRuntimeSmoke::test_all_module_initial_migrations_apply_from_embedded_sources`,
-    which is `@pytest.mark.e2e`. Check whether the Core E2E lane in `scripts/test_e2e.sh`
-    selects it.
-  - `ui-snapshots`, which is already a `ci-github` lane.
-
-  Add only the lanes that are not covered. **Validation and publication are separate:**
-  `check-release` answers only "is this tree good?", so on the same bytes it gives the same
-  verdict whether or not the version is stamped or tagged. Seal freshness answers "is the
-  publication consistent?" and stays out of every validation tier. It remains a publish step:
-  `make release-check-module-seals` in publish Phases 1 and 5 (QST21) and the tag-only
-  `check-module-seals` step in hosted `verify.yml`. If `ci-github` runs the seal check locally
-  when `HEAD` is a tag, `check-release` drops that lane. Measured on `0.90.0`, the seal check
-  takes 608 s of `release-gate`'s roughly 39 minutes; QST15 speeds up the publish step itself.
-  `release-tag-check` also stays out, and `check-release` never calls it: its verdict depends on the
-  remote (a green hosted run on the exact commit, the seals, and the TestPyPI and PyPI projects),
-  not only on the tree. Keep its name and its script; do not fold it into a `check-<tier>` target.
-  (4) Add a "Validation tiers" group at the top of `make help` listing the three targets, and a
-  "Release steps" group after it listing `release-check-module-seals` and `release-tag-check`. Keep
-  `check-fast`, `check`, `ci`, `ci-e2e` and `ci-github` as they are: they are the parts the tier
-  targets run and the commands for debugging one stage. **Files** `Makefile`,
-  `scripts/check_fast.py` and `scripts/test_check_fast.py`, `scripts/ci_github.sh` and
-  `scripts/test_ci_github.py`, `scripts/test_focused_test_targets.py`, and the help region if
-  `scripts/_sync_ci_gate_help.py` generates it. **Acceptance**
-  - Tests fix the command list of each target.
-  - `check-task` on a change that touches only `quickscale_cli` runs only the CLI unit suite.
-  - On a change to `quickscale_modules/blog` it runs only the blog integration suite.
-  - On a `Makefile` change it runs `make check QUIET=1`.
-  - `check-release` with any scoping variable or section flag exits 2.
-  - `scripts/test_ci_github.py` fixes `check-release`'s lane list to the `ci-github` lanes plus
-    the closeout lanes that were not covered.
-  - A test proves that no tier target runs `release-tag-check` or `release-check-module-seals`.
-  - `make check-gate-parity` and `make check-ci-gate-generation` are current.
-
-  **Dependencies** none; `release-tag-check` (`scripts/release_tag_check.sh`,
-  `scripts/check_index_projects.py` and their tests) reached `v91` in the final v90 merge of 2026-12-12. `ci-github`, `scripts/ci_github.sh` and
-  `scripts/test_ci_github.py` reached `v91` in the v90 merge of 2026-12-12. In that merge the
-  `stale-venvs` lane runs `make check-workspace-environments`, and
-  `scripts/ci_docker_build_test.sh` stages wheels through `prepare_publish.py`. **Gate** Release tier (`Makefile` and shared CI
-  infrastructure): the new `make check-release`, then a green hosted `verify.yml` run.
-  why → user decision 2026-12-12: one target per tier, named `check-<tier>`
+- [x] **QST20 — Add one make target per validation tier. Tier 2-full, Track 2.**
 
 - [ ] **QST21 — Point the intake and docs at the tier targets and delete `release-gate`. Tier 2-full, Track 2.**
   After release. **Scope**
@@ -854,7 +786,7 @@ them is out of scope.
     `release-tag-check`.
   - `make check-ci-gate-generation` is current.
 
-  **Dependencies** QST20. **Gate** Release tier (`Makefile` change): `make check-release`, then
+  **Dependencies** none. **Gate** Release tier (`Makefile` change): `make check-release`, then
   a green hosted `verify.yml` run.
   why → user decision 2026-12-12: one target per tier, named `check-<tier>`
 

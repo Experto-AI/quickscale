@@ -18,6 +18,10 @@
 #   scripts/ci_github.sh               full run: preflight, then every lane
 #   scripts/ci_github.sh --step NAME   one lane (what `make retry` replays)
 #   scripts/ci_github.sh --list        every lane name, one per line
+#   scripts/ci_github.sh --release     `make check-release`: every lane except
+#                                      module-seals (seal freshness is a
+#                                      publish step, never a tier lane)
+#   scripts/ci_github.sh --release-list  the release lane names, one per line
 #
 # Retry records: each lane owns its records.  A lane that passes clears them.
 # A lane that fails keeps what it recorded in this run and drops what an
@@ -65,6 +69,20 @@ LANES=(
     build-smoke
     docker-build
 )
+
+# The release tier (`make check-release`) is this lane set minus module-seals:
+# that lane runs the seal-freshness publish step whenever HEAD is a tag, and
+# a validation verdict must not depend on whether the version is stamped.
+# Every release-gate lane is already in this set (the topology suite through
+# the database lane's coverage stage, the generated-project proof through the
+# e2e lane's Core sweep, ui-snapshots as its own lane), so the release set
+# adds no lane of its own.
+RELEASE_LANES=()
+for lane in "${LANES[@]}"; do
+    [ "$lane" = module-seals ] || RELEASE_LANES+=("$lane")
+done
+RUN_MODE=full
+EXPECTED_LANES=("${LANES[@]}")
 
 # Scratch trees, test images and the interrupted lane's record snapshot,
 # handled on any exit (an interrupt included).
@@ -388,10 +406,20 @@ preflight() {
 select_lanes() {
     # Tests narrow the run through _QS_CI_GITHUB_LANES.  Each name must be a
     # lane and appear once, and any selection other than every lane in order
-    # reports itself as partial.
+    # reports itself as partial.  The release mode refuses that selector
+    # outright: it is a full-run entrypoint, and a narrowed selection could
+    # reach the publish-only seal lane the release set excludes.
+    if [ "$RUN_MODE" = release ] && [ -n "${_QS_CI_GITHUB_LANES:-}" ]; then
+        echo "ERROR: make check-release is always a full run; it refuses _QS_CI_GITHUB_LANES lane narrowing." >&2
+        exit 2
+    fi
     local name seen=" "
     if [ -z "${_QS_CI_GITHUB_LANES:-}" ]; then
-        SELECTED_LANES=("${LANES[@]}")
+        if [ "$RUN_MODE" = release ]; then
+            SELECTED_LANES=("${RELEASE_LANES[@]}")
+        else
+            SELECTED_LANES=("${LANES[@]}")
+        fi
         return 0
     fi
     read -r -a SELECTED_LANES <<< "$_QS_CI_GITHUB_LANES"
@@ -413,6 +441,14 @@ case "${1:-}" in
         printf '%s\n' "${LANES[@]}"
         exit 0
         ;;
+    --release-list)
+        printf '%s\n' "${RELEASE_LANES[@]}"
+        exit 0
+        ;;
+    --release)
+        RUN_MODE=release
+        EXPECTED_LANES=("${RELEASE_LANES[@]}")
+        ;;
     --step)
         name="${2:-}"
         if ! is_lane "$name"; then
@@ -425,7 +461,7 @@ case "${1:-}" in
         ;;
     "") ;;
     *)
-        echo "Usage: $0 [--list | --step NAME]" >&2
+        echo "Usage: $0 [--list | --release-list | --release | --step NAME]" >&2
         exit 2
         ;;
 esac
@@ -479,16 +515,24 @@ for name in "${SELECTED_LANES[@]}"; do
 done
 
 echo ""
-echo "━━━ make ci-github summary ($(( ($(date +%s) - started) / 60 )) min) ━━━"
+if [ "$RUN_MODE" = release ]; then
+    echo "━━━ make check-release summary ($(( ($(date +%s) - started) / 60 )) min) ━━━"
+else
+    echo "━━━ make ci-github summary ($(( ($(date +%s) - started) / 60 )) min) ━━━"
+fi
 printf '%s\n' "${RESULTS[@]}"
 if [ "$failed" -ne 0 ]; then
     echo ""
     echo "Fix, then run 'make retry' (re-runs only what failed; 'make retry-show' lists it)."
-    echo "Finish with one full 'make ci-github' on the final tree."
+    if [ "$RUN_MODE" = release ]; then
+        echo "Finish with one full 'make check-release' on the final tree."
+    else
+        echo "Finish with one full 'make ci-github' on the final tree."
+    fi
     exit 1
 fi
 echo ""
-if [ "${SELECTED_LANES[*]}" != "${LANES[*]}" ]; then
+if [ "${SELECTED_LANES[*]}" != "${EXPECTED_LANES[*]}" ]; then
     echo "⚠ PARTIAL run (lanes: ${SELECTED_LANES[*]}): not a full pass."
     exit 0
 fi

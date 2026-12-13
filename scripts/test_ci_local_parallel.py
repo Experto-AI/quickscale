@@ -2363,6 +2363,10 @@ def _retry_fixture(tmp_path: Path) -> tuple[Path, Path]:
     scripts = scratch / "scripts"
     scripts.mkdir(parents=True)
     shutil.copy2(SCRIPT.with_name("record_failures.py"), scripts / "record_failures.py")
+    shutil.copy2(
+        SCRIPT.with_name("_record_failures_replay.py"),
+        scripts / "_record_failures_replay.py",
+    )
     (scratch / ".quickscale").mkdir()
     (scratch / "Makefile").write_text(
         f"PYTHON := {sys.executable}\nMAKEFILE_ROOT := {scratch}/\n" + _retry_recipe(),
@@ -3106,7 +3110,12 @@ def _copy_stage_recording_repo(tmp_path: Path, *, with_integration_runner: bool 
     repo = tmp_path / "stage-recording-repo"
     scripts = repo / "scripts"
     scripts.mkdir(parents=True, exist_ok=True)
-    for name in ("check_ci_locally.sh", "record_failures.py", "_qs_jobs.sh"):
+    for name in (
+        "check_ci_locally.sh",
+        "record_failures.py",
+        "_record_failures_replay.py",
+        "_qs_jobs.sh",
+    ):
         shutil.copy2(SCRIPT.with_name(name), scripts / name)
     shutil.copy2(REGISTRY, scripts / "gate_registry.json")
     shutil.copy2(
