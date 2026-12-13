@@ -335,7 +335,15 @@ Guardrails:
   this README describes their behavior, not the operator sequence.
 - Media sync restores the captured set, not live media: a missing or changed captured file blocks
   the sync, and only a version 1 snapshot reads live media. Dry-run checks the captured checksums
-  before any copy.
+  before any copy. Execution to a local target stages each replacement beside its destination in
+  the same directory (it needs write access there and temporary space for one staged file), and a
+  failed copy leaves the previous file in place; dry-run verifies the checksums and plan but does
+  not prove those write prerequisites. A local-to-local copy also preserves the existing file's
+  mode, ownership, and supported access metadata, or refuses the publish when ownership cannot be
+  preserved. A local-to-local destination symlink is followed only to a referent inside the media
+  root (the referent is replaced and the alias kept); a symlink escaping the media root refuses
+  before any write. An S3-to-local copy applies the existing file's mode (or the umask default for
+  a new file) without copying ownership or destination access metadata.
 - A restore of a version 1 artifact still succeeds as a database-only recovery point and reports
   `media_not_captured`; restore that backup's media from a separate media backup.
 - A resume never replaces a recorded captured media set: a damaged capture is refused with
