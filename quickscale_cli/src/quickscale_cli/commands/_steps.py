@@ -476,16 +476,6 @@ def _execute_apply_steps_locked(
             return True
         return _apply.step_index(step_id) >= first_index
 
-    step_id_by_order = {step.order: step.step_id for step in _apply.APPLY_STEPS}
-
-    def _should_run_by_order(step_order: int) -> bool:
-        """Gate by registry order for the Docker adapters.
-
-        Those adapters still gate by order; translate the order they pass
-        to the named step at this boundary until they gate by name too.
-        """
-        return _should_run(step_id_by_order[step_order])
-
     def _mark_startup_attempted(project_name: str) -> None:
         """Persist the pre-start marker and its namespace before attachment."""
         try:
@@ -664,7 +654,7 @@ def _execute_apply_steps_locked(
             checkpoint_tree_id=checkpoint_tree_id,
             should_auto_start_docker=auto_docker,
             verbose_docker=verbose_docker,
-            should_run=_should_run_by_order,
+            should_run=_should_run,
             checkpoint_step=_checkpoint_step,
             namespace_lock=docker_namespace,
             saved_evidence=saved_evidence,
@@ -679,7 +669,7 @@ def _execute_apply_steps_locked(
             should_auto_start_docker=auto_docker,
             docker_started=docker_started,
             should_run_local_migrations=local_migrations,
-            should_run=_should_run_by_order,
+            should_run=_should_run,
             checkpoint_step=_checkpoint_step,
             compose_preflight=docker_preflight,
             saved_evidence=saved_evidence,

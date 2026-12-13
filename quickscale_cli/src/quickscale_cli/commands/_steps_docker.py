@@ -263,7 +263,7 @@ def _run_docker_startup_step(
     checkpoint_tree_id: Any,
     should_auto_start_docker: bool,
     verbose_docker: bool,
-    should_run: Callable[[int], bool],
+    should_run: Callable[[str], bool],
     checkpoint_step: Callable[..., None],
     namespace_lock: ExitStack | None = None,
     saved_evidence: Mapping[str, Any] | None = None,
@@ -277,10 +277,10 @@ def _run_docker_startup_step(
     inspected and the full evidence recorded for it, so step 13 can validate
     the same target before its migration child runs.
     """
-    if not should_run(12):
+    if not should_run("docker startup"):
         return None, _runtime.StaleVolumePreflight(True)
     if not should_auto_start_docker:
-        checkpoint_step(_apply.APPLY_STEPS[11])  # step 12
+        checkpoint_step(_apply.step_by_id("docker startup"))
         return None, _runtime.StaleVolumePreflight(True)
     try:
         with ExitStack() as local_lock:
@@ -446,7 +446,7 @@ def _start_and_record(
     # the migration stage, so a migration-only resume cannot outrun it.
     publish_verified_owner(ctx.output_path, evidence)
     checkpoint_step(
-        _apply.APPLY_STEPS[11],
+        _apply.step_by_id("docker startup"),
         docker_evidence=evidence,
         first_provision=False,
         docker_startup_attempted=False,
@@ -659,7 +659,7 @@ def _run_migration_step(
     should_auto_start_docker: bool,
     docker_started: bool | None,
     should_run_local_migrations: bool,
-    should_run: Callable[[int], bool],
+    should_run: Callable[[str], bool],
     checkpoint_step: Callable[..., None],
     compose_preflight: _runtime.StaleVolumePreflight | None = None,
     saved_evidence: Mapping[str, Any] | None = None,
@@ -675,7 +675,7 @@ def _run_migration_step(
     already holds the namespace lock for; the same target is not acquired
     twice.
     """
-    if not should_run(13):
+    if not should_run("database migrations"):
         return
     if should_auto_start_docker:
         evidence, environment = _migration_evidence(compose_preflight, saved_evidence)
@@ -696,7 +696,7 @@ def _run_migration_step(
                 docker_started=docker_started,
                 checkpoint_tree_id=checkpoint_tree_id,
             )
-            checkpoint_step(_apply.APPLY_STEPS[12])  # step 13
+            checkpoint_step(_apply.step_by_id("database migrations"))
             return
         except _StartupRefusal as refusal:
             _finalize._abort_after_post_embed_failure(
@@ -724,4 +724,4 @@ def _run_migration_step(
                     'QS_RUNTIME_DB_URL="").'
                 ),
             )
-    checkpoint_step(_apply.APPLY_STEPS[12])  # step 13
+    checkpoint_step(_apply.step_by_id("database migrations"))
