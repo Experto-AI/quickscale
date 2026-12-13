@@ -2172,7 +2172,14 @@ class TestCommitModuleUpdateSet:
         quickscale_dir.mkdir()
         (quickscale_dir / "config.yml").write_text("modules: {}\n")
         (quickscale_dir / "state.yml").write_text("modules: {}\n")
-        (tmp_path / "pyproject.toml").write_text("[tool.poetry]\n")
+        wheels_dir = quickscale_dir / "wheels"
+        wheels_dir.mkdir()
+        (wheels_dir / "quickscale_core-0.91.0-py3-none-any.whl").write_bytes(b"wheel")
+        (tmp_path / "pyproject.toml").write_text(
+            "[tool.poetry.dependencies]\n"
+            'quickscale-core = {path = ".quickscale/wheels/'
+            'quickscale_core-0.91.0-py3-none-any.whl"}\n'
+        )
         (tmp_path / "poetry.lock").write_text("lock\n")
         monkeypatch.chdir(tmp_path)
 
@@ -2194,6 +2201,7 @@ class TestCommitModuleUpdateSet:
             "modules/auth",
             ".quickscale/config.yml",
             ".quickscale/state.yml",
+            ".quickscale/wheels/quickscale_core-0.91.0-py3-none-any.whl",
             "pyproject.toml",
             "poetry.lock",
         ]
@@ -2215,6 +2223,7 @@ class TestCommitModuleUpdateSet:
         (tmp_path / ".quickscale").mkdir()
         (tmp_path / ".quickscale" / "config.yml").write_text("modules: {}\n")
         (tmp_path / ".quickscale" / "state.yml").write_text("modules: {}\n")
+        (tmp_path / ".quickscale" / "wheels").mkdir()
         (tmp_path / "pyproject.toml").write_text("[tool.poetry]\n")
         (tmp_path / "poetry.lock").write_text("lock\n")
         monkeypatch.chdir(tmp_path)
@@ -2226,6 +2235,125 @@ class TestCommitModuleUpdateSet:
         _commit_module_update_set(["listings"], None)
 
         assert len(mock_run.call_args_list) == 2
+
+    def test_referenced_wheel_paths_include_nested_module_layout(
+        self, tmp_path, monkeypatch
+    ):
+        """Nested module installs contribute their pinned wheels; strays do not."""
+        project = tmp_path / "project"
+        nested = project / "modules" / "auth" / "quickscale_modules" / "auth"
+        nested.mkdir(parents=True)
+        wheels_dir = project / ".quickscale" / "wheels"
+        wheels_dir.mkdir(parents=True)
+        candidate = "quickscale_core-0.91.0-py3-none-any.whl"
+        (wheels_dir / candidate).write_bytes(b"candidate")
+        (wheels_dir / "quickscale_core-0.89.0-py3-none-any.whl").write_bytes(b"stray")
+        (project / "pyproject.toml").write_text(
+            '[tool.poetry.dependencies]\npython = "^3.14"\n'
+        )
+        (nested / "pyproject.toml").write_text(
+            "[tool.poetry.dependencies]\n"
+            f'quickscale-core = {{path = "../../../../.quickscale/wheels/{candidate}"}}\n'
+        )
+        monkeypatch.chdir(project)
+
+        assert _module_update_io._referenced_wheel_paths(["auth"]) == [
+            Path(".quickscale/wheels") / candidate
+        ]
+
+    def test_set_commit_includes_nested_module_wheel_and_excludes_stray(
+        self, tmp_path, monkeypatch
+    ):
+        """The real set commit carries the nested-only wheel, never an unreferenced file."""
+        project = tmp_path / "project"
+        nested = project / "modules" / "auth" / "quickscale_modules" / "auth"
+        nested.mkdir(parents=True)
+        flat = project / "modules" / "auth"
+        wheels_dir = project / ".quickscale" / "wheels"
+        wheels_dir.mkdir(parents=True)
+        candidate = "quickscale_core-0.91.0-py3-none-any.whl"
+        stray = "quickscale_core-0.89.0-py3-none-any.whl"
+        (wheels_dir / candidate).write_bytes(b"candidate")
+        (wheels_dir / stray).write_bytes(b"stray")
+        (project / "pyproject.toml").write_text(
+            '[tool.poetry.dependencies]\npython = "^3.14"\n'
+        )
+        (nested / "pyproject.toml").write_text(
+            "[tool.poetry.dependencies]\n"
+            f'quickscale-core = {{path = "../../../../.quickscale/wheels/{candidate}"}}\n'
+        )
+        (flat / "pyproject.toml").write_text(
+            "[tool.poetry.dependencies]\n"
+            f'quickscale-core = {{path = "../../.quickscale/wheels/{stray}"}}\n'
+        )
+
+        def _git(*args: str) -> str:
+            return subprocess.run(
+                ["git", *args],
+                cwd=project,
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+
+        _git("init", "-q")
+        _git("config", "user.name", "Test User")
+        _git("config", "user.email", "test@example.invalid")
+        _git("add", "pyproject.toml", "modules")
+        _git("commit", "-qm", "baseline")
+        monkeypatch.chdir(project)
+
+        assert _commit_module_update_set(["auth"], None)
+
+        tree = _git("ls-tree", "-r", "--name-only", "HEAD")
+        assert f".quickscale/wheels/{candidate}" in tree
+        assert stray not in tree
+
+    def test_rollback_commit_excludes_staged_wheel_and_module_repin(
+        self, tmp_path, monkeypatch
+    ):
+        """A rollback commit carries restored paths only, never staged repins/wheels."""
+        project = tmp_path / "project"
+        project.mkdir()
+        wheels_dir = project / ".quickscale" / "wheels"
+        wheels_dir.mkdir(parents=True)
+        (wheels_dir / "quickscale_core-0.89.0-py3-none-any.whl").write_bytes(b"old")
+        module_pyproject = project / "modules" / "backups" / "pyproject.toml"
+        module_pyproject.parent.mkdir(parents=True)
+        (project / "pyproject.toml").write_text("pin-v1\n")
+        module_pyproject.write_text("module-v1\n")
+
+        def _git(*args: str) -> str:
+            return subprocess.run(
+                ["git", *args],
+                cwd=project,
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+
+        _git("init", "-q")
+        _git("config", "user.name", "Test User")
+        _git("config", "user.email", "test@example.invalid")
+        _git("add", "-A")
+        _git("commit", "-qm", "baseline")
+
+        candidate = "quickscale_core-0.90.0-py3-none-any.whl"
+        (wheels_dir / candidate).write_bytes(b"candidate")
+        (project / "pyproject.toml").write_text("pin-v2-restored\n")
+        module_pyproject.write_text("module-v2-staged-repin\n")
+        _git("add", "-A")
+        monkeypatch.chdir(project)
+
+        _module_update_io._commit_rollback_changes(project, ["pyproject.toml"])
+
+        assert _git("show", "HEAD:pyproject.toml") == "pin-v2-restored"
+        assert _git("show", "HEAD:modules/backups/pyproject.toml") == "module-v1"
+        tree = _git("ls-tree", "-r", "--name-only", "HEAD")
+        assert candidate not in tree
+        staged = _git("diff", "--cached", "--name-only")
+        assert "modules/backups/pyproject.toml" in staged
+        assert candidate not in staged
 
 
 class TestUpdateCommand:
