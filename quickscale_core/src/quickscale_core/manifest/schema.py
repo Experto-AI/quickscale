@@ -319,10 +319,20 @@ class ProjectContractVintage:
             applies through the public API, or ``None`` for a declaration
             that predates the typed block.  The deploy refuses to mutate a
             service without it.
+        direct_upgrade_floor: The oldest recorded ``project_contract``
+            version a project may carry into a direct upgrade with the
+            running release, or ``None`` for a declaration that predates
+            the floor.  A project recorded below it must first reach the
+            floor's baseline through the documented intermediate path;
+            steps whose ``minimum`` is below it are retired as active
+            predicates for a project at or after it, while their
+            declarations stay in ``steps`` so recorded history remains
+            readable.
     """
 
     steps: list[ProjectContractStep] = field(default_factory=list)
     railway: RailwayServiceSettings | None = None
+    direct_upgrade_floor: str | None = None
 
 
 @dataclass

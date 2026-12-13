@@ -80,14 +80,15 @@ def _record_dependency_intent(project_path: Path, path: Path, content: bytes) ->
 def _record_dependency_published(
     project_path: Path, path: Path, content: bytes
 ) -> None:
-    """Record a published dependency image so a later intent cannot erase it."""
-    _module_update_journal._append_update_journal_outputs(
+    """Record a published dependency image so a later intent cannot erase it.
+
+    The publish callback runs after the rename lands, so the journal keeps
+    it as a publication receipt apart from outputs ownership history.
+    """
+    _module_update_journal._record_update_journal_publication(
         project_path,
-        {
-            path.relative_to(project_path).as_posix(): (
-                _module_update_journal._digest_bytes(content)
-            )
-        },
+        path.relative_to(project_path).as_posix(),
+        _module_update_journal._digest_bytes(content),
     )
 
 

@@ -234,9 +234,11 @@ it.
 **Contract-vintage enforcement.** Before `quickscale update`, an existing-project `quickscale
 apply`, or `quickscale deploy railway` can combine current code with generated files, QuickScale
 compares the adopted contract steps recorded in `.quickscale/state.yml` with the current
-generated-project declaration and each installed module's declared step id. An old or
-unknown legacy project stops before mutation and names each outstanding generated-project step and
-each incompatible module or command, with its minimum and manual adoption steps. Fresh projects
+generated-project declaration and each installed module's declared step id. An unknown legacy
+project stops before mutation and names each outstanding generated-project step and
+each incompatible module or command, with its minimum and manual adoption steps; a project
+recorded at a known version below the direct-upgrade floor stops with the intermediate-path
+instruction below instead. Fresh projects
 without state keep the normal generation flow. A step classified `managed` or `region` does not
 stop `quickscale apply` or `quickscale update`: the command rewrites that managed file or
 marker-paired region and records the step itself. A `package` step does not stop a command whose
@@ -249,16 +251,60 @@ with no flag when every applicable target of its declared content/hash check ver
 unsatisfied `package` step, or a manual check that still fails and that the command cannot write,
 blocks a plain run and names the step and each failing file.
 
+**Direct-upgrade floor.** Direct upgrades are supported only from the migrated `0.90.0`
+baseline: a recorded `project_contract` of `0.90.0` with the migrated site's module pins at
+that release, the baseline the two migrated v0.90 site shapes proved for post-release update
+delivery (the evidence owner for this floor). A project recorded below `0.90.0` — including a
+`0.89.0` project — stops before mutation with an instruction
+to reach the baseline first, instead of a step list: adopt the `0.90.0` release's contract
+steps with that release (see the [v0.90.0 release notes](../releases/release-v0.90.0.md)), or take the
+maintainer [migration-procedure route](project_migration_procedure.md#2-choose-the-route) for an
+older donor, then re-run the command to upgrade directly. When the canonical module splits have
+advanced past `0.90.0`, that release's update seal refuses the moved branches by design; update
+through a local mirror instead. The unmodified `0.90.0` CLI hard-codes the canonical remote URL,
+so point the project's git configuration at the mirror for that one run (the acceptance probe
+exercises exactly this routing end to end):
+
+```bash
+git clone --bare https://github.com/Experto-AI/quickscale.git quickscale-mirror.git
+for m in <each installed module>; do
+  git -C quickscale-mirror.git update-ref \
+    refs/heads/splits/$m-module "refs/tags/splits/$m-module/0.90.0^{commit}"
+done
+git -C <project> config \
+  url."<absolute path to quickscale-mirror.git>".insteadOf \
+  https://github.com/Experto-AI/quickscale.git
+# Install the 0.90.0 CLI, adopt its contract steps (see its release notes),
+# then run `quickscale update` in <project>.
+git -C <project> config --unset \
+  url."<absolute path to quickscale-mirror.git>".insteadOf
+```
+
+Remove the rewrite before updating with the current release, so the candidate update uses the
+canonical remote again. No flag on this release — plain,
+`--acknowledge-contract-vintage`, or `--confirm-contract-adoption` — bypasses the floor;
+confirmed adoption applies at or after the floor. At or
+after the floor, the active predicates being retired are the 79 generated-project steps first
+declared at `0.89.0` (55 `manual`, 13 `informational`, 9 `package`, and 2 `managed`): their
+declarations and recorded step ids stay readable in state, but they no longer appear behind,
+block a run, pend for recording, or re-verify after adoption, so a superseded check can
+neither authorize a stale implementation nor raise false drift. Steps declared at `0.90.0` or
+later stay fully active, and a missing one still rejects the run. Module `contract_vintage`
+steps keep their own id-based enforcement, and the website-migration donor window keeps its
+existing policy.
+
 `quickscale apply` and `quickscale update` record the steps they can prove in the same run: the
 verified manual steps, the informational steps, any package step the installed pin proves, and the
 managed/region steps the command wrote. The plain run advances `project_contract` when every
-declared project step is recorded. `quickscale deploy railway --confirm-contract-adoption` records
+active project step is recorded (at or after the floor, the retired pre-floor steps are not
+required for advancement). `quickscale deploy railway --confirm-contract-adoption` records
 the verified manual steps, the informational steps, and any package step the pin proves; deploy
 writes no managed file or region, so those steps stay outstanding for the next apply or update.
 
 `--confirm-contract-adoption` lets a command proceed for that invocation while a manual check still
 fails: it records only the steps whose check passes, leaves every failing step unrecorded, and names
-each failing target. `--acknowledge-contract-vintage` also proceeds for that invocation, but it
+each failing target. `--acknowledge-contract-vintage` also proceeds for that invocation at or
+after the floor (below the floor it stops with the floor instruction above), but it
 asserts nothing about the ledger: the command still records only the steps its automatic path can
 prove. Neither flag records a step the project does not carry. A check may name several targets,
 and the step passes only while every target verifies. A check that declares `requires_modules` applies only
@@ -267,15 +313,20 @@ while every named module is installed and is re-verified even after its step is 
 lane — `tests/conftest.py`, `tests/test_tenant_isolation.py`, the `Makefile`
 `test-tenant-isolation` target, the `.github/workflows/ci.yml` tenant-isolation job, and the
 production serving contract in `<package>/settings/production.py` — before it is recorded and on
-every later contract check. The `sa320c-project-blocks` step names `orgs` too and requires the generated CI job.
+every later contract check while the step is active. The `sa320c-project-blocks` step names
+`orgs` too and requires the generated CI job, but it retired at the floor: a project at or
+after the floor no longer re-verifies it.
 A manual step that names an embedded module's own source is verified after `quickscale update`
 pulls the module, so the update can install the implementation and records the step only once
-the new source is in place. `quickscale status` lists any recorded step whose declared targets no
-longer verify under `Recorded steps failing their content check`, so a target edited after
+the new source is in place. `quickscale status` lists any recorded active step whose declared
+targets no longer verify under `Recorded steps failing their content check` (a retired
+pre-floor step is skipped at or after the floor), so a target edited after
 adoption stays visible. A step that changes a project-owned file (CI,
 tests, docs, or a lockfile) can never be classified `package`: the pin proves a version, not those
 files, so it is `informational` when it changes no runtime behavior or `manual` with a check when
-it does.
+it does. Every new `manual` step also states its reason — which user-owned target must change
+and why the installed pin alone cannot prove it — in its title and adoption steps; the loader
+refuses a `manual` step without a verifiable check and a non-empty adoption-step list.
 
 Neither flag rewrites the
 user-owned generated files an adoption step names, but for `quickscale update` and `quickscale
@@ -292,12 +343,17 @@ regenerates the wiring, and records the adoption; a no-delta `quickscale apply` 
 regenerates the wiring when a managed, region, informational, or verified manual step is pending,
 or a present managed region's body drifted, with no flag.
 
-For the shared-design step declared in the project-level contract, adopt all of the following
-project-owned generated-file changes before recording adoption or using
-`--acknowledge-contract-vintage`:
+For a project taking the intermediate adoption path from below the floor, the shared-design
+step is part of reaching the baseline, taken with the 0.90.0 release's CLI (see the
+[v0.90.0 release notes](../releases/release-v0.90.0.md)) or the migration procedure: adopt all
+of the following project-owned generated-file changes before recording adoption under that
+release. With the current CLI a plain or acknowledged run stops at the floor with the
+intermediate-path instruction above instead, and a project already at or after the floor does
+not need this step — it retired with the pre-floor set:
 
-1. Compare and adopt the current `templates/base.html`, `templates/index.html`, and generated
-   `templates/social/*.html` files. Together they select the live DEBUG Vite token source or the
+1. Compare and adopt the current `templates/base.html` and generated
+   `templates/social/*.html` files (`templates/index.html` is retired by the templates-first
+   baseline — do not restore it). Together they select the live DEBUG Vite token source or the
    production `frontend/assets/index.css` build without letting a child host override the shell's
    choice; `base.html` also restores the persisted theme before paint.
 2. Compare and adopt the current `frontend/vite.config.ts` static proxy and exact-Host rules. Vite
@@ -632,7 +688,8 @@ quickscale apply --no-modules
 # Replace a non-empty project directory after staging the new generation
 quickscale apply --force
 
-# Continue an existing project after manually adopting every named contract step
+# At or after the 0.90.0 floor, continue an existing project after manually adopting every
+# named contract step (below the floor this stops with the intermediate-path instruction)
 quickscale apply --acknowledge-contract-vintage
 
 # Proceed past an unfinished manual check, recording only the verified steps

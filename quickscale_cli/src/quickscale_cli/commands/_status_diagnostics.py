@@ -23,11 +23,12 @@ from quickscale_core.schema.state_schema import (
 
 
 import quickscale_core.project_state_hashes as _project_state_hashes
-from quickscale_cli.commands._contract_vintage_support import check_contract_vintage
-from quickscale_cli.commands.contract_vintage import (
+from quickscale_cli.commands._contract_vintage_support import (
+    check_contract_vintage,
     load_declared_project_steps,
-    recorded_step_content_failures,
+    load_direct_upgrade_floor,
 )
+from quickscale_cli.commands.contract_vintage import recorded_step_content_failures
 import quickscale_cli.commands._status_context as _status_context
 import quickscale_core.config as _config
 import quickscale_core.schema.state_schema as _state_schema
@@ -299,6 +300,7 @@ def _compute_drift_diagnostics(
         adopted_steps=(
             state.project.adopted_contract_steps if state is not None else None
         ),
+        direct_upgrade_floor=load_direct_upgrade_floor(),
     )
     content_check_failures = recorded_step_content_failures(state, project_path)
     failures_by_step: dict[str, list[dict[str, str]]] = {}

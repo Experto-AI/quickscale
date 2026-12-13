@@ -190,8 +190,6 @@ publication. Upstream-only improvements that do not affect those operations go a
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | QST23 | Recover ambiguous Railway deploy submission after interrupted apply | 3 | — | Optional |
-| QST25 | Settle wheelhouse-free update recovery at both crash points | 1 | — | Optional |
-| SA488 | Retire active checks older than the migrated v0.90 baseline | 1 | — | Optional |
 | SA522 | Separate artifact validation from restore ownership | 3 | — | Optional |
 | SA519 | Use a single owned outcome for scheduled snapshot capture | 3 | SA522 | Optional |
 | SA523 | Rehearse exclusive backup maintenance and interrupted cleanup | 3 | SA522 | Optional |
@@ -217,14 +215,14 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA536 | Exclude anonymous Auth utility pages from search indexing | 2 | SA568 | Optional |
 | SA569 | Retain provider configuration through module disable | 4 | SA541 | Optional |
 | SA557 | Apply direct typed snapshot reads where rule 42 governs | 4 | SA569 | Optional |
-| SA570 | Replace stale adoption witnesses without rewriting history | 1 | SA488 | Optional |
+| SA570 | Replace stale adoption witnesses without rewriting history | 1 | — | Optional |
 | SA571 | Validate adopted package proof against the effective pin | 1 | SA570 | Optional |
 | SA574 | Verify a backend’s zero-send result is a delivery failure | 4 | SA569 | Optional |
 | SA576 | Apply Forms public metadata through the packaged hook | 4 | — | Optional |
 | SA616 | Derive the PostHog CSP origins from the configured host, with no fallback | 4 | — | Optional |
 | SA617 | Ship the whole frontend build output in the production image | 1 | — | Optional |
 | SA618 | Keep a project app's applied migrations through the website migration | 1 | — | Optional |
-| QST18 | Key contract steps by release version | 1 | SA488 | Optional |
+| QST18 | Key contract steps by release version | 1 | — | Optional |
 | QST19 | Replace the history-walking vintage gate with diff checks | 1 | QST18 | Optional |
 | QST22 | Give each published package a PyPI-ready README | 2 | — | Optional |
 | QST21 | Point the intake and docs at the tier targets and delete `release-gate` | 2 | — | Optional |
@@ -244,26 +242,26 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | — | SA488 → QST25 → SA551 → SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
+| 1 | — | — | SA551 → SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
 | 2 | — | — | QST22 → SA555 → SA568 → SA527 → SA536 → QST21 |
 | 3 | — | — | QST23 → SA522 → SA519 → SA523 → SA524 → SA525 → SA445 → SA457 → SA446 |
 | 4 | — | — | SA539 → SA537 → SA538 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► — ► SA488 → QST25 … QST19
+Track 1: — ► — ► SA551 → SA552 … QST19
 Track 2: — ► — ► QST22 → SA555 … QST21
 Track 3: — ► — ► QST23 → SA522 … SA446
 Track 4: — ► — ► SA539 → SA537 … SA616
-Next ready work: none ready
+Next ready work: SA551 (Track 1)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA488 | in progress in `quickscale-wt-track1` (4 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 1 | SA551 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 2 | QST22 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | QST23 | in progress in `quickscale-wt-track3` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 4 | SA539 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA539 | in progress in `quickscale-wt-track4` (1 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 
 ### Audit integration and sizing
@@ -344,39 +342,9 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 #### Post-release audit work
 
-- [ ] **SA488 — Retire active checks older than the migrated v0.90 baseline. Tier 2-full, Track 1.**
-  After release. **Scope** Set the direct-upgrade floor to the migrated v0.90 baseline and retire
-  eligible older active predicates while preserving immutable history and existing adoption IDs.
-  Document how older sites reach the migrated baseline through the existing migration or adoption
-  path, including v0.89. Require a reason for any new manual step affecting a user-owned target.
-  **Files** `project_contract.yml` schema/loader, the core and CLI adoption readers, upgrade
-  guidance and focused tests. Leave `scripts/check_project_contract_vintage.py` and
-  `scripts/_vintage_*.py` unchanged: QST19 replaces that gate.
-  **Acceptance** Rerun SA573’s two migrated-v0.90 upgrade fixtures ([evidence and recreation commands](../planning/sa573-post-release-update-evidence.md)) with the new floor in effect.
-  A pre-floor fixture receives a clear intermediate-path instruction. Exercise that documented
-  path from a representative v0.89 fixture. Current applicable checks still reject missing
-  adoption and the historical evidence remains readable. **Decision** D14.
-  **Dependencies** none. **Gate** Task tier and the vintage gate.
-  why → arch `upgrade-path-manual-ledger`
-  Record the exact baseline and the active predicates being retired, with the evidence owner
-  for each. Keep the separate website-migration donor window under its existing policy.
-  **Progress:** checkpoint `c20e9ca57d18e64530301e88bd09c08d9c7dc676` on `wt-track1`, not
-  merged, green (focused suites on the checkpoint tree: enforcement, probe, floor and deploy
-  suites, 239 passed; full task-tier + vintage gate not yet run).
-  **Closure criteria:** (1) command-boundary regressions proving `--confirm-contract-adoption`
-  on update and deploy refuses a known pre-floor project before pull or remote dispatch with
-  the floor instruction and unchanged state; (2) a confirming deploy prints the same
-  instruction even when a retired-only witness path is unreadable (admission precedence on the
-  confirming path); (3) full task-tier + vintage gate, merge-back, then closeout.
-  **Resume:** Read `git log -1 c20e9ca57d18e64530301e88bd09c08d9c7dc676` first. The next
-  delivery reviews `8c3dbf15b29bdf2b5575c97e50ae49ec2786a1a8..HEAD` as one delta, checkpoint
-  included. Two cycles ended without a clean round: per **Review convergence** the next
-  dispatch is user triage of the closure criteria above (keep, defer or drop each) before
-  another review cycle.
+- [x] **SA488 — Retire active checks older than the migrated v0.90 baseline. Tier 2-full, Track 1.**
 
-- [ ] **QST25 — Settle wheelhouse-free update recovery at both crash points. Tier 2-full, Track 1.**
-  After release. **Threat model:** `quickscale update` killed at either journal crash point, then the same operator re-runs without a wheelhouse; no other actor.
-  **Scope/acceptance:** recovery settles coherently or refuses with the journal retained at both crash points; resume accepts a wheelhouse wheel only when it reproduces the live receipted wheel's exact digest (intent A superseded by live B never accepts A). **Files** `quickscale_cli/src/quickscale_cli/commands/_module_update_wheel_cache.py`, `_module_update_io.py`, `quickscale_cli/tests/commands/test_update_journal.py`. **Dependencies** none. **Gate** Task tier. why → SA573 triage 2026-12-13: criterion (2) deferred
+- [x] **QST25 — Settle wheelhouse-free update recovery at both crash points. Tier 2-full, Track 1.**
 
 - [ ] **SA551 — Cache full-page and fragment responses by their actual variants. Tier 2-full, Track 1.**
   After release. **Ownership** kit htmx and cache helpers. **Scope and acceptance** Vary on every
@@ -408,7 +376,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   an already-adopted project. Use the active window and behavior witnesses to replace
   overlapping finalizer text checks without admitting a stale release, including the kit step that
   witnesses only `*KIT_APPS`. Exercise older installed fixtures and idempotent status.
-  **Audit** `upgrade-path-manual-ledger` arch `ui-contract-not-kit-surface-bound`. **Dependencies** SA488.
+  **Audit** `upgrade-path-manual-ledger` arch `ui-contract-not-kit-surface-bound`. **Dependencies** none.
 
 - [ ] **SA571 — Validate adopted package proof against the effective pin. Tier 2-full, Track 1.**
   After release. **Ownership** package adoption classifier and status view. **Scope and acceptance**
@@ -507,7 +475,7 @@ current release file.
   migrated fixtures) show the same pending steps through the old reader and the new one. A legacy
   state file is upgraded without losing an ID. Bumping only the installed pin leaves manual steps
   pending. A partly adopted release stays pending with the missing steps named. `status` is
-  idempotent. **Dependencies** SA488 (SA488 sets the v0.90 floor, so release files start at
+  idempotent. **Dependencies** none (the 0.90.0 floor is landed, so release files start at
   0.89.0 at most). **Gate** Task tier and the vintage gate.
   why → user decision 2026-12-11, `upgrade-path-manual-ledger`
 
@@ -1127,6 +1095,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The Forms retention backlog test matches the SQL batch limit as a substring (`LIMIT 2` also matches `LIMIT 200`); compare the numeric limit token instead. (found in SA532)
 - The named-step guard test accepts unsigned and minus-prefixed decimal spellings only; an explicit unary plus would pass it. (found in SA514)
 - CLI apply's locked runner still calls its stage groups in source order rather than iterating the registry; SA514 landed the named gates and checkpoints, not registry-driven dispatch. (found in SA514)
+- The website-migration supported source-version declaration still ends at 0.90.0 while the running release is 0.91.0, so its three window tests fail identically on `v91`. (found in QST25)
 
 **Additional activation watches.** Promote automated restore fencing only through the writer
 authority fencing watch, with successful archive, migration and replay drills and separate
