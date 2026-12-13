@@ -147,7 +147,22 @@ class FormSubmissionCreateSerializer(serializers.Serializer):
     """Dynamic write-only serializer — validates submitted data against form field definitions"""
 
     def to_internal_value(self, data: dict) -> dict:
-        """Pass all submitted data through — dynamic validation happens in validate()"""
+        """Pass all submitted data through — dynamic validation happens in validate()
+
+        A mapping with ``getlist`` (a ``QueryDict``) keeps every repeated
+        parameter as a list, so the shared scalar check can reject an
+        over-cardinality submission instead of seeing only the last value.
+        """
+        getlist = getattr(data, "getlist", None)
+        if callable(getlist):
+            resolved: dict = {}
+            for key in data:
+                values = getlist(key)
+                if len(values) > 1:
+                    resolved[key] = list(values)
+                else:
+                    resolved[key] = values[0] if values else ""
+            return resolved
         return dict(data)
 
     def validate(self, data: dict) -> dict:

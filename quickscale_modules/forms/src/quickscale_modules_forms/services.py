@@ -20,9 +20,13 @@ import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal, InvalidOperation
 from typing import Any, Final
 
 from django.conf import settings
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.validators import URLValidator
 from django.db import transaction
 from django.db.models import Min, Prefetch
 from django.http import HttpRequest
@@ -70,6 +74,11 @@ _OPTION_FIELD_TYPES = frozenset(
 
 #: the literal values the shipped React checkbox control submits
 _BOOLEAN_CHECKBOX_VALUES = frozenset({"true", "false"})
+
+#: the HTML floating-point syntax a browser number control submits
+_NUMBER_PATTERN = re.compile(r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$")
+
+_URL_VALIDATOR = URLValidator()
 
 _SPREADSHEET_FORMULA_PREFIXES = ("=", "+", "-", "@")
 
@@ -194,11 +203,28 @@ def submission_errors(*, form: Form, data: dict[str, Any]) -> dict[str, list[str
         errors[key] = ["Unknown field."]
 
     for field in active_fields:
-        field_errors = _submitted_field_errors(field, data.get(field.name, ""))
+        field_errors = _submitted_field_errors(field, _data_value(data, field.name))
         if field_errors:
             errors[field.name] = field_errors
 
     return errors
+
+
+def _data_value(data: dict[str, Any], name: str) -> Any:
+    """Return one field's submitted value without collapsing repeats.
+
+    A mapping with ``getlist`` (a ``QueryDict``) keeps every submitted
+    value: more than one arrives at the validator as a list, so the
+    scalar-field check rejects it instead of silently keeping the last
+    value.  Plain mappings pass their stored value through unchanged.
+    """
+    getlist = getattr(data, "getlist", None)
+    if callable(getlist):
+        values = getlist(name)
+        if len(values) > 1:
+            return list(values)
+        return values[0] if values else ""
+    return data.get(name, "")
 
 
 def submit_public_form(
@@ -508,6 +534,69 @@ def _email_error(field: FormField, value: str) -> str | None:
     return "Enter a valid email address."
 
 
+def _multiple_value_error(field: FormField) -> str | None:
+    """Return the over-cardinality error for an option-backed choice field.
+
+    A field backed by a scalar answer offers exclusive selection, so
+    several submitted values are an explicit error, never a silent pick
+    of the first or last.  Other scalar fields reject a list through the
+    shared text check in :func:`_submitted_field_errors`.
+    """
+    if field.field_type in _OPTION_FIELD_TYPES and _declared_option_values(field):
+        return "Choose only one option."
+    return None
+
+
+def _number_error(field: FormField, value: str) -> str | None:
+    """Return the number-format or numeric-bound error for *value*."""
+    if not _NUMBER_PATTERN.match(value):
+        return "Enter a number."
+    try:
+        number = Decimal(value)
+    except InvalidOperation:
+        return "Enter a number."
+    rules = field.validation_rules if isinstance(field.validation_rules, dict) else {}
+    for rule_name, is_minimum in (("min", True), ("max", False)):
+        if rule_name not in rules or rules[rule_name] is None:
+            continue
+        try:
+            bound = Decimal(str(rules[rule_name]))
+        except InvalidOperation:
+            return f"Validation rule `{rule_name}` must be a number."
+        if not bound.is_finite():
+            return f"Validation rule `{rule_name}` must be a number."
+        if is_minimum and number < bound:
+            return f"This field must be at least {rules[rule_name]}."
+        if not is_minimum and number > bound:
+            return f"This field must be at most {rules[rule_name]}."
+    return None
+
+
+def _typed_value_error(field: FormField, value: str) -> str | None:
+    """Return the type-format error for *value* on a typed field, if any.
+
+    Number, date and URL values are checked here, in the common service
+    both entry points share, instead of relying on browser controls.
+    The submitted string is still stored verbatim.  Telephone values
+    have no intrinsic format to check, so they stay text-shaped.
+    """
+    if field.field_type == FormField.FieldType.NUMBER:
+        return _number_error(field, value)
+    if field.field_type == FormField.FieldType.DATE:
+        try:
+            date.fromisoformat(value)
+        except ValueError:
+            return "Enter a valid date."
+        return None
+    if field.field_type == FormField.FieldType.URL:
+        try:
+            _URL_VALIDATOR(value)
+        except DjangoValidationError:
+            return "Enter a valid URL."
+        return None
+    return None
+
+
 def _validator_errors(field: FormField, value: str) -> list[str]:
     """Return the field-validator errors for *value*, or an empty list."""
     try:
@@ -526,6 +615,11 @@ def _submitted_field_errors(field: FormField, submitted_value: Any) -> list[str]
     """Return every validation error for one submitted value."""
     if submitted_value is None:
         return ["This field is required."] if field.required else []
+    if isinstance(submitted_value, (list, tuple)):
+        multiple_error = _multiple_value_error(field)
+        if multiple_error is not None:
+            return [multiple_error]
+        return ["This field must be text."]
     if not isinstance(submitted_value, str):
         return ["This field must be text."]
     if field.required and not submitted_value:
@@ -538,6 +632,9 @@ def _submitted_field_errors(field: FormField, submitted_value: Any) -> list[str]
     email_error = _email_error(field, submitted_value)
     if email_error is not None:
         return [email_error]
+    typed_error = _typed_value_error(field, submitted_value)
+    if typed_error is not None:
+        return [typed_error]
     return _validator_errors(field, submitted_value)
 
 
