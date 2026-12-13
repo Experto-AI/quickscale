@@ -67,9 +67,12 @@ it the same way (see Operations). Submission lists accept `status`, `is_spam`, a
 `submitted_at__date__gte` / `submitted_at__date__lte` query filters; a malformed date answers a
 shaped `400`.
 
-Forms emits the `quickscale_forms_submitted` analytics event for each accepted submission
-through analytics' generic `capture_event`; `analytics` is declared in `required_modules` and
-the capture path asks its `is_enabled()` directly, so a disabled analytics module registers no
+Forms emits the `quickscale_forms_submitted` analytics event for each accepted submission the
+analytics policy allows, through analytics' generic `capture_event` — with staff exclusion
+configured, an excluded staff submitter's accepted submission captures nothing; see
+[analytics Configuration](../analytics/README.md#configuration) for the policy. `analytics` is
+declared in `required_modules` and the capture path asks its `is_enabled()` directly, so a
+disabled analytics module registers no
 emission. The module's public service surface (`services.py`) names that event.
 
 The module's `services.py` is the service surface behind the pages and API: it owns public-form
@@ -288,7 +291,8 @@ The server-rendered `FormPageView` (which calls the module service), the optiona
 schema/submit APIs (enabled with `api_enabled: true`), the submission-management API contract,
 and the `quickscale_forms.submission` notification template are the documented surfaces. The form
 model is data-driven, so adding or changing a form is configuration in the admin, not code.
-Forms emits `quickscale_forms_submitted` through analytics' generic `capture_event` service. The
+Forms emits `quickscale_forms_submitted` for policy-allowed accepted submissions through
+analytics' generic `capture_event` service. The
 manifest's `settings` options configure the module, and project overrides under
 `templates/quickscale_forms/` are the presentation surface.
 
