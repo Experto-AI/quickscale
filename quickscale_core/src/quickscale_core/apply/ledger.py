@@ -524,6 +524,26 @@ class LedgerManager:
 # ---------------------------------------------------------------------------
 
 
+def _parse_railway_deploy_marker(raw: dict[str, Any]) -> tuple[str | None, int]:
+    """Parse the optional step-14 Railway submission marker and its format.
+
+    Absent fields mean a pre-tracking ledger: no timestamp and format 0.
+    """
+    submitted_at = raw.get("railway_deploy_submitted_at")
+    if submitted_at is not None and (
+        not isinstance(submitted_at, str) or not submitted_at
+    ):
+        raise LedgerError("Invalid railway_deploy_submitted_at marker")
+    tracking_format = raw.get("railway_deploy_tracking_format", 0)
+    if (
+        isinstance(tracking_format, bool)
+        or not isinstance(tracking_format, int)
+        or tracking_format < 0
+    ):
+        raise LedgerError("Invalid railway_deploy_tracking_format marker")
+    return submitted_at, tracking_format
+
+
 def _parse_ledger(raw: Any) -> RecoveryLedger:
     """Parse raw ``yaml.safe_load`` output into a :class:`RecoveryLedger`.
 
@@ -588,19 +608,7 @@ def _parse_ledger(raw: Any) -> RecoveryLedger:
     ):
         raise LedgerError("Invalid docker_namespace marker")
 
-    railway_deploy_submitted_at = raw.get("railway_deploy_submitted_at")
-    if railway_deploy_submitted_at is not None and (
-        not isinstance(railway_deploy_submitted_at, str)
-        or not railway_deploy_submitted_at
-    ):
-        raise LedgerError("Invalid railway_deploy_submitted_at marker")
-    tracking_format = raw.get("railway_deploy_tracking_format", 0)
-    if (
-        isinstance(tracking_format, bool)
-        or not isinstance(tracking_format, int)
-        or tracking_format < 0
-    ):
-        raise LedgerError("Invalid railway_deploy_tracking_format marker")
+    railway_deploy_submitted_at, tracking_format = _parse_railway_deploy_marker(raw)
     if (
         docker_namespace is not None
         and isinstance(evidence, dict)
