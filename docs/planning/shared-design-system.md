@@ -340,7 +340,9 @@ shadcn on Radix stays; the other rows are only the exits if Radix ever has to go
   `meta[name="csrf-token"]`, or the CSRF cookie when no meta is present, into the
   `X-CSRFToken` header of unsafe htmx requests. The shell emits the meta only where the public
   caching helper cannot serve the page, so a cached page carries no token; views that answer
-  both full and partial requests branch on `HX-Request` and send `Vary: HX-Request`.
+  both full and partial requests branch on `HX-Request` and
+  `HX-History-Restore-Request` and send
+  `Vary: HX-Request, HX-History-Restore-Request`.
 - **Strict CSP.** `@alpinejs/csp` build; the dark-mode bootstrap is allowed by hash; no `hx-on`
   inline handlers (see "CSP" under "UI kit inside the partials").
 - **Cache-safe pages.** A page is cacheable only if it is the same for every anonymous visitor
@@ -407,8 +409,9 @@ template changes. When it is on (round 13):
   the key).
 - **Logged-in and draft responses:** `private, no-store`.
 - **Vary headers the base introduces:**
-  - `Vary: HX-Request` on any view that returns a fragment to htmx and a full page otherwise;
-    without it a CDN serves fragments as pages.
+  - `Vary: HX-Request, HX-History-Restore-Request` on any view that returns a fragment to htmx
+    and a full page otherwise; without them a CDN serves fragments as pages, and serves a cached
+    fragment where a history restore needs the full page.
   - **Dark mode adds no Vary**: the preference lives in `localStorage`
     and an inline head script sets `<html class="dark">`, so every visitor gets the same cached
     page. No theme cookie, no `Vary: Cookie`.
@@ -877,7 +880,8 @@ Decisions not described elsewhere:
      JS-on test covers "filter, navigate away, Back, page intact". A fragment
      reused across pages or loaded lazily gets its own small URL, using the page's data-shaping
      function. No `hx-select` on heavy pages. Fragment responses are never page-cached: responses
-     that vary on `HX-Request` send `Vary: HX-Request`, and the anonymous-page cache (P16) skips
+     that vary on `HX-Request` and `HX-History-Restore-Request` send
+     `Vary: HX-Request, HX-History-Restore-Request`, and the anonymous-page cache (P16) skips
      htmx requests.
   7. *URLs.* `hx-push-url="true"` for state a user would share or bookmark (filters, search,
      pagination, tabs that are real views); those URLs return the full page when loaded directly

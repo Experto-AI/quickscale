@@ -202,10 +202,9 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA539 | Protect media writes when a Blog insert fails | 4 | — | Optional |
 | SA540 | Bind Social cache fill to publication generation | 4 | — | Optional |
 | SA541 | Prove disabled provider projections on a configured profile | 4 | — | Optional |
-| SA551 | Cache full-page and fragment responses by their actual variants | 1 | — | Optional |
 | SA552 | Use a bounded report decoder and dependable throttle | 1 | — | Optional |
 | SA553 | Bound discarded browser report work | 1 | SA552 | Optional |
-| SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 4 | SA539, SA551 | Optional |
+| SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 4 | SA539 | Optional |
 | SA555 | Use the kit controls for VIEW-AS | 2 | — | Optional |
 | SA564 | Check post-redirect-get at its shared behavior boundary | 4 | — | Optional |
 | SA567 | Classify Social public pages in both runtime modes | 4 | — | Optional |
@@ -241,23 +240,23 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | — | SA551 → SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
+| 1 | — | — | SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
 | 2 | — | — | QST22 → SA555 → SA568 → SA527 → SA536 → QST21 |
 | 3 | — | — | SA522 → SA519 → SA523 → SA524 → SA525 → SA445 → SA457 → SA446 |
 | 4 | — | — | SA539 → SA537 → SA538 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► — ► SA551 → SA552 … QST19
+Track 1: — ► — ► SA552 → SA553 … QST19
 Track 2: — ► — ► QST22 → SA555 … QST21
 Track 3: — ► — ► SA522 → SA519 … SA446
 Track 4: — ► — ► SA539 → SA537 … SA616
-Next ready work: none ready
+Next ready work: SA552 (Track 1)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA551 | in progress in `quickscale-wt-track1` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 1 | SA552 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 2 | QST22 | in progress in `quickscale-wt-track2` (1 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA522 | in progress in `quickscale-wt-track3` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 4 | SA539 | in progress in `quickscale-wt-track4` (1 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
@@ -345,11 +344,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 - [x] **QST25 — Settle wheelhouse-free update recovery at both crash points. Tier 2-full, Track 1.**
 
-- [ ] **SA551 — Cache full-page and fragment responses by their actual variants. Tier 2-full, Track 1.**
-  After release. **Ownership** kit htmx and cache helpers. **Scope and acceptance** Vary on every
-  request field used for history selection and preserve explicit revalidation. Exercise full,
-  fragment and restore responses and explicit no-cache.
-  **Audit** T `ui-htmx-history-vary`,`ui-public-cache-overwrites-no-cache`. **Dependencies** none.
+- [x] **SA551 — Cache full-page and fragment responses by their actual variants. Tier 2-full, Track 1.**
 
 - [ ] **SA552 — Use a bounded report decoder and dependable throttle. Tier 2-full, Track 1.**
   After release. **Ownership** kit reporting parser and cache limiter. **Scope and acceptance**
@@ -617,6 +612,19 @@ current release file.
   **Dependencies** none. **Sizing** Docs plus one existing check. **Gate** Task tier plus
   `make build` and the release metadata check.
   why → the published quickscale-ui PyPI page is the contributor README
+  **Progress:** checkpoint `3e4f48b0e6325162072752c4c06e89364f6d0afd` on `wt-track2`, not merged,
+  green (focused suites on the checkpoint tree: metadata+closeout 110 passed; check-fast red only
+  on base-proven pre-existing failures, reproduced on clean v91). Two cycles ended without a clean
+  round: per **Review convergence** the next dispatch is user triage of the closure criteria below
+  (keep, defer or drop each) before another review cycle.
+  **Closure criteria:** (1) authored HTML fragment links in footnote continuations are rejected
+  while generated footnote navigation passes, even when inline code contains an `id=` lookalike;
+  (2) a CommonMark-declared description parses without GFM footnotes (continuation shown as code
+  passes) while the same body under GFM still rejects the relative continuation link; (3) every
+  prerequisite and recovery message names `mdit-py-plugins`; (4) full task gate: staged candidate
+  build (`scripts/ci_build_candidate.sh`) with the metadata check passing on all four wheels.
+  **Resume:** Read `git log -1 3e4f48b0e6325162072752c4c06e89364f6d0afd` first. The next delivery
+  reviews `86098daa3e8cb35bb3f8fe55c32f987b2ba0b04d..HEAD` as one delta, checkpoint included.
 
 #### Validation tier targets
 
@@ -812,7 +820,7 @@ against its integration branch and by inspecting its working tree.
   After release. **Ownership** Blog taxonomy routes and links. **Scope and acceptance** Use full
   navigation where current partial swaps cannot update the complete head through the shared
   contract. Prove JS-on, JS-off and history loads agree with direct load.
-  **Audit** T `blog-taxonomy-navigation-head`. **Dependencies** SA539, SA551.
+  **Audit** T `blog-taxonomy-navigation-head`. **Dependencies** SA539.
 
 - [ ] **SA564 — Check post-redirect-get at its shared behavior boundary. Tier 2-full, Track 4.**
   After release. **Ownership** module convention tests and successful HTML POST cases. **Scope and
@@ -1092,6 +1100,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The Forms retention backlog test matches the SQL batch limit as a substring (`LIMIT 2` also matches `LIMIT 200`); compare the numeric limit token instead. (found in SA532)
 - The named-step guard test accepts unsigned and minus-prefixed decimal spellings only; an explicit unary plus would pass it. (found in SA514)
 - CLI apply's locked runner still calls its stage groups in source order rather than iterating the registry; SA514 landed the named gates and checkpoints, not registry-driven dispatch. (found in SA514)
+- The release wheel long-description check renders with readme_renderer but inspects wheels only, not sdists; extend it to sdists. (found in QST22)
 - The website-migration supported source-version declaration still ends at 0.90.0 while the running release is 0.91.0, so its three window tests fail identically on `v91`. (found in QST25)
 
 **Additional activation watches.** Promote automated restore fencing only through the writer
