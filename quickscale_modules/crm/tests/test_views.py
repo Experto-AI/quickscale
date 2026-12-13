@@ -1,5 +1,6 @@
 """Unit tests for CRM module API views"""
 
+import json
 import re
 from pathlib import Path
 
@@ -1073,6 +1074,142 @@ class TestDealViewSet:
             # Phase 2: mark_lost finds the canonical "Closed-Lost" stage by name.
             assert deal.stage == canonical_stage
             assert deal.probability == 0
+
+
+@pytest.mark.django_db
+class TestNestedNoteObjectValidation:
+    """A non-object body on a nested note route is a validation error, never a 500."""
+
+    @pytest.mark.parametrize(
+        "route_name",
+        [
+            pytest.param("contact_notes", id="contact"),
+            pytest.param("deal_notes", id="deal"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            pytest.param([], id="array"),
+            pytest.param("plain text", id="string"),
+            pytest.param(123, id="number"),
+            pytest.param(True, id="boolean"),
+            pytest.param(None, id="null"),
+        ],
+    )
+    def test_non_object_body_is_a_validation_error_and_writes_nothing(
+        self, authenticated_client, contact, deal, route_name, payload
+    ):
+        """Both nested actions refuse a non-object body through the normal 400 response."""
+        from quickscale_modules_crm.models import ContactNote, DealNote
+
+        parent = contact if route_name == "contact_notes" else deal
+        note_model = ContactNote if route_name == "contact_notes" else DealNote
+        with org_scope(parent.organization):
+            before = note_model.all_objects.count()
+
+        response = authenticated_client.post(
+            reverse(f"quickscale_crm:{route_name}", args=[parent.id]),
+            data=json.dumps(payload),
+            content_type="application/json",
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert response.data["non_field_errors"] == ["JSON object payload expected"]
+        with org_scope(parent.organization):
+            assert note_model.all_objects.count() == before
+
+    @pytest.mark.parametrize(
+        "route_name",
+        [
+            pytest.param("contact_notes", id="contact"),
+            pytest.param("deal_notes", id="deal"),
+        ],
+    )
+    def test_non_object_body_uses_generated_validation_envelope(
+        self, authenticated_client, contact, deal, route_name
+    ):
+        """Under generated-project settings the refusal keeps the shared error envelope."""
+        from quickscale_modules_crm.models import ContactNote, DealNote
+
+        parent = contact if route_name == "contact_notes" else deal
+        note_model = ContactNote if route_name == "contact_notes" else DealNote
+        with org_scope(parent.organization):
+            before = note_model.all_objects.count()
+
+        with override_settings(REST_FRAMEWORK=_generated_rest_framework()):
+            response = authenticated_client.post(
+                reverse(f"quickscale_crm:{route_name}", args=[parent.id]),
+                data=json.dumps([]),
+                content_type="application/json",
+            )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert response.data["error"]["code"] == "validation_error"
+        assert response.data["error"]["fields"] == {
+            "non_field_errors": ["JSON object payload expected"]
+        }
+        with org_scope(parent.organization):
+            assert note_model.all_objects.count() == before
+
+    @pytest.mark.parametrize(
+        "route_name",
+        [
+            pytest.param("contact_notes", id="contact"),
+            pytest.param("deal_notes", id="deal"),
+        ],
+    )
+    def test_url_parent_overrides_body_parent(
+        self, authenticated_client, contact, deal, route_name
+    ):
+        """The URL parent stays authoritative over a parent key supplied in the body."""
+        from quickscale_modules_crm.models import ContactNote, DealNote
+
+        parent = contact if route_name == "contact_notes" else deal
+        parent_key = "contact" if route_name == "contact_notes" else "deal"
+        note_model = ContactNote if route_name == "contact_notes" else DealNote
+
+        response = authenticated_client.post(
+            reverse(f"quickscale_crm:{route_name}", args=[parent.id]),
+            {"text": "URL parent wins", parent_key: 999999},
+            format="json",
+        )
+
+        assert response.status_code == status.HTTP_201_CREATED
+        with org_scope(parent.organization):
+            created = note_model.all_objects.get(pk=response.data["id"])
+        assert getattr(created, f"{parent_key}_id") == parent.id
+        assert created.organization_id == parent.organization_id
+
+    def test_non_object_body_for_a_foreign_parent_stays_404(
+        self, authenticated_client, user
+    ):
+        """Tenant scoping still resolves the parent first: a foreign parent is 404, not 400."""
+        from quickscale_modules_crm.models import Company, Contact
+        from quickscale_modules_orgs.models import Organization
+
+        foreign_org = Organization.objects.get(
+            is_personal=True, quickscale_orgs_memberships__user=user
+        )
+        with org_scope(foreign_org):
+            company = Company.objects.create(
+                name="Foreign Notes Co", organization=foreign_org
+            )
+            foreign_contact = Contact.objects.create(
+                first_name="Foreign",
+                last_name="NotesTarget",
+                email="foreign-notes-target@example.com",
+                company=company,
+                organization=foreign_org,
+            )
+
+        response = authenticated_client.post(
+            reverse("quickscale_crm:contact_notes", args=[foreign_contact.id]),
+            data=json.dumps([]),
+            content_type="application/json",
+        )
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
 
 
 @pytest.mark.django_db

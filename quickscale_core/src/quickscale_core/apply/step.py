@@ -212,8 +212,57 @@ def step_by_id(step_id: str) -> ApplyStep:
     raise KeyError(f"No ApplyStep with step_id={step_id!r}")
 
 
+def first_step() -> ApplyStep:
+    """Return the first step in the registry."""
+    return APPLY_STEPS[0]
+
+
+def step_index(step_id: str) -> int:
+    """Return the 0-based registry index of the step with ``step_id``.
+
+    Resolution is by name through :func:`step_by_id`, never by the
+    step's ``order`` field, so callers do not re-derive positions from
+    order arithmetic.
+
+    Raises:
+        KeyError: If no step with that ``step_id`` exists in the registry.
+
+    """
+    step_by_id(step_id)
+    return next(
+        index for index, step in enumerate(APPLY_STEPS) if step.step_id == step_id
+    )
+
+
+def successor_step(step_id: str) -> ApplyStep | None:
+    """Return the step after ``step_id``, or ``None`` for the last step.
+
+    Raises:
+        KeyError: If no step with that ``step_id`` exists in the registry.
+
+    """
+    index = step_index(step_id)
+    if index + 1 < len(APPLY_STEPS):
+        return APPLY_STEPS[index + 1]
+    return None
+
+
+def steps_from(step_id: str) -> tuple[ApplyStep, ...]:
+    """Return the registry suffix starting at ``step_id``, in order.
+
+    Raises:
+        KeyError: If no step with that ``step_id`` exists in the registry.
+
+    """
+    return APPLY_STEPS[step_index(step_id) :]
+
+
 __all__ = [
     "APPLY_STEPS",
     "ApplyStep",
+    "first_step",
     "step_by_id",
+    "step_index",
+    "steps_from",
+    "successor_step",
 ]

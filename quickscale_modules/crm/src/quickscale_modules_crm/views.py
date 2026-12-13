@@ -1,5 +1,6 @@
 """DRF ViewSets and views for CRM module"""
 
+from collections.abc import Mapping
 from typing import Any, cast
 
 from django.conf import settings
@@ -24,6 +25,7 @@ from django.views.generic import TemplateView
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.filters import SearchFilter
 from rest_framework.permissions import IsAuthenticated, SAFE_METHODS
 from rest_framework.request import Request
@@ -74,6 +76,19 @@ def _resolve_active_org(request: Request | HttpRequest) -> Any:
         return org
 
     raise PermissionDenied("Organization context is required for this route.")
+
+
+def _object_body(request: Request) -> Mapping[Any, Any]:
+    """Return the parsed request body, refusing a non-object value.
+
+    The nested note actions merge the URL parent into the body, so a
+    structurally valid but non-object body must fail through the normal
+    validation response here instead of raising TypeError on unpack.
+    """
+    payload = request.data
+    if not isinstance(payload, Mapping):
+        raise ValidationError({"non_field_errors": ["JSON object payload expected"]})
+    return payload
 
 
 class CRMDashboardView(LoginRequiredMixin, OrgRoleMixin, TemplateView):
@@ -375,7 +390,7 @@ class ContactViewSet(OrgScopedReadMixin):
 
         # POST - create note
         serializer = ContactNoteSerializer(
-            data={**request.data, "contact": contact.id},
+            data={**_object_body(request), "contact": contact.id},
             context={"request": request},
         )
         serializer.is_valid(raise_exception=True)
@@ -453,7 +468,7 @@ class DealViewSet(OrgScopedReadMixin):
 
         # POST - create note
         serializer = DealNoteSerializer(
-            data={**request.data, "deal": deal.id},
+            data={**_object_body(request), "deal": deal.id},
             context={"request": request},
         )
         serializer.is_valid(raise_exception=True)

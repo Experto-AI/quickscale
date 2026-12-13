@@ -56,7 +56,15 @@ from quickscale_core.apply.ledger import (
     StepProgress,
     validate_docker_evidence,
 )
-from quickscale_core.apply.step import APPLY_STEPS, ApplyStep, step_by_id
+from quickscale_core.apply.step import (
+    APPLY_STEPS,
+    ApplyStep,
+    first_step,
+    step_by_id,
+    step_index,
+    steps_from,
+    successor_step,
+)
 from quickscale_core.apply.steps import (
     ENV_EXAMPLE_MODULE_SPECS,
     ApplyStepProtocol,
@@ -116,6 +124,7 @@ __all__ = [
     "advance_resume_checkpoint",
     "build_apply_intent",
     "classify_intent",
+    "first_step",
     "render_env_example_block",
     "resolve_resume_step",
     "step_analytics_env_sync",
@@ -127,6 +136,7 @@ __all__ = [
     "step_display_next_steps",
     "step_embed_modules",
     "step_finalize_state",
+    "step_index",
     "step_notifications_env_sync",
     "step_post_embed_snapshot",
     "step_post_generation_setup",
@@ -135,6 +145,8 @@ __all__ = [
     "step_run_migrations",
     "step_start_docker",
     "step_sync_dependencies",
+    "steps_from",
+    "successor_step",
     "sync_env_example_blocks",
     "validate_docker_evidence",
 ]

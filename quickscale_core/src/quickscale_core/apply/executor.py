@@ -43,7 +43,13 @@ from quickscale_core.apply.ledger import (
     ResumeCheckpoint,
     StepProgress,
 )
-from quickscale_core.apply.step import APPLY_STEPS, ApplyStep, step_by_id
+from quickscale_core.apply.step import (
+    ApplyStep,
+    first_step,
+    step_by_id,
+    steps_from,
+    successor_step,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -78,7 +84,7 @@ def resolve_resume_step(
                 f"Resume checkpoint references unknown step_id="
                 f"{resume_checkpoint.resume_step_id!r}"
             ) from exc
-    return APPLY_STEPS[0]
+    return first_step()
 
 
 def advance_resume_checkpoint(
@@ -112,13 +118,10 @@ def advance_resume_checkpoint(
     if next_step_id is not None:
         resume_id = next_step_id
     else:
-        # Advance to the next step in registry order.
-        completed_step = step_by_id(completed_step_id)
-        next_index = completed_step.order  # 1-based index -> next
-        if next_index < len(APPLY_STEPS):
-            resume_id = APPLY_STEPS[
-                next_index
-            ].step_id  # index=order (0-based is order-1)
+        # Advance to the next step in registry order, resolved by name.
+        successor = successor_step(completed_step_id)
+        if successor is not None:
+            resume_id = successor.step_id
         else:
             # Already on the last step — stay on the same step.
             resume_id = completed_step_id
@@ -261,10 +264,10 @@ class ApplyExecutor:
         next_step_id: str | None = None
         if next_step is not None:
             next_step_id = next_step.step_id
-        elif step.order < len(APPLY_STEPS):
-            next_step_id = APPLY_STEPS[
-                step.order
-            ].step_id  # order is 1-based, next is at same index
+        else:
+            successor = successor_step(step.step_id)
+            if successor is not None:
+                next_step_id = successor.step_id
 
         new_checkpoint = advance_resume_checkpoint(
             existing.resume_checkpoint if existing else None,
@@ -375,11 +378,10 @@ class ApplyExecutor:
             contains steps that ran successfully; *failed* contains the
             first step that failed (empty on full success).
         """
-        start_index = from_step.order - 1  # 0-based index
         completed: list[ApplyStep] = []
         failed: list[ApplyStep] = []
 
-        for step in APPLY_STEPS[start_index:]:
+        for step in steps_from(from_step.step_id):
             success = step_fn(step)
 
             if not success:

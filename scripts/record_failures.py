@@ -46,10 +46,13 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shlex
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+
+import _record_failures_replay as _replay
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 # The override keeps hermetic controls from touching the checkout's record.
@@ -70,6 +73,10 @@ STAGE_FALLBACK = {
 }
 
 RECORD_VERSION = 2
+
+# Failed module names are interpolated into replay commands, so anything
+# but a bare slug is refused at this boundary.
+_MODULE_SLUG = re.compile(r"[A-Za-z0-9_-]+")
 
 
 def _read_records() -> list[dict]:
@@ -290,6 +297,9 @@ def _entry_repro(
     it, instead of a stricter focused target.
     """
     if any("::" not in node_id for node_id in node_ids):
+        if stage == "unit":
+            # Section-scoped replays instead of one shared fallback.
+            return _repro(stage, kind, root, [])
         return fallback_repro or STAGE_FALLBACK.get(stage, "make ci")
     return _repro(stage, kind, root, _test_names(node_ids))
 
@@ -303,21 +313,45 @@ def _add_entry(entries: list[dict], seen_repros: set[str], entry: dict) -> None:
     entries.append(entry)
 
 
-def _failed_sections(failed_sections_file: Path | None) -> list[str]:
-    """
-    Read the failed section names a concurrent unit run reports.
-
-    A section can fail on its coverage threshold without leaving a single
-    failing node id in its pytest cache.  The runner records those section
-    names separately so the replay still re-runs them.
-    """
-    if failed_sections_file is None or not failed_sections_file.is_file():
+def _read_name_lines(name_file: Path | None, *, strip: bool = True) -> list[str]:
+    """Read the deduplicated, sorted lines of a name-list file."""
+    if name_file is None or not name_file.is_file():
         return []
     try:
-        lines = failed_sections_file.read_text(encoding="utf-8").splitlines()
+        lines = name_file.read_text(encoding="utf-8").splitlines()
     except OSError:
         return []
-    return sorted({line.strip() for line in lines if line.strip()})
+    return sorted({line.strip() if strip else line for line in lines if line.strip()})
+
+
+def _failed_modules(failed_modules_file: Path | None) -> list[str]:
+    """Failed module names exactly as written (padding is not sanitized away)."""
+    return _read_name_lines(failed_modules_file, strip=False)
+
+
+def _add_failed_module_entries(
+    entries: list[dict],
+    seen_repros: set[str],
+    seen_modules: set[str],
+    stage: str,
+    failed_modules_file: Path | None,
+) -> None:
+    """Add a replay entry per failed module that left no cached node ids."""
+    for name in _failed_modules(failed_modules_file):
+        if name in seen_modules or not _MODULE_SLUG.fullmatch(name):
+            continue
+        root = REPO_ROOT / "quickscale_modules" / name
+        _add_entry(
+            entries,
+            seen_repros,
+            {
+                "kind": "module",
+                "root": f"quickscale_modules/{name}",
+                "module": name,
+                "ids": [],
+                "repro": _repro(stage, "module", root, []),
+            },
+        )
 
 
 def _collect(
@@ -328,10 +362,13 @@ def _collect(
     exclude_paths: tuple[str, ...] = (),
     fallback_repro: str | None = None,
     always_fallback: bool = False,
+    failed_modules_file: Path | None = None,
 ) -> dict:
     entries: list[dict] = []
     seen_repros: set[str] = set()
     seen_kinds: set[str] = set()
+    seen_modules: set[str] = set()
+    failed_module_names = set(_failed_modules(failed_modules_file))
     effective_fallback = fallback_repro or STAGE_FALLBACK.get(stage, "make ci")
     for kind, root in _roots():
         node_ids = [
@@ -340,6 +377,8 @@ def _collect(
             if _path_selected(_repo_test_path(kind, root, node_id), include_paths, exclude_paths)
         ]
         if not node_ids:
+            continue
+        if _replay._is_named_collection_error(kind, root.name, node_ids, failed_module_names):
             continue
         _add_entry(
             entries,
@@ -353,12 +392,16 @@ def _collect(
             },
         )
         seen_kinds.add(kind)
+        if kind == "module":
+            seen_modules.add(root.name)
     root_node_ids = [
         node_id
         for node_id in _read_lastfailed(REPO_ROOT, since)
         if _path_selected(node_id.split("::", 1)[0], include_paths, exclude_paths)
     ]
     for kind, module, root, node_ids in _root_groups(root_node_ids):
+        if _replay._is_named_collection_error(kind, module, node_ids, failed_module_names):
+            continue
         _add_entry(
             entries,
             seen_repros,
@@ -371,8 +414,10 @@ def _collect(
             },
         )
         seen_kinds.add(kind.removeprefix("coverage-"))
+        if kind == "module" and module is not None:
+            seen_modules.add(module)
     roots_by_kind = dict(_roots())
-    for kind in _failed_sections(failed_sections_file):
+    for kind in _read_name_lines(failed_sections_file):
         if kind in seen_kinds or kind not in roots_by_kind:
             continue
         root = roots_by_kind[kind]
@@ -387,6 +432,7 @@ def _collect(
                 "repro": _repro(stage, kind, root, []),
             },
         )
+    _add_failed_module_entries(entries, seen_repros, seen_modules, stage, failed_modules_file)
     record = {
         "stage": stage,
         "recorded_at": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -422,6 +468,7 @@ def _cmd_record(args: argparse.Namespace) -> int:
             _path_prefixes(args.exclude_paths),
             args.fallback or None,
             args.always_fallback,
+            args.failed_modules_file,
         )
     if args.clear_when_empty and not record["entries"]:
         if args.since is None:
@@ -492,22 +539,9 @@ def _cmd_stages(_args: argparse.Namespace) -> int:
     return 0
 
 
-def _parse_keep(value: str) -> dict[str, set[str]]:
-    """Parse ``stage:selector`` tokens into a stage-to-selectors mapping."""
-    keep: dict[str, set[str]] = {}
-    for token in value.split(","):
-        token = token.strip()
-        if not token:
-            continue
-        stage, _, selector = token.partition(":")
-        if stage and selector:
-            keep.setdefault(stage, set()).add(selector)
-    return keep
-
-
 def _cmd_retain(args: argparse.Namespace) -> int:
     """Keep only the entries or stage fallbacks whose replay still failed."""
-    keep = _parse_keep(args.keep)
+    keep = _replay._parse_keep(args.keep)
     if not RECORD_PATH.is_file():
         print("No recorded failures to retain.")
         return 0
@@ -558,48 +592,6 @@ def _cmd_retain(args: argparse.Namespace) -> int:
     return 0
 
 
-def _record_commands(record: dict) -> list[str]:
-    """Return one record's rerun commands, including a mandatory stage fallback."""
-    commands = [str(entry["repro"]) for entry in record.get("entries", []) if entry.get("repro")]
-    if not record.get("entries") or record.get("always_fallback"):
-        fallback = str(record.get("fallback_repro") or "make ci")
-        if fallback not in commands:
-            commands.append(fallback)
-    return commands
-
-
-def _stage_map_lines(records: list[dict]) -> list[str]:
-    """
-    Return ``selectors<TAB>command`` lines for a stage-aware retry.
-
-    A selector is ``stage:entry:<index>`` for one focused command or
-    ``stage:fallback`` for a stage-level rerun.  An identical command from
-    several records shares one line and one execution; all of its originating
-    selectors travel with it, so a failure is recorded against each.  A retry
-    suppresses every replay command's own recording, so the retry recipe's
-    outer reconciliation owns the saved record and no child can overwrite a
-    sibling entry or another stage.
-    """
-    grouped: dict[str, list[str]] = {}
-    order: list[str] = []
-    for record in records:
-        stage = str(record.get("stage", "unknown"))
-        entries = record.get("entries", [])
-        commands = [str(entry["repro"]) for entry in entries if entry.get("repro")]
-        selectors = [
-            f"{stage}:entry:{index}" for index, entry in enumerate(entries) if entry.get("repro")
-        ]
-        if not entries or record.get("always_fallback"):
-            commands.append(str(record.get("fallback_repro") or "make ci"))
-            selectors.append(f"{stage}:fallback")
-        for selector, command in zip(selectors, commands, strict=True):
-            if command not in grouped:
-                grouped[command] = []
-                order.append(command)
-            grouped[command].append(selector)
-    return [f"{','.join(grouped[command])}\t{command}" for command in order]
-
-
 def _print_replay(records: list[dict], commands: list[str]) -> None:
     """Print the readable replay summary for a non-quiet caller."""
     if len(records) == 1 and not records[0].get("entries"):
@@ -638,13 +630,13 @@ def _cmd_replay(args: argparse.Namespace) -> int:
         return 2
 
     if args.stage_map:
-        for line in _stage_map_lines(records):
+        for line in _replay._stage_map_lines(records):
             print(line)
         return 0
 
     # One failing root record is enough; two stages can snapshot the same cache.
     commands = list(
-        dict.fromkeys(command for record in records for command in _record_commands(record))
+        dict.fromkeys(command for record in records for command in _replay._record_commands(record))
     )
     if not commands:
         message = "No recorded failures. Run `make ci` (or a make test target) first."
@@ -735,6 +727,11 @@ def main(argv: list[str] | None = None) -> int:
         "--fallback-only",
         action="store_true",
         help="record only the stage fallback command and read no pytest cache",
+    )
+    record.add_argument(
+        "--failed-modules-file",
+        type=Path,
+        help="integration modules that failed without a pytest failure cache",
     )
     record.set_defaults(func=_cmd_record)
 
