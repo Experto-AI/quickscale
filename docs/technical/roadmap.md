@@ -209,7 +209,6 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA523 | Rehearse exclusive backup maintenance and interrupted cleanup | 3 | SA522 | Optional |
 | SA524 | Enforce exclusive maintenance for prune, pins and restore sources | 3 | SA523 | Optional |
 | SA525 | Publish verification reports without losing history | 3 | SA522 | Optional |
-| SA532 | Bound Forms retention work by batch | 4 | — | Optional |
 | SA533 | Preserve analytics request policy in Forms adapters | 4 | — | Optional |
 | SA534 | Validate CRM nested notes before merging parent context | 4 | — | Optional |
 | SA535 | Classify the public Billing pricing page through the kit | 4 | SA573 | Optional |
@@ -261,23 +260,23 @@ a join and reads the merged files.
 | 1 | — | — | SA573 → SA488 → QST25 → SA551 → SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
 | 2 | — | — | QST20 → QST22 → SA555 → SA568 → SA527 → SA536 → QST21 |
 | 3 | — | — | SA521 → SA514 → QST23 → SA489 → SA522 → SA519 → SA523 → SA524 → SA525 |
-| 4 | — | — | SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
+| 4 | — | — | SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA573 → SA488 … QST19
 Track 2: — ► — ► QST20 → QST22 … QST21
 Track 3: — ► — ► SA521 → SA514 … SA525
-Track 4: — ► — ► SA532 → SA533 … SA616
-Next ready work: QST20 (Track 2), SA532 (Track 4)
+Track 4: — ► — ► SA533 → SA534 … SA616
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA573 | in progress in `quickscale-wt-track1` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 2 | QST20 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 2 | QST20 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA521 | in progress in `quickscale-wt-track3` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 4 | SA532 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA533 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 
 ### Audit integration and sizing
@@ -996,11 +995,7 @@ against its integration branch and by inspecting its working tree.
 
 - [x] **SA531 — Render Forms field feedback and required state through the kit. Tier 2-full, Track 4.**
 
-- [ ] **SA532 — Bound Forms retention work by batch. Tier 2-fast, Track 4.**
-  After release. **Ownership** Forms retention command helper. **Scope and acceptance** Use an owned
-  scoped predicate and bounded batches with a read-only preview. Test backlog size, cutoff
-  boundaries and unchanged protected records.
-  **Audit** T `forms-retention-unbounded-pk-materialization`. **Dependencies** none.
+- [x] **SA532 — Bound Forms retention work by batch. Tier 2-fast, Track 4.**
 
 - [ ] **SA533 — Preserve analytics request policy in Forms adapters. Tier 2-full, Track 4.**
   After release. **Ownership** Forms request adapter and analytics policy context. **Scope and
