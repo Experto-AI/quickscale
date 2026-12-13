@@ -270,15 +270,15 @@ Track 1: — ► — ► SA573 → SA488 … QST19
 Track 2: — ► — ► QST20 → SA555 … QST22
 Track 3: — ► — ► SA521 → SA514 … SA525
 Track 4: — ► — ► SA531 → SA532 … SA616
-Next ready work: none ready
+Next ready work: QST20 (Track 2)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA573 | in progress in `quickscale-wt-track1` (2 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 2 | QST20 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 1 | SA573 | in progress in `quickscale-wt-track1` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 2 | QST20 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA521 | in progress in `quickscale-wt-track3` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 4 | SA531 | in progress in `quickscale-wt-track4` (1 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA531 | in progress in `quickscale-wt-track4` (2 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 
 ### Audit integration and sizing
