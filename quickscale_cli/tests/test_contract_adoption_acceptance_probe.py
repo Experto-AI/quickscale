@@ -3,14 +3,24 @@
 The architecture finding ``generated-contract-adoption-unverified`` says the
 per-step mechanism is verified but no end-to-end probe proves a runtime-only
 change reaches an existing project.  This module runs that probe against the
-shipped request-only shell-route step (``sa334a-request-only-shell-routes``):
+shipped package step at the direct-upgrade floor
+(``quality-refactor-core-runtime``), in two fixtures:
 
-* an existing project whose contract predates the step updates with no
-  ``--confirm-contract-adoption`` flag and records the step from its installed
-  ``quickscale-core`` lockstep pin;
-* the project's managed URLconf then serves ``/settings/``, ``/profile/``
-  and the org-scoped shell paths through a request-only view, because the
-  patterns come from the installed package and no project file changed;
+* a baseline fixture (recorded ``project_contract`` 0.90.0) updates with
+  no ``--confirm-contract-adoption`` flag and records the step from its
+  installed ``quickscale-core`` lockstep pin; separately, as a runtime
+  regression control, the project's managed URLconf serves ``/social/``
+  and ``/social/embeds/`` through a request-only view, because the
+  patterns come from the installed package and no project file changed
+  (this asserts the installed runtime's routing, not the recorded step's
+  own behavior);
+* a pre-floor fixture (recorded 0.90.0's predecessor, 0.89.0) is refused
+  before any pull with the intermediate-path instruction; the shipped
+  recorder, driven with the tagged 0.90.0 declaration's requirements,
+  then produces the baseline ledger, and the shipped plain update
+  preflight accepts that ledger (refusing only the candidate package
+  gap until the candidate pin and witnesses satisfy it) — this fixture
+  ends at preflight, not at a completed update;
 * the retired 0.89.0 capturing pattern is the control: it passes the matched
   segment as a positional argument, so the same request-only view raises
   ``TypeError``;
@@ -34,6 +44,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+import click
 import pytest
 import yaml
 from click.testing import CliRunner
@@ -43,16 +54,20 @@ from django.test import RequestFactory
 from django.urls import clear_url_caches, re_path, resolve, set_urlconf
 
 from quickscale_cli.commands import _module_update, _module_update_guard
+from quickscale_cli.commands import contract_vintage as _contract_vintage
 from quickscale_cli.commands._module_update import update
 from quickscale_core import __version__ as CORE_VERSION
 from quickscale_core.manifest import load_project_contract_vintage
+from quickscale_core.manifest.loader_sections import _parse_project_contract_vintage
+
+from test_contract_vintage_enforcement import _write_declared_content_checks
 from quickscale_core.schema.state_schema import StateManager
 
 _MODULES = ("backups", "notifications")
 _PREFIX = "modules"
 _PACKAGE = "probeapp"
-_REQUEST_ONLY_SHELL_ROUTES_STEP = "sa334a-request-only-shell-routes"
-_GENERATED_EMAIL_FALLBACK_STEP = "sa334-5-generated-email-fallback"
+_PACKAGE_STEP = "quality-refactor-core-runtime"
+_MANUAL_STEP = "deploy-serving-preflight-launcher"
 _MODULE_VINTAGES = ("sa282-backups-pg18-tooling",)
 _PRE_FIX_PRODUCTION_SETTINGS = '''\
 """Probe project production settings (pre-0.90 email block)."""
@@ -159,6 +174,7 @@ def _write_existing_project(
     *,
     core_pin: str = ">=0.90.0,<0.91.0",
     adopted_steps: tuple[str, ...] = _MODULE_VINTAGES,
+    project_contract: str = "0.89.0",
 ) -> Path:
     """Create a two-module generated project as a real git repository."""
     project = tmp_path / "project"
@@ -204,7 +220,7 @@ def _write_existing_project(
                     "slug": "probeapp",
                     "package": _PACKAGE,
                     "theme": "showcase_react",
-                    "project_contract": "0.89.0",
+                    "project_contract": project_contract,
                     "adopted_contract_steps": list(adopted_steps),
                     "created_at": "2025-01-01T00:00:00",
                     "last_applied": "2025-01-01T00:00:00",
@@ -245,24 +261,31 @@ def _write_existing_project(
     return project
 
 
-def _pull_side_effect(project: Path):
+def _pull_side_effect(project: Path, version: str = CORE_VERSION):
     def _pull(prefix: str, remote: str, branch: str, squash: bool) -> str:
         del remote, branch, squash
         module_name = prefix.rsplit("/", 1)[-1]
         (project / prefix / "module.yml").write_text(
-            f'name: {module_name}\nversion: "{CORE_VERSION}"\n'
+            f'name: {module_name}\nversion: "{version}"\n'
         )
         (project / prefix / "pulled.py").write_text("# updated content\n")
-        _git(project, "add", "-A", "--", prefix)
-        _git(project, "commit", "-qm", f"subtree pull {module_name}")
+        _git(project, "add", "-A")
+        try:
+            _git(project, "commit", "-qm", f"subtree pull {module_name}")
+        except subprocess.CalledProcessError:
+            pass  # a repeat pull of the same candidate changes nothing
         return "updated"
 
     return _pull
 
 
-def _invoke_update(project: Path, monkeypatch: pytest.MonkeyPatch):
+def _invoke_update(
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    extra_args: tuple[str, ...] = (),
+):
     monkeypatch.chdir(project)
-    return CliRunner().invoke(update, ["--no-preview", "--yes"])
+    return CliRunner().invoke(update, ["--no-preview", "--yes", *extra_args])
 
 
 def _declared_steps(*step_ids: str) -> tuple[Any, ...]:
@@ -272,10 +295,13 @@ def _declared_steps(*step_ids: str) -> tuple[Any, ...]:
     return tuple(by_id[step_id] for step_id in step_ids)
 
 
-def _run_update_with_declared_steps(
+def _run_update_with_steps(
     project: Path,
     monkeypatch: pytest.MonkeyPatch,
-    *step_ids: str,
+    steps: tuple[Any, ...],
+    *,
+    extra_args: tuple[str, ...] = (),
+    pull_version: str = CORE_VERSION,
 ):
     """Drive the real update path with the named shipped steps under test.
 
@@ -283,7 +309,6 @@ def _run_update_with_declared_steps(
     test; the full declaration and every other class are covered by the
     contract-vintage suite.
     """
-    steps = _declared_steps(*step_ids)
     with (
         patch(
             "quickscale_core.utils.git_repo.resolve_remote_ref",
@@ -291,7 +316,7 @@ def _run_update_with_declared_steps(
         ),
         patch(
             "quickscale_core.utils.git_subtree.run_git_subtree_pull",
-            side_effect=_pull_side_effect(project),
+            side_effect=_pull_side_effect(project, pull_version),
         ),
         patch(
             "quickscale_cli.commands._module_embed._sync_module_dependencies",
@@ -313,7 +338,21 @@ def _run_update_with_declared_steps(
             return_value=steps,
         ),
     ):
-        return _invoke_update(project, monkeypatch)
+        return _invoke_update(project, monkeypatch, extra_args)
+
+
+def _run_update_with_declared_steps(
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *step_ids: str,
+    extra_args: tuple[str, ...] = (),
+):
+    return _run_update_with_steps(
+        project,
+        monkeypatch,
+        _declared_steps(*step_ids),
+        extra_args=extra_args,
+    )
 
 
 def _import_project_urlconf(project: Path) -> types.ModuleType:
@@ -329,27 +368,22 @@ def test_existing_project_records_the_package_step_and_serves_request_only_route
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Acceptance: no flag, no hand edit, step recorded, routes request-only."""
-    project = _write_existing_project(tmp_path)
+    # The migrated 0.90.0 baseline: the intermediate path has been taken.
+    project = _write_existing_project(tmp_path, project_contract="0.90.0")
     urls_path = project / _PACKAGE / "urls_modules.py"
     user_views_path = project / _PACKAGE / "views.py"
     managed_before = urls_path.read_text()
     user_views_before = user_views_path.read_text()
     before = StateManager(project).load()
     assert before is not None
-    assert _REQUEST_ONLY_SHELL_ROUTES_STEP not in (
-        before.project.adopted_contract_steps or ()
-    )
+    assert _PACKAGE_STEP not in (before.project.adopted_contract_steps or ())
 
-    result = _run_update_with_declared_steps(
-        project, monkeypatch, _REQUEST_ONLY_SHELL_ROUTES_STEP
-    )
+    result = _run_update_with_declared_steps(project, monkeypatch, _PACKAGE_STEP)
     assert result.exit_code == 0, result.output
 
     state = StateManager(project).load()
     assert state is not None
-    assert _REQUEST_ONLY_SHELL_ROUTES_STEP in (
-        state.project.adopted_contract_steps or ()
-    )
+    assert _PACKAGE_STEP in (state.project.adopted_contract_steps or ())
 
     # The package step carries no project edit: the managed URLconf and the
     # user-owned views are byte-identical, and the managed file delegates the
@@ -367,6 +401,117 @@ def test_existing_project_records_the_package_step_and_serves_request_only_route
         assert match.args == (), shell_path
         response = match.func(request, *match.args, **match.kwargs)
         assert response.status_code == 200, shell_path
+
+
+def _release_steps(tag: str = "0.90.0") -> tuple[Any, ...]:
+    """Return the tagged release's own declared steps, parsed from its tree."""
+    repo_root = Path(__file__).parents[2]
+    text = subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo_root),
+            "show",
+            f"{tag}:quickscale_core/src/quickscale_core/data/project_contract.yml",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    return tuple(_parse_project_contract_vintage(yaml.safe_load(text)).steps)
+
+
+def test_pre_floor_project_is_refused_then_passes_candidate_preflight_at_baseline(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Floor: a 0.89.0 project is refused; at the recorded baseline it passes candidate preflight."""
+    project = _write_existing_project(tmp_path)
+    pulled_path = project / _PREFIX / "backups" / "pulled.py"
+
+    result = _run_update_with_declared_steps(project, monkeypatch, _PACKAGE_STEP)
+    assert result.exit_code != 0
+    assert "below the direct-upgrade floor 0.90.0" in result.output
+    assert "Reach that baseline first" in result.output
+    assert pulled_path.read_text() == "# old content\n"
+    state = StateManager(project).load()
+    assert state is not None
+    assert state.project.project_contract == "0.89.0"
+    assert _PACKAGE_STEP not in (state.project.adopted_contract_steps or ())
+
+    # The documented intermediate route, executed against release-bound
+    # inputs: the fixture's modules sit at release-matched 0.90.0 pins,
+    # every applicable manual target is materialized so its check
+    # verifies for real, and the requirements are the tagged 0.90.0
+    # release's own declared steps (parsed from its tree). The recording
+    # mechanism is the shipped confirmed-adoption recorder — the same
+    # code path the historical release used to record — driven directly
+    # here because module transport is stubbed in this probe and the
+    # candidate update rightly refuses non-candidate module versions.
+    # The recorder advances the ledger to the 0.90.0 baseline by
+    # recording verified steps, not by editing the recorded vintage.
+    floor = load_project_contract_vintage().direct_upgrade_floor
+    assert floor is not None
+    state_path = project / ".quickscale" / "state.yml"
+    document = yaml.safe_load(state_path.read_text())
+    for module_document in document["modules"].values():
+        module_document["version"] = floor
+    state_path.write_text(yaml.dump(document, sort_keys=False))
+    for module_name in _MODULES:
+        (project / _PREFIX / module_name / "module.yml").write_text(
+            f'name: {module_name}\nversion: "{floor}"\n'
+        )
+    _write_declared_content_checks(
+        project, package=_PACKAGE, modules=_MODULES, steps=_release_steps(floor)
+    )
+    _git(project, "add", "-A")
+    _git(project, "commit", "-qm", "materialize 0.90 adoption targets")
+    state = StateManager(project).load()
+    assert state is not None
+    with patch(
+        "quickscale_cli.commands.contract_vintage.load_declared_project_steps",
+        return_value=_release_steps(floor),
+    ):
+        recorded = _contract_vintage.record_contract_adoption(state, project)
+    assert recorded == floor
+    assert pulled_path.read_text() == "# old content\n"
+    state = StateManager(project).load()
+    assert state is not None
+    assert state.project.project_contract == floor
+    assert state.modules["backups"].version == floor
+    assert state.modules["notifications"].version == floor
+
+    # The baseline the route recorded joins the direct path. Negative
+    # control first: the shipped plain update preflight (current
+    # declaration, actual module names and update options, no flag)
+    # judges this ledger as at-floor — it refuses only for the
+    # current-release package step the 0.90 pin cannot prove, never with
+    # the floor instruction.
+    with pytest.raises(click.Abort):
+        _module_update._validate_update_preconditions(
+            state, project, acknowledged=False, confirming=False
+        )
+    err = capsys.readouterr().err
+    assert "below the direct-upgrade floor" not in err
+    assert "requires quickscale-core >= 0.91.0" in err
+
+    # Satisfy the candidate gaps (core pin at the candidate release and
+    # every running-declaration manual target materialized), commit the
+    # edits clean as an operator would, and the same shipped plain
+    # preflight passes on the same recorder-produced ledger.
+    pin_path = project / "pyproject.toml"
+    pin_path.write_text(
+        pin_path.read_text().replace(">=0.90.0,<0.91.0", ">=0.91.0,<0.92.0")
+    )
+    _write_declared_content_checks(project, package=_PACKAGE, modules=_MODULES)
+    _git(project, "add", "-A")
+    _git(project, "commit", "-qm", "satisfy candidate adoption targets")
+    state = StateManager(project).load()
+    assert state is not None
+    _module_update._validate_update_preconditions(
+        state, project, acknowledged=False, confirming=False
+    )
 
 
 def test_retired_capturing_shell_pattern_is_the_control() -> None:
@@ -391,20 +536,17 @@ def test_unchanged_manual_target_blocks_a_plain_update_and_stays_unrecorded(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Control: an unchanged manual file still fails the plain run."""
-    project = _write_existing_project(tmp_path)
+    # The migrated 0.90.0 baseline: the intermediate path has been taken.
+    project = _write_existing_project(tmp_path, project_contract="0.90.0")
     production_path = project / _PACKAGE / "settings" / "production.py"
     unchanged = production_path.read_text()
     assert "noreply@probeapp.com" in unchanged
 
-    result = _run_update_with_declared_steps(
-        project, monkeypatch, _GENERATED_EMAIL_FALLBACK_STEP
-    )
+    result = _run_update_with_declared_steps(project, monkeypatch, _MANUAL_STEP)
     assert result.exit_code != 0
-    assert _GENERATED_EMAIL_FALLBACK_STEP in result.output
+    assert _MANUAL_STEP in result.output
 
     state = StateManager(project).load()
     assert state is not None
-    assert _GENERATED_EMAIL_FALLBACK_STEP not in (
-        state.project.adopted_contract_steps or ()
-    )
+    assert _MANUAL_STEP not in (state.project.adopted_contract_steps or ())
     assert production_path.read_text() == unchanged

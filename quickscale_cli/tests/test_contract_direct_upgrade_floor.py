@@ -1,0 +1,346 @@
+"""Floor semantics for the CLI contract-vintage readers.
+
+At or after the direct-upgrade floor, steps declared below it retire as
+active predicates: they are not behind, do not block enforcement, and
+do not pend for recording.  Below the floor, enforcement refuses with
+the intermediate-path instruction even when the run is acknowledged,
+while diagnostics keep the full behind list and flag the project.
+Current steps at or after the floor still reject missing adoption.
+"""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from typing import cast
+
+import click
+import pytest
+
+from quickscale_core.manifest import ProjectContractStep, parse_version_tuple
+from quickscale_core.schema.state_schema import (
+    ProjectState,
+    QuickScaleState,
+    StateManager,
+)
+from quickscale_cli.commands._contract_vintage_support import (
+    active_adoption_step_ids,
+    active_contract_steps,
+    check_contract_vintage,
+    declared_check_target_paths,
+    load_shipped_contract_manifests,
+    pending_mechanical_step_ids,
+)
+import quickscale_cli.commands.contract_vintage as _contract_vintage
+from quickscale_cli.commands.contract_vintage import (
+    apply_contract_adoption,
+    enforce_contract_vintage,
+    load_declared_project_steps,
+    record_contract_adoption,
+)
+from quickscale_cli.commands._state import _build_project_state_snapshot
+from quickscale_cli.commands.deployment_commands import _admit_project_snapshot
+
+_FLOOR = "0.90.0"
+
+
+def _step(
+    step_id: str, minimum: str, step_class: str = "manual"
+) -> ProjectContractStep:
+    return ProjectContractStep(
+        id=step_id,
+        minimum=minimum,
+        title=f"Adopt {step_id}",
+        step_class=step_class,
+        manual_adoption_steps=[f"Complete {step_id}."],
+    )
+
+
+def _state(
+    project_contract: str | None,
+    adopted: tuple[str, ...] = (),
+) -> QuickScaleState:
+    return QuickScaleState(
+        version="1",
+        project=ProjectState(
+            slug="floorprobe",
+            package="floorprobe",
+            theme="showcase_react",
+            project_contract=project_contract,
+            adopted_contract_steps=list(adopted),
+            created_at="2025-01-01T00:00:00",
+            last_applied="2025-01-01T00:00:00",
+        ),
+        modules={},
+    )
+
+
+_RETIRED = _step("retired-0-89-step", "0.89.0")
+_CURRENT = _step("current-0-90-step", "0.90.0")
+_STEPS = (_RETIRED, _CURRENT)
+
+
+def test_at_floor_only_current_steps_are_behind() -> None:
+    """A missing retired step is not behind; a missing current one is."""
+    diagnostics = check_contract_vintage(
+        _FLOOR,
+        None,
+        project_steps=_STEPS,
+        adopted_steps=(),
+        direct_upgrade_floor=_FLOOR,
+    )
+    assert diagnostics["below_direct_upgrade_floor"] is False
+    assert diagnostics["direct_upgrade_floor"] == _FLOOR
+    assert diagnostics["project_step_count"] == 1
+    behind = cast(list[dict[str, object]], diagnostics["project_steps_behind"])
+    assert [entry["id"] for entry in behind] == [_CURRENT.id]
+
+
+def test_below_floor_keeps_full_behind_list_and_flags_the_project() -> None:
+    """Below the floor, diagnostics flag it and list every unadopted step."""
+    diagnostics = check_contract_vintage(
+        "0.89.0",
+        None,
+        project_steps=_STEPS,
+        adopted_steps=(),
+        direct_upgrade_floor=_FLOOR,
+    )
+    assert diagnostics["below_direct_upgrade_floor"] is True
+    assert diagnostics["project_step_count"] == 2
+
+
+def test_unknown_recorded_contract_is_not_below_the_floor() -> None:
+    """A legacy project with no recorded version stays id-enforced."""
+    diagnostics = check_contract_vintage(
+        None,
+        None,
+        project_steps=_STEPS,
+        adopted_steps=(),
+        direct_upgrade_floor=_FLOOR,
+    )
+    assert diagnostics["below_direct_upgrade_floor"] is False
+
+
+def test_active_steps_without_a_floor_keep_every_step() -> None:
+    """No declared floor means the pre-floor behavior, unchanged."""
+    assert active_contract_steps(_STEPS, "0.89.0", None) == _STEPS
+
+
+def test_below_floor_enforcement_refuses_even_when_acknowledged(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The floor is not bypassable: acknowledged runs still stop here."""
+    state = _state("0.89.0")
+    with pytest.raises(click.Abort):
+        enforce_contract_vintage(
+            state,
+            None,
+            operation="'quickscale update'",
+            acknowledged=True,
+            project_steps=_STEPS,
+            direct_upgrade_floor=_FLOOR,
+        )
+    err = capsys.readouterr().err
+    assert "below the direct-upgrade floor 0.90.0" in err
+    assert "Reach that baseline first" in err
+
+
+def test_below_floor_confirming_run_also_refuses(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """No flag form carries a pre-baseline project into this release."""
+    state = _state("0.89.0")
+    with pytest.raises(click.Abort):
+        enforce_contract_vintage(
+            state,
+            None,
+            operation="'quickscale update'",
+            acknowledged=True,
+            confirming=True,
+            project_steps=_STEPS,
+            direct_upgrade_floor=_FLOOR,
+        )
+    assert "below the direct-upgrade floor" in capsys.readouterr().err
+
+
+def test_at_floor_missing_retired_step_does_not_block() -> None:
+    """A project at the floor with only a retired gap proceeds."""
+    state = _state(_FLOOR)
+    enforce_contract_vintage(
+        state,
+        None,
+        operation="'quickscale update'",
+        acknowledged=False,
+        project_steps=(_RETIRED,),
+        direct_upgrade_floor=_FLOOR,
+    )
+
+
+def test_at_floor_missing_current_step_still_blocks(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Retirement never admits a missing current step."""
+    state = _state(_FLOOR)
+    with pytest.raises(click.Abort):
+        enforce_contract_vintage(
+            state,
+            None,
+            operation="'quickscale update'",
+            acknowledged=False,
+            project_steps=_STEPS,
+            direct_upgrade_floor=_FLOOR,
+        )
+    assert _CURRENT.id in capsys.readouterr().err
+
+
+def test_pending_mechanical_readers_retire_pre_floor_steps() -> None:
+    """The shipped declaration's pre-floor managed steps never pend at the floor."""
+    state = _state(_FLOOR)
+    pending = pending_mechanical_step_ids(state)
+    floor_tuple = parse_version_tuple(_FLOOR)
+    retired_ids = {
+        step.id
+        for step in load_declared_project_steps()
+        if parse_version_tuple(step.minimum) < floor_tuple
+    }
+    assert retired_ids.isdisjoint(pending)
+    assert pending  # the at-floor managed step still pends until recorded
+
+
+def _retired_and_current_steps() -> tuple[ProjectContractStep, ...]:
+    return (
+        _step("retired-0-89-step", "0.89.0"),
+        _step("current-info-step", "0.90.0", "informational"),
+    )
+
+
+def test_automatic_completion_never_mints_a_missing_retired_id(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+) -> None:
+    """Completing the active set records only active steps, never retired ones."""
+    steps = _retired_and_current_steps()
+    monkeypatch.setattr(_contract_vintage, "load_declared_project_steps", lambda: steps)
+    state = _state(_FLOOR)
+
+    adoption = apply_contract_adoption(
+        state,
+        step_classes=frozenset({"managed", "region"}),
+        project_path=tmp_path,
+    )
+
+    assert adoption is not None
+    assert adoption.complete
+    assert state.project.adopted_contract_steps == ["current-info-step"]
+
+
+def test_confirmed_completion_never_mints_but_retains_recorded_retired_ids(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+) -> None:
+    """Confirmation keeps a previously recorded retired id without minting new ones."""
+    steps = _retired_and_current_steps()
+    monkeypatch.setattr(_contract_vintage, "load_declared_project_steps", lambda: steps)
+
+    fresh = _state(_FLOOR)
+    record_contract_adoption(fresh, tmp_path)
+    assert fresh.project.adopted_contract_steps == ["current-info-step"]
+
+    retained = _state(_FLOOR, adopted=("retired-0-89-step",))
+    record_contract_adoption(retained, tmp_path)
+    assert set(retained.project.adopted_contract_steps or ()) == {
+        "retired-0-89-step",
+        "current-info-step",
+    }
+
+
+def test_declared_check_target_paths_retire_pre_floor_only_targets() -> None:
+    """Deploy admission lists active witnesses only for an at-floor project."""
+    at_floor = declared_check_target_paths("example", _FLOOR)
+    below_floor = declared_check_target_paths("example", "0.89.0")
+    retired_only = set(below_floor) - set(at_floor)
+    assert retired_only
+    assert retired_only.isdisjoint(at_floor)
+    assert "templates/base.html" in at_floor
+
+
+def test_deploy_admission_ignores_retired_only_directory_but_refuses_active_one(
+    tmp_path,
+) -> None:
+    """A repurposed retired-only path cannot refuse a supported deploy."""
+    project = tmp_path / "example"
+    project.mkdir()
+    StateManager(project).save(_state(_FLOOR))
+    retired_only = sorted(
+        set(declared_check_target_paths("example", "0.89.0"))
+        - set(declared_check_target_paths("example", _FLOOR))
+    )
+    retired_dir = project / retired_only[0]
+    retired_dir.mkdir(parents=True)
+
+    _admit_project_snapshot(project)
+
+    active_dir = project / "templates" / "base.html"
+    active_dir.mkdir(parents=True)
+    with pytest.raises(click.ClickException):
+        _admit_project_snapshot(project)
+
+
+def test_fresh_adoption_ids_record_active_steps_and_module_vintages_only() -> None:
+    """A fresh ledger stamps active project ids plus module vintage ids."""
+    floor_tuple = parse_version_tuple(_FLOOR)
+    retired_ids = {
+        step.id
+        for step in load_declared_project_steps()
+        if parse_version_tuple(step.minimum) < floor_tuple
+    }
+    ids = active_adoption_step_ids(("orgs",), _FLOOR)
+    assert retired_ids.isdisjoint(ids)
+    orgs_vintage = load_shipped_contract_manifests(("orgs",))["orgs"].contract_vintage
+    assert orgs_vintage is not None and orgs_vintage.id in ids
+
+
+def test_fresh_snapshot_stamps_active_ids_only_through_production_path(
+    tmp_path,
+) -> None:
+    """The fresh-state writer records active ids, never retired ones."""
+    config = SimpleNamespace(
+        project=SimpleNamespace(
+            slug="example", package="example", theme="showcase_react"
+        ),
+        modules={},
+    )
+    snapshot = _build_project_state_snapshot(
+        tmp_path, config, None, [], SimpleNamespace(config_deltas={})
+    )
+    floor_tuple = parse_version_tuple(_FLOOR)
+    declared = load_declared_project_steps()
+    adopted = set(snapshot.project.adopted_contract_steps or ())
+    assert adopted == {
+        step.id for step in declared if parse_version_tuple(step.minimum) >= floor_tuple
+    }
+
+
+def test_deploy_admission_floor_refusal_precedes_witness_reads(
+    tmp_path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A pre-floor deploy gets the instruction, not a witness-read error."""
+    project = tmp_path / "example"
+    project.mkdir()
+    StateManager(project).save(_state("0.89.0"))
+    retired_only = sorted(
+        set(declared_check_target_paths("example", "0.89.0"))
+        - set(declared_check_target_paths("example", _FLOOR))
+    )
+    (project / retired_only[0]).mkdir(parents=True)
+
+    with pytest.raises(click.Abort):
+        _admit_project_snapshot(project, confirming=False)
+    err = capsys.readouterr().err
+    assert "below the direct-upgrade floor 0.90.0" in err
+    assert "not a regular file" not in err
+
+    # A confirming deploy continues into snapshot verification, where the
+    # unreadable witness surfaces as its own admission error.
+    with pytest.raises(click.ClickException):
+        _admit_project_snapshot(project, confirming=True)

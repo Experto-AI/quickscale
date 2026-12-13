@@ -161,6 +161,8 @@ def _verify_admitted_snapshot(
 
 def _admit_project_snapshot(
     project_path: Path,
+    *,
+    confirming: bool = False,
 ) -> tuple[_state_schema.QuickScaleState | None, dict[str, bytes | None]]:
     """Capture the admitted inputs and parse state from those exact bytes.
 
@@ -200,9 +202,31 @@ def _admit_project_snapshot(
                 "The project state changed while deployment admission read it. "
                 f"Re-run 'quickscale deploy railway'. Changed: {relative}"
             )
+    # A known pre-floor project stops here with the intermediate-path
+    # instruction on a non-confirming deploy, before any declared-check
+    # witness is read into the snapshot: a repurposed retired-only
+    # target (even a directory where a file was declared) must not mask
+    # the prescribed refusal with a witness error.  Confirming deploys
+    # continue into snapshot verification and verified recording.
+    # Loose state doubles may not carry the recorded contract; they take
+    # the unknown-vintage path like a legacy project.
+    recorded_contract = (
+        getattr(state.project, "project_contract", None) if state is not None else None
+    )
+    if state is not None and not confirming:
+        floor = _contract_vintage.load_direct_upgrade_floor()
+        if _contract_vintage.direct_upgrade_floor_below(recorded_contract, floor):
+            _contract_vintage._print_below_direct_upgrade_floor(
+                recorded_contract or "unknown (legacy project)",
+                str(floor),
+                "'quickscale deploy railway'",
+            )
+            raise click.Abort()
     admitted_inputs = list(snapshot)
     package = state.project.package if state is not None else None
-    admitted_inputs.extend(_contract_vintage.declared_check_target_paths(package))
+    admitted_inputs.extend(
+        _contract_vintage.declared_check_target_paths(package, recorded_contract)
+    )
     if package:
         admitted_inputs.append(f"{package}/settings/production.py")
     admitted_inputs.extend(
@@ -293,7 +317,9 @@ def railway(
             click.secho(f"❌ {error}", fg="red", err=True)
             raise click.Abort() from error
         _operation_admission.enforce_project_admission(project_path, operation="deploy")
-        state, snapshot = _admit_project_snapshot(project_path)
+        state, snapshot = _admit_project_snapshot(
+            project_path, confirming=confirm_contract_adoption
+        )
 
         def _verify_admission() -> None:
             _verify_admitted_snapshot(project_path, snapshot, lock)

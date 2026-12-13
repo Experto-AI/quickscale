@@ -689,7 +689,15 @@ def _parse_project_contract_vintage(data: dict[str, Any]) -> ProjectContractVint
 
         steps.append(_parse_project_contract_step_body(raw_step, label, step_id))
 
+    floor_raw = data.get("direct_upgrade_floor")
+    direct_upgrade_floor = (
+        _validate_declared_minimum(floor_raw, "'direct_upgrade_floor'")
+        if "direct_upgrade_floor" in data
+        else None
+    )
+
     return ProjectContractVintage(
         steps=steps,
         railway=_parse_railway_service_settings(data),
+        direct_upgrade_floor=direct_upgrade_floor,
     )

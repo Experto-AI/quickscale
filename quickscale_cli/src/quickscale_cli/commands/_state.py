@@ -51,7 +51,7 @@ import quickscale_core.config as _config_2
 import quickscale_core.manifest.loader as _loader
 import quickscale_core.contracts.module_options as _module_options
 import quickscale_core as _quickscale_core
-from quickscale_cli.commands.contract_vintage import declared_adoption_step_ids
+from quickscale_cli.commands.contract_vintage import active_adoption_step_ids
 
 
 def _resolve_managed_wiring_paths(
@@ -235,8 +235,11 @@ def _build_project_state_snapshot(
                 theme=qs_config.project.theme,
                 project_contract=_quickscale_core.__version__,
                 # A fresh generation carries the current templates, so it has
-                # adopted every declared step.
-                adopted_contract_steps=declared_adoption_step_ids(embedded_modules),
+                # adopted every active declared step; retired pre-floor
+                # steps are not stamped on a fresh ledger.
+                adopted_contract_steps=active_adoption_step_ids(
+                    embedded_modules, _quickscale_core.__version__
+                ),
                 created_at=timestamp,
                 last_applied=timestamp,
             ),

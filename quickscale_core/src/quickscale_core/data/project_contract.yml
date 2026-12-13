@@ -116,6 +116,32 @@
 # runtime surfaces may carry the pin-proven `package` step for the core part
 # plus one `manual` step per changed module; the module coverage rule still
 # requires each changed module's non-optional evidence.
+# The direct-upgrade floor is the oldest recorded `project_contract` a
+# project may carry into a direct upgrade with the running release: the
+# migrated 0.90.0 baseline, whose two site shapes are proven to take a
+# sealed update to the running release.
+# A project recorded below the floor stops before mutation with the
+# intermediate-path instruction instead of a step list on every flag
+# form: reach the floor first (adopt the 0.90.0 release's contract
+# steps with that release's CLI, or the maintainer website-migration
+# route for an older donor), then direct-upgrade.
+# For a project at or after the floor, steps whose `minimum` is below the
+# floor retire as active predicates: they are no longer behind, pending,
+# recorded against, or re-verified, so a superseded check can neither
+# authorize a stale implementation nor raise false drift. Their entries
+# stay declared below and recorded ids stay readable, so historical
+# evidence is preserved; retirement changes applicability, never an id
+# or a step body. Module `contract_vintage` steps keep their own
+# id-based enforcement and are not governed by this floor.
+#
+# A new `manual` step must state its reason in its title and adoption
+# steps: which user-owned target must change and why the change cannot
+# ride the installed package pin (`package`) or record automatically
+# (`informational`). The loader already refuses a manual step without a
+# verifiable `content_check` and a non-empty adoption-step list; the
+# reason is the operator-facing justification for asking them to edit a
+# file QuickScale does not own.
+direct_upgrade_floor: "0.90.0"
 runtime_watch_since: "0.89.0"
 step_classes_since: "0.90.0"
 runtime_adoption_since: "0.90.0"

@@ -439,6 +439,15 @@ def _display_contract_vintage(diagnostics: dict) -> None:
     else:
         click.echo(f"   Project contract: {project_contract}")
 
+    if cv.get("below_direct_upgrade_floor"):
+        click.secho(
+            f"   Direct-upgrade floor: {cv.get('direct_upgrade_floor')} — this "
+            "project is below the floor; reach the migrated baseline first "
+            "before a direct upgrade (see the user manual's contract-vintage "
+            "section).",
+            fg="yellow",
+        )
+
     if project_step_count == 0:
         click.echo("   Generated-project contract steps: none declared")
     elif not project_steps_behind:

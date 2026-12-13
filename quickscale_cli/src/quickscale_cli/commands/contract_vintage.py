@@ -34,7 +34,6 @@ from quickscale_core.manifest import (
     ContractVintage,
     ModuleManifest,
     ProjectContractStep,
-    load_project_contract_vintage,
     parse_version_tuple,
 )
 from quickscale_core.project_state import ProjectStateManager
@@ -57,14 +56,20 @@ from quickscale_cli.commands._contract_vintage_support import (
     _filter_satisfied_package_steps as _filter_satisfied_package_steps,
     _format_adopted_check_failures as _format_adopted_check_failures,
     _format_content_check_failures as _format_content_check_failures,
+    _print_below_direct_upgrade_floor as _print_below_direct_upgrade_floor,
     _print_behind_steps as _print_behind_steps,
     _raise_adopted_check_failures as _raise_adopted_check_failures,
     _report_failed_checks as _report_failed_checks,
     _unadopted_manual_failures as _unadopted_manual_failures,
+    active_adoption_step_ids as active_adoption_step_ids,
+    active_contract_steps as active_contract_steps,
     applied_mechanical_step_classes as applied_mechanical_step_classes,
     check_contract_vintage as check_contract_vintage,
     declared_check_target_paths as declared_check_target_paths,
     declared_project_vintage as declared_project_vintage,
+    direct_upgrade_floor_below as direct_upgrade_floor_below,
+    load_declared_project_steps as load_declared_project_steps,
+    load_direct_upgrade_floor as load_direct_upgrade_floor,
     pending_automatic_step_ids as pending_automatic_step_ids,
     pending_mechanical_step_ids as pending_mechanical_step_ids,
     pending_package_step_ids as pending_package_step_ids,
@@ -75,16 +80,6 @@ from quickscale_core.utils.regular_file import (
     ProjectInputError as ProjectInputError,
     read_regular_bytes as read_regular_bytes,
 )
-
-
-def load_declared_project_steps() -> tuple[ProjectContractStep, ...]:
-    """Load the shipped generated-project contract declaration, failing hard."""
-    try:
-        return tuple(load_project_contract_vintage().steps)
-    except Exception as error:
-        raise click.ClickException(
-            f"Unable to read the generated-project contract declaration: {error}"
-        ) from error
 
 
 def declared_adoption_step_ids(module_names: Iterable[str] = ()) -> list[str]:
@@ -111,11 +106,17 @@ def recorded_step_content_failures(
     while one of its declared targets is missing or no longer carries the
     change.  The report is read-only: the ledger keeps the id and
     the operator decides whether to restore the file or re-run the adoption.
+    Retired pre-floor steps are excluded for a project at or after the
+    floor, so a superseded check raises no false drift.
     """
     if state is None:
         return ()
     return _recorded_content_check_failures(
-        load_declared_project_steps(),
+        active_contract_steps(
+            load_declared_project_steps(),
+            state.project.project_contract,
+            load_direct_upgrade_floor(),
+        ),
         project_path,
         package=state.project.package,
         installed_modules=state.modules,
@@ -137,6 +138,7 @@ def enforce_contract_vintage(
     project_path: Path | None = None,
     writes_managed_files: bool = False,
     records_verified_steps: bool = False,
+    direct_upgrade_floor: str | None = None,
 ) -> None:
     """Refuse an operation when upgradable code outruns generated files.
 
@@ -163,6 +165,12 @@ def enforce_contract_vintage(
     confirmation.  *writes_managed_files* skips a check
     whose target is a managed file or marker-paired region, because this
     command rewrites it before the post-write recorder verifies it again.
+
+    A project recorded below the declaration's direct-upgrade floor is
+    refused before any of those paths with the intermediate-path
+    instruction on every flag form, confirming included: this release
+    does not carry a pre-baseline project directly. At or after the
+    floor, steps below the floor are retired and judged by neither path.
     """
     if state is None:
         return
@@ -172,12 +180,32 @@ def enforce_contract_vintage(
         if project_steps is not None
         else load_declared_project_steps()
     )
+    # The floor comes from the shipped declaration unless the caller
+    # supplies one with its own step set.  A project recorded below it
+    # stops here with the intermediate-path instruction on every flag
+    # form: this release does not carry a pre-baseline project directly,
+    # confirmed or not — the baseline is reached with its own release
+    # or the migration procedure first.
+    resolved_floor = direct_upgrade_floor
+    if resolved_floor is None and project_steps is None:
+        resolved_floor = load_direct_upgrade_floor()
+    if direct_upgrade_floor_below(state.project.project_contract, resolved_floor):
+        _print_below_direct_upgrade_floor(
+            state.project.project_contract or "unknown (legacy project)",
+            cast(str, resolved_floor),
+            operation,
+        )
+        raise click.Abort()
+    declared_steps = active_contract_steps(
+        declared_steps, state.project.project_contract, resolved_floor
+    )
     diagnostics = check_contract_vintage(
         state.project.project_contract,
         manifests,
         requirements=requirements,
         project_steps=declared_steps,
         adopted_steps=state.project.adopted_contract_steps,
+        direct_upgrade_floor=resolved_floor,
     )
     steps_behind = cast(list[dict[str, object]], diagnostics["project_steps_behind"])
     consumers_behind = cast(list[dict[str, object]], diagnostics["modules_behind"])
@@ -242,6 +270,7 @@ def enforce_shipped_contract_vintage(
     project_path: Path | None = None,
     writes_managed_files: bool = False,
     records_verified_steps: bool = False,
+    direct_upgrade_floor: str | None = None,
 ) -> None:
     """Enforce current shipped requirements for an existing project."""
     if state is None:
@@ -258,6 +287,7 @@ def enforce_shipped_contract_vintage(
         project_path=project_path,
         writes_managed_files=writes_managed_files,
         records_verified_steps=records_verified_steps,
+        direct_upgrade_floor=direct_upgrade_floor,
     )
 
 
@@ -276,6 +306,10 @@ def _automatic_adoption(
     failing manual step stays unrecorded and is reported; the run itself
     decides whether that is fatal.
     """
+    full_steps = tuple(steps)
+    steps = active_contract_steps(
+        full_steps, state.project.project_contract, load_direct_upgrade_floor()
+    )
     adopted_before = list(state.project.adopted_contract_steps or ())
     adopted_set = set(adopted_before)
     current = state.project.project_contract
@@ -311,11 +345,11 @@ def _automatic_adoption(
         or step.id in automatic
         or step.id in package_ids
     ]
+    adopted = list(dict.fromkeys([*adopted_before, *recorded_ids]))
+    outstanding = tuple(step.id for step in steps if step.id not in set(adopted))
     newly_recorded = tuple(
         step_id for step_id in recorded_ids if step_id not in adopted_set
     )
-    adopted = list(dict.fromkeys([*adopted_before, *recorded_ids]))
-    outstanding = tuple(step.id for step in steps if step.id not in set(adopted))
     target_contract = _confirmed_target_contract(current, steps, not outstanding)
     adoption = _ContractAdoption(
         target_contract=target_contract,
@@ -339,15 +373,23 @@ def _confirmed_recorded_ids(
     selected_ids: set[str],
     complete: bool,
 ) -> list[str]:
-    """Return the project ids to record plus the module vintages when complete."""
+    """Return the selected ids to record plus the module vintages when complete.
+
+    A completed active set adds the module vintage ids, whose proof is
+    the step record itself; retired pre-floor ids are never minted by
+    completion — an id recorded before retirement stays recorded
+    through the caller's union with the previously adopted set.
+    """
     recorded_ids = [step.id for step in steps if step.id in selected_ids]
     if not complete:
         return recorded_ids
-    # declared_adoption_step_ids includes the project steps; union keeps the
-    # module vintages without duplicating a project id.
-    return list(
-        dict.fromkeys([*recorded_ids, *declared_adoption_step_ids(state.modules)])
-    )
+    project_ids = {step.id for step in steps}
+    module_ids = [
+        step_id
+        for step_id in declared_adoption_step_ids(state.modules)
+        if step_id not in project_ids
+    ]
+    return list(dict.fromkeys([*recorded_ids, *module_ids]))
 
 
 def _confirmed_target_contract(
@@ -356,7 +398,7 @@ def _confirmed_target_contract(
     complete: bool,
 ) -> str | None:
     """Return the vintage to record, never moving a newer one backwards."""
-    if not complete:
+    if not steps or not complete:
         return current
     recorded = declared_project_vintage(steps)
     if current is not None and parse_version_tuple(current) > parse_version_tuple(
@@ -380,6 +422,10 @@ def _confirmed_adoption(
     an unverified claim.  An adopted module-scoped safety check is still
     re-verified and refuses the confirmation.
     """
+    full_steps = tuple(steps)
+    steps = active_contract_steps(
+        full_steps, state.project.project_contract, load_direct_upgrade_floor()
+    )
     adopted_before = list(state.project.adopted_contract_steps or ())
     adopted_set = set(adopted_before)
     current = state.project.project_contract
@@ -398,7 +444,7 @@ def _confirmed_adoption(
         steps, failed_step_ids, applied_mechanical, project_path
     )
     complete = project_step_ids <= adopted_set | selected_ids
-    recorded_ids = _confirmed_recorded_ids(steps, state, selected_ids, complete)
+    recorded_ids = _confirmed_recorded_ids(full_steps, state, selected_ids, complete)
     newly_recorded = tuple(
         step_id for step_id in recorded_ids if step_id not in adopted_set
     )
@@ -486,7 +532,11 @@ def enforce_adoption_content(
     if state is None:
         return
     failures = failed_content_checks(
-        load_declared_project_steps(),
+        active_contract_steps(
+            load_declared_project_steps(),
+            state.project.project_contract,
+            load_direct_upgrade_floor(),
+        ),
         project_path,
         package=state.project.package,
         installed_modules=state.modules,
