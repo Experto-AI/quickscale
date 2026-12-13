@@ -301,6 +301,11 @@ runtime settings. Never edit `modules/forms/`: `quickscale update` refuses a loc
 
 The module provides a server-rendered form page: `FormPageView` resolves the published form,
 renders its fields on the QuickScale UI kit, validates a POST through the same service the JSON
-adapter uses, and redirects on success (or re-renders with HTTP 422). A project
+adapter uses, and redirects on success (or re-renders with HTTP 422). Each visible field's help
+text and errors carry the kit renderer's stable ids and are linked to the control (or, for radio
+groups, the fieldset) with `aria-describedby`, invalid fields are flagged with `aria-invalid`,
+and equivalent required controls expose `required` in the browser while the service keeps
+enforcing it server-side; the optionless boolean checkbox carries no native `required` because
+an unchecked box submits the valid value `false`. A project
 customises it by overriding `templates/quickscale_forms/form_page.html`; an external client uses
 the optional schema/submit APIs after enabling `api_enabled`.
