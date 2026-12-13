@@ -240,7 +240,6 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA618 | Keep a project app's applied migrations through the website migration | 1 | — | Optional |
 | QST18 | Key contract steps by release version | 1 | SA488 | Optional |
 | QST19 | Replace the history-walking vintage gate with diff checks | 1 | QST18 | Optional |
-| QST15 | Speed up module seal and status checks | 2 | — | Optional |
 | QST22 | Give each published package a PyPI-ready README | 2 | — | Optional |
 | QST20 | Add one make target per validation tier | 2 | — | Optional |
 | QST21 | Point the intake and docs at the tier targets and delete `release-gate` | 2 | QST20 | Optional |
@@ -261,25 +260,25 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | — | — | SA573 → SA488 → SA551 → SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
-| 2 | — | — | QST15 → QST20 → SA555 → SA568 → SA527 → SA536 → QST21 → QST22 |
+| 2 | — | — | QST20 → SA555 → SA568 → SA527 → SA536 → QST21 → QST22 |
 | 3 | — | — | QST24 → SA521 → SA514 → QST23 → SA489 → SA522 → SA519 → SA523 → SA524 → SA525 |
 | 4 | — | — | SA531 → SA532 → SA533 → SA534 → SA535 → SA537 → SA538 → SA539 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA573 → SA488 … QST19
-Track 2: — ► — ► QST15 → QST20 … QST22
+Track 2: — ► — ► QST20 → SA555 … QST22
 Track 3: — ► — ► QST24 → SA521 … SA525
 Track 4: — ► — ► SA531 → SA532 … SA616
-Next ready work: QST15 (Track 2), QST24 (Track 3), SA531 (Track 4)
+Next ready work: QST24 (Track 3)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA573 | in progress in `quickscale-wt-track1` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 2 | QST15 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 2 | QST20 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | QST24 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 4 | SA531 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA531 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 
 ### Audit integration and sizing
@@ -685,24 +684,7 @@ current release file.
 
 #### Release tooling
 
-- [ ] **QST15 — Speed up module seal and status checks. Tier 2-full, Track 2.**
-  After release. **Problem** Each module's `git subtree split --ignore-joins` takes about 70s
-  (measured 2026-12-04 on the `0.90.0` candidate). `make seal-modules` splits all twelve modules
-  serially to seal, then splits them again for its trailing status (about 28 minutes), and a later
-  `make seal-status` repeats the pass. **Scope** (1) Run the per-module splits in parallel; the
-  modules are independent. (2) Cache split SHAs keyed by source commit and module prefix, so the
-  status pass inside `seal-modules` and later `seal-status`/`publish-module-status` runs on the
-  same commit reuse them. (3) Read the split branches and seal tags with one `ls-remote` instead
-  of two calls per module (small gain). Keep sealing fail-closed: a cached or batched value must
-  never replace the post-push verification, and output stays in module order. **Files**
-  `scripts/_publish_module_git.py`, `_publish_module_seal.py`, `_publish_module_status.py`, their
-  tests (`scripts/test_publish_module*.py`) and the publish procedure if the commands change.
-  **Acceptance** Split SHAs and seal states equal the serial uncached results; a cache entry for a
-  different commit is not reused; `seal-modules` plus `seal-status` on an unchanged commit runs in a
-  few minutes; the publish-module tests pass. **Dependencies** none (QST7's purpose renames are
-  on `v91`). **Sizing** Release tooling only. **Gate** Release tier (release-build
-  tooling).
-  why → Phase 5 seal took about 28 minutes on 0.90.0
+- [x] **QST15 — Speed up module seal and status checks. Tier 2-full, Track 2.**
 
 - [ ] **QST22 — Give each published package a PyPI-ready README. Tier 2-fast, Track 2.**
   After release. **Problem** PyPI renders each distribution's `readme` as its project page, and
