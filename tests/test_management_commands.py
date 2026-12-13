@@ -263,6 +263,88 @@ def test_promote_to_saas_dry_run_reports_without_saving() -> None:
     assert organization.slug == "dry-run-owner"
 
 
+@pytest.mark.django_db(transaction=True)
+def test_promote_to_saas_rolls_back_all_slug_writes_on_late_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failure after an earlier slug write rolls back the whole promotion."""
+    first_owner = get_user_model().objects.create_user(
+        username="promote-rollback-first",
+        email="promote-rollback-first@example.com",
+        password="secret123",
+    )
+    first_organization = Organization.objects.create(
+        name="Promote Rollback First",
+        slug="",
+        is_personal=True,
+    )
+    OrganizationMembership.objects.create(
+        user=first_owner,
+        organization=first_organization,
+        role=OrgRole.OWNER,
+    )
+    second_owner = get_user_model().objects.create_user(
+        username="promote-rollback-second",
+        email="promote-rollback-second@example.com",
+        password="secret123",
+    )
+    # A second blank slug cannot coexist (the field is unique), so the
+    # second personal organization carries a distinct invalid slug.
+    second_organization = Organization.objects.create(
+        name="Promote Rollback Second",
+        slug="Second Personal!",
+        is_personal=True,
+    )
+    OrganizationMembership.objects.create(
+        user=second_owner,
+        organization=second_organization,
+        role=OrgRole.OWNER,
+    )
+
+    original_save = Organization.save
+    save_count = {"count": 0}
+
+    def fail_on_second_save(organization, *args, **kwargs):
+        save_count["count"] += 1
+        if save_count["count"] == 2:
+            raise RuntimeError("injected failure after first slug write")
+        return original_save(organization, *args, **kwargs)
+
+    monkeypatch.setattr(Organization, "save", fail_on_second_save)
+
+    stdout = StringIO()
+    with pytest.raises(RuntimeError, match="injected failure after first slug write"):
+        call_command(
+            "quickscale_orgs_promote_to_saas",
+            stdout=stdout,
+            stderr=StringIO(),
+            verbosity=0,
+        )
+
+    # The run visits personal organizations in pk order, so either org may
+    # be written first; both must keep their original slugs after rollback,
+    # and nothing may be reported for the rolled-back run.
+    first_organization.refresh_from_db()
+    second_organization.refresh_from_db()
+    assert first_organization.slug == ""
+    assert second_organization.slug == "Second Personal!"
+    assert stdout.getvalue() == ""
+
+    # Accepting control: the same fixture promotes normally once the
+    # injected failure is removed, so a retry after rollback completes.
+    monkeypatch.undo()
+    call_command(
+        "quickscale_orgs_promote_to_saas",
+        stdout=StringIO(),
+        stderr=StringIO(),
+        verbosity=0,
+    )
+    first_organization.refresh_from_db()
+    second_organization.refresh_from_db()
+    assert first_organization.slug == "promote-rollback-first"
+    assert second_organization.slug == "second-personal"
+
+
 # ---------------------------------------------------------------------------
 # T1.17 — quickscale_orgs_purge_organization contract tests
 # ---------------------------------------------------------------------------
