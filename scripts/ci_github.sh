@@ -129,16 +129,19 @@ copy_tree() {
 }
 
 smoke_python() {
-    # Candidate smoke needs one executable that imports packaging and
-    # poetry-core and satisfies requires-python (the hosted job pip-installs
-    # both).  Build it from the project interpreter, which satisfies the range
+    # Candidate smoke needs one executable that imports packaging,
+    # poetry-core and markdown-it-py and renders Markdown through
+    # readme-renderer[md], satisfying requires-python (the hosted job
+    # pip-installs all of them).  Build it
+    # from the project interpreter,
     # by construction, and reuse a cached venv only when it runs the same
     # major.minor as that interpreter.
     local venv="$STATE_DIR/smoke-python" base want have
     base="$(project_python)" || return 1
     want="$("$base" -c 'import sys; print("%d.%d" % sys.version_info[:2])')" || return 1
-    have="$("$venv/bin/python" -c 'import sys, packaging, poetry.core; print("%d.%d" % sys.version_info[:2])' 2>/dev/null)"
-    if [ -n "$have" ] && [ "$have" = "$want" ]; then
+    have="$("$venv/bin/python" -c 'import sys, packaging, poetry.core, markdown_it, mdit_py_plugins, readme_renderer; print("%d.%d" % sys.version_info[:2])' 2>/dev/null)"
+    if [ -n "$have" ] && [ "$have" = "$want" ] \
+        && "$venv/bin/python" -c 'import mdit_py_plugins, readme_renderer.markdown as _m; raise SystemExit(0 if _m.render("# Fixture") else 1)' 2>/dev/null; then
         printf '%s\n' "$venv/bin/python"
         return 0
     fi
@@ -146,7 +149,8 @@ smoke_python() {
     mkdir -p "$STATE_DIR"
     if "$base" -m venv "$venv" >&2 \
         && "$venv/bin/python" -m pip install --disable-pip-version-check --quiet \
-            packaging poetry-core >&2; then
+            packaging poetry-core markdown-it-py mdit-py-plugins readme-renderer[md] >&2 \
+        && "$venv/bin/python" -c 'import mdit_py_plugins, readme_renderer.markdown as _m; raise SystemExit(0 if _m.render("# Fixture") else 1)' 2>/dev/null; then
         printf '%s\n' "$venv/bin/python"
         return 0
     fi
@@ -231,6 +235,7 @@ step_build-smoke() {
     status=0
     {
         py="$(project_python)" \
+            && "$py" -c 'import markdown_it, mdit_py_plugins, readme_renderer.markdown as _m; raise SystemExit(0 if _m.render("# Fixture") else 1)' \
             && copy_tree "$work/tree" \
             && "$ROOT/scripts/ci_build_candidate.sh" --root "$work/tree" --python "$py" \
             && python="$(smoke_python)" \

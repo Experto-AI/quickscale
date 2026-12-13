@@ -424,7 +424,7 @@
                 "step_name": "Run installed-artifact smoke gate",
                 "job": "candidate-smoke"
             },
-            "help": "Build wheels and install them into a throwaway venv, or install a verified release candidate from _QS_CANDIDATE_DIST_DIR/_QS_CANDIDATE_MANIFEST, then run non-mutating CLI smoke tests.\nSource mode runs from the repository root with Poetry; candidate mode needs absolute paths plus packaging and poetry-core.",
+            "help": "Build wheels and install them into a throwaway venv, or install a verified release candidate from _QS_CANDIDATE_DIST_DIR/_QS_CANDIDATE_MANIFEST, then run non-mutating CLI smoke tests.\nSource mode runs from the repository root with Poetry; candidate mode needs absolute paths plus packaging, poetry-core, markdown-it-py, mdit-py-plugins and readme-renderer[md].",
             "make_recipe": [
                 "@scripts/smoke_install.sh"
             ],

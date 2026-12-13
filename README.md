@@ -74,8 +74,8 @@ Actions CI, Ruff hooks, Poetry, and Railway deployment automation. Full layout:
 | Contributing | [contrib/contributing.md](./docs/contrib/contributing.md) |
 | Code quality gate (`make quality`) | [quality_tools.md](./docs/technical/quality_tools.md) |
 
-Package READMEs ([quickscale](./quickscale/README.md), [quickscale_cli](./quickscale_cli/README.md),
-[quickscale_core](./quickscale_core/README.md), [quickscale_ui](./quickscale_ui/README.md)) are
+Package READMEs ([quickscale](https://github.com/Experto-AI/quickscale/blob/main/quickscale/README.md), [quickscale_cli](https://github.com/Experto-AI/quickscale/blob/main/quickscale_cli/README.md),
+[quickscale_core](https://github.com/Experto-AI/quickscale/blob/main/quickscale_core/README.md), [quickscale_ui](https://github.com/Experto-AI/quickscale/blob/main/quickscale_ui/README.md)) are
 informational; this README and decisions.md win on any difference.
 
 ## Packages

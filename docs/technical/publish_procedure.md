@@ -166,8 +166,8 @@ wheel and sdist for each distribution. It never reuses leftover per-package `dis
 publication evidence. The smoke runs from an invocation-private snapshot of the candidate, so a
 concurrent rebuild cannot change what either index receives, and the candidate is verified again
 immediately before upload. The smoke interpreter is the caller's `PYTHON` when set, otherwise the
-project environment, Poetry's own interpreter, or `python3`; if none imports `packaging` and
-`poetry-core` within the project's Python range, the path provisions a temporary smoke venv with
+project environment, Poetry's own interpreter, or `python3`; if none imports `packaging`, `poetry-core`, `markdown-it-py`, `mdit-py-plugins` and
+`readme-renderer[md]` (render-probed) within the project's Python range, the path provisions a temporary smoke venv with
 those packages and fails closed only when no compatible provisioning route is available. A retry
 reuses the same retained candidate with `--manifest`/`--dist-dir`; Poetry skips files already
 present, and `prod`/`full` reconcile every already-present file's indexed PyPI SHA-256 against the
@@ -176,13 +176,13 @@ reporting success. A `test`-only run publishes to TestPyPI and does not establis
 equality. A locally built candidate can be checked with
 `poetry run python scripts/release_candidate.py verify --repo-root . --dist-dir <dir> --manifest
 <manifest>`: it rejects a missing, extra or mutated artifact, verifies every wheel's and sdist's
-coordinated dependency ranges against the source declaration, and refuses a coordinated sibling
-path or direct reference. With `--build-sdists` it also builds a wheel from each archived sdist
+coordinated dependency ranges against the source declaration, refuses a coordinated sibling
+path or direct reference, and rejects a wheel with a relative-link long description. With `--build-sdists` it also builds a wheel from each archived sdist
 with its supported backend and checks that rebuilt wheel's dependency ranges and console/GUI entry
 points against the source package. The same verification plus the installed probes is available through
 `PYTHON=python _QS_CANDIDATE_DIST_DIR="$PWD/dist"
 _QS_CANDIDATE_MANIFEST="$PWD/release-candidate.json" make smoke-install` in a Poetry-free shell
-(candidate mode requires absolute paths plus `packaging` and `poetry-core` for that interpreter;
+(candidate mode requires absolute paths plus `packaging`, `poetry-core`, `markdown-it-py`, `mdit-py-plugins` and `readme-renderer[md]` for that interpreter;
 `PYTHON` must be one executable name or an absolute path without spaces — for a venv under a spaced
 path, put it on `PATH` and use its command name). The wheel half is the same policy as
 `poetry run python scripts/check_release_wheel_metadata.py --dist-dir <dir>`.
@@ -946,10 +946,10 @@ merge, not after it.
       records the release source revision, the candidate manifest, the install result and each
       index's observed filename, version and SHA-256. A missing, changed or additional file blocks
       closeout. Attach `release-closeout.json` to the release PR before merging it. The check re-runs the
-      installed-artifact smoke, whose interpreter must import `packaging` and `poetry-core` and
-      whose path must contain no whitespace; the hosted candidate-smoke job installs both. In a
-      fresh project environment install them first:
-      `poetry run pip install packaging poetry-core`. Name `--output` outside the candidate's
+      installed-artifact smoke, whose interpreter must import `packaging`, `poetry-core`, `markdown-it-py` and `readme-renderer[md]` and render Markdown with it and
+      whose path must contain no whitespace; the hosted candidate-smoke job installs all of them. In a
+      fresh project environment install all of them first:
+      `poetry run pip install packaging poetry-core markdown-it-py mdit-py-plugins readme-renderer[md]`. Name `--output` outside the candidate's
       `dist/` and, for a live run, outside the tagged checkout, distinct from its manifest,
       checksum companion and evidence inputs. Use the immutable candidate artifact from the
       publish run; do not rebuild or edit it while the check runs. A manual

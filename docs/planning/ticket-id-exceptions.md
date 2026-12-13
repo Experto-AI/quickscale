@@ -308,9 +308,6 @@ one bullet per path. Removing a value here withdraws the keep.
 
 - Keep `sa282-social-public-pages` in `quickscale_modules/social/module.yml`.
 
-- Keep `sa376b-kit-base-shell-form-renderer`, `sa378b-htmx-middleware-v2` in
-  `quickscale_ui/README.md`.
-
 - Keep `sa365-tailwind4-theme` in `scripts/_website_migration_smoke_cases.py`.
 
 - Keep `sa35`, `sa41-bench`, `sa47owner1`, `sa61` in

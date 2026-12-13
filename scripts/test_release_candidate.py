@@ -77,7 +77,11 @@ def _wheel(repo: Path, distribution: str, requires: tuple[str, ...] = ()) -> Pat
         f"Name: {distribution}",
         f"Version: {VERSION}",
         *(f"Requires-Dist: {requirement}" for requirement in requires),
+        "Description-Content-Type: text/markdown",
         "",
+        "# Fixture",
+        "",
+        "See the [repository](https://github.com/Experto-AI/quickscale).",
     ]
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr(
@@ -600,7 +604,11 @@ def _rebuilt_wheel(
             "Name: quickscale-cli",
             f"Version: {VERSION}",
             *(f"Requires-Dist: {requirement}" for requirement in requires),
+            "Description-Content-Type: text/markdown",
             "",
+            "# Fixture",
+            "",
+            "See the [repository](https://github.com/Experto-AI/quickscale).",
         ]
     )
     with zipfile.ZipFile(wheel, "w") as archive:

@@ -739,7 +739,7 @@ def test_candidate_python_fails_closed_without_smoke_dependencies(tmp_path: Path
     )
 
     assert "FAIL" in result.stdout
-    assert "packaging and poetry-core" in result.stderr
+    assert "packaging, poetry-core, markdown-it-py and readme-renderer" in result.stderr
 
 
 def test_poetry_python_reads_the_launcher_interpreter(tmp_path: Path) -> None:

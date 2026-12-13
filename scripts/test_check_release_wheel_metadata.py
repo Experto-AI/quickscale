@@ -49,6 +49,11 @@ def _coordinated_requirements() -> dict[str, tuple[str, ...]]:
     return requirements
 
 
+VALID_DESCRIPTION = (
+    "# Fixture\n\nSee the [repository](https://github.com/Experto-AI/quickscale) for details.\n"
+)
+
+
 def _write_wheel(
     dist_dir: Path,
     distribution: str,
@@ -58,6 +63,9 @@ def _write_wheel(
     metadata_name: str | None = None,
     requires: tuple[str, ...] = (),
     include_metadata: bool = True,
+    description: str | None = VALID_DESCRIPTION,
+    content_type: str | None = "text/markdown",
+    description_bytes: bytes | None = None,
 ) -> Path:
     """Write a synthetic wheel with the real ``.dist-info/METADATA`` layout."""
     dist_dir.mkdir(parents=True, exist_ok=True)
@@ -70,9 +78,17 @@ def _write_wheel(
         f"Version: {metadata_version or filename_version}",
         *(f"Requires-Dist: {item}" for item in requires),
     ]
+    if content_type is not None:
+        metadata.append(f"Description-Content-Type: {content_type}")
+    if description_bytes is not None:
+        encoded = ("\n".join(metadata) + "\n\n").encode() + description_bytes
+    elif description is not None:
+        encoded = ("\n".join([*metadata, "", *description.splitlines()]) + "\n").encode()
+    else:
+        encoded = ("\n".join(metadata) + "\n").encode()
     with zipfile.ZipFile(wheel, "w") as archive:
         if include_metadata:
-            archive.writestr(f"{dist_info}/METADATA", "\n".join(metadata) + "\n")
+            archive.writestr(f"{dist_info}/METADATA", encoded)
         archive.writestr(f"{dist_info}/WHEEL", "Wheel-Version: 1.0\n")
     return wheel
 
@@ -364,3 +380,374 @@ def test_roster_comes_from_the_checked_repository(tmp_path: Path) -> None:
     result = _run_check(dist_dir, repo_root=repo_root)
 
     assert result.returncode == 0, result.stderr
+
+
+def test_relative_link_in_long_description_fails(release_bundle: Path) -> None:
+    _write_wheel(
+        release_bundle,
+        "quickscale-ui",
+        description="# Fixture\n\nSee [docs](../docs/) and [repo](../README.md).\n",
+    )
+
+    result = _run_check(release_bundle)
+
+    assert result.returncode == 1
+    assert "relative target '../docs/'" in result.stdout
+    assert "relative target '../README.md'" in result.stdout
+
+
+def test_fragment_link_in_long_description_fails(release_bundle: Path) -> None:
+    _write_wheel(
+        release_bundle,
+        "quickscale-ui",
+        description="# Fixture\n\nSee [Dark mode](#dark-mode).\n",
+    )
+
+    result = _run_check(release_bundle)
+
+    assert result.returncode == 1
+    assert "relative target '#dark-mode'" in result.stdout
+
+
+def test_missing_long_description_fails(release_bundle: Path) -> None:
+    _write_wheel(release_bundle, "quickscale-ui", description=None)
+
+    result = _run_check(release_bundle)
+
+    assert result.returncode == 1
+    assert "wheel has no long description" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("description", "expected"),
+    [
+        ("# Fixture\n\n```python\nprint(1)\n", "unclosed code fence"),
+        ("# Fixture\n\nAn [empty]() target.\n", "link with an empty target"),
+        ("# Fixture\n\nA [text][missing] reference.\n", "undefined reference [missing]"),
+    ],
+)
+def test_broken_markup_in_long_description_fails(
+    release_bundle: Path, description: str, expected: str
+) -> None:
+    _write_wheel(release_bundle, "quickscale-ui", description=description)
+
+    result = _run_check(release_bundle)
+
+    assert result.returncode == 1
+    assert expected in result.stdout
+
+
+def test_absolute_links_and_code_examples_in_long_description_pass(
+    release_bundle: Path,
+) -> None:
+    _write_wheel(
+        release_bundle,
+        "quickscale-ui",
+        description=(
+            "# Fixture\n\n"
+            "See the [repository](https://github.com/Experto-AI/quickscale).\n\n"
+            "```markdown\n[not a link](../relative)\n```\n\n"
+            "Inline `[also not](../relative)` code stays code.\n"
+        ),
+    )
+
+    result = _run_check(release_bundle)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_relative_badge_link_in_long_description_fails(release_bundle: Path) -> None:
+    _write_wheel(
+        release_bundle,
+        "quickscale-ui",
+        description=("# Fixture\n\n[![badge](https://example.org/badge.svg)](../docs/)\n"),
+    )
+
+    result = _run_check(release_bundle)
+
+    assert result.returncode == 1
+    assert "relative target '../docs/'" in result.stdout
+
+
+def test_indented_code_example_in_long_description_passes(release_bundle: Path) -> None:
+    _write_wheel(
+        release_bundle,
+        "quickscale-ui",
+        description="# Fixture\n\nExample:\n\n    [not a link](../relative)\n",
+    )
+
+    result = _run_check(release_bundle)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize(
+    ("content_type", "expected"),
+    [
+        ("text/markdown-oops", "content type text/markdown-oops is not text/markdown"),
+        (None, "content type (missing) is not text/markdown"),
+        ("text/plain", "content type text/plain is not text/markdown"),
+    ],
+)
+def test_non_markdown_long_description_content_type_fails(
+    release_bundle: Path, content_type: str | None, expected: str
+) -> None:
+    _write_wheel(release_bundle, "quickscale-ui", content_type=content_type)
+
+    result = _run_check(release_bundle)
+
+    assert result.returncode == 1
+    assert expected in result.stdout
+
+
+@pytest.mark.parametrize(
+    "content_type",
+    ["text/markdown; variant=unsupported", "text/markdown; charset=not-utf8"],
+)
+def test_invalid_content_type_parameters_fail(release_bundle: Path, content_type: str) -> None:
+    _write_wheel(release_bundle, "quickscale-ui", content_type=content_type)
+
+    result = _run_check(release_bundle)
+
+    assert result.returncode == 1
+    assert f"content type {content_type} is invalid" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "content_type",
+    ["text/markdown; variant=GFM", "text/markdown; charset=utf-8"],
+)
+def test_valid_content_type_parameters_pass(release_bundle: Path, content_type: str) -> None:
+    _write_wheel(release_bundle, "quickscale-ui", content_type=content_type)
+
+    result = _run_check(release_bundle)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_indented_reference_example_in_long_description_passes(
+    release_bundle: Path,
+) -> None:
+    _write_wheel(
+        release_bundle,
+        "quickscale-ui",
+        description="# Heading\n\n    [sample][ref]\n",
+    )
+
+    result = _run_check(release_bundle)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_leading_indented_code_in_long_description_passes(
+    release_bundle: Path,
+) -> None:
+    _write_wheel(
+        release_bundle,
+        "quickscale-ui",
+        description="    [example](../literal)\n\n# Heading\n",
+    )
+
+    result = _run_check(release_bundle)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_relative_html_link_with_spaced_attribute_fails(
+    release_bundle: Path,
+) -> None:
+    _write_wheel(
+        release_bundle,
+        "quickscale-ui",
+        description='# Fixture\n\n<a href = "../docs/">Docs</a>\n',
+    )
+
+    result = _run_check(release_bundle)
+
+    assert result.returncode == 1
+    assert "relative target '../docs/'" in result.stdout
+
+
+def test_inline_code_reference_example_in_long_description_passes(
+    release_bundle: Path,
+) -> None:
+    _write_wheel(
+        release_bundle,
+        "quickscale-ui",
+        description="# Fixture\n\nUse `[sample][ref]` as an example.\n",
+    )
+
+    result = _run_check(release_bundle)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_long_fence_containing_backticks_in_long_description_passes(
+    release_bundle: Path,
+) -> None:
+    _write_wheel(
+        release_bundle,
+        "quickscale-ui",
+        description="# Fixture\n\n````markdown\n```\n````\n",
+    )
+
+    result = _run_check(release_bundle)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_relative_unquoted_html_link_in_long_description_fails(
+    release_bundle: Path,
+) -> None:
+    _write_wheel(
+        release_bundle,
+        "quickscale-ui",
+        description="# Fixture\n\n<a href=../docs/>Docs</a>\n",
+    )
+
+    result = _run_check(release_bundle)
+
+    assert result.returncode == 1
+    assert "relative target '../docs/'" in result.stdout
+
+
+def test_invalid_utf8_long_description_fails(release_bundle: Path) -> None:
+    _write_wheel(
+        release_bundle,
+        "quickscale-ui",
+        description=None,
+        description_bytes=b"# Heading \xff\n",
+    )
+
+    result = _run_check(release_bundle)
+
+    assert result.returncode == 1
+    assert "is invalid" in result.stdout
+
+
+def test_relative_footnote_link_in_long_description_fails(release_bundle: Path) -> None:
+    _write_wheel(
+        release_bundle,
+        "quickscale-ui",
+        description="See note[^1].\n\n[^1]: More info.\n\n    [docs](../docs/).\n",
+    )
+
+    result = _run_check(release_bundle)
+
+    assert result.returncode == 1
+    assert "relative target '../docs/'" in result.stdout
+
+
+def test_absolute_footnote_link_in_long_description_passes(release_bundle: Path) -> None:
+    _write_wheel(
+        release_bundle,
+        "quickscale-ui",
+        description=(
+            "See note[^1].\n\n[^1]: More info.\n\n    [docs](https://example.org/docs).\n"
+        ),
+    )
+
+    result = _run_check(release_bundle)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_footnote_navigation_alone_in_long_description_passes(
+    release_bundle: Path,
+) -> None:
+    _write_wheel(
+        release_bundle,
+        "quickscale-ui",
+        description="See note[^1].\n\n[^1]: More info.\n",
+    )
+
+    result = _run_check(release_bundle)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_named_footnote_with_absolute_link_in_long_description_passes(
+    release_bundle: Path,
+) -> None:
+    _write_wheel(
+        release_bundle,
+        "quickscale-ui",
+        description=(
+            "See note[^note].\n\n[^note]: Named note.\n\n    [docs](https://example.org/docs).\n"
+        ),
+    )
+
+    result = _run_check(release_bundle)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_named_footnote_navigation_alone_in_long_description_passes(
+    release_bundle: Path,
+) -> None:
+    _write_wheel(
+        release_bundle,
+        "quickscale-ui",
+        description="See note[^note].\n\n[^note]: Named note.\n",
+    )
+
+    result = _run_check(release_bundle)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("fragment", ["#fn-99", "#user-content-nonexistent"])
+def test_authored_fragment_to_missing_anchor_fails(release_bundle: Path, fragment: str) -> None:
+    _write_wheel(
+        release_bundle,
+        "quickscale-ui",
+        description=f"# Fixture\n\n[docs]({fragment})\n",
+    )
+
+    result = _run_check(release_bundle)
+
+    assert result.returncode == 1
+    assert fragment in result.stdout
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "See note[^note].\n\n[^note]: Named.\n",
+        "See note[^1].\n\n[^1]: Named.\n",
+    ],
+)
+def test_single_word_footnote_in_long_description_passes(release_bundle: Path, body: str) -> None:
+    _write_wheel(release_bundle, "quickscale-ui", description=body)
+
+    result = _run_check(release_bundle)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_authored_fragment_in_footnote_continuation_fails(
+    release_bundle: Path,
+) -> None:
+    _write_wheel(
+        release_bundle,
+        "quickscale-ui",
+        description="See note[^note].\n\n[^note]: Named note.\n\n    [docs](#fn-note).\n",
+    )
+
+    result = _run_check(release_bundle)
+
+    assert result.returncode == 1
+    assert "relative target '#fn-note'" in result.stdout
+
+
+def test_comment_only_long_description_fails(release_bundle: Path) -> None:
+    _write_wheel(
+        release_bundle,
+        "quickscale-ui",
+        description="<!-- Maintainer note -->\n",
+    )
+
+    result = _run_check(release_bundle)
+
+    assert result.returncode == 1
+    assert "renders to an empty PyPI page" in result.stdout

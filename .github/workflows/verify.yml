@@ -1025,7 +1025,8 @@ jobs:
 
       - name: Install release verification dependencies
         run: |
-          python3 -m pip install --disable-pip-version-check packaging
+          python3 -m pip install --disable-pip-version-check packaging markdown-it-py mdit-py-plugins readme-renderer[md]
+          python3 -c 'import mdit_py_plugins, readme_renderer.markdown as _m; raise SystemExit(0 if _m.render("# Fixture") else 1)'
 
       - name: Build one release candidate
         # Builds every roster package into dist/, checks the core wheel's
@@ -1066,7 +1067,7 @@ jobs:
 
       - name: Install release verification dependencies
         run: |
-          python -m pip install --disable-pip-version-check packaging poetry-core
+          python -m pip install --disable-pip-version-check packaging poetry-core markdown-it-py mdit-py-plugins readme-renderer[md]
 
       - name: Download release candidate
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

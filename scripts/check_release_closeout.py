@@ -21,8 +21,8 @@ run requires the checked-out revision to be tagged with the release version on
 a clean tree and refuses ``--source-revision`` when it differs from ``HEAD``.
 Fixtures map index URLs to distribution payloads; recorded evidence is
 accepted only with ``--index-fixture``.  The smoke interpreter must import
-``packaging`` and ``poetry-core`` and its absolute path must contain no
-whitespace.  The candidate directory must stay immutable while the check runs,
+``packaging``, ``poetry-core``, ``markdown-it-py`` and ``readme-renderer[md]``
+and render Markdown with it; its absolute path must contain no whitespace.
 and the attestation cannot replace a checked input, enter the verified
 distribution directory or, on a live run, land inside the tagged checkout.
 
@@ -129,7 +129,13 @@ def _ensure_smoke_interpreter() -> None:
         )
     try:
         completed = subprocess.run(
-            [sys.executable, "-c", "import packaging, poetry.core"],
+            [
+                sys.executable,
+                "-c",
+                "import packaging, poetry.core, markdown_it, mdit_py_plugins, "
+                "readme_renderer.markdown as _m; "
+                "raise SystemExit(0 if _m.render('# Fixture') else 1)",
+            ],
             capture_output=True,
             check=False,
         )
@@ -137,7 +143,8 @@ def _ensure_smoke_interpreter() -> None:
         raise CloseoutError(f"cannot check the smoke interpreter: {error}") from error
     if completed.returncode != 0:
         raise CloseoutError(
-            "the installed-artifact smoke requires packaging and poetry-core for "
+            "the installed-artifact smoke requires packaging, poetry-core, "
+            "markdown-it-py and readme-renderer[md] for "
             f"{sys.executable}; install them (recorded evidence is rehearsal-only)"
         )
 
