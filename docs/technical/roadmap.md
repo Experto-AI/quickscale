@@ -258,7 +258,7 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA552 | in progress in `quickscale-wt-track1` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 2 | QST22 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 2 | QST22 | in progress in `quickscale-wt-track2` (1 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | QST23 | in progress in `quickscale-wt-track3` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 4 | SA539 | in progress in `quickscale-wt-track4` (1 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
@@ -613,6 +613,19 @@ current release file.
   **Dependencies** none. **Sizing** Docs plus one existing check. **Gate** Task tier plus
   `make build` and the release metadata check.
   why → the published quickscale-ui PyPI page is the contributor README
+  **Progress:** checkpoint `3e4f48b0e6325162072752c4c06e89364f6d0afd` on `wt-track2`, not merged,
+  green (focused suites on the checkpoint tree: metadata+closeout 110 passed; check-fast red only
+  on base-proven pre-existing failures, reproduced on clean v91). Two cycles ended without a clean
+  round: per **Review convergence** the next dispatch is user triage of the closure criteria below
+  (keep, defer or drop each) before another review cycle.
+  **Closure criteria:** (1) authored HTML fragment links in footnote continuations are rejected
+  while generated footnote navigation passes, even when inline code contains an `id=` lookalike;
+  (2) a CommonMark-declared description parses without GFM footnotes (continuation shown as code
+  passes) while the same body under GFM still rejects the relative continuation link; (3) every
+  prerequisite and recovery message names `mdit-py-plugins`; (4) full task gate: staged candidate
+  build (`scripts/ci_build_candidate.sh`) with the metadata check passing on all four wheels.
+  **Resume:** Read `git log -1 3e4f48b0e6325162072752c4c06e89364f6d0afd` first. The next delivery
+  reviews `86098daa3e8cb35bb3f8fe55c32f987b2ba0b04d..HEAD` as one delta, checkpoint included.
 
 #### Validation tier targets
 
@@ -1090,6 +1103,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The Forms retention backlog test matches the SQL batch limit as a substring (`LIMIT 2` also matches `LIMIT 200`); compare the numeric limit token instead. (found in SA532)
 - The named-step guard test accepts unsigned and minus-prefixed decimal spellings only; an explicit unary plus would pass it. (found in SA514)
 - CLI apply's locked runner still calls its stage groups in source order rather than iterating the registry; SA514 landed the named gates and checkpoints, not registry-driven dispatch. (found in SA514)
+- The release wheel long-description check renders with readme_renderer but inspects wheels only, not sdists; extend it to sdists. (found in QST22)
 - The website-migration supported source-version declaration still ends at 0.90.0 while the running release is 0.91.0, so its three window tests fail identically on `v91`. (found in QST25)
 
 **Additional activation watches.** Promote automated restore fencing only through the writer
