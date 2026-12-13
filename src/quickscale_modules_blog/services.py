@@ -15,12 +15,15 @@ settings and storage's public services.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
+from pathlib import Path
 from typing import Any, cast
 
 from django.conf import settings
+from django.core.files.base import ContentFile
+from django.core.files.storage import FileSystemStorage
 from django.core.files.uploadedfile import UploadedFile
-from django.db import DatabaseError, transaction
+from django.db import DataError, DatabaseError, IntegrityError, connection, transaction
 from django.db.models import Model
 from django.http import HttpRequest
 from django.utils.text import slugify
@@ -36,7 +39,7 @@ from .exceptions import (
     BlogPublishError,
     BlogPublishValidationError,
 )
-from .models import BlogMediaAsset, Category, Post, Tag
+from .models import BlogMediaAsset, Category, Post, Tag, _content_image_format
 
 
 def is_enabled() -> bool:
@@ -200,6 +203,93 @@ def _validate_blog_image_upload(uploaded_file: UploadedFile) -> tuple[int, int]:
     return width, height
 
 
+def _acquire_storage_key_lock(name: str) -> None:
+    """Take the transaction-scoped advisory lock for one storage key.
+
+    Must be called inside ``transaction.atomic()``: the lock serializes every
+    upload claiming the same candidate name (freshness check, write, insert)
+    against another attempt's compensation for that name, and is released
+    when the surrounding transaction commits or rolls back. Supported
+    deployments are PostgreSQL-only; on any other vendor there is no lock to
+    take and the call is a no-op.
+    """
+    if connection.vendor != "postgresql" or not name:
+        return
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", [name])
+
+
+def _storage_write_cannot_overwrite(
+    storage: Any,
+    *,
+    content_size: int | None,
+) -> bool:
+    """Return whether one write to a final key cannot replace an occupied key.
+
+    The advisory lock alone is not enough: if the database session holding
+    it disappears before the write lands, the lock is gone but the pending
+    write is not. The write itself must therefore be proven exclusive — a
+    real filesystem backend with ``_allow_overwrite`` off (this service
+    always writes in-memory content, so the exclusive-create branch is the
+    one taken, never the disk-spooled move/rename branch), or a backend
+    marking ``guarantees_no_overwrite`` whose conditional put covers this
+    content size (the storage module's S3 backend). An unmarked backend
+    claiming an overwrite flag is not proof. Anything else is refused
+    before writing.
+    """
+    if getattr(storage, "guarantees_no_overwrite", False) is True:
+        return content_size is not None and content_size <= getattr(
+            storage, "conditional_put_max_bytes", 0
+        )
+    return isinstance(storage, FileSystemStorage) and (
+        getattr(storage, "_allow_overwrite", None) is False
+    )
+
+
+def _compensate_failed_media_insert(
+    asset: BlogMediaAsset,
+    *,
+    organization: Any,
+    lock_names: Iterable[str],
+) -> None:
+    """Delete a definitely unreferenced object from a failed media insert.
+
+    The upload stores its object before inserting the row, so a definite
+    insert failure orphans the object this attempt allocated. Delete only the
+    exact name that attempt's storage save returned, and only while holding
+    the key locks (taken in sorted order) with no durable row referencing it
+    — a pre-existing or competing row keeps its object, and a competing claim
+    to the same name cannot slip between the check and the delete.
+    Best-effort: a cleanup failure is logged and swallowed so the caller
+    still receives the upload failure; the retained object can be removed by
+    manual cleanup instead of masking that failure.
+    """
+    stored_name: str | None = None
+    try:
+        stored_name = getattr(asset.file, "_stored_name", None)
+        if not stored_name:
+            return
+        names = sorted({name for name in (*lock_names, stored_name) if name})
+        with transaction.atomic():
+            for lock_name in names:
+                _acquire_storage_key_lock(lock_name)
+            if BlogMediaAsset.all_objects.filter(
+                organization=organization, file=stored_name
+            ).exists():
+                return
+            if Post.all_objects.filter(
+                organization=organization, featured_image=stored_name
+            ).exists():
+                return
+            asset.file.storage.delete(stored_name)
+    except Exception:  # noqa: BLE001 - cleanup must not mask the upload failure
+        logger.exception(
+            "Failed to delete the unreferenced blog media object %r; "
+            "remove it from storage manually.",
+            stored_name,
+        )
+
+
 def create_blog_media_asset_from_request(
     request: Request | HttpRequest,
     *,
@@ -230,21 +320,128 @@ def create_blog_media_asset_from_request(
     validated_upload = cast(UploadedFile, uploaded_file)
     width, height = _validate_blog_image_upload(validated_upload)
 
+    asset = BlogMediaAsset(
+        file=validated_upload,
+        alt=alt.strip(),
+        kind=kind.strip(),
+        original_filename=validated_upload.name,
+        width=width,
+        height=height,
+        uploaded_by=author,
+        organization=organization,
+    )
+    row_saved = False
+    candidate_name = ""
+    final_name = ""
     try:
         with transaction.atomic():
-            return BlogMediaAsset.objects.create(
-                file=validated_upload,
-                alt=alt.strip(),
-                kind=kind.strip(),
-                original_filename=validated_upload.name,
-                width=width,
-                height=height,
-                uploaded_by=author,
-                organization=organization,
+            # Allocate explicitly instead of letting the field write in
+            # pre-save: record the decoded format the field file would record
+            # from the bytes and derive the candidate name once. Shorten the
+            # client stem when the candidate would exceed the field's
+            # max_length, so no backend truncation can remap the name onto an
+            # unrelated key. Then derive the final key with the backend's own
+            # allocator, claim candidate and final keys under their locks
+            # (sorted), and refuse a final key that already holds an object
+            # before writing anything — a pre-existing object keeps its bytes
+            # on every backend, overwrite-capable or not. The write itself
+            # goes to exactly the derived final key.
+            setattr(
+                asset.file,
+                "_validated_image_format",
+                _content_image_format(validated_upload),
             )
+            max_length = asset.file.field.max_length
+            upload_name = cast(str, validated_upload.name)
+            candidate_name = asset.file.field.generate_filename(asset, upload_name)
+            if max_length is not None:
+                client_name = upload_name
+                while len(candidate_name) > max_length:
+                    stem = Path(client_name).stem
+                    if len(stem) <= 1:
+                        break
+                    overflow = len(candidate_name) - max_length
+                    client_name = (
+                        stem[: len(stem) - overflow] + Path(client_name).suffix
+                    )
+                    candidate_name = asset.file.field.generate_filename(
+                        asset, client_name
+                    )
+            final_name = asset.file.storage.get_available_name(
+                candidate_name, max_length=max_length
+            )
+            for lock_name in sorted({candidate_name, final_name}):
+                _acquire_storage_key_lock(lock_name)
+            if not _storage_write_cannot_overwrite(
+                asset.file.storage,
+                content_size=validated_upload.size,
+            ):
+                raise BlogMediaUploadError("Unable to store media asset")
+            if asset.file.storage.exists(final_name):
+                raise BlogMediaUploadError("Unable to store media asset")
+            validated_upload.seek(0)
+            # _save (not save) writes exactly the derived final key; save()
+            # would re-derive the name and could remap it to a different key
+            # than the one locked and freshness-checked above. The content
+            # is converted to in-memory bytes (bounded by the validation
+            # size cap above) so the filesystem backend takes its
+            # exclusive-create branch, never the disk-spooled move/rename
+            # branch whose check-then-rename can replace a competitor's
+            # object after lock loss.
+            content = ContentFile(validated_upload.read())
+            stored_name = cast(Any, asset.file.storage)._save(final_name, content)
+            if stored_name != final_name:
+                # The backend renamed on collision (filesystem exclusive
+                # create after lock loss): the object landed at a key we
+                # never locked or checked, possibly over the field limit.
+                # Remove that variant (unless a row already references it)
+                # and fail this attempt instead of inserting against it.
+                referenced = False
+                try:
+                    _acquire_storage_key_lock(stored_name)
+                    referenced = (
+                        BlogMediaAsset.all_objects.filter(
+                            organization=organization, file=stored_name
+                        ).exists()
+                        or Post.all_objects.filter(
+                            organization=organization, featured_image=stored_name
+                        ).exists()
+                    )
+                except OSError, DatabaseError:
+                    referenced = False
+                if not referenced:
+                    try:
+                        asset.file.storage.delete(stored_name)
+                    except Exception:  # noqa: BLE001 - retained variant is logged
+                        logger.exception(
+                            "Failed to delete the remapped blog media object %r; "
+                            "remove it from storage manually.",
+                            stored_name,
+                        )
+                raise BlogMediaUploadError("Unable to store media asset")
+            asset.file = stored_name
+            setattr(asset.file, "_stored_name", stored_name)
+            asset.save()
+            # The flag is set only after save() returns, inside the block: a
+            # failure in save() is a definite insert (or storage) failure.
+            # A failure at block exit needs classification: a server-side
+            # rejection (integrity/data error, including a deferred
+            # constraint checked at commit) rolled the transaction back, so
+            # the insert definitely failed; a connectivity failure leaves
+            # the commit outcome unknown — the row may be durable, so its
+            # object is retained.
+            row_saved = True
     except (OSError, DatabaseError) as exc:
+        definite_failure = not row_saved or isinstance(exc, (DataError, IntegrityError))
+        if definite_failure:
+            _compensate_failed_media_insert(
+                asset,
+                organization=organization,
+                lock_names=(candidate_name, final_name),
+            )
         logger.exception("Unexpected error while storing a blog media asset")
         raise BlogMediaUploadError("Unable to store media asset") from exc
+    return asset
 
 
 def _collect_scalar_publish_errors(payload: Mapping[str, Any]) -> dict[str, str]:
