@@ -51,7 +51,9 @@ import quickscale_core.config as _config_2
 import quickscale_core.manifest.loader as _loader
 import quickscale_core.contracts.module_options as _module_options
 import quickscale_core as _quickscale_core
-from quickscale_cli.commands.contract_vintage import active_adoption_step_ids
+from quickscale_cli.commands._contract_vintage_support import (
+    active_adoption_step_ids,
+)
 
 
 def _resolve_managed_wiring_paths(

@@ -23,12 +23,12 @@ from quickscale_core.schema.state_schema import (
 
 
 import quickscale_core.project_state_hashes as _project_state_hashes
-from quickscale_cli.commands._contract_vintage_support import check_contract_vintage
-from quickscale_cli.commands.contract_vintage import (
+from quickscale_cli.commands._contract_vintage_support import (
+    check_contract_vintage,
     load_declared_project_steps,
     load_direct_upgrade_floor,
-    recorded_step_content_failures,
 )
+from quickscale_cli.commands.contract_vintage import recorded_step_content_failures
 import quickscale_cli.commands._status_context as _status_context
 import quickscale_core.config as _config
 import quickscale_core.schema.state_schema as _state_schema
