@@ -740,8 +740,8 @@ less shared.
 
 ### Multi-language plan
 
-Recorded 2026-12-14. Only the first bullet is decided (round 16); the rest is a proposal to
-confirm on promotion. Nothing is scheduled: the trigger is in the
+Recorded 2026-12-14. Only the bullets marked "Decided" are decided (rounds 16 and 17); the rest is a
+proposal to confirm on promotion. Nothing is scheduled: the trigger is in the
 [roadmap](../technical/roadmap.md), "Deferred and monitored".
 
 - **Decided: suggest, never redirect.** A page whose language differs from the visitor's browser
@@ -761,14 +761,23 @@ confirm on promotion. Nothing is scheduled: the trigger is in the
   - `quickscale_ui`: `hreflang` and `og:locale` in `qs_head`, the switcher, and the banner.
   - Generator: `<html lang>` follows the active language.
   - Project: language list, `LocaleMiddleware`, `i18n_patterns` wiring, translations.
+- **Gaps found in v0.90 (proposed).** From reading the packages for carau-web on 2026-12-14:
+  - Public caching: `LocaleMiddleware` adds `Vary: Accept-Language` to every unprefixed page, which
+    can split or bypass a CDN cache. `public_cache` does not handle it.
+  - Kit text: default labels ("Close", "Dismiss", "Main", "Pagination", "Toggle dark mode") are
+    English unless the caller passes one, and the failure message in `qs-errors.js` is fixed in
+    English.
 - **Consumers.** Existing public URLs stay unchanged on both live sites.
-  - carau-web: English default, set by the owner; Spanish second (recommended there). Built first,
-    because nothing is live yet.
+  - carau-web: English default at the root, set by the owner for this site only; Spanish second
+    (recommended there). Built first, because nothing is live yet.
   - experto-ai-web: English default; Spanish at `/es/` (proposed).
   - bap-web: Spanish default; English at `/en/` (proposed). Its `LANGUAGE_CODE` is still `en-us`
     and must become Spanish first.
-- **Order (proposed).** Prove it in carau-web on one tool in two languages, move the shared parts
-  here, then adopt in experto-ai-web and bap-web after their 0.90 cutovers.
+- **Decided: order.** Prove it in carau-web, on v0.90, with one tool in two languages. Then move the
+  shared parts here, into v0.91 if it is still open, otherwise the next release. carau-web then
+  upgrades and deletes its workarounds, including `hreflang` links in `head_extra`, a temporary
+  exception to the `qs_head`-only rule. Adoption in experto-ai-web and bap-web after their 0.90
+  cutovers is still proposed.
 - **Open: database content.** Listings and blog posts have no design for storing translations.
   Start with fixed pages and leave that content in its original language.
 
@@ -786,7 +795,7 @@ confirm on promotion. Nothing is scheduled: the trigger is in the
 
 ### Decision log
 
-Rounds 1–10 decided 2026-11-07, round 11 on 2026-11-08, round 12 on 2026-11-09, round 13 on 2026-11-10, round 14 on 2026-11-10, round 15 on 2026-11-11, round 16 on 2026-12-14. Rounds are kept as labels because other docs cite them (e.g. "§ 7,
+Rounds 1–10 decided 2026-11-07, round 11 on 2026-11-08, round 12 on 2026-11-09, round 13 on 2026-11-10, round 14 on 2026-11-10, round 15 on 2026-11-11, rounds 16 and 17 on 2026-12-14. Rounds are kept as labels because other docs cite them (e.g. "§ 7,
 round 9"). Each decision is described once, where the "Details" column points.
 
 | Round | Decision | Details |
@@ -859,6 +868,7 @@ round 9"). Each decision is described once, where the "Details" column points.
 | 15 | Pip-installed module CSS: P2 stands; nothing is designed until a real pip module exists | Step 2 |
 | 15 | `headless`: DRF kept, theme switching refused permanently, parked until a real consumer (closes the round 7 ninja question) | [headless-theme.md](headless-theme.md) |
 | 16 | Visitors get a browser-language suggestion banner; no IP geolocation and no automatic language redirect | Section 6, "Multi-language plan" |
+| 17 | Multi-language support is proven in carau-web on v0.90 first, then its shared parts move here | Section 6, "Multi-language plan" |
 
 Decisions not described elsewhere:
 
