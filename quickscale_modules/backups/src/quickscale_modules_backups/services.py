@@ -518,8 +518,8 @@ def dispatch_background_restore(
     ``quickscale_backups_restore`` child is launched from
     :func:`django.db.transaction.on_commit`: a caller transaction that rolls
     back discards the callback and starts no child, while the outermost commit
-    launches it exactly once.  This local ordering fix is not a durable
-    cross-process delivery protocol.
+    launches it exactly once with the persisted claim passed as
+    ``--claim-started-at``; it is not a durable cross-process protocol.
 
     A spawn failure is logged and rolls the claim back to its pre-claim state
     (when the claim is still the one this call made), preserving prior
@@ -583,6 +583,8 @@ def dispatch_background_restore(
                     "--confirm",
                     confirmation,
                     "--local-only",
+                    "--claim-started-at",
+                    cast(Any, claimed_restore_started_at).isoformat(),
                 ],
                 close_fds=True,
             )

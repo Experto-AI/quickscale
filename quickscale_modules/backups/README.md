@@ -231,7 +231,9 @@ This module ships no URLs.
   target's and every retained report's captured history, and warns which capture starts the
   unrecoverable window: the newest readable retained capture of that source when it is strictly
   newer than the restored capture, otherwise the restored capture. It is never implied by another
-  flag.
+  flag. `--claim-started-at` is the internal background-dispatch claim identity; validation,
+  `--dry-run` and ordinary CLI invocations perform no restore lifecycle writes, while only a
+  child whose exact persisted claim still matches the row records start and failure transitions.
 - `quickscale_backups_sync_media` — dry-run or execute media sync for a stored backup
   snapshot. It copies the captured media set from the snapshot; a version 1 snapshot without
   captured media falls back to the live source and reports `"source": "live"`. `--dry-run`
@@ -307,7 +309,9 @@ Guardrails:
   public download URLs and never uses `public_base_url`.
 - JSON artifacts are export-only for generated PostgreSQL projects; do not treat them as
   disaster-recovery backups.
-- Admin download and validate only operate when the local artifact file is present.
+- Admin download and validate only operate when the local artifact file is present. Validation
+  records its status only while the row still matches the pre-validation status and restore claim
+  it observed, preserving an active restore claim and refusing a stale status write.
 - Scheduled execution is command-driven only. Run `quickscale_backups_create --trigger
   scheduled` and `quickscale_backups_prune --trigger scheduled` on the declared `schedule` (default
   `0 2 * * *`) so artifacts past `retention_days` do not accumulate; the module ships no

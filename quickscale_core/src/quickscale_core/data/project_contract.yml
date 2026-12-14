@@ -2479,6 +2479,7 @@ steps:
 
   - id: sa591-restore-gate-command-error
     class: manual
+    prose_only: true
     content_check:
       requires_modules: [backups]
       path: "modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_restore.py"
@@ -2486,7 +2487,7 @@ steps:
     minimum: "0.90.0"
     title: "Adopt the backup restore gate's CommandError refusal"
     adoption_steps:
-      - "Update the embedded backups module with `quickscale update` from a clean tree: the closed destructive-restore gate now raises `django.core.management.base.CommandError` carrying the operator refusal, and a RESTORING artifact still records that authored refusal before the command exits nonzero. The check reads the shipped command, so a core pin alone does not mark a stale checkout adopted. No project-side file edit is needed."
+      - "Update the embedded backups module with `quickscale update` from a clean tree: the closed destructive-restore gate now raises `django.core.management.base.CommandError` carrying the operator refusal, and a dispatched background restore holding the exact restore claim it persisted still records that authored refusal for a RESTORING artifact before the command exits nonzero, while ordinary CLI and dry-run invocations leave the claim and status unchanged. The check reads the shipped command, so a core pin alone does not mark a stale checkout adopted. No project-side file edit is needed."
 
   - id: quality-refactor-core-runtime
     class: package
@@ -2793,3 +2794,19 @@ steps:
     adoption_steps:
       - "Update the embedded orgs module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: while a database restore's replay marker is set — or its state cannot be read — the shipped middleware answers 503 with a maintenance page on pages and `/ready/`, keeps `/healthcheck/` independent, and resumes serving on the next request after the marker clears. The check reads the shipped orgs middleware module, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed for the guard itself and no data migration runs; a plain module update is never refused for want of a test-file edit."
       - "Adapt the generated performance budgets to the guard's one marker read per request: copy the current `tests/test_performance_budgets.py` when the project keeps that scaffold suite, or apply the same adjustment wherever the project's own public-page budgets live — when orgs is installed each budget allows one additional query (the anonymous login budget becomes 1 instead of 0) and without orgs the budgets are unchanged. Test-only: no project runtime behavior changes, and this adaptation is not a prerequisite for the module update above."
+
+  - id: backups-restore-claim-ownership
+    class: manual
+    content_check:
+      requires_modules: [backups]
+      targets:
+        - path: "modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_restore.py"
+          contains: "--claim-started-at"
+        - path: "modules/backups/src/quickscale_modules_backups/persistence.py"
+          contains: "def record_artifact_validation("
+        - path: "modules/backups/src/quickscale_modules_backups/services.py"
+          contains: "--claim-started-at"
+    minimum: "0.91.0"
+    title: "Adopt backup restore claim ownership and checked validation"
+    adoption_steps:
+      - "Update the embedded backups module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: artifact validation now records its status through the catalog owner's checked conditional write, which transitions `status` to validated or failed only while the row still matches the pre-validation status and restore claim identity observed before validation, preserves an active restoring claim's `status`, `restore_started_at` and `restore_error`, records only `validated_at` and `validation_notes` when that claim changed, and refuses the stale status write. The restore command's `--dry-run` and ordinary CLI calls perform no restore lifecycle writes; the admin background dispatch passes the persisted `restore_started_at` claim as `--claim-started-at`, and only a child whose exact claim still matches the row records conditional start and failure transitions, so a concurrent or changed claim is never overwritten. The check reads the shipped restore command, catalog persistence provider and services module, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
