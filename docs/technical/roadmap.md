@@ -218,6 +218,8 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA574 | Verify a backend’s zero-send result is a delivery failure | 4 | SA569 | Optional |
 | SA576 | Apply Forms public metadata through the packaged hook | 4 | — | Optional |
 | SA616 | Derive the PostHog CSP origins from the configured host, with no fallback | 4 | — | Optional |
+| SA627 | Add an optional signed time token to Forms submissions | 4 | — | Optional |
+| SA628 | Add an optional proof-of-work check to Forms submissions | 4 | SA627 | Optional |
 | SA617 | Ship the whole frontend build output in the production image | 1 | — | Optional |
 | SA618 | Keep a project app's applied migrations through the website migration | 1 | — | Optional |
 | QST18 | Key contract steps by release version | 1 | — | Optional |
@@ -242,14 +244,14 @@ a join and reads the merged files.
 | 1 | — | — | SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
 | 2 | — | — | SA555 → SA568 → SA527 → SA536 → QST21 |
 | 3 | — | — | SA522 → SA519 → SA523 → SA524 → SA525 → SA445 → SA457 → SA446 |
-| 4 | — | — | SA539 → SA537 → SA538 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
+| 4 | — | — | SA539 → SA537 → SA538 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 → SA627 → SA628 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA552 → SA553 … QST19
 Track 2: — ► — ► SA555 → SA568 … QST21
 Track 3: — ► — ► SA522 → SA519 … SA446
-Track 4: — ► — ► SA539 → SA537 … SA616
+Track 4: — ► — ► SA539 → SA537 … SA628
 Next ready work: SA555 (Track 2)
 ```
 
@@ -903,6 +905,61 @@ against its integration branch and by inspecting its working tree.
   for each host shape and the refusals.
   **Dependencies** none. **Gate** Task tier with the analytics module suite and a
   generated-project lane.
+
+- [ ] **SA627 — Add an optional signed time token to Forms submissions. Tier 2-full, Track 4.**
+  After release. **Problem** (raised 2026-12-14, experto-ai-web's contact form is spammed by bots):
+  the honeypot (`_hp_name`) is Forms' only bot check besides the submit throttle, and it misses
+  scripts that post straight to the submit API, since leaving the field out passes. Content
+  heuristics and third-party CAPTCHAs (Turnstile, hCaptcha) were discarded (user decision
+  2026-12-14); this ticket and SA628 are the chosen checks. **Scope** A new per-form option, off
+  by default behind a module setting like `spam_protection_enabled`: the server issues a token
+  signed with `django.core.signing` (salted with the form and its organization) that carries its
+  issue time; the form schema API (`FormSchemaAPIView`, next to the honeypot marker the serializer
+  adds) and `form_page.html` hand it out, and the submit service checks it. A submission whose
+  token is missing, invalid, for another form, younger than a minimum age (about 3 s) or older
+  than a maximum age (about 1 h) is stored with `is_spam=True` and answered with the normal success
+  response, the same way the honeypot treats a filled trap. Both ages are module options with
+  manifest validation. No database table and no third-party service. **Threat model** Actors: a
+  bot that posts straight to the submit API and a bot that fills the rendered page; a re-run is a
+  new submission with no state to recover. Out of scope: replaying one valid token many times
+  within its lifetime (the submit throttle bounds it) and bots running a full browser that waits.
+  **Files** (starting points) `quickscale_modules/forms/module.yml`,
+  `quickscale_modules/forms/src/quickscale_modules_forms/{models,services,serializers,views}.py`,
+  `quickscale_modules/forms/src/quickscale_modules_forms/templates/quickscale_forms/form_page.html`,
+  their tests and the module README. **Acceptance** With the option on: a direct API post without
+  a token, a forged or other-form token, a submission under the minimum age and one past the
+  maximum age are each stored as spam and get the normal success response; a valid token
+  submitted in the window is accepted. With the option off, behavior is unchanged. The README shows
+  how a site-owned frontend (experto-ai-web's and bap-web's Alpine contact forms) fetches the token
+  and sends it back; adopting it on those sites is site work recorded at delivery.
+  **Dependencies** none. **Gate** Task tier with the forms module suite.
+
+- [ ] **SA628 — Add an optional proof-of-work check to Forms submissions. Tier 2-full, Track 4. Plan first.**
+  After release. **Problem** As SA627: bots that post to the Forms submit API. A proof-of-work
+  check makes each submission cost the sender CPU time, with no third party and no visible
+  challenge. **Slices** (dispatch one at a time):
+  (a) **Plan and decide**: a read-only Adaptive-mini cycle that writes a **Plan** block into this
+  ticket and stops for the user's decision; no code. Present each option plainly with its
+  trade-offs and a recommendation, and settle: (i) the protocol: the open ALTCHA format with its
+  server library as a dependency, or a small in-module SHA-256 challenge; (ii) how a solved
+  challenge is kept from being replayed (a signed expiry alone, or a used-challenge record in the
+  cache) and what happens without a shared cache; (iii) the difficulty and the target solve time on a
+  low-end phone; (iv) how the browser solver ships: a module static script for `form_page.html`
+  and a packaged helper that site-owned frontends (experto-ai-web's and bap-web's Alpine contact
+  forms) call before submitting; (v) accessibility and what a browser without JavaScript sees;
+  (vi) how it combines with SA627's token and the honeypot (independent per-form options, failures
+  stored as spam with the normal success response). A choice the user makes is recorded in the
+  ticket with its date.
+  (b) **Implement** the decided plan, off by default per form.
+  **Files** (starting points) `quickscale_modules/forms/module.yml`,
+  `quickscale_modules/forms/src/quickscale_modules_forms/{models,services,serializers,views}.py`,
+  `quickscale_modules/forms/src/quickscale_modules_forms/templates/quickscale_forms/form_page.html`,
+  a new module static solver script, their tests and the module README.
+  **Acceptance** With the option on, a submission without a valid solved challenge, or with a
+  replayed one, is stored as spam and gets the normal success response; a solved challenge is
+  accepted once. With the option off, behavior is unchanged. Tests cover the server check and the
+  browser solver.
+  **Dependencies** SA627 (same Forms files). **Gate** Task tier with the forms module suite.
 
 ## Out of scope
 
