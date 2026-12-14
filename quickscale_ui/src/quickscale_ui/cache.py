@@ -14,8 +14,10 @@ an anonymous request with no session cookie, no pending messages, no htmx
 request and no cookie set by the response.  Every other response receives
 ``private, no-store``: an authenticated request, a request that uses the CSRF
 token, a request carrying the session cookie, a pending message, an htmx
-request, a non-200 status, a response cookie, or a path under the org,
-account, admin, dashboard, profile or settings prefixes.
+request, a non-200 status, a response cookie, a path under the org,
+account, admin, dashboard, profile or settings prefixes, or a response that
+already carries an explicit ``no-cache`` policy — that policy is normalized
+to ``private, no-store``, never replaced by the public freshness header.
 
 A page with a CSRF-token form is never marked public; when one is marked by
 mistake, the CSRF-token check and the response-cookie check keep it private.
@@ -162,7 +164,14 @@ def _must_stay_private(request: HttpRequest, response: HttpResponseBase) -> bool
         return True
 
     cache_control = response.get("Cache-Control", "").lower()
-    return "private" in cache_control or "no-store" in cache_control
+    # An explicit ``no-cache`` policy is a revalidation requirement: keep the
+    # response out of the public header instead of replacing it with the
+    # default freshness and stale-while-revalidate directives.
+    return (
+        "private" in cache_control
+        or "no-store" in cache_control
+        or "no-cache" in cache_control
+    )
 
 
 def _request_stays_private(request: HttpRequest) -> bool:

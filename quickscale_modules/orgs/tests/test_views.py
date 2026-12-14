@@ -3183,6 +3183,7 @@ def test_org_api_settings_refuses_a_form_encoded_body(client, settings) -> None:
     assert response.json()["error"]["code"] == "unsupported_media_type"
 
 
+@pytest.mark.django_db
 def test_org_api_refuses_an_html_preference(client, settings) -> None:
     """An HTML-preferring client gets the one error shape, not a browser page."""
     settings.QS_ORGS_MODE = "saas"

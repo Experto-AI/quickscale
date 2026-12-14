@@ -189,10 +189,6 @@ publication. Upstream-only improvements that do not affect those operations go a
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA489 | Serve maintenance mode while a restore is unfinished | 3 | — | Optional |
-| QST23 | Recover ambiguous Railway deploy submission after interrupted apply | 3 | — | Optional |
-| QST25 | Settle wheelhouse-free update recovery at both crash points | 1 | — | Optional |
-| SA488 | Retire active checks older than the migrated v0.90 baseline | 1 | — | Optional |
 | SA522 | Separate artifact validation from restore ownership | 3 | — | Optional |
 | SA519 | Use a single owned outcome for scheduled snapshot capture | 3 | SA522 | Optional |
 | SA523 | Rehearse exclusive backup maintenance and interrupted cleanup | 3 | SA522 | Optional |
@@ -206,10 +202,9 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA539 | Protect media writes when a Blog insert fails | 4 | — | Optional |
 | SA540 | Bind Social cache fill to publication generation | 4 | — | Optional |
 | SA541 | Prove disabled provider projections on a configured profile | 4 | — | Optional |
-| SA551 | Cache full-page and fragment responses by their actual variants | 1 | — | Optional |
 | SA552 | Use a bounded report decoder and dependable throttle | 1 | — | Optional |
 | SA553 | Bound discarded browser report work | 1 | SA552 | Optional |
-| SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 4 | SA539, SA551 | Optional |
+| SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 4 | SA539 | Optional |
 | SA555 | Use the kit controls for VIEW-AS | 2 | — | Optional |
 | SA564 | Check post-redirect-get at its shared behavior boundary | 4 | — | Optional |
 | SA567 | Classify Social public pages in both runtime modes | 4 | — | Optional |
@@ -218,14 +213,14 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA536 | Exclude anonymous Auth utility pages from search indexing | 2 | SA568 | Optional |
 | SA569 | Retain provider configuration through module disable | 4 | SA541 | Optional |
 | SA557 | Apply direct typed snapshot reads where rule 42 governs | 4 | SA569 | Optional |
-| SA570 | Replace stale adoption witnesses without rewriting history | 1 | SA488 | Optional |
+| SA570 | Replace stale adoption witnesses without rewriting history | 1 | — | Optional |
 | SA571 | Validate adopted package proof against the effective pin | 1 | SA570 | Optional |
 | SA574 | Verify a backend’s zero-send result is a delivery failure | 4 | SA569 | Optional |
 | SA576 | Apply Forms public metadata through the packaged hook | 4 | — | Optional |
 | SA616 | Derive the PostHog CSP origins from the configured host, with no fallback | 4 | — | Optional |
 | SA617 | Ship the whole frontend build output in the production image | 1 | — | Optional |
 | SA618 | Keep a project app's applied migrations through the website migration | 1 | — | Optional |
-| QST18 | Key contract steps by release version | 1 | SA488 | Optional |
+| QST18 | Key contract steps by release version | 1 | — | Optional |
 | QST19 | Replace the history-walking vintage gate with diff checks | 1 | QST18 | Optional |
 | QST22 | Give each published package a PyPI-ready README | 2 | — | Optional |
 | QST21 | Point the intake and docs at the tier targets and delete `release-gate` | 2 | — | Optional |
@@ -245,26 +240,26 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | — | SA488 → QST25 → SA551 → SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
+| 1 | — | — | SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
 | 2 | — | — | QST22 → SA555 → SA568 → SA527 → SA536 → QST21 |
-| 3 | — | — | SA489 → QST23 → SA522 → SA519 → SA523 → SA524 → SA525 → SA445 → SA457 → SA446 |
+| 3 | — | — | SA522 → SA519 → SA523 → SA524 → SA525 → SA445 → SA457 → SA446 |
 | 4 | — | — | SA539 → SA537 → SA538 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► — ► SA488 → QST25 … QST19
+Track 1: — ► — ► SA552 → SA553 … QST19
 Track 2: — ► — ► QST22 → SA555 … QST21
-Track 3: — ► — ► SA489 → QST23 … SA446
+Track 3: — ► — ► SA522 → SA519 … SA446
 Track 4: — ► — ► SA539 → SA537 … SA616
-Next ready work: SA489 (Track 3), SA539 (Track 4)
+Next ready work: SA522 (Track 3)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA488 | in progress in `quickscale-wt-track1` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 2 | QST22 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 3 | SA489 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 4 | SA539 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 1 | SA552 | in progress in `quickscale-wt-track1` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 2 | QST22 | in progress in `quickscale-wt-track2` (2 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 3 | SA522 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA539 | in progress in `quickscale-wt-track4` (2 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 
 ### Audit integration and sizing
@@ -345,45 +340,11 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 #### Post-release audit work
 
-- [ ] **SA488 — Retire active checks older than the migrated v0.90 baseline. Tier 2-full, Track 1.**
-  After release. **Scope** Set the direct-upgrade floor to the migrated v0.90 baseline and retire
-  eligible older active predicates while preserving immutable history and existing adoption IDs.
-  Document how older sites reach the migrated baseline through the existing migration or adoption
-  path, including v0.89. Require a reason for any new manual step affecting a user-owned target.
-  **Files** `project_contract.yml` schema/loader, the core and CLI adoption readers, upgrade
-  guidance and focused tests. Leave `scripts/check_project_contract_vintage.py` and
-  `scripts/_vintage_*.py` unchanged: QST19 replaces that gate.
-  **Acceptance** Rerun SA573’s two migrated-v0.90 upgrade fixtures ([evidence and recreation commands](../planning/sa573-post-release-update-evidence.md)) with the new floor in effect.
-  A pre-floor fixture receives a clear intermediate-path instruction. Exercise that documented
-  path from a representative v0.89 fixture. Current applicable checks still reject missing
-  adoption and the historical evidence remains readable. **Decision** D14.
-  **Dependencies** none. **Gate** Task tier and the vintage gate.
-  why → arch `upgrade-path-manual-ledger`
-  Record the exact baseline and the active predicates being retired, with the evidence owner
-  for each. Keep the separate website-migration donor window under its existing policy.
-  **Progress:** checkpoint `c20e9ca57d18e64530301e88bd09c08d9c7dc676` on `wt-track1`, not
-  merged, green (focused suites on the checkpoint tree: enforcement, probe, floor and deploy
-  suites, 239 passed; full task-tier + vintage gate not yet run).
-  **Closure criteria:** (1) command-boundary regressions proving `--confirm-contract-adoption`
-  on update and deploy refuses a known pre-floor project before pull or remote dispatch with
-  the floor instruction and unchanged state; (2) a confirming deploy prints the same
-  instruction even when a retired-only witness path is unreadable (admission precedence on the
-  confirming path); (3) full task-tier + vintage gate, merge-back, then closeout.
-  **Resume:** Read `git log -1 c20e9ca57d18e64530301e88bd09c08d9c7dc676` first. The next
-  delivery reviews `8c3dbf15b29bdf2b5575c97e50ae49ec2786a1a8..HEAD` as one delta, checkpoint
-  included. Two cycles ended without a clean round: per **Review convergence** the next
-  dispatch is user triage of the closure criteria above (keep, defer or drop each) before
-  another review cycle.
+- [x] **SA488 — Retire active checks older than the migrated v0.90 baseline. Tier 2-full, Track 1.**
 
-- [ ] **QST25 — Settle wheelhouse-free update recovery at both crash points. Tier 2-full, Track 1.**
-  After release. **Threat model:** `quickscale update` killed at either journal crash point, then the same operator re-runs without a wheelhouse; no other actor.
-  **Scope/acceptance:** recovery settles coherently or refuses with the journal retained at both crash points; resume accepts a wheelhouse wheel only when it reproduces the live receipted wheel's exact digest (intent A superseded by live B never accepts A). **Files** `quickscale_cli/src/quickscale_cli/commands/_module_update_wheel_cache.py`, `_module_update_io.py`, `quickscale_cli/tests/commands/test_update_journal.py`. **Dependencies** none. **Gate** Task tier. why → SA573 triage 2026-12-13: criterion (2) deferred
+- [x] **QST25 — Settle wheelhouse-free update recovery at both crash points. Tier 2-full, Track 1.**
 
-- [ ] **SA551 — Cache full-page and fragment responses by their actual variants. Tier 2-full, Track 1.**
-  After release. **Ownership** kit htmx and cache helpers. **Scope and acceptance** Vary on every
-  request field used for history selection and preserve explicit revalidation. Exercise full,
-  fragment and restore responses and explicit no-cache.
-  **Audit** T `ui-htmx-history-vary`,`ui-public-cache-overwrites-no-cache`. **Dependencies** none.
+- [x] **SA551 — Cache full-page and fragment responses by their actual variants. Tier 2-full, Track 1.**
 
 - [ ] **SA552 — Use a bounded report decoder and dependable throttle. Tier 2-full, Track 1.**
   After release. **Ownership** kit reporting parser and cache limiter. **Scope and acceptance**
@@ -409,7 +370,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   an already-adopted project. Use the active window and behavior witnesses to replace
   overlapping finalizer text checks without admitting a stale release, including the kit step that
   witnesses only `*KIT_APPS`. Exercise older installed fixtures and idempotent status.
-  **Audit** `upgrade-path-manual-ledger` arch `ui-contract-not-kit-surface-bound`. **Dependencies** SA488.
+  **Audit** `upgrade-path-manual-ledger` arch `ui-contract-not-kit-surface-bound`. **Dependencies** none.
 
 - [ ] **SA571 — Validate adopted package proof against the effective pin. Tier 2-full, Track 1.**
   After release. **Ownership** package adoption classifier and status view. **Scope and acceptance**
@@ -508,7 +469,7 @@ current release file.
   migrated fixtures) show the same pending steps through the old reader and the new one. A legacy
   state file is upgraded without losing an ID. Bumping only the installed pin leaves manual steps
   pending. A partly adopted release stays pending with the missing steps named. `status` is
-  idempotent. **Dependencies** SA488 (SA488 sets the v0.90 floor, so release files start at
+  idempotent. **Dependencies** none (the 0.90.0 floor is landed, so release files start at
   0.89.0 at most). **Gate** Task tier and the vintage gate.
   why → user decision 2026-12-11, `upgrade-path-manual-ledger`
 
@@ -651,6 +612,14 @@ current release file.
   **Dependencies** none. **Sizing** Docs plus one existing check. **Gate** Task tier plus
   `make build` and the release metadata check.
   why → the published quickscale-ui PyPI page is the contributor README
+  **Progress:** checkpoint `3e4f48b0e6325162072752c4c06e89364f6d0afd` on `wt-track2`, not merged,
+  green (focused suites on the checkpoint tree: metadata+closeout 110 passed; check-fast red only
+  on base-proven pre-existing failures, reproduced on clean v91). Triage 2026-12-14: kept 3, 4; deferred 1, 2 as a lead. One cycle allowed.
+  **Closure criteria:** (3) every prerequisite and recovery message names `mdit-py-plugins`;
+  (4) full task gate: staged candidate build (`scripts/ci_build_candidate.sh`) with the metadata
+  check passing on all four wheels.
+  **Resume:** Read `git log -1 3e4f48b0e6325162072752c4c06e89364f6d0afd` first. The next delivery
+  reviews `86098daa3e8cb35bb3f8fe55c32f987b2ba0b04d..HEAD` as one delta, checkpoint included.
 
 #### Validation tier targets
 
@@ -716,22 +685,11 @@ against its integration branch and by inspecting its working tree.
 
 #### Post-release audit work
 
-- [ ] **SA489 — Serve maintenance mode while a restore is unfinished. Tier 2-full, Track 3.**
-  After release. **Scope** An orgs middleware returns 503 with a maintenance page while the replay marker is set
-  (core stays module-neutral); the runbook says to restore from the CLI or a one-off job, not the web
-  admin. **Files** an orgs middleware module, its registration, tests, the backups runbook. **Acceptance** Pages and readiness return 503 while the marker is set and recover after
-  it clears. Ordinary requests perform at most one inexpensive marker read. **Dependencies** none (the middleware reaches both migrated sites by module update; reuse the migrated-site fixtures for the D1 delivery claim). Prove the maintenance response against an already-running process. M5 uses traffic isolation (D4). **Sizing** One middleware.
-  **Gate** Task tier with the orgs PostgreSQL suite. why → arch `async-work-has-no-owner`
-  Return 503 from `/ready/` while restore evidence blocks serving, and keep `/healthcheck/`
-  independent under D8. Explicitly list middleware bypass paths and distinguish an absent
-  marker from unavailable evidence. Bound the normal request path to one inexpensive marker
-  read and exercise both endpoint outcomes during recovery.
+- [x] **SA489 — Serve maintenance mode while a restore is unfinished. Tier 2-full, Track 3.**
 
 - [x] **SA514 — Use named apply descriptors for the remaining stages. Tier 2-full, Track 3.**
 
-- [ ] **QST23 — Recover ambiguous Railway deploy submission after interrupted apply. Tier 2-full, Track 3.**
-  After release. **Threat model:** interruption after the detached Railway trigger is submitted but before step 14 checkpoints, then the same operator retries; no other actor.
-  **Scope/acceptance:** prove or reconcile the first submission's outcome before any second `up --detach`; fake-deploy controls cover both interruption after acknowledgement and a lost-acknowledgement timeout abort, and assert no second submission without an outcome proof in either case, or a clear refusal naming the ambiguous deployment. **Files** `quickscale_cli/src/quickscale_cli/commands/_steps_stages.py` (step 14), `_finalize.py`, `utils/_railway_cli.py`, their tests. **Dependencies** none (step 14's named gate landed with SA514). **Gate** Task tier. why → SA514's Plan-first inventory: step 14's local guarantee is submission-acknowledged only
+- [x] **QST23 — Recover ambiguous Railway deploy submission after interrupted apply. Tier 2-full, Track 3.**
 
 - [ ] **SA522 — Separate artifact validation from restore ownership. Tier 2-full, Track 3.**
   After release. **Ownership** backups restore command and report/catalog status writer. **Scope and
@@ -743,6 +701,10 @@ against its integration branch and by inspecting its working tree.
   Document the checked status and allowed validation metadata at the catalog owner.
   A validator may record its own permitted evidence while preserving the active restore
   claim and its status. Test delayed validation and dry-run against the same claim.
+  **Threat model:** interruption at any step then a re-run; one concurrent admin restore claim (`Status.RESTORING`, with `restore_started_at`) against artifact validation or a restore dry-run. Out of scope: concurrent prune/pin races (SA523–SA524) and multiple simultaneous restores beyond the existing claim and lifecycle lease.
+  **Plan** (planning cycle, no product code). **Files** `quickscale_modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_restore.py`, `quickscale_modules/backups/src/quickscale_modules_backups/services.py`, `quickscale_core/src/quickscale_core/dr_engine/_report.py`, `quickscale_core/src/quickscale_core/dr_engine/persistence.py`, `quickscale_modules/backups/src/quickscale_modules_backups/persistence.py`, plus tests `quickscale_core/tests/test_dr_engine_orchestration_a3.py`, `quickscale_core/tests/test_dr_engine_persistence.py`, `quickscale_modules/backups/tests/test_persistence.py`, `quickscale_modules/backups/tests/test_restore_command.py`, `quickscale_modules/backups/tests/test_restore_dispatch.py`, `quickscale_modules/backups/tests/test_restore_failure_redaction.py`, `quickscale_modules/backups/tests/test_services.py`.
+  **Steps** (1) At the backups catalog owner (`_BackupArtifactPersistenceProvider`) add one checked validation write exported through the `BackupArtifactPersistence` protocol and wrapper in `quickscale_core.dr_engine.persistence`: it documents the allowed validation metadata (`validated_at`, `validation_notes`) and performs one conditional update that transitions `status` to `validated` or `failed` only while the row is still in an eligible pre-validation status; an active `restoring` claim's `status`, `restore_started_at` and `restore_error` are never changed, and a status outcome that loses the race is refused after refreshing the artifact (the validator may record only its own permitted metadata with the claim fields preserved). (2) Make `validate_backup_artifact` keep its pre-check and call that checked write; when the status changed during validation, refuse the stale status write and keep the active claim and its status. (3) Bind the restore command's lifecycle writes to the exact dispatched claim: `dispatch_background_restore` hands the child the claim identity it just persisted (`restore_started_at`) through a dedicated dispatch argument; `quickscale_backups_restore` skips `_mark_restore_started` and failure recording for `--dry-run`, treats lifecycle ownership as present only when that exact claim matches the row's `Status.RESTORING` and `restore_started_at` (an ordinary CLI call on the same claimed row gets no lifecycle-hook write, while successful operator restore catalog semantics stay unchanged), and makes the start and failure writes checked conditional transitions keyed on that claim so a changed row is never overwritten. (4) Delivery reconciles the two audit finding records and adds one CHANGELOG line.
+  **Tests** delayed validation after a concurrent `_atomic_claim_restore` claim preserves `restoring` and its metadata while the stale status write is refused and only permitted validation metadata may be recorded; dry-run success and failure leave a claimed artifact's `status`, `restore_started_at` and `restore_error` unchanged, updating existing dry-run failure tests (`test_restore_failure_redaction.py`, `test_restore_command.py`) to keep the redacted command output while asserting the claim unchanged and covering persisted-error redaction with an owned non-dry-run failure; an owned dispatched child identified by the launcher's claim argument still records start/failure with conditional refusal on a changed row, while an ordinary CLI call on the same claimed row and a non-claiming call leave the row unchanged on gate refusal and adapter failure (successful restore catalog writes stay out of scope). **Stop** if the checked write needs a schema migration or a validation caller outside these files needs a new contract.
 
 - [ ] **SA519 — Use a single owned outcome for scheduled snapshot capture. Tier 2-full, Track 3.**
   After release. **Ownership** backups capture adapter and command outcome. **Scope and acceptance**
@@ -835,6 +797,9 @@ against its integration branch and by inspecting its working tree.
   Compensate only when the allocated identity is owned by the failed attempt and
   no durable or competing row can reference it. Retain ambiguous objects and cover a shared
   or pre-existing object in the failure regression.
+  **Progress:** checkpoint `aad3e55aee1499e59bdac302ddf037788bc737d1` on `wt-track4` (detached HEAD), not merged, green (focused blog/storage suites on the checkpoint code tree; roadmap check-ids red: ticket-ID thread labels in blog tests). Two delivery cycles ended without a clean round, so per **Review convergence** the next dispatch is user triage of the closure criteria below (keep, defer or drop each) before any new review cycle; a recorded triage restarts the count with one allowed cycle.
+  **Closure criteria — Slice A (first):** thread labels use behavior names and `check-ids` passes; extracting the store phase brings `create_blog_media_asset_from_request` below CC 21 without weakening controls; only proven no-overwrite write implementations are admitted (exact filesystem exclusive create or explicit guarantee, sized for conditional put); the blog adoption witness independently rejects the earlier unsafe blog copy with Storage absent; the lock-loss control binds the paused final key's lock hash to the terminated PID. **Slice B (depends on A):** the shared backend preserves configured multipart thresholds and unknown-length managed streaming while blog writes stay conditional (SDK-boundary tests for both paths); compensation delete is bound to a versioned incarnation or retained when unprovable, with an identical-content lost-reply/lock-loss control reloading the competitor row; a filesystem collision at the field limit creates no alternate object and never deletes when lock/reference checks cannot complete. Texts (contract, audit, CHANGELOG) reconciled to the final behavior. **Sizing (remaining):** Tier 2-full for each slice (re-review of `6a2bd9c63..checkpoint` plus the edits above). **Files — A:** `quickscale_modules/blog/src/quickscale_modules_blog/services.py`, `quickscale_modules/blog/tests/test_services.py`, `quickscale_core/src/quickscale_core/data/project_contract.yml`. **B:** `quickscale_modules/storage/src/quickscale_modules_storage/_backends.py`, `quickscale_modules/storage/tests/test_manifest_adapter.py`, blog services/tests above.
+  **Resume:** Read `git log -1 aad3e55aee1499e59bdac302ddf037788bc737d1` first. The next delivery reviews `6a2bd9c6309eb4f9a132f3b454fc33305731c13c..HEAD` as one delta, checkpoint included, only after triage is recorded in this body.
 
 - [ ] **SA540 — Bind Social cache fill to publication generation. Tier 2-full, Track 4.**
   After release. **Ownership** Social service cache and model invalidation boundary. **Scope and
@@ -857,7 +822,7 @@ against its integration branch and by inspecting its working tree.
   After release. **Ownership** Blog taxonomy routes and links. **Scope and acceptance** Use full
   navigation where current partial swaps cannot update the complete head through the shared
   contract. Prove JS-on, JS-off and history loads agree with direct load.
-  **Audit** T `blog-taxonomy-navigation-head`. **Dependencies** SA539, SA551.
+  **Audit** T `blog-taxonomy-navigation-head`. **Dependencies** SA539.
 
 - [ ] **SA564 — Check post-redirect-get at its shared behavior boundary. Tier 2-full, Track 4.**
   After release. **Ownership** module convention tests and successful HTML POST cases. **Scope and
@@ -1137,6 +1102,10 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The Forms retention backlog test matches the SQL batch limit as a substring (`LIMIT 2` also matches `LIMIT 200`); compare the numeric limit token instead. (found in SA532)
 - The named-step guard test accepts unsigned and minus-prefixed decimal spellings only; an explicit unary plus would pass it. (found in SA514)
 - CLI apply's locked runner still calls its stage groups in source order rather than iterating the registry; SA514 landed the named gates and checkpoints, not registry-driven dispatch. (found in SA514)
+- Admin and model-form Blog image uploads (`Post.featured_image`, `AuthorProfile.avatar`) write their file before the row insert with no compensation when the insert fails; the same orphan class as the API upload service, for its own scoped task. (found in SA539)
+- The release wheel long-description check renders with readme_renderer but inspects wheels only, not sdists; extend it to sdists. (found in QST22)
+- The long-description check misjudges footnote edge cases: authored HTML fragment links in footnote continuations (incl. id= lookalikes in code text), and CommonMark-declared bodies parsed with GFM footnotes. (found in QST22)
+- The website-migration supported source-version declaration still ends at 0.90.0 while the running release is 0.91.0, so its three window tests fail identically on `v91`. (found in QST25)
 
 **Additional activation watches.** Promote automated restore fencing only through the writer
 authority fencing watch, with successful archive, migration and replay drills and separate

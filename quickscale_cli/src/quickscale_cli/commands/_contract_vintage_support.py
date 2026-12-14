@@ -55,6 +55,124 @@ def declared_project_vintage(steps: Sequence[ProjectContractStep]) -> str:
     return max(steps, key=lambda step: parse_version_tuple(step.minimum)).minimum
 
 
+def direct_upgrade_floor_below(
+    project_contract: str | None,
+    direct_upgrade_floor: str | None,
+) -> bool:
+    """Return whether *project_contract* sits below the declared floor.
+
+    No floor (a declaration that predates it) never refuses, and neither
+    does an unknown recorded version: a legacy project with no recorded
+    contract stays on the id-based enforcement that already stops it
+    unless every step is adopted.  The floor compares recorded
+    versions it can place.
+    """
+    if direct_upgrade_floor is None or project_contract is None:
+        return False
+    return parse_version_tuple(project_contract) < parse_version_tuple(
+        direct_upgrade_floor
+    )
+
+
+def active_contract_steps(
+    steps: Sequence[ProjectContractStep],
+    project_contract: str | None,
+    direct_upgrade_floor: str | None,
+) -> tuple[ProjectContractStep, ...]:
+    """Return the steps active for a project recorded at *project_contract*.
+
+    At or after the floor, steps whose ``minimum`` is below it are
+    retired as active predicates and drop out; their declarations stay
+    in the full set callers load, so recorded ids remain readable.
+    Below the floor (enforcement refuses separately), for an unknown
+    recorded version, and without a floor, every declared step stays
+    active.
+    """
+    if (
+        direct_upgrade_floor is None
+        or project_contract is None
+        or direct_upgrade_floor_below(project_contract, direct_upgrade_floor)
+    ):
+        return tuple(steps)
+    floor = parse_version_tuple(direct_upgrade_floor)
+    return tuple(step for step in steps if parse_version_tuple(step.minimum) >= floor)
+
+
+def _print_below_direct_upgrade_floor(
+    project_contract: str,
+    direct_upgrade_floor: str,
+    operation: str,
+) -> None:
+    """Print the intermediate-path instruction for a pre-floor project."""
+    click.secho(
+        f"\n❌ Cannot run {operation}: project contract {project_contract} is "
+        f"below the direct-upgrade floor {direct_upgrade_floor}.",
+        fg="red",
+        err=True,
+        bold=True,
+    )
+    click.echo(
+        "Direct upgrades are supported only from the migrated "
+        f"{direct_upgrade_floor} baseline. Reach that baseline first: "
+        f"adopt the {direct_upgrade_floor} release's generated-project "
+        "contract steps with that release (see its release notes; if "
+        "the canonical module splits have advanced past it, update "
+        "through a local mirror reset to that release's sealed tags "
+        "via a project git URL rewrite — see the user manual), "
+        "or take the maintainer migration route for an older donor, then "
+        "re-run this command to upgrade directly. No flag on this "
+        f"release — plain, {ACKNOWLEDGE_CONTRACT_VINTAGE_OPTION}, or "
+        f"{CONFIRM_CONTRACT_ADOPTION_OPTION} — carries a pre-baseline "
+        "project into it directly.",
+        err=True,
+    )
+
+
+def load_declared_project_steps() -> tuple[ProjectContractStep, ...]:
+    """Load the shipped generated-project contract declaration, failing hard."""
+    try:
+        return tuple(load_project_contract_vintage().steps)
+    except Exception as error:
+        raise click.ClickException(
+            f"Unable to read the generated-project contract declaration: {error}"
+        ) from error
+
+
+def load_direct_upgrade_floor() -> str | None:
+    """Load the declaration's direct-upgrade floor, failing hard like the steps."""
+    try:
+        return load_project_contract_vintage().direct_upgrade_floor
+    except Exception as error:
+        raise click.ClickException(
+            f"Unable to read the generated-project contract declaration: {error}"
+        ) from error
+
+
+def active_adoption_step_ids(
+    module_names: Iterable[str],
+    project_contract: str | None,
+) -> list[str]:
+    """Return the adoption ids a fresh ledger records at *project_contract*.
+
+    Active project steps at the recorded version plus each shipped
+    module's vintage id.  Retired pre-floor project steps are not
+    stamped on a fresh ledger; an existing ledger keeps ids it already
+    recorded.
+    """
+    vintage = load_project_contract_vintage()
+    step_ids = [
+        step.id
+        for step in active_contract_steps(
+            vintage.steps, project_contract, vintage.direct_upgrade_floor
+        )
+    ]
+    for manifest in load_shipped_contract_manifests(module_names).values():
+        module_vintage = manifest.contract_vintage
+        if module_vintage is not None and module_vintage.id:
+            step_ids.append(module_vintage.id)
+    return step_ids
+
+
 def check_contract_vintage(
     project_contract: str | None,
     manifests: Mapping[str, ModuleManifest] | None,
@@ -62,9 +180,22 @@ def check_contract_vintage(
     requirements: Mapping[str, ContractVintage] | None = None,
     project_steps: Sequence[ProjectContractStep] = (),
     adopted_steps: Sequence[str] | None = None,
+    direct_upgrade_floor: str | None = None,
 ) -> dict[str, object]:
-    """Compare declared requirements with a project's recorded contract."""
+    """Compare declared requirements with a project's recorded contract.
+
+    With *direct_upgrade_floor*, a project recorded at or after it is
+    judged only against steps whose ``minimum`` reaches the floor:
+    retired pre-floor steps are neither behind nor counted.  A project
+    below the floor keeps the full behind list for display and carries
+    ``below_direct_upgrade_floor`` so callers can substitute the
+    intermediate-path instruction for the step list.
+    """
     adopted = set(adopted_steps or ())
+    below_floor = direct_upgrade_floor_below(project_contract, direct_upgrade_floor)
+    active_steps = active_contract_steps(
+        project_steps, project_contract, direct_upgrade_floor
+    )
 
     declared: dict[str, ContractVintage] = {}
     for module_name, manifest in (manifests or {}).items():
@@ -73,7 +204,7 @@ def check_contract_vintage(
     declared.update(requirements or {})
 
     project_steps_behind: list[dict[str, object]] = []
-    for step in project_steps:
+    for step in active_steps:
         if step.id not in adopted:
             project_steps_behind.append(
                 {
@@ -104,8 +235,10 @@ def check_contract_vintage(
     return {
         "project_contract": project_contract,
         "project_steps_behind": project_steps_behind,
-        "project_step_count": len(project_steps),
+        "project_step_count": len(active_steps),
         "project_steps_behind_count": len(project_steps_behind),
+        "direct_upgrade_floor": direct_upgrade_floor,
+        "below_direct_upgrade_floor": below_floor,
         "modules_behind": consumers_behind,
         "module_count": len(declared),
         "modules_behind_count": len(consumers_behind),
@@ -493,15 +626,24 @@ def _confirmed_selected_ids(
     return selected_ids
 
 
-def declared_check_target_paths(package: str | None) -> tuple[str, ...]:
+def declared_check_target_paths(
+    package: str | None,
+    project_contract: str | None = None,
+) -> tuple[str, ...]:
     """Return the declared contract-check targets that stay inside the project.
 
     These are the files the vintage preflight inspects; deploy admits their
     bytes with the rest of its deployment inputs.  A target with another
-    format field, an absolute path or a parent traversal is skipped.
+    format field, an absolute path or a parent traversal is skipped.  For
+    a project recorded at or after the direct-upgrade floor, only the
+    active steps' targets are admitted: a retired-only target (say a
+    repurposed hooks file) must not refuse a supported deployment.
     """
+    vintage = load_project_contract_vintage()
     paths: list[str] = []
-    for step in load_project_contract_vintage().steps:
+    for step in active_contract_steps(
+        vintage.steps, project_contract, vintage.direct_upgrade_floor
+    ):
         check = step.content_check
         if check is None:
             continue
@@ -521,6 +663,26 @@ def declared_check_target_paths(package: str | None) -> tuple[str, ...]:
     return tuple(dict.fromkeys(paths))
 
 
+def _active_declared_steps(
+    state: QuickScaleState,
+    project_steps: Sequence[ProjectContractStep] | None,
+) -> tuple[ProjectContractStep, ...]:
+    """Return the declared steps active for *state*'s recorded contract.
+
+    An explicit *project_steps* sequence is a caller's own declaration
+    set (tests narrow it to the steps under test) and is used as given;
+    the shipped declaration is filtered by the direct-upgrade floor.
+    """
+    if project_steps is not None:
+        return tuple(project_steps)
+    vintage = load_project_contract_vintage()
+    return active_contract_steps(
+        vintage.steps,
+        state.project.project_contract,
+        vintage.direct_upgrade_floor,
+    )
+
+
 def pending_mechanical_step_ids(
     state: QuickScaleState | None,
     *,
@@ -532,11 +694,7 @@ def pending_mechanical_step_ids(
         return ()
     adopted = set(state.project.adopted_contract_steps or ())
     applied_classes = step_classes or MECHANICAL_CONTRACT_STEP_CLASSES
-    steps = (
-        tuple(project_steps)
-        if project_steps is not None
-        else tuple(load_project_contract_vintage().steps)
-    )
+    steps = _active_declared_steps(state, project_steps)
     return tuple(
         step.id
         for step in steps
@@ -554,11 +712,7 @@ def pending_package_step_ids(
     if not isinstance(state, QuickScaleState) or project_path is None:
         return ()
     adopted = set(state.project.adopted_contract_steps or ())
-    steps = (
-        tuple(project_steps)
-        if project_steps is not None
-        else tuple(load_project_contract_vintage().steps)
-    )
+    steps = _active_declared_steps(state, project_steps)
     return tuple(
         step_id
         for step_id in _satisfied_package_step_ids(steps, project_path)
@@ -575,11 +729,7 @@ def pending_automatic_step_ids(
     """Return the unrecorded steps a plain apply/update records with no flag."""
     if not isinstance(state, QuickScaleState) or project_path is None:
         return ()
-    steps = (
-        tuple(project_steps)
-        if project_steps is not None
-        else tuple(load_project_contract_vintage().steps)
-    )
+    steps = _active_declared_steps(state, project_steps)
     automatic = _automatic_step_ids(
         steps,
         state,

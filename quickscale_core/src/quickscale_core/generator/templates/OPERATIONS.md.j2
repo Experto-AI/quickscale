@@ -112,8 +112,10 @@ The generated project serves two separate probes:
   that is alive but waiting for its database is not restarted.
 - `/ready/` — **readiness**. Returns `200 OK` only while the database is reachable, every
   migration is applied, and — when the database-backed cache is selected — its cache table
-  exists. It returns `503 NOT READY` for an unreachable database, a pending migration or a
-  missing selected cache table; an unimportable cache backend or a database-cache entry without a
+  exists. It returns `503 NOT READY` for an unreachable database, a pending migration, or a
+  missing selected cache table; while a database restore's replay marker remains set the
+  application instead answers `503` with a maintenance page rather than serving (liveness
+  stays independent); an unimportable cache backend or a database-cache entry without a
   usable `LOCATION` fails the request instead. Railway uses it as the deployment healthcheck, so
   a deployment that reaches it without the database, schema or selected cache table in place is
   not promoted to serve traffic.
@@ -199,9 +201,15 @@ loss.
 
 ### "/ready/ returns 503"
 
-The database is unreachable, at least one migration is unapplied, or the database-backed cache's
-table is missing. Run `./predeploy.sh` against the target database, then restart the deployment.
-A liveness failure is separate: `/healthcheck/` touches no database.
+The database is unreachable, at least one migration is unapplied, the database-backed cache's
+table is missing, or the application is holding serving while a database restore finishes
+replaying its recorded deletions. For the first three, run `./predeploy.sh` against the target
+database, then restart the deployment. For the restore case, do not rerun `./predeploy.sh` or
+restart as a fix: the migration check refuses while replay is pending, and a restart does not
+clear it. Follow the restore runbook and reconciliation guidance for your deployment instead —
+the read-only reconciliation report names the blocked attempt and its next step — and serving
+resumes on its own once replay completes. A liveness failure is separate: `/healthcheck/`
+touches no database.
 
 ### Migrations fail with "permission denied"
 

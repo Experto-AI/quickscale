@@ -150,7 +150,7 @@ the new deployment is promoted; static files are collected during the Docker bui
 # Specify project name (auto-detected from directory if omitted)
 quickscale deploy railway --project-name myapp
 
-# Continue only after adopting the generated-file changes named by the refusal
+# At or after the 0.90.0 floor, continue only after adopting the changes named by the refusal
 quickscale deploy railway --acknowledge-contract-vintage
 
 # Record the adopted contract so later commands no longer need a flag
@@ -165,14 +165,27 @@ command runs `./predeploy.sh`, and the Docker build collects static files. The `
 and `--skip-collectstatic` flags have been removed in favor of the contract-applied settings.
 
 For an existing generated project, deploy checks the recorded `project_contract` before any
-Railway preflight or remote operation. Projects older than the CLI's runtime-role contract stop and
-name the required `predeploy.sh`, `start.sh`, `settings/production.py`, `settings/local.py`,
-`settings/base.py`, `db/init.sql`, `.env.example`, `docker-compose.yml`, `Dockerfile`, and
-`OPERATIONS.md` adoption work. For an existing
+Railway preflight or remote operation. A project recorded below the `0.90.0` direct-upgrade
+floor stops with the intermediate-path instruction instead of a step list: reach the migrated
+`0.90.0` baseline first (install the `0.90.0` release CLI — see the
+[v0.90.0 release notes](../releases/release-v0.90.0.md) — and adopt its contract steps, through a
+local mirror reset to that release's sealed module tags via a project-scoped git URL rewrite if
+the canonical splits have advanced past it (see the
+[user manual](../technical/user_manual.md)), or take the
+[migration-procedure route](../technical/project_migration_procedure.md#2-choose-the-route)),
+then deploy directly. No flag on this release — plain, `--acknowledge-contract-vintage`, or
+`--confirm-contract-adoption` — bypasses the floor; confirmed adoption applies at or after
+the floor. An unknown legacy project stops and names each outstanding step with its minimum and
+manual adoption steps (for the runtime-role contract those surfaces are `predeploy.sh`,
+`start.sh`, `settings/production.py`, `settings/local.py`, `settings/base.py`, `db/init.sql`,
+`.env.example`, `docker-compose.yml`, `Dockerfile`, and `OPERATIONS.md`); a project at or after
+the floor with steps outstanding gets the specific gaps the CLI prints for the steps it
+misses — follow those printed gaps rather than any fixed list. For an existing
 local database, run the role/grant SQL from `OPERATIONS.md` with `<password>` set to the password in
 the adopted local `QS_RUNTIME_DB_URL`, or reset the disposable Compose database volume before
 starting services. After manually adopting every named surface, use
-`--acknowledge-contract-vintage` for that invocation, or `--confirm-contract-adoption` to proceed
+`--acknowledge-contract-vintage` for that invocation at or after the floor, or
+`--confirm-contract-adoption` to proceed
 while recording the steps that verify in `.quickscale/state.yml`. The confirming option verifies
 every unadopted manual step's declared content/hash check and records only the passing steps; a
 missing or unchanged target stays unrecorded and is named, and does not block the deploy. Deploy

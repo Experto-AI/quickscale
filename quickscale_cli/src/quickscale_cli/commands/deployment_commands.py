@@ -200,9 +200,32 @@ def _admit_project_snapshot(
                 "The project state changed while deployment admission read it. "
                 f"Re-run 'quickscale deploy railway'. Changed: {relative}"
             )
+    # A known pre-floor project stops here with the intermediate-path
+    # instruction on every deploy, confirming or not, before any
+    # declared-check witness is read into the snapshot: a repurposed
+    # retired-only target (even a directory where a file was declared)
+    # must not mask the prescribed refusal with a witness error.
+    # At-floor and unknown-vintage projects continue into snapshot
+    # verification and, when confirming, verified recording.
+    # Loose state doubles may not carry the recorded contract; they take
+    # the unknown-vintage path like a legacy project.
+    recorded_contract = (
+        getattr(state.project, "project_contract", None) if state is not None else None
+    )
+    if state is not None:
+        floor = _contract_vintage.load_direct_upgrade_floor()
+        if _contract_vintage.direct_upgrade_floor_below(recorded_contract, floor):
+            _contract_vintage._print_below_direct_upgrade_floor(
+                recorded_contract or "unknown (legacy project)",
+                str(floor),
+                "'quickscale deploy railway'",
+            )
+            raise click.Abort()
     admitted_inputs = list(snapshot)
     package = state.project.package if state is not None else None
-    admitted_inputs.extend(_contract_vintage.declared_check_target_paths(package))
+    admitted_inputs.extend(
+        _contract_vintage.declared_check_target_paths(package, recorded_contract)
+    )
     if package:
         admitted_inputs.append(f"{package}/settings/production.py")
     admitted_inputs.extend(

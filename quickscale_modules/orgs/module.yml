@@ -317,8 +317,9 @@ derivation:
       derivation_type: static
       expression:
         value:
+          - quickscale_modules_orgs.middleware.RestoreMaintenanceMiddleware
           - quickscale_modules_orgs.middleware.TenantMiddleware
-      description: "Orgs tenant middleware"
+      description: "Orgs restore-maintenance guard, then tenant middleware"
 
     - wiring_field: pre_home_url_includes
       derivation_type: conditional

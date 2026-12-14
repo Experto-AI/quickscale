@@ -8,6 +8,7 @@ them (decisions.md, Split-Facade Seams).
 from __future__ import annotations
 
 from collections.abc import Mapping
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, cast
 
@@ -42,6 +43,7 @@ import quickscale_cli.commands._config as _config
 import quickscale_cli.commands.interaction as _interaction
 import quickscale_cli.commands.apply_support as _apply_support
 import quickscale_cli.commands._git_ops as _git_ops
+import quickscale_core.apply as _apply
 import quickscale_cli.utils._railway_cli as _railway_cli
 import quickscale_cli.utils._railway_project as _railway_project
 import quickscale_core.contracts.module_options as _module_options
@@ -458,6 +460,21 @@ def _exec_step_apply_mutable_config(ctx: ApplyContext) -> None:
     _steps.step_apply_mutable_config(step_ctx)
 
 
+def _clear_railway_deploy_marker(executor: _apply.ApplyExecutor) -> None:
+    """Best-effort marker clear after a proved-negative submission outcome.
+
+    A failed clear leaves the marker in place, so the next retry refuses
+    instead of submitting blindly.
+    """
+    try:
+        executor.clear_railway_deploy_submitted()
+    except _apply.LedgerError as error:
+        click.secho(
+            f"⚠️  Could not clear the Railway deploy submission marker: {error}",
+            fg="yellow",
+        )
+
+
 def _exec_step_railway_deploy(
     ctx: ApplyContext,
     post_embed_state: QuickScaleState,
@@ -466,27 +483,53 @@ def _exec_step_railway_deploy(
 ) -> None:
     """Adapter for step 14 (Railway deploy).
 
+    Records the submission marker before dispatching ``up --detach`` so an
+    interruption after Railway accepts it, or a timeout that loses the
+    acknowledgement, is distinguishable on retry from a submission that
+    never happened.  Only a missing CLI proves no dispatch occurred and
+    clears the marker; every other outcome — a time-out, a non-zero exit, a
+    signalled child — keeps it, because none proves Railway did not accept
+    the submission.
+
     Raises ``click.Abort`` on failure via ``_abort_after_post_embed_failure``.
     """
     is_railway_linked = (ctx.output_path / ".railway").is_dir()
+    executor = _apply.ApplyExecutor(ctx.output_path)
 
     def _deploy_fn(
         project_path: Path,
         service_name: str,
     ) -> Any:
-        return _railway_cli.deploy_railway_service(
-            project_path=project_path,
-            service_name=service_name,
-        )
+        executor.mark_railway_deploy_submitted(datetime.now(timezone.utc).isoformat())
+        try:
+            return _railway_cli.deploy_railway_service(
+                project_path=project_path,
+                service_name=service_name,
+            )
+        except FileNotFoundError:
+            _clear_railway_deploy_marker(executor)
+            raise
 
     step_ctx = _context._build_step_context(ctx, state_snapshot=post_embed_state)
 
-    outcome = _steps.step_railway_deploy(
-        step_ctx,
-        is_railway_linked=is_railway_linked,
-        deploy_railway_fn=_deploy_fn,
-        get_service_name_fn=_railway_project.get_app_service_name,
-    )
+    try:
+        outcome = _steps.step_railway_deploy(
+            step_ctx,
+            is_railway_linked=is_railway_linked,
+            deploy_railway_fn=_deploy_fn,
+            get_service_name_fn=_railway_project.get_app_service_name,
+        )
+    except _apply.LedgerError as error:
+        _abort_after_post_embed_failure(
+            ctx,
+            checkpoint_tree_id=checkpoint_tree_id,
+            failed_step="railway deploy",
+            reason=(
+                "QuickScale could not record the Railway deploy submission "
+                f"in .quickscale/apply-recovery.yml, so no deploy was submitted. {error}"
+            ),
+        )
+        return
 
     if not outcome.success:
         _abort_after_post_embed_failure(
@@ -495,6 +538,135 @@ def _exec_step_railway_deploy(
             failed_step="railway deploy",
             reason=str(outcome.message),
         )
+
+
+def _refuse_ambiguous_railway_deploy(
+    ctx: ApplyContext,
+    *,
+    checkpoint_tree_id: str,
+    service_name: str,
+    submitted_at: str,
+    detail: str,
+    recovery_guidance: str | None = None,
+) -> None:
+    """Abort a retry whose earlier submission outcome cannot be proved."""
+    guidance = recovery_guidance or (
+        "Keep the railway_deploy_* marker fields in "
+        ".quickscale/apply-recovery.yml in place until the Railway "
+        "dashboard itself proves the outcome — an empty or unchanged "
+        "deployment list may lag an accepted submission and is not "
+        "proof. If the dashboard shows a deployment created by the "
+        "interrupted apply, set resume_checkpoint.resume_step_id to "
+        "'authoritative state persistence', remove only the "
+        "railway_deploy_submitted_at field (keep "
+        "railway_deploy_tracking_format), and re-run 'quickscale apply'. "
+        "Only if the dashboard proves no such deployment exists, remove "
+        "only the railway_deploy_submitted_at field (keep "
+        "railway_deploy_tracking_format) and re-run to submit the deploy."
+    )
+    _abort_after_post_embed_failure(
+        ctx,
+        checkpoint_tree_id=checkpoint_tree_id,
+        failed_step="railway deploy",
+        reason=(
+            f"An earlier apply may have submitted an ambiguous Railway "
+            f"deployment for service {service_name!r} at {submitted_at}, and "
+            f"its outcome could not be proved ({detail}). No second deploy "
+            f"was submitted. {guidance}"
+        ),
+    )
+
+
+def _reconcile_ambiguous_railway_deploy(
+    ctx: ApplyContext,
+    post_embed_state: QuickScaleState,
+    *,
+    checkpoint_tree_id: str,
+) -> bool:
+    """Reconcile a recorded step-14 submission before any second submit.
+
+    Returns ``True`` never: no readback outcome is treated as proof, so a
+    recorded marker always aborts with a refusal naming the ambiguous
+    deployment and submits nothing.  Returns ``False`` only when no
+    submission is outstanding, so the caller submits normally.  The
+    operator reconciles the outcome in the Railway dashboard (see the
+    refusal guidance) before any marker is removed or pointer advanced.
+    """
+    if not (ctx.output_path / ".railway").is_dir():
+        return False
+
+    service_name = _railway_project.get_app_service_name(ctx.qs_config.project.slug)
+    executor = _apply.ApplyExecutor(ctx.output_path)
+    try:
+        ledger = executor.load_ledger()
+    except _apply.LedgerError as error:
+        _refuse_ambiguous_railway_deploy(
+            ctx,
+            checkpoint_tree_id=checkpoint_tree_id,
+            service_name=service_name,
+            submitted_at="an unknown time",
+            detail=f"the recovery ledger could not be read: {error}",
+        )
+        return False
+
+    submitted_at_raw = (
+        ledger.railway_deploy_submitted_at if ledger is not None else None
+    )
+    if not submitted_at_raw:
+        if ledger is not None and ledger.railway_deploy_tracking_format < 1:
+            # A ledger written before submission tracking existed cannot
+            # prove step 14 never dispatched: the earlier CLI recorded no
+            # marker, so its absence here is not evidence, whatever cursor
+            # it carries (a failed best-effort checkpoint can leave the
+            # cursor before step 14 even though the old CLI dispatched).
+            # Only a fresh bind under a tracking CLI stamps the format, so
+            # every pre-tracking ledger reaching step 14 lands here.
+            _refuse_ambiguous_railway_deploy(
+                ctx,
+                checkpoint_tree_id=checkpoint_tree_id,
+                service_name=service_name,
+                submitted_at="an unknown time",
+                detail=(
+                    "the pending recovery ledger predates Railway "
+                    "submission tracking, so an earlier submission cannot "
+                    "be ruled out"
+                ),
+                recovery_guidance=(
+                    "Check the service's deployments in the Railway "
+                    "dashboard for a deployment created by the interrupted "
+                    "apply — an empty or unchanged listing alone is not "
+                    "proof it never submitted. If the dashboard shows such "
+                    "a deployment, set resume_checkpoint.resume_step_id "
+                    "to 'authoritative state persistence' and "
+                    "railway_deploy_tracking_format to 1 in "
+                    ".quickscale/apply-recovery.yml, then re-run "
+                    "'quickscale apply'. Only if the dashboard proves no "
+                    "such deployment exists, set "
+                    "railway_deploy_tracking_format to 1 and re-run to "
+                    "submit the deploy."
+                ),
+            )
+            return False
+        return False
+
+    # A deployment listing cannot distinguish a deployment that predates
+    # this attempt (but was invisible to an earlier snapshot) from the
+    # attempt itself, and may lag an accepted submission altogether.  No
+    # readback outcome therefore proves the recorded submission, so the
+    # retry refuses for manual reconciliation instead of submitting again
+    # or checkpointing on a guess.
+    _refuse_ambiguous_railway_deploy(
+        ctx,
+        checkpoint_tree_id=checkpoint_tree_id,
+        service_name=service_name,
+        submitted_at=submitted_at_raw,
+        detail=(
+            "the recorded submission was never checkpointed by the "
+            "interrupted apply, and no deployment listing can prove "
+            "which submission created a deployment"
+        ),
+    )
+    return False
 
 
 def _confirm_destructive_remote_phase(

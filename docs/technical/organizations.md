@@ -637,6 +637,8 @@ Key behaviours (current):
 - **VIEW-AS debug override** → a superuser debug session org takes priority over the normal Solo/SaaS branch.
 - **Org-management path bypass** → `/orgs/...` and `/orgs/api/...` requests owned by the orgs module bypass middleware tenant resolution so the views can own access control.
 
+**Restore-maintenance guard**: `RestoreMaintenanceMiddleware` is registered immediately before `TenantMiddleware`. While a database restore's replay marker is pending — or its state cannot be read — it answers `503` with a maintenance page to every path it sees except `/healthcheck/` (the liveness bypass, which performs no marker read), `/ready/` included. It re-reads the marker with one existence query per ordinary request, so an already-running process stops serving restored state when a separate restore sets the marker and resumes on the next request after the marker clears. Restores run from the CLI or a one-off operator job, never through the web process (see the [Railway operations runbook](../deployment/railway-operations.md#interrupted-or-failed-restore)).
+
 **Connection/RLS note**: DB-level `app.current_org_id` priming is now caller-managed (`tenant_context(...)`, `org_scope(...)`, `org_scope_restored()` for callers that manage their own transaction and set the ContextVar themselves, or the execute-wrapper path where applicable). When deployment topology requires session-level `SET` instead of transaction-local `SET LOCAL`, document that explicitly in `docs/deployment/railway.md`.
 
 ---

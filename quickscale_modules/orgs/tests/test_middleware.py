@@ -8,11 +8,13 @@ from types import SimpleNamespace
 import uuid as uuid_lib
 
 import pytest
+from django.conf import settings as django_settings
 from django.contrib.auth import get_user_model
-from django.db import connection
+from django.db import InterfaceError, OperationalError, connection
 from django.http import Http404
-from django.test import RequestFactory
+from django.test import Client, LiveServerTestCase, RequestFactory
 from django.test import override_settings
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from quickscale_modules_blog.models import Post
@@ -28,12 +30,20 @@ from quickscale_modules_orgs.current_org import (
     org_scope,
     set_current_org,
 )
-from quickscale_modules_orgs.middleware import TenantMiddleware
+from quickscale_modules_orgs._purge_history import (
+    clear_organization_purge_replay_pending,
+    mark_organization_purge_replay_pending,
+)
+from quickscale_modules_orgs.middleware import (
+    RestoreMaintenanceMiddleware,
+    TenantMiddleware,
+)
 from quickscale_modules_orgs.models import (
     OrgRole,
     Organization,
     OrganizationInvitation,
     OrganizationMembership,
+    OrganizationPurgeHistory,
 )
 from quickscale_modules_orgs.views import org_detail_view, org_index_view, org_new_view
 from tests.urls import home_view
@@ -1800,3 +1810,254 @@ def test_saas_redirect_keeps_the_script_prefix(client, settings) -> None:
 
     assert response.status_code == 302
     assert response.headers["Location"] == "/portal/orgs/"
+
+
+# ---------------------------------------------------------------------------
+# Restore-maintenance guard (live serving admission)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_pending_replay_marker_serves_503_to_pages_and_recovers_after_clear(
+    client,
+) -> None:
+    """Pages answer 503 while the marker is set and recover once it clears."""
+    assert client.get("/").status_code == 200
+
+    mark_organization_purge_replay_pending(())
+    try:
+        response = client.get("/")
+        assert response.status_code == 503
+        assert b"Maintenance in progress" in response.content
+        # Only liveness bypasses the guard; accounts paths do not.
+        assert client.get("/accounts/profile/").status_code == 503
+        assert client.get("/healthcheck/").status_code == 200
+    finally:
+        clear_organization_purge_replay_pending()
+
+    assert client.get("/").status_code == 200
+
+
+@pytest.mark.django_db
+def test_running_guard_instance_picks_up_marker_set_and_clear() -> None:
+    """One guard instance re-reads the marker per request: no restart needed."""
+    guard = RestoreMaintenanceMiddleware(home_view)
+
+    assert guard(RequestFactory().get("/")).status_code == 200
+
+    mark_organization_purge_replay_pending(())
+    try:
+        assert guard(RequestFactory().get("/")).status_code == 503
+    finally:
+        clear_organization_purge_replay_pending()
+
+    assert guard(RequestFactory().get("/")).status_code == 200
+
+
+@pytest.mark.django_db
+def test_pending_replay_marker_makes_ready_return_503() -> None:
+    """Readiness does not bypass the guard: it answers 503 while pending."""
+    guard = RestoreMaintenanceMiddleware(home_view)
+
+    assert guard(RequestFactory().get("/ready/")).status_code == 200
+
+    mark_organization_purge_replay_pending(())
+    try:
+        assert guard(RequestFactory().get("/ready/")).status_code == 503
+    finally:
+        clear_organization_purge_replay_pending()
+
+
+@pytest.mark.django_db
+def test_healthcheck_bypass_performs_no_marker_read() -> None:
+    """The bypass path answers without touching the database."""
+    mark_organization_purge_replay_pending(())
+    try:
+        with CaptureQueriesContext(connection) as captured:
+            response = RestoreMaintenanceMiddleware(home_view)(
+                RequestFactory().get("/healthcheck/")
+            )
+    finally:
+        clear_organization_purge_replay_pending()
+
+    assert response.status_code == 200
+    assert captured.captured_queries == []
+
+
+@pytest.mark.django_db
+def test_ordinary_request_performs_one_marker_read() -> None:
+    """A guarded request pays exactly one marker read and no other query."""
+    with CaptureQueriesContext(connection) as captured:
+        response = RestoreMaintenanceMiddleware(home_view)(RequestFactory().get("/"))
+
+    assert response.status_code == 200
+    assert len(captured.captured_queries) == 1
+    assert "organization_id" in captured.captured_queries[0]["sql"]
+    assert "replay_pending" in captured.captured_queries[0]["sql"]
+
+
+@pytest.mark.django_db
+def test_login_request_pays_one_marker_read_and_gates_when_pending(client) -> None:
+    """A real login request reads the marker once, and 503s while pending."""
+    # Warm-up first, mirroring the generated budgets test: the sites
+    # framework caches its lookup across requests in this process.
+    assert client.get("/accounts/login/").status_code == 200
+    with CaptureQueriesContext(connection) as captured:
+        response = client.get("/accounts/login/")
+
+    assert response.status_code == 200
+    # The whole orgs-stack login render costs exactly the one marker read:
+    # every other middleware and the login view itself issue no queries.
+    assert len(captured.captured_queries) == 1
+    assert "organizationpurgehistory" in captured.captured_queries[0]["sql"]
+
+    mark_organization_purge_replay_pending(())
+    try:
+        assert client.get("/accounts/login/").status_code == 503
+    finally:
+        clear_organization_purge_replay_pending()
+
+    assert client.get("/accounts/login/").status_code == 200
+
+
+@pytest.mark.django_db
+def test_rendered_performance_budget_login_meets_cap_in_both_configurations(
+    django_assert_max_num_queries,
+) -> None:
+    """The rendered generated budgets test passes routed, in both stacks.
+
+    The template's login node runs here with real routing, the real
+    client, and pytest-django's real query accounting on PostgreSQL:
+    with the guard wired its cap is 1 and the warmed login render meets
+    it; with the guard removed from the stack its cap is the original 0
+    and the warmed render still meets it.
+    """
+    from pathlib import Path
+
+    from jinja2 import Environment
+
+    template = (
+        Path(__file__).resolve().parents[3]
+        / "quickscale_core/src/quickscale_core/generator/templates/tests"
+        / "test_performance_budgets.py.j2"
+    )
+    rendered = Environment().from_string(template.read_text()).render()
+    namespace: dict[str, object] = {}
+    exec(compile(rendered, "tests/test_performance_budgets.py", "exec"), namespace)
+    budget_test = namespace["test_public_page_query_budget"]
+    guard_entry = "quickscale_modules_orgs.middleware.RestoreMaintenanceMiddleware"
+
+    with override_settings(MODULE_MIDDLEWARE=[guard_entry]):
+        budget_test(Client(), django_assert_max_num_queries, "/accounts/login/")
+
+    stack_without_guard = [
+        entry
+        for entry in django_settings.MIDDLEWARE
+        if "RestoreMaintenanceMiddleware" not in entry
+    ]
+    with override_settings(MIDDLEWARE=stack_without_guard, MODULE_MIDDLEWARE=[]):
+        budget_test(Client(), django_assert_max_num_queries, "/accounts/login/")
+
+
+@pytest.mark.django_db
+def test_marker_read_stays_bounded_with_populated_history() -> None:
+    """The no-marker read is a unique-identity probe, not a history scan."""
+    OrganizationPurgeHistory.objects.bulk_create(
+        OrganizationPurgeHistory(
+            purge_id=uuid_lib.uuid4(),
+            organization_id=uuid_lib.uuid4(),
+            completed_at=timezone.now(),
+        )
+        for _ in range(30)
+    )
+
+    with CaptureQueriesContext(connection) as captured:
+        response = RestoreMaintenanceMiddleware(home_view)(RequestFactory().get("/"))
+
+    assert response.status_code == 200
+    assert len(captured.captured_queries) == 1
+    assert "organization_id" in captured.captured_queries[0]["sql"]
+
+
+@pytest.mark.django_db(transaction=True)
+class TestRestoreMaintenanceLiveServer(LiveServerTestCase):
+    """A running HTTP service tracks marker changes from another connection."""
+
+    def _fetch_status(self, path: str) -> int:
+        from urllib.error import HTTPError
+        from urllib.request import urlopen
+
+        try:
+            with urlopen(self.live_server_url + path, timeout=10) as response:
+                return response.status
+        except HTTPError as error:
+            return error.code
+
+    def test_running_service_tracks_marker_set_and_clear(self) -> None:
+        assert self._fetch_status("/") == 200
+        assert self._fetch_status("/ready/") == 200
+        assert self._fetch_status("/healthcheck/") == 200
+
+        # Committed on this thread's connection; the server thread reads
+        # its own connection, so only a real per-request read can see it.
+        mark_organization_purge_replay_pending(())
+        try:
+            assert self._fetch_status("/") == 503
+            assert self._fetch_status("/ready/") == 503
+            assert self._fetch_status("/healthcheck/") == 200
+        finally:
+            clear_organization_purge_replay_pending()
+
+        assert self._fetch_status("/") == 200
+        assert self._fetch_status("/ready/") == 200
+        assert self._fetch_status("/healthcheck/") == 200
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("error_class", [OperationalError, InterfaceError])
+def test_unavailable_marker_evidence_serves_503_but_bypass_passes(
+    monkeypatch, error_class
+) -> None:
+    """Unreadable marker state is not absent state: fail closed with 503."""
+
+    def unavailable() -> bool:
+        raise error_class("database unavailable")
+
+    monkeypatch.setattr(
+        "quickscale_modules_orgs.middleware._restore_replay_pending", unavailable
+    )
+    guard = RestoreMaintenanceMiddleware(home_view)
+
+    response = guard(RequestFactory().get("/"))
+    assert response.status_code == 503
+    assert b"Maintenance in progress" in response.content
+    assert guard(RequestFactory().get("/ready/")).status_code == 503
+    # Liveness stays independent even when the marker cannot be read.
+    assert guard(RequestFactory().get("/healthcheck/")).status_code == 200
+
+
+@pytest.mark.django_db
+def test_maintenance_guard_runs_before_tenant_resolution(settings) -> None:
+    """Listed first, the guard answers 503 instead of the tenant redirect."""
+    settings.QS_ORGS_MODE = "saas"
+    user = get_user_model().objects.create_user(
+        username="guard-order-user",
+        email="guard-order@example.com",
+        password="secret123",
+    )
+    chain = RestoreMaintenanceMiddleware(TenantMiddleware(home_view))
+
+    request = RequestFactory().get("/")
+    request.user = user
+    request.session = {}
+    # Without a marker the tenant guard behind it still redirects.
+    assert chain(request).status_code == 302
+
+    mark_organization_purge_replay_pending(())
+    try:
+        request = RequestFactory().get("/")
+        request.user = user
+        request.session = {}
+        assert chain(request).status_code == 503
+    finally:
+        clear_organization_purge_replay_pending()

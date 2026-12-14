@@ -28,6 +28,7 @@ KIT_MIDDLEWARE = "quickscale_ui.middleware.QuickScaleHtmxMiddleware"
 MESSAGES_MIDDLEWARE = "django.contrib.messages.middleware.MessageMiddleware"
 AUTH_MIDDLEWARE = "django.contrib.auth.middleware.AuthenticationMiddleware"
 XFRAME_MIDDLEWARE = "django.middleware.clickjacking.XFrameOptionsMiddleware"
+HISTORY_VARY = "HX-Request, HX-History-Restore-Request"
 
 _PROBE_TEMPLATES: dict[str, str] = {
     "probe/page.html": (
@@ -280,6 +281,7 @@ facts["rule6"].update(
     {
         "plain_is_full_page": "<html" in body(response),
         "plain_has_partial": "<p>page</p>" in body(response),
+        "plain_vary": response.headers.get("Vary"),
     }
 )
 response = htmx_request(client, "get", "/app/page/", history_restore=True)
@@ -288,6 +290,7 @@ facts["rule6"].update(
         "history_status": response.status_code,
         "history_is_full_page": "<html" in body(response),
         "history_has_partial": "<p>page</p>" in body(response),
+        "history_vary": response.headers.get("Vary"),
     }
 )
 
@@ -412,7 +415,7 @@ def test_rule_2_pending_messages_swap_out_of_band(
     assert facts["fragment"]["has_region"] is True
     assert facts["fragment"]["has_oob"] is True
     assert facts["fragment"]["has_text"] is True
-    assert facts["fragment"]["vary"] == "HX-Request"
+    assert facts["fragment"]["vary"] == HISTORY_VARY
     assert facts["next_page_has_text"] is False
 
 
@@ -476,7 +479,7 @@ def test_rule_4_invalid_form_re_renders_with_422(
 
     assert facts["htmx_status"] == 422
     assert facts["htmx_body"] == "<p>invalid</p>"
-    assert facts["htmx_vary"] == "HX-Request"
+    assert facts["htmx_vary"] == HISTORY_VARY
     assert facts["plain_status"] == 422
     assert facts["plain_is_full_page"] is True
     assert facts["plain_has_partial"] is True
@@ -500,12 +503,14 @@ def test_rule_6_fragments_serve_the_page_and_history_restore(
     facts = rule_facts["rule6"]
 
     assert facts["htmx_body"] == "<p>page</p>"
-    assert facts["htmx_vary"] == "HX-Request"
+    assert facts["htmx_vary"] == HISTORY_VARY
     assert facts["plain_is_full_page"] is True
     assert facts["plain_has_partial"] is True
+    assert facts["plain_vary"] == HISTORY_VARY
     assert facts["history_status"] == 200
     assert facts["history_is_full_page"] is True
     assert facts["history_has_partial"] is True
+    assert facts["history_vary"] == HISTORY_VARY
 
 
 def test_rule_7_fragment_url_opened_directly_returns_the_parent_page(

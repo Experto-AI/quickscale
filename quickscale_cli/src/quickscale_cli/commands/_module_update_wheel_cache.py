@@ -100,10 +100,17 @@ def _unreproduced_journal_wheels(project_path: Path, journal: Any) -> list[str]:
     A wheel the interrupted run actually published is receipted by intent
     and output digest.  An intent whose atomic rename never landed has
     no live file and needs no reproduction; a live file (receipted by
-    intent or output) does.  Resuming without a wheelhouse holding those
-    exact bytes would restore root pins while module repins keep
-    candidate references — divergent pins or unowned residue — so
-    refuse instead.
+    intent or output) does.  Reproduction is exact: the wheelhouse wheel
+    must reproduce the live receipted wheel's bytes, so an intent that a
+    later publication superseded never accepts its superseded wheel.
+    A baseline-equal wheel with a publication receipt needs exact
+    reproduction too.  Publication receipts are recorded separately from
+    outputs ownership history; a journal written before that separation
+    cannot prove a baseline-equal wheel unpublished, so it takes the
+    exact check as well and refuses when no exact wheel is available.
+    Resuming without a wheelhouse holding those exact bytes would restore
+    root pins while module repins keep candidate references — divergent
+    pins or unowned residue — so refuse instead.
     """
     from quickscale_cli.commands._module_update_ownership import _commit_path_digest
     from quickscale_cli.utils._dependency_io import _resolve_wheelhouse_dir
@@ -111,6 +118,8 @@ def _unreproduced_journal_wheels(project_path: Path, journal: Any) -> list[str]:
     recorded: dict[str, set[str]] = {}
     for relative, digests in (getattr(journal, "outputs", {}) or {}).items():
         recorded.setdefault(relative, set()).update(digests)
+    publications = getattr(journal, "publications", {}) or {}
+    publications_recorded = getattr(journal, "publications_recorded", False)
     for relative, digest in (getattr(journal, "intents", {}) or {}).items():
         recorded.setdefault(relative, set()).add(digest)
     wheelhouse = _resolve_wheelhouse_dir()
@@ -127,17 +136,32 @@ def _unreproduced_journal_wheels(project_path: Path, journal: Any) -> list[str]:
             project_path, getattr(journal, "pre_update_head", ""), relative
         )
         live = project_path / relative
-        if _module_update_journal._digest_bytes(live.read_bytes()) == baseline:
+        live_digest = _module_update_journal._digest_bytes(live.read_bytes())
+        if (
+            live_digest == baseline
+            and publications_recorded
+            and live_digest not in publications.get(relative, ())
+        ):
             continue
         candidate = wheelhouse / Path(relative).name if wheelhouse else None
-        reproduced = (
-            candidate is not None
-            and candidate.is_file()
-            and (
-                _module_update_journal._digest_bytes(candidate.read_bytes())
-                in recorded[relative]
-            )
+        candidate_digest = (
+            _module_update_journal._digest_bytes(candidate.read_bytes())
+            if candidate is not None and candidate.is_file()
+            else None
         )
+        if live_digest == baseline:
+            # The baseline bytes are themselves authoritative; an exact
+            # wheelhouse copy reproduces them even when an older journal
+            # recorded no ownership entry for the live digest.
+            reproduced = (
+                candidate_digest is not None and candidate_digest == live_digest
+            )
+        else:
+            reproduced = (
+                live_digest in recorded[relative]
+                and candidate_digest is not None
+                and candidate_digest == live_digest
+            )
         if not reproduced:
             missing.append(relative)
     return missing
@@ -149,11 +173,11 @@ def _journal_wheel_refusal(project_path: Path, journal: Any) -> str | None:
     if not unreproduced:
         return None
     return (
-        "The interrupted update published wheel(s) the current "  # noqa: S608
+        "The interrupted update left wheel(s) the current "  # noqa: S608
         f"wheelhouse cannot reproduce: {', '.join(unreproduced)}. "
         "Restore QS_LOCAL_WHEELHOUSE (or the staged install wheelhouse) "
         "containing those exact wheels and re-run 'quickscale update', "
-        "or remove the published wheel file(s) from .quickscale/wheels "
+        "or remove the live wheel file(s) from .quickscale/wheels "
         "and reconcile the module set manually."
     )
 

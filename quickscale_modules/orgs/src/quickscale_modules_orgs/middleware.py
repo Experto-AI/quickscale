@@ -16,15 +16,23 @@ Single-URL session-based middleware contract without slug fallback.
 
 Org-management paths (owned by the orgs module) pass through without
 org resolution — the views own access control for those routes.
+
+``RestoreMaintenanceMiddleware`` (registered before ``TenantMiddleware``)
+serves a 503 maintenance page while a database restore's replay marker is
+pending — and while the marker state cannot be read at all — so an
+already-running process stops serving restored state until the restore's
+purge re-application completes and the marker clears.
 """
 
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import Callable
 from typing import cast
 
 from django.conf import settings
+from django.db import DatabaseError, InterfaceError
 from django.http import (
     HttpRequest,
     HttpResponse,
@@ -41,12 +49,105 @@ from .current_org import (
     set_current_org,
     set_current_org_id,
 )
-from .models import Organization, OrganizationMembership
+from .models import (
+    Organization,
+    OrganizationMembership,
+    OrganizationPurgeHistory,
+)
 from .permissions import is_platform_operator
+
+logger = logging.getLogger(__name__)
 
 EXEMPT_PATH_PREFIXES = ("/accounts/", "/admin/", "/healthcheck/", "/ready/")
 
+#: Paths the restore-maintenance guard never intercepts.  Only liveness
+#: bypasses: ``/healthcheck/`` stays independent of the database (D8), so it
+#: must answer while a restore runs and must not pay for a marker read.
+#: ``/ready/`` deliberately does not bypass — readiness answers 503 while
+#: the replay marker is pending.  Every other path the guard sees (pages,
+#: admin, accounts, APIs) receives the maintenance response.
+MAINTENANCE_BYPASS_PATH_PREFIXES = ("/healthcheck/",)
+
+MAINTENANCE_PAGE = """<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Maintenance in progress</title></head>
+<body>
+<h1>Maintenance in progress</h1>
+<p>A database restore is in progress. This site will return to service
+once the restore completes; please try again shortly.</p>
+</body>
+</html>
+"""
+
 GetResponse = Callable[[HttpRequest], HttpResponse]
+
+
+def _restore_replay_pending() -> bool:
+    """Return whether the restore-level replay marker row is still pending.
+
+    One bounded existence read on the marker row's unique organization
+    identity: the restore writes that reserved sentinel row — even when
+    no purge row is known — and clears it only after re-applying every
+    recorded purge, in the same transaction that flags and unflags the
+    known rows.  The sentinel is therefore the authoritative
+    restore-in-progress signal for serving, and the lookup stays a
+    unique-index probe however long the retained purge history grows.
+    (The deploy-blocking system check still reads every pending flag so
+    it can name the affected organizations.)
+    """
+    from ._purge_history import REPLAY_PENDING_ORGANIZATION_ID
+
+    return OrganizationPurgeHistory.objects.filter(
+        organization_id=REPLAY_PENDING_ORGANIZATION_ID,
+        replay_pending=True,
+    ).exists()
+
+
+def _maintenance_response() -> HttpResponse:
+    return HttpResponse(MAINTENANCE_PAGE, status=503)
+
+
+class RestoreMaintenanceMiddleware:
+    """Serve 503 while a database restore's replay marker is pending.
+
+    Registered before ``TenantMiddleware`` so no tenant resolution,
+    redirect, or personal-org creation runs ahead of the guard.  The
+    marker is re-read on every non-bypass request (one inexpensive
+    existence query), never cached at startup: a process that was already
+    running when the separate restore process set the marker starts
+    answering 503 on its next request, and resumes serving on the next
+    request after the marker clears.
+
+    An absent marker (the read succeeds and finds nothing pending) passes
+    the request through.  Unavailable evidence — the read itself fails,
+    for example because the database is unreachable or the purge-history
+    schema is not installed yet — is not treated as absent: the guard
+    logs the failure and serves the maintenance response, fail-closed.
+    """
+
+    def __init__(self, get_response: GetResponse) -> None:
+        self.get_response = get_response
+
+    def __call__(self, request: HttpRequest) -> HttpResponse:
+        if self._is_bypass_path(request.path_info):
+            return self.get_response(request)
+        try:
+            pending = _restore_replay_pending()
+        except DatabaseError, InterfaceError:
+            logger.warning(
+                "Restore replay state unavailable; serving maintenance response",
+                exc_info=True,
+            )
+            return _maintenance_response()
+        if pending:
+            return _maintenance_response()
+        return self.get_response(request)
+
+    @staticmethod
+    def _is_bypass_path(path: str) -> bool:
+        return any(
+            path.startswith(prefix) for prefix in MAINTENANCE_BYPASS_PATH_PREFIXES
+        )
 
 
 def _path_info(reversed_url: str) -> str:
