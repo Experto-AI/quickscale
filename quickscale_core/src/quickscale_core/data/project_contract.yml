@@ -2781,7 +2781,7 @@ steps:
     adoption_steps:
       - "Update the embedded billing module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the public pricing page is classified public and supplies canonical metadata (title, description and absolute canonical URL) through the shared seo builder, so it renders indexable head metadata instead of the title-only noindex fallback, and a classified public page that supplies no metadata object fails instead of guessing. The check reads the shipped billing views module, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
 
-  - id: blog-media-insert-compensation-v2
+  - id: blog-media-insert-compensation-v3
     class: manual
     content_check:
       requires_modules: [blog]
