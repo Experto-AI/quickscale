@@ -694,7 +694,7 @@ def record_backup_snapshot_verification(
 
 
 def validate_backup_artifact(artifact: Any) -> list[str]:
-    """Validate artifact integrity and update its validation status."""
+    """Validate artifact integrity and record a checked validation outcome."""
     if artifact.status == "restoring":
         raise _primitives.BackupError(
             "Cannot validate a backup artifact while its restore is in progress."
@@ -704,6 +704,8 @@ def validate_backup_artifact(artifact: Any) -> list[str]:
             "Cannot validate a backup artifact that has been deleted."
         )
 
+    expected_status = artifact.status
+    expected_restore_started_at = getattr(artifact, "restore_started_at", None)
     local_path = Path(artifact.local_path) if artifact.local_path else None
     issues = _collect_local_backup_validation_issues(
         local_path,
@@ -712,12 +714,19 @@ def validate_backup_artifact(artifact: Any) -> list[str]:
         expected_size=artifact.size_bytes,
     )
 
-    artifact.validated_at = _django_timezone.now()
-    artifact.validation_notes = "; ".join(issues)
-    artifact.status = "failed" if issues else "validated"
-    _persistence.save_artifact(
+    validated_at = _django_timezone.now()
+    validation_notes = "; ".join(issues)
+    outcome_status = "failed" if issues else "validated"
+    artifact.validated_at = validated_at
+    artifact.validation_notes = validation_notes
+    artifact.status = outcome_status
+    _persistence.record_artifact_validation(
         artifact,
-        update_fields=["validated_at", "validation_notes", "status", "updated_at"],
+        status=outcome_status,
+        validated_at=validated_at,
+        validation_notes=validation_notes,
+        expected_status=expected_status,
+        expected_restore_started_at=expected_restore_started_at,
     )
     return issues
 

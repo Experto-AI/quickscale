@@ -100,6 +100,9 @@ class TestRestoreDispatchCommitBoundary:
 
         postgresql_backup_artifact.refresh_from_db()
         assert postgresql_backup_artifact.status == BackupArtifact.Status.RESTORING
+        claimed_at = postgresql_backup_artifact.restore_started_at
+        assert claimed_at is not None
+        assert argv[7:9] == ["--claim-started-at", claimed_at.isoformat()]
 
     def test_spawn_failure_leaves_a_recoverable_claim_and_logs_the_failure(
         self,

@@ -43,6 +43,7 @@ __all__ = [
     "iter_expired_unlinked_artifacts",
     "iter_retained_snapshots",
     "load_default_policy",
+    "record_artifact_validation",
     "refresh_snapshot",
     "register_backup_persistence",
     "resolve_admin_uploaded_restore_artifact",
@@ -167,6 +168,33 @@ class BackupArtifactPersistence(Protocol):
     ) -> PersistedBackupArtifact: ...
 
     def create_artifact(self, **kwargs: Any) -> PersistedBackupArtifact: ...
+
+    def record_artifact_validation(
+        self,
+        artifact: PersistedBackupArtifact,
+        *,
+        status: str,
+        validated_at: datetime,
+        validation_notes: str,
+        expected_status: str,
+        expected_restore_started_at: datetime | None,
+    ) -> None:
+        """Record one checked artifact validation outcome.
+
+        Allowed validation metadata is ``validated_at`` and
+        ``validation_notes``.  The provider guards one conditional update on
+        the pre-check ``expected_status`` and the observed restore claim
+        identity ``expected_restore_started_at``, moving ``status`` to
+        ``validated`` or ``failed`` only while the row still matches both and
+        ``expected_status`` is an eligible pre-validation status (ready,
+        validated, failed or restored).  An active ``restoring`` claim's
+        ``status``, ``restore_started_at`` and ``restore_error`` are never
+        changed, and an intervening claim's terminal outcome is preserved.  A
+        status outcome that loses the race refreshes the artifact, records only
+        the permitted validation metadata with the claim fields preserved, and
+        refuses the stale status write with ``BackupError``.
+        """
+        ...
 
     def save_artifact(
         self,
@@ -343,6 +371,36 @@ def create_artifact(**kwargs: Any) -> PersistedBackupArtifact:
     All keyword arguments are passed through to the underlying provider.
     """
     return _get_artifact_persistence().create_artifact(**kwargs)
+
+
+def record_artifact_validation(
+    artifact: PersistedBackupArtifact,
+    *,
+    status: str,
+    validated_at: datetime,
+    validation_notes: str,
+    expected_status: str,
+    expected_restore_started_at: datetime | None,
+) -> None:
+    """Record one checked validation outcome through configured persistence.
+
+    The only validation metadata this write records is ``validated_at`` and
+    ``validation_notes``.  The provider conditionally transitions ``status`` to
+    ``validated`` or ``failed`` only while the row still matches the pre-check
+    ``expected_status`` and the observed restore claim identity
+    ``expected_restore_started_at``, preserving an active ``restoring`` claim
+    and any intervening claim's terminal outcome; a stale status outcome that
+    loses the race raises ``BackupError`` after refreshing the artifact and
+    recording only the permitted validation metadata.
+    """
+    _get_artifact_persistence().record_artifact_validation(
+        artifact,
+        status=status,
+        validated_at=validated_at,
+        validation_notes=validation_notes,
+        expected_status=expected_status,
+        expected_restore_started_at=expected_restore_started_at,
+    )
 
 
 def save_artifact(

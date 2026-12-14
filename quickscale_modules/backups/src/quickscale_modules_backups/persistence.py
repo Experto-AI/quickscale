@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from quickscale_core.runtime import PersistedBackupPolicy
 
 from quickscale_core.runtime import (
+    BackupConfigurationError,
     BackupError,
     BackupRestoreBlocked,
     RestoreWarning,
@@ -287,6 +288,86 @@ class _BackupArtifactPersistenceProvider:
         from quickscale_modules_backups.models import BackupArtifact
 
         return BackupArtifact.objects.create(**kwargs)
+
+    def record_artifact_validation(
+        self,
+        artifact: Any,
+        *,
+        status: str,
+        validated_at: datetime,
+        validation_notes: str,
+        expected_status: str,
+        expected_restore_started_at: datetime | None,
+    ) -> None:
+        """Record one checked validation outcome on a backup artifact row.
+
+        Allowed validation metadata is ``validated_at`` and ``validation_notes``.
+        The conditional update transitions ``status`` to ``validated`` or
+        ``failed`` only while the row still matches the pre-check
+        ``expected_status`` and the observed restore claim identity
+        ``expected_restore_started_at``.  An active ``restoring`` claim's
+        ``status``, ``restore_started_at`` and ``restore_error`` are never
+        changed, and an intervening claim's terminal outcome is preserved.  A
+        status outcome that loses the race refreshes the artifact, records only
+        the permitted validation metadata with the claim fields preserved, and
+        raises ``BackupError``.
+        """
+        from quickscale_modules_backups.models import BackupArtifact
+
+        if status not in (
+            BackupArtifact.Status.VALIDATED,
+            BackupArtifact.Status.FAILED,
+        ):
+            raise BackupConfigurationError(
+                f"Unsupported backup artifact validation status: {status!r}."
+            )
+        eligible_expected_statuses = (
+            BackupArtifact.Status.READY,
+            BackupArtifact.Status.VALIDATED,
+            BackupArtifact.Status.FAILED,
+            BackupArtifact.Status.RESTORED,
+        )
+        if expected_status not in eligible_expected_statuses:
+            raise BackupConfigurationError(
+                "Backup artifact validation requires an eligible pre-validation "
+                f"status, not {expected_status!r}."
+            )
+
+        updated = BackupArtifact.objects.filter(
+            pk=artifact.pk,
+            status=expected_status,
+            restore_started_at=expected_restore_started_at,
+        ).update(
+            status=status,
+            validated_at=validated_at,
+            validation_notes=validation_notes,
+            updated_at=validated_at,
+        )
+        if updated:
+            artifact.status = status
+            artifact.validated_at = validated_at
+            artifact.validation_notes = validation_notes
+            artifact.updated_at = validated_at
+            return
+
+        try:
+            artifact.refresh_from_db()
+        except BackupArtifact.DoesNotExist as exc:
+            raise BackupError(
+                "Backup artifact validation could not be recorded because the "
+                "artifact no longer exists."
+            ) from exc
+        BackupArtifact.objects.filter(pk=artifact.pk).update(
+            validated_at=validated_at,
+            validation_notes=validation_notes,
+        )
+        artifact.validated_at = validated_at
+        artifact.validation_notes = validation_notes
+        raise BackupError(
+            "Backup artifact validation could not record its status because "
+            "the artifact's status or restore claim changed while validation "
+            "was running; only the validation metadata was recorded."
+        )
 
     def save_artifact(self, artifact: Any, update_fields: list[str]) -> None:
         """Persist changes to one backup artifact row."""
