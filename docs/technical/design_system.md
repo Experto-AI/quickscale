@@ -395,15 +395,24 @@ path("", include("quickscale_ui.urls")),
 ```
 
 The endpoint accepts the kit's JSON reports, the legacy CSP `application/csp-report` format and
-the Reporting API `application/reports+json` format, rejects the wrong method, content type,
-shape, an unknown kit field or an oversized body, and logs each report to the
-`quickscale_ui.reporting` logger; connect that logger to the project's error tracker. Reports
-carry an allowlisted payload with bounded text and a token-stripped path — never the full URL,
-query string or an email address — one request logs at most ten entries, and a cache-backed
-per-IP (or per-user) throttle answers `429` past 60 reports a minute. The generated project's
-JSON log formatter applies the same token and email redaction to every record. A `report-to`
-directive in `SECURE_CSP` also needs the project's `Reporting-Endpoints` header (for example
-`qs-csp="/csp-report/"`); the legacy `report-uri` directive needs no extra header.
+the Reporting API `application/reports+json` format; the rule in [JavaScript failure and htmx
+responses](#javascript-failure-and-htmx-responses-htmx) owns the accepted envelopes, the
+16-container-level depth bound, the field policy and the decoder's accepted nonstandard numeric
+extensions. It rejects the wrong method, content type, shape, an unknown kit field or an
+oversized body, and logs each report to the `quickscale_ui.reporting` logger; connect that logger
+to the project's error tracker. Reports carry an allowlisted payload with bounded text and a
+token-stripped path — never the full URL, query string or an email address — and one request logs
+at most ten entries. The fixed-window throttle counts one request per budget slot regardless of
+how many entries the body carries: signed-in requests share a budget per user and anonymous
+requests one per client IP, and the 61st request in a 60-second window answers `429` with
+`Retry-After`. The throttle counts the budget atomically on Django's Redis cache; without Redis
+it keeps the per-client budget in the kit's migrated `ClientReportBudget` table with one atomic
+update, so concurrent workers cannot overshoot it and cache pressure cannot evict an active
+budget. The kit migration creates that table, so the project's normal `migrate` applies it. The
+generated project's JSON log formatter applies the same token and email redaction to every
+record. A `report-to` directive in `SECURE_CSP` also needs the project's `Reporting-Endpoints`
+header (for example `qs-csp="/csp-report/"`); the legacy `report-uri` directive needs no extra
+header.
 
 Islands call `islandFailed(element, error)` from their mount helper when mounting throws; the
 element gets `data-state="error"` and a visible kit alert. htmx failures replace the page with
@@ -616,9 +625,17 @@ HTML is the page".
   state on mount failure, and kit JS sets `data-qs-ready` on `<html>`. Fresh generated projects
   load the kit script as a module on every page, mount the kit's `/csp-report/` view, prove both
   with the browser checks, and keep the report-only policy in development. Reports carry an
-  allowlisted payload with a token-stripped path, the endpoint logs a bounded entry count behind a
-  per-IP throttle, and the generated JSON log formatter redacts token and email shapes before any
-  handler writes them.
+  allowlisted payload with a token-stripped path, the endpoint accepts only UTF-8 JSON nested at
+  most 16 container levels in one of three envelopes — the kit JSON object with a string `kind`
+  and allowlisted scalar fields, the legacy CSP object whose `csp-report` value is an object, or
+  a non-empty Reporting API array of objects each carrying a `body` object — validates scalar
+  values in its known fields (malformed JSON, deeper input, an unknown kit field or a structured
+  validated field is a bad request; unknown browser extension fields are dropped), accepts the standard-library
+  decoder's `NaN`, `Infinity` and `-Infinity` numeric extensions and bounds them to `0` in integer
+  fields, logs a bounded entry count behind a per-client budget counted atomically on each shipped
+  cache selection (one request per budget slot regardless of batch size; per user when signed in,
+  per client IP when anonymous), and the generated JSON log formatter redacts token and email
+  shapes before any handler writes them.
 - ❌ A silent no-op on an htmx error.
 - ✅ htmx responses use the `quickscale_ui` helpers on `django-htmx`: `HX-Redirect` after a
   completing submit; fragments for inline actions; messages out-of-band into `#qs-messages` via
