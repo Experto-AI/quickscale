@@ -205,7 +205,6 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA552 | Use a bounded report decoder and dependable throttle | 1 | — | Optional |
 | SA553 | Bound discarded browser report work | 1 | SA552 | Optional |
 | SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 4 | SA539 | Optional |
-| SA555 | Use the kit controls for VIEW-AS | 2 | — | Optional |
 | SA564 | Check post-redirect-get at its shared behavior boundary | 4 | — | Optional |
 | SA567 | Classify Social public pages in both runtime modes | 4 | — | Optional |
 | SA568 | Give account paths one effective owner | 2 | — | Optional |
@@ -242,23 +241,23 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | — | — | SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
-| 2 | — | — | SA555 → SA568 → SA527 → SA536 → QST21 |
+| 2 | — | — | SA568 → SA527 → SA536 → QST21 |
 | 3 | — | — | SA522 → SA519 → SA523 → SA524 → SA525 → SA445 → SA457 → SA446 |
 | 4 | — | — | SA539 → SA537 → SA538 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 → SA627 → SA628 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA552 → SA553 … QST19
-Track 2: — ► — ► SA555 → SA568 … QST21
+Track 2: — ► — ► SA568 → SA527 … QST21
 Track 3: — ► — ► SA522 → SA519 … SA446
 Track 4: — ► — ► SA539 → SA537 … SA628
-Next ready work: SA555 (Track 2)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA552 | in progress in `quickscale-wt-track1` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 2 | SA555 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 2 | SA568 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA522 | in progress in `quickscale-wt-track3` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 4 | SA539 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
@@ -543,11 +542,7 @@ current release file.
 
 #### Post-release audit work
 
-- [ ] **SA555 — Use the kit controls for VIEW-AS. Tier 2-full, Track 2.**
-  After release. **Ownership** orgs VIEW-AS fragments and kit control templates. **Scope and
-  acceptance** Keep the existing authorized form and method while using the kit control renderer.
-  Verify keyboard semantics and role-based availability.
-  **Audit** `orgs-view-as-kit-controls`. **Dependencies** none.
+- [x] **SA555 — Use the kit controls for VIEW-AS. Tier 2-full, Track 2.**
 
 - [ ] **SA568 — Give account paths one effective owner. Tier 2-full, Track 2.**
   After release. **Ownership** the Auth module manifest and URLconf, managed URL generation, and the standalone
