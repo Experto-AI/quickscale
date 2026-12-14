@@ -48,6 +48,9 @@ THEME_TOKEN_SOURCE = f"{THEME_DESIGN_ROOT}/tokens.css"
 NON_PAGE_TEMPLATE_PREFIXES = ("email/", "admin/")
 NON_PAGE_TEMPLATE_NAMES = ("base.html",)
 SOFTWARE_OWNED_TEMPLATE_FOLDERS = ("account", "admin")
+NON_UI_TEMPLATE_TOP_LEVELS = (*SOFTWARE_OWNED_TEMPLATE_FOLDERS, "email")
+NON_UI_TEMPLATE_PARTS = ("admin", "email")
+SHELL_TEMPLATE_SOURCE = "quickscale_ui/src/quickscale_ui/templatetags/_shell.py"
 
 ACCEPTED_FRONTEND_ORIGINS = (
     ("https://vite.example.test", "https://vite.example.test"),
@@ -85,6 +88,9 @@ def _module_packages() -> dict[str, Path]:
 
 PACKAGES = _module_packages()
 MODULE_NAMES = tuple(PACKAGES)
+MODULE_TEMPLATE_NAMESPACES = {
+    f"quickscale_{module_name}" for module_name in MODULE_NAMES
+} | {f"qs_{module_name}" for module_name in MODULE_NAMES}
 
 
 def _module_template_root(module_name: str) -> Path:
@@ -307,6 +313,102 @@ def _unnamed_kit_form_controls(template: str) -> list[str]:
     return unnamed
 
 
+def _is_normal_ui_template(relative: Path) -> bool:
+    """Return whether a template from a module's templates root is normal UI.
+
+    Admin, allauth account and email templates follow the software that renders
+    them.  Underscore partials, such as a shell-owned banner, are normal UI
+    templates even though they are not standalone pages.
+    """
+    if relative.parts and relative.parts[0] in NON_UI_TEMPLATE_TOP_LEVELS:
+        return False
+    return not any(part in NON_UI_TEMPLATE_PARTS for part in relative.parts[:-1])
+
+
+def _normal_ui_templates(module_name: str) -> list[Path]:
+    """Return a module's normal project-UI templates, including partials."""
+    templates_root = PACKAGES[module_name] / "templates"
+    if not templates_root.is_dir():
+        return []
+    return [
+        path
+        for path in _all_module_templates(module_name)
+        if _is_normal_ui_template(path.relative_to(templates_root))
+    ]
+
+
+class _InlineStyleAndButtonParser(HTMLParser):
+    """Collect inline style attributes and raw button elements."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=False)
+        self.style_tags: list[str] = []
+        self.button_count = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if any(name.lower() == "style" for name, _ in attrs):
+            self.style_tags.append(tag.lower())
+        if tag.lower() == "button":
+            self.button_count += 1
+
+
+_TEMPLATE_TOKEN = re.compile(r"{%[\s\S]*?%}|{{[\s\S]*?}}")
+_TEMPLATE_TOKEN_PLACEHOLDER = " __QS_TEMPLATE_TOKEN__ "
+
+
+def _inline_style_and_raw_button_violations(template: str) -> list[str]:
+    """Return inline style attributes and raw button elements in a template.
+
+    Template tokens are replaced after comments with a spaced placeholder so a
+    conditional attribute such as ``{% if n > 0 %}style="..."{% endif %}`` or
+    an unquoted variable value ``id={{ item_id }}`` keeps its surrounding
+    attributes visible to the HTML parser.
+    """
+    source = _TEMPLATE_TOKEN.sub(
+        _TEMPLATE_TOKEN_PLACEHOLDER, _source_without_comments(template)
+    )
+    parser = _InlineStyleAndButtonParser()
+    parser.feed(source)
+    violations = [
+        f"<{tag}> carries an inline style attribute" for tag in parser.style_tags
+    ]
+    violations.extend(
+        "raw <button> element; render through qs_button"
+        for _ in range(parser.button_count)
+    )
+    return violations
+
+
+def _shell_module_template_names(source: str) -> list[str]:
+    """Return module-template names the kit shell source references."""
+    names: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
+        if (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and node.value.endswith(".html")
+            and "/" in node.value
+            and node.value.split("/", 1)[0] in MODULE_TEMPLATE_NAMESPACES
+        ):
+            names.add(node.value)
+    return sorted(names)
+
+
+def _shell_owned_module_templates() -> list[Path]:
+    """Resolve the module templates the kit shell renders from its source."""
+    source = (ROOT / SHELL_TEMPLATE_SOURCE).read_text(encoding="utf-8")
+    templates: list[Path] = []
+    for name in _shell_module_template_names(source):
+        matches = [
+            package / "templates" / name
+            for package in PACKAGES.values()
+            if (package / "templates" / name).is_file()
+        ]
+        assert len(matches) == 1, f"shell template {name!r} resolves to {matches}"
+        templates.append(matches[0])
+    return templates
+
+
 def test_main_landmark_scan_separates_rejecting_and_accepting_controls() -> None:
     """The pre-fix analytics markup is rejected and a shell page root passes."""
     rejecting = '<div id="analytics-root"><main><h1>Analytics</h1></main></div>'
@@ -440,6 +542,102 @@ def test_module_kit_form_controls_have_an_accessible_name(module_name: str) -> N
     offenders = [(path, tags) for path, tags in offenders if tags]
     assert not offenders, (
         "module kit form controls need an aria_label or an id bound to a label: "
+        f"{offenders}"
+    )
+
+
+def test_normal_ui_template_scan_excludes_admin_account_and_email_trees() -> None:
+    """Admin, account and email templates follow their own software."""
+    assert not _is_normal_ui_template(
+        Path("admin/quickscale_demo/widget/change_list.html")
+    )
+    assert not _is_normal_ui_template(Path("account/login.html"))
+    assert not _is_normal_ui_template(Path("quickscale_demo/email/base_email.html"))
+    assert _is_normal_ui_template(Path("quickscale_demo/page.html"))
+    assert _is_normal_ui_template(Path("quickscale_demo/_partial.html"))
+
+
+def test_inline_style_and_raw_button_scan_separates_rejecting_and_accepting() -> None:
+    """A style attribute and raw button are refused; kit tags are accepted."""
+    rejecting = '<div style="color: #dc2626;"><button type="submit">Exit</button></div>'
+    accepting = (
+        '{% qs_alert variant="destructive" %}'
+        "{% qs_alert_title %}VIEW-AS DEBUG MODE{% endqs_alert_title %}"
+        '{% qs_button type="submit" %}Exit debug mode{% endqs_button %}'
+        "{% endqs_alert %}"
+    )
+
+    violations = _inline_style_and_raw_button_violations(rejecting)
+    assert any("inline style attribute" in violation for violation in violations)
+    assert any("raw <button>" in violation for violation in violations)
+    assert _inline_style_and_raw_button_violations(accepting) == []
+
+
+def test_inline_style_scan_ignores_comments_and_attribute_text() -> None:
+    """Comments and non-style attribute text do not trigger the scan."""
+    ignored = (
+        '<!-- <button style="color: red"> -->'
+        '{% comment %}<button style="x">{% endcomment %}'
+        '<a title="style=none" href="/">Link</a>'
+    )
+
+    assert _inline_style_and_raw_button_violations(ignored) == []
+
+
+def test_inline_style_scan_catches_template_conditional_attribute() -> None:
+    """A conditional style attribute inside an opening tag is still refused."""
+    conditional = '<div {% if n > 0 %}style="color:red"{% endif %}>Warning</div>'
+    conditional_button = "{% if n > 0 %}<button>Exit</button>{% endif %}"
+
+    assert _inline_style_and_raw_button_violations(conditional)
+    assert _inline_style_and_raw_button_violations(conditional_button)
+
+
+def test_inline_style_scan_keeps_attributes_after_an_unquoted_variable() -> None:
+    """An unquoted variable value does not swallow the following style attribute."""
+    unquoted_variable = '<div id={{ item_id }} style="color:red">Warning</div>'
+
+    assert _inline_style_and_raw_button_violations(unquoted_variable)
+
+
+def test_shell_module_template_discovery_reads_module_template_references() -> None:
+    """Only shell references to module HTML templates are discovered."""
+    source = (
+        '_BANNER_TEMPLATE = "quickscale_orgs/_debug_banner.html"\n'
+        '_KIT_TEMPLATE = "qs_ui/alert.html"\n'
+        '_SCRIPT = "quickscale_orgs/not-a-template.js"\n'
+    )
+
+    assert _shell_module_template_names(source) == [
+        "quickscale_orgs/_debug_banner.html"
+    ]
+
+
+def test_shell_owned_module_templates_are_discovered_and_clean() -> None:
+    """Shell-owned module partials are discovered and follow the kit UI contract."""
+    shell_templates = _shell_owned_module_templates()
+    assert shell_templates, "the kit shell should render a module template"
+    scanned = {
+        path
+        for module_name in MODULE_NAMES
+        for path in _normal_ui_templates(module_name)
+    }
+    for path in shell_templates:
+        assert path in scanned, f"{path} is missing from the normal UI template scan"
+        assert _inline_style_and_raw_button_violations(path.read_text()) == [], path
+
+
+@pytest.mark.parametrize("module_name", MODULE_NAMES)
+def test_module_ui_templates_use_kit_controls_without_inline_styles(
+    module_name: str,
+) -> None:
+    offenders: list[tuple[Path, list[str]]] = []
+    for path in _normal_ui_templates(module_name):
+        violations = _inline_style_and_raw_button_violations(path.read_text())
+        if violations:
+            offenders.append((path, violations))
+    assert not offenders, (
+        "normal module UI templates must use kit controls and avoid inline styles: "
         f"{offenders}"
     )
 

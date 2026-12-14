@@ -2810,3 +2810,19 @@ steps:
     title: "Adopt backup restore claim ownership and checked validation"
     adoption_steps:
       - "Update the embedded backups module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: artifact validation now records its status through the catalog owner's checked conditional write, which transitions `status` to validated or failed only while the row still matches the pre-validation status and restore claim identity observed before validation, preserves an active restoring claim's `status`, `restore_started_at` and `restore_error`, records only `validated_at` and `validation_notes` when that claim changed, and refuses the stale status write. The restore command's `--dry-run` and ordinary CLI calls perform no restore lifecycle writes; the admin background dispatch passes the persisted `restore_started_at` claim as `--claim-started-at`, and only a child whose exact claim still matches the row records conditional start and failure transitions, so a concurrent or changed claim is never overwritten. The check reads the shipped restore command, catalog persistence provider and services module, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
+
+  - id: orgs-view-as-kit-controls
+    class: manual
+    content_check:
+      requires_modules: [orgs]
+      targets:
+        - path: "modules/orgs/src/quickscale_modules_orgs/templates/quickscale_orgs/_debug_banner.html"
+          contains: "qs_alert"
+        - path: "modules/orgs/src/quickscale_modules_orgs/templates/quickscale_orgs/_debug_banner_message.html"
+          contains: "You are browsing as"
+        - path: "modules/orgs/src/quickscale_modules_orgs/templates/admin/quickscale_orgs/organization/change_list.html"
+          contains: "messagelist"
+    minimum: "0.91.0"
+    title: "Adopt the kit-rendered VIEW-AS controls"
+    adoption_steps:
+      - "Update the embedded orgs module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the shell VIEW-AS debug banner now renders through the kit alert and button components without inline styles while keeping its superuser-only POST and CSRF exit form, and the admin organization change list renders an admin-styled warning with its own superuser-only exit control; the exit routes, authorization and session behavior are unchanged. The check reads the shipped orgs templates, so a stale embedded copy leaves the step outstanding. Projects that override the orgs VIEW-AS banner or admin change list keep their own copy unless they adopt the shipped templates; projects using the shipped templates need no other project-side edit."
