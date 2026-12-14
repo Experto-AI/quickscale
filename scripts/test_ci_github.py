@@ -785,3 +785,69 @@ def test_make_check_release_refuses_scoping(
     assert "always a full run" in run.stderr
     assert _make_calls(env) == []
     assert not _record_path(repo).exists()
+
+
+def test_build_smoke_lane_reports_missing_render_prerequisites(tmp_path: Path) -> None:
+    repo, env = _driver_sandbox(tmp_path)
+    shim = tmp_path / "renderless-python"
+    shim.write_text(
+        "#!/usr/bin/env bash\n"
+        'if [[ "${1:-}" == "-c" && "${2:-}" == *"print(sys.executable)"* ]]; then\n'
+        '    printf "%s\\n" "$0"; exit 0\n'
+        "fi\n"
+        'if [[ "${1:-}" == "-c" && "${2:-}" == *mdit_py_plugins* ]]; then\n'
+        '    echo "ModuleNotFoundError: No module named comrak" >&2; exit 1\n'
+        "fi\n"
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    shim.chmod(0o755)
+
+    run = _drive(repo, env, "--step", "build-smoke", FAKE_PYTHON=str(shim))
+
+    assert run.returncode == 1, run.stdout + run.stderr
+    assert "mdit-py-plugins" in run.stderr
+
+
+def test_hosted_render_preflights_report_missing_prerequisites(tmp_path: Path) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name in ("python", "python3"):
+        shim = bin_dir / name
+        shim.write_text(
+            "#!/usr/bin/env bash\n"
+            'case "$*" in\n'
+            "  *mdit_py_plugins*)\n"
+            '    echo "ModuleNotFoundError: No module named comrak" >&2\n'
+            "    exit 1 ;;\n"
+            "  *) exit 0 ;;\n"
+            "esac\n",
+            encoding="utf-8",
+        )
+        shim.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "GITHUB_WORKSPACE": str(tmp_path),
+    }
+    steps: list[tuple[str, str]] = []
+    for workflow in (WORKFLOW, ROOT / ".github" / "workflows" / "publish.yml"):
+        document = yaml.safe_load(workflow.read_text(encoding="utf-8"))
+        for job in document["jobs"].values():
+            for step in job.get("steps", []):
+                run = step.get("run", "")
+                if "mdit_py_plugins" in run and "readme_renderer" in run:
+                    steps.append((workflow.name, run))
+    assert steps
+
+    for workflow_name, run_text in steps:
+        result = subprocess.run(
+            ["bash", "-c", run_text],
+            cwd=ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        assert result.returncode != 0, (workflow_name, result.stdout, result.stderr)
+        assert "mdit-py-plugins" in result.stderr, (workflow_name, result.stderr)

@@ -165,7 +165,7 @@ companion, runs the same candidate-mode installed smoke, and publishes only the 
 wheel and sdist for each distribution. It never reuses leftover per-package `dist/` contents as
 publication evidence. The smoke runs from an invocation-private snapshot of the candidate, so a
 concurrent rebuild cannot change what either index receives, and the candidate is verified again
-immediately before upload. The smoke interpreter is the caller's `PYTHON` when set, otherwise the
+immediately before upload. Candidate creation and verification run their metadata checks through `poetry run`, so the Poetry project environment needs `markdown-it-py`, `mdit-py-plugins` and `readme-renderer[md]` independently of the smoke interpreter. The smoke interpreter is the caller's `PYTHON` when set, otherwise the
 project environment, Poetry's own interpreter, or `python3`; if none imports `packaging`, `poetry-core`, `markdown-it-py`, `mdit-py-plugins` and
 `readme-renderer[md]` (render-probed) within the project's Python range, the path provisions a temporary smoke venv with
 those packages and fails closed only when no compatible provisioning route is available. A retry
@@ -946,7 +946,7 @@ merge, not after it.
       records the release source revision, the candidate manifest, the install result and each
       index's observed filename, version and SHA-256. A missing, changed or additional file blocks
       closeout. Attach `release-closeout.json` to the release PR before merging it. The check re-runs the
-      installed-artifact smoke, whose interpreter must import `packaging`, `poetry-core`, `markdown-it-py` and `readme-renderer[md]` and render Markdown with it and
+      installed-artifact smoke, whose interpreter must import `packaging`, `poetry-core`, `markdown-it-py`, `mdit-py-plugins` and `readme-renderer[md]` and render Markdown with it and
       whose path must contain no whitespace; the hosted candidate-smoke job installs all of them. In a
       fresh project environment install all of them first:
       `poetry run pip install packaging poetry-core markdown-it-py mdit-py-plugins readme-renderer[md]`. Name `--output` outside the candidate's

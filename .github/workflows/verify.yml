@@ -1026,7 +1026,10 @@ jobs:
       - name: Install release verification dependencies
         run: |
           python3 -m pip install --disable-pip-version-check packaging markdown-it-py mdit-py-plugins readme-renderer[md]
-          python3 -c 'import mdit_py_plugins, readme_renderer.markdown as _m; raise SystemExit(0 if _m.render("# Fixture") else 1)'
+          if ! python3 -c 'import mdit_py_plugins, readme_renderer.markdown as _m; raise SystemExit(0 if _m.render("# Fixture") else 1)'; then
+            echo "ERROR: release verification needs packaging, markdown-it-py, mdit-py-plugins and readme-renderer[md] with a working Markdown renderer." >&2
+            exit 1
+          fi
 
       - name: Build one release candidate
         # Builds every roster package into dist/, checks the core wheel's

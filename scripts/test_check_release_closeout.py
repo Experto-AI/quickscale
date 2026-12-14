@@ -977,7 +977,8 @@ def test_missing_smoke_backend_is_an_input_error(tmp_path: Path, monkeypatch) ->
 
     def _missing_backend() -> None:
         raise closeout.CloseoutError(
-            "missing packaging, poetry-core, markdown-it-py and readme-renderer"
+            "missing packaging, poetry-core, markdown-it-py, mdit-py-plugins "
+            "and readme-renderer[md]"
         )
 
     monkeypatch.setattr(closeout, "_ensure_smoke_interpreter", _missing_backend)
@@ -1020,7 +1021,7 @@ def test_smoke_interpreter_preflight_rejects_missing_backends(monkeypatch) -> No
 
     monkeypatch.setattr(closeout.subprocess, "run", _failed)
 
-    with pytest.raises(closeout.CloseoutError, match="markdown-it-py and readme-renderer"):
+    with pytest.raises(closeout.CloseoutError, match="mdit-py-plugins and readme-renderer"):
         closeout._ensure_smoke_interpreter()
 
 

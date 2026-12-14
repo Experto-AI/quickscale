@@ -222,7 +222,6 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA618 | Keep a project app's applied migrations through the website migration | 1 | — | Optional |
 | QST18 | Key contract steps by release version | 1 | — | Optional |
 | QST19 | Replace the history-walking vintage gate with diff checks | 1 | QST18 | Optional |
-| QST22 | Give each published package a PyPI-ready README | 2 | — | Optional |
 | QST21 | Point the intake and docs at the tier targets and delete `release-gate` | 2 | — | Optional |
 
 A dash means the task consumes no other open task. Table order adds no edges. No track delivers in the main checkout. Track N uses
@@ -241,14 +240,14 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | — | — | SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
-| 2 | — | — | QST22 → SA555 → SA568 → SA527 → SA536 → QST21 |
+| 2 | — | — | SA555 → SA568 → SA527 → SA536 → QST21 |
 | 3 | — | — | SA522 → SA519 → SA523 → SA524 → SA525 → SA445 → SA457 → SA446 |
 | 4 | — | — | SA539 → SA537 → SA538 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA552 → SA553 … QST19
-Track 2: — ► — ► QST22 → SA555 … QST21
+Track 2: — ► — ► SA555 → SA568 … QST21
 Track 3: — ► — ► SA522 → SA519 … SA446
 Track 4: — ► — ► SA539 → SA537 … SA616
 Next ready work: SA522 (Track 3)
@@ -257,7 +256,7 @@ Next ready work: SA522 (Track 3)
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA552 | in progress in `quickscale-wt-track1` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 2 | QST22 | in progress in `quickscale-wt-track2` (2 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 2 | SA555 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA522 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 4 | SA539 | in progress in `quickscale-wt-track4` (2 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
@@ -577,49 +576,7 @@ current release file.
 
 #### Release tooling
 
-- [ ] **QST22 — Give each published package a PyPI-ready README. Tier 2-fast, Track 2.**
-  After release. **Problem** PyPI renders each distribution's `readme` as its project page, and
-  the 0.90.0 `quickscale-ui` page (https://pypi.org/project/quickscale-ui/) is the 21 KB contributor
-  reference in `quickscale_ui/README.md`: 14 sections on kit internals, repository test commands
-  (`poetry run pytest quickscale_ui/tests`, the `spike/` build), internal contract-step IDs
-  (`sa376b-kit-base-shell-form-renderer`, `sa378b-htmx-middleware-v…`) and a relative link
-  (`../docs/planning/ui-kit-spike.md`) that 404s on PyPI. It never says what the package is for a
-  visitor or how to get it. The other three pages (`quickscale`, `quickscale-cli`,
-  `quickscale-core`, about 600 bytes each) are short but also link with relative paths
-  (`../quickscale_core`, `../README.md`, `../docs/`) that break on PyPI. Nothing renders or checks
-  the long description before upload. Measured 2026-12-12 from `https://pypi.org/pypi/<name>/json`.
-  **Scope** (1) Rewrite `quickscale_ui/README.md` for a PyPI visitor: one paragraph on what the kit is
-  (the templates-first component layer of QuickScale-generated Django projects: `qs-*` component
-  classes on the project design tokens, the `qs_ui` template tags and form renderer, Alpine widgets
-  for the CSP build); that it is installed and pinned in lockstep by QuickScale-generated projects
-  rather than on its own; a short `{% load qs_ui %}` example; the component list; and absolute
-  links to the repository, the docs and the changelog. Aim for one screen, under about 3 KB.
-  (2) Move the contributor reference (tags, widgets, dark mode, variants, forms, icons, htmx, public
-  caching, failure detection, islands, tests, versioning) into
-  [design_system.md](design_system.md#ui-kit), merging with what that page already says rather than
-  keeping two copies; drop the contract-step IDs from prose and fix the root `README.md:78` link.
-  (3) Give the three other READMEs the same shape and absolute GitHub links. (4) Make the existing
-  release metadata check (`scripts/check_release_wheel_metadata.py`) fail when a built
-  distribution's long description has a relative Markdown link or does not render
-  (`twine check`, or `readme_renderer` directly), so the page is checked before upload.
-  **Files** `quickscale_ui/README.md`, `quickscale/README.md`, `quickscale_cli/README.md`,
-  `quickscale_core/README.md`, `README.md`, `docs/technical/design_system.md`,
-  `scripts/check_release_wheel_metadata.py`, `scripts/test_check_release_wheel_metadata.py`.
-  **Acceptance** `make build` then the metadata check passes on all four distributions; a fixture
-  with a relative link or broken markup fails it; each README reads as a landing page, has no
-  repository-relative link and no ticket or contract-step ID; no kit fact is lost from the repo docs.
-  PyPI shows the new pages only from the next published version (0.91.0); the 0.90.0 pages stay.
-  **Dependencies** none. **Sizing** Docs plus one existing check. **Gate** Task tier plus
-  `make build` and the release metadata check.
-  why → the published quickscale-ui PyPI page is the contributor README
-  **Progress:** checkpoint `3e4f48b0e6325162072752c4c06e89364f6d0afd` on `wt-track2`, not merged,
-  green (focused suites on the checkpoint tree: metadata+closeout 110 passed; check-fast red only
-  on base-proven pre-existing failures, reproduced on clean v91). Triage 2026-12-14: kept 3, 4; deferred 1, 2 as a lead. One cycle allowed.
-  **Closure criteria:** (3) every prerequisite and recovery message names `mdit-py-plugins`;
-  (4) full task gate: staged candidate build (`scripts/ci_build_candidate.sh`) with the metadata
-  check passing on all four wheels.
-  **Resume:** Read `git log -1 3e4f48b0e6325162072752c4c06e89364f6d0afd` first. The next delivery
-  reviews `86098daa3e8cb35bb3f8fe55c32f987b2ba0b04d..HEAD` as one delta, checkpoint included.
+- [x] **QST22 — Give each published package a PyPI-ready README. Tier 2-fast, Track 2.**
 
 #### Validation tier targets
 

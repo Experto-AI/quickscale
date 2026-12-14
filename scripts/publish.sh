@@ -712,7 +712,7 @@ build_candidate() {
     done
 
     if ! run_repo_python -c 'import markdown_it, mdit_py_plugins, readme_renderer.markdown as _m; raise SystemExit(0 if _m.render("# Fixture") else 1)'; then
-        log_error "candidate creation needs markdown-it-py and readme-renderer[md] in the project environment (poetry run)"
+        log_error "candidate creation needs markdown-it-py, mdit-py-plugins and readme-renderer[md] in the project environment (poetry run)"
         exit 1
     fi
     run_release_candidate write \
@@ -726,7 +726,7 @@ build_candidate() {
 
 verify_candidate_manifest() {
     if ! run_repo_python -c 'import markdown_it, mdit_py_plugins, readme_renderer.markdown as _m; raise SystemExit(0 if _m.render("# Fixture") else 1)'; then
-        log_error "candidate verification needs markdown-it-py and readme-renderer[md] in the project environment (poetry run)"
+        log_error "candidate verification needs markdown-it-py, mdit-py-plugins and readme-renderer[md] in the project environment (poetry run)"
         exit 1
     fi
     if ! run_release_candidate verify \
@@ -879,7 +879,7 @@ provision_smoke_python() {
             SMOKE_PYTHON_VENV=""
             return 1
         fi
-        printf '[INFO] Provisioning a temporary smoke interpreter with packaging, poetry-core, markdown-it-py and readme-renderer[md]...\n' >&2
+        printf '[INFO] Provisioning a temporary smoke interpreter with packaging, poetry-core, markdown-it-py, mdit-py-plugins and readme-renderer[md]...\n' >&2
         if "$base_path" -m venv "$SMOKE_PYTHON_VENV" >&2 \
             && "$SMOKE_PYTHON_VENV/bin/python" -m pip install --disable-pip-version-check \
                 --quiet packaging poetry-core markdown-it-py mdit-py-plugins readme-renderer[md] >&2; then
@@ -896,8 +896,8 @@ provision_smoke_python() {
 
 candidate_python() {
     # Candidate smoke needs one executable that can import packaging,
-    # poetry-core, markdown-it-py and readme-renderer[md] (render-probed) and
-    # satisfies the project requires-python range.  The
+    # poetry-core, markdown-it-py, mdit-py-plugins and readme-renderer[md]
+    # (render-probed) and satisfies the project requires-python range.  The
     # selected path is returned in CANDIDATE_PYTHON so provisioning can keep
     # its temporary environment visible to this shell's cleanup trap.
     CANDIDATE_PYTHON=""
@@ -933,8 +933,8 @@ candidate_python() {
         return 0
     fi
 
-    printf '[ERROR] Candidate smoke needs an interpreter that renders Markdown with readme-renderer[md] (importing packaging, poetry-core and markdown-it-py) and satisfies the project requires-python range.\n' >&2
-    printf '[ERROR] Set PYTHON=<executable>, or install packaging, poetry-core, markdown-it-py and readme-renderer[md] for python3, then retry.\n' >&2
+    printf '[ERROR] Candidate smoke needs an interpreter that renders Markdown with readme-renderer[md] (importing packaging, poetry-core, markdown-it-py and mdit-py-plugins) and satisfies the project requires-python range.\n' >&2
+    printf '[ERROR] Set PYTHON=<executable>, or install packaging, poetry-core, markdown-it-py, mdit-py-plugins and readme-renderer[md] for python3, then retry.\n' >&2
     return 1
 }
 
@@ -1171,6 +1171,11 @@ Candidate input:
 
 Prerequisites:
   - Poetry installed and configured
+  - Candidate creation and verification need markdown-it-py, mdit-py-plugins
+    and readme-renderer[md] in the Poetry project environment (poetry run)
+  - Candidate smoke needs an interpreter importing packaging, poetry-core,
+    markdown-it-py, mdit-py-plugins and readme-renderer[md]; the script selects
+    an existing interpreter or provisions a temporary one
   - PyPI credentials configured:
       poetry config pypi-token.pypi <your-token>
       poetry config repositories.testpypi https://test.pypi.org/legacy/
