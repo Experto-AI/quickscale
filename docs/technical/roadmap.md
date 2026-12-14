@@ -218,11 +218,12 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA574 | Verify a backend’s zero-send result is a delivery failure | 4 | SA569 | Optional |
 | SA576 | Apply Forms public metadata through the packaged hook | 4 | — | Optional |
 | SA616 | Derive the PostHog CSP origins from the configured host, with no fallback | 4 | — | Optional |
+| SA627 | Add an optional signed time token to Forms submissions | 4 | — | Optional |
+| SA628 | Add an optional proof-of-work check to Forms submissions | 4 | SA627 | Optional |
 | SA617 | Ship the whole frontend build output in the production image | 1 | — | Optional |
 | SA618 | Keep a project app's applied migrations through the website migration | 1 | — | Optional |
 | QST18 | Key contract steps by release version | 1 | — | Optional |
 | QST19 | Replace the history-walking vintage gate with diff checks | 1 | QST18 | Optional |
-| QST22 | Give each published package a PyPI-ready README | 2 | — | Optional |
 | QST21 | Point the intake and docs at the tier targets and delete `release-gate` | 2 | — | Optional |
 
 A dash means the task consumes no other open task. Table order adds no edges. No track delivers in the main checkout. Track N uses
@@ -241,25 +242,25 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | — | — | SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
-| 2 | — | — | QST22 → SA555 → SA568 → SA527 → SA536 → QST21 |
+| 2 | — | — | SA555 → SA568 → SA527 → SA536 → QST21 |
 | 3 | — | — | SA522 → SA519 → SA523 → SA524 → SA525 → SA445 → SA457 → SA446 |
-| 4 | — | — | QST26 → SA537 → SA538 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 |
+| 4 | — | — | SA537 → SA538 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 → SA627 → SA628 → QST26 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA552 → SA553 … QST19
-Track 2: — ► — ► QST22 → SA555 … QST21
+Track 2: — ► — ► SA555 → SA568 … QST21
 Track 3: — ► — ► SA522 → SA519 … SA446
-Track 4: — ► — ► QST26 → SA537 … SA616
-Next ready work: QST22 (Track 2)
+Track 4: — ► — ► SA537 → SA538 … QST26
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA552 | in progress in `quickscale-wt-track1` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 2 | QST22 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 3 | SA522 | in progress in `quickscale-wt-track3` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 4 | QST26 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 2 | SA555 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 3 | SA522 | in progress in `quickscale-wt-track3` (2 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA537 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 
 ### Audit integration and sizing
@@ -577,49 +578,7 @@ current release file.
 
 #### Release tooling
 
-- [ ] **QST22 — Give each published package a PyPI-ready README. Tier 2-fast, Track 2.**
-  After release. **Problem** PyPI renders each distribution's `readme` as its project page, and
-  the 0.90.0 `quickscale-ui` page (https://pypi.org/project/quickscale-ui/) is the 21 KB contributor
-  reference in `quickscale_ui/README.md`: 14 sections on kit internals, repository test commands
-  (`poetry run pytest quickscale_ui/tests`, the `spike/` build), internal contract-step IDs
-  (`sa376b-kit-base-shell-form-renderer`, `sa378b-htmx-middleware-v…`) and a relative link
-  (`../docs/planning/ui-kit-spike.md`) that 404s on PyPI. It never says what the package is for a
-  visitor or how to get it. The other three pages (`quickscale`, `quickscale-cli`,
-  `quickscale-core`, about 600 bytes each) are short but also link with relative paths
-  (`../quickscale_core`, `../README.md`, `../docs/`) that break on PyPI. Nothing renders or checks
-  the long description before upload. Measured 2026-12-12 from `https://pypi.org/pypi/<name>/json`.
-  **Scope** (1) Rewrite `quickscale_ui/README.md` for a PyPI visitor: one paragraph on what the kit is
-  (the templates-first component layer of QuickScale-generated Django projects: `qs-*` component
-  classes on the project design tokens, the `qs_ui` template tags and form renderer, Alpine widgets
-  for the CSP build); that it is installed and pinned in lockstep by QuickScale-generated projects
-  rather than on its own; a short `{% load qs_ui %}` example; the component list; and absolute
-  links to the repository, the docs and the changelog. Aim for one screen, under about 3 KB.
-  (2) Move the contributor reference (tags, widgets, dark mode, variants, forms, icons, htmx, public
-  caching, failure detection, islands, tests, versioning) into
-  [design_system.md](design_system.md#ui-kit), merging with what that page already says rather than
-  keeping two copies; drop the contract-step IDs from prose and fix the root `README.md:78` link.
-  (3) Give the three other READMEs the same shape and absolute GitHub links. (4) Make the existing
-  release metadata check (`scripts/check_release_wheel_metadata.py`) fail when a built
-  distribution's long description has a relative Markdown link or does not render
-  (`twine check`, or `readme_renderer` directly), so the page is checked before upload.
-  **Files** `quickscale_ui/README.md`, `quickscale/README.md`, `quickscale_cli/README.md`,
-  `quickscale_core/README.md`, `README.md`, `docs/technical/design_system.md`,
-  `scripts/check_release_wheel_metadata.py`, `scripts/test_check_release_wheel_metadata.py`.
-  **Acceptance** `make build` then the metadata check passes on all four distributions; a fixture
-  with a relative link or broken markup fails it; each README reads as a landing page, has no
-  repository-relative link and no ticket or contract-step ID; no kit fact is lost from the repo docs.
-  PyPI shows the new pages only from the next published version (0.91.0); the 0.90.0 pages stay.
-  **Dependencies** none. **Sizing** Docs plus one existing check. **Gate** Task tier plus
-  `make build` and the release metadata check.
-  why → the published quickscale-ui PyPI page is the contributor README
-  **Progress:** checkpoint `3e4f48b0e6325162072752c4c06e89364f6d0afd` on `wt-track2`, not merged,
-  green (focused suites on the checkpoint tree: metadata+closeout 110 passed; check-fast red only
-  on base-proven pre-existing failures, reproduced on clean v91). Triage 2026-12-14: kept 3, 4; deferred 1, 2 as a lead. One cycle allowed.
-  **Closure criteria:** (3) every prerequisite and recovery message names `mdit-py-plugins`;
-  (4) full task gate: staged candidate build (`scripts/ci_build_candidate.sh`) with the metadata
-  check passing on all four wheels.
-  **Resume:** Read `git log -1 3e4f48b0e6325162072752c4c06e89364f6d0afd` first. The next delivery
-  reviews `86098daa3e8cb35bb3f8fe55c32f987b2ba0b04d..HEAD` as one delta, checkpoint included.
+- [x] **QST22 — Give each published package a PyPI-ready README. Tier 2-fast, Track 2.**
 
 #### Validation tier targets
 
@@ -941,6 +900,61 @@ against its integration branch and by inspecting its working tree.
   **Dependencies** none. **Gate** Task tier with the analytics module suite and a
   generated-project lane.
 
+- [ ] **SA627 — Add an optional signed time token to Forms submissions. Tier 2-full, Track 4.**
+  After release. **Problem** (raised 2026-12-14, experto-ai-web's contact form is spammed by bots):
+  the honeypot (`_hp_name`) is Forms' only bot check besides the submit throttle, and it misses
+  scripts that post straight to the submit API, since leaving the field out passes. Content
+  heuristics and third-party CAPTCHAs (Turnstile, hCaptcha) were discarded (user decision
+  2026-12-14); this ticket and SA628 are the chosen checks. **Scope** A new per-form option, off
+  by default behind a module setting like `spam_protection_enabled`: the server issues a token
+  signed with `django.core.signing` (salted with the form and its organization) that carries its
+  issue time; the form schema API (`FormSchemaAPIView`, next to the honeypot marker the serializer
+  adds) and `form_page.html` hand it out, and the submit service checks it. A submission whose
+  token is missing, invalid, for another form, younger than a minimum age (about 3 s) or older
+  than a maximum age (about 1 h) is stored with `is_spam=True` and answered with the normal success
+  response, the same way the honeypot treats a filled trap. Both ages are module options with
+  manifest validation. No database table and no third-party service. **Threat model** Actors: a
+  bot that posts straight to the submit API and a bot that fills the rendered page; a re-run is a
+  new submission with no state to recover. Out of scope: replaying one valid token many times
+  within its lifetime (the submit throttle bounds it) and bots running a full browser that waits.
+  **Files** (starting points) `quickscale_modules/forms/module.yml`,
+  `quickscale_modules/forms/src/quickscale_modules_forms/{models,services,serializers,views}.py`,
+  `quickscale_modules/forms/src/quickscale_modules_forms/templates/quickscale_forms/form_page.html`,
+  their tests and the module README. **Acceptance** With the option on: a direct API post without
+  a token, a forged or other-form token, a submission under the minimum age and one past the
+  maximum age are each stored as spam and get the normal success response; a valid token
+  submitted in the window is accepted. With the option off, behavior is unchanged. The README shows
+  how a site-owned frontend (experto-ai-web's and bap-web's Alpine contact forms) fetches the token
+  and sends it back; adopting it on those sites is site work recorded at delivery.
+  **Dependencies** none. **Gate** Task tier with the forms module suite.
+
+- [ ] **SA628 — Add an optional proof-of-work check to Forms submissions. Tier 2-full, Track 4. Plan first.**
+  After release. **Problem** As SA627: bots that post to the Forms submit API. A proof-of-work
+  check makes each submission cost the sender CPU time, with no third party and no visible
+  challenge. **Slices** (dispatch one at a time):
+  (a) **Plan and decide**: a read-only Adaptive-mini cycle that writes a **Plan** block into this
+  ticket and stops for the user's decision; no code. Present each option plainly with its
+  trade-offs and a recommendation, and settle: (i) the protocol: the open ALTCHA format with its
+  server library as a dependency, or a small in-module SHA-256 challenge; (ii) how a solved
+  challenge is kept from being replayed (a signed expiry alone, or a used-challenge record in the
+  cache) and what happens without a shared cache; (iii) the difficulty and the target solve time on a
+  low-end phone; (iv) how the browser solver ships: a module static script for `form_page.html`
+  and a packaged helper that site-owned frontends (experto-ai-web's and bap-web's Alpine contact
+  forms) call before submitting; (v) accessibility and what a browser without JavaScript sees;
+  (vi) how it combines with SA627's token and the honeypot (independent per-form options, failures
+  stored as spam with the normal success response). A choice the user makes is recorded in the
+  ticket with its date.
+  (b) **Implement** the decided plan, off by default per form.
+  **Files** (starting points) `quickscale_modules/forms/module.yml`,
+  `quickscale_modules/forms/src/quickscale_modules_forms/{models,services,serializers,views}.py`,
+  `quickscale_modules/forms/src/quickscale_modules_forms/templates/quickscale_forms/form_page.html`,
+  a new module static solver script, their tests and the module README.
+  **Acceptance** With the option on, a submission without a valid solved challenge, or with a
+  replayed one, is stored as spam and gets the normal success response; a solved challenge is
+  accepted once. With the option off, behavior is unchanged. Tests cover the server check and the
+  browser solver.
+  **Dependencies** SA627 (same Forms files). **Gate** Task tier with the forms module suite.
+
 ## Out of scope
 
 <a id="out-of-scope"></a>
@@ -1008,6 +1022,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 | SA339 production activation and database-loss recovery (arch `purge-history-shares-database-fate`) | 3 | First real upload or erasure, an established erasure obligation, or a MIG move by restore. Confirm retention authority, media identity, backup cadence, post-purge captures and the tested recovery procedure. D10 accepts the available recovery point for both sites and confirms verified organization-purge replay. |
 | Production local media (arch `production-local-media-flag`) | 1 | D10 confirms both sites serve public assets only. Revisit the local-media exception when a site plans uploads that change its deployment assumptions. A private upload triggers the signed-link or separate-storage decision before it ships. |
 | Saved-report restore source (arch `restore-source-evidence-unbound`) | 3 | A replacement restore from a saved report/archive pair that was not exported together from one catalog capture. M5 drills use catalog-backed artifacts or a pair exported together. On promotion: pass the report fingerprint through both adapters to the archive materializer and refuse a mismatch before target effects (option 1, Tier 2-full). |
+| Multi-language support in core and kit | 1 | Decided 2026-12-14: a browser-language suggestion banner, no geolocation or automatic redirect. Trigger: carau-web has one tool working in two languages. On promotion: confirm the proposed ownership and scope, then move `hreflang` alternates, the language switcher, the banner and `<html lang>` here, and settle the `Vary: Accept-Language` and kit-text gaps; adopt in experto-ai-web and bap-web after their 0.90 cutovers. Translating listings and blog posts is a separate, undesigned question. Plan: [shared-design-system.md](../planning/shared-design-system.md#multi-language-plan). |
 | Coherence policy questions and companion leads | 1–3 | Escalate the blog missing-org fallback and orgs confirmation policy before changing those user-visible behaviors (Track 2). Use SA557 for the scoped snapshot casts. Revisit contract `minimum` semantics before any historical pin sweep that would change compatibility (Track 1), and template translation scope when a localization consumer exists (Track 1). Validate remaining hand-offs at their owning seam before promotion, including first observed stuck backup dispatch or lost delivery (Tracks 3 and 2), a measured SDK latency breach (Track 2), and a site-owned override preventing the Billing and Forms fixes from reaching the site (the site ports; the procedure's [port and configuration](project_migration_procedure.md#port-and-configuration) edge cases name the masking surfaces). The `http-api-shape` coverage watch stays. |
 | Release artifacts (arch `independently-rebuilt-release-candidates`) | 2 | Every planned slice landed (SA544–SA548, SA577, SA580), but the 0.90.0 TestPyPI upload failed because three projects did not exist there (`5faf619aa` added `make release-tag-check` for it), so the full build-once, TestPyPI-confirmed promotion has not yet run end to end. Close the finding when the v0.91 publication's Phase 7 closeout matches every release file on both indexes; promote to a task if it does not. |
 | Unresolved restore attempts block recovery entries (tech `restore-retry-cannot-clear-after-unresolved-attempt`) | 3 | A real recovery needs to clear an attempt after the writer is proved stopped, or the writer authority fencing watch below is promoted and its isolated proofs land. Until then the M5 runbook keeps deployment blocked and escalates. |

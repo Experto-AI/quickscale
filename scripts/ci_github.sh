@@ -114,6 +114,14 @@ project_python() {
     poetry run python -c 'import sys; print(sys.executable)'
 }
 
+require_candidate_render_python() {
+    local python_bin="$1"
+    if ! "$python_bin" -c 'import markdown_it, mdit_py_plugins, readme_renderer.markdown as _m; raise SystemExit(0 if _m.render("# Fixture") else 1)' 2>/dev/null; then
+        echo "ERROR: candidate build and verification need packaging, poetry-core, markdown-it-py, mdit-py-plugins and readme-renderer[md] with a working Markdown renderer for $python_bin." >&2
+        return 1
+    fi
+}
+
 restricted() {
     # The hosted `test` job provisions the restricted profile before these.
     scripts/provision_ci_postgres.sh run --profile restricted -- "$@"
@@ -129,16 +137,19 @@ copy_tree() {
 }
 
 smoke_python() {
-    # Candidate smoke needs one executable that imports packaging and
-    # poetry-core and satisfies requires-python (the hosted job pip-installs
-    # both).  Build it from the project interpreter, which satisfies the range
+    # Candidate smoke needs one executable that imports packaging,
+    # poetry-core, markdown-it-py and mdit-py-plugins and renders Markdown
+    # through readme-renderer[md], satisfying requires-python (the hosted job
+    # pip-installs all of them).  Build it
+    # from the project interpreter,
     # by construction, and reuse a cached venv only when it runs the same
     # major.minor as that interpreter.
     local venv="$STATE_DIR/smoke-python" base want have
     base="$(project_python)" || return 1
     want="$("$base" -c 'import sys; print("%d.%d" % sys.version_info[:2])')" || return 1
-    have="$("$venv/bin/python" -c 'import sys, packaging, poetry.core; print("%d.%d" % sys.version_info[:2])' 2>/dev/null)"
-    if [ -n "$have" ] && [ "$have" = "$want" ]; then
+    have="$("$venv/bin/python" -c 'import sys, packaging, poetry.core, markdown_it, mdit_py_plugins, readme_renderer; print("%d.%d" % sys.version_info[:2])' 2>/dev/null)"
+    if [ -n "$have" ] && [ "$have" = "$want" ] \
+        && "$venv/bin/python" -c 'import mdit_py_plugins, readme_renderer.markdown as _m; raise SystemExit(0 if _m.render("# Fixture") else 1)' 2>/dev/null; then
         printf '%s\n' "$venv/bin/python"
         return 0
     fi
@@ -146,12 +157,13 @@ smoke_python() {
     mkdir -p "$STATE_DIR"
     if "$base" -m venv "$venv" >&2 \
         && "$venv/bin/python" -m pip install --disable-pip-version-check --quiet \
-            packaging poetry-core >&2; then
+            packaging poetry-core markdown-it-py mdit-py-plugins readme-renderer[md] >&2 \
+        && "$venv/bin/python" -c 'import mdit_py_plugins, readme_renderer.markdown as _m; raise SystemExit(0 if _m.render("# Fixture") else 1)' 2>/dev/null; then
         printf '%s\n' "$venv/bin/python"
         return 0
     fi
     rm -rf "$venv"
-    echo "ERROR: could not provision the candidate smoke interpreter from $base." >&2
+    echo "ERROR: could not provision the candidate smoke interpreter from $base (needs packaging, poetry-core, markdown-it-py, mdit-py-plugins and readme-renderer[md])." >&2
     return 1
 }
 
@@ -231,6 +243,7 @@ step_build-smoke() {
     status=0
     {
         py="$(project_python)" \
+            && require_candidate_render_python "$py" \
             && copy_tree "$work/tree" \
             && "$ROOT/scripts/ci_build_candidate.sh" --root "$work/tree" --python "$py" \
             && python="$(smoke_python)" \

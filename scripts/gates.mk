@@ -65,7 +65,7 @@ frontend-proof:
 	@scripts/frontend_proof.sh
 
 # Build wheels and install them into a throwaway venv, or install a verified release candidate from _QS_CANDIDATE_DIST_DIR/_QS_CANDIDATE_MANIFEST, then run non-mutating CLI smoke tests.
-# Source mode runs from the repository root with Poetry; candidate mode needs absolute paths plus packaging and poetry-core.
+# Source mode runs from the repository root with Poetry; candidate mode needs absolute paths plus packaging, poetry-core, markdown-it-py, mdit-py-plugins and readme-renderer[md].
 smoke-install:
 	@scripts/smoke_install.sh
 
