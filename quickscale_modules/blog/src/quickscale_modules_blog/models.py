@@ -110,10 +110,11 @@ class _BlogImageFieldFile(ImageFieldFile):
     Pillow cannot read records ``None`` and is stored as ``.bin``.
 
     It also records the name storage returned for the write, once that write
-    returns.  The media upload service compensates a definitely failed row
-    insert by deleting exactly that allocated object, so the recorded name is
-    the only identity a failed attempt may delete; a storage write that never
-    returned leaves it ``None``.
+    returns.  On a backend that guarantees no-overwrite, the media upload
+    service compensates a definitely failed row insert by deleting exactly
+    that allocated object, so the recorded name is the only identity a failed
+    attempt may delete; a storage write that never returned leaves it
+    ``None``.
     """
 
     _validated_image_format: str | None = None

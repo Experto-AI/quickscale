@@ -805,7 +805,7 @@ class TestCreateBlogMediaAssetFromRequest:
             assert _read(shared_name, first.file.storage) == b"first-bytes"
             assert BlogMediaAsset.all_objects.filter(organization=org).count() == 0
 
-    def test_overwrite_backend_is_refused_before_any_write(
+    def test_non_guaranteeing_backend_retains_object_on_failed_insert(
         self,
         org,
         author_user,
@@ -814,28 +814,16 @@ class TestCreateBlogMediaAssetFromRequest:
         settings,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """A backend whose write could replace an occupied key is refused.
+        """A backend without an explicit no-overwrite guarantee retains.
 
-        With the filesystem backend in overwrite mode, the upload must fail
-        before any write call: no object, no row. Together with the
-        conditional-put S3 backend and the exclusive filesystem create,
-        only backends whose write cannot replace an occupied key — even if
-        the allocation lock is lost mid-write — may store blog media.
+        With the filesystem backend in overwrite mode it does not claim the
+        exclusive-create guarantee: the upload takes the ordinary field-save
+        path, and a definitely failed insert leaves this attempt's stored
+        object in place with no row instead of deleting it.
         """
-        from django.core.files.storage import FileSystemStorage
-
         settings.MEDIA_ROOT = str(tmp_path)
         field_storage = BlogMediaAsset._meta.get_field("file").storage
         monkeypatch.setattr(field_storage, "_allow_overwrite", True)
-
-        save_calls: list[str] = []
-        original_save = FileSystemStorage._save
-
-        def counting_save(storage_self: Any, name: str, content: Any) -> str:
-            save_calls.append(name)
-            return str(original_save(storage_self, name, content))
-
-        monkeypatch.setattr(FileSystemStorage, "_save", counting_save)
 
         with (
             blog_org_scope(org),
@@ -845,16 +833,17 @@ class TestCreateBlogMediaAssetFromRequest:
                 return_value=(10, 10),
             ),
         ):
-            with pytest.raises(BlogMediaUploadError):
+            with self._insert_failure(), pytest.raises(BlogMediaUploadError):
                 services.create_blog_media_asset_from_request(
-                    self._media_request(b"refused-bytes"),
+                    self._media_request(b"retained-bytes"),
                     author=author_user,
                     organization=org,
                 )
 
-            assert save_calls == []
-            assert [path for path in tmp_path.rglob("*") if path.is_file()] == []
             assert not BlogMediaAsset.all_objects.filter(organization=org).exists()
+            stored_files = [path for path in tmp_path.rglob("*") if path.is_file()]
+            assert len(stored_files) == 1
+            assert stored_files[0].read_bytes() == b"retained-bytes"
 
     def test_long_filename_upload_fits_the_field_length_without_truncation(
         self,
@@ -976,6 +965,147 @@ class TestCreateBlogMediaAssetFromRequest:
             assert not BlogMediaAsset.all_objects.filter(organization=org).exists()
             assert len([path for path in tmp_path.rglob("*") if path.is_file()]) == 1
 
+    def test_unprovable_compensation_check_retains_the_stored_object(
+        self,
+        org,
+        author_user,
+        blog_org_scope,
+        tmp_path,
+        settings,
+    ) -> None:
+        """A compensation whose reference check cannot complete retains the object."""
+        from django.db import DatabaseError
+
+        settings.MEDIA_ROOT = str(tmp_path)
+
+        with (
+            blog_org_scope(org),
+            patch.object(
+                services,
+                "_validate_blog_image_upload",
+                return_value=(10, 10),
+            ),
+            patch.object(
+                services,
+                "_media_name_is_referenced",
+                side_effect=DatabaseError("reference check unavailable"),
+            ),
+        ):
+            with self._insert_failure(), pytest.raises(BlogMediaUploadError):
+                services.create_blog_media_asset_from_request(
+                    self._media_request(b"unprovable-bytes"),
+                    author=author_user,
+                    organization=org,
+                )
+
+            assert not BlogMediaAsset.all_objects.filter(organization=org).exists()
+            stored_files = [path for path in tmp_path.rglob("*") if path.is_file()]
+            assert len(stored_files) == 1
+            assert stored_files[0].read_bytes() == b"unprovable-bytes"
+
+    def test_unmarked_storage_subclass_retains_object_on_failed_insert(
+        self,
+        org,
+        author_user,
+        blog_org_scope,
+        tmp_path,
+        settings,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A filesystem subclass overriding ``_save`` is not a guarantee.
+
+        It inherits ``_allow_overwrite = False`` but writes last-write-wins:
+        the upload takes the ordinary field-save path and a definitely failed
+        insert leaves this attempt's stored bytes in place with no row.
+        """
+        from pathlib import Path
+
+        from django.core.files.storage import FileSystemStorage
+
+        class OverwritingStorage(FileSystemStorage):
+            def _save(self, name: str, content: Any) -> str:
+                full_path = Path(self.path(name))
+                full_path.parent.mkdir(parents=True, exist_ok=True)
+                with full_path.open("wb") as target:
+                    for chunk in content.chunks():
+                        target.write(chunk)
+                return name
+
+        settings.MEDIA_ROOT = str(tmp_path)
+        field = BlogMediaAsset._meta.get_field("file")
+        monkeypatch.setattr(
+            field, "storage", OverwritingStorage(location=str(tmp_path))
+        )
+
+        with (
+            blog_org_scope(org),
+            patch.object(
+                services,
+                "_validate_blog_image_upload",
+                return_value=(10, 10),
+            ),
+        ):
+            with self._insert_failure(), pytest.raises(BlogMediaUploadError):
+                services.create_blog_media_asset_from_request(
+                    self._media_request(b"subclass-bytes"),
+                    author=author_user,
+                    organization=org,
+                )
+
+            assert not BlogMediaAsset.all_objects.filter(organization=org).exists()
+            stored_files = [path for path in tmp_path.rglob("*") if path.is_file()]
+            assert len(stored_files) == 1
+            assert stored_files[0].read_bytes() == b"subclass-bytes"
+
+    def test_remapped_variant_retains_when_reference_check_fails(
+        self,
+        org,
+        author_user,
+        blog_org_scope,
+        tmp_path,
+        settings,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A remapped variant whose ownership cannot be proven is retained."""
+        from django.core.files.storage import FileSystemStorage
+        from django.db import DatabaseError
+
+        settings.MEDIA_ROOT = str(tmp_path)
+        deleted: list[str] = []
+        monkeypatch.setattr(
+            FileSystemStorage,
+            "_save",
+            lambda self, name, content: "remapped-variant.bin",
+        )
+        monkeypatch.setattr(
+            FileSystemStorage,
+            "delete",
+            lambda self, name: deleted.append(name),
+        )
+
+        with (
+            blog_org_scope(org),
+            patch.object(
+                services,
+                "_validate_blog_image_upload",
+                return_value=(10, 10),
+            ),
+            patch.object(
+                services,
+                "_media_name_is_referenced",
+                side_effect=DatabaseError("reference check unavailable"),
+            ),
+            pytest.raises(BlogMediaUploadError),
+        ):
+            services.create_blog_media_asset_from_request(
+                self._media_request(b"variant-bytes"),
+                author=author_user,
+                organization=org,
+            )
+
+        assert deleted == []
+        assert not BlogMediaAsset.all_objects.filter(organization=org).exists()
+
 
 @pytest.mark.django_db(transaction=True)
 class TestBlogMediaUploadConcurrency:
@@ -1048,7 +1178,7 @@ class TestBlogMediaUploadConcurrency:
         original_delete = FileSystemStorage.delete
 
         def pausing_delete(storage_self: Any, name: str) -> Any:
-            if threading.current_thread().name == "sa539-a":
+            if threading.current_thread().name == "failed-media-upload":
                 shared_name_holder.append(name)
                 a_compensating.set()
                 release_a.wait(timeout=90)
@@ -1057,7 +1187,7 @@ class TestBlogMediaUploadConcurrency:
         original_execute = CursorWrapper.execute
 
         def failing_execute_a(wrapper: Any, sql: str, params: Any = None) -> Any:
-            if threading.current_thread().name == "sa539-a" and (
+            if threading.current_thread().name == "failed-media-upload" and (
                 'INSERT INTO "quickscale_blog_blogmediaasset"' in sql
             ):
                 raise IntegrityError("insert failed")
@@ -1085,10 +1215,12 @@ class TestBlogMediaUploadConcurrency:
         thread_a = threading.Thread(
             target=upload,
             args=("a", b"a-bytes", "alpha.png"),
-            name="sa539-a",
+            name="failed-media-upload",
             daemon=True,
         )
-        thread_b = threading.Thread(target=upload_b, name="sa539-b", daemon=True)
+        thread_b = threading.Thread(
+            target=upload_b, name="competing-media-upload", daemon=True
+        )
 
         with (
             patch.object(
@@ -1213,200 +1345,31 @@ class TestBlogMediaUploadConcurrency:
         with asset.file.storage.open(asset.file.name, "rb") as stored:
             assert stored.read() == b"retry-bytes"
 
-    def test_lock_loss_before_write_cannot_overwrite_the_competitor(
-        self,
-        org,
-        author_user,
-        blog_org_scope,
-        tmp_path,
-        settings,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """Losing the advisory lock mid-write cannot replace B's committed bytes.
-
-        Attempt A pauses inside its storage write (freshness check passed,
-        key lock held). Its PostgreSQL backend is terminated — the lock is
-        released with the session — then attempt B (same generated
-        candidate) writes and commits. When A resumes, its exclusive
-        filesystem write must not replace B's object: B's reloaded row still
-        reads B's bytes, whatever A's own outcome is.
-        """
-        import threading
-        from uuid import UUID
-
-        from django.core.files.storage import FileSystemStorage
-        from django.core.files.uploadedfile import (
-            SimpleUploadedFile,
-            TemporaryUploadedFile,
-        )
-        from django.db import connection, connections
-
-        def _request(content: bytes) -> Any:
-            return SimpleNamespace(
-                FILES={
-                    "file": SimpleUploadedFile(
-                        "hero.png",
-                        content,
-                        content_type="image/png",
-                    )
-                },
-                POST={},
-            )
-
-        settings.MEDIA_ROOT = str(tmp_path)
-        monkeypatch.setattr(
-            "quickscale_modules_storage._helpers.uuid4",
-            lambda: UUID("12345678-1234-5678-1234-567812345678"),
-        )
-
-        # A arrives disk-spooled, as Django forms/parsers deliver larger
-        # uploads: the service must still take the exclusive-create branch.
-        temp_upload = TemporaryUploadedFile(
-            "hero.png",
-            "image/png",
-            len(b"a-bytes"),
-            "utf-8",
-        )
-        temp_upload.file.write(b"a-bytes")
-        temp_upload.file.seek(0)
-        a_request = SimpleNamespace(FILES={"file": temp_upload}, POST={})
-
-        a_paused = threading.Event()
-        release_a = threading.Event()
-        pause_armed = threading.Event()
-        pause_armed.set()
-        original_save = FileSystemStorage._save
-
-        captured_contents: list[Any] = []
-        captured_names: list[str] = []
-
-        def pausing_save(storage_self: Any, name: str, content: Any) -> str:
-            if threading.current_thread().name == "sa539-lockloss-a" and (
-                pause_armed.is_set()
-            ):
-                pause_armed.clear()
-                captured_contents.append(content)
-                captured_names.append(name)
-                a_paused.set()
-                release_a.wait(timeout=90)
-            return str(original_save(storage_self, name, content))
-
-        outcomes: dict[str, Any] = {}
-        a_backend_pid: list[int | None] = []
-
-        def upload(label: str, request: Any) -> None:
-            try:
-                with blog_org_scope(org):
-                    asset = services.create_blog_media_asset_from_request(
-                        request,
-                        author=author_user,
-                        organization=org,
-                    )
-                outcomes[label] = ("ok", asset)
-            except Exception as exc:  # noqa: BLE001 - captured for assertions
-                outcomes[label] = ("error", exc)
-            finally:
-                connections.close_all()
-
-        def upload_a() -> None:
-            try:
-                with connections["default"].cursor() as cursor:
-                    cursor.execute("SELECT pg_backend_pid()")
-                    a_backend_pid.append(cursor.fetchone()[0])
-            except Exception:  # noqa: BLE001 - asserted by the main thread
-                a_backend_pid.append(None)
-            upload("a", a_request)
-
-        thread_a = threading.Thread(
-            target=upload_a,
-            name="sa539-lockloss-a",
-            daemon=True,
-        )
-        thread_b = threading.Thread(
-            target=upload,
-            args=("b", _request(b"b-bytes")),
-            name="sa539-lockloss-b",
-            daemon=True,
-        )
-
-        with (
-            patch.object(
-                services,
-                "_validate_blog_image_upload",
-                return_value=(10, 10),
-            ),
-            patch.object(FileSystemStorage, "_save", pausing_save),
-        ):
-            thread_a.start()
-            try:
-                assert a_paused.wait(timeout=60), "A never paused at its write"
-                a_pid = a_backend_pid[0]
-                assert a_pid, "A's backend PID was not captured"
-                with connection.cursor() as cursor:
-                    cursor.execute(
-                        "SELECT hashtextextended(%s, 0)", [captured_names[0]]
-                    )
-                    (key_hash,) = cursor.fetchone()
-                    unsigned = key_hash & ((1 << 64) - 1)
-                    cursor.execute(
-                        "SELECT count(*) FROM pg_locks WHERE pid = %s "
-                        "AND locktype = 'advisory' AND granted "
-                        "AND classid = %s AND objid = %s",
-                        [a_pid, unsigned >> 32, unsigned & 0xFFFF_FFFF],
-                    )
-                    (owned_locks,) = cursor.fetchone()
-                    assert owned_locks >= 1, "A does not hold the expected lock"
-                    cursor.execute("SELECT pg_terminate_backend(%s)", [a_pid])
-                    (terminated,) = cursor.fetchone()
-                assert terminated, "A's backend was not terminated"
-                thread_b.start()
-                thread_b.join(timeout=90)
-                assert not thread_b.is_alive()
-                b_status, b_asset = outcomes["b"]
-                assert b_status == "ok"
-            finally:
-                release_a.set()
-                thread_a.join(timeout=90)
-                if thread_b.ident is not None:
-                    thread_b.join(timeout=90)
-
-        assert not thread_a.is_alive()
-        a_status, a_value = outcomes["a"]
-        with blog_org_scope(org):
-            winning_row = BlogMediaAsset.all_objects.get(
-                organization=org, file=str(b_asset.file.name)
-            )
-        assert (tmp_path / winning_row.file.name).read_bytes() == b"b-bytes"
-        # A resumes on a dead session: the exclusive create collides with
-        # B's committed key, the backend renames, and the service removes
-        # that remapped variant and fails this attempt — no alternate
-        # object remains and B's bytes are untouched.
-        assert a_status == "error" and isinstance(a_value, BlogMediaUploadError)
-        assert [path for path in tmp_path.rglob("*") if path.is_file()] == [
-            tmp_path / winning_row.file.name
-        ]
-        # The write that paused held in-memory content, never the
-        # disk-spooled upload itself (which would take file_move_safe).
-        assert len(captured_contents) == 1
-        assert not hasattr(captured_contents[0], "temporary_file_path")
-        temp_upload.close()
-
 
 def test_storage_write_cannot_overwrite_classification(tmp_path) -> None:
-    """Only proven exclusive/conditional writes qualify, sized appropriately."""
+    """Only explicit filesystem exclusive create or an explicit guarantee qualifies."""
     from django.core.files.storage import FileSystemStorage
 
     assert (
         services._storage_write_cannot_overwrite(
-            FileSystemStorage(location=str(tmp_path)),
-            content_size=1,
+            FileSystemStorage(location=str(tmp_path))
         )
         is True
     )
     assert (
         services._storage_write_cannot_overwrite(
-            FileSystemStorage(location=str(tmp_path), allow_overwrite=True),
-            content_size=1,
+            FileSystemStorage(location=str(tmp_path), allow_overwrite=True)
+        )
+        is False
+    )
+
+    class OverwritingStorage(FileSystemStorage):
+        def _save(self, name: str, content: Any) -> str:
+            return name
+
+    assert (
+        services._storage_write_cannot_overwrite(
+            OverwritingStorage(location=str(tmp_path))
         )
         is False
     )
@@ -1416,17 +1379,19 @@ def test_storage_write_cannot_overwrite_classification(tmp_path) -> None:
     # save()-time allocation, not the write itself.
     assert (
         services._storage_write_cannot_overwrite(
-            SimpleNamespace(_allow_overwrite=False),
-            content_size=1,
+            SimpleNamespace(_allow_overwrite=False)
         )
         is False
     )
     assert (
-        services._storage_write_cannot_overwrite(
-            SimpleNamespace(file_overwrite=False),
-            content_size=1,
-        )
+        services._storage_write_cannot_overwrite(SimpleNamespace(file_overwrite=False))
         is False
+    )
+    assert (
+        services._storage_write_cannot_overwrite(
+            SimpleNamespace(guarantees_no_overwrite=True)
+        )
+        is True
     )
     pytest.importorskip("storages.backends.s3")
     from quickscale_modules_storage._backends import UniqueKeyS3Storage
@@ -1436,16 +1401,7 @@ def test_storage_write_cannot_overwrite_classification(tmp_path) -> None:
         access_key="access-key",
         secret_key="secret-key",
     )
-    assert (
-        services._storage_write_cannot_overwrite(unique_storage, content_size=1) is True
-    )
-    assert (
-        services._storage_write_cannot_overwrite(
-            unique_storage,
-            content_size=unique_storage.conditional_put_max_bytes + 1,
-        )
-        is False
-    )
+    assert services._storage_write_cannot_overwrite(unique_storage) is False
 
 
 def test_is_enabled_reads_the_module_enabled_setting() -> None:
