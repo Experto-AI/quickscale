@@ -193,15 +193,43 @@ class TestVerificationAndPins:
         )
         with (
             patch("django.utils.timezone.now", return_value=_NOW),
-            patch("quickscale_core.dr_engine.persistence.save_artifact") as save,
+            patch(
+                "quickscale_core.dr_engine.persistence.record_artifact_validation"
+            ) as record,
         ):
             assert _report.validate_backup_artifact(artifact) == []
         assert artifact.status == "validated"
         assert artifact.validation_notes == ""
-        save.assert_called_once_with(
+        record.assert_called_once_with(
             artifact,
-            update_fields=["validated_at", "validation_notes", "status", "updated_at"],
+            status="validated",
+            validated_at=_NOW,
+            validation_notes="",
+            expected_status="validated",
+            expected_restore_started_at=None,
         )
+
+    def test_validate_backup_artifact_propagates_checked_write_refusal(
+        self, tmp_path: Path
+    ) -> None:
+        path = tmp_path / "backup.json"
+        path.write_text("{}")
+        artifact = _artifact(
+            local_path=str(path),
+            backup_format="json",
+            checksum_sha256=None,
+            size_bytes=None,
+        )
+        with (
+            patch("django.utils.timezone.now", return_value=_NOW),
+            patch(
+                "quickscale_core.dr_engine.persistence.record_artifact_validation",
+                side_effect=BackupError("status changed during validation"),
+            ) as record,
+        ):
+            with pytest.raises(BackupError, match="status changed during validation"):
+                _report.validate_backup_artifact(artifact)
+        record.assert_called_once()
 
     @pytest.mark.parametrize(
         ("status", "message"),
@@ -224,11 +252,13 @@ class TestVerificationAndPins:
         )
         with (
             patch("django.utils.timezone.now", return_value=_NOW),
-            patch("quickscale_core.dr_engine.persistence.save_artifact") as save,
+            patch(
+                "quickscale_core.dr_engine.persistence.record_artifact_validation"
+            ) as record,
         ):
             with pytest.raises(BackupError, match=message):
                 _report.validate_backup_artifact(artifact)
-        save.assert_not_called()
+        record.assert_not_called()
 
     def test_validate_backup_artifact_marks_integrity_failure(
         self, tmp_path: Path
@@ -243,12 +273,22 @@ class TestVerificationAndPins:
         )
         with (
             patch("django.utils.timezone.now", return_value=_NOW),
-            patch("quickscale_core.dr_engine.persistence.save_artifact"),
+            patch(
+                "quickscale_core.dr_engine.persistence.record_artifact_validation"
+            ) as record,
         ):
             issues = _report.validate_backup_artifact(artifact)
         assert issues == ["json backup payload is not valid JSON"]
         assert artifact.status == "failed"
         assert artifact.validation_notes == issues[0]
+        record.assert_called_once_with(
+            artifact,
+            status="failed",
+            validated_at=_NOW,
+            validation_notes=issues[0],
+            expected_status="validated",
+            expected_restore_started_at=None,
+        )
 
     @pytest.mark.parametrize(
         ("snapshot", "message"),

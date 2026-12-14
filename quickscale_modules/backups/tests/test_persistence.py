@@ -23,7 +23,11 @@ import pytest
 from django.db import connection
 from django.test import override_settings
 
-from quickscale_core.dr_engine.primitives import BackupError, BackupPolicySnapshot
+from quickscale_core.dr_engine.primitives import (
+    BackupConfigurationError,
+    BackupError,
+    BackupPolicySnapshot,
+)
 from quickscale_core.dr_engine.recovery import BackupRestoreBlocked
 from quickscale_modules_backups.models import (
     BackupArtifact,
@@ -33,6 +37,10 @@ from quickscale_modules_backups.models import (
 from quickscale_modules_backups.persistence import (
     _BackupArtifactPersistenceProvider,
     _BackupPolicyPersistenceProvider,
+)
+from quickscale_modules_backups.services import (
+    _atomic_claim_restore,
+    validate_backup_artifact,
 )
 
 
@@ -1018,3 +1026,262 @@ def test_iter_retained_snapshots_keeps_reports_and_skips_absent_captures(
         retained.snapshot_id,
         ready_orphan.snapshot_id,
     ]
+
+
+# ---------------------------------------------------------------------------
+# Artifact provider — checked validation writes
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+class TestArtifactProviderCheckedValidation:
+    """Checked validation writes preserve active restore claims."""
+
+    @pytest.mark.parametrize(
+        "outcome",
+        [BackupArtifact.Status.VALIDATED, BackupArtifact.Status.FAILED],
+    )
+    def test_records_checked_transition_from_eligible_status(
+        self,
+        artifact_provider: _BackupArtifactPersistenceProvider,
+        backup_artifact: BackupArtifact,
+        outcome: str,
+    ) -> None:
+        validated_at = datetime(2026, 12, 14, 10, 0, tzinfo=timezone.utc)
+
+        artifact_provider.record_artifact_validation(
+            backup_artifact,
+            status=outcome,
+            validated_at=validated_at,
+            validation_notes="checked",
+            expected_status=BackupArtifact.Status.READY,
+            expected_restore_started_at=None,
+        )
+
+        backup_artifact.refresh_from_db()
+        assert backup_artifact.status == outcome
+        assert backup_artifact.validated_at == validated_at
+        assert backup_artifact.validation_notes == "checked"
+        assert backup_artifact.restore_started_at is None
+        assert backup_artifact.restore_error == ""
+
+    def test_active_restore_claim_survives_and_only_metadata_is_recorded(
+        self,
+        artifact_provider: _BackupArtifactPersistenceProvider,
+        backup_artifact: BackupArtifact,
+    ) -> None:
+        claimed_at = datetime(2026, 12, 14, 9, 30, tzinfo=timezone.utc)
+        backup_artifact.status = BackupArtifact.Status.RESTORING
+        backup_artifact.restore_started_at = claimed_at
+        backup_artifact.restore_error = "active restore"
+        backup_artifact.save(
+            update_fields=[
+                "status",
+                "restore_started_at",
+                "restore_error",
+                "updated_at",
+            ]
+        )
+        validated_at = datetime(2026, 12, 14, 10, 0, tzinfo=timezone.utc)
+
+        with pytest.raises(BackupError, match="status or restore claim changed"):
+            artifact_provider.record_artifact_validation(
+                backup_artifact,
+                status=BackupArtifact.Status.FAILED,
+                validated_at=validated_at,
+                validation_notes="checksum mismatch detected",
+                expected_status=BackupArtifact.Status.READY,
+                expected_restore_started_at=None,
+            )
+
+        refreshed = BackupArtifact.objects.get(pk=backup_artifact.pk)
+        assert refreshed.status == BackupArtifact.Status.RESTORING
+        assert refreshed.restore_started_at == claimed_at
+        assert refreshed.restore_error == "active restore"
+        assert refreshed.validated_at == validated_at
+        assert refreshed.validation_notes == "checksum mismatch detected"
+        assert backup_artifact.status == BackupArtifact.Status.RESTORING
+        assert backup_artifact.restore_started_at == claimed_at
+        assert backup_artifact.restore_error == "active restore"
+
+    def test_deleted_status_preserves_terminal_state_and_records_metadata(
+        self,
+        artifact_provider: _BackupArtifactPersistenceProvider,
+        backup_artifact: BackupArtifact,
+    ) -> None:
+        backup_artifact.status = BackupArtifact.Status.DELETED
+        backup_artifact.deleted_at = datetime(2026, 12, 14, 8, 0, tzinfo=timezone.utc)
+        backup_artifact.save(update_fields=["status", "deleted_at", "updated_at"])
+        validated_at = datetime(2026, 12, 14, 10, 0, tzinfo=timezone.utc)
+
+        with pytest.raises(BackupError, match="status or restore claim changed"):
+            artifact_provider.record_artifact_validation(
+                backup_artifact,
+                status=BackupArtifact.Status.VALIDATED,
+                validated_at=validated_at,
+                validation_notes="",
+                expected_status=BackupArtifact.Status.READY,
+                expected_restore_started_at=None,
+            )
+
+        backup_artifact.refresh_from_db()
+        assert backup_artifact.status == BackupArtifact.Status.DELETED
+        assert backup_artifact.validated_at == validated_at
+
+    def test_rejects_unknown_validation_status(
+        self,
+        artifact_provider: _BackupArtifactPersistenceProvider,
+        backup_artifact: BackupArtifact,
+    ) -> None:
+        with pytest.raises(
+            BackupConfigurationError,
+            match="Unsupported backup artifact validation status",
+        ):
+            artifact_provider.record_artifact_validation(
+                backup_artifact,
+                status=BackupArtifact.Status.RESTORING,
+                validated_at=datetime(2026, 12, 14, 10, 0, tzinfo=timezone.utc),
+                validation_notes="",
+                expected_status=BackupArtifact.Status.READY,
+                expected_restore_started_at=None,
+            )
+
+    def test_delayed_validation_preserves_concurrent_restore_claim(
+        self,
+        backup_artifact: BackupArtifact,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        from quickscale_core.dr_engine import _report
+
+        original_collect = _report._collect_local_backup_validation_issues
+        claimed_at: list[datetime] = []
+
+        def delayed_collect(local_path: Any, **kwargs: Any) -> list[str]:
+            issues = original_collect(local_path, **kwargs)
+            assert _atomic_claim_restore(backup_artifact) is True
+            assert backup_artifact.restore_started_at is not None
+            claimed_at.append(backup_artifact.restore_started_at)
+            return issues
+
+        monkeypatch.setattr(
+            _report,
+            "_collect_local_backup_validation_issues",
+            delayed_collect,
+        )
+
+        with pytest.raises(BackupError, match="status or restore claim changed"):
+            validate_backup_artifact(backup_artifact)
+
+        refreshed = BackupArtifact.objects.get(pk=backup_artifact.pk)
+        assert refreshed.status == BackupArtifact.Status.RESTORING
+        assert refreshed.restore_started_at == claimed_at[0]
+        assert refreshed.restore_error == ""
+        assert refreshed.validated_at is not None
+        assert refreshed.validation_notes == ""
+        assert backup_artifact.status == BackupArtifact.Status.RESTORING
+        assert backup_artifact.restore_started_at == claimed_at[0]
+        assert backup_artifact.restore_error == ""
+
+    def test_delayed_validation_preserves_an_intervening_claim_terminal_outcome(
+        self,
+        backup_artifact: BackupArtifact,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        from quickscale_core.dr_engine import _report
+
+        original_collect = _report._collect_local_backup_validation_issues
+        claimed_at: list[datetime] = []
+
+        def delayed_collect(local_path: Any, **kwargs: Any) -> list[str]:
+            issues = original_collect(local_path, **kwargs)
+            assert _atomic_claim_restore(backup_artifact) is True
+            assert backup_artifact.restore_started_at is not None
+            claimed_at.append(backup_artifact.restore_started_at)
+            BackupArtifact.objects.filter(pk=backup_artifact.pk).update(
+                status=BackupArtifact.Status.FAILED,
+                restore_error="restore gate refused",
+            )
+            return issues
+
+        monkeypatch.setattr(
+            _report,
+            "_collect_local_backup_validation_issues",
+            delayed_collect,
+        )
+
+        with pytest.raises(BackupError, match="status or restore claim changed"):
+            validate_backup_artifact(backup_artifact)
+
+        refreshed = BackupArtifact.objects.get(pk=backup_artifact.pk)
+        assert refreshed.status == BackupArtifact.Status.FAILED
+        assert refreshed.restore_started_at == claimed_at[0]
+        assert refreshed.restore_error == "restore gate refused"
+        assert refreshed.validated_at is not None
+        assert refreshed.validation_notes == ""
+        assert backup_artifact.status == BackupArtifact.Status.FAILED
+        assert backup_artifact.restore_started_at == claimed_at[0]
+        assert backup_artifact.restore_error == "restore gate refused"
+
+    def test_changed_claim_identity_with_same_failed_status_is_refused(
+        self,
+        artifact_provider: _BackupArtifactPersistenceProvider,
+        backup_artifact: BackupArtifact,
+    ) -> None:
+        old_claim = datetime(2026, 12, 14, 8, 0, tzinfo=timezone.utc)
+        new_claim = datetime(2026, 12, 14, 9, 0, tzinfo=timezone.utc)
+        new_updated_at = datetime(2026, 12, 14, 9, 30, tzinfo=timezone.utc)
+        validated_at = datetime(2026, 12, 14, 10, 0, tzinfo=timezone.utc)
+        backup_artifact.status = BackupArtifact.Status.FAILED
+        backup_artifact.restore_started_at = old_claim
+        backup_artifact.restore_error = "prior failure"
+        backup_artifact.save(
+            update_fields=[
+                "status",
+                "restore_started_at",
+                "restore_error",
+                "updated_at",
+            ]
+        )
+        # A retry claims the row and its child fails at the gate: same status,
+        # new restore claim identity.
+        BackupArtifact.objects.filter(pk=backup_artifact.pk).update(
+            restore_started_at=new_claim,
+            restore_error="restore gate refused",
+            updated_at=new_updated_at,
+        )
+
+        with pytest.raises(BackupError, match="status or restore claim changed"):
+            artifact_provider.record_artifact_validation(
+                backup_artifact,
+                status=BackupArtifact.Status.VALIDATED,
+                validated_at=validated_at,
+                validation_notes="rechecked",
+                expected_status=BackupArtifact.Status.FAILED,
+                expected_restore_started_at=old_claim,
+            )
+
+        refreshed = BackupArtifact.objects.get(pk=backup_artifact.pk)
+        assert refreshed.status == BackupArtifact.Status.FAILED
+        assert refreshed.restore_started_at == new_claim
+        assert refreshed.restore_error == "restore gate refused"
+        assert refreshed.updated_at == new_updated_at
+        assert refreshed.validated_at == validated_at
+        assert refreshed.validation_notes == "rechecked"
+
+    def test_rejects_ineligible_expected_pre_validation_status(
+        self,
+        artifact_provider: _BackupArtifactPersistenceProvider,
+        backup_artifact: BackupArtifact,
+    ) -> None:
+        with pytest.raises(
+            BackupConfigurationError,
+            match="eligible pre-validation status",
+        ):
+            artifact_provider.record_artifact_validation(
+                backup_artifact,
+                status=BackupArtifact.Status.VALIDATED,
+                validated_at=datetime(2026, 12, 14, 10, 0, tzinfo=timezone.utc),
+                validation_notes="",
+                expected_status=BackupArtifact.Status.RESTORING,
+                expected_restore_started_at=None,
+            )

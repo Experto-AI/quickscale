@@ -1077,6 +1077,79 @@ class TestDebugBanner:
         assert response.status_code == 200
         assert response.content.decode().count("VIEW-AS DEBUG MODE") == 0
 
+    @pytest.mark.django_db
+    def test_banner_uses_kit_controls_and_keeps_the_authorized_post_form(
+        self, client, settings
+    ) -> None:
+        """The shell banner renders through the kit and posts to the exit route."""
+        from django.urls import reverse
+
+        settings.QS_ORGS_MODE = "saas"
+        user = get_user_model().objects.create_superuser(
+            username="super-kit-banner",
+            email="super-kit-banner@example.com",
+            password="secret123",
+        )
+        organization = Organization.objects.create(
+            name="KitBannerOrg", slug="kit-banner-org"
+        )
+        OrganizationMembership.objects.create(
+            user=user, organization=organization, role=OrgRole.MEMBER
+        )
+        client.force_login(user)
+        session = client.session
+        session[DEBUG_AS_ORG_SESSION_KEY] = str(organization.pk)
+        session.save()
+
+        response = client.get(f"/orgs/{organization.slug}/")
+        content = response.content.decode()
+
+        exit_url = reverse("quickscale_orgs:debug_exit_root")
+        assert 'class="qs-alert qs-alert-destructive"' in content
+        assert 'class="qs-alert qs-alert-destructive" role="alert"' in content
+        assert 'class="qs-alert-title">VIEW-AS DEBUG MODE</div>' in content
+        assert 'class="qs-alert-description"' in content
+        assert organization.name in content
+        assert 'class="qs-btn qs-btn-secondary qs-btn-sm"' in content
+        assert f'<form method="post" action="{exit_url}"' in content
+        assert 'name="csrfmiddlewaretoken"' in content
+        assert "style=" not in content
+        button_match = re.search(r"<button\b[^>]*>Exit debug mode</button>", content)
+        assert button_match is not None
+        assert 'type="submit"' in button_match.group(0)
+        assert "tabindex=" not in button_match.group(0)
+        assert "onclick=" not in button_match.group(0)
+
+        response = client.post(exit_url)
+        assert response.status_code == 302
+        assert DEBUG_AS_ORG_SESSION_KEY not in client.session
+
+    @pytest.mark.django_db
+    def test_banner_is_unavailable_to_a_non_superuser_with_a_debug_session(
+        self, rf: RequestFactory
+    ) -> None:
+        """A non-superuser session key does not render the operator banner."""
+        from django.template.loader import render_to_string
+
+        organization = Organization.objects.create(
+            name="RoleBannerOrg", slug="role-banner-org"
+        )
+        user = get_user_model().objects.create_user(
+            username="regular-banner-role",
+            email="regular-banner-role@example.com",
+            password="secret123",
+        )
+        request = rf.get("/")
+        request.user = user
+        request.session = {DEBUG_AS_ORG_SESSION_KEY: str(organization.pk)}
+
+        rendered = render_to_string(
+            "quickscale_orgs/_debug_banner.html", request=request
+        )
+
+        assert rendered.strip() == ""
+        assert "Exit debug mode" not in rendered
+
 
 # ---------------------------------------------------------------------------
 # Audit logging — middleware resolution logs
@@ -1175,6 +1248,91 @@ class TestAdminAffordances:
         assert response.status_code == 302
         assert response.headers["Location"] == ("/admin/quickscale_orgs/organization/")
         assert DEBUG_AS_ORG_SESSION_KEY not in admin_client.session
+
+    @pytest.mark.django_db
+    def test_admin_changelist_shows_admin_warning_and_exit_form_when_active(
+        self, admin_client, settings
+    ) -> None:
+        """The admin change list keeps its own warning and POST exit control."""
+        from django.urls import reverse
+
+        settings.QS_ORGS_MODE = "saas"
+        organization = Organization.objects.create(
+            name="AdminBannerOrg", slug="admin-banner-org"
+        )
+        session = admin_client.session
+        session[DEBUG_AS_ORG_SESSION_KEY] = str(organization.pk)
+        session.save()
+
+        response = admin_client.get(
+            reverse("admin:quickscale_orgs_organization_changelist")
+        )
+        content = response.content.decode()
+
+        assert response.status_code == 200
+        assert '<ul class="messagelist">' in content
+        assert '<li class="warning">' in content
+        assert "VIEW-AS DEBUG MODE" in content
+        assert "Exit VIEW-AS" in content
+        assert "Exit debug mode" not in content
+        assert 'class="addlink"' in content
+        assert 'style="background: #dc2626' not in content
+        exit_url = reverse("admin:quickscale_orgs_organization_debug-exit")
+        assert f'<form method="post" action="{exit_url}">' in content
+        assert '<button type="submit" class="button">Exit VIEW-AS</button>' in content
+
+    @pytest.mark.django_db
+    def test_admin_changelist_omits_view_as_warning_when_inactive(
+        self, admin_client, settings
+    ) -> None:
+        """Without an active debug session the admin change list is unchanged."""
+        from django.urls import reverse
+
+        settings.QS_ORGS_MODE = "saas"
+        response = admin_client.get(
+            reverse("admin:quickscale_orgs_organization_changelist")
+        )
+        content = response.content.decode()
+
+        assert response.status_code == 200
+        assert "VIEW-AS DEBUG MODE" not in content
+        assert "Exit VIEW-AS" not in content
+
+    @pytest.mark.django_db
+    def test_admin_changelist_omits_view_as_controls_for_non_superuser_staff(
+        self, client, settings
+    ) -> None:
+        """A staff viewer with a stale debug key sees no operator controls."""
+        from django.contrib.auth.models import Permission
+        from django.urls import reverse
+
+        settings.QS_ORGS_MODE = "saas"
+        user = get_user_model().objects.create_user(
+            username="staff-view-debug",
+            email="staff-view-debug@example.com",
+            password="secret123",
+            is_staff=True,
+        )
+        user.user_permissions.add(
+            Permission.objects.get(
+                content_type__app_label=Organization._meta.app_label,
+                codename="view_organization",
+            )
+        )
+        organization = Organization.objects.create(
+            name="StaffBannerOrg", slug="staff-banner-org"
+        )
+        client.force_login(user)
+        session = client.session
+        session[DEBUG_AS_ORG_SESSION_KEY] = str(organization.pk)
+        session.save()
+
+        response = client.get(reverse("admin:quickscale_orgs_organization_changelist"))
+        content = response.content.decode()
+
+        assert response.status_code == 200
+        assert "VIEW-AS DEBUG MODE" not in content
+        assert "Exit VIEW-AS" not in content
 
     @pytest.mark.django_db
     def test_admin_view_as_blocks_non_superuser(self, client, settings) -> None:

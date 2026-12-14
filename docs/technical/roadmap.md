@@ -189,11 +189,10 @@ publication. Upstream-only improvements that do not affect those operations go a
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA522 | Separate artifact validation from restore ownership | 3 | — | Optional |
-| SA519 | Use a single owned outcome for scheduled snapshot capture | 3 | SA522 | Optional |
-| SA523 | Rehearse exclusive backup maintenance and interrupted cleanup | 3 | SA522 | Optional |
+| SA519 | Use a single owned outcome for scheduled snapshot capture | 3 | — | Optional |
+| SA523 | Rehearse exclusive backup maintenance and interrupted cleanup | 3 | — | Optional |
 | SA524 | Enforce exclusive maintenance for prune, pins and restore sources | 3 | SA523 | Optional |
-| SA525 | Publish verification reports without losing history | 3 | SA522 | Optional |
+| SA525 | Publish verification reports without losing history | 3 | — | Optional |
 | SA445 | Let storage declare its media-handle capability to the DR engine | 3 | — | Optional |
 | SA457 | Let orgs declare its purge tombstone lookup through the registrar | 3 | — | Optional |
 | SA446 | Pass the backup connection through the backups DR policy | 3 | — | Optional |
@@ -202,10 +201,8 @@ publication. Upstream-only improvements that do not affect those operations go a
 | QST26 | Complete deferred Blog media upload safety controls | 4 | — | Optional |
 | SA540 | Bind Social cache fill to publication generation | 4 | — | Optional |
 | SA541 | Prove disabled provider projections on a configured profile | 4 | — | Optional |
-| SA552 | Use a bounded report decoder and dependable throttle | 1 | — | Optional |
-| SA553 | Bound discarded browser report work | 1 | SA552 | Optional |
+| SA553 | Bound discarded browser report work | 1 | — | Optional |
 | SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 4 | — | Optional |
-| SA555 | Use the kit controls for VIEW-AS | 2 | — | Optional |
 | SA564 | Check post-redirect-get at its shared behavior boundary | 4 | — | Optional |
 | SA567 | Classify Social public pages in both runtime modes | 4 | — | Optional |
 | SA568 | Give account paths one effective owner | 2 | — | Optional |
@@ -241,25 +238,25 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | — | SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
-| 2 | — | — | SA555 → SA568 → SA527 → SA536 → QST21 |
-| 3 | — | — | SA522 → SA519 → SA523 → SA524 → SA525 → SA445 → SA457 → SA446 |
+| 1 | — | — | SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
+| 2 | — | — | SA568 → QST21 → SA527 → SA536 |
+| 3 | — | — | SA519 → SA523 → SA524 → SA525 → SA445 → SA457 → SA446 |
 | 4 | — | — | SA537 → SA538 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 → SA627 → SA628 → QST26 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► — ► SA552 → SA553 … QST19
-Track 2: — ► — ► SA555 → SA568 … QST21
-Track 3: — ► — ► SA522 → SA519 … SA446
+Track 1: — ► — ► SA553 → SA570 … QST19
+Track 2: — ► — ► SA568 → QST21 … SA536
+Track 3: — ► — ► SA519 → SA523 … SA446
 Track 4: — ► — ► SA537 → SA538 … QST26
-Next ready work: none ready
+Next ready work: SA553 (Track 1), SA568 (Track 2), SA519 (Track 3)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA552 | in progress in `quickscale-wt-track1` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 2 | SA555 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 3 | SA522 | in progress in `quickscale-wt-track3` (2 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 1 | SA553 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 2 | SA568 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 3 | SA519 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 4 | SA537 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 
@@ -347,22 +344,13 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 - [x] **SA551 — Cache full-page and fragment responses by their actual variants. Tier 2-full, Track 1.**
 
-- [ ] **SA552 — Use a bounded report decoder and dependable throttle. Tier 2-full, Track 1.**
-  After release. **Ownership** kit reporting parser and cache limiter. **Scope and acceptance**
-  Bound parsing and treat unsupported structure as bad input. Use a real atomic budget in the
-  supported fallback with backend-specific tests. Exercise concurrent no-Redis reports, Redis and
-  valid shallow input.
-  **Audit** T `ui-client-report-json-depth`,`ui-database-cache-throttle-count-race`. **Dependencies**
-  none.
-  Use the supported database-cache production profile alongside Redis. Preserve the configured
-  budget and time window, and assert the concurrent accepted count and expected bad-input and
-  throttled responses. Document the parser's supported shape and bound.
+- [x] **SA552 — Use a bounded report decoder and dependable throttle. Tier 2-full, Track 1.**
 
 - [ ] **SA553 — Bound discarded browser report work. Tier 2-fast, Track 1.**
   After release. **Ownership** `quickscale_ui/src/quickscale_ui/reporting.py`. **Scope and acceptance** Apply the budget
   before normalizing a discarded report while preserving the accepted report format. Verify excess
   reports never reach normalization.
-  **Audit** T `ui-report-normalizes-dropped-entries`. **Dependencies** SA552.
+  **Audit** T `ui-report-normalizes-dropped-entries`. **Dependencies** none.
 
 - [ ] **SA570 — Replace stale adoption witnesses without rewriting history. Tier 2-full, Track 1.**
   After release. **Ownership** adoption checks and module witness evidence. **Scope and acceptance**
@@ -543,11 +531,7 @@ current release file.
 
 #### Post-release audit work
 
-- [ ] **SA555 — Use the kit controls for VIEW-AS. Tier 2-full, Track 2.**
-  After release. **Ownership** orgs VIEW-AS fragments and kit control templates. **Scope and
-  acceptance** Keep the existing authorized form and method while using the kit control renderer.
-  Verify keyboard semantics and role-based availability.
-  **Audit** `orgs-view-as-kit-controls`. **Dependencies** none.
+- [x] **SA555 — Use the kit controls for VIEW-AS. Tier 2-full, Track 2.**
 
 - [ ] **SA568 — Give account paths one effective owner. Tier 2-full, Track 2.**
   After release. **Ownership** the Auth module manifest and URLconf, managed URL generation, and the standalone
@@ -650,26 +634,13 @@ against its integration branch and by inspecting its working tree.
 
 - [x] **QST23 — Recover ambiguous Railway deploy submission after interrupted apply. Tier 2-full, Track 3.**
 
-- [ ] **SA522 — Separate artifact validation from restore ownership. Tier 2-full, Track 3.**
-  After release. **Ownership** backups restore command and report/catalog status writer. **Scope and
-  acceptance** Use a checked transition at the catalog owner. Keep validation and dry-run read-only
-  for restore claims and refuse stale status writes. Prove a concurrent restore claim survives both
-  operations.
-  **Audit** T `backup-restore-dry-run-mutates-claim`,`backup-validation-overwrites-restore-claim`.
-  **Dependencies** none.
-  Document the checked status and allowed validation metadata at the catalog owner.
-  A validator may record its own permitted evidence while preserving the active restore
-  claim and its status. Test delayed validation and dry-run against the same claim.
-  **Threat model:** interruption at any step then a re-run; one concurrent admin restore claim (`Status.RESTORING`, with `restore_started_at`) against artifact validation or a restore dry-run. Out of scope: concurrent prune/pin races (SA523–SA524) and multiple simultaneous restores beyond the existing claim and lifecycle lease.
-  **Plan** (planning cycle, no product code). **Files** `quickscale_modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_restore.py`, `quickscale_modules/backups/src/quickscale_modules_backups/services.py`, `quickscale_core/src/quickscale_core/dr_engine/_report.py`, `quickscale_core/src/quickscale_core/dr_engine/persistence.py`, `quickscale_modules/backups/src/quickscale_modules_backups/persistence.py`, plus tests `quickscale_core/tests/test_dr_engine_orchestration_a3.py`, `quickscale_core/tests/test_dr_engine_persistence.py`, `quickscale_modules/backups/tests/test_persistence.py`, `quickscale_modules/backups/tests/test_restore_command.py`, `quickscale_modules/backups/tests/test_restore_dispatch.py`, `quickscale_modules/backups/tests/test_restore_failure_redaction.py`, `quickscale_modules/backups/tests/test_services.py`.
-  **Steps** (1) At the backups catalog owner (`_BackupArtifactPersistenceProvider`) add one checked validation write exported through the `BackupArtifactPersistence` protocol and wrapper in `quickscale_core.dr_engine.persistence`: it documents the allowed validation metadata (`validated_at`, `validation_notes`) and performs one conditional update that transitions `status` to `validated` or `failed` only while the row is still in an eligible pre-validation status; an active `restoring` claim's `status`, `restore_started_at` and `restore_error` are never changed, and a status outcome that loses the race is refused after refreshing the artifact (the validator may record only its own permitted metadata with the claim fields preserved). (2) Make `validate_backup_artifact` keep its pre-check and call that checked write; when the status changed during validation, refuse the stale status write and keep the active claim and its status. (3) Bind the restore command's lifecycle writes to the exact dispatched claim: `dispatch_background_restore` hands the child the claim identity it just persisted (`restore_started_at`) through a dedicated dispatch argument; `quickscale_backups_restore` skips `_mark_restore_started` and failure recording for `--dry-run`, treats lifecycle ownership as present only when that exact claim matches the row's `Status.RESTORING` and `restore_started_at` (an ordinary CLI call on the same claimed row gets no lifecycle-hook write, while successful operator restore catalog semantics stay unchanged), and makes the start and failure writes checked conditional transitions keyed on that claim so a changed row is never overwritten. (4) Delivery reconciles the two audit finding records and adds one CHANGELOG line.
-  **Tests** delayed validation after a concurrent `_atomic_claim_restore` claim preserves `restoring` and its metadata while the stale status write is refused and only permitted validation metadata may be recorded; dry-run success and failure leave a claimed artifact's `status`, `restore_started_at` and `restore_error` unchanged, updating existing dry-run failure tests (`test_restore_failure_redaction.py`, `test_restore_command.py`) to keep the redacted command output while asserting the claim unchanged and covering persisted-error redaction with an owned non-dry-run failure; an owned dispatched child identified by the launcher's claim argument still records start/failure with conditional refusal on a changed row, while an ordinary CLI call on the same claimed row and a non-claiming call leave the row unchanged on gate refusal and adapter failure (successful restore catalog writes stay out of scope). **Stop** if the checked write needs a schema migration or a validation caller outside these files needs a new contract.
+- [x] **SA522 — Separate artifact validation from restore ownership. Tier 2-full, Track 3.**
 
 - [ ] **SA519 — Use a single owned outcome for scheduled snapshot capture. Tier 2-full, Track 3.**
   After release. **Ownership** backups capture adapter and command outcome. **Scope and acceptance**
   Represent dump-only and full snapshot outcomes explicitly and propagate full-snapshot failure
   through the existing result. Prove the dump remains readable and the scheduler gets nonzero.
-  **Audit** `backup-incomplete-capture-exits-success`. **Dependencies** SA522.
+  **Audit** `backup-incomplete-capture-exits-success`. **Dependencies** none.
   Assert the scheduled command's result and output for successful dump-only and complete
   snapshots, and for a requested full snapshot whose media capture fails after its dump.
 
@@ -681,7 +652,7 @@ against its integration branch and by inspecting its working tree.
   backup. Rehearse overlapping commands in separate processes and a failed remote deletion with
   fake storage. Prove the losing command makes no changes, a successful pin survives cleanup,
   and retry preserves the last recoverable copy. **Decision** D5.
-  **Audit** `backup-prune-races-rollback-pin`. **Dependencies** SA522.
+  **Audit** `backup-prune-races-rollback-pin`. **Dependencies** none.
   Deliver a scratch harness and a written handoff naming the canonical source identity
   and the command entry points. Record a refusal outcome for paths that cannot prove the
   same boundary, including cross-target restores that share the catalog.
@@ -703,7 +674,7 @@ against its integration branch and by inspecting its working tree.
   After release. **Ownership** DR report and sidecar writer. **Scope and acceptance** Serialize
   append at the shared writer and atomically publish the new report. Distinguish absent from
   unreadable evidence. Inject failure after staging and race two appends.
-  **Audit** T `backup-verification-report-rewrite-truncates-sidecar`. **Dependencies** SA522.
+  **Audit** T `backup-verification-report-rewrite-truncates-sidecar`. **Dependencies** none.
   Use separate processes for the two appenders. Assert both entries survive and an
   unreadable existing report keeps its original bytes while the writer reports failure.
 
@@ -722,7 +693,7 @@ against its integration branch and by inspecting its working tree.
 - [ ] **SA446 — Pass the backup connection through the backups DR policy. Tier 2-full, Track 3.**
   After release. **Scope and acceptance** Backups passes `db_url` and `allow_host_alias` in its DR policy; core stops reading `QS_BACKUPS_DB_URL`, `QS_BACKUPS_SOURCE_DB_URL` and `QS_BACKUPS_ALLOW_DB_HOST_ALIAS` (rules 5/35); operator env names are unchanged; drop those exceptions. **Slices** (A) policy field and the first readers: **Files** `quickscale_modules/backups/src/quickscale_modules_backups/persistence.py`, `quickscale_core/src/quickscale_core/dr_engine/persistence.py`, `quickscale_core/src/quickscale_core/dr_engine/_primitives.py`, `quickscale_core/src/quickscale_core/dr_engine/_connection.py`, `quickscale_core/src/quickscale_core/dr_engine/adapter.py`;
   (B) remaining readers and the exceptions: `quickscale_core/src/quickscale_core/dr_engine/_cross_database.py`, `quickscale_core/src/quickscale_core/dr_engine/_lock.py`, `quickscale_core/src/quickscale_core/dr_engine/_restore.py`, `quickscale_modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_restore.py`, `scripts/module_conventions/rules_identity.py`.
-  **Dependencies** none (after SA522–SA525 on the restore command). why → coherence `core-module-name-references`
+  **Dependencies** none (after SA523–SA525 on the restore command). why → coherence `core-module-name-references`
 
 ### Track 4 — Embedded module behavior
 

@@ -1,10 +1,15 @@
 """
 Validate or execute a guarded backup restore.
 
-When an artifact carries Status.RESTORING, the command persists
-restore_started_at on entry and transitions to Status.FAILED + restore_error
-on failure. Admin-triggered background restores are observable through
-the artifact's status and error fields.
+The admin parent persists Status.RESTORING with restore_started_at before
+Popen (not after), so a fast child terminal update is never missed or
+overwritten, and hands that exact claim identity to the child through
+``--claim-started-at``.  Only a child holding the exact dispatched claim
+records restore lifecycle writes: dry runs, validation and ordinary CLI calls
+perform no lifecycle-hook write, and the start and failure writes are checked
+conditional transitions keyed on the claim so a changed row is never
+overwritten.  Admin-triggered background restores are observable through the
+artifact's status and error fields.
 
 The ``--local-only`` flag forces
 ``RestoreSourceResolutionMode.LOCAL_ONLY`` so the child never falls
@@ -31,10 +36,11 @@ Popen (not after), so a fast child terminal update is never missed or
 overwritten.  The failure handler here catches all ``Exception``
 subclasses (not just ``BackupError``) so that fast failures and
 non-BackupError crashes record ``Status.FAILED`` instead of
-stranding ``Status.RESTORING``.  The handler refreshes DB state
-unconditionally before writing to handle concurrent state changes.
+stranding ``Status.RESTORING``.  The failure transition targets only the
+still-matching claim, so a concurrent state change is preserved.
 """
 
+from datetime import datetime
 from typing import Any
 
 from django.conf import settings
@@ -71,64 +77,90 @@ def _require_single_restore_source(options: dict[str, Any]) -> None:
         )
 
 
-def _mark_restore_started(artifact_id: int | None) -> Any:
-    """Load the target artifact and stamp a RESTORING row's start time.
+def _parse_claim_started_at(value: str | None) -> datetime | None:
+    """Parse the dispatched restore claim timestamp, refusing malformed values."""
+    if value is None:
+        return None
+    try:
+        claimed_at = datetime.fromisoformat(value)
+    except ValueError as exc:
+        raise CommandError("--claim-started-at must be an ISO-8601 timestamp.") from exc
+    if claimed_at.tzinfo is None:
+        raise CommandError("--claim-started-at must include a timezone offset.")
+    return claimed_at
 
-    if this artifact was marked Status.RESTORING by the admin
-    dispatch, track the lifecycle.
+
+def _mark_restore_started(
+    artifact_id: int | None,
+    claim_started_at: datetime | None,
+) -> Any:
+    """Record the start of the exact dispatched restore claim this process owns.
+
+    Lifecycle ownership exists only when the launcher passed the exact
+    ``restore_started_at`` claim it persisted and the row is still
+    ``Status.RESTORING`` with that same claim timestamp.  The start write is a
+    checked conditional transition keyed on the claim: a changed row (another
+    claim or terminal status) and an ordinary CLI call without a claim are
+    left untouched and return ``None``.
     """
-    if artifact_id is None:
+    if artifact_id is None or claim_started_at is None:
         return None
 
     from quickscale_modules_backups.models import BackupArtifact
 
+    updated = BackupArtifact.objects.filter(
+        pk=artifact_id,
+        status=BackupArtifact.Status.RESTORING,
+        restore_started_at=claim_started_at,
+    ).update(updated_at=django_timezone.now())
+    if updated == 0:
+        return None
     try:
-        artifact = BackupArtifact.objects.get(pk=artifact_id)
+        return BackupArtifact.objects.get(pk=artifact_id)
     except BackupArtifact.DoesNotExist:
         return None
-    if (
-        artifact.status == BackupArtifact.Status.RESTORING
-        and artifact.restore_started_at is None
-    ):
-        artifact.restore_started_at = django_timezone.now()
-        artifact.save(update_fields=["restore_started_at", "updated_at"])
-    return artifact
 
 
-def _record_restore_failure(artifact: Any, exc: Exception) -> None:
-    """Record a failed restore on a RESTORING artifact.
+def _record_restore_failure(
+    artifact: Any,
+    exc: Exception,
+    claim_started_at: datetime | None,
+) -> None:
+    """Record a failed restore only while the exact owned claim still matches.
 
-    Record failure for Status.RESTORING artifacts on
-    any exception (BackupError, fast failures, generic crashes) so the
-    status is never stranded.  Refresh DB state unconditionally before
-    writing to handle concurrent status changes.
+    The write is one checked conditional transition keyed on the claim: the
+    row must still be ``Status.RESTORING`` with the same ``restore_started_at``
+    value, so a changed row is never overwritten and an unowned call performs
+    no write.  Any exception is recorded so a fast failure never strands
+    ``Status.RESTORING``.
     """
-    if artifact is None:
+    if artifact is None or claim_started_at is None:
         return
 
     from quickscale_modules_backups.models import BackupArtifact
 
-    try:
-        artifact.refresh_from_db()
-        if artifact.status != BackupArtifact.Status.RESTORING:
-            return
-        artifact.status = BackupArtifact.Status.FAILED
-        artifact.restore_error = safe_restore_failure_message(exc)
-        artifact.save(
-            update_fields=[
-                "status",
-                "restore_error",
-                "updated_at",
-            ]
-        )
-    except BackupArtifact.DoesNotExist:
-        pass
+    failed_at = django_timezone.now()
+    restore_error = safe_restore_failure_message(exc)
+    BackupArtifact.objects.filter(
+        pk=artifact.pk,
+        status=BackupArtifact.Status.RESTORING,
+        restore_started_at=claim_started_at,
+    ).update(
+        status=BackupArtifact.Status.FAILED,
+        restore_error=restore_error,
+        updated_at=failed_at,
+    )
 
 
-def _record_failed_restore(command: BaseCommand, artifact: Any, exc: Exception) -> None:
+def _record_failed_restore(
+    command: BaseCommand,
+    artifact: Any,
+    exc: Exception,
+    claim_started_at: datetime | None,
+) -> None:
     """Record a failed restore, warning when the artifact cannot be updated."""
     try:
-        _record_restore_failure(artifact, exc)
+        _record_restore_failure(artifact, exc, claim_started_at)
     except Exception:
         command.stderr.write(
             command.style.WARNING(
@@ -203,6 +235,17 @@ class Command(BaseCommand):
             ),
         )
         parser.add_argument(
+            "--claim-started-at",
+            dest="claim_started_at",
+            default=None,
+            help=(
+                "Internal background-dispatch claim identity: the exact "
+                "restore_started_at value persisted by the launcher. Only a "
+                "child whose claim still matches the row may record restore "
+                "lifecycle writes."
+            ),
+        )
+        parser.add_argument(
             "--source-lost",
             dest="source_lost_confirmation",
             metavar="SOURCE_DATABASE",
@@ -222,7 +265,15 @@ class Command(BaseCommand):
         # run inside a deployment whose web process declares itself serving.
         mark_maintenance_job("backups-restore")
         _require_single_restore_source(options)
-        artifact = _mark_restore_started(options["artifact_id"])
+        dry_run = bool(options["dry_run"])
+        claim_started_at: datetime | None = None
+        artifact = None
+        if not dry_run:
+            claim_started_at = _parse_claim_started_at(options["claim_started_at"])
+            artifact = _mark_restore_started(
+                options["artifact_id"],
+                claim_started_at,
+            )
         allow_restore = restore_execution_allowed()
 
         # Map --local-only to LOCAL_ONLY resolution mode so
@@ -230,7 +281,7 @@ class Command(BaseCommand):
         resolution_mode = "local_only" if options["local_only"] else None
 
         refusal = None
-        if not options["dry_run"] and not settings.DEBUG and not allow_restore:
+        if not dry_run and not settings.DEBUG and not allow_restore:
             refusal = restore_gate_refusal(
                 allow_production=bool(options["allow_production"])
             )
@@ -239,7 +290,7 @@ class Command(BaseCommand):
             # under the trusted configuration message, then report it through
             # the command's own error before any adapter work starts.
             gate_error = BackupConfigurationError(refusal)
-            _record_failed_restore(self, artifact, gate_error)
+            _record_failed_restore(self, artifact, gate_error, claim_started_at)
             raise CommandError(safe_restore_failure_message(gate_error))
 
         try:
@@ -248,14 +299,15 @@ class Command(BaseCommand):
                 snapshot_id=options["snapshot_id"],
                 file_path=options["file_path"],
                 confirmation=options["confirm"],
-                dry_run=bool(options["dry_run"]),
+                dry_run=dry_run,
                 allow_production=bool(options["allow_production"]),
                 allow_restore=allow_restore,
                 resolution_mode=resolution_mode,
                 source_lost_confirmation=options["source_lost_confirmation"],
             )
         except Exception as exc:
-            _record_failed_restore(self, artifact, exc)
+            if not dry_run:
+                _record_failed_restore(self, artifact, exc, claim_started_at)
             raise CommandError(safe_restore_failure_message(exc)) from None
 
         self.stdout.write(self.style.SUCCESS(result["message"]))
