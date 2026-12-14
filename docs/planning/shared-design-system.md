@@ -738,6 +738,49 @@ less shared.
 | Third-party modules | `ui_contract` declaration (missing or unsupported fails generation), conventions check and drift guard per module; embedded only, no pip-installed modules (round 10) | Conventions check severity per rule; Tailwind scanning for pip-installed modules |
 | Downstream migration cost | experto-ai-web is small; bap-web's public pages map cleanly | Logged-in screens are rewritten too; bap-web's `Contact.tsx` questionnaire is a real rewrite; bap's `properties` app vs the listings module is undecided |
 
+### Multi-language plan
+
+Recorded 2026-12-14. Only the bullets marked "Decided" are decided (rounds 16 and 17); the rest is a
+proposal to confirm on promotion. Nothing is scheduled: the trigger is in the
+[roadmap](../technical/roadmap.md), "Deferred and monitored".
+
+- **Decided: suggest, never redirect.** A page whose language differs from the visitor's browser
+  language shows a dismissible banner linking to the same page in that language. The language is
+  not chosen by IP geolocation and there is no automatic redirect: location misjudges people
+  (an English speaker in Valencia), and Google
+  [advises against automatic language redirects](https://developers.google.com/search/docs/specialty/international/managing-multi-regional-sites).
+  Location may still drive currency, phone numbers or regional offers.
+- **Banner behavior (proposed).** It runs in the browser, so cached and static pages stay identical
+  for every visitor. It takes the first of `navigator.languages` that the page exists in, shows only
+  when that is not the page's language, writes its text in the suggested language, and remembers a
+  dismissal or choice in `localStorage` (no cookie, no `Vary`). A header language switcher is always
+  available.
+- **Ownership (proposed): core and kit, not a module.** Django already supplies the generic
+  machinery, and the feature touches every page's head and header.
+  - `quickscale_core`: an optional `alternates` field on `build_seo`.
+  - `quickscale_ui`: `hreflang` and `og:locale` in `qs_head`, the switcher, and the banner.
+  - Generator: `<html lang>` follows the active language.
+  - Project: language list, `LocaleMiddleware`, `i18n_patterns` wiring, translations.
+- **Gaps found in v0.90 (proposed).** From reading the packages for carau-web on 2026-12-14:
+  - Public caching: `LocaleMiddleware` adds `Vary: Accept-Language` to every unprefixed page, which
+    can split or bypass a CDN cache. `public_cache` does not handle it.
+  - Kit text: default labels ("Close", "Dismiss", "Main", "Pagination", "Toggle dark mode") are
+    English unless the caller passes one, and the failure message in `qs-errors.js` is fixed in
+    English.
+- **Consumers.** Existing public URLs stay unchanged on both live sites.
+  - carau-web: English default at the root, set by the owner for this site only; Spanish second
+    (recommended there). Built first, because nothing is live yet.
+  - experto-ai-web: English default; Spanish at `/es/` (proposed).
+  - bap-web: Spanish default; English at `/en/` (proposed). Its `LANGUAGE_CODE` is still `en-us`
+    and must become Spanish first.
+- **Decided: order.** Prove it in carau-web, on v0.90, with one tool in two languages. Then move the
+  shared parts here, into v0.91 if it is still open, otherwise the next release. carau-web then
+  upgrades and deletes its workarounds, including `hreflang` links in `head_extra`, a temporary
+  exception to the `qs_head`-only rule. Adoption in experto-ai-web and bap-web after their 0.90
+  cutovers is still proposed.
+- **Open: database content.** Listings and blog posts have no design for storing translations.
+  Start with fixed pages and leave that content in its original language.
+
 ### ❌ Not solved (direction recorded)
 
 - **Emails.** Direction: Django email templates built on the same tokens resolved to literal
@@ -746,13 +789,13 @@ less shared.
 - **i18n.** Direction: Django owns language (section 4); templates use Django's `trans`; island
   strings come from Django catalogs exported through `JavaScriptCatalog`; the SEO head emits
   `hreflang` and per-language sitemaps. Until this is scheduled, v1 is **explicitly
-  single-language**.
+  single-language**. See "Multi-language plan" above.
 
 ## 7. Decisions and open questions
 
 ### Decision log
 
-Rounds 1–10 decided 2026-11-07, round 11 on 2026-11-08, round 12 on 2026-11-09, round 13 on 2026-11-10, round 14 on 2026-11-10, round 15 on 2026-11-11. Rounds are kept as labels because other docs cite them (e.g. "§ 7,
+Rounds 1–10 decided 2026-11-07, round 11 on 2026-11-08, round 12 on 2026-11-09, round 13 on 2026-11-10, round 14 on 2026-11-10, round 15 on 2026-11-11, rounds 16 and 17 on 2026-12-14. Rounds are kept as labels because other docs cite them (e.g. "§ 7,
 round 9"). Each decision is described once, where the "Details" column points.
 
 | Round | Decision | Details |
@@ -824,6 +867,8 @@ round 9"). Each decision is described once, where the "Details" column points.
 | 15 | Single language stays, but template strings written or moved from M2 on are marked with `{% translate %}` / `{% blocktranslate %}`; `LocaleMiddleware` stays off (P17 unchanged) | Section 4, "Cross-cutting rules" |
 | 15 | Pip-installed module CSS: P2 stands; nothing is designed until a real pip module exists | Step 2 |
 | 15 | `headless`: DRF kept, theme switching refused permanently, parked until a real consumer (closes the round 7 ninja question) | [headless-theme.md](headless-theme.md) |
+| 16 | Visitors get a browser-language suggestion banner; no IP geolocation and no automatic language redirect | Section 6, "Multi-language plan" |
+| 17 | Multi-language support is proven in carau-web on v0.90 first, then its shared parts move here | Section 6, "Multi-language plan" |
 
 Decisions not described elsewhere:
 
