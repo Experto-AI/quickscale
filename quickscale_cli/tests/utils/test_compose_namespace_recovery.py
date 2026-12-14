@@ -269,7 +269,7 @@ def test_migration_only_retry_refuses_pending_effect_before_verification(
             should_auto_start_docker=True,
             docker_started=None,
             should_run_local_migrations=False,
-            should_run=lambda step: step == 13,
+            should_run=lambda step_id: step_id == "database migrations",
             checkpoint_step=checkpoint,
             saved_evidence={"compose": {"project": "shared"}, "database": {}},
         )

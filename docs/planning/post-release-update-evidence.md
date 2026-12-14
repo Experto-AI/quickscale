@@ -318,14 +318,18 @@ healthy throughout.
    `test_later_byte_conflict_refuses_before_any_copy_*` (both root
    shapes) in `test_repin_candidate_wheels.py`, alongside the earlier
    divergent-pin ordering regressions.
-2. **Deferred to QST25** by the 2026-12-13 user triage. Interrupted
-   recovery without a wheelhouse is not yet coherent at both crash
-   points (after wheel publication, after set staging), and the
-   reproduction check accepts any historical receipt digest instead of
-   the live wheel's exact bytes. Closure (owned by QST25): settle
-   coherently or refuse with the journal retained at both points, and
-   require exact live reproduction; regress an abandoned intent
-   superseded by a second publication under the same filename.
+2. **Closed by QST25.** Interrupted recovery without a wheelhouse now
+   refuses with the journal retained at both crash points (after wheel
+   publication, after set staging), and the reproduction check requires
+   the wheelhouse wheel to reproduce the live receipted wheel's exact
+   bytes: a superseded intent's wheel never accepts a later publication
+   under the same filename. Regression:
+   `test_unreproduced_journal_wheels_rejects_a_superseded_intent_wheel`
+   in `test_update_journal.py`, alongside the existing public-retry
+   controls for both crash points; a superseded intent promoted into
+   outputs without landing still leaves an untouched baseline wheel
+   resumable without a wheelhouse
+   (`test_unreproduced_journal_wheels_ignores_a_promoted_baseline_intent`).
 3. **Closed.** Completed-set proof now resolves referenced wheels from
    the effective pyproject at the set commit with the same nested-first
    precedence as staging (`_set_commit_references_wheel`): a shadowed

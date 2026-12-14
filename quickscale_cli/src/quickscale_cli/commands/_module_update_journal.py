@@ -32,8 +32,8 @@ UPDATE_JOURNAL_TEMP_RELATIVE_PATH = UPDATE_JOURNAL_RELATIVE_PATH.with_suffix(".t
 UPDATE_STAGING_RELATIVE_PATH = Path(".quickscale") / "update-staging"
 _UNSTAGE_ARGV = ("git", "rm", "-r", "--cached", "--ignore-unmatch", "-f", "-q", "--")
 
-_JOURNAL_VERSION = "3"
-_LEGACY_JOURNAL_VERSIONS = frozenset({"1", "2"})
+_JOURNAL_VERSION = "4"
+_LEGACY_JOURNAL_VERSIONS = frozenset({"1", "2", "3"})
 _TOP_LEVEL_KEYS = frozenset(
     {
         "version",
@@ -45,6 +45,8 @@ _TOP_LEVEL_KEYS = frozenset(
         "phase",
         "intents",
         "state_intent",
+        "publications",
+        "publications_recorded",
     }
 )
 _MODULE_KEYS = frozenset({"name", "version", "branch", "commit_sha"})
@@ -84,7 +86,12 @@ class _UpdateJournal:
     recorded outputs, or its recorded intended image.  ``intents`` maps a
     project-relative path to the image the transaction planned to publish
     before it published; ``phase`` names the transaction's durable progress.
-    Legacy journals carry no phase or intents and gain no new authority.
+    ``publications`` maps a path to the digests a publish callback recorded
+    after its rename landed, kept separate from outputs ownership history
+    (which also carries superseded intents).  ``publications_recorded`` is
+    false for journals written before that separation, whose outputs order
+    cannot prove whether a publication landed.  Legacy journals carry no
+    phase or intents and gain no new authority.
     """
 
     transaction_id: str
@@ -95,6 +102,8 @@ class _UpdateJournal:
     phase: str = PHASE_PREPARED
     intents: dict[str, str] = field(default_factory=dict)
     state_intent: str | None = None
+    publications: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    publications_recorded: bool = False
 
 
 def _digest_bytes(data: bytes) -> str:
@@ -151,6 +160,11 @@ def _journal_payload(journal: _UpdateJournal) -> dict[str, object]:
         },
         "intents": dict(sorted(journal.intents.items())),
         "state_intent": journal.state_intent,
+        "publications": {
+            relative: list(digests)
+            for relative, digests in sorted(journal.publications.items())
+        },
+        "publications_recorded": journal.publications_recorded,
     }
 
 
@@ -201,6 +215,7 @@ def _write_update_journal(
         pre_update_head=pre_update_head,
         targets=targets,
         started_at=started_at or datetime.now(timezone.utc).isoformat(),
+        publications_recorded=True,
     )
     _save_update_journal(project_path, recorded)
     return recorded
@@ -214,7 +229,9 @@ def _append_update_journal_outputs(
     A resume restores the transaction's tracking paths from the pre-update
     baseline; a path whose current digest matches neither that baseline nor one
     of these recorded outputs is refused, so the restore cannot discard
-    operator work as if it were the transaction's own.
+    operator work as if it were the transaction's own.  Re-recording a
+    known digest makes it the path's most recent recorded output, so the
+    last entry always names the latest recording event for that path.
 
     Returns the updated journal, or ``None`` when no journal is pending.
     """
@@ -225,12 +242,48 @@ def _append_update_journal_outputs(
     merged = dict(journal.outputs)
     for relative, digest in sorted(outputs.items()):
         known = merged.get(relative, ())
-        if digest not in known:
-            merged[relative] = (*known, digest)
+        merged[relative] = (*[item for item in known if item != digest], digest)
     if merged == journal.outputs:
         return journal
 
     updated = replace(journal, outputs=merged)
+    _save_update_journal(project_path, updated)
+    return updated
+
+
+def _record_update_journal_publication(
+    project_path: Path, relative: str, digest: str
+) -> _UpdateJournal | None:
+    """Record one post-rename publication receipt atomically with its output.
+
+    A publish callback runs this only after its rename landed, so the
+    receipt stays distinct from outputs ownership history (which also
+    carries superseded intents that never landed).  Both entries land in
+    one journal save, so a kill cannot leave one without the other.
+
+    Returns the updated journal, or ``None`` when no journal is pending.
+    """
+    journal = _load_update_journal(project_path)
+    if journal is None:
+        return None
+    if not _is_project_relative_path(relative):
+        raise _UpdateJournalError(
+            f"The update journal cannot record a publication for {relative!r}: "
+            "the path is not project-relative."
+        )
+    if not isinstance(digest, str) or not _DIGEST_PATTERN.fullmatch(digest):
+        raise _UpdateJournalError(
+            f"The update journal cannot record the published image for "
+            f"{relative!r}: {digest!r} is not a blob256 or tree256 token."
+        )
+    outputs = dict(journal.outputs)
+    known_outputs = outputs.get(relative, ())
+    outputs[relative] = (*[item for item in known_outputs if item != digest], digest)
+    publications = dict(journal.publications)
+    known_publications = publications.get(relative, ())
+    if digest not in known_publications:
+        publications[relative] = (*known_publications, digest)
+    updated = replace(journal, outputs=outputs, publications=publications)
     _save_update_journal(project_path, updated)
     return updated
 
@@ -265,10 +318,13 @@ def _record_update_journal_intents(
         previous = merged.get(relative)
         if previous is not None and previous != digest:
             # The replaced intent may still be the live image (a restore can
-            # record the baseline before its swap).  Keep it provable.
+            # record the baseline before its swap).  Keep it provable, as the
+            # path's most recent recorded output.
             known = outputs.get(relative, ())
-            if previous not in known:
-                outputs[relative] = (*known, previous)
+            outputs[relative] = (
+                *[item for item in known if item != previous],
+                previous,
+            )
         merged[relative] = digest
     if merged == journal.intents and outputs == journal.outputs:
         return journal
@@ -586,17 +642,23 @@ def _read_journal_mapping(path: Path) -> dict[object, object]:
             f"The update journal {path} is not a YAML mapping. "
             "Fix or remove it before updating modules."
         )
-    unknown_keys = set(data) - _TOP_LEVEL_KEYS
+    version = data.get("version")
+    if not _journal_version_supported(version):
+        raise _UpdateJournalError(
+            f"The update journal {path} has an unsupported version "
+            f"{version!r}; expected {_JOURNAL_VERSION!r}."
+        )
+    allowed_keys = (
+        _TOP_LEVEL_KEYS - {"publications", "publications_recorded"}
+        if version == "3"
+        else _TOP_LEVEL_KEYS
+    )
+    unknown_keys = set(data) - allowed_keys
     if unknown_keys:
         raise _UpdateJournalError(
             f"The update journal {path} carries unknown keys: "
             f"{', '.join(sorted(map(str, unknown_keys)))}. Fix or remove it before "
             "updating modules."
-        )
-    if not _journal_version_supported(data.get("version")):
-        raise _UpdateJournalError(
-            f"The update journal {path} has an unsupported version "
-            f"{data.get('version')!r}; expected {_JOURNAL_VERSION!r}."
         )
     return data
 
@@ -604,17 +666,22 @@ def _read_journal_mapping(path: Path) -> dict[object, object]:
 def _journal_phase(data: dict[object, object], path: Path) -> str:
     """Return the journal's validated phase, defaulting for legacy formats."""
     version = data.get("version")
-    if version == _JOURNAL_VERSION:
+    if version in {_JOURNAL_VERSION, "3"}:
         phase = data.get("phase")
         if not isinstance(phase, str) or phase not in _JOURNAL_PHASES:
             raise _UpdateJournalError(
                 f"The update journal {path} records an unknown phase {phase!r}."
             )
         return phase
-    if "phase" in data or "intents" in data:
+    if (
+        "phase" in data
+        or "intents" in data
+        or "publications" in data
+        or "publications_recorded" in data
+    ):
         raise _UpdateJournalError(
-            f"The update journal {path} records phase or intent keys under "
-            f"legacy version {version!r}; fix or remove the journal."
+            f"The update journal {path} records phase, intent or publication "
+            f"keys under legacy version {version!r}; fix or remove the journal."
         )
     return PHASE_PREPARED
 
@@ -742,6 +809,45 @@ def _journal_intents(data: dict[object, object], path: Path) -> dict[str, str]:
     return intents
 
 
+def _journal_publications(
+    data: dict[object, object], path: Path
+) -> tuple[dict[str, tuple[str, ...]], bool]:
+    """Return validated publication receipts and whether they were recorded."""
+    if data.get("version") != _JOURNAL_VERSION:
+        return {}, False
+    recorded_flag = data.get("publications_recorded", True)
+    if not isinstance(recorded_flag, bool):
+        raise _UpdateJournalError(
+            f"The update journal {path} records an invalid publications_recorded flag."
+        )
+    raw_publications = data.get("publications", {})
+    if not isinstance(raw_publications, dict):
+        raise _UpdateJournalError(
+            f"The update journal {path} records an invalid publications section."
+        )
+    publications: dict[str, tuple[str, ...]] = {}
+    for relative, raw_digests in raw_publications.items():
+        if not _is_project_relative_path(relative):
+            raise _UpdateJournalError(
+                f"The update journal {path} records an invalid publication path."
+            )
+        if not isinstance(raw_digests, list) or not raw_digests:
+            raise _UpdateJournalError(
+                f"The update journal {path} records no publication digest "
+                f"for {relative!r}."
+            )
+        digests: list[str] = []
+        for digest in raw_digests:
+            if not isinstance(digest, str) or not _DIGEST_PATTERN.fullmatch(digest):
+                raise _UpdateJournalError(
+                    f"The update journal {path} records an invalid published "
+                    f"image for {relative!r}."
+                )
+            digests.append(digest)
+        publications[relative] = tuple(digests)
+    return publications, recorded_flag
+
+
 def _load_update_journal(project_path: Path) -> _UpdateJournal | None:
     """Load and validate the journal, returning ``None`` when absent.
 
@@ -756,7 +862,7 @@ def _load_update_journal(project_path: Path) -> _UpdateJournal | None:
         return None
     transaction_id, pre_update_head, started_at = _journal_identity(data, path)
     state_intent = data.get("state_intent")
-    if data.get("version") == _JOURNAL_VERSION:
+    if data.get("version") in {_JOURNAL_VERSION, "3"}:
         if state_intent is not None and (
             not isinstance(state_intent, str)
             or not _DIGEST_PATTERN.fullmatch(state_intent)
@@ -769,6 +875,7 @@ def _load_update_journal(project_path: Path) -> _UpdateJournal | None:
             f"The update journal {path} records a state intent under legacy "
             f"version {data.get('version')!r}; fix or remove the journal."
         )
+    publications, publications_recorded = _journal_publications(data, path)
     return _UpdateJournal(
         transaction_id=transaction_id,
         pre_update_head=pre_update_head,
@@ -778,6 +885,8 @@ def _load_update_journal(project_path: Path) -> _UpdateJournal | None:
         phase=_journal_phase(data, path),
         intents=_journal_intents(data, path),
         state_intent=state_intent if isinstance(state_intent, str) else None,
+        publications=publications,
+        publications_recorded=publications_recorded,
     )
 
 

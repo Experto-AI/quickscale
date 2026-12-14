@@ -78,14 +78,13 @@ one bullet per path. Removing a value here withdraws the keep.
 
 - Keep `sa201-throttling` in `quickscale_cli/tests/test_apply_recovery_intent.py`.
 
-- Keep `sa282-backups-pg18-tooling`, `sa334-5-generated-email-fallback`,
-  `sa334a-request-only-shell-routes` in
+- Keep `sa282-backups-pg18-tooling` in
   `quickscale_cli/tests/test_contract_adoption_acceptance_probe.py`.
 
 - Keep `sa192-shared-design`, `sa200-proxy-trust`, `sa201-throttling`,
   `sa206-runtime-settings-facade`, `sa208-provider-id-classification`,
   `sa209-stripe-webhook-version`, `sa221-orgs-check-id`, `sa258-managed-urlconf`,
-  `sa262-social-resolution-marker`, `sa282-backups-pg18-tooling`, `sa282-social-public-pages`,
+  `sa282-backups-pg18-tooling`, `sa282-social-public-pages`,
   `sa286-managed-ci-environment`, `sa289-theme-one-error-parser-v2`, `sa320c-project-blocks`,
   `sa321`, `sa321-production-deploy-contract`, `sa334-5-generated-email-fallback`,
   `sa334a-request-only-shell-routes`, `sa334b-read-only-admin-union`, `sa365-tailwind4-theme`,

@@ -43,7 +43,11 @@ restores without resurrecting the organization.
 A restore writes the replay-pending marker immediately before the destructive `pg_restore` and
 clears it only after every recorded purge is re-applied. A validation-only `pg_restore --list`
 that fails writes no marker for that attempt and leaves any existing marker untouched. The marker
-is the durable signal for every outcome:
+is the durable signal for every outcome. While it is set, an orgs-enabled serving process answers
+`503` with a maintenance page to its pages and to `/ready/` (and to any request whose marker state
+cannot be read), keeps `/healthcheck/` independent, and resumes serving on the next request after
+the marker clears — admission does not replace the deploy gate or the exclusive-maintenance drain
+below:
 
 - **Rolled back.** The server aborts the transaction (a dump error or a failed statement) and
   `pg_restore` exits non-zero. `--single-transaction` undoes the archive application, but the
@@ -436,8 +440,10 @@ during the window.
 
 1. Announce the window in the change record and name the restore operator and rollback owner.
 2. Scale the Railway web service to zero replicas, or stop the serving process. Keep it down
-   through the whole window; a deployment readiness probe does not detect a replay marker, and a
-   running process is not re-checked when the restore finishes.
+   through the whole window: exclusive maintenance must stop every writer, which live serving
+   admission cannot do. An orgs-enabled process left running answers `503` to pages and `/ready/`
+   while the replay marker is set (`/healthcheck/` stays independent) and resumes on the next
+   request after the marker clears, but that admission never substitutes for this drain.
 3. Suspend the external scheduler entries for `quickscale_backups_create --trigger scheduled`
    and `quickscale_backups_prune --trigger scheduled` before checking sessions, so no scheduled
    job can start behind the check.
@@ -746,7 +752,10 @@ ambiguous or the attempt chain is unresolved.
 An ambiguous commit, a committed-then-stopped attempt or a failed replay keeps deployment
 blocked. Keep traffic and jobs off, keep the marker, and follow [Interrupted or failed
 restore](#interrupted-or-failed-restore). Do not resume the application before the marker is
-clear; the deployment gate is not re-evaluated for a process that is still running.
+clear. While the marker is set a running orgs process answers `503` to pages and `/ready/`
+(`/healthcheck/` independent) and resumes serving on the next request after clearance, but in an
+M5 window that automatic resumption does not authorize resuming traffic: the verified-finalization
+and completed-rollback steps above still govern resumption.
 
 ### Rehearse both paths on a disposable target
 

@@ -593,7 +593,9 @@ log.
   stale-while-revalidate=86400` only to a 200 GET or HEAD response for an anonymous request with
   no session cookie, no pending messages, no htmx request, no CSRF-token use, no cookie set by
   the response, and a path outside `/orgs/` and the app area (`/accounts/`, `/admin/`,
-  `/dashboard/`, `/profile/`, `/settings/`); every other response sends `private, no-store`.
+  `/dashboard/`, `/profile/`, `/settings/`); every other response sends `private, no-store`,
+  including a response that carries an explicit `no-cache`, `private` or `no-store` header of
+  its own.
 - ❌ A CSRF-form page marked public, or per-user content (user menu, messages, CSRF token) in a
   response marked cacheable.
 
@@ -630,10 +632,15 @@ HTML is the page".
 - ✅ Same-page fragments use the page URL and a `{% partialdef %}`; shared or lazy fragments get
   their own sub-path URL named `qs_<module>:<thing>_fragment`, which redirects non-htmx requests to
   its parent page. History-restore requests (`HX-History-Restore-Request`) always get the full
-  page. A fragment response is never public-cached: it sends `Vary: HX-Request`, and the public
-  caching helper keeps every htmx request `private, no-store`. A full-page response that varies on
-  `HX-Request` sends the same header; its non-htmx response carries the public header when the
-  view is marked.
+  page. A fragment response is never public-cached: it sends
+  `Vary: HX-Request, HX-History-Restore-Request` — every request field that selects between the
+  fragment and the full page — and the public caching helper keeps every htmx request
+  `private, no-store`. A full-page response from the same helper sends the same header; its
+  non-htmx response carries the public header when the view is marked and the response is
+  eligible under the caching rule above (an explicit `no-cache` response stays
+  `private, no-store`). A caller that renders its own plain branch keeps `Vary: HX-Request` on
+  that branch alone: a history-restore request is an htmx request, so it reaches the fragment
+  helper and receives both fields.
 - ✅ `hx-push-url="true"` only for shareable state (filters, search, pagination, real tabs), whose
   URLs return the full page when loaded directly; `hx-replace-url` only for live-typing inputs.
 - ❌ `HX-Location`; `HX-Trigger` + JS toasts for messages; redirecting a logged-in user to login

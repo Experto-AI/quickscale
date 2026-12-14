@@ -28,6 +28,7 @@ class TestOrgsManifestAdapter:
         assert isinstance(spec, ModuleWiringSpec)
         assert spec.apps == ("rest_framework", "quickscale_modules_orgs")
         assert spec.middleware == (
+            "quickscale_modules_orgs.middleware.RestoreMaintenanceMiddleware",
             "quickscale_modules_orgs.middleware.TenantMiddleware",
         )
         assert spec.settings == {
@@ -83,6 +84,7 @@ class TestOrgsManifestAdapter:
         assert spec.pre_home_url_includes == ()
         assert spec.url_includes == ()
         assert spec.middleware == (
+            "quickscale_modules_orgs.middleware.RestoreMaintenanceMiddleware",
             "quickscale_modules_orgs.middleware.TenantMiddleware",
         )
 

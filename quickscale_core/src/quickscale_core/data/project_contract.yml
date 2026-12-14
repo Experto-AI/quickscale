@@ -116,6 +116,32 @@
 # runtime surfaces may carry the pin-proven `package` step for the core part
 # plus one `manual` step per changed module; the module coverage rule still
 # requires each changed module's non-optional evidence.
+# The direct-upgrade floor is the oldest recorded `project_contract` a
+# project may carry into a direct upgrade with the running release: the
+# migrated 0.90.0 baseline, whose two site shapes are proven to take a
+# sealed update to the running release.
+# A project recorded below the floor stops before mutation with the
+# intermediate-path instruction instead of a step list on every flag
+# form: reach the floor first (adopt the 0.90.0 release's contract
+# steps with that release's CLI, or the maintainer website-migration
+# route for an older donor), then direct-upgrade.
+# For a project at or after the floor, steps whose `minimum` is below the
+# floor retire as active predicates: they are no longer behind, pending,
+# recorded against, or re-verified, so a superseded check can neither
+# authorize a stale implementation nor raise false drift. Their entries
+# stay declared below and recorded ids stay readable, so historical
+# evidence is preserved; retirement changes applicability, never an id
+# or a step body. Module `contract_vintage` steps keep their own
+# id-based enforcement and are not governed by this floor.
+#
+# A new `manual` step must state its reason in its title and adoption
+# steps: which user-owned target must change and why the change cannot
+# ride the installed package pin (`package`) or record automatically
+# (`informational`). The loader already refuses a manual step without a
+# verifiable `content_check` and a non-empty adoption-step list; the
+# reason is the operator-facing justification for asking them to edit a
+# file QuickScale does not own.
+direct_upgrade_floor: "0.90.0"
 runtime_watch_since: "0.89.0"
 step_classes_since: "0.90.0"
 runtime_adoption_since: "0.90.0"
@@ -2742,3 +2768,28 @@ steps:
     title: "Adopt CRM nested-note object validation"
     adoption_steps:
       - "Update the embedded crm module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: posting a non-object JSON body to a contact or deal nested note route now returns the normal validation error before anything is written instead of a server error, while object bodies still create the note under the URL parent and its organization; the URL parent and tenant scope are unchanged. The check reads the shipped CRM views module, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
+
+  - id: billing-pricing-public-metadata
+    class: manual
+    content_check:
+      requires_modules: [billing]
+      targets:
+        - path: "modules/billing/src/quickscale_modules_billing/views.py"
+          contains: "PublicPageMixin"
+    minimum: "0.91.0"
+    title: "Adopt the Billing pricing page's public metadata"
+    adoption_steps:
+      - "Update the embedded billing module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the public pricing page is classified public and supplies canonical metadata (title, description and absolute canonical URL) through the shared seo builder, so it renders indexable head metadata instead of the title-only noindex fallback, and a classified public page that supplies no metadata object fails instead of guessing. The check reads the shipped billing views module, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
+
+  - id: orgs-restore-maintenance-guard
+    class: manual
+    content_check:
+      requires_modules: [orgs]
+      targets:
+        - path: "modules/orgs/src/quickscale_modules_orgs/middleware.py"
+          contains: "RestoreMaintenanceMiddleware"
+    minimum: "0.91.0"
+    title: "Adopt the orgs restore-maintenance guard"
+    adoption_steps:
+      - "Update the embedded orgs module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: while a database restore's replay marker is set — or its state cannot be read — the shipped middleware answers 503 with a maintenance page on pages and `/ready/`, keeps `/healthcheck/` independent, and resumes serving on the next request after the marker clears. The check reads the shipped orgs middleware module, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed for the guard itself and no data migration runs; a plain module update is never refused for want of a test-file edit."
+      - "Adapt the generated performance budgets to the guard's one marker read per request: copy the current `tests/test_performance_budgets.py` when the project keeps that scaffold suite, or apply the same adjustment wherever the project's own public-page budgets live — when orgs is installed each budget allows one additional query (the anonymous login budget becomes 1 instead of 0) and without orgs the budgets are unchanged. Test-only: no project runtime behavior changes, and this adaptation is not a prerequisite for the module update above."

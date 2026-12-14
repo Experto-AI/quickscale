@@ -359,6 +359,8 @@ def _bind_fresh_intent(
     intent: _apply.ApplyIntent,
     *,
     first_provision: bool | None = None,
+    railway_deploy_submitted_at: str | None = None,
+    railway_deploy_tracking_format: int | None = None,
 ) -> None:
     """Write a fresh recovery ledger bound to *intent* before step 1.
 
@@ -369,6 +371,9 @@ def _bind_fresh_intent(
     intent so a later resume keeps the first-start Docker volume guard.  An
     explicit ``--discard-recovery`` carries the previous ledger's marker
     forward: discarding the pointer does not complete the first provisioning.
+    An unresolved Railway deploy submission marker likewise survives a
+    discard rebind, so the fresh run reconciles it before step 14 can
+    submit again.
     """
     if first_provision is None:
         first_provision = getattr(ctx, "had_existing_state", False) is not True
@@ -376,6 +381,12 @@ def _bind_fresh_intent(
         ctx.output_path,
         intent.to_record(),
         first_provision=first_provision,
+        railway_deploy_submitted_at=railway_deploy_submitted_at,
+        railway_deploy_tracking_format=(
+            1
+            if railway_deploy_tracking_format is None
+            else railway_deploy_tracking_format
+        ),
     ):
         _abort(
             "Failed to record the apply intent",
@@ -398,7 +409,9 @@ def _discard_and_rebind(
     re-verification over reusing uncertain completed work.  A first-provision
     marker survives the discard, and a legacy record without one takes the
     guarded first-provision path: an applied snapshot alone does not prove
-    Docker provisioning completed.
+    Docker provisioning completed.  An unresolved Railway deploy submission
+    marker also survives, so the fresh run proves or refuses that submission
+    before step 14 submits anything.
     """
     _bind_fresh_intent(
         ctx,
@@ -406,6 +419,12 @@ def _discard_and_rebind(
         first_provision=(previous.first_provision is not False)
         if previous is not None
         else None,
+        railway_deploy_submitted_at=(
+            previous.railway_deploy_submitted_at if previous is not None else None
+        ),
+        railway_deploy_tracking_format=(
+            previous.railway_deploy_tracking_format if previous is not None else None
+        ),
     )
     click.secho(
         "\n⚠️  Discarding the recorded apply recovery; running a fresh apply "

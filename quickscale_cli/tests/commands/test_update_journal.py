@@ -2075,18 +2075,33 @@ def test_journal_round_trip_and_closed_schema(tmp_path: Path) -> None:
     recorded = journal._load_update_journal(tmp_path)
     assert recorded is not None
     assert recorded.intents == {"poetry.lock": digest}
+    assert recorded.publications == {}
+    assert recorded.publications_recorded is True
+
+    journal._record_update_journal_publication(tmp_path, "poetry.lock", digest)
+    recorded = journal._load_update_journal(tmp_path)
+    assert recorded is not None
+    assert recorded.publications == {"poetry.lock": (digest,)}
+    assert recorded.outputs == {"pyproject.toml": (digest,), "poetry.lock": (digest,)}
 
     payload = yaml.safe_load(journal._update_journal_path(tmp_path).read_text())
-    assert payload["version"] == "3"
+    assert payload["version"] == "4"
     assert payload["phase"] == journal.PHASE_PREPARED
-    assert payload["outputs"] == {"pyproject.toml": [digest]}
+    assert payload["outputs"] == {
+        "poetry.lock": [digest],
+        "pyproject.toml": [digest],
+    }
     assert payload["intents"] == {"poetry.lock": digest}
+    assert payload["publications"] == {"poetry.lock": [digest]}
+    assert payload["publications_recorded"] is True
 
     legacy = dict(payload)
     legacy["version"] = "2"
     legacy.pop("phase")
     legacy.pop("intents")
     legacy.pop("state_intent", None)
+    legacy.pop("publications")
+    legacy.pop("publications_recorded")
     journal._update_journal_path(tmp_path).write_text(yaml.safe_dump(legacy))
     loaded = journal._load_update_journal(tmp_path)
     assert loaded is not None
@@ -2645,6 +2660,8 @@ def test_legacy_journal_clears_only_through_the_complete_proof(
     payload.pop("intents")
     payload.pop("outputs")
     payload.pop("state_intent", None)
+    payload.pop("publications")
+    payload.pop("publications_recorded")
     journal._update_journal_path(project).write_text(yaml.safe_dump(payload))
 
     with (
@@ -2700,6 +2717,8 @@ def test_legacy_journal_refuses_a_later_committed_state_change(
     payload.pop("intents")
     payload.pop("outputs")
     payload.pop("state_intent", None)
+    payload.pop("publications")
+    payload.pop("publications_recorded")
     journal._update_journal_path(project).write_text(yaml.safe_dump(payload))
 
     with (
@@ -4160,6 +4179,7 @@ def test_public_retry_after_wheel_publication_completes_the_repin(
     assert baseline_wheel in pyproject_path.read_text()
 
     monkeypatch.delenv("QS_LOCAL_WHEELHOUSE")
+    monkeypatch.setattr(sys, "prefix", str(tmp_path / "empty-prefix"))
     with (
         patch.object(_module_update, "_MODULE_UPDATE_REMOTE", str(remote)),
         patch(
@@ -4332,6 +4352,7 @@ def test_public_retry_after_set_staging_keeps_wheels_out_of_rollback(
     assert candidate_wheel in staged
 
     monkeypatch.delenv("QS_LOCAL_WHEELHOUSE")
+    monkeypatch.setattr(sys, "prefix", str(tmp_path / "empty-prefix"))
     with ExitStack() as stack:
         for patcher in patches:
             stack.enter_context(patcher)
@@ -4421,6 +4442,8 @@ def test_unreproduced_journal_wheels_ignores_unchanged_preimage(
         pre_update_head=_git(project, "rev-parse", "HEAD"),
         outputs={},
         intents={relative: journal._digest_bytes(b"candidate")},
+        publications={},
+        publications_recorded=True,
     )
     monkeypatch.delenv("QS_LOCAL_WHEELHOUSE", raising=False)
     monkeypatch.setattr(sys, "prefix", str(tmp_path / "empty-prefix"))
@@ -4556,3 +4579,276 @@ def test_unreproduced_journal_wheels_ignores_unpublished_intent(
         _module_update_wheel_cache._unreproduced_journal_wheels(tmp_path, intent_only)
         == []
     )
+
+
+def test_unreproduced_journal_wheels_rejects_a_superseded_intent_wheel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A superseded intent's wheel never reproduces the live publication."""
+    name = "quickscale_core-0.90.0-py3-none-any.whl"
+    relative = f".quickscale/wheels/{name}"
+    superseded = b"superseded candidate\n"
+    published = b"published candidate\n"
+    # The first publication is a recorded output and the second replaced
+    # its intent; both digests stay in the journal as history.
+    recorded = SimpleNamespace(
+        outputs={
+            relative: (
+                journal._digest_bytes(superseded),
+                journal._digest_bytes(published),
+            )
+        },
+        intents={relative: journal._digest_bytes(published)},
+    )
+    live = tmp_path / ".quickscale" / "wheels" / name
+    live.parent.mkdir(parents=True)
+    live.write_bytes(published)
+
+    wheelhouse = tmp_path / "wheelhouse"
+    wheelhouse.mkdir()
+    (wheelhouse / name).write_bytes(superseded)
+    monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(wheelhouse))
+    monkeypatch.setattr(sys, "prefix", str(tmp_path / "empty-prefix"))
+    assert _module_update_wheel_cache._unreproduced_journal_wheels(
+        tmp_path, recorded
+    ) == [relative]
+
+    (wheelhouse / name).write_bytes(published)
+    assert (
+        _module_update_wheel_cache._unreproduced_journal_wheels(tmp_path, recorded)
+        == []
+    )
+
+
+def test_unreproduced_journal_wheels_requires_a_receipted_baseline_wheel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A baseline-equal wheel with a publication receipt still needs exact reproduction."""
+    project = tmp_path / "project"
+    wheels_dir = project / ".quickscale" / "wheels"
+    wheels_dir.mkdir(parents=True)
+    name = "quickscale_core-0.91.0-py3-none-any.whl"
+    (wheels_dir / name).write_bytes(b"published\n")
+    (project / "pyproject.toml").write_text("pin\n")
+    _git(project, "init", "-q")
+    _git(project, "config", "user.name", "Test User")
+    _git(project, "config", "user.email", "test@example.invalid")
+    _git(project, "add", "-A")
+    _git(project, "commit", "-qm", "baseline")
+    relative = f".quickscale/wheels/{name}"
+    recorded = SimpleNamespace(
+        pre_update_head=_git(project, "rev-parse", "HEAD"),
+        outputs={
+            relative: (
+                journal._digest_bytes(b"superseded\n"),
+                journal._digest_bytes(b"published\n"),
+            )
+        },
+        intents={relative: journal._digest_bytes(b"published\n")},
+    )
+
+    wheelhouse = tmp_path / "wheelhouse"
+    wheelhouse.mkdir()
+    (wheelhouse / name).write_bytes(b"superseded\n")
+    monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(wheelhouse))
+    monkeypatch.setattr(sys, "prefix", str(tmp_path / "empty-prefix"))
+    assert _module_update_wheel_cache._unreproduced_journal_wheels(
+        project, recorded
+    ) == [relative]
+
+    monkeypatch.delenv("QS_LOCAL_WHEELHOUSE")
+    assert _module_update_wheel_cache._unreproduced_journal_wheels(
+        project, recorded
+    ) == [relative]
+
+    (wheelhouse / name).write_bytes(b"published\n")
+    monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(wheelhouse))
+    assert (
+        _module_update_wheel_cache._unreproduced_journal_wheels(project, recorded) == []
+    )
+
+
+def test_unreproduced_journal_wheels_ignores_a_promoted_baseline_intent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A superseded intent promoted to outputs never landed; the baseline needs no wheelhouse."""
+    project = tmp_path / "project"
+    wheels_dir = project / ".quickscale" / "wheels"
+    wheels_dir.mkdir(parents=True)
+    name = "quickscale_core-0.91.0-py3-none-any.whl"
+    (wheels_dir / name).write_bytes(b"baseline\n")
+    (project / "pyproject.toml").write_text("pin\n")
+    _git(project, "init", "-q")
+    _git(project, "config", "user.name", "Test User")
+    _git(project, "config", "user.email", "test@example.invalid")
+    _git(project, "add", "-A")
+    _git(project, "commit", "-qm", "baseline")
+    relative = f".quickscale/wheels/{name}"
+    journal._write_update_journal(
+        project,
+        pre_update_head=_git(project, "rev-parse", "HEAD"),
+        targets=(
+            _ModuleUpdateTarget("auth", CORE_VERSION, "splits/auth-module", "a" * 40),
+        ),
+    )
+    # Neither rename lands: the first intent is superseded before publication,
+    # which promotes its digest into outputs without publishing it.
+    journal._record_update_journal_intents(
+        project, {relative: journal._digest_bytes(b"baseline\n")}
+    )
+    journal._record_update_journal_intents(
+        project, {relative: journal._digest_bytes(b"superseded\n")}
+    )
+    recorded = journal._load_update_journal(project)
+    assert recorded is not None
+    assert recorded.outputs[relative] == (journal._digest_bytes(b"baseline\n"),)
+
+    monkeypatch.delenv("QS_LOCAL_WHEELHOUSE", raising=False)
+    monkeypatch.setattr(sys, "prefix", str(tmp_path / "empty-prefix"))
+    assert (
+        _module_update_wheel_cache._unreproduced_journal_wheels(project, recorded) == []
+    )
+
+
+def test_unreproduced_journal_wheels_requires_exact_after_real_publication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A receipted baseline-equal publication needs its exact wheel, whoever wrote the journal."""
+    project = tmp_path / "project"
+    wheels_dir = project / ".quickscale" / "wheels"
+    wheels_dir.mkdir(parents=True)
+    name = "quickscale_core-0.91.0-py3-none-any.whl"
+    (wheels_dir / name).write_bytes(b"published\n")
+    (project / "pyproject.toml").write_text("pin\n")
+    _git(project, "init", "-q")
+    _git(project, "config", "user.name", "Test User")
+    _git(project, "config", "user.email", "test@example.invalid")
+    _git(project, "add", "-A")
+    _git(project, "commit", "-qm", "baseline")
+    relative = f".quickscale/wheels/{name}"
+    journal._write_update_journal(
+        project,
+        pre_update_head=_git(project, "rev-parse", "HEAD"),
+        targets=(
+            _ModuleUpdateTarget("auth", CORE_VERSION, "splits/auth-module", "a" * 40),
+        ),
+    )
+    journal._record_update_journal_intents(
+        project, {relative: journal._digest_bytes(b"superseded\n")}
+    )
+    journal._record_update_journal_intents(
+        project, {relative: journal._digest_bytes(b"published\n")}
+    )
+    _module_update_finalize._record_dependency_published(
+        project, project / relative, b"published\n"
+    )
+    recorded = journal._load_update_journal(project)
+    assert recorded is not None
+    assert recorded.publications_recorded is True
+    assert recorded.publications[relative] == (journal._digest_bytes(b"published\n"),)
+
+    wheelhouse = tmp_path / "wheelhouse"
+    wheelhouse.mkdir()
+    (wheelhouse / name).write_bytes(b"superseded\n")
+    monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(wheelhouse))
+    monkeypatch.setattr(sys, "prefix", str(tmp_path / "empty-prefix"))
+    assert _module_update_wheel_cache._unreproduced_journal_wheels(
+        project, recorded
+    ) == [relative]
+
+    monkeypatch.delenv("QS_LOCAL_WHEELHOUSE")
+    assert _module_update_wheel_cache._unreproduced_journal_wheels(
+        project, recorded
+    ) == [relative]
+
+    (wheelhouse / name).write_bytes(b"published\n")
+    monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(wheelhouse))
+    assert (
+        _module_update_wheel_cache._unreproduced_journal_wheels(project, recorded) == []
+    )
+
+
+def test_unreproduced_journal_wheels_refuses_an_ambiguous_legacy_baseline_wheel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A v3 journal cannot prove a baseline wheel unpublished, so exact reproduction decides."""
+    project = tmp_path / "project"
+    wheels_dir = project / ".quickscale" / "wheels"
+    wheels_dir.mkdir(parents=True)
+    name = "quickscale_core-0.91.0-py3-none-any.whl"
+    (wheels_dir / name).write_bytes(b"published\n")
+    (project / "pyproject.toml").write_text("pin\n")
+    _git(project, "init", "-q")
+    _git(project, "config", "user.name", "Test User")
+    _git(project, "config", "user.email", "test@example.invalid")
+    _git(project, "add", "-A")
+    _git(project, "commit", "-qm", "baseline")
+    relative = f".quickscale/wheels/{name}"
+    journal._write_update_journal(
+        project,
+        pre_update_head=_git(project, "rev-parse", "HEAD"),
+        targets=(
+            _ModuleUpdateTarget("auth", CORE_VERSION, "splits/auth-module", "a" * 40),
+        ),
+    )
+    # The persisted shape a pre-separation writer left for both the
+    # receipted and the untouched history: outputs in first-seen order.
+    payload = yaml.safe_load(journal._update_journal_path(project).read_text())
+    payload["version"] = "3"
+    payload.pop("publications", None)
+    payload.pop("publications_recorded", None)
+    payload["outputs"] = {
+        relative: [
+            journal._digest_bytes(b"published\n"),
+            journal._digest_bytes(b"superseded\n"),
+        ]
+    }
+    payload["intents"] = {relative: journal._digest_bytes(b"published\n")}
+    journal._update_journal_path(project).write_text(yaml.safe_dump(payload))
+    recorded = journal._load_update_journal(project)
+    assert recorded is not None
+    assert recorded.publications_recorded is False
+
+    wheelhouse = tmp_path / "wheelhouse"
+    wheelhouse.mkdir()
+    (wheelhouse / name).write_bytes(b"superseded\n")
+    monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(wheelhouse))
+    monkeypatch.setattr(sys, "prefix", str(tmp_path / "empty-prefix"))
+    assert _module_update_wheel_cache._unreproduced_journal_wheels(
+        project, recorded
+    ) == [relative]
+
+    monkeypatch.delenv("QS_LOCAL_WHEELHOUSE")
+    assert _module_update_wheel_cache._unreproduced_journal_wheels(
+        project, recorded
+    ) == [relative]
+
+    (wheelhouse / name).write_bytes(b"published\n")
+    monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(wheelhouse))
+    assert (
+        _module_update_wheel_cache._unreproduced_journal_wheels(project, recorded) == []
+    )
+
+
+def test_unreproduced_journal_wheels_rejects_an_unreceipted_live_wheel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only a live wheel the journal receipted can be reproduced."""
+    name = "quickscale_core-0.90.0-py3-none-any.whl"
+    relative = f".quickscale/wheels/{name}"
+    recorded = SimpleNamespace(
+        outputs={relative: (journal._digest_bytes(b"receipted\n"),)},
+        intents={relative: journal._digest_bytes(b"receipted\n")},
+    )
+    live = tmp_path / ".quickscale" / "wheels" / name
+    live.parent.mkdir(parents=True)
+    live.write_bytes(b"unreceipted\n")
+
+    wheelhouse = tmp_path / "wheelhouse"
+    wheelhouse.mkdir()
+    (wheelhouse / name).write_bytes(b"unreceipted\n")
+    monkeypatch.setenv("QS_LOCAL_WHEELHOUSE", str(wheelhouse))
+    monkeypatch.setattr(sys, "prefix", str(tmp_path / "empty-prefix"))
+    assert _module_update_wheel_cache._unreproduced_journal_wheels(
+        tmp_path, recorded
+    ) == [relative]

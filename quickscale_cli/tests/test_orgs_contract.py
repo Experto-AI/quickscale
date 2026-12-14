@@ -70,6 +70,7 @@ def test_orgs_wiring_spec_registers_solo_runtime_surface() -> None:
 
     assert orgs_spec.apps == ("rest_framework", "quickscale_modules_orgs")
     assert orgs_spec.middleware == (
+        "quickscale_modules_orgs.middleware.RestoreMaintenanceMiddleware",
         "quickscale_modules_orgs.middleware.TenantMiddleware",
     )
     assert orgs_spec.settings == {
@@ -113,9 +114,13 @@ def test_orgs_wiring_preserves_auth_contracts_when_both_are_selected() -> None:
 
     assert "quickscale_modules_auth" in apps
     assert "quickscale_modules_orgs" in apps
-    assert middleware.index(
-        "allauth.account.middleware.AccountMiddleware"
-    ) < middleware.index("quickscale_modules_orgs.middleware.TenantMiddleware")
+    assert (
+        middleware.index("allauth.account.middleware.AccountMiddleware")
+        < middleware.index(
+            "quickscale_modules_orgs.middleware.RestoreMaintenanceMiddleware"
+        )
+        < middleware.index("quickscale_modules_orgs.middleware.TenantMiddleware")
+    )
     assert (
         settings["ACCOUNT_ADAPTER"]
         == "quickscale_modules_auth.allauth_adapter.QuickscaleAccountAdapter"

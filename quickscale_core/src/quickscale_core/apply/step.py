@@ -37,9 +37,11 @@ class ApplyStep:
             informational steps).  Currently None for steps 11 and 16.
         apply_action: Short stable descriptor of what the step does.
         resume: Compensating/resume descriptor.  There is no rollback today;
-            all irreversible steps use ``"idempotent-rerun"`` (presence-gated
-            re-execution).  Finalization and display steps use ``"finalize"``
-            and ``"display"`` respectively.
+            irreversible steps use ``"idempotent-rerun"`` (presence-gated
+            re-execution), except step 14, which uses
+            ``"reconcile-before-rerun"``: its remote submission must be
+            proved or refused before any re-execution.  Finalization and
+            display steps use ``"finalize"`` and ``"display"`` respectively.
         reversible: ``False`` for all steps; the full apply pipeline has no
             rollback capability.  Steps 1-14 are tagged explicitly
             irreversible (cross-system side effects); steps 15-16 are
@@ -171,7 +173,7 @@ APPLY_STEPS: tuple[ApplyStep, ...] = (
         step_id="railway deploy",
         failed_step_label="railway deploy",
         apply_action="railway deploy",
-        resume="idempotent-rerun",
+        resume="reconcile-before-rerun",
         reversible=False,
     ),
     ApplyStep(
