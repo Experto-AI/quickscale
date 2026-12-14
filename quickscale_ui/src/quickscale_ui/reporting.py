@@ -7,6 +7,10 @@ Reporting API ``application/reports+json`` format.
 
 The view applies one reporting policy:
 
+* the body is UTF-8 JSON nested at most ``MAX_JSON_DEPTH`` container levels;
+  a deeper or non-UTF-8 body, an unknown kit field and a structured value in a
+  validated field are refused as bad input, while unknown fields in the
+  browser-owned CSP and Reporting API schemas are dropped;
 * the kit's JSON report accepts only its allowlisted fields, and the legacy
   CSP and Reporting API bodies are reduced to their allowlisted fields;
 * every text field is bounded, and URL-bearing fields keep only a
@@ -15,12 +19,16 @@ The view applies one reporting policy:
 * one request logs at most ``MAX_REPORTS_PER_REQUEST`` entries plus one
   summary line for the remainder;
 * a cache-backed per-user (per-IP when anonymous) throttle answers ``429``
-  after ``REPORT_RATE_LIMIT`` requests in ``REPORT_RATE_WINDOW_SECONDS``.
+  after ``REPORT_RATE_LIMIT`` requests in ``REPORT_RATE_WINDOW_SECONDS``; the
+  budget is counted atomically on the Redis cache and, without Redis, with one
+  atomic UPSERT against the kit-owned budget table.
 
 Reports arrive from a browser without a CSRF token, so the view is exempt from
-CSRF protection.  The view stores nothing; a project connects the
-``quickscale_ui.reporting`` logger to its error tracker, and the generated
-project's JSON log formatter applies the same token/query/email redaction.
+CSRF protection.  The view stores no report payload; it keeps only the
+per-client budget counter in Redis or the kit-owned budget table according to
+the selected cache backend.  A project connects the ``quickscale_ui.reporting``
+logger to its error tracker, and the generated project's JSON log formatter
+applies the same token/query/email redaction.
 """
 
 from __future__ import annotations
@@ -29,18 +37,23 @@ import json
 import logging
 import re
 import time
+from datetime import timedelta
 from typing import Any, Final, cast
 from urllib.parse import urlsplit
 
 from django.conf import settings
-from django.core.cache import cache
+from django.core.cache import cache, caches
+from django.core.cache.backends.db import DatabaseCache
 from django.core.exceptions import RequestDataTooBig
+from django.db import connections, router, transaction
 from django.http import HttpRequest, HttpResponse, HttpResponseBadRequest
+from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
 LOGGER_NAME: Final[str] = "quickscale_ui.reporting"
 MAX_REPORT_BYTES: Final[int] = 64 * 1024
+MAX_JSON_DEPTH: Final[int] = 16
 MAX_REPORTS_PER_REQUEST: Final[int] = 10
 MAX_KIND_LENGTH: Final[int] = 64
 MAX_PATH_LENGTH: Final[int] = 500
@@ -162,9 +175,19 @@ def csp_report(request: HttpRequest) -> HttpResponse:
         )
 
     try:
-        payload = json.loads(body)
-    except UnicodeDecodeError, ValueError:
-        # ValueError covers JSONDecodeError and the integer digit limit.
+        text = body.decode("utf-8")
+    except UnicodeDecodeError:
+        return HttpResponseBadRequest("The report body must be UTF-8 JSON.")
+    if _exceeds_json_depth(text, MAX_JSON_DEPTH):
+        return HttpResponseBadRequest(
+            "The report body is nested more deeply than the supported limit."
+        )
+    try:
+        payload = json.loads(text)
+    except ValueError, RecursionError:
+        # ValueError covers JSONDecodeError, invalid UTF-8 and the integer
+        # digit limit; RecursionError covers a decoder that recurses before the
+        # depth bound has rejected the body.
         return HttpResponseBadRequest("The report body is not valid JSON.")
 
     reports = _normalize(content_type, payload)
@@ -187,26 +210,89 @@ def csp_report(request: HttpRequest) -> HttpResponse:
     return response
 
 
+def _exceeds_json_depth(text: str, limit: int) -> bool:
+    """Return whether JSON text nests containers deeper than *limit*.
+
+    Structural brackets are counted before decoding, outside JSON strings, so
+    the bound rejects unsupported nesting before a decoder can recurse.
+    """
+    depth = 0
+    in_string = False
+    escaped = False
+    for character in text:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif character == "\\":
+                escaped = True
+            elif character == '"':
+                in_string = False
+            continue
+        if character == '"':
+            in_string = True
+        elif character in "[{":
+            depth += 1
+            if depth > limit:
+                return True
+        elif character in "]}":
+            depth -= 1
+    return False
+
+
+def _is_scalar(value: Any) -> bool:
+    """Return whether a JSON value is one a report field may carry."""
+    return value is None or isinstance(value, (str, int, float, bool))
+
+
+def _known_fields_are_scalar(
+    report: dict[str, Any],
+    text_fields: tuple[str, ...],
+    int_fields: tuple[str, ...],
+) -> bool:
+    return all(
+        _is_scalar(report[field_name])
+        for field_name in (*text_fields, *int_fields)
+        if field_name in report
+    )
+
+
+def _reporting_entry_is_supported(entry: dict[str, Any]) -> bool:
+    for field_name in ("type", "url"):
+        if field_name in entry and not _is_scalar(entry[field_name]):
+            return False
+    body = entry.get("body")
+    if not isinstance(body, dict):
+        return False
+    return _known_fields_are_scalar(
+        body, _REPORTING_BODY_TEXT_FIELDS, _REPORTING_BODY_INT_FIELDS
+    )
+
+
 def _normalize(content_type: str, payload: Any) -> list[dict[str, Any]] | None:
     """Return the sanitized reports in a supported payload, or ``None``."""
     if content_type == CSP_REPORT_CONTENT_TYPE:
-        if not isinstance(payload, dict) or not isinstance(
-            payload.get("csp-report"), dict
+        if not isinstance(payload, dict):
+            return None
+        report = payload.get("csp-report")
+        if not isinstance(report, dict) or not _known_fields_are_scalar(
+            report, _CSP_TEXT_FIELDS, _CSP_INT_FIELDS
         ):
             return None
-        return [_sanitize_csp_report(cast(dict[str, Any], payload["csp-report"]))]
+        return [_sanitize_csp_report(cast(dict[str, Any], report))]
     if content_type == REPORTING_API_CONTENT_TYPE:
         if not isinstance(payload, list) or not payload:
             return None
         reports: list[dict[str, Any]] = []
         for entry in payload:
-            if not isinstance(entry, dict) or not isinstance(entry.get("body"), dict):
+            if not isinstance(entry, dict) or not _reporting_entry_is_supported(entry):
                 return None
             reports.append(_sanitize_reporting_entry(cast(dict[str, Any], entry)))
         return reports
     if not isinstance(payload, dict) or not isinstance(payload.get("kind"), str):
         return None
     if set(payload) - _KIT_FIELDS:
+        return None
+    if any(not _is_scalar(value) for value in payload.values()):
         return None
     return [_sanitize_kit_report(cast(dict[str, Any], payload))]
 
@@ -353,15 +439,79 @@ def _redact_text(value: Any, limit: int) -> str:
 
 def _is_throttled(request: HttpRequest) -> bool:
     key = _throttle_key(request, time.time())
-    if cache.add(key, 1, timeout=REPORT_RATE_WINDOW_SECONDS * 2):
-        return False
+    return _consume_report_budget(key) > REPORT_RATE_LIMIT
+
+
+def _consume_report_budget(key: str) -> int:
+    """Return the count this request consumed in the key's window.
+
+    The shipped production cache is Redis, whose increment is atomic, or
+    Django's database cache, whose ``incr`` is a non-atomic read then write;
+    the database cache therefore gets one atomic UPSERT against its own table.
+    """
+    backend = caches["default"]
+    if isinstance(backend, DatabaseCache):
+        return _consume_database_report_budget(key)
+    return _consume_cache_report_budget(key)
+
+
+def _consume_cache_report_budget(key: str) -> int:
+    timeout = REPORT_RATE_WINDOW_SECONDS * 2
+    if cache.add(key, 1, timeout=timeout):
+        return 1
     try:
-        count = cache.incr(key)
+        return int(cache.incr(key))
     except ValueError:
         # The key expired between ``add`` and ``incr``; open a fresh window.
-        cache.add(key, 1, timeout=REPORT_RATE_WINDOW_SECONDS * 2)
-        return False
-    return count > REPORT_RATE_LIMIT
+        if cache.add(key, 1, timeout=timeout):
+            return 1
+        return int(cache.incr(key))
+
+
+def _consume_database_report_budget(key: str) -> int:
+    """Increment one database-cache window counter in one atomic statement.
+
+    Django's ``DatabaseCache.incr`` reads then writes, so concurrent workers
+    can lose counts, and its shared table can be culled by unrelated cache
+    writes.  The kit-owned migration table instead makes an ``INSERT ... ON
+    CONFLICT DO UPDATE ... RETURNING`` a single atomic counter update on
+    PostgreSQL and SQLite, after which expired windows are reclaimed.
+    """
+    from quickscale_ui.models import ClientReportBudget
+
+    db = router.db_for_write(ClientReportBudget)
+    connection = connections[db]
+    quote = connection.ops.quote_name
+    table = quote(ClientReportBudget._meta.db_table)
+    key_column = quote("budget_key")
+    count_column = quote("report_count")
+    expires_column = quote("expires_at")
+    now = connection.ops.adapt_datetimefield_value(timezone.now())
+    expires = connection.ops.adapt_datetimefield_value(
+        timezone.now() + timedelta(seconds=REPORT_RATE_WINDOW_SECONDS * 2)
+    )
+    upsert = (
+        f"INSERT INTO {table} "  # noqa: S608 - identifiers come from the model table
+        f"({key_column}, {count_column}, {expires_column}) "
+        "VALUES (%s, %s, %s) "
+        f"ON CONFLICT ({key_column}) DO UPDATE "
+        f"SET {count_column} = CASE WHEN {table}.{expires_column} <= %s THEN 1 "
+        f"ELSE {table}.{count_column} + 1 END, "
+        f"{expires_column} = CASE WHEN {table}.{expires_column} <= %s THEN %s "
+        f"ELSE {table}.{expires_column} END "
+        f"RETURNING {count_column}"
+    )
+    reclaim = (
+        f"DELETE FROM {table} "  # noqa: S608 - identifiers come from the model table
+        f"WHERE {expires_column} <= %s"
+    )
+    with transaction.atomic(using=db), connection.cursor() as cursor:
+        cursor.execute(upsert, [key, 1, expires, now, now, expires])
+        row = cursor.fetchone()
+        cursor.execute(reclaim, [now])
+    if row is None:
+        raise RuntimeError("The database cache did not return a report budget count.")
+    return int(row[0])
 
 
 def _throttle_key(request: HttpRequest, now: float) -> str:
