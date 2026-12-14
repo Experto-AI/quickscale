@@ -198,11 +198,11 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA446 | Pass the backup connection through the backups DR policy | 3 | — | Optional |
 | SA537 | Wire the Stripe portal and confirmed cancellation in Billing | 4 | — | Optional |
 | SA538 | Preserve Billing provider failure classification | 4 | SA537 | Optional |
-| SA539 | Protect media writes when a Blog insert fails | 4 | — | Optional |
+| QST26 | Complete deferred Blog media upload safety controls | 4 | — | Optional |
 | SA540 | Bind Social cache fill to publication generation | 4 | — | Optional |
 | SA541 | Prove disabled provider projections on a configured profile | 4 | — | Optional |
 | SA553 | Bound discarded browser report work | 1 | — | Optional |
-| SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 4 | SA539 | Optional |
+| SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 4 | — | Optional |
 | SA564 | Check post-redirect-get at its shared behavior boundary | 4 | — | Optional |
 | SA567 | Classify Social public pages in both runtime modes | 4 | — | Optional |
 | SA568 | Give account paths one effective owner | 2 | — | Optional |
@@ -241,14 +241,14 @@ a join and reads the merged files.
 | 1 | — | — | SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
 | 2 | — | — | SA568 → QST21 → SA527 → SA536 |
 | 3 | — | — | SA519 → SA523 → SA524 → SA525 → SA445 → SA457 → SA446 |
-| 4 | — | — | SA539 → SA537 → SA538 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 → SA627 → SA628 |
+| 4 | — | — | SA537 → SA538 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 → SA627 → SA628 → QST26 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA553 → SA570 … QST19
 Track 2: — ► — ► SA568 → QST21 … SA536
 Track 3: — ► — ► SA519 → SA523 … SA446
-Track 4: — ► — ► SA539 → SA537 … SA628
+Track 4: — ► — ► SA537 → SA538 … QST26
 Next ready work: SA553 (Track 1), SA568 (Track 2), SA519 (Track 3)
 ```
 
@@ -257,7 +257,7 @@ Next ready work: SA553 (Track 1), SA568 (Track 2), SA519 (Track 3)
 | 1 | SA553 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 2 | SA568 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA519 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 4 | SA539 | in progress in `quickscale-wt-track4` (7 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA537 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 
 ### Audit integration and sizing
@@ -719,17 +719,11 @@ against its integration branch and by inspecting its working tree.
   signature handling or event idempotence.
   **Audit** T `billing-webhook-retry-error-class`. **Dependencies** SA537.
 
-- [ ] **SA539 — Protect media writes when a Blog insert fails. Tier 2-full, Track 4.**
-  After release. **Ownership** Blog upload service and storage allocation boundary. **Scope and
-  acceptance** Use the generated object identity and compensate only a definitely failed insertion.
-  Prove concurrent or pre-existing objects survive and retry remains safe.
-  **Audit** T `blog-upload-orphan-on-row-save`. **Dependencies** none.
-  Compensate only when the allocated identity is owned by the failed attempt and
-  no durable or competing row can reference it. Retain ambiguous objects and cover a shared
-  or pre-existing object in the failure regression.
-  **Progress:** checkpoint `aad3e55aee1499e59bdac302ddf037788bc737d1` on `wt-track4` (detached HEAD), not merged, green (focused blog/storage suites on the checkpoint code tree; roadmap check-ids red: ticket-ID thread labels in blog tests). Two delivery cycles ended without a clean round, so per **Review convergence** the next dispatch is user triage of the closure criteria below (keep, defer or drop each) before any new review cycle; a recorded triage restarts the count with one allowed cycle.
-  **Closure criteria — Slice A (first):** thread labels use behavior names and `check-ids` passes; extracting the store phase brings `create_blog_media_asset_from_request` below CC 21 without weakening controls; only proven no-overwrite write implementations are admitted (exact filesystem exclusive create or explicit guarantee, sized for conditional put); the blog adoption witness independently rejects the earlier unsafe blog copy with Storage absent; the lock-loss control binds the paused final key's lock hash to the terminated PID. **Slice B (depends on A):** the shared backend preserves configured multipart thresholds and unknown-length managed streaming while blog writes stay conditional (SDK-boundary tests for both paths); compensation delete is bound to a versioned incarnation or retained when unprovable, with an identical-content lost-reply/lock-loss control reloading the competitor row; a filesystem collision at the field limit creates no alternate object and never deletes when lock/reference checks cannot complete. Texts (contract, audit, CHANGELOG) reconciled to the final behavior. **Sizing (remaining):** Tier 2-full for each slice (re-review of `6a2bd9c63..checkpoint` plus the edits above). **Files — A:** `quickscale_modules/blog/src/quickscale_modules_blog/services.py`, `quickscale_modules/blog/tests/test_services.py`, `quickscale_core/src/quickscale_core/data/project_contract.yml`. **B:** `quickscale_modules/storage/src/quickscale_modules_storage/_backends.py`, `quickscale_modules/storage/tests/test_manifest_adapter.py`, blog services/tests above.
-  **Resume:** Read `git log -1 aad3e55aee1499e59bdac302ddf037788bc737d1` first. The next delivery reviews `6a2bd9c6309eb4f9a132f3b454fc33305731c13c..HEAD` as one delta, checkpoint included, only after triage is recorded in this body.
+- [x] **SA539 — Protect media writes when a Blog insert fails. Tier 2-full, Track 4.**
+
+- [ ] **QST26 — Complete deferred Blog media upload safety controls. Tier 2-full, Track 4.**
+  After release. **Ownership** Blog upload service, storage allocation boundary and their failure controls. **Scope and acceptance** Retire the items deferred from SA539: bind the lock-loss control's paused final-key lock hash to the terminated PID; bind a compensation delete to a versioned incarnation or retain when unversioned or unprovable, with an identical-content lost-reply/lock-loss control reloading the competitor row; and prevent a filesystem collision at the field length limit from creating an alternate object while keeping the no-delete rule when lock or reference checks cannot complete. **Audit** T `blog-upload-orphan-on-row-save`. **Dependencies** none.
+  **Files** `quickscale_modules/blog/src/quickscale_modules_blog/services.py`, `quickscale_modules/blog/tests/test_services.py`, `quickscale_modules/storage/src/quickscale_modules_storage/_backends.py`, `quickscale_modules/storage/tests/test_manifest_adapter.py`, `quickscale_core/src/quickscale_core/data/project_contract.yml`.
 
 - [ ] **SA540 — Bind Social cache fill to publication generation. Tier 2-full, Track 4.**
   After release. **Ownership** Social service cache and model invalidation boundary. **Scope and
@@ -752,7 +746,7 @@ against its integration branch and by inspecting its working tree.
   After release. **Ownership** Blog taxonomy routes and links. **Scope and acceptance** Use full
   navigation where current partial swaps cannot update the complete head through the shared
   contract. Prove JS-on, JS-off and history loads agree with direct load.
-  **Audit** T `blog-taxonomy-navigation-head`. **Dependencies** SA539.
+  **Audit** T `blog-taxonomy-navigation-head`. **Dependencies** none.
 
 - [ ] **SA564 — Check post-redirect-get at its shared behavior boundary. Tier 2-full, Track 4.**
   After release. **Ownership** module convention tests and successful HTML POST cases. **Scope and

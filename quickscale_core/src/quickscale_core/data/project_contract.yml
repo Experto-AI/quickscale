@@ -2782,6 +2782,34 @@ steps:
     adoption_steps:
       - "Update the embedded billing module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the public pricing page is classified public and supplies canonical metadata (title, description and absolute canonical URL) through the shared seo builder, so it renders indexable head metadata instead of the title-only noindex fallback, and a classified public page that supplies no metadata object fails instead of guessing. The check reads the shipped billing views module, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
 
+  - id: blog-media-insert-compensation-v3
+    class: manual
+    content_check:
+      requires_modules: [blog]
+      targets:
+        - path: "modules/blog/src/quickscale_modules_blog/services.py"
+          contains: "get_available_name"
+        - path: "modules/blog/src/quickscale_modules_blog/services.py"
+          contains: "DataError"
+        - path: "modules/blog/src/quickscale_modules_blog/services.py"
+          contains: "_storage_write_cannot_overwrite"
+    minimum: "0.91.0"
+    title: "Adopt protected Blog media writes on insert failure"
+    adoption_steps:
+      - "Update the embedded blog module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: when the active storage backend explicitly guarantees no-overwrite (the stock filesystem backend with exclusive create), a media upload derives its final storage key with the backend allocator, claims the candidate and final keys under key locks, refuses a final key that already holds an object before writing, writes exactly that key as in-memory content, and when the row insert definitely fails after the object was stored it re-takes the key locks and deletes exactly that stored object only while no media-asset or post row references the name and the backend's no-overwrite guarantee proves the object is this attempt's own; an unknown commit outcome, a storage write that never returned a name, a failed or incomplete lock or reference check, and any backend that does not explicitly guarantee no-overwrite (such as the S3 backend) retain the object, so a retry can store a fresh object when its allocation yields a vacant key; backends without that guarantee upload through the ordinary field-save path and retain their object when the insert fails; cleanup is best-effort (a failed delete is logged and the object retained for manual cleanup). The check reads the shipped blog services module for these behavior markers. No project-side file edit is needed and no data migration runs."
+
+  - id: storage-unconditional-upload-path-v2
+    class: manual
+    content_check:
+      requires_modules: [storage]
+      targets:
+        - path: "modules/storage/src/quickscale_modules_storage/_backends.py"
+          contains: "from storages.utils import clean_name"
+    minimum: "0.91.0"
+    title: "Adopt storage uploads without conditional put or overwrite guarantees"
+    adoption_steps:
+      - "Update the embedded storage module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the shared storage backend keeps its existing upload path — `UniqueKeyS3Storage` allocates a unique key per save and writes through the stock managed transfer, with no conditional-put headers, no incarnation tracking, and no `guarantees_no_overwrite` claim — so every module uploads as before and Blog media uploads on S3 retain the stored object when the row insert fails. The check reads the shipped storage backends module for the stock upload path, so a stale embedded copy that carries conditional-put changes leaves the step outstanding. No project-side file edit is needed and no data migration runs."
+
   - id: orgs-restore-maintenance-guard
     class: manual
     content_check:
