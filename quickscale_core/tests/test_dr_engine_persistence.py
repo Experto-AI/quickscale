@@ -45,6 +45,7 @@ from quickscale_core.dr_engine.persistence import (
     iter_expired_snapshots,
     iter_expired_unlinked_artifacts,
     load_default_policy,
+    record_artifact_validation,
     refresh_snapshot,
     register_backup_persistence,
     resolve_admin_uploaded_restore_artifact,
@@ -276,6 +277,17 @@ class TestUnregisteredProviderFailHard(TestSharedFixture):
         with pytest.raises(BackupConfigurationError, match="not configured"):
             save_artifact(MagicMock(), update_fields=["status"])
 
+    def test_record_artifact_validation_unregistered(self) -> None:
+        with pytest.raises(BackupConfigurationError, match="not configured"):
+            record_artifact_validation(
+                MagicMock(),
+                status="validated",
+                validated_at=datetime.now(timezone.utc),
+                validation_notes="",
+                expected_status="ready",
+                expected_restore_started_at=None,
+            )
+
     def test_update_artifact_after_restore_unregistered(self) -> None:
         with pytest.raises(BackupConfigurationError, match="not configured"):
             update_artifact_after_restore(
@@ -362,6 +374,29 @@ class TestProviderDelegation(TestSharedFixture):
         save_artifact(mock_art, update_fields=["status", "updated_at"])
         artifact_prov.save_artifact.assert_called_once_with(
             mock_art, ["status", "updated_at"]
+        )
+
+    def test_record_artifact_validation_delegates(
+        self, registered_providers: tuple[MagicMock, MagicMock]
+    ) -> None:
+        artifact_prov, _ = registered_providers
+        mock_art = MagicMock()
+        validated_at = datetime.now(timezone.utc)
+        record_artifact_validation(
+            mock_art,
+            status="validated",
+            validated_at=validated_at,
+            validation_notes="checksum verified",
+            expected_status="ready",
+            expected_restore_started_at=None,
+        )
+        artifact_prov.record_artifact_validation.assert_called_once_with(
+            mock_art,
+            status="validated",
+            validated_at=validated_at,
+            validation_notes="checksum verified",
+            expected_status="ready",
+            expected_restore_started_at=None,
         )
 
     def test_update_artifact_after_restore_delegates(

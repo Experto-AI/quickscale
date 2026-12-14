@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import subprocess
 import traceback
+from datetime import datetime, timezone
 from io import StringIO
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -24,6 +25,8 @@ from quickscale_modules_backups.management.commands.quickscale_backups_restore i
     Command as RestoreCommand,
 )
 from quickscale_modules_backups.models import BackupArtifact
+
+_CLAIMED_AT = datetime(2026, 12, 14, 12, 0, tzinfo=timezone.utc)
 
 
 @pytest.mark.django_db
@@ -341,6 +344,11 @@ class TestBackupsRestoreCommand:
                 stderr=StringIO(),
             )
 
+        postgresql_backup_artifact.refresh_from_db()
+        assert postgresql_backup_artifact.status == BackupArtifact.Status.READY
+        assert postgresql_backup_artifact.restore_started_at is None
+        assert postgresql_backup_artifact.restore_error == ""
+
     @override_settings(DEBUG=False)
     def test_command_records_the_gate_refusal_on_a_restoring_artifact(
         self,
@@ -350,9 +358,15 @@ class TestBackupsRestoreCommand:
         """A dispatched child that hits the gate records its authored refusal."""
         monkeypatch.delenv("QS_BACKUPS_ALLOW_RESTORE", raising=False)
         postgresql_backup_artifact.status = BackupArtifact.Status.RESTORING
+        postgresql_backup_artifact.restore_started_at = _CLAIMED_AT
         postgresql_backup_artifact.restore_error = ""
         postgresql_backup_artifact.save(
-            update_fields=["status", "restore_error", "updated_at"]
+            update_fields=[
+                "status",
+                "restore_started_at",
+                "restore_error",
+                "updated_at",
+            ]
         )
         adapter = MagicMock()
 
@@ -369,6 +383,8 @@ class TestBackupsRestoreCommand:
                     str(postgresql_backup_artifact.pk),
                     "--confirm",
                     postgresql_backup_artifact.filename,
+                    "--claim-started-at",
+                    _CLAIMED_AT.isoformat(),
                     stdout=StringIO(),
                     stderr=StringIO(),
                 )
@@ -376,7 +392,52 @@ class TestBackupsRestoreCommand:
         adapter.assert_not_called()
         postgresql_backup_artifact.refresh_from_db()
         assert postgresql_backup_artifact.status == BackupArtifact.Status.FAILED
+        assert postgresql_backup_artifact.restore_started_at == _CLAIMED_AT
         assert postgresql_backup_artifact.restore_error == str(caught.value)
+
+    @override_settings(DEBUG=False)
+    def test_ordinary_cli_gate_refusal_leaves_claimed_artifact_unchanged(
+        self,
+        postgresql_backup_artifact: BackupArtifact,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """An ordinary CLI call has no lifecycle ownership and records nothing."""
+        monkeypatch.delenv("QS_BACKUPS_ALLOW_RESTORE", raising=False)
+        postgresql_backup_artifact.status = BackupArtifact.Status.RESTORING
+        postgresql_backup_artifact.restore_started_at = _CLAIMED_AT
+        postgresql_backup_artifact.restore_error = "active claim error"
+        postgresql_backup_artifact.save(
+            update_fields=[
+                "status",
+                "restore_started_at",
+                "restore_error",
+                "updated_at",
+            ]
+        )
+        adapter = MagicMock()
+
+        with patch.dict(
+            "quickscale_core.runtime.ADAPTER_FUNCTIONS",
+            {"restore_backup": adapter},
+        ):
+            with pytest.raises(
+                CommandError,
+                match="QS_BACKUPS_ALLOW_RESTORE=true",
+            ):
+                call_command(
+                    "quickscale_backups_restore",
+                    str(postgresql_backup_artifact.pk),
+                    "--confirm",
+                    postgresql_backup_artifact.filename,
+                    stdout=StringIO(),
+                    stderr=StringIO(),
+                )
+
+        adapter.assert_not_called()
+        postgresql_backup_artifact.refresh_from_db()
+        assert postgresql_backup_artifact.status == BackupArtifact.Status.RESTORING
+        assert postgresql_backup_artifact.restore_started_at == _CLAIMED_AT
+        assert postgresql_backup_artifact.restore_error == "active claim error"
 
     @override_settings(DEBUG=False)
     def test_command_passes_the_environment_gate_to_the_adapter(
@@ -403,6 +464,53 @@ class TestBackupsRestoreCommand:
             )
 
         assert mock_restore.call_args.kwargs["allow_restore"] is True
+
+    def test_owned_child_records_start_transition_on_matching_claim(
+        self,
+        postgresql_backup_artifact: BackupArtifact,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The exact dispatched claim records start without changing the claim."""
+        monkeypatch.setenv("QS_BACKUPS_ALLOW_RESTORE", "true")
+        old_updated_at = datetime(2026, 12, 14, 11, 0, tzinfo=timezone.utc)
+        postgresql_backup_artifact.status = BackupArtifact.Status.RESTORING
+        postgresql_backup_artifact.restore_started_at = _CLAIMED_AT
+        postgresql_backup_artifact.restore_error = ""
+        postgresql_backup_artifact.save(
+            update_fields=[
+                "status",
+                "restore_started_at",
+                "restore_error",
+                "updated_at",
+            ]
+        )
+        BackupArtifact.objects.filter(pk=postgresql_backup_artifact.pk).update(
+            updated_at=old_updated_at
+        )
+        mock_restore = MagicMock(
+            return_value={"message": "Restore executed.", "warnings": []}
+        )
+
+        with patch.dict(
+            "quickscale_core.runtime.ADAPTER_FUNCTIONS",
+            {"restore_backup": mock_restore},
+        ):
+            call_command(
+                "quickscale_backups_restore",
+                str(postgresql_backup_artifact.pk),
+                "--confirm",
+                postgresql_backup_artifact.filename,
+                "--claim-started-at",
+                _CLAIMED_AT.isoformat(),
+                stdout=StringIO(),
+                stderr=StringIO(),
+            )
+
+        postgresql_backup_artifact.refresh_from_db()
+        assert postgresql_backup_artifact.status == BackupArtifact.Status.RESTORING
+        assert postgresql_backup_artifact.restore_started_at == _CLAIMED_AT
+        assert postgresql_backup_artifact.restore_error == ""
+        assert postgresql_backup_artifact.updated_at > old_updated_at
 
     @override_settings(DEBUG=True)
     def test_command_allows_execution_under_local_debug(
@@ -443,11 +551,113 @@ class TestBackupsRestoreCommand:
         """BackupError on a Status.RESTORING artifact records Status.FAILED."""
         monkeypatch.setenv("QS_BACKUPS_ALLOW_RESTORE", "true")
         postgresql_backup_artifact.status = BackupArtifact.Status.RESTORING
+        postgresql_backup_artifact.restore_started_at = _CLAIMED_AT
         postgresql_backup_artifact.restore_error = ""
         postgresql_backup_artifact.save(
-            update_fields=["status", "restore_error", "updated_at"]
+            update_fields=[
+                "status",
+                "restore_started_at",
+                "restore_error",
+                "updated_at",
+            ]
         )
 
+        mock_restore = MagicMock(
+            side_effect=BackupStageError(
+                "Command failed: pg_restore (exit 1); raw diagnostics are withheld."
+            ),
+        )
+
+        with patch.dict(
+            "quickscale_core.runtime.ADAPTER_FUNCTIONS",
+            {"restore_backup": mock_restore},
+        ):
+            with pytest.raises(CommandError, match="Command failed: pg_restore"):
+                call_command(
+                    "quickscale_backups_restore",
+                    str(postgresql_backup_artifact.pk),
+                    "--confirm",
+                    postgresql_backup_artifact.filename,
+                    "--claim-started-at",
+                    _CLAIMED_AT.isoformat(),
+                    stdout=StringIO(),
+                    stderr=StringIO(),
+                )
+
+        postgresql_backup_artifact.refresh_from_db()
+        assert postgresql_backup_artifact.status == BackupArtifact.Status.FAILED
+        assert postgresql_backup_artifact.restore_started_at == _CLAIMED_AT
+        assert "raw diagnostics are withheld" in (
+            postgresql_backup_artifact.restore_error
+        )
+        assert "disk full" not in postgresql_backup_artifact.restore_error
+
+    def test_command_records_failed_on_generic_exception_for_restoring_artifact(
+        self,
+        postgresql_backup_artifact: BackupArtifact,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Any Exception on a Status.RESTORING artifact records Status.FAILED."""
+        monkeypatch.setenv("QS_BACKUPS_ALLOW_RESTORE", "true")
+        postgresql_backup_artifact.status = BackupArtifact.Status.RESTORING
+        postgresql_backup_artifact.restore_started_at = _CLAIMED_AT
+        postgresql_backup_artifact.restore_error = ""
+        postgresql_backup_artifact.save(
+            update_fields=[
+                "status",
+                "restore_started_at",
+                "restore_error",
+                "updated_at",
+            ]
+        )
+
+        mock_restore = MagicMock(
+            side_effect=ValueError("unexpected null in restore plan"),
+        )
+
+        with patch.dict(
+            "quickscale_core.runtime.ADAPTER_FUNCTIONS",
+            {"restore_backup": mock_restore},
+        ):
+            with pytest.raises(CommandError) as caught:
+                call_command(
+                    "quickscale_backups_restore",
+                    str(postgresql_backup_artifact.pk),
+                    "--confirm",
+                    postgresql_backup_artifact.filename,
+                    "--claim-started-at",
+                    _CLAIMED_AT.isoformat(),
+                    stdout=StringIO(),
+                    stderr=StringIO(),
+                )
+
+        assert str(caught.value) == RAW_DIAGNOSTIC_WITHHELD_MESSAGE
+        postgresql_backup_artifact.refresh_from_db()
+        assert postgresql_backup_artifact.status == BackupArtifact.Status.FAILED
+        assert postgresql_backup_artifact.restore_started_at == _CLAIMED_AT
+        assert (
+            postgresql_backup_artifact.restore_error == RAW_DIAGNOSTIC_WITHHELD_MESSAGE
+        )
+        assert "unexpected null" not in postgresql_backup_artifact.restore_error
+
+    def test_ordinary_cli_adapter_failure_leaves_claimed_artifact_unchanged(
+        self,
+        postgresql_backup_artifact: BackupArtifact,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """An ordinary CLI call on a claimed row records no lifecycle failure."""
+        monkeypatch.setenv("QS_BACKUPS_ALLOW_RESTORE", "true")
+        postgresql_backup_artifact.status = BackupArtifact.Status.RESTORING
+        postgresql_backup_artifact.restore_started_at = _CLAIMED_AT
+        postgresql_backup_artifact.restore_error = "active claim error"
+        postgresql_backup_artifact.save(
+            update_fields=[
+                "status",
+                "restore_started_at",
+                "restore_error",
+                "updated_at",
+            ]
+        )
         mock_restore = MagicMock(
             side_effect=BackupStageError(
                 "Command failed: pg_restore (exit 1); raw diagnostics are withheld."
@@ -469,50 +679,135 @@ class TestBackupsRestoreCommand:
                 )
 
         postgresql_backup_artifact.refresh_from_db()
-        assert postgresql_backup_artifact.status == BackupArtifact.Status.FAILED
-        assert "raw diagnostics are withheld" in (
-            postgresql_backup_artifact.restore_error
-        )
-        assert "disk full" not in postgresql_backup_artifact.restore_error
+        assert postgresql_backup_artifact.status == BackupArtifact.Status.RESTORING
+        assert postgresql_backup_artifact.restore_started_at == _CLAIMED_AT
+        assert postgresql_backup_artifact.restore_error == "active claim error"
 
-    def test_command_records_failed_on_generic_exception_for_restoring_artifact(
+    def test_owned_child_refuses_failure_write_when_row_claim_changed(
         self,
         postgresql_backup_artifact: BackupArtifact,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Any Exception on a Status.RESTORING artifact records Status.FAILED."""
+        """The failure transition never overwrites a changed claim identity."""
         monkeypatch.setenv("QS_BACKUPS_ALLOW_RESTORE", "true")
+        later_claim = datetime(2026, 12, 14, 12, 30, tzinfo=timezone.utc)
         postgresql_backup_artifact.status = BackupArtifact.Status.RESTORING
+        postgresql_backup_artifact.restore_started_at = _CLAIMED_AT
         postgresql_backup_artifact.restore_error = ""
         postgresql_backup_artifact.save(
-            update_fields=["status", "restore_error", "updated_at"]
+            update_fields=[
+                "status",
+                "restore_started_at",
+                "restore_error",
+                "updated_at",
+            ]
         )
 
+        def fail_after_claim_change(**kwargs: object) -> None:
+            del kwargs
+            BackupArtifact.objects.filter(pk=postgresql_backup_artifact.pk).update(
+                restore_started_at=later_claim,
+                restore_error="newer claim error",
+            )
+            raise BackupStageError(
+                "Command failed: pg_restore (exit 1); raw diagnostics are withheld."
+            )
+
+        mock_restore = MagicMock(side_effect=fail_after_claim_change)
+
+        with patch.dict(
+            "quickscale_core.runtime.ADAPTER_FUNCTIONS",
+            {"restore_backup": mock_restore},
+        ):
+            with pytest.raises(CommandError, match="Command failed: pg_restore"):
+                call_command(
+                    "quickscale_backups_restore",
+                    str(postgresql_backup_artifact.pk),
+                    "--confirm",
+                    postgresql_backup_artifact.filename,
+                    "--claim-started-at",
+                    _CLAIMED_AT.isoformat(),
+                    stdout=StringIO(),
+                    stderr=StringIO(),
+                )
+
+        postgresql_backup_artifact.refresh_from_db()
+        assert postgresql_backup_artifact.status == BackupArtifact.Status.RESTORING
+        assert postgresql_backup_artifact.restore_started_at == later_claim
+        assert postgresql_backup_artifact.restore_error == "newer claim error"
+
+    def test_owned_child_refuses_when_claim_does_not_match_current_row(
+        self,
+        postgresql_backup_artifact: BackupArtifact,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A stale dispatch claim does not own or record the failure."""
+        monkeypatch.setenv("QS_BACKUPS_ALLOW_RESTORE", "true")
+        later_claim = datetime(2026, 12, 14, 12, 30, tzinfo=timezone.utc)
+        postgresql_backup_artifact.status = BackupArtifact.Status.RESTORING
+        postgresql_backup_artifact.restore_started_at = later_claim
+        postgresql_backup_artifact.restore_error = "newer claim error"
+        postgresql_backup_artifact.save(
+            update_fields=[
+                "status",
+                "restore_started_at",
+                "restore_error",
+                "updated_at",
+            ]
+        )
         mock_restore = MagicMock(
-            side_effect=ValueError("unexpected null in restore plan"),
+            side_effect=BackupStageError(
+                "Command failed: pg_restore (exit 1); raw diagnostics are withheld."
+            ),
         )
 
         with patch.dict(
             "quickscale_core.runtime.ADAPTER_FUNCTIONS",
             {"restore_backup": mock_restore},
         ):
-            with pytest.raises(CommandError) as caught:
+            with pytest.raises(CommandError, match="Command failed: pg_restore"):
                 call_command(
                     "quickscale_backups_restore",
                     str(postgresql_backup_artifact.pk),
                     "--confirm",
                     postgresql_backup_artifact.filename,
+                    "--claim-started-at",
+                    _CLAIMED_AT.isoformat(),
                     stdout=StringIO(),
                     stderr=StringIO(),
                 )
 
-        assert str(caught.value) == RAW_DIAGNOSTIC_WITHHELD_MESSAGE
         postgresql_backup_artifact.refresh_from_db()
-        assert postgresql_backup_artifact.status == BackupArtifact.Status.FAILED
-        assert (
-            postgresql_backup_artifact.restore_error == RAW_DIAGNOSTIC_WITHHELD_MESSAGE
+        assert postgresql_backup_artifact.status == BackupArtifact.Status.RESTORING
+        assert postgresql_backup_artifact.restore_started_at == later_claim
+        assert postgresql_backup_artifact.restore_error == "newer claim error"
+
+    def test_owned_child_rejects_malformed_claim_argument(
+        self,
+        postgresql_backup_artifact: BackupArtifact,
+    ) -> None:
+        """A malformed dispatch claim is a usage error before any write."""
+        postgresql_backup_artifact.status = BackupArtifact.Status.RESTORING
+        postgresql_backup_artifact.restore_started_at = _CLAIMED_AT
+        postgresql_backup_artifact.save(
+            update_fields=["status", "restore_started_at", "updated_at"]
         )
-        assert "unexpected null" not in postgresql_backup_artifact.restore_error
+
+        with pytest.raises(CommandError, match="ISO-8601"):
+            call_command(
+                "quickscale_backups_restore",
+                str(postgresql_backup_artifact.pk),
+                "--confirm",
+                postgresql_backup_artifact.filename,
+                "--claim-started-at",
+                "not-a-timestamp",
+                stdout=StringIO(),
+                stderr=StringIO(),
+            )
+
+        postgresql_backup_artifact.refresh_from_db()
+        assert postgresql_backup_artifact.status == BackupArtifact.Status.RESTORING
+        assert postgresql_backup_artifact.restore_started_at == _CLAIMED_AT
 
     def test_command_preserves_the_target_identity_refusal(
         self,
@@ -583,10 +878,11 @@ class TestBackupsRestoreCommand:
         postgresql_backup_artifact: BackupArtifact,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """The command and stored error keep the remote refusal, not provider text."""
+        """The command keeps the redacted remote refusal and preserves the claim."""
         artifact = postgresql_backup_artifact
         artifact.status = BackupArtifact.Status.RESTORING
-        artifact.restore_error = ""
+        artifact.restore_started_at = _CLAIMED_AT
+        artifact.restore_error = "active claim error"
         artifact.storage_target = BackupArtifact.StorageTarget.PRIVATE_REMOTE
         artifact.remote_key = "private/backups/remote.dump"
         artifact.remote_bucket_name = "artifact-bucket"
@@ -595,6 +891,7 @@ class TestBackupsRestoreCommand:
         artifact.save(
             update_fields=[
                 "status",
+                "restore_started_at",
                 "restore_error",
                 "storage_target",
                 "remote_key",
@@ -635,10 +932,57 @@ class TestBackupsRestoreCommand:
         assert "check the configured private-remote" in message
         assert "provider secret" not in message
         artifact.refresh_from_db()
-        assert artifact.status == BackupArtifact.Status.FAILED
-        assert artifact.restore_error is not None
-        assert "private remote materialization failed" in artifact.restore_error
+        assert artifact.status == BackupArtifact.Status.RESTORING
+        assert artifact.restore_started_at == _CLAIMED_AT
+        assert artifact.restore_error == "active claim error"
         assert "provider secret" not in artifact.restore_error
+
+    def test_dry_run_success_leaves_claimed_artifact_unchanged(
+        self,
+        postgresql_backup_artifact: BackupArtifact,
+    ) -> None:
+        """A dry run leaves every restore claim and lifecycle field unchanged."""
+        artifact = postgresql_backup_artifact
+        artifact.status = BackupArtifact.Status.RESTORING
+        artifact.restore_started_at = _CLAIMED_AT
+        artifact.restore_error = "active claim error"
+        artifact.save(
+            update_fields=[
+                "status",
+                "restore_started_at",
+                "restore_error",
+                "updated_at",
+            ]
+        )
+        stdout = StringIO()
+        mock_restore = MagicMock(
+            return_value={
+                "message": "Restore validation completed successfully (dry run).",
+                "warnings": [],
+            }
+        )
+
+        with patch.dict(
+            "quickscale_core.runtime.ADAPTER_FUNCTIONS",
+            {"restore_backup": mock_restore},
+        ):
+            call_command(
+                "quickscale_backups_restore",
+                str(artifact.pk),
+                "--confirm",
+                artifact.filename,
+                "--claim-started-at",
+                _CLAIMED_AT.isoformat(),
+                "--dry-run",
+                stdout=stdout,
+                stderr=StringIO(),
+            )
+
+        assert "Restore validation completed successfully" in stdout.getvalue()
+        artifact.refresh_from_db()
+        assert artifact.status == BackupArtifact.Status.RESTORING
+        assert artifact.restore_started_at == _CLAIMED_AT
+        assert artifact.restore_error == "active claim error"
 
     def _fake_tooling_run(self, *, version: str, child_text: str = "") -> object:
         def _run(command: object, **kwargs: object) -> object:
@@ -744,9 +1088,15 @@ class TestBackupsRestoreCommand:
         """A failed outcome write does not mask the safe primary error."""
         monkeypatch.setenv("QS_BACKUPS_ALLOW_RESTORE", "true")
         postgresql_backup_artifact.status = BackupArtifact.Status.RESTORING
+        postgresql_backup_artifact.restore_started_at = _CLAIMED_AT
         postgresql_backup_artifact.restore_error = ""
         postgresql_backup_artifact.save(
-            update_fields=["status", "restore_error", "updated_at"]
+            update_fields=[
+                "status",
+                "restore_started_at",
+                "restore_error",
+                "updated_at",
+            ]
         )
         failing = MagicMock(
             side_effect=BackupStageError(
@@ -772,6 +1122,8 @@ class TestBackupsRestoreCommand:
                     str(postgresql_backup_artifact.pk),
                     "--confirm",
                     postgresql_backup_artifact.filename,
+                    "--claim-started-at",
+                    _CLAIMED_AT.isoformat(),
                     stdout=StringIO(),
                     stderr=stderr,
                 )
@@ -783,25 +1135,24 @@ class TestBackupsRestoreCommand:
         assert "db disconnect" not in rendered
         assert "failed status could not be recorded" in stderr.getvalue()
 
-    def test_command_preserves_the_safe_primary_error_when_refresh_fails(
+    def test_command_preserves_the_safe_primary_error_when_failure_write_fails(
         self,
         postgresql_backup_artifact: BackupArtifact,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """A real refresh failure keeps the safe primary error and warning."""
+        """A real failure-transition error keeps the safe primary error."""
         from django.db import DatabaseError
+        from django.db.models.query import QuerySet
 
         monkeypatch.setenv("QS_BACKUPS_ALLOW_RESTORE", "true")
         postgresql_backup_artifact.status = BackupArtifact.Status.RESTORING
+        postgresql_backup_artifact.restore_started_at = _CLAIMED_AT
         postgresql_backup_artifact.restore_error = ""
-        postgresql_backup_artifact.restore_started_at = (
-            postgresql_backup_artifact.created_at
-        )
         postgresql_backup_artifact.save(
             update_fields=[
                 "status",
-                "restore_error",
                 "restore_started_at",
+                "restore_error",
                 "updated_at",
             ]
         )
@@ -811,18 +1162,23 @@ class TestBackupsRestoreCommand:
             )
         )
         stderr = StringIO()
-        raw_error = "refresh exploded postgresql://backup:pa'ss-s3cr3t@db/app"
+        raw_error = "update exploded postgresql://backup:pa'ss-s3cr3t@db/app"
+        real_update = QuerySet.update
+
+        def failing_failure_update(
+            queryset: QuerySet[BackupArtifact],
+            **kwargs: object,
+        ) -> int:
+            if "restore_error" in kwargs:
+                raise DatabaseError(raw_error)
+            return real_update(queryset, **kwargs)
 
         with (
             patch.dict(
                 "quickscale_core.runtime.ADAPTER_FUNCTIONS",
                 {"restore_backup": failing},
             ),
-            patch.object(
-                BackupArtifact,
-                "refresh_from_db",
-                side_effect=DatabaseError(raw_error),
-            ),
+            patch.object(QuerySet, "update", failing_failure_update),
         ):
             with pytest.raises(CommandError) as caught:
                 call_command(
@@ -830,6 +1186,8 @@ class TestBackupsRestoreCommand:
                     str(postgresql_backup_artifact.pk),
                     "--confirm",
                     postgresql_backup_artifact.filename,
+                    "--claim-started-at",
+                    _CLAIMED_AT.isoformat(),
                     stdout=StringIO(),
                     stderr=stderr,
                 )
@@ -838,70 +1196,10 @@ class TestBackupsRestoreCommand:
         assert "Command failed: pg_restore" in message
         assert "raw diagnostics are withheld" in message
         rendered = "".join(traceback.format_exception(caught.value))
-        assert "refresh exploded" not in rendered
+        assert "update exploded" not in rendered
         assert "s3cr3t" not in rendered
         assert "failed status could not be recorded" in stderr.getvalue()
-        assert "refresh exploded" not in stderr.getvalue()
-
-    def test_command_preserves_the_safe_primary_error_when_the_failed_save_fails(
-        self,
-        postgresql_backup_artifact: BackupArtifact,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """A real FAILED-status save failure keeps the safe primary error."""
-        from django.db import DatabaseError
-
-        monkeypatch.setenv("QS_BACKUPS_ALLOW_RESTORE", "true")
-        postgresql_backup_artifact.status = BackupArtifact.Status.RESTORING
-        postgresql_backup_artifact.restore_error = ""
-        postgresql_backup_artifact.restore_started_at = (
-            postgresql_backup_artifact.created_at
-        )
-        postgresql_backup_artifact.save(
-            update_fields=[
-                "status",
-                "restore_error",
-                "restore_started_at",
-                "updated_at",
-            ]
-        )
-        failing = MagicMock(
-            side_effect=BackupStageError(
-                "Command failed: pg_restore (exit 1); raw diagnostics are withheld."
-            )
-        )
-        stderr = StringIO()
-        raw_error = "save exploded secret-rowan-value"
-
-        with (
-            patch.dict(
-                "quickscale_core.runtime.ADAPTER_FUNCTIONS",
-                {"restore_backup": failing},
-            ),
-            patch.object(
-                BackupArtifact,
-                "save",
-                side_effect=DatabaseError(raw_error),
-            ),
-        ):
-            with pytest.raises(CommandError) as caught:
-                call_command(
-                    "quickscale_backups_restore",
-                    str(postgresql_backup_artifact.pk),
-                    "--confirm",
-                    postgresql_backup_artifact.filename,
-                    stdout=StringIO(),
-                    stderr=stderr,
-                )
-
-        message = str(caught.value)
-        assert "Command failed: pg_restore" in message
-        assert "raw diagnostics are withheld" in message
-        rendered = "".join(traceback.format_exception(caught.value))
-        assert "save exploded" not in rendered
-        assert "rowan" not in rendered
-        assert "failed status could not be recorded" in stderr.getvalue()
-        assert "save exploded" not in stderr.getvalue()
+        assert "update exploded" not in stderr.getvalue()
 
     def test_command_keeps_restore_warnings_alongside_the_lifecycle_warning(
         self,
