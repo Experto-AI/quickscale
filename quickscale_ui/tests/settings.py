@@ -1,6 +1,7 @@
 """Django settings for the QuickScale UI kit tests.
 
-The kit has no database models; the scratch spike project supplies the
+The kit's report-budget model is exercised by its own subprocess controls; the
+DB-free unit suite never queries it.  The scratch spike project supplies the
 template and static configuration the comparison page needs.  The browser
 suite adds its own test page from this directory.  The form-renderer tests
 load Django's auth and allauth apps so a real allauth form renders, the htmx

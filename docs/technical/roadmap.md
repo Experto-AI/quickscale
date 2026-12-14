@@ -201,8 +201,7 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA539 | Protect media writes when a Blog insert fails | 4 | — | Optional |
 | SA540 | Bind Social cache fill to publication generation | 4 | — | Optional |
 | SA541 | Prove disabled provider projections on a configured profile | 4 | — | Optional |
-| SA552 | Use a bounded report decoder and dependable throttle | 1 | — | Optional |
-| SA553 | Bound discarded browser report work | 1 | SA552 | Optional |
+| SA553 | Bound discarded browser report work | 1 | — | Optional |
 | SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 4 | SA539 | Optional |
 | SA555 | Use the kit controls for VIEW-AS | 2 | — | Optional |
 | SA564 | Check post-redirect-get at its shared behavior boundary | 4 | — | Optional |
@@ -240,23 +239,23 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | — | SA552 → SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
+| 1 | — | — | SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
 | 2 | — | — | SA555 → SA568 → SA527 → SA536 → QST21 |
 | 3 | — | — | SA519 → SA523 → SA524 → SA525 → SA445 → SA457 → SA446 |
 | 4 | — | — | SA539 → SA537 → SA538 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 → SA627 → SA628 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► — ► SA552 → SA553 … QST19
+Track 1: — ► — ► SA553 → SA570 … QST19
 Track 2: — ► — ► SA555 → SA568 … QST21
 Track 3: — ► — ► SA519 → SA523 … SA446
 Track 4: — ► — ► SA539 → SA537 … SA628
-Next ready work: none ready
+Next ready work: SA553 (Track 1)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA552 | in progress in `quickscale-wt-track1` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 1 | SA553 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 2 | SA555 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA519 | in progress in `quickscale-wt-track3` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 4 | SA539 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
@@ -346,22 +345,13 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 - [x] **SA551 — Cache full-page and fragment responses by their actual variants. Tier 2-full, Track 1.**
 
-- [ ] **SA552 — Use a bounded report decoder and dependable throttle. Tier 2-full, Track 1.**
-  After release. **Ownership** kit reporting parser and cache limiter. **Scope and acceptance**
-  Bound parsing and treat unsupported structure as bad input. Use a real atomic budget in the
-  supported fallback with backend-specific tests. Exercise concurrent no-Redis reports, Redis and
-  valid shallow input.
-  **Audit** T `ui-client-report-json-depth`,`ui-database-cache-throttle-count-race`. **Dependencies**
-  none.
-  Use the supported database-cache production profile alongside Redis. Preserve the configured
-  budget and time window, and assert the concurrent accepted count and expected bad-input and
-  throttled responses. Document the parser's supported shape and bound.
+- [x] **SA552 — Use a bounded report decoder and dependable throttle. Tier 2-full, Track 1.**
 
 - [ ] **SA553 — Bound discarded browser report work. Tier 2-fast, Track 1.**
   After release. **Ownership** `quickscale_ui/src/quickscale_ui/reporting.py`. **Scope and acceptance** Apply the budget
   before normalizing a discarded report while preserving the accepted report format. Verify excess
   reports never reach normalization.
-  **Audit** T `ui-report-normalizes-dropped-entries`. **Dependencies** SA552.
+  **Audit** T `ui-report-normalizes-dropped-entries`. **Dependencies** none.
 
 - [ ] **SA570 — Replace stale adoption witnesses without rewriting history. Tier 2-full, Track 1.**
   After release. **Ownership** adoption checks and module witness evidence. **Scope and acceptance**
