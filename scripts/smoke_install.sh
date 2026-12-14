@@ -48,7 +48,8 @@
 #   _QS_CANDIDATE_DIST_DIR=/abs/dist _QS_CANDIDATE_MANIFEST=/abs/release-candidate.json \
 #       ./scripts/smoke_install.sh
 #   (both paths must be absolute; set PYTHON to the interpreter that has
-#    packaging and poetry-core, e.g. PYTHON=python. PYTHON must be one
+#    packaging, poetry-core, markdown-it-py, mdit-py-plugins and
+#    readme-renderer[md] (render-probed), e.g. PYTHON=python. PYTHON must be one
 #    executable name or an absolute path without spaces; for a venv under a
 #    spaced path, put it on PATH and use its command name.)
 #
@@ -58,8 +59,9 @@
 # checks the rebuilt wheel's dependency ranges and console/GUI entry points,
 # and installs exactly the wheels it lists, so the hosted publish workflow can
 # exercise the same bytes it later publishes.  Both modes run the identical
-# probes.  Candidate mode needs ``packaging`` and ``poetry-core`` for the
-# selected interpreter; the hosted install job provides both.
+# probes.  Candidate mode needs ``packaging``, ``poetry-core``, ``markdown-it-py``,
+# ``mdit-py-plugins`` and ``readme-renderer[md]`` (render-probed) for the selected
+# interpreter; the hosted install job provides them.
 #
 # Exit codes:
 #   0 — all smoke tests passed
@@ -262,9 +264,9 @@ else
     _QS_IV_PYTHON_BIN="$CANDIDATE_PYTHON"
     _QS_IV_PYTHON_DISPLAY_VERSION="$(quickscale_python_major_minor "$CANDIDATE_PYTHON")"
     quickscale_ensure_installed_wheel_python_venv_available
-    if ! "$_QS_IV_PYTHON_BIN" -c 'import packaging, poetry.core' >/dev/null 2>&1; then
-        echo "ERROR: candidate mode needs packaging and poetry-core for $_QS_IV_PYTHON_BIN." >&2
-        echo "       Install both for that interpreter, then retry." >&2
+    if ! "$_QS_IV_PYTHON_BIN" -c 'import packaging, poetry.core, markdown_it, mdit_py_plugins, readme_renderer.markdown as _m; raise SystemExit(0 if _m.render("# Fixture") else 1)' >/dev/null 2>&1; then
+        echo "ERROR: candidate mode needs packaging, poetry-core, markdown-it-py, mdit-py-plugins and readme-renderer[md] for $_QS_IV_PYTHON_BIN." >&2
+        echo "       Install all of them for that interpreter, then retry." >&2
         exit 1
     fi
     echo "   ✅ Python $_QS_IV_PYTHON_DISPLAY_VERSION ($("$_QS_IV_PYTHON_BIN" --version 2>&1)) at $_QS_IV_PYTHON_BIN"

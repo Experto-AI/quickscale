@@ -976,7 +976,10 @@ def test_missing_smoke_backend_is_an_input_error(tmp_path: Path, monkeypatch) ->
     output = tmp_path / "closeout.json"
 
     def _missing_backend() -> None:
-        raise closeout.CloseoutError("missing packaging and poetry-core")
+        raise closeout.CloseoutError(
+            "missing packaging, poetry-core, markdown-it-py, mdit-py-plugins "
+            "and readme-renderer[md]"
+        )
 
     monkeypatch.setattr(closeout, "_ensure_smoke_interpreter", _missing_backend)
 
@@ -1018,8 +1021,42 @@ def test_smoke_interpreter_preflight_rejects_missing_backends(monkeypatch) -> No
 
     monkeypatch.setattr(closeout.subprocess, "run", _failed)
 
-    with pytest.raises(closeout.CloseoutError, match="packaging and poetry-core"):
+    with pytest.raises(closeout.CloseoutError, match="mdit-py-plugins and readme-renderer"):
         closeout._ensure_smoke_interpreter()
+
+
+def test_smoke_interpreter_preflight_rejects_missing_markdown_backend(monkeypatch) -> None:
+    """A backend-less readme-renderer (no comrak) must fail the render probe."""
+
+    def _backend_missing(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        command = args[0][2]  # type: ignore[index]
+        returncode = 1 if "render(" in command else 0
+        return subprocess.CompletedProcess(args[0], returncode, stdout="", stderr="")
+
+    monkeypatch.setattr(closeout.subprocess, "run", _backend_missing)
+
+    with pytest.raises(closeout.CloseoutError, match="readme-renderer\\[md\\]"):
+        closeout._ensure_smoke_interpreter()
+
+
+def test_smoke_interpreter_preflight_rejects_backend_missing_interpreter(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Run the real preflight probe against an interpreter lacking comrak."""
+    shadow = tmp_path / "shadow"
+    shadow.mkdir()
+    (shadow / "comrak.py").write_text('raise ImportError("comrak blocked")\n', encoding="utf-8")
+    monkeypatch.setenv("PYTHONPATH", str(shadow))
+
+    with pytest.raises(closeout.CloseoutError, match="readme-renderer\\[md\\]"):
+        closeout._ensure_smoke_interpreter()
+
+
+def test_smoke_interpreter_preflight_passes_under_optimization(monkeypatch) -> None:
+    """The render probe is an explicit exit status, not an assert -O strips."""
+    monkeypatch.setenv("PYTHONOPTIMIZE", "1")
+
+    closeout._ensure_smoke_interpreter()
 
 
 def test_smoke_interpreter_rejects_a_whitespace_path(monkeypatch) -> None:
