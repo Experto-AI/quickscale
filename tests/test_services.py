@@ -1175,14 +1175,17 @@ class TestBlogMediaUploadConcurrency:
         a_compensating = threading.Event()
         release_a = threading.Event()
         shared_name_holder: list[str] = []
-        original_delete = FileSystemStorage.delete
+        field_storage = BlogMediaAsset._meta.get_field("file").storage
+        original_delete = field_storage.delete
 
-        def pausing_delete(storage_self: Any, name: str) -> Any:
+        def pausing_delete(name: str) -> Any:
             if threading.current_thread().name == "failed-media-upload":
                 shared_name_holder.append(name)
                 a_compensating.set()
                 release_a.wait(timeout=90)
-            return original_delete(storage_self, name)
+            return original_delete(name)
+
+        monkeypatch.setattr(field_storage, "delete", pausing_delete)
 
         original_execute = CursorWrapper.execute
 
@@ -1228,7 +1231,6 @@ class TestBlogMediaUploadConcurrency:
                 "_validate_blog_image_upload",
                 return_value=(10, 10),
             ),
-            patch.object(FileSystemStorage, "delete", pausing_delete),
             patch.object(CursorWrapper, "execute", failing_execute_a),
         ):
             thread_a.start()

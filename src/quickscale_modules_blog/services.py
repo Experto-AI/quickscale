@@ -238,7 +238,8 @@ def _storage_write_cannot_overwrite(storage: Any) -> bool:
     if getattr(storage, "_allow_overwrite", None) is not False:
         return False
     save = getattr(storage, "_save", None)
-    return getattr(save, "__func__", None) is FileSystemStorage._save
+    stock_save = getattr(FileSystemStorage, "_save", None)
+    return stock_save is not None and getattr(save, "__func__", None) is stock_save
 
 
 def _media_name_is_referenced(*, organization: Any, name: str) -> bool:
