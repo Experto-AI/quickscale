@@ -248,7 +248,7 @@ Next ready work: SA527 (Track 2)
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA570 | in progress in `quickscale-wt-track1` (3 commits ahead) | no: user triage of the open findings | task tier + vintage gate | after a clean review of `ec3c59e00..HEAD`, serialized queue | — |
+| 1 | SA570 | in progress in `quickscale-wt-track1` (4 commits ahead) | no: user triage of the open findings | task tier + vintage gate | after a clean review of `ec3c59e00..HEAD`, serialized queue | — |
 | 2 | SA527 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA523 | in progress in `quickscale-wt-track3` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 4 | SA540 | in progress in `quickscale-wt-track4` (dirty tree) | yes: triage recorded 2026-12-15 | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
@@ -350,11 +350,11 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   overlapping finalizer text checks without admitting a stale release, including the kit step that
   witnesses only `*KIT_APPS`. Exercise older installed fixtures and idempotent status.
   **Audit** `upgrade-path-manual-ledger` arch `ui-contract-not-kit-surface-bound`. **Dependencies** none.
-  **Progress** checkpoint `25f25017ce2059ae0277b9f88814bcdd73d5987e` on `wt-track1`, not merged, red: `make check-fast QUIET=1` pre-existing base failures only (generator manifest parity 3, website-migration source versions 3, gate-suite environment/release-lane tests, Bandit B506 untouched `_remove_recovery.py`, website-migration smoke, untouched-file quality 6); two delivery cycles without a clean review round.
+  **Progress** checkpoint `8423c39f8b61b488bfa67c7b00d47fdb8229e975` on `wt-track1`, not merged, red: `make check-change T=quickscale_cli/tests/test_contract_witness_replacement.py` pre-existing base failures only (generator manifest parity 3, website-migration source versions 3, gate-suite environment/release-lane tests 2, Bandit B506 untouched `_remove_recovery.py`, website-migration smoke, quality 6 fail-column; focused tests 99 passed); two delivery cycles without a clean review round.
   **Closure criteria**
   - Both apply preflights must mirror the selected sync path's read-only wheelhouse and root-pin prerequisites before preparation or checkpointing: refuse an explicit wheelhouse whose selected Core/UI wheel cannot satisfy the effective root range or conflicts by bytes with a pinned wheel, while keeping real-sync positive controls that record only after the pin is written.
   - With `QS_LOCAL_WHEELHOUSE` unset, an implicit `sys.prefix/quickscale_wheels` wheelhouse missing a kit wheel must allow sync to write the published UI spec and record after real sync; retain explicit zero-candidate and ambiguous-candidate refusal.
-  **Resume** Read `git log -1 25f25017ce2059ae0277b9f88814bcdd73d5987e` first. The next dispatch is user triage of the open findings before another review cycle; the next delivery reviews `ec3c59e0086121e2e2d549bda167dc29e2ea1d4d..HEAD` as one delta, checkpoint included. **Sizing** Tier 2-full; no split (checkpoint 25 files, 3,391 insertions/399 deletions; remaining fixes local to `_context_contract.py` and its tests); salvage base sync merge `3e82f1204` integrated advanced `v91` and resolved the append-only contract steps.
+  **Resume** Read `git log -1 8423c39f8b61b488bfa67c7b00d47fdb8229e975` first. The next dispatch is user triage of the open findings before another review cycle; the next delivery reviews `ec3c59e0086121e2e2d549bda167dc29e2ea1d4d..HEAD` as one delta, checkpoint included. **Sizing** Tier 2-full; no split (checkpoint 25 files, 3,391 insertions/399 deletions; remaining fixes local to `_context_contract.py` and its tests); base sync merges `3e82f1204` (`v91` `ec3c59e00`, resolving append-only contract steps) and `6172f4083` (`v91` `3b672ef17` roadmap) stay in the branch; base `v91` is now `7eb9108d9` (includes QST21 tier targets, merged at the next delivery's step 3).
 
 - [ ] **SA571 — Validate adopted package proof against the effective pin. Tier 2-full, Track 1.**
   After release. **Ownership** package adoption classifier and status view. **Scope and acceptance**
