@@ -13,6 +13,9 @@ Private operational database backups for QuickScale projects.
 - Retention pruning and guarded restore entrypoints for PostgreSQL dump artifacts.
 - Captured media sets stored inside the snapshot, so a restore covers the database, the media
   bytes and the project schema from one recovery point.
+- Capture reports an explicit `capture_outcome`: `full` for a complete recovery point and
+  `dump-only` when the database dump survived a failed full snapshot; a dump-only run keeps the
+  readable dump and exits nonzero.
 - A restore advisory lock that serializes destructive restores.
 - A purge-history preflight that refuses a recovery point the registered database deletion history
   cannot reconcile, before any destructive step.
@@ -200,7 +203,10 @@ This module ships no URLs.
   takes `manual` (the default), `scheduled`, or the admin UI's `admin`. `--resume SNAPSHOT_ID`
   resumes an existing snapshot capture by snapshot id; a snapshot whose recorded media set is
   incomplete is refused so a resume never replaces a captured recovery point, and `--json` emits
-  the structured capture report for automation.
+  the structured capture report for automation. The report's `capture_outcome` is `full` for a
+  complete snapshot or `dump-only` when the database dump survived a failed full snapshot; a
+  dump-only run keeps and reports the readable dump's identifiers and exits nonzero, so a
+  scheduler detects the failed recovery point.
 - `quickscale_backups_dr_adapter_call` — thin CLI bridge to call DR adapter functions from
   within a Docker context; not for admin use. `--args-json` carries the adapter's keyword
   arguments as one JSON object (deprecated; piped stdin is preferred). `--dry-run` prints the
@@ -318,6 +324,14 @@ Guardrails:
   scheduler, so the operator's cron or platform scheduler runs both. While the module is switched
   off, those scheduled runs refuse with `QS_BACKUPS_ENABLED` named; the admin action and
   `--trigger manual` runs stay available.
+- A capture whose full snapshot fails after its dump keeps the readable dump and reports
+  `capture_outcome: dump-only`; `quickscale_backups_create` and `quickscale dr capture` both exit
+  nonzero for that outcome and report only a safe failure stage, never raw exception text. A
+  post-capture catalog write failure keeps the committed `ready`/`full` report state when the
+  snapshot became ready, exits nonzero with a safe stage, and reports a dump whose artifact row
+  was not written as `failed` with its filename and path and no artifact id. `--resume
+  <snapshot_id>` retries an eligible snapshot; a damaged recorded media set or a missing original
+  dump requires a fresh capture, and treat the point as complete only after a `full` result.
 - Destructive restore execution is guarded. BackupPolicy-admin restore accepts either a
   row-backed eligible artifact already present on disk or a staff-uploaded PostgreSQL custom
   dump that first resolves through quarantined trusted-match validation; it never materializes

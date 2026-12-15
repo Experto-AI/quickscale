@@ -361,6 +361,7 @@ class TestOperatorCommandScoping:
                     "local_path": "/tmp/backup/backup.dump",
                 },
                 "failure_note": "",
+                "capture_outcome": "full",
             }
 
         monkeypatch.setattr(
