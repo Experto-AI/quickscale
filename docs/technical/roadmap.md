@@ -249,10 +249,10 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA570 | in progress in `quickscale-wt-track1` (2 commits ahead) | no: user triage of the open findings | task tier + vintage gate | after a clean review of `ec3c59e00..HEAD`, serialized queue | — |
+| 1 | SA570 | in progress in `quickscale-wt-track1` (3 commits ahead) | no: user triage of the open findings | task tier + vintage gate | after a clean review of `ec3c59e00..HEAD`, serialized queue | — |
 | 2 | QST21 | in progress in `quickscale-wt-track2` (2 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA523 | in progress in `quickscale-wt-track3` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 4 | SA540 | in progress in `quickscale-wt-track4` (1 commits ahead) | yes: triage recorded 2026-12-15 | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
+| 4 | SA540 | in progress in `quickscale-wt-track4` (dirty tree) | yes: triage recorded 2026-12-15 | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
 
 
 ### Audit integration and sizing
