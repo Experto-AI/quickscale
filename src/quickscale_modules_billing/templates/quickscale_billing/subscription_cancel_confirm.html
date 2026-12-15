@@ -1,0 +1,42 @@
+{% extends "quickscale_billing/base.html" %}
+{% load qs_ui %}
+
+{% block title %}Cancel subscription{% endblock %}
+
+{% block billing_content %}
+<div class="mx-auto w-full max-w-xl">
+    <div id="billing-cancel-root" data-view="cancel" class="space-y-6">
+        {% if confirmation_error %}
+            {% qs_alert variant="destructive" role="alert" %}{{ confirmation_error }}{% endqs_alert %}
+        {% endif %}
+        {% qs_card %}
+            {% qs_card_header %}
+                {% qs_card_description %}Cancel subscription{% endqs_card_description %}
+                {% qs_card_title %}Cancel {{ subscription.plan.name }}?{% endqs_card_title %}
+                {% qs_card_description %}
+                    Your subscription stays active until the end of the current billing period and will not renew.
+                {% endqs_card_description %}
+            {% endqs_card_header %}
+            {% qs_card_content %}
+                {% qs_alert variant="destructive" %}
+                    {% qs_alert_title %}This cancels your recurring plan{% endqs_alert_title %}
+                    {% qs_alert_description %}
+                        Your subscription will not renew after the current billing period.
+                        {% if subscription.current_period_end %}
+                            The current period ends {{ subscription.current_period_end|date:"M j, Y" }}.
+                        {% endif %}
+                    {% endqs_alert_description %}
+                {% endqs_alert %}
+            {% endqs_card_content %}
+            {% qs_card_footer %}
+                <form method="post" action="{{ cancel_action_url }}" class="flex flex-wrap gap-3" data-action="cancel-subscription">
+                    {% csrf_token %}
+                    <input type="hidden" name="confirm" value="{{ confirmation_value }}">
+                    {% qs_button type="submit" variant="destructive" %}Confirm cancellation{% endqs_button %}
+                    {% qs_button variant="secondary" href=dashboard_url %}Keep subscription{% endqs_button %}
+                </form>
+            {% endqs_card_footer %}
+        {% endqs_card %}
+    </div>
+</div>
+{% endblock %}
