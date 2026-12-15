@@ -207,6 +207,7 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA557 | Apply direct typed snapshot reads where rule 42 governs | 4 | SA569 | Optional |
 | SA570 | Replace stale adoption witnesses without rewriting history | 1 | — | Optional |
 | SA571 | Validate adopted package proof against the effective pin | 1 | SA570 | Optional |
+| QST27 | Bound contract steps to declared ownership zones | 1 | — | Optional |
 | SA574 | Verify a backend’s zero-send result is a delivery failure | 4 | SA569 | Optional |
 | SA576 | Apply Forms public metadata through the packaged hook | 4 | — | Optional |
 | SA616 | Derive the PostHog CSP origins from the configured host, with no fallback | 4 | — | Optional |
@@ -232,14 +233,14 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | — | SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
+| 1 | — | — | SA570 → QST27 → SA571 → SA617 → SA618 → QST18 → QST19 |
 | 2 | — | — | SA527 → SA536 |
 | 3 | — | — | SA523 → SA525 → SA524 → SA445 → SA457 → SA446 |
 | 4 | — | — | SA540 → SA538 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 → SA627 → SA628 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► — ► SA570 → SA571 … QST19
+Track 1: — ► — ► SA570 → QST27 … QST19
 Track 2: — ► — ► SA527 → SA536
 Track 3: — ► — ► SA523 → SA525 … SA446
 Track 4: — ► — ► SA540 → SA538 … SA628
@@ -248,7 +249,7 @@ Next ready work: SA527 (Track 2)
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA570 | in progress in `quickscale-wt-track1` (4 commits ahead) | no: user triage of the open findings | task tier + vintage gate | after a clean review of `ec3c59e00..HEAD`, serialized queue | — |
+| 1 | SA570 | in progress in `quickscale-wt-track1` (4 commits ahead) | yes: triage recorded 2026-12-15 | task tier + vintage gate | after a clean review of `ec3c59e00..HEAD`, serialized queue | — |
 | 2 | SA527 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA523 | in progress in `quickscale-wt-track3` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 4 | SA540 | in progress in `quickscale-wt-track4` (dirty tree) | yes: triage recorded 2026-12-15 | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
@@ -351,10 +352,21 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   witnesses only `*KIT_APPS`. Exercise older installed fixtures and idempotent status.
   **Audit** `upgrade-path-manual-ledger` arch `ui-contract-not-kit-surface-bound`. **Dependencies** none.
   **Progress** checkpoint `8423c39f8b61b488bfa67c7b00d47fdb8229e975` on `wt-track1`, not merged, red: `make check-change T=quickscale_cli/tests/test_contract_witness_replacement.py` pre-existing base failures only (generator manifest parity 3, website-migration source versions 3, gate-suite environment/release-lane tests 2, Bandit B506 untouched `_remove_recovery.py`, website-migration smoke, quality 6 fail-column; focused tests 99 passed); two delivery cycles without a clean review round.
+  **Triage (2026-12-15, user):** dropped both apply-preflight criteria (explicit-wheelhouse root-range and same-filename byte-conflict refusal before preparation; implicit-wheelhouse kit fallback) by removing the dependency prediction instead of extending it. Over-prediction is safe: a refusing sync aborts with the apply-recovery resume pointer, and the post-write adoption gate stops a plain run before the destructive phase, recording nothing. A review finding that the preflight does not predict a sync refusal is not a closure criterion. The split-ref fixture note stays a deferred lead.
   **Closure criteria**
-  - Both apply preflights must mirror the selected sync path's read-only wheelhouse and root-pin prerequisites before preparation or checkpointing: refuse an explicit wheelhouse whose selected Core/UI wheel cannot satisfy the effective root range or conflicts by bytes with a pinned wheel, while keeping real-sync positive controls that record only after the pin is written.
-  - With `QS_LOCAL_WHEELHOUSE` unset, an implicit `sys.prefix/quickscale_wheels` wheelhouse missing a kit wheel must allow sync to write the published UI spec and record after real sync; retain explicit zero-candidate and ambiguous-candidate refusal.
-  **Resume** Read `git log -1 8423c39f8b61b488bfa67c7b00d47fdb8229e975` first. The next dispatch is user triage of the open findings before another review cycle; the next delivery reviews `ec3c59e0086121e2e2d549bda167dc29e2ea1d4d..HEAD` as one delta, checkpoint included. **Sizing** Tier 2-full; no split (checkpoint 25 files, 3,391 insertions/399 deletions; remaining fixes local to `_context_contract.py` and its tests); base sync merges `3e82f1204` (`v91` `ec3c59e00`, resolving append-only contract steps) and `6172f4083` (`v91` `3b672ef17` roadmap) stay in the branch; base `v91` is now `7eb9108d9` (includes QST21 tier targets, merged at the next delivery's step 3).
+  - Both apply preflights pass `declared_manifest_dependencies` of the apply modules' shipped manifests, gated only by whether the run reaches dependency sync; delete the wheelhouse, root-pyproject and embedded-manifest prediction from `_context_contract.py` and the tests that pin it.
+  - Controls: a kit step deferred and recorded after real sync with `QS_LOCAL_WHEELHOUSE` unset; a refusing explicit wheelhouse aborts with a resume pointer and records nothing.
+  **Resume** Read `git log -1 8423c39f8b61b488bfa67c7b00d47fdb8229e975` first. User triage recorded 2026-12-15; this is the one post-triage cycle. The next delivery reviews `ec3c59e0086121e2e2d549bda167dc29e2ea1d4d..HEAD` as one delta, checkpoint included. **Sizing** Tier 2-full; no split (checkpoint 25 files, 3,391 insertions/399 deletions; remaining work is a deletion in `_context_contract.py`, `apply_command.py` and `quickscale_cli/tests/test_contract_witness_replacement.py`); base sync merges `3e82f1204` (`v91` `ec3c59e00`, resolving append-only contract steps) and `6172f4083` (`v91` `3b672ef17` roadmap) stay in the branch; base `v91` is now `7eb9108d9` (includes QST21 tier targets, merged at the next delivery's step 3).
+
+- [ ] **QST27 — Bound contract steps to declared ownership zones. Tier 2-fast, Track 1.**
+  After release. **Problem** 166 of 224 contract steps are manual, often text checks on QuickScale
+  policy emitted into project-owned files (`{package}/settings/base.py`, launchers, embedded module
+  source). **Scope** A script over `project_contract.yml` classifies each active step as package,
+  seam, managed or project-owned and lists the policy-in-project-file steps with the seam that would
+  retire them. Land the ownership-zones decision in `decisions.md` (QuickScale-owned behavior lives in
+  packages; project-owned code is never checked; a seam has one check; no new manual step carries
+  QuickScale policy). No step is retired here. **Files** `scripts/contract_step_zones.py` (new),
+  `docs/technical/decisions.md`. **Dependencies** none.
 
 - [ ] **SA571 — Validate adopted package proof against the effective pin. Tier 2-full, Track 1.**
   After release. **Ownership** package adoption classifier and status view. **Scope and acceptance**
