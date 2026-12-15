@@ -158,7 +158,7 @@ purge executors; Compose as the owner of its project's containers.
 | Decision | Selected policy |
 |---|---|
 | D1 (A) · Migration cutoff | A supported QuickScale package upgrade, sealed `quickscale update`, and normal redeploy count as downstream delivery when both sites can adopt the change without editing their own files. This supersedes the blanket wave-F migration order. |
-| D2 (A) · Project recovery | Apply, update, remove and deploy share locked admission against unfinished work. Each operation keeps its own recovery record and continuation rules. Reaffirmed 2026-12-13 (user decision): no shared recovery record is promoted with SA514's descriptor migration. |
+| D2 (A) · Project recovery | Apply, update, remove and deploy share locked admission against unfinished work. Each operation keeps its own recovery record and continuation rules. Reaffirmed 2026-12-13 (user decision): no shared recovery record. |
 | D3 (A) · Forward restore | Use an empty replacement or prove the existing target compatible before any destructive step. Refuse incompatible targets before replacing data. |
 | D4 (A) · Restore execution | Drain ordinary traffic for M5. An operator runs the restore through the CLI or a scoped one-off job. Confirm previous writers have terminated before retrying. Prove automatic writer fencing separately after release. |
 | D5 (B) · Backup retention | Serialize prune, rollback-pin changes and restore source use under exclusive maintenance. Suspend competing retention jobs for M5, preserve pins, and refuse overlapping operations. Concurrent per-artifact claims are outside the adopted design. |
@@ -197,7 +197,7 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA446 | Pass the backup connection through the backups DR policy | 3 | — | Optional |
 | SA541 | Prove disabled provider projections on a configured profile | 4 | — | Optional |
 | SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 4 | — | Optional |
-| SA564 | Check post-redirect-get at its shared behavior boundary | 4 | — | Optional |
+| SA564 | Check post-redirect-get at its shared behavior boundary | 2 | — | Optional |
 | SA567 | Classify Social public pages in both runtime modes | 4 | — | Optional |
 | SA569 | Retain provider configuration through module disable | 4 | SA541 | Optional |
 | SA557 | Apply direct typed snapshot reads where rule 42 governs | 4 | SA569 | Optional |
@@ -215,6 +215,7 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA618 | Keep a project app's applied migrations through the website migration | 1 | — | Optional |
 | QST18 | Key contract steps by release version | 1 | — | Optional |
 | QST19 | Replace the history-walking vintage gate with diff checks | 1 | QST18 | Optional |
+| SA447 | Let modules register shell fragments with the kit | 1 | SA457 | Optional |
 
 A dash means the task consumes no other open task. Table order adds no edges. No track delivers in the main checkout. Track N uses
 `../quickscale-wt-trackN`. Integrate all work into `v91`. The readiness tool reports the written queue head and its open dependencies.
@@ -231,27 +232,26 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | — | SA570 → QST27 → SA571 → SA630 → SA617 → SA618 → QST18 → QST19 |
-| 2 | — | — | — |
+| 1 | — | — | SA570 → QST27 → SA571 → SA630 → SA617 → SA618 → QST18 → QST19 → SA447 |
+| 2 | — | — | SA564 |
 | 3 | — | — | SA523 → SA525 → SA524 → SA445 → SA457 → SA446 |
-| 4 | — | — | SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 → SA627 → SA628 → SA629 |
+| 4 | — | — | SA541 → SA554 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 → SA627 → SA628 → SA629 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► — ► SA570 → QST27 … QST19
-Track 2: — ► — ► —
+Track 1: — ► — ► SA570 → QST27 … SA447
+Track 2: — ► — ► SA564
 Track 3: — ► — ► SA523 → SA525 … SA446
 Track 4: — ► — ► SA541 → SA554 … SA629
-Next ready work: SA541 (Track 4)
+Next ready work: SA564 (Track 2)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA570 | in progress in `quickscale-wt-track1` (dirty tree) | yes: triage recorded 2026-12-15 | task tier + vintage gate | after a clean review of the tree against `1ff8ca1e6`, serialized queue | — |
-| 2 | — | no queued work | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 1 | SA570 | in progress; user-reported 2026-12-15, dirty tree in `quickscale-wt-track1` | yes: triage recorded 2026-12-15 | task tier + vintage gate | after a clean review of the tree against `1ff8ca1e6`, serialized queue | — |
+| 2 | SA564 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA523 | in progress in `quickscale-wt-track3` (4 commits ahead) | yes: resume note 28ae8e6f575799eb0b19324209f0030f7eab201b | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
-| 4 | SA541 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-
+| 4 | SA541 | in progress; user-reported 2026-12-15, clean tree in `quickscale-wt-track4` | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 ### Audit integration and sizing
 
@@ -331,16 +331,6 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 #### Post-release audit work
 
-- [x] **SA488 — Retire active checks older than the migrated v0.90 baseline. Tier 2-full, Track 1.**
-
-- [x] **QST25 — Settle wheelhouse-free update recovery at both crash points. Tier 2-full, Track 1.**
-
-- [x] **SA551 — Cache full-page and fragment responses by their actual variants. Tier 2-full, Track 1.**
-
-- [x] **SA552 — Use a bounded report decoder and dependable throttle. Tier 2-full, Track 1.**
-
-- [x] **SA553 — Bound discarded browser report work. Tier 2-fast, Track 1.**
-
 - [ ] **SA570 — Replace stale adoption witnesses without rewriting history. Tier 2-full, Track 1.**
   After release. **Ownership** adoption checks and module witness evidence. **Scope and acceptance**
   Keep prior IDs and their recorded evidence readable. Where the witness changes a check,
@@ -378,11 +368,11 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
     theme adoption checks only the seam it wires.
   - Link the decision from §Generated-File Ownership, which classifies emitted files by migration
     path, not upgrade ownership.
-  **Script** A script over `project_contract.yml` classifies each active step as
+  **Acceptance** A script over `project_contract.yml` classifies each active step as
   package, contract seam, managed file or region, or project-owned, reports `informational` steps
   apart, and lists each policy-in-project-file step with the seam that would retire it. No step is
   retired here. **Files** `scripts/contract_step_zones.py` (new), `docs/technical/decisions.md`.
-  **Dependencies** none.
+  **Dependencies** none. why → `upgrade-path-manual-ledger`
 
 - [ ] **SA571 — Validate adopted package proof against the effective pin. Tier 2-full, Track 1.**
   After release. **Ownership** package adoption classifier and status view. **Scope and acceptance**
@@ -420,8 +410,8 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   special-casing it. **Acceptance** Rejecting control: an installed orgs without the id recorded
   still blocks `apply`. Accepting control: adding orgs fresh to a 0.90 project applies without a flag
   and records the id in `.quickscale/state.yml`. The refusal text and the `plan --add` reason line are
-  covered by CLI tests. **Dependencies** QST27 (zones decision), SA571 (same
-  `_contract_vintage_support.py`). **Gate** Task tier and the vintage gate.
+  covered by CLI tests. **Files** `quickscale_cli/src/quickscale_cli/commands/_state.py`, `quickscale_cli/src/quickscale_cli/commands/_context_contract.py`, `quickscale_cli/src/quickscale_cli/commands/apply_command.py`, `quickscale_cli/src/quickscale_cli/commands/_contract_vintage_support.py`, `quickscale_cli/src/quickscale_cli/commands/_plan_add.py`.
+  **Dependencies** QST27 (zones decision), SA571 (same `_contract_vintage_support.py`). **Gate** Task tier and the vintage gate. why → measured defect on carau-web
 
 - [ ] **SA617 — Ship the whole frontend build output in the production image. Tier 2-full, Track 1.**
   After release. **Problem** (measured 2026-12-09 on bap-web develop): the generated
@@ -438,7 +428,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   the project contract step, generator and contract tests. **Acceptance** A generated showcase_react project
   with a file under `frontend/public/images/` builds a production image whose `staticfiles/`
   holds it, and `make prod-local` serves it 200; the experto-ai-web and bap-web Dockerfiles pass the
-  contract check unchanged. **Dependencies** none. **Gate** Task tier and the vintage gate.
+  contract check unchanged. **Dependencies** none. **Gate** Task tier and the vintage gate. why → measured defect on two migrated sites
 
 - [ ] **SA618 — Keep a project app's applied migrations through the website migration. Tier 2-full, Track 1. Plan first.**
   After release. **Problem** (measured 2026-12-09 on bap-web develop): the website migration
@@ -465,7 +455,16 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   field change) migrates; a database built from the donor history migrates on the recipient, the
   upgraded schema equals a fresh install's (`pg_dump -s` diff empty) and `makemigrations --check`
   is clean; the bap-web donor reproduces the `ca50f40` shape. **Dependencies** none. **Gate** Task
-  tier and the website-migration suite.
+  tier and the website-migration suite. why → measured defect on bap-web
+
+- [ ] **SA447 — Let modules register shell fragments with the kit. Tier 2-full, Track 1.**
+  After release. **Scope and acceptance** Coherence option (a) remainder: modules register shell
+  fragments with the kit; orgs registers the VIEW-AS banner and `_shell.py` stops naming orgs; drop
+  that rule 37 exception. The banner renders once with orgs and nothing without; the detector passes
+  without the `_shell.py` entry. **Files** `quickscale_ui/src/quickscale_ui/templatetags/_shell.py`,
+  `quickscale_modules/orgs/src/quickscale_modules_orgs/apps.py`, `scripts/module_conventions/rules_identity.py`,
+  `quickscale_ui/tests/test_shell.py`. **Dependencies** SA457 (same orgs `apps.py`); the
+  `rules_identity.py` exception edits merge serialized with SA445 and SA446. why → coherence `core-module-name-references`
 
 #### Version-keyed contract steps
 
@@ -486,32 +485,36 @@ current release file.
   After release. **Problem** A project's adoption state is a list of step IDs
   (`.quickscale/state.yml` `project.adopted_contract_steps`), and every step needs a globally
   unique ID that no earlier revision used. Keeping that guarantee is what makes the vintage gate
-  large and slow. **Scope** (1) Split the declaration into one append-only file per release,
+  large and slow. **Slices** (dispatch one at a time; each keeps the old readers working):
+  (A) **Release files.** Split the declaration into one append-only file per release,
   `quickscale_core/src/quickscale_core/data/contract_steps/<major.minor.patch>.yml`. A step's
-  identity is `<release>/<name>`, where the name is unique only inside its file. The top-level
-  `*_since` boundary keys and `railway` stay in a small index file. (2) Fold the module
-  `contract_vintage` blocks into the same release files, tagged with their module. Modules are
-  pinned in lockstep with core. (3) Add `contract_version` to the project state: the release up to
-  which every applicable step is adopted. Pending steps are those in release files after
-  `contract_version`, up to the installed QuickScale version, filtered by the project's modules.
-  Keep per-step records only for partly adopted releases. The installed pin alone never advances
-  `contract_version`: manual steps still need their checks or the operator's confirmation, as today.
-  (4) Read legacy state: a project with `adopted_contract_steps` gets `contract_version` set to the
-  highest release whose steps it has fully recorded, mapping old IDs through each step's `minimum`.
-  Keep old IDs readable as aliases; nothing rewrites recorded history. (5) Move `apply`, `update`,
-  `status`, `deploy railway` and `--confirm-contract-adoption` to the version-keyed reader.
-  **Files** `project_contract.yml` and its loader, `manifest/schema.py`,
-  `schema/state_schema.py`, `project_state_manager.py`, `contracts/adoption_verification.py`,
-  `quickscale_cli/.../commands/contract_vintage.py`, `_contract_vintage_support.py`, `_state.py`,
-  `_status_diagnostics.py`, the four module manifests and their bundled snapshots, focused tests
-  and `docs/technical/decisions.md`. Leave the vintage gate in place; QST19 replaces it.
-  **Acceptance** The step set loaded from the release files equals today's 206 steps plus the
-  module vintages, in the same order. A fixture generated at 0.89 and one at 0.90 (reuse SA573's
-  migrated fixtures) show the same pending steps through the old reader and the new one. A legacy
-  state file is upgraded without losing an ID. Bumping only the installed pin leaves manual steps
-  pending. A partly adopted release stays pending with the missing steps named. `status` is
-  idempotent. **Dependencies** none (the 0.90.0 floor is landed, so release files start at
-  0.89.0 at most). **Gate** Task tier and the vintage gate.
+  identity is `<release>/<name>`, unique only inside its file. The `*_since` boundary keys and
+  `railway` stay in a small index file. Fold the module `contract_vintage` blocks into the same
+  files, tagged with their module (modules pin in lockstep with core). **Files**
+  `quickscale_core/src/quickscale_core/data/project_contract.yml`, `quickscale_core/src/quickscale_core/manifest/loader.py`,
+  `quickscale_core/src/quickscale_core/manifest/schema.py`, the four module manifests and their bundled
+  snapshots, `docs/technical/decisions.md`; steps other tracks append (SA616) merge serialized before
+  it. **Acceptance** The loaded step set equals today's steps plus the module vintages, in order.
+  (B) **Contract version** (the state transition). Add `contract_version` to the project state: the
+  release up to which every applicable step is adopted. Pending steps are those in release files
+  after it, up to the installed QuickScale version, filtered by the project's modules; per-step
+  records stay only for partly adopted releases. The installed pin alone never advances it: manual
+  steps still need their checks or the operator's confirmation. Legacy state gets the highest
+  release whose steps it fully recorded, mapping old IDs through each step's `minimum`; old IDs stay
+  readable as aliases and nothing rewrites recorded history. **Files**
+  `quickscale_core/src/quickscale_core/schema/state_schema.py`, `quickscale_core/src/quickscale_core/project_state_manager.py`,
+  `quickscale_core/src/quickscale_core/contracts/adoption_verification.py`. **Acceptance** A legacy
+  state file upgrades without losing an ID; bumping only the installed pin leaves manual steps
+  pending; a partly adopted release stays pending with the missing steps named.
+  (C) **Readers.** Move `apply`, `update`, `status`, `deploy railway` and
+  `--confirm-contract-adoption` to the version-keyed reader. **Files**
+  `quickscale_cli/src/quickscale_cli/commands/contract_vintage.py`, `quickscale_cli/src/quickscale_cli/commands/_contract_vintage_support.py`,
+  `quickscale_cli/src/quickscale_cli/commands/_state.py`, `quickscale_cli/src/quickscale_cli/commands/_status_diagnostics.py`.
+  **Acceptance** Fixtures generated at 0.89 and 0.90 (reuse SA573's migrated fixtures) show the same
+  pending steps through the old and new readers; `status` is idempotent.
+  Each slice carries its focused tests. Leave the vintage gate in place; QST19 replaces it.
+  **Dependencies** none (the 0.90.0 floor is landed, so release files start at 0.89.0 at most).
+  **Gate** Task tier and the vintage gate.
   why → user decision 2026-12-11, `upgrade-path-manual-ledger`
 
 - [ ] **QST19 — Replace the history-walking vintage gate with diff checks. Tier 2-full, Track 1.**
@@ -558,11 +561,9 @@ current release file.
   `timeout-minutes` (5 is ample for a sub-minute gate). Then run
   `poetry run python scripts/sync_ci_gate_jobs.py --write` and `--check`, and commit the
   regenerated `scripts/gates.mk` and `docs/technical/validation_policy.md`.
-  (c) Point the rename-projection parity test back at the vintage gate if you want it covered
-  again, or leave it on `check-migration-freeze`.
-  (d) Delete or rewrite `test_repository_head_range_is_clean` and its 1200 s bound: the diff gate
+  (c) Delete or rewrite `test_repository_head_range_is_clean` and its 1200 s bound: the diff gate
   needs no long-range guard.
-  (e) The commit touches `.github/workflows/` and `scripts/gate_registry.json`, so its message
+  (d) The commit touches `.github/workflows/` and `scripts/gate_registry.json`, so its message
   must carry a `vNN` reference (`check_commit_testimony.py`).
   **Files** `scripts/check_project_contract_vintage.py`, `scripts/_vintage_*.py`,
   `scripts/test_check_project_contract_vintage*.py`, `scripts/gates.mk`,
@@ -574,38 +575,12 @@ current release file.
   measured time) and reads no revision older than `0.90.0`. The gate code shrinks by at least half
   (state the before and after line counts). The `Project Contract Vintage Gate (SA207)` job runs
   again on a `v91` branch push in GitHub Actions and passes there (state the run ID and duration).
-  `scripts/sync_ci_gate_jobs.py --check` is clean. **Dependencies** QST18. **Gate** Task
-  tier and the replaced gate on `v91`, locally and on the hosted runner.
+  `scripts/sync_ci_gate_jobs.py --check` is clean. **Dependencies** QST18. **Gate** Release
+  tier (it changes CI and gate infrastructure) and the replaced gate on `v91`, locally and hosted.
   why → the per-commit history walk ran for hours on 0.89..0.90 and was removed from hosted CI
   for the 0.90.0 release
 
 ### Track 2 — Module service, model behavior and convention gates
-
-#### Post-release audit work
-
-- [x] **SA555 — Use the kit controls for VIEW-AS. Tier 2-full, Track 2.**
-
-- [x] **SA568 — Give account paths one effective owner. Tier 2-full, Track 2.**
-
-- [x] **SA527 — Scope profile saves to user-editable fields. Tier 2-full, Track 2.**
-
-- [x] **SA536 — Exclude anonymous Auth utility pages from search indexing. Tier 2-full, Track 2.**
-
-#### Release tooling
-
-- [x] **QST22 — Give each published package a PyPI-ready README. Tier 2-fast, Track 2.**
-
-#### Validation tier targets
-
-Each validation tier has one make target with the tier's name: `check-change`, `check-task` and
-`check-release`. The tiers validate the tree only. Seal freshness is a publish step, not a
-validation lane, and neither is the pre-tag check `make release-tag-check` (from `v90`), which asks
-"may this commit be tagged now?". The intake, validation policy and publish procedure point at the
-tier targets. Repository gates keep their own targets: grouping them is out of scope.
-
-- [x] **QST20 — Add one make target per validation tier. Tier 2-full, Track 2.**
-
-- [x] **QST21 — Point the intake and docs at the tier targets and retire the legacy closeout target. Tier 2-full, Track 2.**
 
 #### Roadmap tooling and ticket-ID sweep
 
@@ -619,16 +594,6 @@ against its integration branch and by inspecting its working tree.
 ### Track 3 — Lifecycle, DR and CLI contracts
 
 #### Post-release audit work
-
-- [x] **SA489 — Serve maintenance mode while a restore is unfinished. Tier 2-full, Track 3.**
-
-- [x] **SA514 — Use named apply descriptors for the remaining stages. Tier 2-full, Track 3.**
-
-- [x] **QST23 — Recover ambiguous Railway deploy submission after interrupted apply. Tier 2-full, Track 3.**
-
-- [x] **SA522 — Separate artifact validation from restore ownership. Tier 2-full, Track 3.**
-
-- [x] **SA519 — Use a single owned outcome for scheduled snapshot capture. Tier 2-full, Track 3.**
 
 - [ ] **SA523 — Rehearse exclusive backup maintenance and interrupted cleanup. Tier 2-full, Track 3.**
   After release. **Ownership** existing lifecycle admission and scratch backup fixtures.
@@ -698,22 +663,6 @@ against its integration branch and by inspecting its working tree.
 
 #### Post-release audit work
 
-
-
-- [x] **SA534 — Validate CRM nested notes before merging parent context. Tier 2-full, Track 4.**
-
-- [x] **SA535 — Classify the public Billing pricing page through the kit. Tier 2-full, Track 4.**
-
-- [x] **SA537 — Wire the Stripe portal and confirmed cancellation in Billing. Tier 2-full, Track 4.**
-
-- [x] **SA538 — Preserve Billing provider failure classification. Tier 2-full, Track 4.**
-
-- [x] **SA539 — Protect media writes when a Blog insert fails. Tier 2-full, Track 4.**
-
-- [x] **QST26 — Complete deferred Blog media upload safety controls. Tier 2-full, Track 4.**
-
-- [x] **SA540 — Bind Social cache fill to publication generation. Tier 2-full, Track 4.**
-
 - [ ] **SA541 — Prove disabled provider projections on a configured profile. Tier 2-full, Track 4.**
   After release. **Ownership** Notifications fixture and off-switch profile controls. **Scope and
   acceptance** Add a non-default valid profile and establish which setting keys and runtime delivery
@@ -729,7 +678,7 @@ against its integration branch and by inspecting its working tree.
   contract. Prove JS-on, JS-off and history loads agree with direct load.
   **Audit** T `blog-taxonomy-navigation-head`. **Dependencies** none.
 
-- [ ] **SA564 — Check post-redirect-get at its shared behavior boundary. Tier 2-full, Track 4.**
+- [ ] **SA564 — Check post-redirect-get at its shared behavior boundary. Tier 2-full, Track 2.**
   After release. **Ownership** module convention tests and successful HTML POST cases. **Scope and
   acceptance** Discover eligible HTML POST successes, accept redirects, reject rendering directly
   after success and retain deliberate error responses.
@@ -850,7 +799,7 @@ against its integration branch and by inspecting its working tree.
   output. A disabled analytics module adds no origins. Tests assert the exact origins in the header
   for each host shape and the refusals.
   **Dependencies** none. **Gate** Task tier with the analytics module suite and a
-  generated-project lane.
+  generated-project lane. why → measured defect on experto-ai-web and bap-web
 
 - [ ] **SA627 — Add an optional signed time token to Forms submissions. Tier 2-full, Track 4.**
   After release. **Problem** (raised 2026-12-14, experto-ai-web's contact form is spammed by bots):
@@ -878,7 +827,7 @@ against its integration branch and by inspecting its working tree.
   submitted in the window is accepted. With the option off, behavior is unchanged. The README shows
   how a site-owned frontend (experto-ai-web's and bap-web's Alpine contact forms) fetches the token
   and sends it back; adopting it on those sites is site work recorded at delivery.
-  **Dependencies** none. **Gate** Task tier with the forms module suite.
+  **Dependencies** none. **Gate** Task tier with the forms module suite. why → user decision 2026-12-14
 
 - [ ] **SA628 — Add an optional proof-of-work check to Forms submissions. Tier 2-full, Track 4. Plan first.**
   After release. **Problem** As SA627: bots that post to the Forms submit API. A proof-of-work
@@ -905,7 +854,7 @@ against its integration branch and by inspecting its working tree.
   replayed one, is stored as spam and gets the normal success response; a solved challenge is
   accepted once. With the option off, behavior is unchanged. Tests cover the server check and the
   browser solver.
-  **Dependencies** SA627 (same Forms files). **Gate** Task tier with the forms module suite.
+  **Dependencies** SA627 (same Forms files). **Gate** Task tier with the forms module suite. why → user decision 2026-12-14
 
 - [ ] **SA629 — Remove analytics' dependency on orgs. Tier 2-full, Track 4.**
   After release. **Decision** (user, 2026-12-15): analytics is a site-wide tool and does not depend on
@@ -922,7 +871,8 @@ against its integration branch and by inspecting its working tree.
   constraints. Update the module README's dashboard paragraph and route table. **Acceptance** Staff
   reach the dashboard; non-staff and anonymous users are refused, with and without orgs installed;
   `plan --add analytics` on a project without modules adds only analytics; module conventions pass.
-  **Dependencies** none. **Gate** Task tier with the analytics module suite and the vintage gate.
+  **Files** `quickscale_modules/analytics/module.yml`, `quickscale_modules/analytics/src/quickscale_modules_analytics/views.py`, `quickscale_modules/analytics/README.md`.
+  **Dependencies** none. **Gate** Task tier with the analytics module suite and the vintage gate. why → user decision 2026-12-15
 
 ## Out of scope
 
@@ -941,7 +891,6 @@ in generated projects.
 | SA154 | **Track 1.** Tier 1 inventory (property pages are templates): translations, maps, saved searches, profiles, syndication, media, paid placement, cross-links or full-text search only for a concrete consumer; otherwise drop. | SA153 (j) |
 | Template eject | **Track 1.** `quickscale eject <module> <template>` copies a module template into the project and records its version and hash; `quickscale status` reports upstream drift. Before promotion, define the allowed destination and explicit overwrite behavior (extension standardization, option G; Tier 2-full). | a project customizes module templates |
 | Headless theme | **Track 1.** [headless-theme.md](../planning/headless-theme.md) MVP after the design-system release. DRF stays and theme switching is refused permanently (2026-11-11). Assign the story ID when promoted; scheduled only when a real project needs an API-only backend. | design-system release; a concrete consumer |
-| SA447 | **Track 1.** Option (a) remainder: modules register shell fragments with the kit; orgs registers the VIEW-AS banner and `_shell.py` stops naming orgs; drop that exception (arch lead `kit-shell-fragment-registration`; Tier 2-full). | v0.90 released; earlier on a second shell-fragment module |
 | SA478 | **Track 3.** Move core DR state out of `.quickscale/backups/` into a core-owned directory (user decision 2026-11-19, option B). Plan the versioned handoff and choose dual-read or migration for existing lock, journal and record state. Prove mixed-version refusal and rollback, add an adoption step, drop the three rule 37 path-segment exceptions SA474 lists (Tier 2-full). | v0.90 released; with SA446 or the N5 backups rename |
 | SA587 | **Track 3.** Retired SA511b slice B (user decision 2026-11-27): an automated serial Docker/PostgreSQL restart drill (the per-node E2E namespace itself landed in SA511b slice C), the daemon-clock comparison fix and the replacement-claim narrowing recorded as SA511b leads, and any hardening against a competing apply on one project namespace. The unreviewed starting point is `archive/sa511b-b` (`a8aa1685b`); its open findings were SA511b's former closure criteria (10)–(21). Write the threat model and decide the concurrent-apply actor before dispatch (Tier 2-full). | v0.90 released; earlier if concurrent applies on one namespace become supported |
 | SA588 | **Track 4.** SA586 remainder (user decision 2026-11-27), outside SA586's two recorded helper windows: an interrupted FIFO quarantine whose marker is unreadable under an inherited default ACL is recoverable by plain retry or refused before the quarantine is left, with pre-lock inspection read-only; the locked permission recovery restores the original mode of any entry it cannot prove apply-owned, and foreign directory and marker cases keep their permissions (Tier 2-full). Also covers the same-uid replacement windows left after SA586 at the post-check path/name actions in `_generation_stale._marker_matches_at`, `_generation_stale_cleanup._revoke_marker_path`/`_revoke_marker_at`, `_generation_private._unlink_owned`, `_create_private_directory`, `_install_fifo_copy`, and the `.quickscale` merge and empty-target `rmdir` (outside the cooperative lock contract). | —; earlier on a reported unreadable quarantine or a supported host with default ACLs on project directories |
@@ -975,12 +924,12 @@ In this naming batch, durable-record changes are limited to the accepted table r
 | Watch item | Track on promotion | Trigger and disposition |
 |---|---|---|
 | Railway Infrastructure as Code (SA596 option C, then A) | 1 | SA596 sets Railway service settings through the public API because Config as Code is deprecated (2027-01-01 cutoff). Trigger: Railway's Python IaC (`.railway/railway.py`) leaves beta (option C, preferred: no Node toolchain), or the TypeScript `.railway/railway.ts` reference (option A) documents restart policy, Dockerfile path and builder, or Railway deprecates the API settings. On promotion: generate the IaC file from the project contract, apply it from `quickscale deploy railway` (`railway config apply`), retire the API path, and cut both migrated sites over. |
-| Module names left in core and kit (coherence `core-module-name-references` option (c) remainder; arch `core-holds-module-vocabulary`) | 3 for SA478, 1 for SA447 | SA445, SA446 and SA457 are scheduled. SA447 (Out of scope) fired with the v0.90 release and joins Track 1 once that queue is free to edit; SA478 rides with SA446 or N5 after its dual-read or migration choice. Rule 37's string-form detector keeps the exception list from growing silently. |
+| Module names left in core and kit (coherence `core-module-name-references` option (c) remainder; arch `core-holds-module-vocabulary`) | 3 for SA478 | SA445, SA446, SA447 and SA457 are scheduled. SA478 (Out of scope) rides with SA446 or N5 after its dual-read or migration choice. Rule 37's string-form detector keeps the exception list from growing silently. |
 | Per-module extension classes (extension standardization, rollout step 4) | 2 | A real project needs to change a module's behavior (auth, billing, storage, orgs, social, crm, blog, listings). Add that module's `<Module>Extension` with only the methods that project needs, following SA405; no speculative methods. |
 | Tenant M2M through-table protection (arch `tenant-m2m-through-unprotected`; SA421 landed) | 2 | MIG re-freeze or the first new tenant M2M. Start with a Tier 2-full inventory and isolated schema/test rehearsal covering CRM's two relations and blog's one. Compare explicit org-scoped through models with RLS against same-org triggers. Prove relation counts and allowed same-org writes before choosing. Stage compatible prep per module. Review the actual conversion separately once MIG's rollback and downstream parity are established. |
 | Preserved-table migration derivation (arch `recovery-lifecycle-protocol-unowned`; formerly `preserved-table-migration-state-hand-coded` option 1) | 3 | MIG planning, or a third dump-excluded table. `register_dump_excluded_table` carries the model, its owning migrations are derived from the migration graph, and one preparer applies one rule; typed restore-attempt outcomes land in the same re-freeze. Acceptance: restore a pre-freeze archive into a post-freeze target. |
 | Writer authority fencing (arch `recovery-lifecycle-protocol-unowned`, tech `dr-advisory-lock-loss-unfenced`) | 3 | Demoted from the schedule on 2026-11-29 (former SA583, SA491, SA584, SA518, SA578; bodies at `5c22f22ab`). Promote on a second web replica, a recorded erasure obligation, a restore incident with a live stale writer, or a real recovery that must clear an unresolved attempt. Then: plan the target-bound writer contract from the guarded restore boundary and `dr_engine/_lock.py`; prove on isolated PostgreSQL that a paused or disconnected archive writer cannot commit after authority transfers; extend the contract to forward migration and replay with the same proof; integrate behind one explicitly selected isolated maintenance path. Activation needs a separate D4 risk decision. |
-| Shared project recovery record (arch `project-recovery-admission-procedural` remainder; SA507 and SA508 delivered each command's durable record) | 3 | D2 reaffirmed 2026-12-13 (user decision): not promoted with SA514. Revisit only on a recovery incident, as a new user decision. Apply, update and removal keep their own durable records and continuation rules under the shared operation lock. |
+| Shared project recovery record (arch `project-recovery-admission-procedural` remainder; SA507 and SA508 delivered each command's durable record) | 3 | D2 reaffirmed 2026-12-13 (user decision). Revisit only on a recovery incident, as a new user decision. Apply, update and removal keep their own durable records and continuation rules under the shared operation lock. |
 | Storage-backed snapshot history | 3 | Optional if a concrete deployment needs a shorter recovery window and existing captures do not meet it. First add backward-compatible sidecar metadata and round-trip controls (Tier 2-full). Then validate same-source storage evidence and compare it in an empty-target drill (Tier 2-full). Review provenance, retention and legacy artifacts before relying on that evidence. |
 | Independent per-purge record | 3 | Promote discovery when a real erasure obligation requires protection between captures. Inventory backup-store access, delivery failure policy and retention (Tier 2-full, read-only). Prove idempotent immutable writes and reads against isolated storage (Tier 2-full). Production authority, purge completion and restore cutover require a separate decision with recovery evidence. |
 | Core subject-destruction ledger (arch `recovery-lifecycle-protocol-unowned` option 1) | 3 | A recorded account-erasure obligation, or a second purge consumer (SA457). One core-owned dump-excluded ledger for org purges and account erasure; modules declare tables, subject key and re-apply as data. Lands with MIG so its schema migrates once. Revisit the former SA483 subject-level reporting proposal only if there is a concrete account recovery or erasure obligation. |
