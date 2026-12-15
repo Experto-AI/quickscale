@@ -15,9 +15,10 @@ settings and storage's public services.
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import Iterable, Mapping
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, NamedTuple, cast
 
 from django.conf import settings
 from django.core.files.base import ContentFile
@@ -26,6 +27,7 @@ from django.core.files.uploadedfile import UploadedFile
 from django.db import DataError, DatabaseError, IntegrityError, connection, transaction
 from django.db.models import Model
 from django.http import HttpRequest
+from django.utils._os import safe_makedirs
 from django.utils.text import slugify
 from PIL import Image, UnidentifiedImageError
 from rest_framework.request import Request
@@ -61,6 +63,79 @@ __all__ = [
 IMAGE_BOMB_VALIDATION_ERROR = "Image exceeds safe pixel limit"
 
 logger = logging.getLogger(__name__)
+
+_GUARDED_FILESYSTEM = "filesystem"
+_GUARDED_EXACT_BACKEND = "guarded-exact"
+
+
+class _FileIncarnation(NamedTuple):
+    device: int
+    inode: int
+    size: int
+    mtime_ns: int
+    ctime_ns: int
+
+
+def _file_incarnation_from_stat(stat_result: os.stat_result) -> _FileIncarnation:
+    """Build a file incarnation token from one stat result."""
+    return _FileIncarnation(
+        stat_result.st_dev,
+        stat_result.st_ino,
+        stat_result.st_size,
+        stat_result.st_mtime_ns,
+        stat_result.st_ctime_ns,
+    )
+
+
+def _current_file_incarnation(path: str) -> _FileIncarnation:
+    """Return the current object identity at *path*, without following links."""
+    return _file_incarnation_from_stat(os.stat(path, follow_symlinks=False))
+
+
+def _write_filesystem_exact(
+    storage: FileSystemStorage, *, final_name: str, content: ContentFile
+) -> tuple[str, _FileIncarnation]:
+    """Create *final_name* exclusively with the stock permissions and no retry."""
+    full_path = storage.path(final_name)
+    directory = os.path.dirname(full_path)
+    directory_mode = storage.directory_permissions_mode
+    try:
+        if directory_mode is not None:
+            safe_makedirs(directory, directory_mode, exist_ok=True)
+        else:
+            os.makedirs(directory, exist_ok=True)
+    except FileExistsError as exc:
+        raise FileExistsError(f"{directory} exists and is not a directory.") from exc
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+    with os.fdopen(os.open(full_path, flags, 0o666), "wb") as target:
+        target.write(content.read())
+        target.flush()
+        file_permissions_mode = storage.file_permissions_mode
+        if file_permissions_mode is not None:
+            os.chmod(full_path, file_permissions_mode)
+        ensure_group_id = getattr(storage, "_ensure_location_group_id", None)
+        if callable(ensure_group_id):
+            ensure_group_id(full_path)
+        incarnation = _file_incarnation_from_stat(os.fstat(target.fileno()))
+    return final_name, incarnation
+
+
+def _delete_filesystem_incarnation(
+    storage: FileSystemStorage, *, stored_name: str, incarnation: Any
+) -> bool:
+    """Delete *stored_name* only while it still matches *incarnation*."""
+    if not isinstance(incarnation, _FileIncarnation):
+        return False
+    full_path = storage.path(stored_name)
+    try:
+        if _current_file_incarnation(full_path) != incarnation:
+            return False
+        os.unlink(full_path)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return True
 
 
 def _declared_max_length(model: type[Model], field_name: str) -> int | None:
@@ -219,27 +294,22 @@ def _acquire_storage_key_lock(name: str) -> None:
         cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", [name])
 
 
-def _storage_write_cannot_overwrite(storage: Any) -> bool:
-    """Return whether the active backend explicitly guarantees no-overwrite.
-
-    The stock filesystem implementation with ``_allow_overwrite`` off writes
-    in-memory content through its exclusive-create branch, and a backend
-    marking ``guarantees_no_overwrite`` also qualifies. A filesystem subclass
-    that overrides ``_save`` is not proof of exclusive create, and any other
-    backend (including the storage module's S3 backend) does not prove the
-    write cannot replace an occupied key, so its uploads proceed through the
-    ordinary field-save path and their stored objects are retained on a failed
-    insert.
-    """
-    if getattr(storage, "guarantees_no_overwrite", False) is True:
-        return True
-    if not isinstance(storage, FileSystemStorage):
-        return False
-    if getattr(storage, "_allow_overwrite", None) is not False:
-        return False
-    save = getattr(storage, "_save", None)
-    stock_save = getattr(FileSystemStorage, "_save", None)
-    return stock_save is not None and getattr(save, "__func__", None) is stock_save
+def _guarded_write_kind(storage: Any) -> str | None:
+    """Return the proven exact-write capability kind of *storage*, if any."""
+    if isinstance(storage, FileSystemStorage):
+        save = getattr(storage, "_save", None)
+        stock_save = getattr(FileSystemStorage, "_save", None)
+        if (
+            getattr(storage, "_allow_overwrite", None) is False
+            and stock_save is not None
+            and getattr(save, "__func__", None) is stock_save
+        ):
+            return _GUARDED_FILESYSTEM
+    if callable(getattr(storage, "write_guarded_exact", None)) and callable(
+        getattr(storage, "delete_guarded_incarnation", None)
+    ):
+        return _GUARDED_EXACT_BACKEND
+    return None
 
 
 def _media_name_is_referenced(*, organization: Any, name: str) -> bool:
@@ -257,25 +327,21 @@ def _compensate_failed_media_insert(
     *,
     organization: Any,
     lock_names: Iterable[str],
+    stored_name: str | None,
+    incarnation: Any,
+    guard_kind: str,
 ) -> None:
     """Delete a definitely unreferenced object from a failed guarded insert.
 
-    Delete only the exact name this attempt's storage save returned, and only
-    when the active backend guarantees no-overwrite: on any other backend the
-    delete could remove a competitor's object, so the object is retained.
-    While holding the key locks (in sorted order), a durable media-asset or
-    post row referencing the name, a storage write that never returned a name,
-    an unprovable lock or reference check, and a cleanup failure all retain the
-    object. Best-effort: a cleanup failure is logged and swallowed so the
-    caller still receives the upload failure.
+    Holds the sorted key locks and retains the object when a row references
+    the name, any lock/reference/incarnation check is unprovable, or cleanup
+    fails; cleanup failures are logged and swallowed.
     """
-    stored_name: str | None = None
     try:
         storage = asset.file.storage
-        if not _storage_write_cannot_overwrite(storage):
-            return
-        stored_name = getattr(asset.file, "_stored_name", None)
         if not stored_name:
+            return
+        if guard_kind != _guarded_write_kind(storage):
             return
         names = sorted({name for name in (*lock_names, stored_name) if name})
         with transaction.atomic():
@@ -283,11 +349,32 @@ def _compensate_failed_media_insert(
                 _acquire_storage_key_lock(lock_name)
             if _media_name_is_referenced(organization=organization, name=stored_name):
                 return
-            storage.delete(stored_name)
+            if guard_kind == _GUARDED_FILESYSTEM:
+                confirmed = _delete_filesystem_incarnation(
+                    cast(FileSystemStorage, storage),
+                    stored_name=stored_name,
+                    incarnation=incarnation,
+                )
+            elif incarnation is None:
+                confirmed = False
+            else:
+                confirmed = bool(
+                    cast(Any, storage).delete_guarded_incarnation(
+                        stored_name, version_id=incarnation
+                    )
+                )
+            if not confirmed:
+                logger.warning(
+                    "Retained the blog media object %r because its recorded "
+                    "incarnation was not confirmed; do not delete it without "
+                    "fresh reference and incarnation proof.",
+                    stored_name,
+                )
     except Exception:  # noqa: BLE001 - cleanup must not mask the upload failure
         logger.exception(
-            "Failed to delete the unreferenced blog media object %r; "
-            "remove it from storage manually.",
+            "Could not confirm cleanup of the blog media object %r; whether "
+            "it remains in storage is unknown. Remove it only after fresh "
+            "reference and incarnation proof.",
             stored_name,
         )
 
@@ -297,15 +384,7 @@ def _allocate_guarded_media_key(
     *,
     validated_upload: UploadedFile,
 ) -> tuple[str, str]:
-    """Derive, lock and freshness-check the write key for a guarded upload.
-
-    Record the decoded format the field file would record from the bytes,
-    shorten the client stem when the candidate would exceed the field's
-    max_length so no backend truncation remaps it onto an unrelated key,
-    derive the final key with the backend's own allocator, claim candidate
-    and final keys under their locks (sorted), and refuse a final key that
-    already holds an object before writing anything.
-    """
+    """Derive, lock and freshness-check the exact write key for a guarded upload."""
     setattr(
         asset.file,
         "_validated_image_format",
@@ -323,72 +402,55 @@ def _allocate_guarded_media_key(
             overflow = len(candidate_name) - max_length
             client_name = stem[: len(stem) - overflow] + Path(client_name).suffix
             candidate_name = asset.file.field.generate_filename(asset, client_name)
-    final_name = asset.file.storage.get_available_name(
-        candidate_name, max_length=max_length
-    )
-    for lock_name in sorted({candidate_name, final_name}):
-        _acquire_storage_key_lock(lock_name)
-    if asset.file.storage.exists(final_name):
+    try:
+        final_name = asset.file.storage.get_available_name(
+            candidate_name, max_length=max_length
+        )
+        for lock_name in sorted({candidate_name, final_name}):
+            _acquire_storage_key_lock(lock_name)
+        occupied = asset.file.storage.exists(final_name)
+    except Exception as exc:
+        logger.exception("Unexpected error allocating a blog media key")
+        raise BlogMediaUploadError("Unable to store media asset") from exc
+    if occupied:
         raise BlogMediaUploadError("Unable to store media asset")
     return candidate_name, final_name
-
-
-def _discard_remapped_variant(
-    asset: BlogMediaAsset,
-    *,
-    organization: Any,
-    stored_name: str,
-) -> None:
-    """Remove a backend-renamed variant only when its ownership is provable.
-
-    A filesystem collision renames the write to a key that was never locked
-    or freshness-checked. Remove that variant only while holding its key lock
-    and after a completed reference check proves no durable row references it;
-    retain it whenever the lock or reference check cannot complete, and log a
-    failed delete.
-    """
-    try:
-        with transaction.atomic():
-            _acquire_storage_key_lock(stored_name)
-            if _media_name_is_referenced(organization=organization, name=stored_name):
-                return
-            asset.file.storage.delete(stored_name)
-    except Exception:  # noqa: BLE001 - unprovable variant is retained and logged
-        logger.exception(
-            "Failed to delete the remapped blog media object %r; "
-            "remove it from storage manually.",
-            stored_name,
-        )
 
 
 def _write_guarded_media_asset(
     asset: BlogMediaAsset,
     *,
     validated_upload: UploadedFile,
-    organization: Any,
     final_name: str,
-) -> None:
-    """Write the upload to the exact allocated key and record its name.
-
-    ``_save`` (not ``save``) writes exactly *final_name*; the content is
-    in-memory (bounded by validation) so the filesystem backend takes its
-    exclusive-create branch, never the disk-spooled check-then-rename branch
-    whose race can replace a competitor's object. A backend-returned different
-    name is refused after a provable cleanup, and a successful write records
-    the stored name on the re-wrapped field file for compensation.
-    """
+    guard_kind: str,
+) -> tuple[str, Any]:
+    """Write the exact key with the admitted backend and return its incarnation."""
     validated_upload.seek(0)
     content = ContentFile(validated_upload.read())
-    stored_name = cast(Any, asset.file.storage)._save(final_name, content)
+    storage = asset.file.storage
+    try:
+        if guard_kind == _GUARDED_FILESYSTEM:
+            stored_name, incarnation = _write_filesystem_exact(
+                cast(FileSystemStorage, storage),
+                final_name=final_name,
+                content=content,
+            )
+        else:
+            stored_name, incarnation = cast(Any, storage).write_guarded_exact(
+                final_name, content
+            )
+    except FileExistsError:
+        raise BlogMediaUploadError("Unable to store media asset") from None
+    except OSError, DatabaseError:
+        raise
+    except Exception as exc:
+        logger.exception("Unexpected error while writing a blog media asset")
+        raise BlogMediaUploadError("Unable to store media asset") from exc
     if stored_name != final_name:
-        _discard_remapped_variant(
-            asset,
-            organization=organization,
-            stored_name=stored_name,
-        )
         raise BlogMediaUploadError("Unable to store media asset")
     asset.file = stored_name
     setattr(asset.file, "_stored_name", stored_name)
+    return stored_name, incarnation
 
 
 def _store_blog_media_asset(
@@ -397,30 +459,25 @@ def _store_blog_media_asset(
     validated_upload: UploadedFile,
     organization: Any,
 ) -> BlogMediaAsset:
-    """Store one validated media upload and insert its row with compensation.
-
-    A backend that explicitly guarantees no-overwrite uses the guarded
-    explicit-key write and compensates a definite failed insert; any other
-    backend uses the ordinary field-save path and retains its stored object
-    when the insert fails. Unknown commit outcomes, unprovable ownership and
-    failed cleanup all retain the object.
-    """
+    """Store one validated media upload and insert its row with compensation."""
     row_saved = False
     lock_names: tuple[str, str] = ("", "")
-    guard = _storage_write_cannot_overwrite(asset.file.storage)
+    stored_name: str | None = None
+    incarnation: Any = None
+    guard_kind = _guarded_write_kind(asset.file.storage)
     try:
         with transaction.atomic():
-            if guard:
+            if guard_kind:
                 candidate_name, final_name = _allocate_guarded_media_key(
                     asset,
                     validated_upload=validated_upload,
                 )
                 lock_names = (candidate_name, final_name)
-                _write_guarded_media_asset(
+                stored_name, incarnation = _write_guarded_media_asset(
                     asset,
                     validated_upload=validated_upload,
-                    organization=organization,
                     final_name=final_name,
+                    guard_kind=guard_kind,
                 )
             asset.save()
             # The flag is set only after save() returns, inside the block: a
@@ -434,11 +491,14 @@ def _store_blog_media_asset(
             row_saved = True
     except (OSError, DatabaseError) as exc:
         definite_failure = not row_saved or isinstance(exc, (DataError, IntegrityError))
-        if definite_failure and guard:
+        if definite_failure and guard_kind and stored_name:
             _compensate_failed_media_insert(
                 asset,
                 organization=organization,
                 lock_names=lock_names,
+                stored_name=stored_name,
+                incarnation=incarnation,
+                guard_kind=guard_kind,
             )
         logger.exception("Unexpected error while storing a blog media asset")
         raise BlogMediaUploadError("Unable to store media asset") from exc
