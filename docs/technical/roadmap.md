@@ -201,7 +201,6 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 4 | — | Optional |
 | SA564 | Check post-redirect-get at its shared behavior boundary | 4 | — | Optional |
 | SA567 | Classify Social public pages in both runtime modes | 4 | — | Optional |
-| SA527 | Scope profile saves to user-editable fields | 2 | — | Optional |
 | SA536 | Exclude anonymous Auth utility pages from search indexing | 2 | — | Optional |
 | SA569 | Retain provider configuration through module disable | 4 | SA541 | Optional |
 | SA557 | Apply direct typed snapshot reads where rule 42 governs | 4 | SA569 | Optional |
@@ -234,23 +233,23 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | — | — | SA570 → QST27 → SA571 → SA617 → SA618 → QST18 → QST19 |
-| 2 | — | — | SA527 → SA536 |
+| 2 | — | — | SA536 |
 | 3 | — | — | SA523 → SA525 → SA524 → SA445 → SA457 → SA446 |
 | 4 | — | — | SA540 → SA538 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 → SA627 → SA628 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA570 → QST27 … QST19
-Track 2: — ► — ► SA527 → SA536
+Track 2: — ► — ► SA536
 Track 3: — ► — ► SA523 → SA525 … SA446
 Track 4: — ► — ► SA540 → SA538 … SA628
-Next ready work: SA527 (Track 2)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA570 | in progress in `quickscale-wt-track1` (4 commits ahead) | yes: triage recorded 2026-12-15 | task tier + vintage gate | after a clean review of `ec3c59e00..HEAD`, serialized queue | — |
-| 2 | SA527 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 1 | SA570 | in progress in `quickscale-wt-track1` (dirty tree) | yes: triage recorded 2026-12-15 | task tier + vintage gate | after a clean review of `ec3c59e00..HEAD`, serialized queue | — |
+| 2 | SA536 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA523 | in progress in `quickscale-wt-track3` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 4 | SA540 | in progress in `quickscale-wt-track4` (dirty tree) | yes: triage recorded 2026-12-15 | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
 
@@ -542,15 +541,7 @@ current release file.
 
 - [x] **SA568 — Give account paths one effective owner. Tier 2-full, Track 2.**
 
-- [ ] **SA527 — Scope profile saves to user-editable fields. Tier 2-full, Track 2.**
-  After release. **Ownership** auth profile form and save path. **Scope and acceptance** Write only
-  profile fields and preserve concurrent authoritative account changes. Exercise a stale form
-  instance and normal profile refresh.
-  **Audit** `auth-profile-stale-user-write`. **Dependencies** none.
-  Use the profile form’s declared editable fields as the write set. Verify two saves from a
-  stale form instance with an authoritative account field changed by a concurrent writer.
-  **Threat model:** interruption at any step then a re-run (a profile save killed before or after its single SQL update leaves either the previous account row or only the declared profile fields changed; a retry rechecks the account at the write boundary and reapplies only the declared profile fields on an existing active row, otherwise making no write); concurrent actors are the authenticated account owner submitting the profile form and another writer changing authoritative account fields on the same User row (deactivation or anonymization, password reset, email or username change), plus two profile saves from stale form instances. Out of scope: concurrent edits to the same editable name fields (ordinary last-write-wins) and non-PostgreSQL storage.
-  **Plan** (planning cycle, no product code). **Files** `quickscale_modules/auth/src/quickscale_modules_auth/forms.py`, `quickscale_modules/auth/src/quickscale_modules_auth/_profile_views.py`, `quickscale_modules/auth/tests/test_forms.py`, `quickscale_modules/auth/tests/test_views.py`, `quickscale_modules/auth/README.md`, plus delivery reconciliation `docs/others/tech-audit.md`, `docs/technical/roadmap.md` and `CHANGELOG.md`. **Step 1 — scoped profile write boundary.** In `forms.py` override `ProfileUpdateForm.save(commit=True)` so the write set is `list(self.Meta.fields)` (`first_name`, `last_name`): apply the validated form data, issue one SQL update on the model queryset filtered by `pk=self.instance.pk` and `is_active=True` setting only those declared model fields (no full-row `instance.save()`), reject with a non-field `ValidationError` and no write when the row is missing or no longer active, and refresh `self.instance` from the database; `commit=False`, the declared field set and the email exclusion stay unchanged. **Step 2 — view refusal.** In `_profile_views.py` save the form inside `ProfileUpdateView.form_valid`, turn a save `ValidationError` into a non-field form error and return `form_invalid` without a success message, and keep the success message and redirect only for a committed write; keep `ProfileView`, URL names and templates unchanged. **Step 3 — controls.** In `test_forms.py` prove the declared field set is the write set; a stale form instance saving on an active row after an authoritative concurrent change to the password hash, email or username writes only the declared name fields and preserves the changed fields, and two saves from stale form instances preserve that authoritative field; a plain deactivated row at the write boundary refuses with a `ValidationError` and no write while leaving the row unchanged; an anonymized row refuses with no write while keeping its entire scrubbed state (blank names, deleted address, unusable password and inactive state); a missing row refuses with no row created; and normal save and email exclusion still hold. Add persistence-boundary controls through the real form save and PostgreSQL: aborting the write before commit (a real transaction rollback after the save statement) leaves the row unchanged and a resubmission writes only the declared name fields on an active row, while a committed write whose response is lost followed by resubmission leaves only the permitted fields changed, and a resubmission after the account is deactivated makes no write. In `test_views.py` prove the profile POST and normal profile refresh show the saved names, a deactivated row between request load and write returns the form error with no name write or overwrite, and a controlled concurrent writer (PostgreSQL `transaction=True`, threads and `Event` coordination, the real view, form and database, no stubbed save) changing an active row's authoritative field while a stale profile save is paused preserves it through two saves. **Step 4 — guidance and delivery reconciliation.** In `README.md` state that profile edit writes only its declared name fields and refuses a deactivated account; reconcile `auth-profile-stale-user-write` in `docs/others/tech-audit.md` (items JSON status/last_verified/verification_basis, open severity totals, summary table, finding line and reconciliation log), add one v0.91 `CHANGELOG.md` bullet (no ticket id), close SA527 in `docs/technical/roadmap.md` (`- [x]`, collapse the body, remove its schedule row, no dependency edge to drop), run the declared roadmap sync/check/sync-check/check-audits/check-ids commands and their controls, and run the task-tier gate (`make check-task`) plus focused auth controls. **Stop** if the scoped write needs a schema migration, new dependency, public API/URL/template change, contract step or generated-project template edit; if a declared editable field cannot be mapped to a model column; if a control can pass only by stubbing the form write or view boundary instead of the real save path; if correctness needs an actor beyond the Threat model; or if the work exceeds the slice size.
+- [x] **SA527 — Scope profile saves to user-editable fields. Tier 2-full, Track 2.**
 
 - [ ] **SA536 — Exclude anonymous Auth utility pages from search indexing. Tier 2-full, Track 2.**
   After release. **Ownership** auth templates and kit/auth metadata adapter.

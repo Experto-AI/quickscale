@@ -2904,3 +2904,17 @@ steps:
     title: "Adopt the explicit backup capture outcome"
     adoption_steps:
       - "Update the QuickScale dependency and the embedded backups module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: a capture report now carries an explicit `capture_outcome` (`full` for a complete snapshot, `dump-only` when the readable dump survived a failed full snapshot, and `failed` with no readable dump or when the artifact catalog row could not be written, reporting any readable unrecorded dump with its filename and path and no artifact id) plus a safe `capture_failure` stage, and `quickscale_backups_create` prints the report and exits nonzero for a non-full outcome, a post-capture catalog failure, or a post-capture persistence failure while retaining the readable dump identifiers; `quickscale dr capture` follows the same outcome and exit behavior. The check reads the shipped embedded command for the outcome and safe-failure markers, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
+
+  - id: auth-profile-scoped-save
+    class: manual
+    content_check:
+      requires_modules: [auth]
+      targets:
+        - path: "modules/auth/src/quickscale_modules_auth/forms.py"
+          contains: "if updated != 1:"
+        - path: "modules/auth/src/quickscale_modules_auth/_profile_views.py"
+          contains: "return self.form_invalid(form)"
+    minimum: "0.91.0"
+    title: "Adopt scoped Auth profile saves"
+    adoption_steps:
+      - "Update the embedded auth module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the profile edit form writes only its declared name fields through one active-account update and refuses a missing, deactivated or anonymized account with a non-field form error, so concurrent authoritative account changes are preserved. The check reads the shipped auth form and profile views, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
