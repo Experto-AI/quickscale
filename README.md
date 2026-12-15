@@ -133,7 +133,12 @@ SESSION_SAVE_EVERY_REQUEST = True  # Extend session on activity
 
 ## URLs
 
-The module mounts under `accounts/`, alongside django-allauth's own routes:
+The manifest mounts django-allauth's URLconf directly under `accounts/` and
+then this module's URLconf under the same prefix. Direct allauth owns the
+account routes (login, signup, logout, password change and reset, and email
+management); the module URLconf owns only the QuickScale profile routes below
+under the `quickscale_auth` namespace. The module URLconf does not include
+allauth again, so every effective path has one owner.
 
 | Path | Source | Purpose |
 |------|--------|---------|
@@ -188,6 +193,9 @@ block above; and includes the URLs:
 ```python
 urlpatterns = [
     path("admin/", admin.site.urls),
+    # Direct allauth owns its account routes; the module URLconf owns the
+    # QuickScale profile routes under quickscale_auth and includes no allauth
+    # URLconf of its own.
     path("accounts/", include("allauth.urls")),
     path("accounts/", include("quickscale_modules_auth.urls")),
     # Required alongside auth. In solo mode keep this include before your
