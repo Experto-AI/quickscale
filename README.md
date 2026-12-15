@@ -113,7 +113,10 @@ SESSION_SAVE_EVERY_REQUEST = True  # Extend session on activity
 - `SignupForm` in `forms.py`, wired through `ACCOUNT_SIGNUP_FORM_CLASS`.
 - Account templates under `templates/quickscale_auth/` (with allauth overrides under
   `templates/account/`) extending `quickscale_auth/base.html` and rendering through the `qs_ui`
-  kit partials and the project form renderer.
+  kit partials and the project form renderer. Anonymous sign-in, sign-up and account-recovery
+  pages classify themselves noindex through the kit page metadata policy while keeping their
+  page titles; the top-level `templates/account/` overrides apply that classification with the
+  module's `quickscale_auth_metadata` template tag adapter.
 - A client-side account script under `static/quickscale_auth/js/`; the module ships no
   stylesheet.
 - Account flows: login, logout, signup, password change and reset, profile view/edit, allauth
