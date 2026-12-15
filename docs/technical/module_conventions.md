@@ -858,10 +858,13 @@ each foundation's published extension bases, and every listed exception live in 
 - ✅ A URL prefix belongs to one module. The identical `(prefix, target)` pair from two modules
   merges as rule 30 does for settings, one module may chain several targets under one prefix, and
   two different targets for one prefix fail `apply`'s `collect_url_wiring`, naming both modules.
-  A shared third-party URLconf is mounted once, by the lowest-layer module that needs it —
+  A shared third-party URLconf is mounted once by the lowest-layer module needing it —
   `markdownx/`'s staff-guarded URLconf and its `MARKDOWNX_*` settings are storage's, the media
-  layer every editor-owning consumer depends on — and its global settings are written by that
-  module only.
+  layer every editor-owning consumer depends on — and its global settings are written only by
+  that module. Each effective route path has one owner: the conformance check expands nested
+  module URLconfs, discovers routes and names, and rejects duplicate paths or repeated target
+  mounts while accepting distinct shared-prefix routes (direct allauth owns account routes; the
+  Auth URLconf owns only QuickScale profile routes).
 - ✅ Project-namespace route names for module pages served by the module's own URLconf are
   `quickscale_<module>:<name>` (rule 2).
 - ✅ `TenantMiddleware`'s orgs path guards read their prefixes from orgs' URL names rather than
@@ -869,17 +872,14 @@ each foundation's published extension bases, and every listed exception live in 
 - ❌ A module path written as a literal in generator or theme templates, or in another module's
   code. ❌ Two routes that resolve the same path. ❌ Two modules mounting one prefix. ❌ A
   `/<mount>/api` literal in the theme's source, its test files excepted.
-- **Exceptions.** orgs mounts `/orgs*` before the post-home modules in solo mode and after them
-  in saas mode, because the tenancy mode decides which side owns the path; its Django pages are
-  the whole UI. Forms serves its own server-rendered page at `/forms/` and `/forms/<slug>/`.
-  Social's public pages are the theme's host templates, served by the module's page views through
-  its `pre_home_url_includes` mount while installed and enabled; the inactive fallback stays for
-  an absent or switched-off module, and the flat `social-link-tree`/`social-embeds` names remain
-  the fallback routes; the manifest also declares the `_quickscale/social/` transport.
-  `TenantMiddleware`'s exempt prefixes (`/accounts/`, `/admin/`, `/healthcheck/`, `/ready/`) are
-  not orgs paths; the 404 hint's path tests are diagnostics, not route declarations; and the
-  generated performance-budget suite's and Lighthouse page list's step-5 public-page requests are
-  test targets, not route declarations.
+- **Exceptions.** orgs mounts `/orgs*` before the post-home modules in solo mode and after them in
+  saas mode, because the tenancy mode decides which side owns the path; its Django pages are the
+  whole UI. Forms serves its own page at `/forms/` and `/forms/<slug>/`. Social's public pages are
+  the theme's host templates, served through its `pre_home_url_includes` mount while installed and
+  enabled; the inactive fallback keeps the flat `social-link-tree`/`social-embeds` names, and the
+  manifest also declares the `_quickscale/social/` transport. `TenantMiddleware`'s exempt prefixes
+  (`/accounts/`, `/admin/`, `/healthcheck/`, `/ready/`), the 404 hint's path tests and the generated
+  performance-budget/Lighthouse step-5 requests are diagnostics or test targets, not route declarations.
 **42. Settings snapshots.**
 - ✅ A module that needs one consistent view of several of its own settings builds it in its private
   `_settings.py` as a frozen dataclass with a `from_settings()` classmethod, reading each setting

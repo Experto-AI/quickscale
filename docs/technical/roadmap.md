@@ -204,9 +204,8 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 4 | — | Optional |
 | SA564 | Check post-redirect-get at its shared behavior boundary | 4 | — | Optional |
 | SA567 | Classify Social public pages in both runtime modes | 4 | — | Optional |
-| SA568 | Give account paths one effective owner | 2 | — | Optional |
-| SA527 | Scope profile saves to user-editable fields | 2 | SA568 | Optional |
-| SA536 | Exclude anonymous Auth utility pages from search indexing | 2 | SA568 | Optional |
+| SA527 | Scope profile saves to user-editable fields | 2 | — | Optional |
+| SA536 | Exclude anonymous Auth utility pages from search indexing | 2 | — | Optional |
 | SA569 | Retain provider configuration through module disable | 4 | SA541 | Optional |
 | SA557 | Apply direct typed snapshot reads where rule 42 governs | 4 | SA569 | Optional |
 | SA570 | Replace stale adoption witnesses without rewriting history | 1 | — | Optional |
@@ -238,25 +237,25 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | — | — | SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
-| 2 | — | — | SA568 → QST21 → SA527 → SA536 |
+| 2 | — | — | QST21 → SA527 → SA536 |
 | 3 | — | — | SA519 → SA523 → SA524 → SA525 → SA445 → SA457 → SA446 |
 | 4 | — | — | QST26 → SA537 → SA538 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 → SA627 → SA628 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA570 → SA571 … QST19
-Track 2: — ► — ► SA568 → QST21 … SA536
+Track 2: — ► — ► QST21 → SA527 … SA536
 Track 3: — ► — ► SA519 → SA523 … SA446
 Track 4: — ► — ► QST26 → SA537 … SA628
-Next ready work: SA570 (Track 1), QST26 (Track 4)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA570 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 2 | SA568 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 1 | SA570 | in progress in `quickscale-wt-track1` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 2 | QST21 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA519 | in progress in `quickscale-wt-track3` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 4 | QST26 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 4 | QST26 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 
 ### Audit integration and sizing
@@ -528,22 +527,13 @@ current release file.
 
 - [x] **SA555 — Use the kit controls for VIEW-AS. Tier 2-full, Track 2.**
 
-- [ ] **SA568 — Give account paths one effective owner. Tier 2-full, Track 2.**
-  After release. **Ownership** the Auth module manifest and URLconf, managed URL generation, and the standalone
-  Auth setup instructions. **Scope and acceptance**
-  Align mount priority around one canonical owner while preserving supported reverse names and
-  aliases. Inspect effective nested paths with Auth enabled and disabled.
-  **Audit** `auth-single-allauth-mount`. **Dependencies** none.
-  Use direct allauth for its account routes and keep QuickScale's named namespace for its own
-  routes. Inventory documented reverse names and the two site records. Escalate any required
-  alias the canonical resolver cannot support before deleting it. Exercise duplicate-path
-  rejection and valid distinct routes under a shared prefix.
+- [x] **SA568 — Give account paths one effective owner. Tier 2-full, Track 2.**
 
 - [ ] **SA527 — Scope profile saves to user-editable fields. Tier 2-full, Track 2.**
   After release. **Ownership** auth profile form and save path. **Scope and acceptance** Write only
   profile fields and preserve concurrent authoritative account changes. Exercise a stale form
   instance and normal profile refresh.
-  **Audit** `auth-profile-stale-user-write`. **Dependencies** SA568.
+  **Audit** `auth-profile-stale-user-write`. **Dependencies** none.
   Use the profile form’s declared editable fields as the write set. Verify two saves from a
   stale form instance with an authoritative account field changed by a concurrent writer.
 
@@ -552,8 +542,8 @@ current release file.
   **Scope and acceptance** Serve titles and explicit noindex on anonymous sign-in, sign-up and
   recovery pages. Exercise the routes and verify public landing metadata and normal account
   navigation. **Decision** D7.
-  **Audit** `public-page-seo-head`. **Dependencies** SA568.
-  Enumerate sign-in, sign-up and each supported recovery route from the effective SA568 resolver.
+  **Audit** `public-page-seo-head`. **Dependencies** none.
+  Enumerate sign-in, sign-up and each supported recovery route from the effective Auth resolver.
 
 #### Release tooling
 
