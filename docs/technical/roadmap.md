@@ -76,8 +76,8 @@ references identify source findings, not evidence that their proposed checks hav
 - **Closeout.** Each task closes at the gate its **Gate** line names, from the `change`/`task` tiers
   in [validation policy](validation_policy.md#validation-tiers); a generator-template change adds a
   generated-project lane, not the release tier. The release gate runs hosted as the `verify.yml`
-  run on the release branch — the authoritative release evidence, with `make ci` / `make ci-e2e`
-  and `make release-gate` locally as the pre-push filter — and runs only in the release ticket and
+  run on the release branch — the authoritative release evidence, with `make check-release`
+  locally as the pre-push filter — and runs only in the release ticket and
   on a task that touches shared build, CI or test infrastructure. A task's tests, docs, operator/user guidance, guard updates, audit
   reconciliation and one CHANGELOG line are part of that task.
   A delivery's closure, leads and board sync go in its own merge commit; do not add standalone
@@ -206,6 +206,7 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA557 | Apply direct typed snapshot reads where rule 42 governs | 4 | SA569 | Optional |
 | SA570 | Replace stale adoption witnesses without rewriting history | 1 | — | Optional |
 | SA571 | Validate adopted package proof against the effective pin | 1 | SA570 | Optional |
+| QST27 | Bound contract steps to declared ownership zones | 1 | — | Optional |
 | SA574 | Verify a backend’s zero-send result is a delivery failure | 4 | SA569 | Optional |
 | SA576 | Apply Forms public metadata through the packaged hook | 4 | — | Optional |
 | SA616 | Derive the PostHog CSP origins from the configured host, with no fallback | 4 | — | Optional |
@@ -215,7 +216,6 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA618 | Keep a project app's applied migrations through the website migration | 1 | — | Optional |
 | QST18 | Key contract steps by release version | 1 | — | Optional |
 | QST19 | Replace the history-walking vintage gate with diff checks | 1 | QST18 | Optional |
-| QST21 | Point the intake and docs at the tier targets and delete `release-gate` | 2 | — | Optional |
 
 A dash means the task consumes no other open task. Table order adds no edges. No track delivers in the main checkout. Track N uses
 `../quickscale-wt-trackN`. Integrate all work into `v91`. The readiness tool reports the written queue head and its open dependencies.
@@ -232,15 +232,15 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | — | SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
-| 2 | — | — | QST21 → SA527 → SA536 |
+| 1 | — | — | SA570 → QST27 → SA571 → SA617 → SA618 → QST18 → QST19 |
+| 2 | — | — | SA527 → SA536 |
 | 3 | — | — | SA523 → SA525 → SA524 → SA445 → SA457 → SA446 |
 | 4 | — | — | SA538 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 → SA627 → SA628 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► — ► SA570 → SA571 … QST19
-Track 2: — ► — ► QST21 → SA527 … SA536
+Track 1: — ► — ► SA570 → QST27 … QST19
+Track 2: — ► — ► SA527 → SA536
 Track 3: — ► — ► SA523 → SA525 … SA446
 Track 4: — ► — ► SA538 → SA541 … SA628
 Next ready work: none ready
@@ -248,8 +248,8 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA570 | in progress in `quickscale-wt-track1` (3 commits ahead) | no: user triage of the open findings | task tier + vintage gate | after a clean review of `ec3c59e00..HEAD`, serialized queue | — |
-| 2 | QST21 | in progress in `quickscale-wt-track2` (2 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 1 | SA570 | in progress in `quickscale-wt-track1` (dirty tree) | yes: triage recorded 2026-12-15 | task tier + vintage gate | after a clean review of `ec3c59e00..HEAD`, serialized queue | — |
+| 2 | SA527 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA523 | in progress in `quickscale-wt-track3` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 4 | SA538 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
@@ -350,11 +350,25 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   overlapping finalizer text checks without admitting a stale release, including the kit step that
   witnesses only `*KIT_APPS`. Exercise older installed fixtures and idempotent status.
   **Audit** `upgrade-path-manual-ledger` arch `ui-contract-not-kit-surface-bound`. **Dependencies** none.
-  **Progress** checkpoint `25f25017ce2059ae0277b9f88814bcdd73d5987e` on `wt-track1`, not merged, red: `make check-fast QUIET=1` pre-existing base failures only (generator manifest parity 3, website-migration source versions 3, gate-suite environment/release-lane tests, Bandit B506 untouched `_remove_recovery.py`, website-migration smoke, untouched-file quality 6); two delivery cycles without a clean review round.
+  **Progress** checkpoint `8423c39f8b61b488bfa67c7b00d47fdb8229e975` on `wt-track1`, not merged, red: `make check-change T=quickscale_cli/tests/test_contract_witness_replacement.py` pre-existing base failures only (generator manifest parity 3, website-migration source versions 3, gate-suite environment/release-lane tests 2, Bandit B506 untouched `_remove_recovery.py`, website-migration smoke, quality 6 fail-column; focused tests 99 passed); two delivery cycles without a clean review round.
+  **Triage (2026-12-15, user):** dropped both apply-preflight criteria (explicit-wheelhouse root-range and same-filename byte-conflict refusal before preparation; implicit-wheelhouse kit fallback) by removing the dependency prediction instead of extending it. Over-prediction is safe: a refusing sync aborts with the apply-recovery resume pointer, and the post-write adoption gate stops a plain run before the destructive phase, recording nothing. A review finding that the preflight does not predict a sync refusal is not a closure criterion. The split-ref fixture note stays a deferred lead.
   **Closure criteria**
-  - Both apply preflights must mirror the selected sync path's read-only wheelhouse and root-pin prerequisites before preparation or checkpointing: refuse an explicit wheelhouse whose selected Core/UI wheel cannot satisfy the effective root range or conflicts by bytes with a pinned wheel, while keeping real-sync positive controls that record only after the pin is written.
-  - With `QS_LOCAL_WHEELHOUSE` unset, an implicit `sys.prefix/quickscale_wheels` wheelhouse missing a kit wheel must allow sync to write the published UI spec and record after real sync; retain explicit zero-candidate and ambiguous-candidate refusal.
-  **Resume** Read `git log -1 25f25017ce2059ae0277b9f88814bcdd73d5987e` first. The next dispatch is user triage of the open findings before another review cycle; the next delivery reviews `ec3c59e0086121e2e2d549bda167dc29e2ea1d4d..HEAD` as one delta, checkpoint included. **Sizing** Tier 2-full; no split (checkpoint 25 files, 3,391 insertions/399 deletions; remaining fixes local to `_context_contract.py` and its tests); salvage base sync merge `3e82f1204` integrated advanced `v91` and resolved the append-only contract steps.
+  - Both apply preflights pass `declared_manifest_dependencies` of the apply modules' shipped manifests, gated only by whether the run reaches dependency sync; delete the wheelhouse, root-pyproject and embedded-manifest prediction from `_context_contract.py` and the tests that pin it.
+  - Controls: a kit step deferred and recorded after real sync with `QS_LOCAL_WHEELHOUSE` unset; a refusing explicit wheelhouse aborts with a resume pointer and records nothing.
+  **Resume** Read `git log -1 8423c39f8b61b488bfa67c7b00d47fdb8229e975` first. User triage recorded 2026-12-15; this is the one post-triage cycle. The next delivery reviews `ec3c59e0086121e2e2d549bda167dc29e2ea1d4d..HEAD` as one delta, checkpoint included. **Sizing** Tier 2-full; no split (checkpoint 25 files, 3,391 insertions/399 deletions; remaining work is a deletion in `_context_contract.py`, `apply_command.py` and `quickscale_cli/tests/test_contract_witness_replacement.py`); base sync merges `3e82f1204` (`v91` `ec3c59e00`, resolving append-only contract steps) and `6172f4083` (`v91` `3b672ef17` roadmap) stay in the branch; base `v91` is now `7eb9108d9` (includes QST21 tier targets, merged at the next delivery's step 3).
+
+- [ ] **QST27 — Bound contract steps to declared ownership zones. Tier 2-fast, Track 1.**
+  After release. **Problem** 166 of 224 contract steps are manual, often text checks on QuickScale
+  policy emitted into project-owned files (`{package}/settings/base.py`, launchers, embedded module
+  source). **Scope** A script over `project_contract.yml` classifies each active step as package,
+  seam, managed or project-owned and lists the policy-in-project-file steps with the seam that would
+  retire them. Land the ownership-zones decision in `decisions.md` (QuickScale-owned behavior lives in
+  packages; project-owned code is never checked; a seam has one check; no new manual step carries
+  QuickScale policy). The decision also places embedded module trees (git-subtree copies under the
+  project): QuickScale-owned, delivered by `quickscale update`'s subtree merge; local edits there are
+  unsupported and surface as merge conflicts; supported customization goes through seams (settings,
+  `quickscale.yml`, subclassing in a project app). No step is retired here. **Files** `scripts/contract_step_zones.py` (new),
+  `docs/technical/decisions.md`. **Dependencies** none.
 
 - [ ] **SA571 — Validate adopted package proof against the effective pin. Tier 2-full, Track 1.**
   After release. **Ownership** package adoption classifier and status view. **Scope and acceptance**
@@ -537,6 +551,8 @@ current release file.
   **Audit** `auth-profile-stale-user-write`. **Dependencies** none.
   Use the profile form’s declared editable fields as the write set. Verify two saves from a
   stale form instance with an authoritative account field changed by a concurrent writer.
+  **Threat model:** interruption at any step then a re-run (a profile save killed before or after its single SQL update leaves either the previous account row or only the declared profile fields changed; a retry rechecks the account at the write boundary and reapplies only the declared profile fields on an existing active row, otherwise making no write); concurrent actors are the authenticated account owner submitting the profile form and another writer changing authoritative account fields on the same User row (deactivation or anonymization, password reset, email or username change), plus two profile saves from stale form instances. Out of scope: concurrent edits to the same editable name fields (ordinary last-write-wins) and non-PostgreSQL storage.
+  **Plan** (planning cycle, no product code). **Files** `quickscale_modules/auth/src/quickscale_modules_auth/forms.py`, `quickscale_modules/auth/src/quickscale_modules_auth/_profile_views.py`, `quickscale_modules/auth/tests/test_forms.py`, `quickscale_modules/auth/tests/test_views.py`, `quickscale_modules/auth/README.md`, plus delivery reconciliation `docs/others/tech-audit.md`, `docs/technical/roadmap.md` and `CHANGELOG.md`. **Step 1 — scoped profile write boundary.** In `forms.py` override `ProfileUpdateForm.save(commit=True)` so the write set is `list(self.Meta.fields)` (`first_name`, `last_name`): apply the validated form data, issue one SQL update on the model queryset filtered by `pk=self.instance.pk` and `is_active=True` setting only those declared model fields (no full-row `instance.save()`), reject with a non-field `ValidationError` and no write when the row is missing or no longer active, and refresh `self.instance` from the database; `commit=False`, the declared field set and the email exclusion stay unchanged. **Step 2 — view refusal.** In `_profile_views.py` save the form inside `ProfileUpdateView.form_valid`, turn a save `ValidationError` into a non-field form error and return `form_invalid` without a success message, and keep the success message and redirect only for a committed write; keep `ProfileView`, URL names and templates unchanged. **Step 3 — controls.** In `test_forms.py` prove the declared field set is the write set; a stale form instance saving on an active row after an authoritative concurrent change to the password hash, email or username writes only the declared name fields and preserves the changed fields, and two saves from stale form instances preserve that authoritative field; a plain deactivated row at the write boundary refuses with a `ValidationError` and no write while leaving the row unchanged; an anonymized row refuses with no write while keeping its entire scrubbed state (blank names, deleted address, unusable password and inactive state); a missing row refuses with no row created; and normal save and email exclusion still hold. Add persistence-boundary controls through the real form save and PostgreSQL: aborting the write before commit (a real transaction rollback after the save statement) leaves the row unchanged and a resubmission writes only the declared name fields on an active row, while a committed write whose response is lost followed by resubmission leaves only the permitted fields changed, and a resubmission after the account is deactivated makes no write. In `test_views.py` prove the profile POST and normal profile refresh show the saved names, a deactivated row between request load and write returns the form error with no name write or overwrite, and a controlled concurrent writer (PostgreSQL `transaction=True`, threads and `Event` coordination, the real view, form and database, no stubbed save) changing an active row's authoritative field while a stale profile save is paused preserves it through two saves. **Step 4 — guidance and delivery reconciliation.** In `README.md` state that profile edit writes only its declared name fields and refuses a deactivated account; reconcile `auth-profile-stale-user-write` in `docs/others/tech-audit.md` (items JSON status/last_verified/verification_basis, open severity totals, summary table, finding line and reconciliation log), add one v0.91 `CHANGELOG.md` bullet (no ticket id), close SA527 in `docs/technical/roadmap.md` (`- [x]`, collapse the body, remove its schedule row, no dependency edge to drop), run the declared roadmap sync/check/sync-check/check-audits/check-ids commands and their controls, and run the task-tier gate (`make check-task`) plus focused auth controls. **Stop** if the scoped write needs a schema migration, new dependency, public API/URL/template change, contract step or generated-project template edit; if a declared editable field cannot be mapped to a model column; if a control can pass only by stubbing the form write or view boundary instead of the real save path; if correctness needs an actor beyond the Threat model; or if the work exceeds the slice size.
 
 - [ ] **SA536 — Exclude anonymous Auth utility pages from search indexing. Tier 2-full, Track 2.**
   After release. **Ownership** auth templates and kit/auth metadata adapter.
@@ -552,54 +568,15 @@ current release file.
 
 #### Validation tier targets
 
-Each validation tier gets one make target with the tier's name: `check-change`, `check-task` and
+Each validation tier has one make target with the tier's name: `check-change`, `check-task` and
 `check-release`. The tiers validate the tree only. Seal freshness is a publish step, not a
 validation lane, and neither is the pre-tag check `make release-tag-check` (from `v90`), which asks
-"may this commit be tagged now?". QST20 adds the targets. QST21 points the intake, the policy docs and the publish
-procedure at them, then deletes `release-gate`. Repository gates keep their own targets: grouping
-them is out of scope.
+"may this commit be tagged now?". The intake, validation policy and publish procedure point at the
+tier targets. Repository gates keep their own targets: grouping them is out of scope.
 
 - [x] **QST20 — Add one make target per validation tier. Tier 2-full, Track 2.**
 
-- [ ] **QST21 — Point the intake and docs at the tier targets and delete `release-gate`. Tier 2-full, Track 2.**
-  After release. **Scope**
-  (1) In `adaptive.intake.yml`, cut `quality_gate_authority.gates` to one command per tier:
-  `change: make check-change T=<path-or-node>`, `task: make check-task`, and
-  `release: make check-release`, with a comment that the release tier is finished only by a
-  green hosted `verify.yml` run on the release branch. Keep the comment that a wider tier is
-  never run as a baseline, and the note that a roadmap task closes at `task` while its
-  milestone owns `release`.
-  (2) Rewrite the tier table and the tier selection rules in `validation_policy.md` to match the
-  intake. In its command reference, describe `ci`, `ci-e2e` and `ci-github` as the parts the
-  tier targets run, not as tier commands, and drop the two release paths that compete today.
-  (3) In `publish_procedure.md`, §1.2, the Phase 1 pre-seal filter and the Phase 5 full gate
-  become `make check-release`, the same command before and after the stamp. Delete the §1.2
-  exception "exclude `release-gate` until stamped", because `check-release` never reads seals.
-  Seal freshness becomes an explicit publish step rather than part of the gate: the Phase 1
-  seal-state probe stays as written, and Phase 5 runs `make release-check-module-seals` after
-  sealing and before the push. Phase 6 step 5 keeps `make release-tag-check` immediately before the
-  tag is created, on the commit being tagged: it is what enforces "a green hosted run finishes the
-  release tier" for that commit. List the order once: `check-release`, push, green hosted run,
-  `release-tag-check`, tag. Correct `release_gates_policy.md` § Publish-Path Gate Coverage,
-  which names `make release-gate` as a manual entry for seals. Keep
-  `_QS_E2E_INTEGRATION_REF=<release-branch>` if `check-release` still reads it.
-  (4) Delete the `release-gate` target, `SKIP_STEPS_COVERED_BY_CI_E2E` and the tests that fix
-  them.
-  (5) Change every other caller found by
-  `git grep -nE 'release-gate|SKIP_STEPS_COVERED_BY_CI_E2E|make ci-e2e|make check-fast'`. Leave
-  `CHANGELOG.md`, `docs/releases/` and `docs/others/` as they are, because they record history.
-  **Acceptance**
-  - Outside the history files, the grep finds `release-gate` and the skip flag nowhere.
-  - The intake lists one command per tier, and it agrees with the tier table in
-    `validation_policy.md`.
-  - The publish procedure names a single local validation command, `make check-release`. The only
-    other checks it names are the publish steps `release-check-module-seals` and
-    `release-tag-check`.
-  - `make check-ci-gate-generation` is current.
-
-  **Dependencies** none. **Gate** Release tier (`Makefile` change): `make check-release`, then
-  a green hosted `verify.yml` run.
-  why → user decision 2026-12-12: one target per tier, named `check-<tier>`
+- [x] **QST21 — Point the intake and docs at the tier targets and retire the legacy closeout target. Tier 2-full, Track 2.**
 
 #### Roadmap tooling and ticket-ID sweep
 
@@ -933,9 +910,9 @@ gate ownership while keeping each cutover green. Unchanged: product packages, th
 | N7 | **Track 2.** `crm` + `forms`: package, label, constraints, 3 migrations, composite FKs, RLS targets, `django_migrations`, content types, permissions, commands, settings, keys. | N3 | 2-full | Pre-release backup restore; module integration, composite-FK/RLS conformance with negative cross-tenant writes and catalog parity, downstream parity. |
 | N8 | **Track 2.** `billing` + `social`: package, label, constraints, 3 migrations, RLS targets, `django_migrations`, content types, permissions, provider keys, templates, settings. | N3 | 2-full | Pre-release backup restore; module integration, RLS conformance, provider key and downstream data parity. |
 | N11 | **Track 1.** Theme identity switch, one atomic green slice: `config_schema.py`, `theme_validation.py`, `generator.py`, `git mv themes/showcase_react themes/standard`, remove SA487 in `vite.config.ts` and emitted text in `quickscale_core/src/quickscale_core/generator/dev_proxy_routes.py`, SA391 in emitted text in `quickscale_core/src/quickscale_core/generator/island_entries.py`, SA377 in `e2e/public-pages.spec.ts`, and SA29 in `generator/templates/README.md.j2`, 6 Jinja theme gates, ~10 CLI labels/messages, contract/adoption step, and every affected test/gate pin. | — | 2-full | Revert; theme/generator/CLI tests, generated posture/automation, `check-project-contract-vintage`, existing-project apply with adoption. |
-| N12 | **Track 1.** Theme docs and remaining gate pins: 22 docs, script registries and suppressions, non-blocking test pins; `git grep showcase_react` intentional only. | N11 | 2-full | Revert; core/CLI suites, `make ci-e2e`. |
+| N12 | **Track 1.** Theme docs and remaining gate pins: 22 docs, script registries and suppressions, non-blocking test pins; `git grep showcase_react` intentional only. | N11 | 2-full | Revert; core/CLI suites, `make check-release`. |
 | N13 | **Track 3.** Backup archives: inventory supported pre-rename archive vintages and decide which table mappings can be proved safe. Refuse unproved mappings before writing to the target. | N3–N8 | 2-full | Refusal keeps the old restore path; backups integration, restore drill, downstream archive probe. |
-| N15 | **Track 1.** Downstream bap-web/experto-ai-web: verify the v0.90 env baseline and refuse leftovers, then schema/table migration, backup and restore, republish/reseal, operator-gated. | N2, N3, N4, N5, N6, N7, N8, N11, N12, N13 | 2-full | Redeploy the previous revision and restore the pre-release backup; served pages, login, tenant isolation, row counts, `make release-check-module-seals`, `make release-gate`. |
+| N15 | **Track 1.** Downstream bap-web/experto-ai-web: verify the v0.90 env baseline and refuse leftovers, then schema/table migration, backup and restore, republish/reseal, operator-gated. | N2, N3, N4, N5, N6, N7, N8, N11, N12, N13 | 2-full | Redeploy the previous revision and restore the pre-release backup; served pages, login, tenant isolation, row counts, `make release-check-module-seals`, `make check-release`. |
 
 In this naming batch, durable-record changes are limited to the accepted table renames on the two sites
 ([naming-conventions.md](../planning/naming-conventions.md)), each with a backup rollback and parity check.

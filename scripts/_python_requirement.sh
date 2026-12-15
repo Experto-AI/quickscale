@@ -154,6 +154,8 @@ quickscale_project_python() {
     local candidate
     local candidate_path
     local poetry_python
+    local python_dir
+    local python_base
 
     required_version="$(quickscale_min_python_version "$root")" || return 1
 
@@ -162,7 +164,15 @@ quickscale_project_python() {
             echo "ERROR: PYTHON must name an explicit project interpreter path; refusing bare '$PYTHON'" >&2
             return 1
         fi
-        candidate_path="$(readlink -f "$PYTHON" 2>/dev/null || true)"
+        if [[ "$PYTHON" == /* ]]; then
+            candidate_path="$PYTHON"
+        else
+            python_dir="$(dirname -- "$PYTHON")"
+            python_base="$(basename -- "$PYTHON")"
+            if ! candidate_path="$(CDPATH= cd -- "$python_dir" 2>/dev/null && pwd)/$python_base"; then
+                candidate_path=""
+            fi
+        fi
         if [[ -n "$candidate_path" && -x "$candidate_path" ]] \
             && quickscale_python_meets_minimum "$candidate_path" "$required_version"; then
             printf '%s\n' "$candidate_path"

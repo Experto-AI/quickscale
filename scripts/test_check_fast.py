@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -1445,32 +1446,44 @@ def test_registry_description_names_the_check_fast_exception() -> None:
     assert "make check-fast" in _TRIGGER_INPUTS_CONTRACT
 
 
-def test_adaptive_change_tier_names_check_fast() -> None:
+TIER_TARGETS = {
+    "change": "make check-change T=<path-or-node>",
+    "task": "make check-task",
+    "release": "make check-release",
+}
+
+
+def _tier_table_commands(path: str) -> dict[str, str]:
+    lines = (REPO_ROOT / path).read_text(encoding="utf-8").splitlines()
+    header = next(i for i, line in enumerate(lines) if re.match(r"^\|?\s*Tier\s*\|", line.strip()))
+    commands = {}
+    for line in lines[header + 2 :]:
+        stripped = line.strip()
+        if not stripped or "|" not in stripped:
+            break
+        cells = [cell.strip() for cell in stripped.strip("|").split("|")]
+        tier = cells[0].strip("`")
+        assert tier in TIER_TARGETS, (path, tier, line)
+        assert tier not in commands, (path, tier)
+        found = re.findall(r"`(make [^`]+)`", cells[-1])
+        assert len(found) == 1, (path, tier, cells[-1])
+        commands[tier] = found[0]
+    assert len(commands) == len(TIER_TARGETS), (path, sorted(commands))
+    return commands
+
+
+def test_adaptive_tiers_match_validation_policy() -> None:
     intake = yaml.safe_load((REPO_ROOT / "adaptive.intake.yml").read_text(encoding="utf-8"))
     tiers = intake["quality_gate_authority"]["gates"]
 
-    assert any("make check-fast QUIET=1" in line for line in tiers["change"])
-    assert not any(line.strip() in {"make lint", "make typecheck"} for line in tiers["change"])
-    assert any("poetry run pytest" in line for line in tiers["change"])
-    assert any("make check QUIET=1" in line for line in tiers["task"])
+    assert sorted(tiers) == ["change", "release", "task"]
+    assert all(len(tiers[tier]) == 1 for tier in TIER_TARGETS)
+    assert {tier: tiers[tier][0] for tier in TIER_TARGETS} == TIER_TARGETS
+    assert _tier_table_commands("docs/technical/validation_policy.md") == TIER_TARGETS
 
 
-def test_validation_policy_tiers_name_check_fast() -> None:
-    text = (REPO_ROOT / "docs/technical/validation_policy.md").read_text(encoding="utf-8")
-    change_row = next(line for line in text.splitlines() if line.startswith("| `change`"))
-    task_row = next(line for line in text.splitlines() if line.startswith("| `task`"))
-
-    assert "make check-fast QUIET=1" in change_row
-    assert "make check QUIET=1" in task_row
-
-
-def test_ai_context_change_tier_names_check_fast() -> None:
-    text = (REPO_ROOT / "docs/technical/ai_context.md").read_text(encoding="utf-8")
-    change_row = next(line for line in text.splitlines() if line.startswith("| `change`"))
-
-    assert "make check-fast QUIET=1" in change_row
-    assert '-m "not e2e"' in change_row
-    assert "-o addopts= --no-cov" in change_row
+def test_ai_context_tiers_match_the_validation_tier_targets() -> None:
+    assert _tier_table_commands("docs/technical/ai_context.md") == TIER_TARGETS
 
 
 def test_latest_release_tag_picks_the_highest_version(

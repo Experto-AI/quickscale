@@ -1110,7 +1110,7 @@ class TestSealCliAndStatus:
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Does not bypass the existing release-gate sentinel."""
+        """Does not bypass the existing release-authority gate sentinel."""
         (tmp_path / "VERSION").write_text(f"{VERSION}\n")
         (tmp_path / "quickscale_modules").mkdir()
         _patch_selector_surroundings(tmp_path, monkeypatch)

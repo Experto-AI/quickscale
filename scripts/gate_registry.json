@@ -1038,7 +1038,7 @@
                 "step_name": "Run module seal freshness check",
                 "condition": "github.ref_type == 'tag'"
             },
-            "help": "Fail when a module changed after its immutable VERSION split tag was\nsealed, or when its published split branch moved from the seal. Runs in the\npublish workflow before publication; make check-module-seals remains the\nmanual release-gate entry because seals are provisional until a release is cut.",
+            "help": "Fail when a module changed after its immutable VERSION split tag was\nsealed, or when its published split branch moved from the seal. Runs in the\npublish workflow before publication; make release-check-module-seals remains the\nmanual publish-step entry because seals are provisional until a release is cut.",
             "makefile_help": {
                 "order": 21,
                 "text": "make release-check-module-seals - Fail when a module changed after its split tag was sealed"

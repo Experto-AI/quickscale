@@ -1,5 +1,5 @@
 """
-Publish, publish-all, and release-gate flows for the ``publish_module`` split.
+Publish and publish-all flows with the release-authority gate for the ``publish_module`` split.
 
 Every git collaborator is resolved through :mod:`_publish_module_git` at call
 time, so a test's seam is the module that defines the name (decisions.md,

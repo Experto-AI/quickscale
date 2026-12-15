@@ -31,8 +31,8 @@ merge_strategy: append
 # Quality Gate
 [include](#shared)
 - Tier commands for this domain (see `docs/technical/validation_policy.md#validation-tiers`):
-  `change` — `make check-fast QUIET=1` and `poetry run pytest quickscale_cli/tests/<file-or-node> --tb=short -m "not e2e" -o addopts= --no-cov`;
-  `task` — `make test-unit -- --cli`; `release` — `make ci`.
+  `change` — `make check-change T=quickscale_cli/tests/<file-or-node>`;
+  `task` — `make check-task`; `release` — `make check-release`.
 
 # Change Review
 [include](#shared)

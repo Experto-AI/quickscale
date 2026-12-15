@@ -155,8 +155,8 @@ check-migration-hashes:
 
 # Fail when a module changed after its immutable VERSION split tag was
 # sealed, or when its published split branch moved from the seal. Runs in the
-# publish workflow before publication; make check-module-seals remains the
-# manual release-gate entry because seals are provisional until a release is cut.
+# publish workflow before publication; make release-check-module-seals remains the
+# manual publish-step entry because seals are provisional until a release is cut.
 release-check-module-seals:
 	@$(PYTHON) scripts/check_module_seals.py
 

@@ -129,7 +129,8 @@ Seals are provisional while a release is being cut: module content keeps changin
 until the release is resealed, so a per-pull-request station would be red by
 design rather than by a defect. Its verify step therefore runs only on tag runs
 (`github.ref_type == 'tag'`) on the exact bytes being published, and `make
-check-module-seals` (or `make release-gate`) remains the manual release entry.
+release-check-module-seals` (alias `make check-module-seals`) remains the manual
+publish-step entry.
 
 ---
 
@@ -145,8 +146,9 @@ next join.
 **Why:** branch-first verification catches every issue on the release branch;
 the tag then adds only publication (user decision 2026-12-10).
 
-**The local step.** `make ci` runs the registered gate set locally with its own
-PostgreSQL lifecycle; `make ci-e2e` adds the E2E and privileged lanes. Each context's gate
+**The local step.** `make check-release` runs the registered gate set locally, E2E and
+privileged lanes included, with its own PostgreSQL lifecycle; the lower-level `make ci`
+and `make ci-e2e` components remain available. Each context's gate
 set is generated or derived from `scripts/gate_registry.json` and checked for currency, so no
 context runs a hand-picked subset — the registry records per-gate context
 membership, including the local-only quality thresholds gate and the hosted-only commit-testimony gate. A
@@ -155,7 +157,7 @@ A local green run is the pre-push filter; the hosted `verify.yml` run on the
 branch is the authoritative release evidence.
 
 **Where coverage is mandatory rather than discretionary.** The publish quality check requires
-`_QS_E2E_INTEGRATION_REF=<integration-branch> make ci-e2e` on the exact bytes being published
+`_QS_E2E_INTEGRATION_REF=<integration-branch> make check-release` on the exact bytes being published
 ([publish_procedure.md §1.2](publish_procedure.md#12-release-tier-validation)), and the tag push
 re-runs the full set hosted by calling the same `verify.yml` under the
 [publish-path full-coverage rule](#publish-path-gate-coverage).

@@ -986,8 +986,9 @@ Decisions not described elsewhere:
   are deleted when M4 closes; no separate tracking document. Django view tests (pytest +
   pytest-django) replace the ~21 Vitest page tests: status codes, template used, context, rendered
   content, form errors, and login and org access. Template tag tests check the kit's tag and CSS
-  rules. Playwright keeps its config and the `make ci-e2e` lane, used only where a browser is
-  needed: Alpine behavior, keyboard, axe, visual drift (step 14), and the JS-off and Back-button
+  rules. Playwright keeps its config and the focused `make test-e2e` runner (part of
+  `make check-release`), used only where a browser is needed: Alpine behavior, keyboard, axe,
+  visual drift (step 14), and the JS-off and Back-button
   checks (step 5). Vitest stays only for islands. Moved scenarios find elements by role, label and
   text, never React test ids; today only `home.spec.ts.j2` already does.
 #### M4 parity tables (SA390)
