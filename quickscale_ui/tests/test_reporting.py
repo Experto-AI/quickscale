@@ -228,6 +228,73 @@ def test_reporting_api_entry_cap_bounds_the_logged_entries(
     )
 
 
+def test_reporting_api_entries_past_the_cap_never_reach_normalization(
+    client: Client,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    normalized: list[dict[str, Any]] = []
+    original = reporting._sanitize_reporting_entry
+
+    def _spy(entry: dict[str, Any]) -> dict[str, Any]:
+        normalized.append(entry)
+        return original(entry)
+
+    monkeypatch.setattr(reporting, "_sanitize_reporting_entry", _spy)
+    entries = [
+        {
+            "type": "csp-violation",
+            "body": {"blockedURL": f"https://example.com/{index}"},
+        }
+        for index in range(reporting.MAX_REPORTS_PER_REQUEST + 5)
+    ]
+    with caplog.at_level(logging.WARNING, logger=reporting.LOGGER_NAME):
+        response = post(
+            client,
+            entries,
+            content_type="application/reports+json",
+        )
+    assert response.status_code == 204
+    assert normalized == entries[: reporting.MAX_REPORTS_PER_REQUEST]
+    captured = records(caplog)
+    assert len(captured) == reporting.MAX_REPORTS_PER_REQUEST + 1
+    assert captured[-1].getMessage() == (
+        "QuickScale client failure: 5 additional reports dropped"
+    )
+
+
+def test_reporting_api_invalid_entry_past_the_cap_is_rejected(
+    client: Client,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    normalized: list[dict[str, Any]] = []
+    original = reporting._sanitize_reporting_entry
+
+    def _spy(entry: dict[str, Any]) -> dict[str, Any]:
+        normalized.append(entry)
+        return original(entry)
+
+    monkeypatch.setattr(reporting, "_sanitize_reporting_entry", _spy)
+    entries: list[dict[str, Any]] = [
+        {"type": "csp-violation", "body": {"blockedURL": "inline"}}
+        for _ in range(reporting.MAX_REPORTS_PER_REQUEST + 1)
+    ]
+    entries[-1] = {
+        "type": "csp-violation",
+        "body": {"blockedURL": ["https://example.com/"]},
+    }
+    with caplog.at_level(logging.WARNING, logger=reporting.LOGGER_NAME):
+        response = post(
+            client,
+            entries,
+            content_type="application/reports+json",
+        )
+    assert response.status_code == 400
+    assert records(caplog) == []
+    assert normalized == []
+
+
 def test_a_new_throttle_window_starts_a_fresh_count(
     client: Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:

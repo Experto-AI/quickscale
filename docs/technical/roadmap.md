@@ -201,7 +201,6 @@ publication. Upstream-only improvements that do not affect those operations go a
 | QST26 | Complete deferred Blog media upload safety controls | 4 | — | Optional |
 | SA540 | Bind Social cache fill to publication generation | 4 | — | Optional |
 | SA541 | Prove disabled provider projections on a configured profile | 4 | — | Optional |
-| SA553 | Bound discarded browser report work | 1 | — | Optional |
 | SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 4 | — | Optional |
 | SA564 | Check post-redirect-get at its shared behavior boundary | 4 | — | Optional |
 | SA567 | Classify Social public pages in both runtime modes | 4 | — | Optional |
@@ -238,23 +237,23 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | — | SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
+| 1 | — | — | SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
 | 2 | — | — | SA568 → QST21 → SA527 → SA536 |
 | 3 | — | — | SA519 → SA523 → SA524 → SA525 → SA445 → SA457 → SA446 |
 | 4 | — | — | QST26 → SA537 → SA538 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 → SA627 → SA628 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► — ► SA553 → SA570 … QST19
+Track 1: — ► — ► SA570 → SA571 … QST19
 Track 2: — ► — ► SA568 → QST21 … SA536
 Track 3: — ► — ► SA519 → SA523 … SA446
 Track 4: — ► — ► QST26 → SA537 … SA628
-Next ready work: SA553 (Track 1), SA568 (Track 2), SA519 (Track 3), QST26 (Track 4)
+Next ready work: SA568 (Track 2), SA519 (Track 3), QST26 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA553 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 1 | SA570 | in progress in `quickscale-wt-track1` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 2 | SA568 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA519 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 4 | QST26 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
@@ -346,11 +345,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 - [x] **SA552 — Use a bounded report decoder and dependable throttle. Tier 2-full, Track 1.**
 
-- [ ] **SA553 — Bound discarded browser report work. Tier 2-fast, Track 1.**
-  After release. **Ownership** `quickscale_ui/src/quickscale_ui/reporting.py`. **Scope and acceptance** Apply the budget
-  before normalizing a discarded report while preserving the accepted report format. Verify excess
-  reports never reach normalization.
-  **Audit** T `ui-report-normalizes-dropped-entries`. **Dependencies** none.
+- [x] **SA553 — Bound discarded browser report work. Tier 2-fast, Track 1.**
 
 - [ ] **SA570 — Replace stale adoption witnesses without rewriting history. Tier 2-full, Track 1.**
   After release. **Ownership** adoption checks and module witness evidence. **Scope and acceptance**
