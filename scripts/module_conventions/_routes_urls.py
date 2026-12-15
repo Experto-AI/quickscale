@@ -13,6 +13,7 @@ from __future__ import annotations
 import ast
 import re
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from scripts.module_conventions.core import (
@@ -218,6 +219,332 @@ def _url_prefix_collision_violations(corpus: Corpus) -> list[str]:
                     continue
                 seen_pairs.add(pair)
     return violations
+
+
+@dataclass(frozen=True)
+class _UrlRouteOwner:
+    """One effective route path discovered under its module's declared mount."""
+
+    path: str
+    name: str | None
+    module: str
+
+
+@dataclass(frozen=True)
+class _UrlMountOwner:
+    """One effective URL include target discovered under a declared mount."""
+
+    prefix: str
+    target: str
+    module: str
+
+
+def _module_urlconf_index(
+    corpus: Corpus,
+) -> dict[str, tuple[str, str, Mapping[str, str]]]:
+    """Map a module URLconf's dotted target to its module file and source."""
+    index: dict[str, tuple[str, str, Mapping[str, str]]] = {}
+    for module in corpus.modules:
+        for package in module_packages(module.name):
+            for rel in module.files:
+                if not rel.endswith(".py"):
+                    continue
+                parts = rel[:-3].split("/")
+                if parts[-1] == "__init__":
+                    parts = parts[:-1]
+                dotted = ".".join([package, *parts]) if parts else package
+                index.setdefault(dotted, (module.name, rel, module.files))
+    return index
+
+
+def _static_string(node: ast.expr | None, constants: Mapping[str, str]) -> str | None:
+    """Return a literal string, resolving a module-level string constant too."""
+    value = _literal(node)
+    if isinstance(value, str):
+        return value
+    if isinstance(node, ast.Name):
+        return constants.get(node.id)
+    return None
+
+
+def _include_details(node: ast.Call, constants: Mapping[str, str]) -> tuple[str | None, str | None]:
+    """Return the include target and explicit namespace of a ``path()`` include."""
+    if not node.args:
+        return None, None
+    argument = node.args[0]
+    target: str | None = None
+    app_name: str | None = None
+    if isinstance(argument, (ast.Tuple, ast.List)) and argument.elts:
+        target = _static_string(argument.elts[0], constants)
+        if len(argument.elts) > 1:
+            app_name = _static_string(argument.elts[1], constants)
+    else:
+        target = _static_string(argument, constants)
+    namespace = _static_string(_keyword(node, "namespace"), constants)
+    return target, namespace or app_name
+
+
+def _collect_pattern_calls(
+    node: ast.AST,
+    constants: Mapping[str, str],
+    calls: list[tuple[ast.Call, str]],
+) -> None:
+    """Collect ``path()``/``re_path()`` calls outside nested ``include()`` args."""
+    if isinstance(node, ast.Call):
+        func = _call_func_name(node)
+        if func in {"path", "re_path"}:
+            route = _static_string(node.args[0] if node.args else None, constants)
+            if route is not None:
+                calls.append((node, route))
+            return
+        if func == "include":
+            return
+    for child in ast.iter_child_nodes(node):
+        _collect_pattern_calls(child, constants, calls)
+
+
+def _sorted_calls(calls: list[tuple[ast.Call, str]]) -> list[tuple[ast.Call, str]]:
+    """Return calls in source order for deterministic findings."""
+    return sorted(calls, key=lambda item: (item[0].lineno, item[0].col_offset))
+
+
+def _urlconf_calls(tree: ast.Module, constants: Mapping[str, str]) -> list[tuple[ast.Call, str]]:
+    """Return ``path()``/``re_path()`` calls with a static route, in source order."""
+    calls: list[tuple[ast.Call, str]] = []
+    _collect_pattern_calls(tree, constants, calls)
+    return _sorted_calls(calls)
+
+
+def _inline_include_calls(
+    node: ast.Call, constants: Mapping[str, str]
+) -> list[tuple[ast.Call, str]] | None:
+    """Return inline ``include([...])`` pattern calls, or ``None`` for another form."""
+    if not node.args:
+        return None
+    argument = node.args[0]
+    items: list[ast.expr] | None = None
+    if isinstance(argument, ast.List):
+        items = list(argument.elts)
+    elif (
+        isinstance(argument, ast.Tuple)
+        and len(argument.elts) == 2
+        and isinstance(argument.elts[0], (ast.List, ast.Tuple))
+    ):
+        items = list(argument.elts[0].elts)
+    if items is None:
+        return None
+    calls: list[tuple[ast.Call, str]] = []
+    for item in items:
+        _collect_pattern_calls(item, constants, calls)
+    return _sorted_calls(calls)
+
+
+def _walk_include(
+    node: ast.Call,
+    *,
+    prefix: str,
+    module_name: str,
+    constants: Mapping[str, str],
+    index: Mapping[str, tuple[str, str, Mapping[str, str]]],
+    stack: tuple[tuple[str, str], ...],
+    routes: list[_UrlRouteOwner],
+    mounts: list[_UrlMountOwner],
+) -> None:
+    """Record and expand one ``include()`` call under its effective prefix."""
+    target, _namespace = _include_details(node, constants)
+    if target is not None:
+        mounts.append(_UrlMountOwner(prefix=prefix, target=target, module=module_name))
+        resolved = index.get(target)
+        if resolved is None:
+            return
+        target_module, target_rel, target_files = resolved
+        key = (target_module, target_rel)
+        if key in stack:
+            return
+        _walk_urlconf_routes(
+            module_name=module_name,
+            file_rel=target_rel,
+            files=target_files,
+            index=index,
+            prefix=prefix,
+            stack=(*stack, key),
+            routes=routes,
+            mounts=mounts,
+        )
+        return
+    inline_calls = _inline_include_calls(node, constants)
+    if inline_calls is not None:
+        _walk_pattern_calls(
+            inline_calls,
+            prefix=prefix,
+            module_name=module_name,
+            constants=constants,
+            index=index,
+            stack=stack,
+            routes=routes,
+            mounts=mounts,
+        )
+
+
+def _walk_pattern_calls(
+    calls: list[tuple[ast.Call, str]],
+    *,
+    prefix: str,
+    module_name: str,
+    constants: Mapping[str, str],
+    index: Mapping[str, tuple[str, str, Mapping[str, str]]],
+    stack: tuple[tuple[str, str], ...],
+    routes: list[_UrlRouteOwner],
+    mounts: list[_UrlMountOwner],
+) -> None:
+    """Collect routes and include mounts from one list of pattern calls."""
+    for node, route in calls:
+        effective = f"{prefix}{route}"
+        second = node.args[1] if len(node.args) > 1 else None
+        if isinstance(second, ast.Call) and _call_func_name(second) == "include":
+            _walk_include(
+                second,
+                prefix=effective,
+                module_name=module_name,
+                constants=constants,
+                index=index,
+                stack=stack,
+                routes=routes,
+                mounts=mounts,
+            )
+            continue
+        name = _static_string(_keyword(node, "name"), constants)
+        routes.append(_UrlRouteOwner(path=effective, name=name, module=module_name))
+
+
+def _walk_urlconf_routes(
+    *,
+    module_name: str,
+    file_rel: str,
+    files: Mapping[str, str],
+    index: Mapping[str, tuple[str, str, Mapping[str, str]]],
+    prefix: str,
+    stack: tuple[tuple[str, str], ...],
+    routes: list[_UrlRouteOwner],
+    mounts: list[_UrlMountOwner],
+) -> None:
+    """Collect nested routes and include mounts for one reachable URLconf file."""
+    text = files.get(file_rel)
+    if text is None:
+        return
+    tree = _parse(text)
+    constants = _string_assignments(tree)
+    _walk_pattern_calls(
+        _urlconf_calls(tree, constants),
+        prefix=prefix,
+        module_name=module_name,
+        constants=constants,
+        index=index,
+        stack=stack,
+        routes=routes,
+        mounts=mounts,
+    )
+
+
+def _declared_url_pairs(corpus: Corpus) -> list[tuple[str, str, str]]:
+    """Return each distinct ``(module, prefix, target)`` manifest mount once."""
+    pairs: list[tuple[str, str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for module in sorted(corpus.modules, key=lambda item: item.name):
+        for field in ("pre_home_url_includes", "url_includes"):
+            for entry in _wiring_projection(module.manifest, field):
+                if not (
+                    isinstance(entry, (list, tuple))
+                    and len(entry) == 2
+                    and all(isinstance(part, str) for part in entry)
+                ):
+                    continue
+                prefix, target = entry
+                if (prefix, target) in seen:
+                    continue
+                seen.add((prefix, target))
+                pairs.append((module.name, prefix, target))
+    return pairs
+
+
+def _effective_route_owners(
+    corpus: Corpus,
+) -> tuple[list[_UrlRouteOwner], list[_UrlMountOwner]]:
+    """Expand every declared module mount into effective routes and nested mounts."""
+    index = _module_urlconf_index(corpus)
+    routes: list[_UrlRouteOwner] = []
+    mounts: list[_UrlMountOwner] = []
+    for module_name, prefix, target in _declared_url_pairs(corpus):
+        mounts.append(_UrlMountOwner(prefix=prefix, target=target, module=module_name))
+        resolved = index.get(target)
+        if resolved is None:
+            continue
+        target_module, target_rel, target_files = resolved
+        _walk_urlconf_routes(
+            module_name=module_name,
+            file_rel=target_rel,
+            files=target_files,
+            index=index,
+            prefix=prefix,
+            stack=((target_module, target_rel),),
+            routes=routes,
+            mounts=mounts,
+        )
+    return routes, mounts
+
+
+def _duplicate_route_violations(routes: list[_UrlRouteOwner]) -> list[str]:
+    """Return rule 7 findings for effective route paths claimed more than once."""
+    by_path: dict[str, list[_UrlRouteOwner]] = {}
+    for route in routes:
+        by_path.setdefault(route.path, []).append(route)
+    violations: list[str] = []
+    for path, owners in sorted(by_path.items()):
+        if len(owners) < 2:
+            continue
+        modules = ", ".join(sorted({owner.module for owner in owners}))
+        names = ", ".join(sorted({f"'{owner.name}'" for owner in owners if owner.name is not None}))
+        named = f" (names {names})" if names else ""
+        violations.append(
+            f"rule 7: duplicate route path {path!r} in module(s) {modules}{named}; "
+            "two routes resolving the same path need one owner (rule 41)"
+        )
+    return violations
+
+
+def _duplicate_mount_violations(mounts: list[_UrlMountOwner]) -> list[str]:
+    """Return rule 7 findings for a repeated target mount under one effective prefix."""
+    by_target: dict[tuple[str, str], list[_UrlMountOwner]] = {}
+    for mount in mounts:
+        by_target.setdefault((mount.prefix, mount.target), []).append(mount)
+    violations: list[str] = []
+    for (prefix, target), owners in sorted(by_target.items()):
+        if len(owners) < 2:
+            continue
+        modules = ", ".join(sorted({owner.module for owner in owners}))
+        violations.append(
+            f"rule 7: URL mount '{prefix}' to target '{target}' is repeated in "
+            f"module(s) {modules}; two routes resolving the same path need one "
+            "owner (rule 41)"
+        )
+    return violations
+
+
+def _nested_route_ownership_violations(corpus: Corpus) -> list[str]:
+    """
+    Rule 41 over effective paths: discover nested routes and reject duplicates.
+
+    Manifest comparisons alone stop at each declared ``(prefix, target)`` pair,
+    so a module's URLconf including another manifest target under the same
+    prefix (or repeating an effective route path) was invisible.  This walk
+    expands module-owned URLconfs through nested includes, records effective
+    route paths alongside their route names, and rejects two routes that
+    resolve one path while accepting distinct routes under a shared prefix.
+    Third-party include targets are opaque: their repeated mount under one
+    effective prefix is rejected, but their leaf routes cannot be enumerated.
+    """
+    routes, mounts = _effective_route_owners(corpus)
+    return _duplicate_route_violations(routes) + _duplicate_mount_violations(mounts)
 
 
 #: Rule 41's theme-API-literal scan root and its test-file exemption: the
