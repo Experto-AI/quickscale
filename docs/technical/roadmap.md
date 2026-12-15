@@ -201,7 +201,6 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 4 | — | Optional |
 | SA564 | Check post-redirect-get at its shared behavior boundary | 4 | — | Optional |
 | SA567 | Classify Social public pages in both runtime modes | 4 | — | Optional |
-| SA536 | Exclude anonymous Auth utility pages from search indexing | 2 | — | Optional |
 | SA569 | Retain provider configuration through module disable | 4 | SA541 | Optional |
 | SA557 | Apply direct typed snapshot reads where rule 42 governs | 4 | SA569 | Optional |
 | SA570 | Replace stale adoption witnesses without rewriting history | 1 | — | Optional |
@@ -233,25 +232,25 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | — | — | SA570 → QST27 → SA571 → SA617 → SA618 → QST18 → QST19 |
-| 2 | — | — | SA536 |
+| 2 | — | — | — |
 | 3 | — | — | SA523 → SA525 → SA524 → SA445 → SA457 → SA446 |
 | 4 | — | — | SA540 → SA538 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 → SA627 → SA628 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA570 → QST27 … QST19
-Track 2: — ► — ► SA536
+Track 2: — ► — ► —
 Track 3: — ► — ► SA523 → SA525 … SA446
 Track 4: — ► — ► SA540 → SA538 … SA628
-Next ready work: SA536 (Track 2)
+Next ready work: SA540 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA570 | in progress in `quickscale-wt-track1` (dirty tree) | yes: triage recorded 2026-12-15 | task tier + vintage gate | after a clean review of the tree against `1ff8ca1e6`, serialized queue | — |
-| 2 | SA536 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 3 | SA523 | in progress in `quickscale-wt-track3` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 4 | SA540 | in progress in `quickscale-wt-track4` (5 commits ahead) | yes: triage recorded 2026-12-15 | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
+| 2 | — | no queued work | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 3 | SA523 | in progress in `quickscale-wt-track3` (3 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA540 | yes: no open dependency | yes: triage recorded 2026-12-15 | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
 
 
 ### Audit integration and sizing
@@ -561,13 +560,7 @@ current release file.
 
 - [x] **SA527 — Scope profile saves to user-editable fields. Tier 2-full, Track 2.**
 
-- [ ] **SA536 — Exclude anonymous Auth utility pages from search indexing. Tier 2-full, Track 2.**
-  After release. **Ownership** auth templates and kit/auth metadata adapter.
-  **Scope and acceptance** Serve titles and explicit noindex on anonymous sign-in, sign-up and
-  recovery pages. Exercise the routes and verify public landing metadata and normal account
-  navigation. **Decision** D7.
-  **Audit** `public-page-seo-head`. **Dependencies** none.
-  Enumerate sign-in, sign-up and each supported recovery route from the effective Auth resolver.
+- [x] **SA536 — Exclude anonymous Auth utility pages from search indexing. Tier 2-full, Track 2.**
 
 #### Release tooling
 
