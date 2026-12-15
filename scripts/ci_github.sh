@@ -73,10 +73,10 @@ LANES=(
 # The release tier (`make check-release`) is this lane set minus module-seals:
 # that lane runs the seal-freshness publish step whenever HEAD is a tag, and
 # a validation verdict must not depend on whether the version is stamped.
-# Every release-gate lane is already in this set (the topology suite through
-# the database lane's coverage stage, the generated-project proof through the
-# e2e lane's Core sweep, ui-snapshots as its own lane), so the release set
-# adds no lane of its own.
+# Every release-tier closeout lane is already in this set (the topology suite
+# through the database lane's coverage stage, the generated-project proof
+# through the e2e lane's Core sweep, ui-snapshots as its own lane), so the
+# release set adds no lane of its own.
 RELEASE_LANES=()
 for lane in "${LANES[@]}"; do
     [ "$lane" = module-seals ] || RELEASE_LANES+=("$lane")
@@ -416,6 +416,61 @@ preflight() {
     [ "$want" = "$have" ] || echo "⚠ pnpm ${have:-missing} locally; hosted CI pins $want."
 }
 
+# Make uses PYTHON as a command prefix (for example `poetry run python`),
+# while several scripts invoked below require an executable path in PYTHON.
+# Resolve the configured launcher once, export its interpreter path, and drop
+# the command-line PYTHON assignment from MAKEFLAGS so nested makes inherit it.
+sanitize_makeflags_python() {
+    local flags="${MAKEFLAGS:-}" out="" token="" char index=0
+    local length=${#flags}
+    while [ "$index" -lt "$length" ]; do
+        char="${flags:index:1}"
+        if [ "$char" = "\\" ] && [ $((index + 1)) -lt "$length" ]; then
+            token+="${flags:index:2}"
+            index=$((index + 2))
+            continue
+        fi
+        if [ "$char" = " " ] || [ "$char" = $'\t' ]; then
+            if [ -n "$token" ]; then
+                case "$token" in
+                    PYTHON=*) ;;
+                    *) out+="${out:+ }$token" ;;
+                esac
+                token=""
+            fi
+            index=$((index + 1))
+            continue
+        fi
+        token+="$char"
+        index=$((index + 1))
+    done
+    if [ -n "$token" ]; then
+        case "$token" in
+            PYTHON=*) ;;
+            *) out+="${out:+ }$token" ;;
+        esac
+    fi
+    MAKEFLAGS="$out"
+    export MAKEFLAGS
+}
+
+normalize_python_launcher() {
+    if [ -z "${PYTHON:-}" ]; then
+        return 0
+    fi
+    local -a command
+    read -r -a command <<< "$PYTHON"
+    local resolved
+    if [ "${#command[@]}" -eq 0 ] \
+        || ! resolved="$("${command[@]}" -c 'import sys; print(sys.executable)' 2>/dev/null)" \
+        || [ -z "$resolved" ] || [ ! -x "$resolved" ]; then
+        echo "ERROR: PYTHON launcher cannot resolve an interpreter: $PYTHON" >&2
+        return 1
+    fi
+    export PYTHON="$resolved"
+    sanitize_makeflags_python
+}
+
 select_lanes() {
     # Tests narrow the run through _QS_CI_GITHUB_LANES.  Each name must be a
     # lane and appear once, and any selection other than every lane in order
@@ -469,6 +524,7 @@ case "${1:-}" in
             exit 2
         fi
         refuse_scoped_run
+        normalize_python_launcher || exit 2
         run_lane "$name"
         exit $?
         ;;
@@ -481,8 +537,15 @@ esac
 
 refuse_scoped_run
 select_lanes
+normalize_python_launcher || exit 2
 started=$(date +%s)
 preflight
+if [ "$RUN_MODE" = release ]; then
+    scripts/version_tool.sh check || {
+        echo "ERROR: VERSION parity check failed." >&2
+        exit 1
+    }
+fi
 
 declare -a RESULTS=()
 failed=0

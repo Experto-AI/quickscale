@@ -28,22 +28,23 @@ verdict earned before the bump does not carry over.
 
 ### 1.1 Version and manifest integrity
 
-```bash
-make version-check          # VERSION parity across all packages and module manifests
-make check-core-compat      # quickscale-core lockstep pins equal the derived specifier
-```
+`make check-release` owns the local version and manifest integrity checks: its release preflight
+runs the VERSION parity check across every package and module manifest, and its static gate lane
+runs the core-compatibility gate and the contract-vintage gate. The candidate-build lane builds
+the wheels and runs `scripts/check_core_wheel_manifests.py` against the source root, which checks
+bundled wheel-manifest parity.
 
 The `quickscale-core` lockstep pin is **derived**, not hand-maintained. Module manifests list the
 bare `quickscale-core` name (rule 39); the bounded pin a generated project receives is derived from
 `VERSION` — floor = the release being published, ceiling = the next minor, for `0.88.0`,
-`quickscale-core>=0.88.0,<0.89.0`. `make check-core-compat` asserts the exact specifier owned by
+`quickscale-core>=0.88.0,<0.89.0`. The core-compatibility gate asserts the exact specifier owned by
 the module `pyproject.toml` against `VERSION`, so a stale pin is a red gate rather than something to
 catch by eye. The e2e constraint literal derives from `VERSION` for the same reason.
 
 Note that `scripts/sync_module_manifests.py` only materializes a module-owned `module.yml` into
 the bundled data directory the wheel ships; the publish build runs it before the core wheel build.
 Manifests carry no pin to restamp — the dependency name stays bare and the specifier
-lives in the module `pyproject.toml` — so `make check-core-compat` covers that surface.
+lives in the module `pyproject.toml` — so the core-compatibility gate covers that surface.
 
 `contract_vintage.minimum` is **not** a lockstep field. It is the adoption boundary for
 module-specific contracts; leave it alone, and give a genuinely new manual adoption step its own
@@ -68,8 +69,8 @@ check (including every target and its optionality), or package minimum is its ev
 one under the same id must reissue the step, while a prose-only edit keeps its id only with an
 explicit `prose_only: true` marker. That identity rule applies from the declaration's
 `step_identity_since` boundary onward. A new id must be unused by every other
-declaration; adopted ids share one namespace in applied state. `make check-project-contract-vintage`
-fails when any does not. A changed contract gets a new id so already-adopted projects are flagged again. Existing-project `update`, `apply`, and Railway deploy enforce the project-level steps
+declaration; adopted ids share one namespace in applied state. The contract-vintage gate in the
+static lane fails when any does not. A changed contract gets a new id so already-adopted projects are flagged again. Existing-project `update`, `apply`, and Railway deploy enforce the project-level steps
 and the module declarations before mutation; `apply` and `update` record every step they can prove
 (verified manual targets, informational steps, pin-proven package steps, and the managed/region
 steps they write) in `.quickscale/state.yml` with no flag, and `--confirm-contract-adoption`
@@ -86,49 +87,34 @@ base prefix of its own.
 
 Verification is branch-first. A local green run is the **pre-push filter**; the hosted
 `verify.yml` run that `ci.yml` triggers on the release-branch push is the **authoritative
-release evidence** on those exact bytes. The local commands below earn the push — they never
-replace the hosted verdict, and nothing in Part 2 proceeds on a red hosted run. One scope
-rule: until the version is stamped, the `make release-gate` lanes below are **excluded** —
-seal freshness reads the previous release's seals against `VERSION`, so a module change on
-the unstamped branch correctly fails there and must not block the stamp. The full §1.2,
-`release-gate` included, applies to the stamped candidate (Phase 5), and every later
-reference to the full Part 1 gate means that stamped-candidate gate — a stale same-version
-provisional seal is corrected through the Phase 5 order before the full gate is required
-again.
+release evidence** on those exact bytes. The local command below earns the push — it never
+replaces the hosted verdict, and nothing in Part 2 proceeds on a red hosted run.
+`make check-release` is the release-tier command before and after the stamp: it runs every
+hosted `verify.yml` lane locally except the publish-only seal-freshness step, so it never
+reads seals. Every later reference to the full Part 1 gate means this command.
 
 ```bash
-_QS_E2E_INTEGRATION_REF=<release-branch> make ci-e2e
+_QS_E2E_INTEGRATION_REF=<release-branch> make check-release
 ```
 
 Pass `_QS_E2E_INTEGRATION_REF` explicitly — the default is a previous release branch and the
-provenance banner will otherwise compare against the wrong ref. **A partial run never satisfies this
-gate**; it announces itself as `PARTIAL CI — NOT a full pass`. The unscoped target follows its
-restricted aggregate with the dedicated `make test-bypassrls` lane exactly once; partial stage
-reruns do not acquire the privileged profile.
-
-Then the closeout lanes from
-[validation_policy.md §Clean-Initial Migration Acceptance](validation_policy.md#clean-initial-migration-acceptance):
-
-```bash
-make release-gate
-```
-
-The target owns the lane list and the exact pytest invocations, so this document does not
-restate them and there is no second copy to drift. It aborts at the first failing lane.
-
-When the unscoped `make ci-e2e` above passed locally on the exact bytes being pushed, skip the
-lanes it already ran (integration, typecheck, E2E, quality):
-
-```bash
-make release-gate SKIP_STEPS_COVERED_BY_CI_E2E=1
-```
-
-Seal freshness, the migration topology guard, the generated-project proof and UI snapshots
-still run. Any edit after that `ci-e2e` run voids the shortcut; run the full `make release-gate`.
-The shortcut is local only: the pushed bytes still owe a green hosted `verify.yml` run before
-Part 2 moves on.
+provenance banner will otherwise compare against the wrong ref. `make check-release` is always
+a full run: it refuses scoping and runs the hosted lanes, including E2E and the dedicated
+BYPASSRLS lane, once. The target owns the lane list and the exact pytest invocations, so this
+document does not restate them and there is no second copy to drift. The VERSION parity preflight
+stops the run before any lane on failure. Within the static lane, a failed install stage stops that
+lane before its gates. By default the static lane starts every gate concurrently, joins them, and
+reports every failing gate; with `CI_PARALLEL=0` its gates run serially and the lane stops at the
+first failure. The database stages overlap by default and are joined, each reporting its own result;
+with `CI_PARALLEL=0` they run in order and the lane stops at the first failure. Across lanes, the
+driver continues to independent lanes and its summary reports every failing lane.
 
 The generated-project proof is non-skippable: acceptance is **one pass, zero skips**.
+
+Seal freshness is a publish step, not part of the gate: `make release-check-module-seals` runs
+in Phase 5 after sealing and before the push. Any edit after a `make check-release` run voids
+its verdict; run it again on the edited tree. The local verdict is a pre-push filter only: the
+pushed bytes still owe a green hosted `verify.yml` run before Part 2 moves on.
 
 ### 1.3 Release artifacts
 
@@ -276,10 +262,10 @@ reports.
 **Fill the release branch first (steps 1–2).** Work on the release branch (e.g. `v90`) for
 Phases 1–6. Merge each completed task branch into it after that task's local gates pass. The
 **pre-seal filter** — the one local filter this procedure defines, here at the Phase 1
-stamp/resume point — is [§1.1](#11-version-and-manifest-integrity) plus the §1.2 local
-`make ci-e2e` run **without** `make release-gate`: seal freshness is meaningless before
-stamping and would reject a module change against the previous release's seals (see §1.2).
-Later phases run this same named filter; they do not restate it or substitute a subset.
+stamp/resume point — is the §1.2 local `make check-release` run, which includes the §1.1
+version and manifest integrity checks. Seal freshness is a separate publish step, so the same
+command runs before and after the stamp (see §1.2). Later phases run this same named filter;
+they do not restate it or substitute a subset.
 Run that filter on the current release tip every time this phase is entered or resumed — a
 verdict earned on earlier bytes does not carry over. Distinguish the resume state before any
 push. On an **unstamped** tip (`VERSION` is still the previous release) no seal decision
@@ -291,7 +277,7 @@ observation — never by the `publish-module-status` label alone (that diagnosti
 unobservable seal as `unsealed`): first `git fetch origin` (with tags), then run the
 read-only `make release-check-module-seals` as the decision probe (no `VERSION=` argument:
 the recipe reads the checkout's `VERSION` file, which a stamped tip has already set to this
-release; this probe alone is not the full Part 1 gate, which stays reserved for Phase 5).
+release; this probe alone is not the full Part 1 gate, which is `make check-release` (see §1.2)).
 Exit 0 — every seal fresh, or confirmed absent — takes the forward path: that filter pass is
 followed by the push below. A stale seal named in its report takes the repair path: do not
 push from here; correct through the
@@ -314,7 +300,7 @@ not push: correct through the Phase 5 order first, whose final step is the push.
 push again, and
 repeat until that hosted run is green; the hosted
 run, not the pre-seal filter, is the release evidence for the unstamped tree. Only then stamp. The
-`<release-branch>` is also the ref passed to `make ci-e2e` in §1.2. Nothing merges into `main`
+`<release-branch>` is also the ref passed to `make check-release` in §1.2. Nothing merges into `main`
 until [Phase 7](#phase-7--close-out); the `develop` merge in Phase 6 is confirmation only and
 does not move `main`. Merge task branches with a merge commit or fast-forward, never squash or
 rebase — either rewrites commits that must stay reachable from the tagged merge when it enters
@@ -357,10 +343,11 @@ git commit -m "vX.Y.Z: QuickScale X.Y.Z"
 Confirm `git status --short` is empty before running the **pre-seal filter** defined above
 on the stamped commit: its local verdicts and the Phase 2 local tag both belong to this exact
 commit, so an unstaged refresh would ship the old pins. The full
-[Part 1](#part-1--publish-quality-check) gate — `make release-gate` and seal freshness
-included — is reserved for the sealed candidate at Phase 5 (see §1.2); on a resume whose
-provisional seal is stale, the pre-seal filter still runs here so the Phase 3/5 repair stays
-reachable. Do not proceed on a red gate — local or hosted.
+[Part 1](#part-1--publish-quality-check) gate is `make check-release`, the same command before
+and after the stamp; seal freshness is the separate publish step `make release-check-module-seals`
+that Phase 5 runs after sealing and before the push. On a resume whose provisional seal is
+stale, the pre-seal filter still runs here so the Phase 3/5 repair stays reachable. Do not
+proceed on a red gate — local or hosted.
 
 ### Phase 2 — Create the core tag locally
 
@@ -619,12 +606,13 @@ coding assistant.
    git tag -d X.Y.Z && git tag X.Y.Z    # local tooling tag only — still never pushed
    ```
 
-   Re-run the **pre-seal filter** defined at Phase 1 on the new bytes — a verdict earned
-   before the fix does not carry over, but the full Part 1 gate (seal freshness
-   included) is reserved for the final sealed candidate. If a provisional seal for this
-   version already exists and the fix stales it, do not run the full gate yet: follow the
-   [Phase 5 correction order](#phase-5--seal-the-split-tags) (delete the affected seals,
-   republish, reseal) before the full gate is required again. Then go to step 3.
+   Re-run the **pre-seal filter** — `make check-release` — on the new bytes; a verdict earned
+   before the fix does not carry over. The command is seal-independent and may run before seal
+   repair; a later byte change requires another `make check-release` verdict. If a provisional
+   seal for this version already exists and the fix stales it, repair the stale seals through
+   the [Phase 5 correction order](#phase-5--seal-the-split-tags) (delete the affected seals,
+   republish, reseal) before the push, and run the publish seal-freshness step
+   `make release-check-module-seals` after resealing and before the push. Then go to step 3.
 
 3. **Republish exactly what changed.** Run `make publish-modules`, per
    [Phase 3](#phase-3--publish-the-split-branches-re-enterable): it republishes only modules whose split
@@ -740,9 +728,11 @@ Before pushing, commit the final release wording on the release branch: reword t
 workflow reads that line from the tagged tree for the GitHub Release body. This is a
 docs-only commit (CHANGELOG and release note; no package or module file), so it does not
 disturb the seals just cut, but it must land **before** the push so the hosted green below
-covers the exact bytes the tag will carry. Re-run [Part 1](#part-1--publish-quality-check) in
-full on that final tree before pushing — the §1.2 shortcut does not carry across this edit,
-and its lanes re-prove seal freshness on the pushed bytes.
+covers the exact bytes the tag will carry. On that final tree run the full
+[Part 1](#part-1--publish-quality-check) gate, `make check-release`, and the publish
+seal-freshness step `make release-check-module-seals` after sealing and before the push —
+neither verdict carries across this edit. The order is: `make check-release`, push, green
+hosted `verify.yml` run, `make release-tag-check`, tag.
 
 Push the stamped release branch and wait for the hosted `verify.yml` run on those exact bytes
 to go green before Phase 6:
@@ -753,10 +743,11 @@ git push --no-follow-tags origin <release-branch>    # the stamped, sealed tree 
 
 That hosted green proves the stamped tree's gates. It does **not** prove the seals:
 `verify.yml` runs the seal-freshness step only on tag runs. The seal evidence for this
-candidate is the local twelve-of-twelve `seal-status` and override-free apply above, obtained
-on the final tree, plus that tag-run freshness step at publish time. Any package or module
-change after stamping voids the hosted green and can stale a provisional seal; correct it in
-the order below before re-running the pre-seal filter or pushing again.
+candidate is the local twelve-of-twelve `seal-status`, the `make release-check-module-seals`
+step and the override-free apply above, obtained on the final tree, plus that tag-run
+freshness step at publish time. Any package or module change after stamping voids the hosted
+green and can stale a provisional seal; run the pre-seal filter on the changed bytes and repair
+stale seals in the order below, then run the seal-freshness step before pushing again.
 
 **Sealing is still correctable — order matters.** A tag is permanent at PyPI publication, not
 at push. Until Phase 6, fix a sealed mistake in this order, from the repository root on the
@@ -770,9 +761,12 @@ release branch (`cd <repository-root>` first; [decisions.md Rule 4](release_gate
    after any rejoin merge the batch prints.
 4. Reseal through this phase: `seal-status` twelve-of-twelve and a clean override-free apply
    in a fresh project (above).
-5. Only then re-run [Part 1](#part-1--publish-quality-check) — its release-gate lanes include
-   seal freshness and stop on a stale seal — push the release branch, and take the hosted
-   green on the final stamped tree.
+5. On the corrected candidate bytes, run [Part 1](#part-1--publish-quality-check) with
+   `make check-release` when the tree changed since its last verdict (seal repair's rejoin
+   merges are tree-identical; validation is seal-independent and may run before seal repair).
+   Run the publish seal-freshness step `make release-check-module-seals` after resealing and
+   before the push, then push the release branch and take the hosted green on the final
+   stamped tree.
 
 The tooling refuses to move a seal tag on its own; the deletion in step 2 is the explicit,
 deliberate override.
@@ -822,9 +816,10 @@ git ls-remote --exit-code origin refs/tags/X.Y.Z    # exit 2 = absent/unpublishe
 Exit `0` means a pushed ref exists — stop: the version is spent and the correction is a new
 version. Any other exit (for example `128`, an inaccessible remote) proves nothing — stop and
 restore remote access first. While the tag is unpublished, fix the cause on the release
-branch and re-run the pre-seal filter defined at Phase 1; the full Part 1 gate is required
-only after resealing, in the Phase 5 order below. A package or module fix restamps and reseals in exactly
-the Phase 5 order, from the repository root (`cd <repository-root>` first): commit the fix,
+branch and re-run the pre-seal filter defined at Phase 1 (`make check-release`) on the changed
+bytes; validation is seal-independent and may run before seal repair. A package or module fix
+restamps and reseals in exactly the Phase 5 order, from the repository root
+(`cd <repository-root>` first): commit the fix,
 restore the local tooling tag at
 the corrected tip (it may currently sit on the earlier `develop` merge, where the
 publish/seal gate cannot see it), delete the affected seal tags, republish, re-tag after any
@@ -836,7 +831,9 @@ git checkout <release-branch>
 git tag -f X.Y.Z    # local tooling tag back at the corrected release tip — still unpublished
 ```
 
-Then push the release branch until its hosted run is green on the final stamped tree. Merge
+After resealing, run the publish seal-freshness step `make release-check-module-seals` before
+the push; a later byte change requires another `make check-release` verdict. Then push the
+release branch until its hosted run is green on the final stamped tree. Merge
 the release branch into `develop` again with the same `--no-ff` message, under the same
 executable equality gate as the first path — the sequence is chained with `&&` from
 directory entry onward, so the push runs only when fetch, checkout, both merges and the

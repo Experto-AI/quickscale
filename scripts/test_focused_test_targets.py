@@ -292,10 +292,6 @@ def test_website_migration_iterate_executes_with_literal_path_arguments(
     ]
 
 
-def test_release_gate_does_not_repeat_ci_e2e_privileged_lane() -> None:
-    assert "make test-bypassrls" not in _recipe("release-gate")
-
-
 def test_integration_focus_disables_the_module_coverage_gate() -> None:
     """The per-module mean-coverage check is as meaningless on a subset."""
     recipe = _recipe("test-integration", "K=test_example")
@@ -1471,22 +1467,6 @@ def test_make_sigterm_stops_the_section_workers(tmp_path: Path) -> None:
     assert not list(tmp_path.glob("quickscale-unit-failed.*"))
 
 
-def test_release_gate_skip_flag_drops_only_ci_e2e_covered_lanes() -> None:
-    full = _recipe("release-gate")
-    skipped = _recipe("release-gate", "SKIP_STEPS_COVERED_BY_CI_E2E=1")
-    for lane in ("test-integration", "typecheck", "test-e2e", "quality"):
-        assert f"make {lane}" in full
-        assert f"make {lane}" not in skipped
-    for kept in (
-        "release-check-module-seals",
-        "test_module_migration_topology.py",
-        "test_all_module_initial_migrations_apply_from_embedded_sources",
-        "make ui-snapshots",
-    ):
-        assert kept in full
-        assert kept in skipped
-
-
 # --- Validation tier targets ------------------------------------------------
 
 
@@ -1501,7 +1481,7 @@ def test_check_change_quoted_node_id_stays_one_literal_argument() -> None:
     node = 'tests/test_example.py::test_case["two words"]'
     recipe = _recipe("check-change", f"T={node}")
     assert f"[ -n '{node}' ]" in recipe
-    assert f"--no-cov -- '{node}'" in recipe
+    assert f"--no-cov '{node}'" in recipe
 
 
 def test_check_change_with_t_runs_one_focused_pytest_node() -> None:
@@ -1509,8 +1489,32 @@ def test_check_change_with_t_runs_one_focused_pytest_node() -> None:
     assert "make check-fast QUIET=1" in recipe
     assert (
         "-m pytest --tb=short "
-        "-m \"not e2e\" -o addopts= --no-cov -- 'scripts/test_example.py::test_node'"
+        "-m \"not e2e\" -o addopts= --no-cov 'scripts/test_example.py::test_node'"
     ) in recipe
+
+
+def test_check_change_focused_leg_executes_through_default_python_launcher() -> None:
+    """The default Poetry launcher must pass the pytest argv without re-parsing it."""
+    result = subprocess.run(
+        [
+            "make",
+            "check-change",
+            "MAKE=true",
+            "T=scripts/test_check_fast.py::test_adaptive_tiers_match_validation_policy",
+        ],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=180,
+        env=_environment(
+            extra={
+                "PYTHON": "poetry run python",
+                "PYTEST_ADDOPTS": "-p no:cacheprovider",
+            }
+        ),
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "1 passed" in result.stdout
 
 
 def test_check_change_make_syntax_in_t_is_literal_data() -> None:
