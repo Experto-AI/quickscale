@@ -2931,3 +2931,17 @@ steps:
     title: "Adopt scoped Auth profile saves"
     adoption_steps:
       - "Update the embedded auth module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the profile edit form writes only its declared name fields through one active-account update and refuses a missing, deactivated or anonymized account with a non-field form error, so concurrent authoritative account changes are preserved. The check reads the shipped auth form and profile views, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
+
+  - id: auth-anonymous-page-metadata
+    class: manual
+    content_check:
+      requires_modules: [auth]
+      targets:
+        - path: "modules/auth/src/quickscale_modules_auth/templates/account/login.html"
+          contains: "quickscale_auth_metadata"
+        - path: "modules/auth/src/quickscale_modules_auth/templatetags/quickscale_auth_metadata.py"
+          contains: "NOINDEX_PAGE"
+    minimum: "0.91.0"
+    title: "Adopt anonymous Auth page metadata"
+    adoption_steps:
+      - "Update the embedded auth module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: anonymous sign-in, sign-up and account-recovery pages explicitly classify themselves noindex through the kit page metadata policy while keeping their page titles, so sign-in, sign-up and recovery routes render their titles with `<meta name=\"robots\" content=\"noindex\">`. The top-level `account/` overrides apply the classification through the module's `quickscale_auth_metadata` template tag adapter while the module page templates keep their title and content blocks. The rendered result depends on the existing shell hook from the `starter-landing-metadata-classification` step (`{% qs_page_metadata %}` in the project's `templates/base.html`); a custom shell without it keeps the page title but emits no robots tag. The check reads the shipped auth template and template tag adapter, so a stale embedded copy leaves the step outstanding and does not itself prove the rendered page; projects that override the module's account templates keep their own copies unless they adopt the shipped classification. After deploying, request a sign-in page and confirm its title and `<meta name=\"robots\" content=\"noindex\">`. No project-side file edit is needed and no data migration runs."
