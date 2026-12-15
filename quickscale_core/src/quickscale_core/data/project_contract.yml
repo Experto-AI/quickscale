@@ -3037,3 +3037,56 @@ steps:
     title: "Adopt the explicit backup capture outcome"
     adoption_steps:
       - "Update the QuickScale dependency and the embedded backups module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: a capture report now carries an explicit `capture_outcome` (`full` for a complete snapshot, `dump-only` when the readable dump survived a failed full snapshot, and `failed` with no readable dump or when the artifact catalog row could not be written, reporting any readable unrecorded dump with its filename and path and no artifact id) plus a safe `capture_failure` stage, and `quickscale_backups_create` prints the report and exits nonzero for a non-full outcome, a post-capture catalog failure, or a post-capture persistence failure while retaining the readable dump identifiers; `quickscale dr capture` follows the same outcome and exit behavior. The check reads the shipped embedded command for the outcome and safe-failure markers, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
+
+  - id: social-cache-publication-invalidation
+    class: manual
+    content_check:
+      requires_modules: [social]
+      targets:
+        - path: "modules/social/src/quickscale_modules_social/_cache.py"
+          contains: "def context_partition_keys"
+        - path: "modules/social/src/quickscale_modules_social/apps.py"
+          contains: "organization_cache_invalidation_hooks"
+    minimum: "0.91.0"
+    title: "Adopt generation-bound Social cache fills and commit-aware invalidation"
+    adoption_steps:
+      - "Update the embedded social module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: public link-tree and embed payloads keep one generation-stamped non-expiring cache entry per organization partition with read-time TTL expiry, cache fills and invalidation deletes serialize under transaction-scoped PostgreSQL advisory locks (with a Social-wide mutation lock when Django's database cache is configured), and model save/delete/admin bulk-delete invalidation plus Social's own purge hook clear the deduplicated bare and affected-organization partitions on commit. The check reads the shipped social cache helper and app config, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
+  - id: auth-profile-scoped-save
+    class: manual
+    content_check:
+      requires_modules: [auth]
+      targets:
+        - path: "modules/auth/src/quickscale_modules_auth/forms.py"
+          contains: "if updated != 1:"
+        - path: "modules/auth/src/quickscale_modules_auth/_profile_views.py"
+          contains: "return self.form_invalid(form)"
+    minimum: "0.91.0"
+    title: "Adopt scoped Auth profile saves"
+    adoption_steps:
+      - "Update the embedded auth module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the profile edit form writes only its declared name fields through one active-account update and refuses a missing, deactivated or anonymized account with a non-field form error, so concurrent authoritative account changes are preserved. The check reads the shipped auth form and profile views, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
+
+  - id: billing-webhook-provider-failure-classification
+    class: manual
+    content_check:
+      requires_modules: [billing]
+      targets:
+        - path: "modules/billing/src/quickscale_modules_billing/_webhooks.py"
+          contains: "def _dispatch_verified_stripe_event"
+    minimum: "0.91.0"
+    title: "Adopt the Billing webhook provider-failure classification"
+    adoption_steps:
+      - "Update the embedded billing module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: a verified Stripe webhook event whose required provider read fails transiently is recorded as an unprocessed receipt and answers `500` with the shared `billing_error` code, preserving the server-failure classification, while malformed payloads and missing required fields keep `400` `webhook_payload_invalid`. The check reads the shipped billing webhook dispatcher, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
+
+  - id: auth-anonymous-page-metadata
+    class: manual
+    content_check:
+      requires_modules: [auth]
+      targets:
+        - path: "modules/auth/src/quickscale_modules_auth/templates/account/login.html"
+          contains: "quickscale_auth_metadata"
+        - path: "modules/auth/src/quickscale_modules_auth/templatetags/quickscale_auth_metadata.py"
+          contains: "NOINDEX_PAGE"
+    minimum: "0.91.0"
+    title: "Adopt anonymous Auth page metadata"
+    adoption_steps:
+      - "Update the embedded auth module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: anonymous sign-in, sign-up and account-recovery pages explicitly classify themselves noindex through the kit page metadata policy while keeping their page titles, so sign-in, sign-up and recovery routes render their titles with `<meta name=\"robots\" content=\"noindex\">`. The top-level `account/` overrides apply the classification through the module's `quickscale_auth_metadata` template tag adapter while the module page templates keep their title and content blocks. The rendered result depends on the existing shell hook from the `starter-landing-metadata-classification` step (`{% qs_page_metadata %}` in the project's `templates/base.html`); a custom shell without it keeps the page title but emits no robots tag. The check reads the shipped auth template and template tag adapter, so a stale embedded copy leaves the step outstanding and does not itself prove the rendered page; projects that override the module's account templates keep their own copies unless they adopt the shipped classification. After deploying, request a sign-in page and confirm its title and `<meta name=\"robots\" content=\"noindex\">`. No project-side file edit is needed and no data migration runs."

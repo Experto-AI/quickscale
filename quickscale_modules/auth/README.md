@@ -113,7 +113,10 @@ SESSION_SAVE_EVERY_REQUEST = True  # Extend session on activity
 - `SignupForm` in `forms.py`, wired through `ACCOUNT_SIGNUP_FORM_CLASS`.
 - Account templates under `templates/quickscale_auth/` (with allauth overrides under
   `templates/account/`) extending `quickscale_auth/base.html` and rendering through the `qs_ui`
-  kit partials and the project form renderer.
+  kit partials and the project form renderer. Anonymous sign-in, sign-up and account-recovery
+  pages classify themselves noindex through the kit page metadata policy while keeping their
+  page titles; the top-level `templates/account/` overrides apply that classification with the
+  module's `quickscale_auth_metadata` template tag adapter.
 - A client-side account script under `static/quickscale_auth/js/`; the module ships no
   stylesheet.
 - Account flows: login, logout, signup, password change and reset, profile view/edit, allauth
@@ -156,7 +159,11 @@ The profile edit page deliberately does not edit the email address:
 django-allauth owns the login identity through its `EmailAddress` rows, so an
 address change goes through `accounts/email/` (add, verify, make primary,
 remove the old address).  Writing `User.email` from the profile form would
-leave the old verified address usable for login and password reset.
+leave the old verified address usable for login and password reset.  The form
+writes only its declared name fields through one scoped update and refuses the
+save when the account row is missing or deactivated, so a concurrent
+authoritative account change (password, email, username or deactivation) is
+preserved.
 
 ## Management commands
 

@@ -30,6 +30,36 @@ def _assert_no_exception_payload_logged(caplog) -> None:
             assert record.exc_text is None
 
 
+def _wait_for_profile_write_lock(
+    connection: Any, pid: int, timeout: float = 30.0
+) -> None:
+    """Wait until PostgreSQL backend *pid* blocks on the profile row lock."""
+    import time
+
+    deadline = time.monotonic() + timeout
+    last = None
+    while time.monotonic() < deadline:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT wait_event_type, wait_event, pg_blocking_pids(pid) "
+                "FROM pg_stat_activity WHERE pid = %s",
+                [pid],
+            )
+            row = cursor.fetchone()
+        last = row
+        if (
+            row is not None
+            and row[0] == "Lock"
+            and row[1] in {"transactionid", "tuple"}
+            and row[2]
+        ):
+            return
+        time.sleep(0.02)
+    raise AssertionError(
+        f"profile save backend {pid} never blocked on the row lock: {last!r}"
+    )
+
+
 @pytest.mark.django_db
 class TestProfileView:
     """Tests for ProfileView"""
@@ -75,6 +105,24 @@ class TestProfileUpdateView:
         assert user.first_name == "Updated"
         # The address is allauth's, so the profile form never writes it.
         assert user.email == user_data["email"]
+
+    def test_profile_post_and_profile_refresh_show_saved_names(
+        self, authenticated_client, user
+    ):
+        """The profile POST redirects and the profile page shows saved names."""
+        response = authenticated_client.post(
+            reverse("quickscale_auth:profile_edit"),
+            {"first_name": "Updated", "last_name": "Name"},
+        )
+        assert response.status_code == 302
+        assert response.url == reverse("quickscale_auth:profile")
+        profile = authenticated_client.get(reverse("quickscale_auth:profile"))
+        assert profile.status_code == 200
+        assert b"Updated" in profile.content
+        assert b"Name" in profile.content
+        user.refresh_from_db()
+        assert user.first_name == "Updated"
+        assert user.last_name == "Name"
 
 
 @pytest.mark.django_db
@@ -176,6 +224,164 @@ class TestProfileEmailChange:
         )
         assert old_reset.status_code == 302
         assert all("password/reset/key" not in message.body for message in mailoutbox)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_profile_update_refuses_a_deactivation_between_load_and_write():
+    """A row deactivated while the write is paused returns a form error."""
+    import threading
+
+    from django.contrib import messages as messages_framework
+    from django.contrib.auth import get_user_model
+    from django.db import close_old_connections, connection, connections, transaction
+    from django.test import Client
+
+    User = get_user_model()
+    user = User.objects.create_user(
+        username="profile-deactivated",
+        email="profile-deactivated@example.com",
+        password="ProfileDeactivated1!",
+        first_name="Test",
+        last_name="User",
+    )
+    client = Client()
+    client.force_login(user)
+    worker_pids: list[int] = []
+    pid_ready = threading.Event()
+    responses: list[Any] = []
+    errors: list[BaseException] = []
+
+    def _post_profile() -> None:
+        close_old_connections()
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT pg_backend_pid()")
+                (pid,) = cursor.fetchone()
+            worker_pids.append(pid)
+            pid_ready.set()
+            responses.append(
+                client.post(
+                    reverse("quickscale_auth:profile_edit"),
+                    {"first_name": "Updated", "last_name": "Name"},
+                )
+            )
+        except BaseException as exc:  # noqa: BLE001 - re-raised in the test thread
+            errors.append(exc)
+        finally:
+            connections.close_all()
+
+    worker = threading.Thread(target=_post_profile)
+    worker_started = False
+    try:
+        with transaction.atomic():
+            locked = User.objects.select_for_update().get(pk=user.pk)
+            worker.start()
+            worker_started = True
+            assert pid_ready.wait(timeout=30)
+            _wait_for_profile_write_lock(connection, worker_pids[0])
+            locked.is_active = False
+            locked.save(update_fields=["is_active"])
+    finally:
+        if worker_started:
+            worker.join(timeout=60)
+    assert not worker.is_alive()
+    assert not errors, errors
+    response = responses[0]
+    assert response.status_code == 200
+    html = response.content.decode()
+    assert "no longer active" in html
+    form = response.context["form"]
+    assert form.non_field_errors()
+    assert any("no longer active" in message for message in form.non_field_errors())
+    assert not any(
+        "updated successfully" in str(message)
+        for message in messages_framework.get_messages(response.wsgi_request)
+    )
+    stored = User.objects.get(pk=user.pk)
+    assert stored.is_active is False
+    assert stored.first_name == "Test"
+    assert stored.last_name == "User"
+
+
+@pytest.mark.django_db(transaction=True)
+def test_concurrent_authoritative_change_survives_two_stale_profile_saves():
+    """Two paused stale profile saves preserve a concurrent account change."""
+    import threading
+
+    from django.contrib.auth import get_user_model
+    from django.db import close_old_connections, connection, connections, transaction
+    from django.test import Client
+
+    User = get_user_model()
+    user = User.objects.create_user(
+        username="profile-concurrent",
+        email="profile-concurrent@example.com",
+        password="ProfileConcurrent1!",
+        first_name="Test",
+        last_name="User",
+    )
+    clients = [Client(), Client()]
+    for client in clients:
+        client.force_login(user)
+    worker_pids: list[int | None] = [None, None]
+    pid_events = [threading.Event(), threading.Event()]
+    responses: list[Any] = []
+    errors: list[BaseException] = []
+
+    def _post_profile(slot: int, client: Any, first_name: str, last_name: str) -> None:
+        close_old_connections()
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT pg_backend_pid()")
+                (pid,) = cursor.fetchone()
+            worker_pids[slot] = pid
+            pid_events[slot].set()
+            responses.append(
+                client.post(
+                    reverse("quickscale_auth:profile_edit"),
+                    {"first_name": first_name, "last_name": last_name},
+                )
+            )
+        except BaseException as exc:  # noqa: BLE001 - re-raised in the test thread
+            errors.append(exc)
+        finally:
+            connections.close_all()
+
+    workers = [
+        threading.Thread(target=_post_profile, args=(0, clients[0], "First", "Save")),
+        threading.Thread(target=_post_profile, args=(1, clients[1], "Second", "Save")),
+    ]
+    started: list[threading.Thread] = []
+    try:
+        with transaction.atomic():
+            locked = User.objects.select_for_update().get(pk=user.pk)
+            for worker in workers:
+                worker.start()
+                started.append(worker)
+            for event in pid_events:
+                assert event.wait(timeout=30)
+            for pid in worker_pids:
+                assert pid is not None
+                _wait_for_profile_write_lock(connection, pid)
+            locked.username = "authoritative-user"
+            locked.email = "authoritative@example.com"
+            locked.set_password("AuthoritativePass123!")
+            locked.save()
+    finally:
+        for worker in started:
+            worker.join(timeout=60)
+    assert not any(worker.is_alive() for worker in started)
+    assert not errors, errors
+    assert len(responses) == 2
+    assert [response.status_code for response in responses] == [302, 302]
+    stored = User.objects.get(pk=user.pk)
+    assert stored.username == "authoritative-user"
+    assert stored.email == "authoritative@example.com"
+    assert stored.check_password("AuthoritativePass123!")
+    assert (stored.first_name, stored.last_name) in {
+        ("First", "Save"),
+        ("Second", "Save"),
+    }
 
 
 @pytest.mark.django_db

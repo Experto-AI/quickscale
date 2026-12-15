@@ -4,14 +4,26 @@ The module's mount lives in its manifest's ``url_includes`` entry (``accounts/``
 this harness mounts the same path.
 """
 
-from django.shortcuts import render
 from django.http import HttpResponse
+from django.shortcuts import render
 from django.urls import include, path
+from quickscale_core.runtime import build_seo
 
 
 def home_view(request):
-    """Dummy home view for testing"""
-    return render(request, "base.html")
+    """Public landing page for the shell metadata contract."""
+    return render(
+        request,
+        "base.html",
+        {
+            "page_classification": "public",
+            "seo": build_seo(
+                "Test Project",
+                description="The starter landing page.",
+                canonical=request.build_absolute_uri("/"),
+            ),
+        },
+    )
 
 
 def dummy_password_change(request):

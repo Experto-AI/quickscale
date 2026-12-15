@@ -17,13 +17,31 @@ def test_social_app_config_matches_packaged_module_contract() -> None:
     assert config.default_auto_field == "django.db.models.BigAutoField"
 
 
-def test_app_config_declares_organization_cache_keys() -> None:
-    """Rule 4: social declares its org-scoped cache keys as a capability."""
+def test_app_config_owns_invalidation_without_generic_key_capability() -> None:
+    """Social's locked hook owns invalidation; the unlocked generic clear skips it."""
     config = apps.get_app_config("quickscale_social")
 
-    declarations = config.organization_cache_keys()
+    assert not hasattr(config, "organization_cache_keys")
 
-    assert declarations == (organization_cache_keys,)
+
+def test_app_config_declares_organization_cache_invalidation_hooks() -> None:
+    """Rule 4: social declares its own purge invalidation hook."""
+    from quickscale_modules_social import services
+
+    config = apps.get_app_config("quickscale_social")
+
+    declarations = config.organization_cache_invalidation_hooks()
+
+    assert declarations == (services.invalidate_organization_cache,)
+
+
+def test_generic_organization_cache_keys_capability_omits_social_keys() -> None:
+    """The orgs generic unlocked clear must not collect Social's keys."""
+    from quickscale_core.runtime import collect_capabilities
+
+    declarations = collect_capabilities("organization_cache_keys")
+
+    assert organization_cache_keys not in declarations
 
 
 def test_organization_cache_keys_cover_bare_and_org_partitioned_keys() -> None:
@@ -41,6 +59,29 @@ def test_organization_cache_keys_cover_bare_and_org_partitioned_keys() -> None:
         SOCIAL_EMBEDS_CACHE_KEY,
         f"{SOCIAL_EMBEDS_CACHE_KEY}:org:00000000-0000-0000-0000-000000000042",
     }
+
+
+@pytest.mark.django_db
+def test_organization_cache_invalidation_hook_clears_only_target_partitions() -> None:
+    """The hook clears social's bare and target-org keys, leaving other orgs."""
+    from django.core.cache import cache
+
+    from quickscale_modules_social import services
+
+    target_id = "00000000-0000-0000-0000-000000000042"
+    other_id = "00000000-0000-0000-0000-000000000043"
+    target_keys = services.organization_cache_keys(target_id)
+    other_keys = tuple(
+        key
+        for key in services.organization_cache_keys(other_id)
+        if f":org:{other_id}" in key
+    )
+    for key in (*target_keys, *other_keys):
+        cache.set(key, "stale", timeout=None)
+    services.invalidate_organization_cache(target_id)
+
+    assert all(cache.get(key) is None for key in target_keys)
+    assert all(cache.get(key) == "stale" for key in other_keys)
 
 
 @pytest.mark.parametrize(
