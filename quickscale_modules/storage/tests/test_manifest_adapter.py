@@ -676,3 +676,252 @@ class TestCloudUploadKeyUniqueness:
 
         assert saved == "a.b"
         assert storage.payloads == {saved: b"payload"}
+
+
+class TestGuardedExactS3Writes:
+    """SDK-boundary contract for guarded exact writes and versioned deletes."""
+
+    _KEY = "blog/uploads/hero.png"
+    _WRITE_PARAMS = {
+        "Bucket": "bucket",
+        "Key": _KEY,
+        "Body": b"payload",
+        "IfNoneMatch": "*",
+        "ContentType": "image/png",
+    }
+
+    @staticmethod
+    def _storage_and_client() -> tuple[Any, Any]:
+        pytest.importorskip("storages.backends.s3")
+        from quickscale_modules_storage._backends import UniqueKeyS3Storage
+
+        storage = UniqueKeyS3Storage(
+            bucket_name="bucket",
+            access_key="access-key",
+            secret_key="secret-key",
+            endpoint_url="https://s3.amazonaws.com",
+            region_name="us-east-1",
+        )
+        return storage, storage.connection.meta.client
+
+    def test_write_guarded_exact_sends_conditional_put_and_returns_version(
+        self,
+    ) -> None:
+        from botocore.stub import Stubber
+        from django.core.files.base import ContentFile
+
+        storage, client = self._storage_and_client()
+        stubber = Stubber(client)
+        stubber.add_response(
+            "put_object",
+            {"VersionId": "version-1", "ETag": '"etag"'},
+            dict(self._WRITE_PARAMS),
+        )
+        stubber.activate()
+        try:
+            result = storage.write_guarded_exact(self._KEY, ContentFile(b"payload"))
+        finally:
+            stubber.deactivate()
+
+        assert result == (self._KEY, "version-1")
+        stubber.assert_no_pending_responses()
+
+    def test_write_guarded_exact_maps_precondition_failure_to_file_exists(
+        self,
+    ) -> None:
+        from botocore.stub import Stubber
+        from django.core.files.base import ContentFile
+
+        storage, client = self._storage_and_client()
+        stubber = Stubber(client)
+        stubber.add_client_error(
+            "put_object",
+            service_error_code="PreconditionFailed",
+            service_message="The conditional request failed",
+            http_status_code=412,
+            expected_params=dict(self._WRITE_PARAMS),
+        )
+        stubber.activate()
+        try:
+            with pytest.raises(FileExistsError):
+                storage.write_guarded_exact(self._KEY, ContentFile(b"payload"))
+        finally:
+            stubber.deactivate()
+
+        stubber.assert_no_pending_responses()
+
+    @pytest.mark.parametrize(
+        "response",
+        [
+            {"ETag": '"etag"'},
+            {"VersionId": "", "ETag": '"etag"'},
+            {"VersionId": "null", "ETag": '"etag"'},
+        ],
+        ids=["missing", "empty", "literal-null"],
+    )
+    def test_write_guarded_exact_returns_no_incarnation_unless_provable(
+        self,
+        response: dict[str, Any],
+    ) -> None:
+        from botocore.stub import Stubber
+        from django.core.files.base import ContentFile
+
+        storage, client = self._storage_and_client()
+        stubber = Stubber(client)
+        stubber.add_response("put_object", response, dict(self._WRITE_PARAMS))
+        stubber.activate()
+        try:
+            stored, version = storage.write_guarded_exact(
+                self._KEY, ContentFile(b"payload")
+            )
+        finally:
+            stubber.deactivate()
+
+        assert stored == self._KEY
+        assert version is None
+        stubber.assert_no_pending_responses()
+
+    def test_literal_null_version_never_issues_a_delete(self) -> None:
+        from botocore.stub import Stubber
+        from django.core.files.base import ContentFile
+
+        storage, client = self._storage_and_client()
+        stubber = Stubber(client)
+        stubber.add_response(
+            "put_object",
+            {"VersionId": "null", "ETag": '"etag"'},
+            dict(self._WRITE_PARAMS),
+        )
+        stubber.activate()
+        try:
+            stored, version = storage.write_guarded_exact(
+                self._KEY, ContentFile(b"payload")
+            )
+            assert stored == self._KEY and version is None
+            assert (
+                storage.delete_guarded_incarnation(stored, version_id=version) is False
+            )
+        finally:
+            stubber.deactivate()
+
+        stubber.assert_no_pending_responses()
+
+    def test_delete_guarded_incarnation_carries_the_exact_version_id(self) -> None:
+        from botocore.stub import Stubber
+
+        storage, client = self._storage_and_client()
+        stubber = Stubber(client)
+        stubber.add_response(
+            "delete_object",
+            {"VersionId": "version-1", "ResponseMetadata": {"HTTPStatusCode": 204}},
+            {"Bucket": "bucket", "Key": self._KEY, "VersionId": "version-1"},
+        )
+        stubber.activate()
+        try:
+            deleted = storage.delete_guarded_incarnation(
+                self._KEY, version_id="version-1"
+            )
+        finally:
+            stubber.deactivate()
+
+        assert deleted is True
+        stubber.assert_no_pending_responses()
+
+    def test_delete_guarded_incarnation_treats_missing_version_as_absent(
+        self,
+    ) -> None:
+        from botocore.stub import Stubber
+
+        storage, client = self._storage_and_client()
+        stubber = Stubber(client)
+        stubber.add_client_error(
+            "delete_object",
+            service_error_code="NoSuchVersion",
+            service_message="The specified version does not exist",
+            http_status_code=404,
+            expected_params={
+                "Bucket": "bucket",
+                "Key": self._KEY,
+                "VersionId": "version-missing",
+            },
+        )
+        stubber.activate()
+        try:
+            deleted = storage.delete_guarded_incarnation(
+                self._KEY, version_id="version-missing"
+            )
+        finally:
+            stubber.deactivate()
+
+        assert deleted is True
+        stubber.assert_no_pending_responses()
+
+    @pytest.mark.parametrize("version_id", [None, "", "null"])
+    def test_delete_guarded_incarnation_issues_no_delete_without_provable_version(
+        self,
+        version_id: str | None,
+    ) -> None:
+        from botocore.stub import Stubber
+
+        storage, client = self._storage_and_client()
+        stubber = Stubber(client)
+        stubber.activate()
+        try:
+            assert (
+                storage.delete_guarded_incarnation(self._KEY, version_id=version_id)
+                is False
+            )
+        finally:
+            stubber.deactivate()
+
+        stubber.assert_no_pending_responses()
+
+    def test_write_guarded_exact_refuses_unknown_length_and_over_limit_content(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        import quickscale_modules_storage._backends as backends
+        from django.core.files.base import ContentFile
+
+        storage, _client = self._storage_and_client()
+
+        class UnknownLength:
+            def read(self) -> bytes:
+                return b"payload"
+
+        with pytest.raises(ValueError):
+            storage.write_guarded_exact(self._KEY, UnknownLength())
+
+        monkeypatch.setattr(backends, "_GUARDED_EXACT_MAX_BYTES", 4)
+        with pytest.raises(ValueError):
+            storage.write_guarded_exact(self._KEY, ContentFile(b"payload"))
+
+    def test_ordinary_save_keeps_the_unconditional_managed_transfer(self) -> None:
+        from botocore.stub import ANY, Stubber
+        from django.core.files.base import ContentFile
+        from storages.backends.s3 import S3Storage
+
+        storage, client = self._storage_and_client()
+        from quickscale_modules_storage._backends import UniqueKeyS3Storage
+
+        assert UniqueKeyS3Storage._save is S3Storage._save
+        stubber = Stubber(client)
+        stubber.add_response(
+            "put_object",
+            {"ETag": '"etag"'},
+            {
+                "Bucket": "bucket",
+                "Key": self._KEY,
+                "Body": ANY,
+                "ChecksumAlgorithm": ANY,
+                "ContentType": "image/png",
+            },
+        )
+        stubber.activate()
+        try:
+            saved = storage._save(self._KEY, ContentFile(b"payload"))
+        finally:
+            stubber.deactivate()
+
+        assert saved == self._KEY
+        stubber.assert_no_pending_responses()

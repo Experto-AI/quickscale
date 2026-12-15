@@ -2782,33 +2782,37 @@ steps:
     adoption_steps:
       - "Update the embedded billing module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the public pricing page is classified public and supplies canonical metadata (title, description and absolute canonical URL) through the shared seo builder, so it renders indexable head metadata instead of the title-only noindex fallback, and a classified public page that supplies no metadata object fails instead of guessing. The check reads the shipped billing views module, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
 
-  - id: blog-media-insert-compensation-v3
+  - id: blog-media-insert-compensation-v4
     class: manual
     content_check:
       requires_modules: [blog]
       targets:
         - path: "modules/blog/src/quickscale_modules_blog/services.py"
-          contains: "get_available_name"
+          contains: "_write_filesystem_exact"
         - path: "modules/blog/src/quickscale_modules_blog/services.py"
-          contains: "DataError"
+          contains: "_FileIncarnation"
         - path: "modules/blog/src/quickscale_modules_blog/services.py"
-          contains: "_storage_write_cannot_overwrite"
+          contains: "write_guarded_exact"
+        - path: "modules/blog/src/quickscale_modules_blog/services.py"
+          contains: "delete_guarded_incarnation"
     minimum: "0.91.0"
-    title: "Adopt protected Blog media writes on insert failure"
+    title: "Adopt exact-key Blog media writes with incarnation-bound compensation"
     adoption_steps:
-      - "Update the embedded blog module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: when the active storage backend explicitly guarantees no-overwrite (the stock filesystem backend with exclusive create), a media upload derives its final storage key with the backend allocator, claims the candidate and final keys under key locks, refuses a final key that already holds an object before writing, writes exactly that key as in-memory content, and when the row insert definitely fails after the object was stored it re-takes the key locks and deletes exactly that stored object only while no media-asset or post row references the name and the backend's no-overwrite guarantee proves the object is this attempt's own; an unknown commit outcome, a storage write that never returned a name, a failed or incomplete lock or reference check, and any backend that does not explicitly guarantee no-overwrite (such as the S3 backend) retain the object, so a retry can store a fresh object when its allocation yields a vacant key; backends without that guarantee upload through the ordinary field-save path and retain their object when the insert fails; cleanup is best-effort (a failed delete is logged and the object retained for manual cleanup). The check reads the shipped blog services module for these behavior markers. No project-side file edit is needed and no data migration runs."
+      - "Update the embedded blog module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: a guarded Blog media upload writes exactly the locked, freshness-checked final key and never lets the backend rename the write or create an alternate object — the stock filesystem backend creates that key exclusively and a collision fails without replacing the competitor or adding another object, while the S3-compatible backend sends one conditional put with `IfNoneMatch: '*'`; a successful write records an immutable incarnation (the created file's device, inode, size, mtime and ctime, or the provider's provable version id), and when the row insert definitely fails after the object was stored the compensation re-takes the key locks, re-checks that no media-asset or post row references the name, and deletes only when the guarded delete confirms that exact incarnation — the filesystem path compares the recorded identity before unlinking and the versioned backend deletes only the recorded version id and never falls back to an unconditional key delete; an unversioned or unprovable incarnation, a missing response version, a failed or incomplete lock, reference or incarnation check, and a rejected or failed delete retain the object while the upload still fails, with cleanup best-effort and a failed delete logged for manual cleanup; other backends upload through the ordinary field-save path and retain the object when the insert fails. The check reads the shipped blog services module for these behavior markers. No project-side file edit is needed and no data migration runs."
 
-  - id: storage-unconditional-upload-path-v2
+  - id: storage-guarded-exact-write-incarnation
     class: manual
     content_check:
       requires_modules: [storage]
       targets:
         - path: "modules/storage/src/quickscale_modules_storage/_backends.py"
-          contains: "from storages.utils import clean_name"
+          contains: "def write_guarded_exact"
+        - path: "modules/storage/src/quickscale_modules_storage/_backends.py"
+          contains: "def delete_guarded_incarnation"
     minimum: "0.91.0"
-    title: "Adopt storage uploads without conditional put or overwrite guarantees"
+    title: "Adopt guarded exact-key writes and versioned deletes in storage"
     adoption_steps:
-      - "Update the embedded storage module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the shared storage backend keeps its existing upload path — `UniqueKeyS3Storage` allocates a unique key per save and writes through the stock managed transfer, with no conditional-put headers, no incarnation tracking, and no `guarantees_no_overwrite` claim — so every module uploads as before and Blog media uploads on S3 retain the stored object when the row insert fails. The check reads the shipped storage backends module for the stock upload path, so a stale embedded copy that carries conditional-put changes leaves the step outstanding. No project-side file edit is needed and no data migration runs."
+      - "Update the embedded storage module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: `UniqueKeyS3Storage` adds separate guarded exact-key write and versioned delete methods for bounded known-length in-memory content — the guarded write sends one PutObject carrying `IfNoneMatch: '*'`, maps a precondition failure to `FileExistsError`, and returns the stored key plus the response `VersionId` only when it is a non-empty immutable provider version id (a literal `null`, which unversioned or suspended buckets reuse, yields no incarnation); the guarded delete requires that provable immutable version id, deletes only that exact version, treats a missing version as already absent, and issues no unconditional key delete; the ordinary upload path stays unconditional — `get_available_name`, `_save`, the managed transfer, multipart thresholds and unknown-length streaming are unchanged — while the guarded exact-key write and versioned delete serve bounded callers such as Blog media uploads. The check reads the shipped storage backends module for these behavior markers. No project-side file edit is needed and no data migration runs."
 
   - id: orgs-restore-maintenance-guard
     class: manual
