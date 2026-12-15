@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from copy import deepcopy
-from typing import Any, Iterator
+from typing import Any, Iterator, cast
 
 import quickscale_core.dr_engine._primitives as _primitives
 from quickscale_core.dr_engine._primitives import (
@@ -317,7 +317,7 @@ def _sanitize_capture_report(report: dict[str, Any]) -> dict[str, Any]:
             return [scrub(item) for item in value]
         return value
 
-    return scrub(sanitized, root=True)
+    return cast(dict[str, Any], scrub(sanitized, root=True))
 
 
 def _mark_report_uncommitted(report: dict[str, Any]) -> None:

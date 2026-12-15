@@ -688,14 +688,14 @@ def create_backup(
                 checksum = _primitives._compute_sha256(local_path)
                 size_bytes = local_path.stat().st_size
             except Exception as exc:
-                cleanup_error = _lock._cleanup_local_backup_file(local_path)
+                cleanup_failure = _lock._cleanup_local_backup_file(local_path)
                 failure_note = f"snapshot dump creation failed: {exc}"
-                if cleanup_error is not None:
-                    failure_note += f"; cleanup failed: {cleanup_error}"
+                if cleanup_failure is not None:
+                    failure_note += f"; cleanup failed: {cleanup_failure}"
                 _state._mark_snapshot_failed(snapshot, failure_note=failure_note)
-                if cleanup_error is not None:
+                if cleanup_failure is not None:
                     exc.add_note(
-                        f"Failed to clean up partial backup file '{local_path}': {cleanup_error}"
+                        f"Failed to clean up partial backup file '{local_path}': {cleanup_failure}"
                     )
                 raise _primitives.BackupError(
                     f"Snapshot capture failed for snapshot '{snapshot.snapshot_id}': {exc}"
