@@ -196,7 +196,7 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA457 | Let orgs declare its purge tombstone lookup through the registrar | 3 | — | Optional |
 | SA446 | Pass the backup connection through the backups DR policy | 3 | — | Optional |
 | SA541 | Prove disabled provider projections on a configured profile | 4 | — | Optional |
-| SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 4 | — | Optional |
+| SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 2 | — | Optional |
 | SA564 | Check post-redirect-get at its shared behavior boundary | 2 | — | Optional |
 | SA567 | Classify Social public pages in both runtime modes | 4 | — | Optional |
 | SA569 | Retain provider configuration through module disable | 4 | SA541 | Optional |
@@ -205,16 +205,16 @@ publication. Upstream-only improvements that do not affect those operations go a
 | QST27 | Bound contract steps to declared ownership zones | 1 | — | Optional |
 | SA630 | Record a newly added module's adoption step at install | 1 | QST27, SA571 | Optional |
 | SA574 | Verify a backend’s zero-send result is a delivery failure | 4 | SA569 | Optional |
-| SA576 | Apply Forms public metadata through the packaged hook | 4 | — | Optional |
+| SA576 | Apply Forms public metadata through the packaged hook | 2 | — | Optional |
 | SA616 | Derive the PostHog CSP origins from the configured host, with no fallback | 4 | — | Optional |
-| SA627 | Add an optional signed time token to Forms submissions | 4 | — | Optional |
-| SA628 | Add an optional proof-of-work check to Forms submissions | 4 | SA627 | Optional |
+| SA627 | Add an optional signed time token to Forms submissions | 2 | — | Optional |
+| SA628 | Add an optional proof-of-work check to Forms submissions | 2 | SA627 | Optional |
 | SA629 | Remove analytics' dependency on orgs | 4 | — | Optional |
-| SA617 | Ship the whole frontend build output in the production image | 1 | — | Optional |
-| SA618 | Keep a project app's applied migrations through the website migration | 1 | — | Optional |
+| SA617 | Ship the whole frontend build output in the production image | 2 | — | Optional |
+| SA618 | Keep a project app's applied migrations through the website migration | 2 | — | Optional |
 | QST18 | Key contract steps by release version | 1 | — | Optional |
 | QST19 | Replace the history-walking vintage gate with diff checks | 1 | QST18 | Optional |
-| SA447 | Let modules register shell fragments with the kit | 1 | SA457 | Optional |
+| SA447 | Let modules register shell fragments with the kit | 3 | SA457 | Optional |
 
 A dash means the task consumes no other open task. Table order adds no edges. No track delivers in the main checkout. Track N uses
 `../quickscale-wt-trackN`. Integrate all work into `v91`. The readiness tool reports the written queue head and its open dependencies.
@@ -231,18 +231,18 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | — | QST27 → SA571 → SA630 → SA617 → SA618 → QST18 → QST19 → SA447 |
-| 2 | — | — | SA564 |
-| 3 | — | — | SA523 → SA525 → SA524 → SA445 → SA457 → SA446 |
-| 4 | — | — | SA541 → SA554 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 → SA627 → SA628 → SA629 |
+| 1 | — | — | QST27 → SA571 → SA630 → QST18 → QST19 |
+| 2 | — | — | SA564 → SA617 → SA618 → SA554 → SA576 → SA627 → SA628 |
+| 3 | — | — | SA523 → SA525 → SA524 → SA445 → SA457 → SA446 → SA447 |
+| 4 | — | — | SA541 → SA567 → SA569 → SA557 → SA574 → SA616 → SA629 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► — ► QST27 → SA571 … SA447
-Track 2: — ► — ► SA564
-Track 3: — ► — ► SA523 → SA525 … SA446
-Track 4: — ► — ► SA541 → SA554 … SA629
-Next ready work: SA564 (Track 2)
+Track 1: — ► — ► QST27 → SA571 … QST19
+Track 2: — ► — ► SA564 → SA617 … SA628
+Track 3: — ► — ► SA523 → SA525 … SA447
+Track 4: — ► — ► SA541 → SA567 … SA629
+Next ready work: SA564 (Track 2), SA541 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
@@ -250,7 +250,7 @@ Next ready work: SA564 (Track 2)
 | 1 | QST27 | in progress in `quickscale-wt-track1` (dirty tree) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
 | 2 | SA564 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA523 | in progress in `quickscale-wt-track3` (4 commits ahead) | yes: resume note 28ae8e6f575799eb0b19324209f0030f7eab201b | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
-| 4 | SA541 | in progress; user-reported 2026-12-15, clean tree in `quickscale-wt-track4` | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA541 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 ### Audit integration and sizing
 
@@ -278,9 +278,10 @@ production activation.
 
 - Track 1 owns generated templates, runtime launch and vintage contracts, kit internals, migration
   tooling, the runtime credential boundary and milestone/roadmap closeout. Track 2 owns orgs and auth
-  module behavior, conventions and release/CI proof. Track 3 owns project operation admission, CLI
-  apply and deploy workflow, and DR internals after release. Track 4 owns Forms, CRM, Billing, Blog,
-  Social and Notifications module behavior.
+  module behavior, conventions and release/CI proof, and since 2026-12-15 Forms and Blog behavior,
+  the production image (SA617) and website-migration project apps (SA618). Track 3 owns project
+  operation admission, CLI apply and deploy workflow, DR internals after release and the kit shell
+  fragment seam (SA447). Track 4 owns CRM, Billing, Social, Notifications and Analytics behavior.
 - Before concurrent dispatch, record concrete repo-relative write paths in the task or its Plan,
   including tests, templates, generated inputs, and shared configuration. Treat unproven overlap
   as discovery work until both owners can establish disjoint scopes or add a dependency.
@@ -409,59 +410,6 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   covered by CLI tests. **Files** `quickscale_cli/src/quickscale_cli/commands/_state.py`, `quickscale_cli/src/quickscale_cli/commands/_context_contract.py`, `quickscale_cli/src/quickscale_cli/commands/apply_command.py`, `quickscale_cli/src/quickscale_cli/commands/_contract_vintage_support.py`, `quickscale_cli/src/quickscale_cli/commands/_plan_add.py`.
   **Dependencies** QST27 (zones decision), SA571 (same `_contract_vintage_support.py`). **Gate** Task tier and the vintage gate. why → measured defect on carau-web
 
-- [ ] **SA617 — Ship the whole frontend build output in the production image. Tier 2-full, Track 1.**
-  After release. **Problem** (measured 2026-12-09 on bap-web develop): the generated
-  `Dockerfile.j2` (showcase_react block) copies only `static/frontend/assets`, `favicon.svg` and
-  `.vite` from the `frontend-builder` stage. Vite copies everything under `frontend/public/` into
-  that output root, so any other public file (images, extra icons, fonts, manifests) is missing from
-  the production image and serves 404, while styles and scripts work. Two migrated sites hit it:
-  experto-ai-web carries a hand-added `images` COPY line, and bap-web added the same line in
-  `4b495da` after its logo and hero images 404ed on Railway. **Scope** Copy the whole build output
-  directory in one step, so `frontend/public/` reaches `collectstatic` without a per-folder list,
-  and give existing projects the change through the generated-project contract (a step that
-  recognises the sites' hand-added lines as satisfying it, so `quickscale update` neither conflicts
-  nor duplicates them). **Files** `quickscale_core/src/quickscale_core/generator/templates/Dockerfile.j2`,
-  the project contract step, generator and contract tests. **Acceptance** A generated showcase_react project
-  with a file under `frontend/public/images/` builds a production image whose `staticfiles/`
-  holds it, and `make prod-local` serves it 200; the experto-ai-web and bap-web Dockerfiles pass the
-  contract check unchanged. **Dependencies** none. **Gate** Task tier and the vintage gate. why → measured defect on two migrated sites
-
-- [ ] **SA618 — Keep a project app's applied migrations through the website migration. Tier 2-full, Track 1. Plan first.**
-  After release. **Problem** (measured 2026-12-09 on bap-web develop): the website migration
-  regenerates every project-owned app's migrations with `makemigrations` and carries only the
-  operations the autodetector cannot rebuild into renamed appended files
-  (`website_migration/project_apps_migration_carry.py`, `NNNN_carried_<suffix>`). A deployed
-  database that already applied the donor's files cannot follow the new graph: bap-web's
-  regenerated `properties/0001_initial` depended on `quickscale_orgs.0005`, so `migrate` stopped
-  with `InconsistentMigrationHistory`; the model changes folded into that `0001` (`ever_published`,
-  `slug_history`, the `ListingImageField` `featured_image`) would never reach an existing database;
-  and the renamed carries re-ran their data operations, harmless there only because they were
-  idempotent. bap-web restored the applied `0001` and moved the changes into
-  `0004_propertylisting_slug_history` by hand (`ca50f40`). Phase 4's "migrations from the retained
-  volume" did not catch it because the recipient volume was itself built from the regenerated graph.
-  **Scope** For a project app with donor migrations, carry the donor's migration files byte for byte
-  (names, dependencies, operations) and let `makemigrations` add only a delta migration for model
-  changes; keep regeneration for apps without migrations. Fail closed when a donor migration cannot
-  be carried or the delta needs a manual decision (renames, non-null fields without defaults).
-  Remove the procedure's interim manual check once the tool covers it. **Files**
-  `quickscale_devtools/src/quickscale_devtools/website_migration/project_apps_migration_carry.py`, `quickscale_devtools/src/quickscale_devtools/website_migration/project_apps.py`,
-  `quickscale_devtools/src/quickscale_devtools/website_migration/project_apps_preflight.py`, the verification stack step that runs `makemigrations`, their tests,
-  `docs/technical/project_migration_procedure.md`. **Acceptance** A fixture donor whose project app has an applied
-  history (an initial migration on an older module migration, a `RunPython` data step and a later
-  field change) migrates; a database built from the donor history migrates on the recipient, the
-  upgraded schema equals a fresh install's (`pg_dump -s` diff empty) and `makemigrations --check`
-  is clean; the bap-web donor reproduces the `ca50f40` shape. **Dependencies** none. **Gate** Task
-  tier and the website-migration suite. why → measured defect on bap-web
-
-- [ ] **SA447 — Let modules register shell fragments with the kit. Tier 2-full, Track 1.**
-  After release. **Scope and acceptance** Coherence option (a) remainder: modules register shell
-  fragments with the kit; orgs registers the VIEW-AS banner and `_shell.py` stops naming orgs; drop
-  that rule 37 exception. The banner renders once with orgs and nothing without; the detector passes
-  without the `_shell.py` entry. **Files** `quickscale_ui/src/quickscale_ui/templatetags/_shell.py`,
-  `quickscale_modules/orgs/src/quickscale_modules_orgs/apps.py`, `scripts/module_conventions/rules_identity.py`,
-  `quickscale_ui/tests/test_shell.py`. **Dependencies** SA457 (same orgs `apps.py`); the
-  `rules_identity.py` exception edits merge serialized with SA445 and SA446. why → coherence `core-module-name-references`
-
 #### Version-keyed contract steps
 
 User decision (2026-12-11): identify generated-project contract steps by the QuickScale release
@@ -489,7 +437,7 @@ release file.
   files, tagged with their module (modules pin in lockstep with core). **Files**
   `quickscale_core/src/quickscale_core/data/project_contract.yml`, `quickscale_core/src/quickscale_core/manifest/loader.py`,
   `quickscale_core/src/quickscale_core/manifest/schema.py`, the four module manifests and their bundled
-  snapshots, `docs/technical/decisions.md`; steps other tracks append (SA616) merge serialized before
+  snapshots, `docs/technical/decisions.md`; steps other tracks append (SA616, SA617) merge serialized before
   it. **Acceptance** The loaded step set equals today's steps plus the module vintages, in order.
   (B) **Contract version** (the state transition). Add `contract_version` to the project state: the
   release up to which every applicable step is adopted. Pending steps are those in release files
@@ -578,6 +526,129 @@ release file.
 
 ### Track 2 — Module service, model behavior and convention gates
 
+#### Post-release audit work
+
+- [ ] **SA564 — Check post-redirect-get at its shared behavior boundary. Tier 2-full, Track 2.**
+  After release. **Ownership** module convention tests and successful HTML POST cases. **Scope and
+  acceptance** Discover eligible HTML POST successes, accept redirects, reject rendering directly
+  after success and retain deliberate error responses.
+  **Audit** `post-redirect-get`. **Dependencies** none.
+  List eligible HTML command paths, how each indicates successful persistence, and
+  intentional direct-response exceptions. Include an accepted redirect, an intended error,
+  and a rejecting direct render after confirmed success.
+
+- [ ] **SA617 — Ship the whole frontend build output in the production image. Tier 2-full, Track 2.**
+  After release. **Problem** (measured 2026-12-09 on bap-web develop): the generated
+  `Dockerfile.j2` (showcase_react block) copies only `static/frontend/assets`, `favicon.svg` and
+  `.vite` from the `frontend-builder` stage. Vite copies everything under `frontend/public/` into
+  that output root, so any other public file (images, extra icons, fonts, manifests) is missing from
+  the production image and serves 404, while styles and scripts work. Two migrated sites hit it:
+  experto-ai-web carries a hand-added `images` COPY line, and bap-web added the same line in
+  `4b495da` after its logo and hero images 404ed on Railway. **Scope** Copy the whole build output
+  directory in one step, so `frontend/public/` reaches `collectstatic` without a per-folder list,
+  and give existing projects the change through the generated-project contract (a step that
+  recognises the sites' hand-added lines as satisfying it, so `quickscale update` neither conflicts
+  nor duplicates them). **Files** `quickscale_core/src/quickscale_core/generator/templates/Dockerfile.j2`,
+  the project contract step, generator and contract tests. **Acceptance** A generated showcase_react project
+  with a file under `frontend/public/images/` builds a production image whose `staticfiles/`
+  holds it, and `make prod-local` serves it 200; the experto-ai-web and bap-web Dockerfiles pass the
+  contract check unchanged. **Dependencies** none. **Gate** Task tier and the vintage gate. why → measured defect on two migrated sites
+
+- [ ] **SA618 — Keep a project app's applied migrations through the website migration. Tier 2-full, Track 2. Plan first.**
+  After release. **Problem** (measured 2026-12-09 on bap-web develop): the website migration
+  regenerates every project-owned app's migrations with `makemigrations` and carries only the
+  operations the autodetector cannot rebuild into renamed appended files
+  (`website_migration/project_apps_migration_carry.py`, `NNNN_carried_<suffix>`). A deployed
+  database that already applied the donor's files cannot follow the new graph: bap-web's
+  regenerated `properties/0001_initial` depended on `quickscale_orgs.0005`, so `migrate` stopped
+  with `InconsistentMigrationHistory`; the model changes folded into that `0001` (`ever_published`,
+  `slug_history`, the `ListingImageField` `featured_image`) would never reach an existing database;
+  and the renamed carries re-ran their data operations, harmless there only because they were
+  idempotent. bap-web restored the applied `0001` and moved the changes into
+  `0004_propertylisting_slug_history` by hand (`ca50f40`). Phase 4's "migrations from the retained
+  volume" did not catch it because the recipient volume was itself built from the regenerated graph.
+  **Scope** For a project app with donor migrations, carry the donor's migration files byte for byte
+  (names, dependencies, operations) and let `makemigrations` add only a delta migration for model
+  changes; keep regeneration for apps without migrations. Fail closed when a donor migration cannot
+  be carried or the delta needs a manual decision (renames, non-null fields without defaults).
+  Remove the procedure's interim manual check once the tool covers it. **Files**
+  `quickscale_devtools/src/quickscale_devtools/website_migration/project_apps_migration_carry.py`, `quickscale_devtools/src/quickscale_devtools/website_migration/project_apps.py`,
+  `quickscale_devtools/src/quickscale_devtools/website_migration/project_apps_preflight.py`, the verification stack step that runs `makemigrations`, their tests,
+  `docs/technical/project_migration_procedure.md`. **Acceptance** A fixture donor whose project app has an applied
+  history (an initial migration on an older module migration, a `RunPython` data step and a later
+  field change) migrates; a database built from the donor history migrates on the recipient, the
+  upgraded schema equals a fresh install's (`pg_dump -s` diff empty) and `makemigrations --check`
+  is clean; the bap-web donor reproduces the `ca50f40` shape. **Dependencies** none. **Gate** Task
+  tier and the website-migration suite. why → measured defect on bap-web
+
+- [ ] **SA554 — Keep enhanced Blog taxonomy navigation and its metadata in sync. Tier 2-full, Track 2.**
+  After release. **Ownership** Blog taxonomy routes and links. **Scope and acceptance** Use full
+  navigation where current partial swaps cannot update the complete head through the shared
+  contract. Prove JS-on, JS-off and history loads agree with direct load.
+  **Audit** T `blog-taxonomy-navigation-head`. **Dependencies** none. **Files** `quickscale_modules/blog/src/quickscale_modules_blog/views.py`, `quickscale_modules/blog/src/quickscale_modules_blog/templates/quickscale_blog/_post_card.html`, `quickscale_modules/blog/src/quickscale_modules_blog/templates/quickscale_blog/tag_list.html`.
+
+- [ ] **SA576 — Apply Forms public metadata through the packaged hook. Tier 2-full, Track 2.**
+  After release. **Ownership** Forms public page view. **Scope and acceptance** Reuse the starter
+  metadata contract and prove canonical and missing-context behavior on declared public routes.
+  **Audit** T `public-page-seo-head`. **Dependencies** none. **Files** `quickscale_modules/forms/src/quickscale_modules_forms/views.py`, `quickscale_modules/forms/src/quickscale_modules_forms/templates/quickscale_forms/form_page.html`.
+  Enumerate declared public routes and cover unpublished, preview, or tokenized access
+  where present. The kit must classify these before choosing whether to emit a public canonical.
+
+- [ ] **SA627 — Add an optional signed time token to Forms submissions. Tier 2-full, Track 2.**
+  After release. **Problem** (raised 2026-12-14, experto-ai-web's contact form is spammed by bots):
+  the honeypot (`_hp_name`) is Forms' only bot check besides the submit throttle, and it misses
+  scripts that post straight to the submit API, since leaving the field out passes. Content
+  heuristics and third-party CAPTCHAs (Turnstile, hCaptcha) were discarded (user decision
+  2026-12-14); this ticket and SA628 are the chosen checks. **Scope** A new per-form option, off
+  by default behind a module setting like `spam_protection_enabled`: the server issues a token
+  signed with `django.core.signing` (salted with the form and its organization) that carries its
+  issue time; the form schema API (`FormSchemaAPIView`, next to the honeypot marker the serializer
+  adds) and `form_page.html` hand it out, and the submit service checks it. A submission whose
+  token is missing, invalid, for another form, younger than a minimum age (about 3 s) or older
+  than a maximum age (about 1 h) is stored with `is_spam=True` and answered with the normal success
+  response, the same way the honeypot treats a filled trap. Both ages are module options with
+  manifest validation. No database table and no third-party service. **Threat model** Actors: a
+  bot that posts straight to the submit API and a bot that fills the rendered page; a re-run is a
+  new submission with no state to recover. Out of scope: replaying one valid token many times
+  within its lifetime (the submit throttle bounds it) and bots running a full browser that waits.
+  **Files** (starting points) `quickscale_modules/forms/module.yml`,
+  `quickscale_modules/forms/src/quickscale_modules_forms/{models,services,serializers,views}.py`,
+  `quickscale_modules/forms/src/quickscale_modules_forms/templates/quickscale_forms/form_page.html`,
+  their tests and the module README. **Acceptance** With the option on: a direct API post without
+  a token, a forged or other-form token, a submission under the minimum age and one past the
+  maximum age are each stored as spam and get the normal success response; a valid token
+  submitted in the window is accepted. With the option off, behavior is unchanged. The README shows
+  how a site-owned frontend (experto-ai-web's and bap-web's Alpine contact forms) fetches the token
+  and sends it back; adopting it on those sites is site work recorded at delivery.
+  **Dependencies** none. **Gate** Task tier with the forms module suite. why → user decision 2026-12-14
+
+- [ ] **SA628 — Add an optional proof-of-work check to Forms submissions. Tier 2-full, Track 2. Plan first.**
+  After release. **Problem** As SA627: bots that post to the Forms submit API. A proof-of-work
+  check makes each submission cost the sender CPU time, with no third party and no visible
+  challenge. **Slices** (dispatch one at a time):
+  (a) **Plan and decide**: a read-only Adaptive-mini cycle that writes a **Plan** block into this
+  ticket and stops for the user's decision; no code. Present each option plainly with its
+  trade-offs and a recommendation, and settle: (i) the protocol: the open ALTCHA format with its
+  server library as a dependency, or a small in-module SHA-256 challenge; (ii) how a solved
+  challenge is kept from being replayed (a signed expiry alone, or a used-challenge record in the
+  cache) and what happens without a shared cache; (iii) the difficulty and the target solve time on a
+  low-end phone; (iv) how the browser solver ships: a module static script for `form_page.html`
+  and a packaged helper that site-owned frontends (experto-ai-web's and bap-web's Alpine contact
+  forms) call before submitting; (v) accessibility and what a browser without JavaScript sees;
+  (vi) how it combines with SA627's token and the honeypot (independent per-form options, failures
+  stored as spam with the normal success response). A choice the user makes is recorded in the
+  ticket with its date.
+  (b) **Implement** the decided plan, off by default per form.
+  **Files** (starting points) `quickscale_modules/forms/module.yml`,
+  `quickscale_modules/forms/src/quickscale_modules_forms/{models,services,serializers,views}.py`,
+  `quickscale_modules/forms/src/quickscale_modules_forms/templates/quickscale_forms/form_page.html`,
+  a new module static solver script, their tests and the module README.
+  **Acceptance** With the option on, a submission without a valid solved challenge, or with a
+  replayed one, is stored as spam and gets the normal success response; a solved challenge is
+  accepted once. With the option off, behavior is unchanged. Tests cover the server check and the
+  browser solver.
+  **Dependencies** SA627 (same Forms files). **Gate** Task tier with the forms module suite. why → user decision 2026-12-14
+
 #### Roadmap tooling and ticket-ID sweep
 
 Emitted ticket-ID cleanup
@@ -655,6 +726,15 @@ against its integration branch and by inspecting its working tree.
   (B) remaining readers and the exceptions: `quickscale_core/src/quickscale_core/dr_engine/_cross_database.py`, `quickscale_core/src/quickscale_core/dr_engine/_lock.py`, `quickscale_core/src/quickscale_core/dr_engine/_restore.py`, `quickscale_modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_restore.py`, `scripts/module_conventions/rules_identity.py`.
   **Dependencies** none (after SA523–SA525 on the restore command). why → coherence `core-module-name-references`
 
+- [ ] **SA447 — Let modules register shell fragments with the kit. Tier 2-full, Track 3.**
+  After release. **Scope and acceptance** Coherence option (a) remainder: modules register shell
+  fragments with the kit; orgs registers the VIEW-AS banner and `_shell.py` stops naming orgs; drop
+  that rule 37 exception. The banner renders once with orgs and nothing without; the detector passes
+  without the `_shell.py` entry. **Files** `quickscale_ui/src/quickscale_ui/templatetags/_shell.py`,
+  `quickscale_modules/orgs/src/quickscale_modules_orgs/apps.py`, `scripts/module_conventions/rules_identity.py`,
+  `quickscale_ui/tests/test_shell.py`. **Dependencies** SA457 (same orgs `apps.py`); the
+  `rules_identity.py` exception edits merge serialized with SA445 and SA446. why → coherence `core-module-name-references`
+
 ### Track 4 — Embedded module behavior
 
 #### Post-release audit work
@@ -663,31 +743,16 @@ against its integration branch and by inspecting its working tree.
   After release. **Ownership** Notifications fixture and off-switch profile controls. **Scope and
   acceptance** Add a non-default valid profile and establish which setting keys and runtime delivery
   behavior belong to the switch contract before changing the provider adapter. **Decision** D11.
-  **Audit** `module-enabled-switch` D11. **Dependencies** none.
+  **Audit** `module-enabled-switch` D11. **Dependencies** none. **Files** `quickscale_modules/notifications/src/quickscale_modules_notifications/_settings.py`, `quickscale_modules/notifications/src/quickscale_modules_notifications/checks.py`.
   Close with a passing characterization and an evidence matrix of configured
   on/off keys, including `ANYMAIL`, and delivery behavior. Record the current mismatch and
   hand the rejecting regression for the corrected invariant to SA569.
-
-- [ ] **SA554 — Keep enhanced Blog taxonomy navigation and its metadata in sync. Tier 2-full, Track 4.**
-  After release. **Ownership** Blog taxonomy routes and links. **Scope and acceptance** Use full
-  navigation where current partial swaps cannot update the complete head through the shared
-  contract. Prove JS-on, JS-off and history loads agree with direct load.
-  **Audit** T `blog-taxonomy-navigation-head`. **Dependencies** none.
-
-- [ ] **SA564 — Check post-redirect-get at its shared behavior boundary. Tier 2-full, Track 2.**
-  After release. **Ownership** module convention tests and successful HTML POST cases. **Scope and
-  acceptance** Discover eligible HTML POST successes, accept redirects, reject rendering directly
-  after success and retain deliberate error responses.
-  **Audit** `post-redirect-get`. **Dependencies** none.
-  List eligible HTML command paths, how each indicates successful persistence, and
-  intentional direct-response exceptions. Include an accepted redirect, an intended error,
-  and a rejecting direct render after confirmed success.
 
 - [ ] **SA567 — Classify Social public pages in both runtime modes. Tier 2-full, Track 4.**
   After release. **Ownership** Social active and inactive public views. **Scope and acceptance** Use
   the shared metadata contract for preview and runtime public surfaces. Compare active and inactive
   views against direct serving.
-  **Audit** T `public-page-seo-head`. **Dependencies** none.
+  **Audit** T `public-page-seo-head`. **Dependencies** none. **Files** `quickscale_modules/social/src/quickscale_modules_social/views.py`, `quickscale_modules/social/src/quickscale_modules_social/urls.py`.
   Enumerate the inactive views, previews and enabled runtime routes from the actual
   URLconfs. Record each as public or explicitly noindex under the kit policy and verify
   rendered results in both modes.
@@ -697,13 +762,13 @@ against its integration branch and by inspecting its working tree.
   acceptance** Preserve configured provider settings when the module is disabled. Verify the
   live-provider configuration survives the switch and prove the disabled module refuses sending.
   **Decision** D11.
-  **Audit** `module-enabled-switch` D11. **Dependencies** SA541.
+  **Audit** `module-enabled-switch` D11. **Dependencies** SA541. **Files** `quickscale_modules/notifications/src/quickscale_modules_notifications/_settings.py`, `quickscale_modules/notifications/src/quickscale_modules_notifications/adapter.py`, `quickscale_modules/notifications/src/quickscale_modules_notifications/checks.py`.
 
 - [ ] **SA557 — Apply direct typed snapshot reads where rule 42 governs. Tier 2-full, Track 4.**
   After release. **Ownership** owned module snapshot producers and rule 42 scanner. **Scope and
   acceptance** Verify typed accessors already guarantee values before removing redundant casts. Test
   annotated reads, invalid inputs and a rejecting wrapped-read control.
-  **Audit** `module-snapshot-scalar-coercion`. **Dependencies** SA569.
+  **Audit** `module-snapshot-scalar-coercion`. **Dependencies** SA569. **Files** `quickscale_modules/analytics/src/quickscale_modules_analytics/_settings.py`, `quickscale_modules/backups/src/quickscale_modules_backups/_settings.py`, `quickscale_modules/billing/src/quickscale_modules_billing/_settings.py`, `quickscale_modules/notifications/src/quickscale_modules_notifications/_settings.py`, `scripts/module_conventions/_settings_snapshots.py`.
   Inventory the affected Rule 42 producers and existing typed accessor guarantees.
   Exercise accepted direct reads, rejected wrapped reads and unchanged invalid-input behavior.
 
@@ -711,14 +776,7 @@ against its integration branch and by inspecting its working tree.
   After release. **Ownership** Notifications Django delivery adapter and dispatch tests. **Scope and
   acceptance** Propagate failure through the existing state owner. Test zero, positive without a
   provider identifier and disabled service.
-  **Audit** T `notifications-zero-send-marked-sent`. **Dependencies** SA569.
-
-- [ ] **SA576 — Apply Forms public metadata through the packaged hook. Tier 2-full, Track 4.**
-  After release. **Ownership** Forms public page view. **Scope and acceptance** Reuse the starter
-  metadata contract and prove canonical and missing-context behavior on declared public routes.
-  **Audit** T `public-page-seo-head`. **Dependencies** none.
-  Enumerate declared public routes and cover unpublished, preview, or tokenized access
-  where present. The kit must classify these before choosing whether to emit a public canonical.
+  **Audit** T `notifications-zero-send-marked-sent`. **Dependencies** SA569. **Files** `quickscale_modules/notifications/src/quickscale_modules_notifications/_delivery.py`, `quickscale_modules/notifications/src/quickscale_modules_notifications/services.py`.
 
 - [ ] **SA616 — Derive the PostHog CSP origins from the configured host, with no fallback. Tier 2-full, Track 4. Plan first.**
   After release. **Problem** (measured 2026-12-08, when experto-ai-web moved to the PostHog EU
@@ -796,61 +854,6 @@ against its integration branch and by inspecting its working tree.
   for each host shape and the refusals.
   **Dependencies** none. **Gate** Task tier with the analytics module suite and a
   generated-project lane. why → measured defect on experto-ai-web and bap-web
-
-- [ ] **SA627 — Add an optional signed time token to Forms submissions. Tier 2-full, Track 4.**
-  After release. **Problem** (raised 2026-12-14, experto-ai-web's contact form is spammed by bots):
-  the honeypot (`_hp_name`) is Forms' only bot check besides the submit throttle, and it misses
-  scripts that post straight to the submit API, since leaving the field out passes. Content
-  heuristics and third-party CAPTCHAs (Turnstile, hCaptcha) were discarded (user decision
-  2026-12-14); this ticket and SA628 are the chosen checks. **Scope** A new per-form option, off
-  by default behind a module setting like `spam_protection_enabled`: the server issues a token
-  signed with `django.core.signing` (salted with the form and its organization) that carries its
-  issue time; the form schema API (`FormSchemaAPIView`, next to the honeypot marker the serializer
-  adds) and `form_page.html` hand it out, and the submit service checks it. A submission whose
-  token is missing, invalid, for another form, younger than a minimum age (about 3 s) or older
-  than a maximum age (about 1 h) is stored with `is_spam=True` and answered with the normal success
-  response, the same way the honeypot treats a filled trap. Both ages are module options with
-  manifest validation. No database table and no third-party service. **Threat model** Actors: a
-  bot that posts straight to the submit API and a bot that fills the rendered page; a re-run is a
-  new submission with no state to recover. Out of scope: replaying one valid token many times
-  within its lifetime (the submit throttle bounds it) and bots running a full browser that waits.
-  **Files** (starting points) `quickscale_modules/forms/module.yml`,
-  `quickscale_modules/forms/src/quickscale_modules_forms/{models,services,serializers,views}.py`,
-  `quickscale_modules/forms/src/quickscale_modules_forms/templates/quickscale_forms/form_page.html`,
-  their tests and the module README. **Acceptance** With the option on: a direct API post without
-  a token, a forged or other-form token, a submission under the minimum age and one past the
-  maximum age are each stored as spam and get the normal success response; a valid token
-  submitted in the window is accepted. With the option off, behavior is unchanged. The README shows
-  how a site-owned frontend (experto-ai-web's and bap-web's Alpine contact forms) fetches the token
-  and sends it back; adopting it on those sites is site work recorded at delivery.
-  **Dependencies** none. **Gate** Task tier with the forms module suite. why → user decision 2026-12-14
-
-- [ ] **SA628 — Add an optional proof-of-work check to Forms submissions. Tier 2-full, Track 4. Plan first.**
-  After release. **Problem** As SA627: bots that post to the Forms submit API. A proof-of-work
-  check makes each submission cost the sender CPU time, with no third party and no visible
-  challenge. **Slices** (dispatch one at a time):
-  (a) **Plan and decide**: a read-only Adaptive-mini cycle that writes a **Plan** block into this
-  ticket and stops for the user's decision; no code. Present each option plainly with its
-  trade-offs and a recommendation, and settle: (i) the protocol: the open ALTCHA format with its
-  server library as a dependency, or a small in-module SHA-256 challenge; (ii) how a solved
-  challenge is kept from being replayed (a signed expiry alone, or a used-challenge record in the
-  cache) and what happens without a shared cache; (iii) the difficulty and the target solve time on a
-  low-end phone; (iv) how the browser solver ships: a module static script for `form_page.html`
-  and a packaged helper that site-owned frontends (experto-ai-web's and bap-web's Alpine contact
-  forms) call before submitting; (v) accessibility and what a browser without JavaScript sees;
-  (vi) how it combines with SA627's token and the honeypot (independent per-form options, failures
-  stored as spam with the normal success response). A choice the user makes is recorded in the
-  ticket with its date.
-  (b) **Implement** the decided plan, off by default per form.
-  **Files** (starting points) `quickscale_modules/forms/module.yml`,
-  `quickscale_modules/forms/src/quickscale_modules_forms/{models,services,serializers,views}.py`,
-  `quickscale_modules/forms/src/quickscale_modules_forms/templates/quickscale_forms/form_page.html`,
-  a new module static solver script, their tests and the module README.
-  **Acceptance** With the option on, a submission without a valid solved challenge, or with a
-  replayed one, is stored as spam and gets the normal success response; a solved challenge is
-  accepted once. With the option off, behavior is unchanged. Tests cover the server check and the
-  browser solver.
-  **Dependencies** SA627 (same Forms files). **Gate** Task tier with the forms module suite. why → user decision 2026-12-14
 
 - [ ] **SA629 — Remove analytics' dependency on orgs. Tier 2-full, Track 4.**
   After release. **Decision** (user, 2026-12-15): analytics is a site-wide tool and does not depend on
