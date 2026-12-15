@@ -206,11 +206,13 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA570 | Replace stale adoption witnesses without rewriting history | 1 | — | Optional |
 | SA571 | Validate adopted package proof against the effective pin | 1 | SA570 | Optional |
 | QST27 | Bound contract steps to declared ownership zones | 1 | — | Optional |
+| SA630 | Record a newly added module's adoption step at install | 1 | QST27, SA571 | Optional |
 | SA574 | Verify a backend’s zero-send result is a delivery failure | 4 | SA569 | Optional |
 | SA576 | Apply Forms public metadata through the packaged hook | 4 | — | Optional |
 | SA616 | Derive the PostHog CSP origins from the configured host, with no fallback | 4 | — | Optional |
 | SA627 | Add an optional signed time token to Forms submissions | 4 | — | Optional |
 | SA628 | Add an optional proof-of-work check to Forms submissions | 4 | SA627 | Optional |
+| SA629 | Remove analytics' dependency on orgs | 4 | — | Optional |
 | SA617 | Ship the whole frontend build output in the production image | 1 | — | Optional |
 | SA618 | Keep a project app's applied migrations through the website migration | 1 | — | Optional |
 | QST18 | Key contract steps by release version | 1 | — | Optional |
@@ -231,25 +233,25 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | — | SA570 → QST27 → SA571 → SA617 → SA618 → QST18 → QST19 |
+| 1 | — | — | SA570 → QST27 → SA571 → SA630 → SA617 → SA618 → QST18 → QST19 |
 | 2 | — | — | SA536 |
 | 3 | — | — | SA523 → SA525 → SA524 → SA445 → SA457 → SA446 |
-| 4 | — | — | SA538 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 → SA627 → SA628 |
+| 4 | — | — | SA538 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 → SA627 → SA628 → SA629 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA570 → QST27 … QST19
 Track 2: — ► — ► SA536
 Track 3: — ► — ► SA523 → SA525 … SA446
-Track 4: — ► — ► SA538 → SA541 … SA628
-Next ready work: SA536 (Track 2), SA538 (Track 4)
+Track 4: — ► — ► SA538 → SA541 … SA629
+Next ready work: SA538 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA570 | in progress in `quickscale-wt-track1` (dirty tree) | yes: triage recorded 2026-12-15 | task tier + vintage gate | after a clean review of the tree against `1ff8ca1e6`, serialized queue | — |
-| 2 | SA536 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 3 | SA523 | in progress in `quickscale-wt-track3` (1 commits ahead) | no: user triage of the open findings | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
+| 2 | SA536 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 3 | SA523 | in progress in `quickscale-wt-track3` (2 commits ahead) | no: user triage of the open findings | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
 | 4 | SA538 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 
@@ -393,6 +395,35 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   Define the proof from the declared version bounds, effective resolved lock entries, and
   installed distribution metadata for core and UI. Test a mismatch in each source and a missing
   distribution. An unsupported or incomplete install must leave current adoption proof unsatisfied.
+
+- [ ] **SA630 — Record a newly added module's adoption step at install. Tier 2-full, Track 1.**
+  After release. **Problem** (measured 2026-12-15 on carau-web, a 0.90 project with no modules):
+  `quickscale plan --add` with orgs, then `quickscale apply`, refuses with "project contract 0.90.0
+  is behind … orgs requires project_contract >= 0.89.0". A fresh generation stamps every shipped
+  module's vintage id because its code is current (`_state.py` → `active_adoption_step_ids`), but
+  adding a module to an existing project does not, while the apply gate checks configured modules
+  that are not yet installed (`_context_contract.py` preflight, `apply_command.py`). A module's first
+  install is therefore judged behind on its own adoption step: `sa221-orgs-check-id` asks for
+  `provider_id_classification` on org-scoped models that cannot exist before orgs is installed.
+  `plan` with orgs passes; `plan --add orgs` blocks. The message (`_print_behind_steps` in
+  `_contract_vintage_support.py`) also contradicts itself, printing "0.90.0 is behind" beside
+  "requires >= 0.89.0", when the real gap is an unrecorded adoption id. Separately, `plan --add`
+  (`_plan_add.py`) lists required modules it pulled in under "New modules to add" with no reason.
+  **Scope** (1) When a module is absent from the existing state's modules, `apply` records its
+  vintage id at install, reusing the `active_adoption_step_ids` reasoning; an installed module with
+  the id unrecorded still blocks. (2) The refusal names the missing adoption id and the version that
+  introduced it instead of "contract X is behind". (3) `plan --add` prints "added because <module>
+  requires <dependency>" for each module `_materialize_required_module_configs` pulled in.
+  **QST27 fit** QST27 changes how contract steps and updates work (ownership zones, seam checks, fewer
+  manual steps). Follow its decision and add no manual-step machinery: the rule here is generic and
+  independent of step class (a first install is current by construction, as fresh generation
+  already assumes), so it holds for whatever steps QST27 keeps, recasts as seam checks or retires. If
+  QST27's zone script retires or recasts `sa221-orgs-check-id`, record that here rather than
+  special-casing it. **Acceptance** Rejecting control: an installed orgs without the id recorded
+  still blocks `apply`. Accepting control: adding orgs fresh to a 0.90 project applies without a flag
+  and records the id in `.quickscale/state.yml`. The refusal text and the `plan --add` reason line are
+  covered by CLI tests. **Dependencies** QST27 (zones decision), SA571 (same
+  `_contract_vintage_support.py`). **Gate** Task tier and the vintage gate.
 
 - [ ] **SA617 — Ship the whole frontend build output in the production image. Tier 2-full, Track 1.**
   After release. **Problem** (measured 2026-12-09 on bap-web develop): the generated
@@ -884,6 +915,23 @@ against its integration branch and by inspecting its working tree.
   accepted once. With the option off, behavior is unchanged. Tests cover the server check and the
   browser solver.
   **Dependencies** SA627 (same Forms files). **Gate** Task tier with the forms module suite.
+
+- [ ] **SA629 — Remove analytics' dependency on orgs. Tier 2-full, Track 4.**
+  After release. **Decision** (user, 2026-12-15): analytics is a site-wide tool and does not depend on
+  organizations. **Problem** (measured 2026-12-15 on carau-web): choosing analytics in
+  `quickscale plan --add` also adds orgs, auth and notifications, because
+  `quickscale_modules/analytics/module.yml` lists `required_modules: [orgs]` and orgs requires the
+  other two. The only consumer is the dashboard: `views.py` guards `AnalyticsDashboardView` with
+  `OrgRoleMixin` and `min_org_role = OrgRole.VIEWER`. Capture helpers and the template tag do not use
+  orgs. A public site that only wants PostHog gets accounts, multi-tenant tables and transactional
+  email. **Scope** Remove orgs from analytics' `required_modules` and every orgs import and by-name
+  reference from the analytics package. Guard the dashboard as a site-wide page: logged-in staff
+  only, whether or not orgs is installed, with no orgs fallback. On a project with orgs, non-staff
+  org viewers lose dashboard access; assess that against the vintage gate under the global
+  constraints. Update the module README's dashboard paragraph and route table. **Acceptance** Staff
+  reach the dashboard; non-staff and anonymous users are refused, with and without orgs installed;
+  `plan --add analytics` on a project without modules adds only analytics; module conventions pass.
+  **Dependencies** none. **Gate** Task tier with the analytics module suite and the vintage gate.
 
 ## Out of scope
 
