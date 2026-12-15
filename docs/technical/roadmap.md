@@ -243,13 +243,13 @@ Track 1: — ► — ► SA570 → SA571 … QST19
 Track 2: — ► — ► SA527 → SA536
 Track 3: — ► — ► SA523 → SA525 … SA446
 Track 4: — ► — ► SA540 → SA538 … SA628
-Next ready work: none ready
+Next ready work: SA527 (Track 2)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA570 | in progress in `quickscale-wt-track1` (3 commits ahead) | no: user triage of the open findings | task tier + vintage gate | after a clean review of `ec3c59e00..HEAD`, serialized queue | — |
-| 2 | SA527 | in progress in `quickscale-wt-track2` (3 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 2 | SA527 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA523 | in progress in `quickscale-wt-track3` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 4 | SA540 | in progress in `quickscale-wt-track4` (dirty tree) | yes: triage recorded 2026-12-15 | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
 
