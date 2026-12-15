@@ -55,6 +55,18 @@ from quickscale_cli.commands._module_push import push
 _ADOPTED_CONTRACT_STEPS = [step.id for step in load_project_contract_vintage().steps]
 
 
+def _write_auth_route_contract_target(project: Path) -> None:
+    """Write the shipped auth URLconf evidence an adopted contract step checks."""
+    target = (
+        project / "modules" / "auth" / "src" / "quickscale_modules_auth" / "urls.py"
+    )
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(
+        "from django.urls import path\n\nfrom quickscale_modules_auth.views import (\n",
+        encoding="utf-8",
+    )
+
+
 @pytest.fixture(autouse=True)
 def _stub_default_split_tag_resolution(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep legacy embed tests hermetic; focused tag tests opt in explicitly."""
@@ -2465,6 +2477,7 @@ class TestUpdateCommand:
     ):
         """Test successful update of installed modules."""
         monkeypatch.chdir(tmp_path)
+        _write_auth_route_contract_target(tmp_path)
         mock_confirm.return_value = True
         mock_update.return_value = _ModuleUpdateTarget(
             "auth", "0.70.0", "splits/auth-module", "a" * 40
@@ -2720,6 +2733,7 @@ class TestUpdateVersionDriftWarning:
     ):
         """Update should still run when drift is detected (drift is non-fatal)."""
         monkeypatch.chdir(tmp_path)
+        _write_auth_route_contract_target(tmp_path)
         mock_confirm.return_value = True
         module_state = Mock(
             version="v0.70.0",
