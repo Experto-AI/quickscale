@@ -365,7 +365,10 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   seam, managed or project-owned and lists the policy-in-project-file steps with the seam that would
   retire them. Land the ownership-zones decision in `decisions.md` (QuickScale-owned behavior lives in
   packages; project-owned code is never checked; a seam has one check; no new manual step carries
-  QuickScale policy). No step is retired here. **Files** `scripts/contract_step_zones.py` (new),
+  QuickScale policy). The decision also places embedded module trees (git-subtree copies under the
+  project): QuickScale-owned, delivered by `quickscale update`'s subtree merge; local edits there are
+  unsupported and surface as merge conflicts; supported customization goes through seams (settings,
+  `quickscale.yml`, subclassing in a project app). No step is retired here. **Files** `scripts/contract_step_zones.py` (new),
   `docs/technical/decisions.md`. **Dependencies** none.
 
 - [ ] **SA571 — Validate adopted package proof against the effective pin. Tier 2-full, Track 1.**
