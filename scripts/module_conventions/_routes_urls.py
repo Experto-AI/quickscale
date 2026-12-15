@@ -318,7 +318,7 @@ def _urlconf_calls(tree: ast.Module, constants: Mapping[str, str]) -> list[tuple
 def _inline_include_calls(
     node: ast.Call, constants: Mapping[str, str]
 ) -> list[tuple[ast.Call, str]] | None:
-    """Return inline ``include([...])`` pattern calls, or ``None`` for another form."""
+    """Return inline include pattern calls, list or tuple sequences, else ``None``."""
     if not node.args:
         return None
     argument = node.args[0]
