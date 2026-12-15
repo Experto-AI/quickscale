@@ -76,8 +76,8 @@ references identify source findings, not evidence that their proposed checks hav
 - **Closeout.** Each task closes at the gate its **Gate** line names, from the `change`/`task` tiers
   in [validation policy](validation_policy.md#validation-tiers); a generator-template change adds a
   generated-project lane, not the release tier. The release gate runs hosted as the `verify.yml`
-  run on the release branch — the authoritative release evidence, with `make ci` / `make ci-e2e`
-  and `make release-gate` locally as the pre-push filter — and runs only in the release ticket and
+  run on the release branch — the authoritative release evidence, with `make check-release`
+  locally as the pre-push filter — and runs only in the release ticket and
   on a task that touches shared build, CI or test infrastructure. A task's tests, docs, operator/user guidance, guard updates, audit
   reconciliation and one CHANGELOG line are part of that task.
   A delivery's closure, leads and board sync go in its own merge commit; do not add standalone
@@ -218,7 +218,6 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA618 | Keep a project app's applied migrations through the website migration | 1 | — | Optional |
 | QST18 | Key contract steps by release version | 1 | — | Optional |
 | QST19 | Replace the history-walking vintage gate with diff checks | 1 | QST18 | Optional |
-| QST21 | Point the intake and docs at the tier targets and delete `release-gate` | 2 | — | Optional |
 
 A dash means the task consumes no other open task. Table order adds no edges. No track delivers in the main checkout. Track N uses
 `../quickscale-wt-trackN`. Integrate all work into `v91`. The readiness tool reports the written queue head and its open dependencies.
@@ -236,24 +235,24 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | — | — | SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
-| 2 | — | — | QST21 → SA527 → SA536 |
+| 2 | — | — | SA527 → SA536 |
 | 3 | — | — | SA519 → SA523 → SA524 → SA525 → SA445 → SA457 → SA446 |
 | 4 | — | — | SA537 → SA540 → SA538 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 → SA627 → SA628 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA570 → SA571 … QST19
-Track 2: — ► — ► QST21 → SA527 … SA536
+Track 2: — ► — ► SA527 → SA536
 Track 3: — ► — ► SA519 → SA523 … SA446
 Track 4: — ► — ► SA537 → SA540 … SA628
-Next ready work: QST21 (Track 2), SA537 (Track 4)
+Next ready work: SA527 (Track 2), SA519 (Track 3), SA537 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA570 | in progress in `quickscale-wt-track1` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 2 | QST21 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 3 | SA519 | in progress in `quickscale-wt-track3` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 2 | SA527 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 3 | SA519 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 4 | SA537 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 
@@ -550,54 +549,15 @@ current release file.
 
 #### Validation tier targets
 
-Each validation tier gets one make target with the tier's name: `check-change`, `check-task` and
+Each validation tier has one make target with the tier's name: `check-change`, `check-task` and
 `check-release`. The tiers validate the tree only. Seal freshness is a publish step, not a
 validation lane, and neither is the pre-tag check `make release-tag-check` (from `v90`), which asks
-"may this commit be tagged now?". QST20 adds the targets. QST21 points the intake, the policy docs and the publish
-procedure at them, then deletes `release-gate`. Repository gates keep their own targets: grouping
-them is out of scope.
+"may this commit be tagged now?". The intake, validation policy and publish procedure point at the
+tier targets. Repository gates keep their own targets: grouping them is out of scope.
 
 - [x] **QST20 — Add one make target per validation tier. Tier 2-full, Track 2.**
 
-- [ ] **QST21 — Point the intake and docs at the tier targets and delete `release-gate`. Tier 2-full, Track 2.**
-  After release. **Scope**
-  (1) In `adaptive.intake.yml`, cut `quality_gate_authority.gates` to one command per tier:
-  `change: make check-change T=<path-or-node>`, `task: make check-task`, and
-  `release: make check-release`, with a comment that the release tier is finished only by a
-  green hosted `verify.yml` run on the release branch. Keep the comment that a wider tier is
-  never run as a baseline, and the note that a roadmap task closes at `task` while its
-  milestone owns `release`.
-  (2) Rewrite the tier table and the tier selection rules in `validation_policy.md` to match the
-  intake. In its command reference, describe `ci`, `ci-e2e` and `ci-github` as the parts the
-  tier targets run, not as tier commands, and drop the two release paths that compete today.
-  (3) In `publish_procedure.md`, §1.2, the Phase 1 pre-seal filter and the Phase 5 full gate
-  become `make check-release`, the same command before and after the stamp. Delete the §1.2
-  exception "exclude `release-gate` until stamped", because `check-release` never reads seals.
-  Seal freshness becomes an explicit publish step rather than part of the gate: the Phase 1
-  seal-state probe stays as written, and Phase 5 runs `make release-check-module-seals` after
-  sealing and before the push. Phase 6 step 5 keeps `make release-tag-check` immediately before the
-  tag is created, on the commit being tagged: it is what enforces "a green hosted run finishes the
-  release tier" for that commit. List the order once: `check-release`, push, green hosted run,
-  `release-tag-check`, tag. Correct `release_gates_policy.md` § Publish-Path Gate Coverage,
-  which names `make release-gate` as a manual entry for seals. Keep
-  `_QS_E2E_INTEGRATION_REF=<release-branch>` if `check-release` still reads it.
-  (4) Delete the `release-gate` target, `SKIP_STEPS_COVERED_BY_CI_E2E` and the tests that fix
-  them.
-  (5) Change every other caller found by
-  `git grep -nE 'release-gate|SKIP_STEPS_COVERED_BY_CI_E2E|make ci-e2e|make check-fast'`. Leave
-  `CHANGELOG.md`, `docs/releases/` and `docs/others/` as they are, because they record history.
-  **Acceptance**
-  - Outside the history files, the grep finds `release-gate` and the skip flag nowhere.
-  - The intake lists one command per tier, and it agrees with the tier table in
-    `validation_policy.md`.
-  - The publish procedure names a single local validation command, `make check-release`. The only
-    other checks it names are the publish steps `release-check-module-seals` and
-    `release-tag-check`.
-  - `make check-ci-gate-generation` is current.
-
-  **Dependencies** none. **Gate** Release tier (`Makefile` change): `make check-release`, then
-  a green hosted `verify.yml` run.
-  why → user decision 2026-12-12: one target per tier, named `check-<tier>`
+- [x] **QST21 — Point the intake and docs at the tier targets and retire the legacy closeout target. Tier 2-full, Track 2.**
 
 #### Roadmap tooling and ticket-ID sweep
 
@@ -947,9 +907,9 @@ gate ownership while keeping each cutover green. Unchanged: product packages, th
 | N7 | **Track 2.** `crm` + `forms`: package, label, constraints, 3 migrations, composite FKs, RLS targets, `django_migrations`, content types, permissions, commands, settings, keys. | N3 | 2-full | Pre-release backup restore; module integration, composite-FK/RLS conformance with negative cross-tenant writes and catalog parity, downstream parity. |
 | N8 | **Track 2.** `billing` + `social`: package, label, constraints, 3 migrations, RLS targets, `django_migrations`, content types, permissions, provider keys, templates, settings. | N3 | 2-full | Pre-release backup restore; module integration, RLS conformance, provider key and downstream data parity. |
 | N11 | **Track 1.** Theme identity switch, one atomic green slice: `config_schema.py`, `theme_validation.py`, `generator.py`, `git mv themes/showcase_react themes/standard`, remove SA487 in `vite.config.ts` and emitted text in `quickscale_core/src/quickscale_core/generator/dev_proxy_routes.py`, SA391 in emitted text in `quickscale_core/src/quickscale_core/generator/island_entries.py`, SA377 in `e2e/public-pages.spec.ts`, and SA29 in `generator/templates/README.md.j2`, 6 Jinja theme gates, ~10 CLI labels/messages, contract/adoption step, and every affected test/gate pin. | — | 2-full | Revert; theme/generator/CLI tests, generated posture/automation, `check-project-contract-vintage`, existing-project apply with adoption. |
-| N12 | **Track 1.** Theme docs and remaining gate pins: 22 docs, script registries and suppressions, non-blocking test pins; `git grep showcase_react` intentional only. | N11 | 2-full | Revert; core/CLI suites, `make ci-e2e`. |
+| N12 | **Track 1.** Theme docs and remaining gate pins: 22 docs, script registries and suppressions, non-blocking test pins; `git grep showcase_react` intentional only. | N11 | 2-full | Revert; core/CLI suites, `make check-release`. |
 | N13 | **Track 3.** Backup archives: inventory supported pre-rename archive vintages and decide which table mappings can be proved safe. Refuse unproved mappings before writing to the target. | N3–N8 | 2-full | Refusal keeps the old restore path; backups integration, restore drill, downstream archive probe. |
-| N15 | **Track 1.** Downstream bap-web/experto-ai-web: verify the v0.90 env baseline and refuse leftovers, then schema/table migration, backup and restore, republish/reseal, operator-gated. | N2, N3, N4, N5, N6, N7, N8, N11, N12, N13 | 2-full | Redeploy the previous revision and restore the pre-release backup; served pages, login, tenant isolation, row counts, `make release-check-module-seals`, `make release-gate`. |
+| N15 | **Track 1.** Downstream bap-web/experto-ai-web: verify the v0.90 env baseline and refuse leftovers, then schema/table migration, backup and restore, republish/reseal, operator-gated. | N2, N3, N4, N5, N6, N7, N8, N11, N12, N13 | 2-full | Redeploy the previous revision and restore the pre-release backup; served pages, login, tenant isolation, row counts, `make release-check-module-seals`, `make check-release`. |
 
 In this naming batch, durable-record changes are limited to the accepted table renames on the two sites
 ([naming-conventions.md](../planning/naming-conventions.md)), each with a backup rollback and parity check.

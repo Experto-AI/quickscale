@@ -305,26 +305,24 @@ shorten the fix cycle; they never replace the full run the tier owes. Both these
 and the `K=`/`ARGS=` scoping variables are documented in
 [validation_policy.md § Scoping and Rerun Variables](./validation_policy.md#scoping-and-rerun-variables).
 
-**E2E-last** — before merging to a release branch:
+**Release tier** — before merging to a release branch:
 ```bash
-# Full local CI pipeline (lint + typecheck + unit + integration)
-make ci
-
-# E2E release gate (requires Docker + Playwright)
-make ci-e2e
+# Release tier: every hosted verify.yml lane locally, E2E included (requires Docker + Playwright)
+make check-release
 ```
 
-**Clearing a red hosted run locally** — `make ci-github` runs every hosted
-`verify.yml` check as independent lanes: `make ci`'s stages as two lanes (`static`:
-install, lint, typecheck and the gates, without PostgreSQL; `database`: coverage and
-integration), then each other hosted step (the backups suite, testimony, gate parity,
-UI snapshots, unit, isolation, BYPASSRLS, E2E, the release-candidate build and smoke,
-the generated-project Docker build, …). It keeps going after a failure, names the
-stages a failure kept from running, and leaves one retry record per failing lane:
+**Clearing a red hosted run locally** — `make check-release` checks VERSION parity,
+then runs every hosted `verify.yml` lane locally except the publish-only module-seal
+step as independent lanes: `make ci`'s stages as two lanes (`static`: install, lint,
+typecheck and the gates, without PostgreSQL; `database`: coverage and integration),
+then each other hosted step (the backups suite, testimony, gate parity, UI snapshots,
+unit, isolation, BYPASSRLS, E2E, the release-candidate build and smoke, the
+generated-project Docker build, …). It keeps going after a failure, names the stages a
+failure kept from running, and leaves one retry record per failing lane:
 ```bash
-make ci-github     # once: every local and hosted check, with a summary
+make check-release # once: every local and hosted check except the publish-only seal step
 make retry         # after each fix: re-run only what failed (make retry-show lists it)
-make ci-github     # once more on the final tree
+make check-release # once more on the final tree
 ```
 It is always a full run and refuses scoping (`ONLY=`, `FROM=`, `K=`, `ARGS=`,
 `SECTIONS=`, `MODULE=`, `-- --core`, …), on the command line or in the environment,
@@ -335,7 +333,9 @@ checks every commit `origin/main` lacks; to replay one hosted run's range, set
 request's base branch); `make retry` keeps the range a failed run used.
 Then push to the release branch and confirm the hosted run before merging onward:
 the hosted runner's size, load, fresh images and network are not reproducible
-locally. Details: [validation_policy.md](./validation_policy.md).
+locally. The lower-level `make ci-github` driver is the pre-release component that
+also runs the tag-only module-seal lane; use it only as a diagnostic for that lane.
+Details: [validation_policy.md](./validation_policy.md).
 
 Concurrency, memory-guard, and progress-reporting environment variables for these
 runners — plus how to tell a stuck lane from an out-of-date checkout during a long

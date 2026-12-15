@@ -102,22 +102,22 @@
 			"group": "test"
 		},
 		{
-			"label": "quality-gate: make ci-e2e",
+			"label": "quality-gate: make check-release",
 			"type": "shell",
 			"command": "make",
 			"args": [
-				"ci-e2e"
+				"check-release"
 			],
 			"isBackground": false,
 			"group": "test"
 		},
 		{
-			"label": "quality-gate: make ci-e2e (captured bash)",
+			"label": "quality-gate: make check-release (captured bash)",
 			"type": "shell",
 			"command": "bash",
 			"args": [
 				"-lc",
-				"set -o pipefail && make ci-e2e > /tmp/quickscale-quality-gate-make-ci-e2e.log 2>&1; status=$?; tail -n 200 /tmp/quickscale-quality-gate-make-ci-e2e.log; exit $status"
+				"set -o pipefail && make check-release > /tmp/quickscale-quality-gate-make-check-release.log 2>&1; status=$?; tail -n 200 /tmp/quickscale-quality-gate-make-check-release.log; exit $status"
 			],
 			"isBackground": false,
 			"group": "test"

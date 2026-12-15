@@ -13,7 +13,7 @@
 #   make check-fast           - Change-aware inner loop: touched sections + matching registry gates
 #   make check-change         - Change tier: check-fast plus an optional focused pytest node (T=)
 #   make check-task           - Task tier: detected per-section unit + per-module integration suites
-#   make check-release        - Release tier: hosted CI lanes locally, seal publish step excluded
+#   make check-release        - Release tier: hosted CI lanes locally plus VERSION parity, seal publish step excluded
 #   make ci                   - Full local-CI parity (adds integration)
 #   make test                 - Run all tests
 #   make test-unit            - Run unit tests only
@@ -47,9 +47,9 @@
 #   make typecheck            - Run type checking
 #   make format               - Format code with ruff
 #   make quality              - Run full code quality analysis
-#   make ci                   - Run primary local development checks (lint + typecheck + unit tests; integration when PostgreSQL available)
-#   make ci-e2e               - Run CI checks including E2E tests
-#   make ci-github            - make ci plus every other hosted CI step, E2E included (fix loop: make retry)
+#   make ci                   - Lower-level component: lint + typecheck + unit tests (integration when PostgreSQL available)
+#   make ci-e2e               - Lower-level component: CI checks including E2E tests
+#   make ci-github            - Lower-level diagnostic: make ci plus every other hosted CI step (fix loop: make retry)
 #   make docs                 - Mirror docs/contrib guides into .cursor/rules
 #   make install              - Install QuickScale globally
 #   make website-migrate-fresh DONOR=/abs/path RECIPIENT=/abs/path - Run fresh-first website migration on a throwaway recipient
@@ -74,7 +74,7 @@
         test test-unit test-integration test-bypassrls test-cov test-cov-policy test-integration-worker-pool test-ci-local-parallel test-e2e test-postgres-provisioning \
         ui-snapshots-update \
         lint lint-fix lint-frontend lint-agent typecheck format \
-        fix check check-fast check-change check-task check-release ci ci-e2e ci-github ci-handoff-retry release-gate check-module-seals release-tag-check retry retry-show \
+        fix check check-fast check-change check-task check-release ci ci-e2e ci-github ci-handoff-retry check-module-seals release-tag-check retry retry-show \
         docs \
         build build-core clean \
 		website-migrate-fresh \
@@ -305,7 +305,7 @@ help:
 	@echo "Validation tiers:"
 	@echo "  make check-change [T=<path-or-node>] - Change tier: make check-fast, plus the focused pytest node when T= is given"
 	@echo "  make check-task [SECTIONS=...] [MODULE=...] - Task tier: per-section unit runs and per-module integration detected from the change (explicit values replace detection)"
-	@echo "  make check-release            - Release tier: every hosted verify.yml lane locally except the publish-only seal lane; a green hosted run finishes it"
+	@echo "  make check-release            - Release tier: every hosted verify.yml lane locally plus VERSION parity, except the publish-only seal lane; a green hosted run finishes it"
 	@echo ""
 	@echo "Release steps (publish steps, not validation tiers):"
 	@echo "  make release-check-module-seals - Publish step: fail when a module changed after its split tag was sealed"
@@ -334,9 +334,10 @@ help:
 	@echo "  make check                - Fast gate: lint + typecheck + unit tests, repo gates in parallel"
 	@echo "                             (every failing gate is reported; CHECK_PARALLEL=0 runs them serially)"
 	@echo "  make check QUIET=1        - Same commands as check, output captured on success"
-	@echo "  make ci                   - Full local-CI parity (adds integration when PostgreSQL available)"
-	@echo "  make ci-e2e               - Full local CI including E2E (slow — Docker + Playwright)"
-	@echo "  make ci-github            - make ci plus every other hosted verify.yml step (E2E included); then make retry until green"
+	@echo "  make check-release        - Release-tier pre-push filter: VERSION parity plus hosted lanes; hosted run finishes it"
+	@echo "  make ci                   - Lower-level component: local-CI parity (adds integration when PostgreSQL available)"
+	@echo "  make ci-e2e               - Lower-level component: full local CI including E2E (slow — Docker + Playwright)"
+	@echo "  make ci-github            - Lower-level diagnostic: every hosted verify.yml step; use make check-release for release pre-push"
 	@echo ""
 	@echo "Iterating on a failure (fast reruns):"
 	@echo "  make retry                - Re-run only the tests that failed last time"
@@ -359,7 +360,6 @@ help:
 	@echo "  make test-cov             - Tests with coverage report (aggregates backups DR-engine coverage when PostgreSQL is available)"
 	@echo "  make test-e2e             - E2E tests (needs Docker + Playwright)"
 	@echo "  make ui-snapshots-update  - Regenerate kit and generated-page PNG references in the pinned Playwright image"
-	@echo "  make release-gate         - Post-ci-e2e closeout lanes (seal freshness + migration topology + generated-project proof + integration/typecheck/e2e/quality; SKIP_STEPS_COVERED_BY_CI_E2E=1 skips lanes ci-e2e already ran)"
 	@echo "  make quality              - Full quality analysis (dead code, complexity, duplication)"
 	@echo "  make lint-frontend        - Lint React theme templates (ESLint + TypeScript)"
 	@echo "  make check-workspace-environments - Fail on stale nested Poetry environments (CI uses this)"
@@ -1294,7 +1294,7 @@ check-change:
 		case $(call shell_quote,$(T_TRANSPORT)) in \
 			-*) echo "ERROR: make check-change T=<path-or-node> must not be a flag." >&2; exit 2;; \
 		esac; \
-		$(PYTHON) -m pytest --tb=short -m "not e2e" -o addopts= --no-cov -- $(call shell_quote,$(T_TRANSPORT)); \
+		$(PYTHON) -m pytest --tb=short -m "not e2e" -o addopts= --no-cov $(call shell_quote,$(T_TRANSPORT)); \
 	fi
 
 # Task tier: scripts/check_fast.py --task detects the touched sections and
@@ -1435,37 +1435,6 @@ check:
 		echo "🎉 All checks passed!"; \
 	fi
 
-# Release closeout gate (docs/technical/publish_procedure.md Part 1.2).
-#
-# These are the lanes a release closeout must pass on the exact bytes being
-# published.  They live here as one target so the command literals -- notably
-# `-o addopts= --no-cov`, which defeats the package-default full-core coverage
-# addopts -- are written once instead of being retyped out of publish_procedure.md
-# and validation_policy.md, where the two copies could silently drift apart.
-#
-# The generated-project proof is non-skippable: acceptance is one pass, zero
-# skips.  Each line is its own shell, so GNU Make aborts the target at the first
-# failing lane rather than reporting a late lane's success as the verdict.
-#
-# SKIP_STEPS_COVERED_BY_CI_E2E=1 skips the lanes an unscoped `make ci-e2e`
-# already ran (test-integration, typecheck, test-e2e, quality).  Use it only
-# when that ci-e2e run was green on the exact bytes being gated; any edit since
-# then voids the shortcut.
-release-gate:
-	@$(MAKE) release-check-module-seals
-	$(PYTHON) -m pytest quickscale_core/tests/test_module_migration_topology.py -q --tb=short -o addopts= --no-cov
-	$(PYTHON) -m pytest quickscale_core/tests/test_generated_project_runtime.py::TestGeneratedProjectRuntimeSmoke::test_all_module_initial_migrations_apply_from_embedded_sources -q --tb=short -o addopts= --no-cov
-ifeq ($(SKIP_STEPS_COVERED_BY_CI_E2E),1)
-	@echo "ℹ️ SKIP_STEPS_COVERED_BY_CI_E2E=1: skipping test-integration, typecheck, test-e2e and quality (valid only after a green unscoped make ci-e2e on these same bytes)"
-	@$(MAKE) ui-snapshots
-else
-	@$(MAKE) test-integration
-	@$(MAKE) typecheck
-	@$(MAKE) ui-snapshots
-	@$(MAKE) test-e2e
-	@$(MAKE) quality
-endif
-
 # Run primary local development checks with an owned PostgreSQL lifecycle.
 # The static stage's check-gate-suites runs the scripts harness suites once, so
 # ci carries no separate harness prerequisite (ci-e2e stays prerequisite-free).
@@ -1504,10 +1473,10 @@ ifneq ($(strip $(CI_GITHUB_SCOPED) $(SECTION_FLAG_ARGS)),)
 endif
 	@_QS_CI_PARALLEL=$(call shell_quote,$(CI_PARALLEL_TRANSPORT)) scripts/ci_github.sh
 
-# Release tier: the ci-github lane set minus the module-seals lane (seal
-# freshness is a publish step, so this verdict is the same whether or not
-# HEAD is a tag), plus any release-gate lane ci-github does not already run
-# through the driver.  Like ci-github it refuses every scoping variable.
+# Release tier: the version-parity preflight plus the ci-github lane set minus
+# the module-seals lane (seal freshness is a publish step, so this verdict is
+# the same whether or not HEAD is a tag).  Like ci-github it refuses every
+# scoping variable.
 check-release:
 ifneq ($(strip $(CI_GITHUB_SCOPED) $(SECTION_FLAG_ARGS)),)
 	@echo "ERROR: make check-release is always a full run; it refuses $(strip $(CI_GITHUB_SCOPED) $(SECTION_FLAG_ARGS))." >&2; \

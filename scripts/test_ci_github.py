@@ -246,6 +246,16 @@ FAKE_MAKE = """#!/usr/bin/env bash
 # Log each call with the variables the driver sets, emulate the Makefile's
 # failure-recording trap, and fail the targets named in FAKE_MAKE_FAIL.
 target="$1"
+if [ -n "${PYTHON:-}" ] && [[ "${PYTHON}" == *" "* ]]; then
+    echo "ERROR: make target $target received a multi-word PYTHON launcher: $PYTHON" >&2
+    exit 2
+fi
+case " ${MAKEFLAGS:-} " in
+    *" PYTHON="*)
+        echo "ERROR: make target $target received a PYTHON assignment in MAKEFLAGS" >&2
+        exit 2
+        ;;
+esac
 printf '%s strict=%s browser=%s retry=%s base=%s\\n' "$*" \\
     "${_QS_REQUIRE_FRONTEND_LINT:-}" "${_QS_REQUIRE_BROWSER:-}" "${_QS_RETRY:-}" \\
     "${TESTIMONY_BASE_REF:-}" >> "$FAKE_MAKE_LOG"
@@ -324,10 +334,33 @@ exit 1
 # Provisioning is outside these tests: log the profile, then run the command.
 FAKE_PROVISION = """#!/usr/bin/env bash
 [ "$1" = run ] && [ "$2" = --profile ] || exit 64
+if [ -n "${PYTHON:-}" ] && [[ "${PYTHON}" != */* ]]; then
+    echo "ERROR: provisioner requires an executable PYTHON path; got '$PYTHON'" >&2
+    exit 2
+fi
 printf 'provision %s\\n' "$3" >> "$FAKE_MAKE_LOG"
 while [ "$#" -gt 0 ] && [ "$1" != -- ]; do shift; done
 shift
 exec "$@"
+"""
+
+# The release tier's version-parity preflight; the real script needs the full
+# checkout, which this sandbox omits. It checks the fixture's VERSION against
+# quickscale/pyproject.toml so a metadata mismatch exercises the real refusal
+# path instead of a test-controlled exit.
+FAKE_VERSION_TOOL = """#!/usr/bin/env bash
+if [ -n "${PYTHON:-}" ] && [[ "${PYTHON}" != */* ]]; then
+    echo "ERROR: PYTHON must name an explicit project interpreter path; refusing bare '$PYTHON'" >&2
+    exit 2
+fi
+printf 'version-tool %s\\n' "$*" >> "$FAKE_MAKE_LOG"
+version="$(tr -d '[:space:]' < VERSION)"
+pyproject_version="$(awk -F'"' '/^version =/{print $2; exit}' quickscale/pyproject.toml)"
+if [ "$version" != "$pyproject_version" ]; then
+    echo "VERSION mismatch: VERSION=$version quickscale/pyproject.toml=$pyproject_version" >&2
+    exit 2
+fi
+exit 0
 """
 
 REAL_MAKE = shutil.which("make")
@@ -346,6 +379,7 @@ STRIPPED_ENV = {
     "_QS_REQUIRE_FRONTEND_LINT",
     "_QS_REQUIRE_BROWSER",
     "TESTIMONY_BASE_REF",
+    "PYTHON",
 }
 
 
@@ -398,6 +432,7 @@ def _driver_sandbox(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     for name, body in (
         ("provision_ci_postgres.sh", FAKE_PROVISION),
         ("check_ci_locally.sh", FAKE_CHECK_CI),
+        ("version_tool.sh", FAKE_VERSION_TOOL),
     ):
         fake = repo / "scripts" / name
         fake.write_text(body, encoding="utf-8")
@@ -713,7 +748,7 @@ def test_release_lanes_are_the_ci_github_lanes_without_the_seal_lane() -> None:
     """
     `make check-release` adds no lane ci-github lacks and drops only the seal lane.
 
-    Every release-gate lane is already covered by this set: the migration
+    Every release-tier closeout lane is already covered by this set: the migration
     topology suite through the database lane's coverage stage, the
     generated-project proof through the e2e lane, and ui-snapshots as its
     own lane.  The seal lane is the one exclusion, because seal freshness is
@@ -732,8 +767,7 @@ def test_release_mode_refuses_lane_narrowing_before_dispatch(tmp_path: Path) -> 
     assert _make_calls(env) == []
 
 
-def test_make_check_release_dispatches_release_lanes_on_a_tag(tmp_path: Path) -> None:
-    """A tagged dispatch runs the release lanes and never a publication step."""
+def _release_dispatch_sandbox(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     repo, env = _driver_sandbox(tmp_path)
     for name in ("ci_build_candidate.sh", "ci_docker_build_test.sh"):
         script = repo / "scripts" / name
@@ -750,11 +784,20 @@ def test_make_check_release_dispatches_release_lanes_on_a_tag(tmp_path: Path) ->
         (real_venv / "pyvenv.cfg").read_text(encoding="utf-8"), encoding="utf-8"
     )
     (smoke_venv / "lib").symlink_to(real_venv / "lib", target_is_directory=True)
+    (repo / "VERSION").write_text("0.91.0\n", encoding="utf-8")
+    (repo / "quickscale").mkdir()
+    (repo / "quickscale" / "pyproject.toml").write_text('version = "0.91.0"\n', encoding="utf-8")
     _git(repo, "tag", "0.91.0")
+    return repo, env
 
+
+def test_make_check_release_dispatches_release_lanes_on_a_tag(tmp_path: Path) -> None:
+    """A tagged dispatch runs the release lanes and never a publication step."""
+    repo, env = _release_dispatch_sandbox(tmp_path)
     run = _real_make(repo, env, "check-release", PIP_NO_INDEX="1")
     assert run.returncode == 0, run.stdout + run.stderr
     calls = _make_calls(env)
+    assert calls[0] == "version-tool check"
     assert not any(
         "release-check-module-seals" in call or "release-tag-check" in call for call in calls
     )
@@ -762,6 +805,46 @@ def test_make_check_release_dispatches_release_lanes_on_a_tag(tmp_path: Path) ->
     assert "module-seals" not in run.stdout
     for lane in _driver_release_lanes():
         assert f"✓ {lane}" in run.stdout
+
+
+@pytest.mark.parametrize("launcher_args", [(), ("PYTHON=poetry run python",)])
+def test_make_check_release_accepts_the_standard_python_launcher(
+    tmp_path: Path, launcher_args: tuple[str, ...]
+) -> None:
+    """The implicit and explicitly passed Make launcher both reach the preflight."""
+    assert REAL_MAKE, "GNU make is required"
+    repo, env = _release_dispatch_sandbox(tmp_path)
+    run = _run(repo, env, REAL_MAKE, "-s", "check-release", *launcher_args, PIP_NO_INDEX="1")
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert _make_calls(env)[0] == "version-tool check"
+
+
+def test_make_check_release_refuses_version_parity_failure(tmp_path: Path) -> None:
+    """A mismatched VERSION and manifest stops before any lane runs."""
+    assert REAL_MAKE, "GNU make is required"
+    repo, env = _release_dispatch_sandbox(tmp_path)
+    (repo / "quickscale" / "pyproject.toml").write_text('version = "0.90.0"\n', encoding="utf-8")
+    run = _run(
+        repo,
+        env,
+        REAL_MAKE,
+        "-s",
+        "check-release",
+        "PYTHON=poetry run python",
+        PIP_NO_INDEX="1",
+    )
+    assert run.returncode != 0, run.stdout + run.stderr
+    assert "VERSION parity check failed" in run.stderr
+    assert "VERSION mismatch" in run.stderr
+    assert _make_calls(env) == ["version-tool check"]
+
+
+def test_driver_refuses_unresolvable_python_launcher(tmp_path: Path) -> None:
+    repo, env = _driver_sandbox(tmp_path)
+    run = _drive(repo, env, "--release", PYTHON="missing-python --flag")
+    assert run.returncode == 2, run.stdout + run.stderr
+    assert "PYTHON launcher cannot resolve an interpreter" in run.stderr
+    assert _make_calls(env) == []
 
 
 @pytest.mark.parametrize(

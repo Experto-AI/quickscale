@@ -44,9 +44,9 @@ Shared workflows run through `make` targets. The tier bounds the obligation
 
 | Tier | When | Command |
 |---|---|---|
-| `change` | one phase or one correction | `make check-fast QUIET=1`, then a focused `poetry run pytest <path-or-node> --tb=short -m "not e2e" -o addopts= --no-cov` over the changed behavior |
-| `task` | completed plan, cross-package delta | owning section suite or `make check QUIET=1` |
-| `release` | closeout, version bump, generator-template change | `make ci` (`make ci-e2e` when an E2E trigger applies), then `make release-gate` (`SKIP_STEPS_COVERED_BY_CI_E2E=1` after a green unscoped `make ci-e2e` on the same bytes) |
+| `change` | one phase or one correction | `make check-change T=<path-or-node>` |
+| `task` | completed plan, cross-package delta, generator-template change (generated-project lane included) | `make check-task` |
+| `release` | closeout, version bump, shared build/CI/test infrastructure | `make check-release` (VERSION parity, local pre-push filter; a green hosted `verify.yml` run on the release branch finishes the tier) |
 
 Scoped runs (`K=`, `ARGS=`, `make ci ONLY=/FROM=/SKIP_INSTALL=`) satisfy no tier
 ([§Scoping and Rerun Variables](./validation_policy.md#scoping-and-rerun-variables)).
