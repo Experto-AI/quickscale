@@ -251,7 +251,7 @@ Next ready work: SA538 (Track 4)
 |---|---|---|---|---|---|---|
 | 1 | SA570 | in progress in `quickscale-wt-track1` (dirty tree) | yes: triage recorded 2026-12-15 | task tier + vintage gate | after a clean review of the tree against `1ff8ca1e6`, serialized queue | — |
 | 2 | SA536 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 3 | SA523 | in progress in `quickscale-wt-track3` (2 commits ahead) | no: user triage of the open findings | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
+| 3 | SA523 | in progress in `quickscale-wt-track3` (3 commits ahead) | no: user triage of the open findings | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
 | 4 | SA538 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 
@@ -659,7 +659,7 @@ against its integration branch and by inspecting its working tree.
   - Independent review confirms foreign-source upload trust is resolved and revalidated after source-boundary ownership for direct admin and background upload paths, and both controls fail if that revalidation is removed.
   - The `project-contract-vintage` pre-commit hook passes for the changed runtime/module files by declaring the required adoption step or embedded-module evidence, or by proving the hook does not apply.
   - Independent review of `65994de2a..HEAD` as one delta stops clean; the task-tier gate passes with only pre-existing base failures; the final v0.91 CHANGELOG bullet and task closeout land with sync/check commands green, commit and merge.
-  **Resume** Read `git log -1 651c143c92ea3f2e55b7b7969a402d848de75d33` first. The next dispatch is user triage (keep/defer/drop) of the open blocking finding and pending lead recorded in the checkpoint note before another review cycle; the next delivery reviews `65994de2a636118a045b7510939e5daddd75a6b1..HEAD` as one delta, checkpoint included. **Sizing** Tier 2-full; no split (checkpoint 36 files, 6,456 insertions/528 deletions; steps 1–6 implemented, remaining review and closure fit one fresh context; base `v91` is now `a4142cc34`, merged at the next delivery's step 3).
+  **Resume** Read `git log -1 651c143c92ea3f2e55b7b7969a402d848de75d33` first. The next dispatch is user triage (keep/defer/drop) of the open blocking finding and pending lead recorded in the checkpoint note before another review cycle; the next delivery reviews `65994de2a636118a045b7510939e5daddd75a6b1..HEAD` as one delta, checkpoint included. **Sizing** Tier 2-full; no split (checkpoint 36 files, 6,456 insertions/528 deletions; steps 1–6 implemented, remaining review and closure fit one fresh context); base-sync merges `768a4c5cc` (v91 `a4142cc34`) and `6fd814b24` (v91 `db2b9c81f`) stay in `wt-track3` (both resolved audit-log additions; review base stays `65994de2a`); base `v91` was `db2b9c81f` before this salvage record, and later v91 commits merge at the next delivery's step 3).
 
 - [ ] **SA524 — Enforce exclusive maintenance for prune, pins and restore sources. Tier 2-full, Track 3.**
   After release. **Ownership** shared lifecycle admission, DR prune, and backup catalog entry
