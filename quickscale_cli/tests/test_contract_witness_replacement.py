@@ -607,14 +607,14 @@ def test_post_write_gate_rechecks_adopted_kit_module_targets(
     """Old module bytes refuse; current bytes pass without erasing the kit id."""
     project = tmp_path / "example"
     project.mkdir()
-    _write_declared_content_checks(project, package="example", modules=())
+    _write_declared_content_checks(project, package="example", modules=("social",))
     active_ids = tuple(
         step.id
         for step in active_contract_steps(_DECLARATION.steps, "0.90.0", "0.90.0")
     )
     state = _state("0.90.0", modules=("social",), adopted_steps=active_ids)
     social = project / "modules" / "social"
-    social.mkdir(parents=True)
+    social.mkdir(parents=True, exist_ok=True)
     (social / "module.yml").write_text(
         'name: social\nversion: "0.89.0"\ndependencies:\n  - quickscale-core\n',
         encoding="utf-8",
@@ -626,7 +626,7 @@ def test_post_write_gate_rechecks_adopted_kit_module_targets(
         encoding="utf-8",
     )
     services = social / "src" / "quickscale_modules_social" / "services.py"
-    services.parent.mkdir(parents=True)
+    services.parent.mkdir(parents=True, exist_ok=True)
     services.write_text(
         '_PUBLIC_RESOLUTION_ERROR = "Embed metadata could not be resolved."\n',
         encoding="utf-8",
