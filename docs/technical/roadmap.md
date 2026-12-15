@@ -249,7 +249,7 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA570 | in progress in `quickscale-wt-track1` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 1 | SA570 | in progress in `quickscale-wt-track1` (1 commits ahead) | no: user triage of the open findings | task tier + vintage gate | after a clean review of `28d2d2ea0..HEAD`, serialized queue | — |
 | 2 | QST21 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA523 | in progress in `quickscale-wt-track3` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 4 | SA540 | in progress in `quickscale-wt-track4` (1 commits ahead) | no: user triage of the open findings | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
@@ -351,6 +351,11 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   overlapping finalizer text checks without admitting a stale release, including the kit step that
   witnesses only `*KIT_APPS`. Exercise older installed fixtures and idempotent status.
   **Audit** `upgrade-path-manual-ledger` arch `ui-contract-not-kit-surface-bound`. **Dependencies** none.
+  **Progress** checkpoint `25f25017ce2059ae0277b9f88814bcdd73d5987e` on `wt-track1`, not merged, red: `make check-fast QUIET=1` pre-existing base failures only (generator manifest parity 3, website-migration source versions 3, gate-suite environment/release-lane tests, Bandit B506 untouched `_remove_recovery.py`, website-migration smoke, untouched-file quality 6); two delivery cycles without a clean review round.
+  **Closure criteria**
+  - Both apply preflights must mirror the selected sync path's read-only wheelhouse and root-pin prerequisites before preparation or checkpointing: refuse an explicit wheelhouse whose selected Core/UI wheel cannot satisfy the effective root range or conflicts by bytes with a pinned wheel, while keeping real-sync positive controls that record only after the pin is written.
+  - With `QS_LOCAL_WHEELHOUSE` unset, an implicit `sys.prefix/quickscale_wheels` wheelhouse missing a kit wheel must allow sync to write the published UI spec and record after real sync; retain explicit zero-candidate and ambiguous-candidate refusal.
+  **Resume** Read `git log -1 25f25017ce2059ae0277b9f88814bcdd73d5987e` first. The next dispatch is user triage of the open findings before another review cycle; the next delivery reviews `28d2d2ea07c3d05f35a1b842b33c16853f1b1d97..HEAD` as one delta, checkpoint included. **Sizing** Tier 2-full; no split (checkpoint 25 files, 3,391 insertions/399 deletions; remaining fixes local to `_context_contract.py` and its tests).
 
 - [ ] **SA571 — Validate adopted package proof against the effective pin. Tier 2-full, Track 1.**
   After release. **Ownership** package adoption classifier and status view. **Scope and acceptance**
@@ -1062,6 +1067,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The release wheel long-description check renders with readme_renderer but inspects wheels only, not sdists; extend it to sdists. (found in QST22)
 - The long-description check misjudges footnote edge cases: authored HTML fragment links in footnote continuations (incl. id= lookalikes in code text), and CommonMark-declared bodies parsed with GFM footnotes. (found in QST22)
 - The website-migration supported source-version declaration still ends at 0.90.0 while the running release is 0.91.0, so its three window tests fail identically on `v91`. (found in QST25)
+- The split-ref refusal fixture seeds older branch heads in a local bare remote, but the CLI source-resolution path is not bound to that remote; bind the fixture remote if revisited. (found in SA570)
 
 **Additional activation watches.** Promote automated restore fencing only through the writer
 authority fencing watch, with successful archive, migration and replay drills and separate
