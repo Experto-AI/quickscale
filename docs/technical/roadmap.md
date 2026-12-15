@@ -359,17 +359,32 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   **Resume** Read `git log -1 8423c39f8b61b488bfa67c7b00d47fdb8229e975` first. User triage recorded 2026-12-15; this is the one post-triage cycle. The next delivery reviews `ec3c59e0086121e2e2d549bda167dc29e2ea1d4d..HEAD` as one delta, checkpoint included. **Sizing** Tier 2-full; no split (checkpoint 25 files, 3,391 insertions/399 deletions; remaining work is a deletion in `_context_contract.py`, `apply_command.py` and `quickscale_cli/tests/test_contract_witness_replacement.py`); base sync merges `3e82f1204` (`v91` `ec3c59e00`, resolving append-only contract steps) and `6172f4083` (`v91` `3b672ef17` roadmap) stay in the branch; base `v91` is now `7eb9108d9` (includes QST21 tier targets, merged at the next delivery's step 3).
 
 - [ ] **QST27 — Bound contract steps to declared ownership zones. Tier 2-fast, Track 1.**
-  After release. **Problem** 166 of 224 contract steps are manual, often text checks on QuickScale
-  policy emitted into project-owned files (`{package}/settings/base.py`, launchers, embedded module
-  source). **Scope** A script over `project_contract.yml` classifies each active step as package,
-  seam, managed or project-owned and lists the policy-in-project-file steps with the seam that would
-  retire them. Land the ownership-zones decision in `decisions.md` (QuickScale-owned behavior lives in
-  packages; project-owned code is never checked; a seam has one check; no new manual step carries
-  QuickScale policy). The decision also places embedded module trees (git-subtree copies under the
-  project): QuickScale-owned, delivered by `quickscale update`'s subtree merge; local edits there are
-  unsupported and surface as merge conflicts; supported customization goes through seams (settings,
-  `quickscale.yml`, subclassing in a project app). No step is retired here. **Files** `scripts/contract_step_zones.py` (new),
-  `docs/technical/decisions.md`. **Dependencies** none.
+  After release. **Problem** 166 of 224 contract steps are manual, and 165 of those are `contains`
+  text checks, often on QuickScale policy emitted into project-owned files (`{package}/settings/`,
+  launchers, theme source) or on embedded module source. The
+  [count to watch](project_migration_procedure.md#7-count-to-watch) targets zero.
+  **Scope** Land the ownership-zones decision in `decisions.md`:
+  - QuickScale-owned behavior lives in an installed package and needs no step.
+  - QuickScale never rewrites project-owned code and checks it only where it wires a contract seam.
+  - A contract seam has one check. It is a package API call, a schema-validated `quickscale.yml` key,
+    a hash-tracked managed file or a marker-paired managed region (`project_blocks.py`). Name it
+    "contract seam" to keep it apart from the test seam of §Split-Facade Seams.
+  - A step checks that a seam exists, never the policy behind it. No new manual step carries
+    QuickScale policy, and none text-checks embedded module source.
+  - Embedded module trees (git-subtree copies) are QuickScale-owned and reach a project through
+    `quickscale update`. A real local edit is upstreamed (`quickscale push --module`) or
+    re-expressed in project-owned code, never kept as a divergent copy
+    ([module divergence rule](project_migration_procedure.md#1-binding-rules)).
+  - Theme scaffolding stays project-owned (§Themes — generator templates). Anything QuickScale
+    needs from it ships as a managed seam file, like `frontend/src/quickscaleSeam.d.ts`. Manual
+    theme adoption checks only the seam it wires.
+  - Link the decision from §Generated-File Ownership, which classifies emitted files by migration
+    path, not upgrade ownership.
+  **Script** A script over `project_contract.yml` classifies each active step as
+  package, contract seam, managed file or region, or project-owned, reports `informational` steps
+  apart, and lists each policy-in-project-file step with the seam that would retire it. No step is
+  retired here. **Files** `scripts/contract_step_zones.py` (new), `docs/technical/decisions.md`.
+  **Dependencies** none.
 
 - [ ] **SA571 — Validate adopted package proof against the effective pin. Tier 2-full, Track 1.**
   After release. **Ownership** package adoption classifier and status view. **Scope and acceptance**
