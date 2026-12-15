@@ -402,7 +402,9 @@ extensions. It rejects the wrong method, content type, shape, an unknown kit fie
 oversized body, and logs each report to the `quickscale_ui.reporting` logger; connect that logger
 to the project's error tracker. Reports carry an allowlisted payload with bounded text and a
 token-stripped path — never the full URL, query string or an email address — and one request logs
-at most ten entries. The fixed-window throttle counts one request per budget slot regardless of
+at most ten entries. Every Reporting API entry is shape-validated first, but only the ten logged
+entries are normalized; excess entries are counted for the dropped-report summary without being
+sanitized. The fixed-window throttle counts one request per budget slot regardless of
 how many entries the body carries: signed-in requests share a budget per user and anonymous
 requests one per client IP, and the 61st request in a 60-second window answers `429` with
 `Retry-After`. The throttle counts the budget atomically on Django's Redis cache; without Redis
@@ -632,7 +634,8 @@ HTML is the page".
   values in its known fields (malformed JSON, deeper input, an unknown kit field or a structured
   validated field is a bad request; unknown browser extension fields are dropped), accepts the standard-library
   decoder's `NaN`, `Infinity` and `-Infinity` numeric extensions and bounds them to `0` in integer
-  fields, logs a bounded entry count behind a per-client budget counted atomically on each shipped
+  fields, validates every Reporting API entry before normalizing and logging a bounded entry count
+  behind a per-client budget counted atomically on each shipped
   cache selection (one request per budget slot regardless of batch size; per user when signed in,
   per client IP when anonymous), and the generated JSON log formatter redacts token and email
   shapes before any handler writes them.

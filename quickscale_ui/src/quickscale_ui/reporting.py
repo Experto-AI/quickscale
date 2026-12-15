@@ -16,8 +16,9 @@ The view applies one reporting policy:
 * every text field is bounded, and URL-bearing fields keep only a
   token-stripped path: the scheme, host, query string and every token-shaped
   path segment are removed, and email addresses become ``<email>``;
-* one request logs at most ``MAX_REPORTS_PER_REQUEST`` entries plus one
-  summary line for the remainder;
+* one request validates every report, normalizes at most
+  ``MAX_REPORTS_PER_REQUEST`` entries and logs those plus one summary line for
+  the remainder;
 * a cache-backed per-user (per-IP when anonymous) throttle answers ``429``
   after ``REPORT_RATE_LIMIT`` requests in ``REPORT_RATE_WINDOW_SECONDS``; the
   budget is counted atomically on the Redis cache and, without Redis, with one
@@ -190,17 +191,17 @@ def csp_report(request: HttpRequest) -> HttpResponse:
         # depth bound has rejected the body.
         return HttpResponseBadRequest("The report body is not valid JSON.")
 
-    reports = _normalize(content_type, payload)
-    if reports is None:
+    normalized = _normalize(content_type, payload)
+    if normalized is None:
         return HttpResponseBadRequest(
             "The report body does not match its content type."
         )
+    reports, dropped = normalized
 
-    for report in reports[:MAX_REPORTS_PER_REQUEST]:
+    for report in reports:
         logger.warning(
             "QuickScale client failure: %r", report, extra={"qs_report": report}
         )
-    dropped = len(reports) - MAX_REPORTS_PER_REQUEST
     if dropped > 0:
         logger.warning(
             "QuickScale client failure: %d additional reports dropped", dropped
@@ -268,8 +269,15 @@ def _reporting_entry_is_supported(entry: dict[str, Any]) -> bool:
     )
 
 
-def _normalize(content_type: str, payload: Any) -> list[dict[str, Any]] | None:
-    """Return the sanitized reports in a supported payload, or ``None``."""
+def _normalize(
+    content_type: str, payload: Any
+) -> tuple[list[dict[str, Any]], int] | None:
+    """Return the sanitized reports to log and the count dropped past the cap.
+
+    Every Reporting API entry is shape-validated, but only the first
+    ``MAX_REPORTS_PER_REQUEST`` entries are normalized; excess entries are
+    counted without allocating sanitized output.
+    """
     if content_type == CSP_REPORT_CONTENT_TYPE:
         if not isinstance(payload, dict):
             return None
@@ -278,23 +286,25 @@ def _normalize(content_type: str, payload: Any) -> list[dict[str, Any]] | None:
             report, _CSP_TEXT_FIELDS, _CSP_INT_FIELDS
         ):
             return None
-        return [_sanitize_csp_report(cast(dict[str, Any], report))]
+        return [_sanitize_csp_report(cast(dict[str, Any], report))], 0
     if content_type == REPORTING_API_CONTENT_TYPE:
         if not isinstance(payload, list) or not payload:
             return None
-        reports: list[dict[str, Any]] = []
         for entry in payload:
             if not isinstance(entry, dict) or not _reporting_entry_is_supported(entry):
                 return None
-            reports.append(_sanitize_reporting_entry(cast(dict[str, Any], entry)))
-        return reports
+        reports = [
+            _sanitize_reporting_entry(cast(dict[str, Any], entry))
+            for entry in payload[:MAX_REPORTS_PER_REQUEST]
+        ]
+        return reports, max(len(payload) - MAX_REPORTS_PER_REQUEST, 0)
     if not isinstance(payload, dict) or not isinstance(payload.get("kind"), str):
         return None
     if set(payload) - _KIT_FIELDS:
         return None
     if any(not _is_scalar(value) for value in payload.values()):
         return None
-    return [_sanitize_kit_report(cast(dict[str, Any], payload))]
+    return [_sanitize_kit_report(cast(dict[str, Any], payload))], 0
 
 
 def _sanitize_kit_report(report: dict[str, Any]) -> dict[str, Any]:
