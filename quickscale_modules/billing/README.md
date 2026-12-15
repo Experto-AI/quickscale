@@ -306,6 +306,13 @@ invoices that name a subscription; an unrelated failed invoice for the same cust
 and ignored. An `invoice.paid` for a plan that grants zero credits activates the subscription
 without writing a zero-amount ledger entry, so the event is not retried.
 
+A verified Stripe event whose required provider read fails transiently is recorded as an
+unprocessed `WebhookEvent` receipt and answers `500` with the shared `billing_error` error shape,
+classifying the interrupted processing as a server failure rather than invalid payload content;
+malformed payloads and missing required fields keep `400` `webhook_payload_invalid`. A later
+delivery of the same event id resumes from the unprocessed receipt and, once processing succeeds,
+returns the normal non-duplicate acknowledgement; subsequent deliveries are duplicates.
+
 **Upgrade note:** a deployment whose webhook endpoint is on an older API version stops
 processing all billing webhooks (`500`s) until the endpoint is recreated at
 `2026-06-24.dahlia`. Events refused under the old version are not credited automatically, so

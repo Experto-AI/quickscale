@@ -601,7 +601,7 @@ public surface is `services.py` (rule 4).
   passing `request.body` and signature headers to one `services.py` function; the signature is its authentication, narrowing the §[JSON API Endpoint Base Contract](decisions.md#json-api-endpoint-base-contract) exemption to it.
 - ✅ The service verifies the signature before parsing (the vendor SDK, else `hmac.compare_digest` with a timestamp window) and records each tracked provider event under a unique database key, so a replay is a no-op; write effects follow rule 21.
 - ✅ Responses: `200` `{"status": "accepted", "duplicate": <bool>}` for a tracked event; `400` with rule 9's
-  error shape (`webhook_signature_invalid`, `webhook_payload_invalid`) for a bad signature, malformed payload, or required field missing from a tracked event; `404` when off (rule 1); a missing secret fails startup in `checks.py` (rule 10).
+  error shape (`webhook_signature_invalid`, `webhook_payload_invalid`) for a bad signature, malformed payload, or required field missing from a tracked event; a verified event whose required provider read fails transiently answers a server error (the module's base error class with status `500`) and leaves its recorded receipt unprocessed; a later delivery of the same event resumes processing; `404` when off (rule 1); a missing secret fails startup in `checks.py` (rule 10).
 - ✅ A verified event the module does not track — an unmatched delivery or a non-`email.*` type — is acknowledged
   with `2xx` and a stable ignored/accepted body; it must not answer `400` merely because no local record matches,
   and must not invent a delivery or other business state (it may record the ignored receipt; coherence proposal 16,

@@ -195,7 +195,6 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA445 | Let storage declare its media-handle capability to the DR engine | 3 | — | Optional |
 | SA457 | Let orgs declare its purge tombstone lookup through the registrar | 3 | — | Optional |
 | SA446 | Pass the backup connection through the backups DR policy | 3 | — | Optional |
-| SA538 | Preserve Billing provider failure classification | 4 | — | Optional |
 | SA541 | Prove disabled provider projections on a configured profile | 4 | — | Optional |
 | SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 4 | — | Optional |
 | SA564 | Check post-redirect-get at its shared behavior boundary | 4 | — | Optional |
@@ -235,14 +234,14 @@ a join and reads the merged files.
 | 1 | — | — | SA570 → QST27 → SA571 → SA630 → SA617 → SA618 → QST18 → QST19 |
 | 2 | — | — | — |
 | 3 | — | — | SA523 → SA525 → SA524 → SA445 → SA457 → SA446 |
-| 4 | — | — | SA538 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 → SA627 → SA628 → SA629 |
+| 4 | — | — | SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 → SA627 → SA628 → SA629 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA570 → QST27 … QST19
 Track 2: — ► — ► —
 Track 3: — ► — ► SA523 → SA525 … SA446
-Track 4: — ► — ► SA538 → SA541 … SA629
+Track 4: — ► — ► SA541 → SA554 … SA629
 Next ready work: none ready
 ```
 
@@ -251,7 +250,7 @@ Next ready work: none ready
 | 1 | SA570 | in progress in `quickscale-wt-track1` (dirty tree) | yes: triage recorded 2026-12-15 | task tier + vintage gate | after a clean review of the tree against `1ff8ca1e6`, serialized queue | — |
 | 2 | — | no queued work | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA523 | in progress in `quickscale-wt-track3` (4 commits ahead) | yes: resume note 28ae8e6f575799eb0b19324209f0030f7eab201b | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
-| 4 | SA538 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA541 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 
 ### Audit integration and sizing
@@ -707,11 +706,7 @@ against its integration branch and by inspecting its working tree.
 
 - [x] **SA537 — Wire the Stripe portal and confirmed cancellation in Billing. Tier 2-full, Track 4.**
 
-- [ ] **SA538 — Preserve Billing provider failure classification. Tier 2-full, Track 4.**
-  After release. **Ownership** Billing webhook ingress. **Scope and acceptance** Reuse the adapter
-  error boundary. Test invalid input, transient provider failure and valid retry without changing
-  signature handling or event idempotence.
-  **Audit** T `billing-webhook-retry-error-class`. **Dependencies** none.
+- [x] **SA538 — Preserve Billing provider failure classification. Tier 2-full, Track 4.**
 
 - [x] **SA539 — Protect media writes when a Blog insert fails. Tier 2-full, Track 4.**
 
