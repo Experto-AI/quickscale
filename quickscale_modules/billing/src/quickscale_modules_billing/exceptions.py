@@ -108,7 +108,7 @@ class OrgSelectionRequiredError(BillingError):
 
 
 class BillingWebhookError(BillingError):
-    """Raised when Stripe webhook handling fails."""
+    """Raised when a Stripe webhook payload is malformed or invalid."""
 
     status_code = 400
     default_code = "webhook_payload_invalid"

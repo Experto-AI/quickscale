@@ -37,6 +37,7 @@ from quickscale_modules_billing._settings import (
     SubscriptionProviderIdentity as SubscriptionProviderIdentity,
 )
 from quickscale_modules_billing.exceptions import (
+    BillingError,
     BillingWebhookError,
 )
 from quickscale_modules_billing.models import (
@@ -45,7 +46,6 @@ from quickscale_modules_billing.models import (
 )
 import quickscale_modules_billing._resolution as _resolution
 import quickscale_modules_billing._locks as _locks
-import quickscale_modules_billing._stripe_client as _stripe_client
 
 
 def _upsert_subscription_from_payload(
@@ -305,21 +305,15 @@ def _retrieve_authoritative_subscription_payload(
     if not normalized_id:
         raise BillingWebhookError("Stripe subscription payload is missing an id.")
     if stripe_client is None or not hasattr(stripe_client, "retrieve_subscription"):
-        raise BillingWebhookError(
+        raise BillingError(
             "Stripe subscription retrieval is unavailable for webhook ordering."
         )
-    try:
-        provider_payload = stripe_client.retrieve_subscription(
-            stripe_subscription_id=normalized_id
-        )
-    except _stripe_client._stripe_error_classes() as exc:
-        raise BillingWebhookError(
-            f"Stripe subscription {normalized_id} could not be retrieved; the "
-            "webhook will be retried."
-        ) from exc
+    provider_payload = stripe_client.retrieve_subscription(
+        stripe_subscription_id=normalized_id
+    )
     normalized_payload = _normalize_mapping(provider_payload)
     if str(normalized_payload.get("id") or "").strip() != normalized_id:
-        raise BillingWebhookError(
+        raise BillingError(
             f"Stripe returned no matching subscription for {normalized_id}."
         )
     return normalized_payload
