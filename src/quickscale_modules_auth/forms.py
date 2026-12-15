@@ -5,6 +5,7 @@ from typing import Any
 from django import forms
 from django.contrib.auth import get_user_model
 from django.contrib.auth.forms import PasswordChangeForm as DjangoPasswordChangeForm
+from django.core.exceptions import ValidationError
 
 User = get_user_model()
 
@@ -58,3 +59,30 @@ class ProfileUpdateForm(forms.ModelForm):
             "first_name": forms.TextInput(attrs={"class": "form-control"}),
             "last_name": forms.TextInput(attrs={"class": "form-control"}),
         }
+
+    def save(self, commit: bool = True) -> Any:
+        """Persist only the declared profile fields on an active account.
+
+        ``commit=False`` keeps the base form's unsaved-instance behavior.
+        A committed write issues one update over the declared model fields,
+        filtered to the instance's row while it is still active, so a stale
+        instance cannot overwrite a concurrent password, email, username or
+        deactivation change.  A missing or inactive row refuses with a
+        non-field ``ValidationError`` and no row change; the instance is then
+        refreshed from the stored row.
+        """
+        if not commit:
+            return super().save(commit=False)
+        write_fields = list(self.Meta.fields)
+        values = {field: self.cleaned_data[field] for field in write_fields}
+        updated = self._meta.model._default_manager.filter(
+            pk=self.instance.pk,
+            is_active=True,
+        ).update(**values)
+        if updated != 1:
+            raise ValidationError(
+                "This profile cannot be saved because the account is no longer active.",
+                code="inactive_account",
+            )
+        self.instance.refresh_from_db()
+        return self.instance
