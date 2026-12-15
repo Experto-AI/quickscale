@@ -42,6 +42,16 @@ def _error_frame(message: str) -> str:
     return SAFE_DR_ERROR_MARKER + json.dumps({"message": message}, ensure_ascii=False)  # type: ignore[no-any-return]
 
 
+def _capture_error_frame(message: str, report: dict[str, Any]) -> str:
+    """Return one capture failure frame carrying the adapter-owned report."""
+    return SAFE_DR_ERROR_MARKER + json.dumps(
+        {"message": message, "report": report},
+        ensure_ascii=False,
+        sort_keys=True,
+        default=str,
+    )
+
+
 class Command(BaseCommand):
     """Call one DR adapter function and emit the JSON result on stdout."""
 
@@ -151,5 +161,20 @@ class Command(BaseCommand):
             )
             message = f"DR adapter '{function_name}' failed: {classifier(exc)}"
             raise CommandError(_error_frame(message)) from None
+
+        if (
+            function_name == "capture_snapshot"
+            and isinstance(result, dict)
+            and str(result.get("capture_outcome", "")).strip() == "failed"
+        ):
+            failure = str(result.get("capture_failure") or "").strip() or (
+                "Snapshot capture failed; raw diagnostics are withheld."
+            )
+            raise CommandError(
+                _capture_error_frame(
+                    f"DR adapter '{function_name}' failed: {failure}",
+                    result,
+                )
+            )
 
         self.stdout.write(json.dumps(result, indent=2, sort_keys=True, default=str))

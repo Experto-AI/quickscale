@@ -189,7 +189,6 @@ publication. Upstream-only improvements that do not affect those operations go a
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA519 | Use a single owned outcome for scheduled snapshot capture | 3 | — | Optional |
 | SA523 | Rehearse exclusive backup maintenance and interrupted cleanup | 3 | — | Optional |
 | SA524 | Enforce exclusive maintenance for prune, pins and restore sources | 3 | SA523 | Optional |
 | SA525 | Publish verification reports without losing history | 3 | — | Optional |
@@ -240,23 +239,23 @@ a join and reads the merged files.
 |---|---|---|---|
 | 1 | — | — | SA553 → SA570 → SA571 → SA617 → SA618 → QST18 → QST19 |
 | 2 | — | — | SA568 → QST21 → SA527 → SA536 |
-| 3 | — | — | SA519 → SA523 → SA524 → SA525 → SA445 → SA457 → SA446 |
+| 3 | — | — | SA523 → SA524 → SA525 → SA445 → SA457 → SA446 |
 | 4 | — | — | QST26 → SA537 → SA538 → SA540 → SA541 → SA554 → SA564 → SA567 → SA569 → SA557 → SA574 → SA576 → SA616 → SA627 → SA628 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA553 → SA570 … QST19
 Track 2: — ► — ► SA568 → QST21 … SA536
-Track 3: — ► — ► SA519 → SA523 … SA446
+Track 3: — ► — ► SA523 → SA524 … SA446
 Track 4: — ► — ► QST26 → SA537 … SA628
-Next ready work: SA553 (Track 1), SA568 (Track 2), SA519 (Track 3), QST26 (Track 4)
+Next ready work: SA568 (Track 2), QST26 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA553 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 1 | SA553 | in progress in `quickscale-wt-track1` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 2 | SA568 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 3 | SA519 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 3 | SA523 | in progress in `quickscale-wt-track3` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 4 | QST26 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 
@@ -636,13 +635,7 @@ against its integration branch and by inspecting its working tree.
 
 - [x] **SA522 — Separate artifact validation from restore ownership. Tier 2-full, Track 3.**
 
-- [ ] **SA519 — Use a single owned outcome for scheduled snapshot capture. Tier 2-full, Track 3.**
-  After release. **Ownership** backups capture adapter and command outcome. **Scope and acceptance**
-  Represent dump-only and full snapshot outcomes explicitly and propagate full-snapshot failure
-  through the existing result. Prove the dump remains readable and the scheduler gets nonzero.
-  **Audit** `backup-incomplete-capture-exits-success`. **Dependencies** none.
-  Assert the scheduled command's result and output for successful dump-only and complete
-  snapshots, and for a requested full snapshot whose media capture fails after its dump.
+- [x] **SA519 — Use a single owned outcome for scheduled snapshot capture. Tier 2-full, Track 3.**
 
 - [ ] **SA523 — Rehearse exclusive backup maintenance and interrupted cleanup. Tier 2-full, Track 3.**
   After release. **Ownership** existing lifecycle admission and scratch backup fixtures.

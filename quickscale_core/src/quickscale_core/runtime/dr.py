@@ -108,6 +108,9 @@ from quickscale_core.dr_engine._prune import (
     prune_expired_backups as prune_expired_backups,
 )
 from quickscale_core.dr_engine._capture import create_backup as create_backup
+from quickscale_core.dr_engine._capture_outcome import (
+    _sanitize_capture_report as _sanitize_capture_report,
+)
 from quickscale_core.dr_engine._media import (
     sync_backup_snapshot_media as sync_backup_snapshot_media,
 )
@@ -126,6 +129,9 @@ from quickscale_core.dr_engine.primitives import (  # noqa: F401
     safe_restore_failure_message as safe_restore_failure_message,
 )
 from quickscale_core.dr_engine._primitives import (  # noqa: F401
+    _CAPTURE_OUTCOME_DUMP_ONLY as _CAPTURE_OUTCOME_DUMP_ONLY,
+    _CAPTURE_OUTCOME_FAILED as _CAPTURE_OUTCOME_FAILED,
+    _CAPTURE_OUTCOME_FULL as _CAPTURE_OUTCOME_FULL,
     _ENV_VAR_MANIFEST_FILENAME as _ENV_VAR_MANIFEST_FILENAME,
     _MEDIA_SYNC_MANIFEST_FILENAME as _MEDIA_SYNC_MANIFEST_FILENAME,
     _PROMOTION_VERIFICATION_FILENAME as _PROMOTION_VERIFICATION_FILENAME,

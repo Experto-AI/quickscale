@@ -8,6 +8,15 @@ import sys
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+from quickscale_core.dr_engine._capture_outcome import (
+    _capture_dump_details_from_error,
+    _capture_dump_unusable_from_error,
+    _capture_failure_stage_from_error,
+    _capture_snapshot_from_error,
+    _capture_state_failure_from_error,
+    _classified_capture_failure,
+    _finish_capture_report,
+)
 from quickscale_core.dr_engine.primitives import (
     BackupConfigurationError,
     BackupError,
@@ -45,7 +54,9 @@ def capture_snapshot(
     """Capture a stored snapshot and return its structured report.
 
     This is the adapter replacement for the ``quickscale_backups_create`` management
-    command.  Parameters are explicit (no env-var protocol).
+    command.  Parameters are explicit (no env-var protocol).  The report carries
+    the capture attempt's owned ``capture_outcome`` and safe ``capture_failure``
+    so every command surface propagates the same full-snapshot success or failure.
     """
     from quickscale_core.dr_engine.orchestration import (
         build_backup_snapshot_report,
@@ -57,17 +68,29 @@ def capture_snapshot(
             trigger=trigger,
             resume_snapshot_id=resume_snapshot_id,
         )
-    except BackupError:
-        # Preserve the owning class so the bridge can distinguish a safe
-        # stage or preflight refusal from raw exception text.
-        raise
+    except Exception as exc:
+        # Preserve the owning class for a preflight refusal with no snapshot;
+        # a capture failure on a created snapshot returns its structured report.
+        snapshot = _capture_snapshot_from_error(exc)
+        if snapshot is None:
+            raise
+        return _finish_capture_report(
+            snapshot,
+            build_backup_snapshot_report(snapshot),
+            classified_failure=_classified_capture_failure(exc),
+            dump_unusable=_capture_dump_unusable_from_error(exc),
+            capture_failed=True,
+            ready_committed=bool(getattr(snapshot, "_capture_ready_committed", False)),
+            state_failure=_capture_state_failure_from_error(exc),
+            failure_stage=_capture_failure_stage_from_error(exc),
+            unrecorded_dump=_capture_dump_details_from_error(exc),
+        )
 
     snapshot = getattr(artifact, "authoritative_snapshot", None)
     if snapshot is None:
         raise BackupStageError("Created backup is missing its stored snapshot record.")
 
-    report = build_backup_snapshot_report(snapshot)
-    return report
+    return _finish_capture_report(snapshot, build_backup_snapshot_report(snapshot))
 
 
 # ---------------------------------------------------------------------------
