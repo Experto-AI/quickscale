@@ -16,8 +16,9 @@ SDK; the Django ledger remains the source of truth for credit accounting. Billin
 - Stripe webhook handling for purchases and recurring subscription lifecycle events.
 - Authenticated JSON APIs for balance, transactions, purchase checkout, subscription checkout,
   subscription status, subscription cancel, billing portal, and publishable-key discovery.
-- Module-owned Django pages for flat dashboard and pricing routes in both Solo and SaaS modes,
-  purchase return routes, subscription return routes, and the billing portal return route.
+- Module-owned Django pages for flat dashboard and pricing routes in both Solo and SaaS modes
+  (including the dashboard's Stripe portal action and confirmed cancellation flow), purchase
+  return routes, subscription return routes, and the billing portal return route.
 - Legacy React integration guidance for projects that retain their own client.
 
 Boundaries:
@@ -78,14 +79,17 @@ source tree.
 Billing data is owner-only. Every billing JSON endpoint except the public plan catalog requires
 an authenticated session whose active organization grants the `owner` role: an anonymous caller
 answers `401`, and a caller with no organization context or below `owner` is refused (`403`).
-The dashboard page requires login and the active organization's `owner` role; the pricing page
-and the Stripe return pages are public.
+The dashboard page and its confirmation and continuation pages require login and the active
+organization's `owner` role; the dashboard portal and cancellation actions accept only
+CSRF-protected POST requests, share the `quickscale_billing_portal` throttle scope with the JSON
+portal and cancellation endpoints, and answer `429` with plain-text retry guidance when that
+budget is exhausted. The pricing page and the Stripe return pages are public.
 
 | Surface | Minimum role |
 |---------|--------------|
 | `billing/api/plans/` (plan catalog) | Public (no session) |
 | `billing/api/config/`, `billing/api/balance/`, `billing/api/transactions/`, `billing/api/purchase/checkout/`, `billing/api/subscription/`, `billing/api/subscription/checkout/`, `billing/api/subscription/cancel/`, `billing/api/portal/` | `owner` |
-| `billing/dashboard/` | `owner` |
+| `billing/dashboard/`, `billing/dashboard/portal/`, `billing/dashboard/portal/continue/`, `billing/dashboard/cancel/` | `owner` |
 | `billing/pricing/`, `billing/purchase/success/`, `billing/purchase/cancel/`, `billing/subscription/success/`, `billing/subscription/cancel/`, `billing/portal/return/` | Public (no session) |
 | `billing/webhooks/stripe/` | Stripe signature (rule 26) |
 
@@ -169,7 +173,26 @@ answers the empty list, so a client can follow pages until one is empty.
 The module ships server-rendered Django pages. All billing routes are flat in both Solo and SaaS modes:
 
 - `GET billing/dashboard/` renders the authenticated billing page with
-  `<div id="billing-root" data-view="dashboard">`.
+  `<div id="billing-root" data-view="dashboard">`; while a current subscription exists it renders
+  the owner-only POST form to `billing/dashboard/portal/` and, for an active or trialing
+  subscription, the confirmation link to `billing/dashboard/cancel/`.
+- `POST billing/dashboard/portal/` creates a Stripe billing portal session for the active
+  organization, stores the hosted URL in the session bound to that organization, and redirects
+  to the same-origin continuation page.
+- `GET billing/dashboard/portal/continue/` renders the continuation page with an explicit link to
+  the pending hosted portal URL and consumes the stored value; the generated policy restricts
+  `form-action` to the same origin, so the form submission never redirects straight to Stripe.
+  A missing, mismatched or unusable stored value redirects to the dashboard with an error message;
+  the hosted Stripe session's own expiry stays Stripe's responsibility after the link opens.
+- `GET billing/dashboard/cancel/` renders the cancellation confirmation page for an active or
+  trialing current subscription. `POST` with `confirm=cancel-subscription` schedules cancellation
+  at the end of the current billing period and redirects to the dashboard; when a cancellable
+  subscription exists, a missing or wrong confirmation value re-renders the confirmation page
+  with `400` and calls no service, while without a cancellable subscription the response redirects
+  to the dashboard. The confirmation describes the current subscription and its POST acts on the
+  organization's current subscription at submission time, so a stale confirmation tab can cancel a
+  replacement subscription created after the page loaded. The continuation page validates the
+  pending same-origin state, while Stripe enforces the hosted session's own expiry.
 - `GET billing/pricing/` renders the pricing page with `<div id="billing-root" data-view="pricing">`.
 - `GET billing/purchase/success/` and `GET billing/purchase/cancel/` render purchase return
   pages.
@@ -218,6 +241,9 @@ module's paths are:
 | `quickscale_billing:subscription_cancel_current` | `billing/api/subscription/cancel/` | Schedule period-end cancellation |
 | `quickscale_billing:portal_session` | `billing/api/portal/` | Stripe billing portal session |
 | `quickscale_billing:dashboard` | `billing/dashboard/` | Billing dashboard page |
+| `quickscale_billing:dashboard_portal` | `billing/dashboard/portal/` | Create the Stripe billing portal session |
+| `quickscale_billing:dashboard_portal_continue` | `billing/dashboard/portal/continue/` | Link to the hosted Stripe billing portal |
+| `quickscale_billing:dashboard_cancel` | `billing/dashboard/cancel/` | Confirm subscription cancellation |
 | `quickscale_billing:pricing_page` | `billing/pricing/` | Pricing page |
 | `quickscale_billing:purchase_success` | `billing/purchase/success/` | Purchase return (success) |
 | `quickscale_billing:purchase_cancel` | `billing/purchase/cancel/` | Purchase return (cancel) |

@@ -2873,6 +2873,24 @@ steps:
     title: "Adopt single-owner Auth account routes"
     adoption_steps:
       - "Update the embedded auth module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: direct django-allauth owns its account routes under `accounts/` and the Auth module URLconf owns only QuickScale's profile routes under the `quickscale_auth` namespace, so no account path is mounted twice and the documented global and QuickScale reverse names stay unchanged. The check reads the shipped auth URLconf, so a stale embedded copy with the nested allauth include leaves the step outstanding. No project-side file edit is needed and no data migration runs."
+
+  - id: billing-dashboard-subscription-actions
+    class: manual
+    content_check:
+      requires_modules: [billing]
+      targets:
+        - path: "modules/billing/src/quickscale_modules_billing/templates/quickscale_billing/dashboard.html"
+          contains: "portal_action_url"
+        - path: "modules/billing/src/quickscale_modules_billing/templates/quickscale_billing/portal_continue.html"
+          contains: "portal_url"
+        - path: "modules/billing/src/quickscale_modules_billing/templates/quickscale_billing/subscription_cancel_confirm.html"
+          contains: "confirmation_value"
+        - path: "modules/billing/src/quickscale_modules_billing/views.py"
+          contains: "BillingPortalActionView"
+    minimum: "0.91.0"
+    title: "Adopt the Billing dashboard subscription actions"
+    adoption_steps:
+      - "Update the embedded billing module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the billing dashboard's portal control now posts to the module-owned `billing/dashboard/portal/` action, stores the hosted URL in the session and redirects to the same-origin `billing/dashboard/portal/continue/` page whose explicit link opens the Stripe billing portal session, because the generated policy restricts form submissions to the same origin — the continuation page handles missing, mismatched or unparseable pending state while Stripe enforces the hosted session's own expiry; its cancel control leads to the `billing/dashboard/cancel/` confirmation page whose POST carries the explicit confirmation value before scheduling cancellation at period end; both actions require the active organization's owner role, accept only CSRF-protected POST requests, share the `quickscale_billing_portal` throttle scope with the JSON endpoints and answer `429` with retry guidance when that budget is exhausted, and reuse the existing billing service flows. The check reads the shipped billing dashboard, continuation and confirmation templates and the billing views module, so a stale embedded copy leaves the step outstanding. Projects that override the billing dashboard, portal continuation or cancellation confirmation templates keep their own copies unless they adopt the shipped markup; the confirmation POST acts on the organization's current subscription at submission time, so a stale confirmation tab can cancel a replacement subscription, and no data migration runs."
   - id: backups-capture-outcome
     class: manual
     content_check:

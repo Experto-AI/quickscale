@@ -84,6 +84,12 @@ REST_FRAMEWORK = {
         "rest_framework.parsers.JSONParser",
     ],
     "EXCEPTION_HANDLER": "quickscale_core.runtime.conventions.exception_handler",
+    # Mirror the generated settings' billing throttle scopes so the HTML
+    # dashboard actions share the JSON endpoints' budget in this suite.
+    "DEFAULT_THROTTLE_RATES": {
+        "quickscale_billing_checkout": "30/hour",
+        "quickscale_billing_portal": "30/hour",
+    },
 }
 
 TEMPLATES = [

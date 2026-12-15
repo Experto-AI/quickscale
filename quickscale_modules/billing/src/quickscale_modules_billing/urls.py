@@ -10,6 +10,8 @@ from django.urls import path
 
 from quickscale_modules_billing.views import (
     BillingDashboardView,
+    BillingPortalActionView,
+    BillingPortalContinueView,
     BillingPortalReturnView,
     CancelSubscriptionView,
     CreditBalanceView,
@@ -23,12 +25,16 @@ from quickscale_modules_billing.views import (
     PurchaseSuccessView,
     StripePublishableKeyView,
     StripeWebhookView,
+    SubscriptionCancelConfirmView,
     SubscriptionCancelView,
     SubscriptionDetailView,
     SubscriptionSuccessView,
 )
 
 DASHBOARD_PATH = "dashboard/"
+DASHBOARD_CANCEL_PATH = "dashboard/cancel/"
+DASHBOARD_PORTAL_PATH = "dashboard/portal/"
+DASHBOARD_PORTAL_CONTINUE_PATH = "dashboard/portal/continue/"
 PURCHASE_SUCCESS_PATH = "purchase/success/"
 PURCHASE_CANCEL_PATH = "purchase/cancel/"
 PORTAL_RETURN_PATH = "portal/return/"
@@ -88,6 +94,21 @@ urlpatterns = [
         DASHBOARD_PATH,
         BillingDashboardView.as_view(),
         name="dashboard",
+    ),
+    path(
+        DASHBOARD_PORTAL_PATH,
+        BillingPortalActionView.as_view(),
+        name="dashboard_portal",
+    ),
+    path(
+        DASHBOARD_CANCEL_PATH,
+        SubscriptionCancelConfirmView.as_view(),
+        name="dashboard_cancel",
+    ),
+    path(
+        DASHBOARD_PORTAL_CONTINUE_PATH,
+        BillingPortalContinueView.as_view(),
+        name="dashboard_portal_continue",
     ),
     path(
         PORTAL_RETURN_PATH,
