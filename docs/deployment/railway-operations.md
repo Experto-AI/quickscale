@@ -120,8 +120,12 @@ Take and verify the post-purge capture with the existing capture workflow:
    refuses while a migration is unapplied, so run `./predeploy.sh` against that
    deployment first. Point the backup policy at the private remote store or a
    mounted volume: container disk is not durable.
-2. Read the returned snapshot report: `status` must be `ready`, and the
-   authoritative dump's `source_purge_history` must list the completed purge.
+2. Read the returned snapshot report: `status` must be `ready`, its `capture_outcome` must be
+   `full`, and the authoritative dump's `source_purge_history` must list the completed purge. A
+   `dump-only` outcome means the dump survived a failed full snapshot; the command prints its
+   identifiers and exits nonzero. `quickscale_backups_create --resume <snapshot_id>` retries only
+   an eligible snapshot: a damaged recorded media set or a missing original dump requires a fresh
+   capture, and treat the point as complete only after a `full` result.
 3. In the same shell, run `python manage.py quickscale_backups_validate
    <artifact_id>` while the captured file is still local, and keep the report
    with the recovery point. Locally, run the same two `manage.py` commands with
@@ -402,8 +406,12 @@ whole. Run the report for the safe stage and never paste raw child output into t
 ### Before the window: prove the rollback point
 
 1. Capture immediately before the window, or identify the latest verified artifact:
-   `python manage.py quickscale_backups_create --json`. Read `status: ready` and record the
-   `snapshot_id` and the authoritative dump's artifact ID, filename and SHA-256.
+   `python manage.py quickscale_backups_create --json`. Read `status: ready` and
+   `capture_outcome: full` and record the `snapshot_id` and the authoritative dump's artifact ID,
+   filename and SHA-256. A `dump-only` outcome exits nonzero while preserving the dump; retry with
+   `quickscale_backups_create --resume <snapshot_id>` only when the snapshot passes its resume
+   guards, otherwise start a fresh capture, and treat the point as a rollback only after a `full`
+   result.
 2. Validate the artifact while its local file is still present:
    `python manage.py quickscale_backups_validate <artifact_id>`. Keep the report with the change
    record.

@@ -251,6 +251,10 @@ __all__ = [
     "ShellCommandRunner",
     "safe_backup_failure_message",
     "safe_restore_failure_message",
+    "_CAPTURE_OUTCOME_DUMP_ONLY",
+    "_CAPTURE_OUTCOME_FAILED",
+    "_CAPTURE_OUTCOME_FULL",
+    "_sanitize_capture_report",
     # DR recovery surface
     "ArtifactLike",
     "BackupRestoreBlocked",

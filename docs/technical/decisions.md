@@ -375,7 +375,11 @@ path and SHA-256 checksum, or an explicit empty capture when the project has no 
 
 A format change MUST bump `manifest_version`. Version 1 artifacts stay database-only and MUST warn they carry
 no media. Capture MUST refuse while the database has an unapplied migration, so the recorded identity matches
-the dump. Restore MUST refuse a missing or unknown version, a manifest without project identity, any recorded
+the dump. A capture MUST report its outcome explicitly (a full snapshot, a preserved dump-only
+result, or a failure with no readable dump or without its artifact catalog row), and a capture
+command MUST exit nonzero when the requested full snapshot fails after its dump or a post-capture
+catalog write fails, preserving and reporting any readable dump with a safe failure stage and
+never raw exception text. Restore MUST refuse a missing or unknown version, a manifest without project identity, any recorded
 migration file absent or changed, and a newer installed migration unless the caller completes it through a fresh
 privileged command bound to the restored target, never elevating the serving connection, and MUST hold a restore
 lock for its whole run. A database restore MUST read the target's registered purge-history tables before it overwrites the database, MUST

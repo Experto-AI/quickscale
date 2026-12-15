@@ -23,6 +23,7 @@ from quickscale_cli.commands.dr_commands import (
     dr,
 )
 from quickscale_cli.utils.project_identity import ProjectIdentity
+from quickscale_core.runtime import SAFE_DR_ERROR_MARKER
 
 
 def _context(
@@ -117,6 +118,7 @@ def test_capture_local_route_outputs_snapshot_summary() -> None:
                 "snapshot_id": "snap-123",
                 "source_environment": "local",
                 "status": "ready",
+                "capture_outcome": "full",
                 "authoritative_dump": {"filename": "db.dump"},
             },
         ),
@@ -128,6 +130,8 @@ def test_capture_local_route_outputs_snapshot_summary() -> None:
 
     assert result.exit_code == 0
     assert "Snapshot id: snap-123" in result.output
+    assert "Snapshot status: ready" in result.output
+    assert "Capture outcome: full" in result.output
     assert "Database artifact: db.dump" in result.output
 
 
@@ -146,6 +150,7 @@ def test_capture_outputs_json_snapshot_payload() -> None:
                 "snapshot_id": "snap-123",
                 "source_environment": "local",
                 "status": "ready",
+                "capture_outcome": "full",
                 "authoritative_dump": {"filename": "db.dump"},
             },
         ),
@@ -162,6 +167,7 @@ def test_capture_outputs_json_snapshot_payload() -> None:
             "snapshot_id": "snap-123",
             "source_environment": "local",
             "status": "ready",
+            "capture_outcome": "full",
             "authoritative_dump": {"filename": "db.dump"},
         },
     }
@@ -182,6 +188,7 @@ def test_capture_resume_forwards_snapshot_id() -> None:
                 "snapshot_id": "snap-123",
                 "source_environment": "local",
                 "status": "ready",
+                "capture_outcome": "full",
                 "authoritative_dump": {"filename": "db.dump"},
             },
         ) as mocked_capture,
@@ -202,6 +209,259 @@ def test_capture_resume_forwards_snapshot_id() -> None:
         context,
         resume_snapshot_id="snap-123",
     )
+
+
+def test_capture_dump_only_reports_failure_and_keeps_dump_details() -> None:
+    runner = CliRunner()
+    context = _context()
+    report = {
+        "snapshot_id": "snap-123",
+        "source_environment": "local",
+        "status": "failed",
+        "capture_outcome": "dump-only",
+        "capture_failure": (
+            "media-sync-manifest.json failed; raw diagnostics are withheld. Run "
+            "the documented read-only checks for the diagnosis."
+        ),
+        "failure_note": (
+            "snapshot sidecar capture failed: media-sync-manifest.json: "
+            "private-provider-sentinel"
+        ),
+        "children": {
+            "database": {"status": "ready", "error": "nested-provider-sentinel"},
+        },
+        "authoritative_dump": {
+            "filename": "db.dump",
+            "artifact_id": 42,
+            "local_path": "/tmp/db.dump",
+        },
+    }
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._capture_snapshot_report",
+            return_value=report,
+        ),
+    ):
+        result = runner.invoke(
+            dr,
+            ["capture", "--route", "local-to-railway-develop"],
+        )
+
+    assert result.exit_code == 1
+    assert "Snapshot id: snap-123" in result.output
+    assert "Snapshot status: failed" in result.output
+    assert "Capture outcome: dump-only" in result.output
+    assert "Database artifact: db.dump" in result.output
+    assert (
+        "Snapshot warning: media-sync-manifest.json failed; raw diagnostics are "
+        "withheld. Run the documented read-only checks for the diagnosis."
+        in result.output
+    )
+    assert "private-provider-sentinel" not in result.output
+    assert "nested-provider-sentinel" not in result.output
+
+
+def test_capture_dump_only_json_prints_payload_and_fails() -> None:
+    runner = CliRunner()
+    context = _context()
+    report = {
+        "snapshot_id": "snap-123",
+        "source_environment": "local",
+        "status": "failed",
+        "capture_outcome": "dump-only",
+        "capture_failure": (
+            "snapshot capture did not complete; raw diagnostics are withheld."
+        ),
+        "failure_note": "raw json provider sentinel",
+        "children": {
+            "database": {"status": "ready", "error": "nested-json-sentinel"},
+        },
+        "full_backup": {
+            "status": "incomplete",
+            "completeness": {
+                "status": "incomplete",
+                "issues": ["raw completeness filename sentinel"],
+            },
+            "provenance": {
+                "status": "inconsistent",
+                "issues": ["raw provenance exception sentinel"],
+            },
+        },
+        "authoritative_dump": {
+            "filename": "db.dump",
+            "artifact_id": 43,
+            "local_path": "/tmp/db.dump",
+        },
+    }
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._capture_snapshot_report",
+            return_value=report,
+        ),
+    ):
+        result = runner.invoke(
+            dr,
+            ["capture", "--route", "local-to-railway-develop", "--json"],
+        )
+
+    assert result.exit_code == 1
+    payload = json.loads(result.output)
+    assert payload["route"] == "local-to-railway-develop"
+    assert payload["snapshot"]["capture_outcome"] == "dump-only"
+    assert payload["snapshot"]["authoritative_dump"] == report["authoritative_dump"]
+    assert payload["snapshot"]["failure_note"] == (
+        "snapshot capture did not complete; raw diagnostics are withheld."
+    )
+    assert payload["snapshot"]["children"]["database"]["error"] == (
+        "raw diagnostics are withheld."
+    )
+    assert payload["snapshot"]["full_backup"]["completeness"]["issues"] == [
+        "raw diagnostics are withheld (1 issue(s))"
+    ]
+    assert payload["snapshot"]["full_backup"]["provenance"]["issues"] == [
+        "raw diagnostics are withheld (1 issue(s))"
+    ]
+    assert "raw json provider sentinel" not in result.output
+    assert "nested-json-sentinel" not in result.output
+    assert "raw completeness filename sentinel" not in result.output
+    assert "raw provenance exception sentinel" not in result.output
+
+
+def test_capture_failed_outcome_reports_dump_path_and_exits_nonzero() -> None:
+    runner = CliRunner()
+    context = _context()
+    report = {
+        "snapshot_id": "snap-failed",
+        "source_environment": "local",
+        "status": "failed",
+        "capture_outcome": "failed",
+        "capture_failure": (
+            "database dump catalog write failed; raw diagnostics are withheld. "
+            "Run the documented read-only checks for the diagnosis."
+        ),
+        "authoritative_dump": {
+            "filename": "db.dump",
+            "local_path": "/tmp/db.dump",
+            "status": "unrecorded",
+        },
+    }
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._capture_snapshot_report",
+            return_value=report,
+        ),
+    ):
+        result = runner.invoke(
+            dr,
+            ["capture", "--route", "local-to-railway-develop"],
+        )
+
+    assert result.exit_code == 1
+    assert "Snapshot id: snap-failed" in result.output
+    assert "Capture outcome: failed" in result.output
+    assert "Database artifact: db.dump" in result.output
+    assert "Local path: /tmp/db.dump" in result.output
+    assert "database dump catalog write failed" in result.output
+
+
+def test_capture_full_outcome_with_post_capture_failure_exits_nonzero() -> None:
+    runner = CliRunner()
+    context = _context()
+    report = {
+        "snapshot_id": "snap-ready",
+        "source_environment": "local",
+        "status": "ready",
+        "capture_outcome": "full",
+        "capture_failure": (
+            "snapshot capture state persistence failed; raw diagnostics are "
+            "withheld. Run the documented read-only checks for the diagnosis."
+        ),
+        "authoritative_dump": {
+            "filename": "db.dump",
+            "artifact_id": 45,
+            "local_path": "/tmp/db.dump",
+        },
+    }
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._capture_snapshot_report",
+            return_value=report,
+        ),
+    ):
+        result = runner.invoke(
+            dr,
+            ["capture", "--route", "local-to-railway-develop"],
+        )
+
+    assert result.exit_code == 1
+    assert "Snapshot status: ready" in result.output
+    assert "Capture outcome: full" in result.output
+    assert "Snapshot warning: snapshot capture state persistence failed" in (
+        result.output
+    )
+
+
+def test_capture_malformed_failure_frame_with_full_outcome_exits_nonzero() -> None:
+    runner = CliRunner()
+    context = _context()
+    frame = SAFE_DR_ERROR_MARKER + json.dumps(
+        {
+            "message": "safe failure message",
+            "report": {
+                "capture_outcome": "full",
+                "snapshot_id": "snap-malformed",
+            },
+        }
+    )
+    completed = Mock(
+        returncode=1,
+        stdout="",
+        stderr=f"CommandError: {frame}",
+    )
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter.subprocess.run",
+            return_value=completed,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._project_manager"
+            ".get_backend_container_name",
+            return_value="backend",
+        ),
+    ):
+        result = runner.invoke(
+            dr,
+            ["capture", "--route", "local-to-railway-develop", "--json"],
+        )
+
+    assert result.exit_code == 1
+    assert "raw diagnostics are withheld" in result.output
+    assert "snap-malformed" not in result.output
 
 
 def test_plan_records_verification_and_shows_manual_actions() -> None:
@@ -2086,6 +2346,7 @@ def test_build_route_report_and_echo_helpers_render_optional_fields(
             "snapshot_id": "snap-123",
             "source_environment": "railway-develop",
             "status": "ready",
+            "capture_outcome": "full",
             "authoritative_dump": {"filename": "db.dump"},
         },
     )
@@ -2168,6 +2429,7 @@ def test_build_route_report_and_echo_helpers_render_optional_fields(
         },
     }
     assert "Source service: myapp-develop" in captured
+    assert "Capture outcome: full" in captured
     assert "Rollback pin expires at: 2026-04-06T18:00:00+00:00" in captured
     assert "No plan or execute records are stored for this route yet." in captured
 

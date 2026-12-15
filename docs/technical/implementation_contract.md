@@ -199,7 +199,7 @@ The development wrappers apply the exit contract as follows:
 - `quickscale deploy railway --project-name <name>` - Specify the Railway project name.
 
 **Disaster Recovery & Promotion Commands:**
-- `quickscale dr capture` - Capture and store a route snapshot.
+- `quickscale dr capture` - Capture and store a route snapshot. The capture report carries `capture_outcome` `full` for a complete snapshot, `dump-only` when a readable local database dump survived a failed full snapshot, or `failed` when no readable dump remains or the artifact catalog row could not be written; a readable dump left without its catalog row is reported with its filename and path and no artifact id. A non-full outcome or a post-capture persistence failure prints the report with retained dump identifiers and a safe failure stage, then exits nonzero.
 - `quickscale dr plan` - Build and validate a stored route plan.
 - `quickscale dr execute` - Execute one or more recovery or promotion surfaces for a stored snapshot; a selected surface that ends `failed` or `partial` reports failure after the aggregated report is stored and printed, and a failed verification-report write reports failure without printing that report; completed surfaces and intentional skips remain successful.
 - `quickscale dr report` - Review stored plan and execute records for a route snapshot.

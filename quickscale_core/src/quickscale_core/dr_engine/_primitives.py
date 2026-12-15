@@ -79,8 +79,15 @@ _REQUIRED_SNAPSHOT_SIDECAR_FILENAMES = (
 _BACKUP_MANIFEST_VERSION: int = 2
 _BACKUP_MANIFEST_VERSION_WITH_MEDIA: int = 2
 _SUPPORTED_BACKUP_MANIFEST_VERSIONS: frozenset[int] = frozenset({1, 2})
+# One capture attempt ends in exactly one owned outcome: a complete full
+# snapshot, a preserved dump-only result after a failed full snapshot, or a
+# failure with no readable dump.
+_CAPTURE_OUTCOME_FULL = "full"
+_CAPTURE_OUTCOME_DUMP_ONLY = "dump-only"
+_CAPTURE_OUTCOME_FAILED = "failed"
 _PRIVATE_DIRECTORY_MODE: int = 0o700
 _PRIVATE_FILE_MODE: int = 0o600
+
 
 # ---------------------------------------------------------------------------
 # Error classes

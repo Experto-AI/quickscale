@@ -8,14 +8,73 @@ from django.core.management.base import BaseCommand, CommandError
 from quickscale_core.runtime import (
     ADAPTER_FUNCTIONS,
     BackupError,
+    _CAPTURE_OUTCOME_DUMP_ONLY,
+    _CAPTURE_OUTCOME_FULL,
+    _sanitize_capture_report,
     mark_maintenance_job,
     require_scheduled_module_enabled,
+)
+
+
+_WITHHELD_CAPTURE_FAILURE_SUMMARY = (
+    "Full snapshot capture failed; raw diagnostics are withheld. Run the "
+    "documented read-only checks for the diagnosis."
 )
 
 
 def _resolve_backup_trigger(options: dict[str, Any]) -> str:
     """Resolve the trigger provenance from the explicit option."""
     return str(options.get("trigger") or "manual")
+
+
+def _capture_action_label(outcome: str, *, resumed: bool) -> str:
+    """Return the operator-facing action label for one capture outcome."""
+    if outcome == _CAPTURE_OUTCOME_FULL:
+        return "Resumed backup" if resumed else "Created backup"
+    if outcome == _CAPTURE_OUTCOME_DUMP_ONLY:
+        return "Resumed dump-only backup" if resumed else "Created dump-only backup"
+    return "Failed backup"
+
+
+def _capture_failure_detail(report: dict[str, Any], outcome: str) -> str:
+    """Return the safe failure summary for a non-full capture outcome."""
+    failure_summary = str(report.get("capture_failure") or "").strip()
+    if failure_summary:
+        return failure_summary
+    if outcome == _CAPTURE_OUTCOME_FULL:
+        return ""
+    return _WITHHELD_CAPTURE_FAILURE_SUMMARY
+
+
+def _capture_failure_message(report: dict[str, Any], outcome: str) -> str:
+    """Return the command-error message after a failed capture result."""
+    auth_dump = report.get("authoritative_dump") or {}
+    if outcome == _CAPTURE_OUTCOME_FULL:
+        message = (
+            "Snapshot capture completed but post-capture persistence failed for "
+            f"snapshot '{report['snapshot_id']}' (status: '{report.get('status', '')}')."
+        )
+    elif outcome == _CAPTURE_OUTCOME_DUMP_ONLY:
+        message = (
+            f"Full snapshot capture failed for snapshot '{report['snapshot_id']}'; "
+            f"dump-only backup preserved '{auth_dump.get('filename', '')}' "
+            f"(artifact id {auth_dump.get('artifact_id', '')}, "
+            f"local path '{auth_dump.get('local_path', '')}')."
+        )
+    else:
+        message = (
+            f"Snapshot capture failed for snapshot '{report['snapshot_id']}' "
+            f"(outcome: {outcome})."
+        )
+        if auth_dump.get("filename"):
+            message += (
+                f" Dump path: '{auth_dump.get('filename', '')}' at "
+                f"'{auth_dump.get('local_path', '')}'."
+            )
+    failure_detail = _capture_failure_detail(report, outcome)
+    if failure_detail:
+        message += f" {failure_detail}"
+    return message
 
 
 def _write_capture_report(
@@ -30,20 +89,28 @@ def _write_capture_report(
         return
 
     auth_dump = report.get("authoritative_dump") or {}
-    action_label = "Resumed backup" if resume_snapshot_id else "Created backup"
-    command.stdout.write(
-        command.style.SUCCESS(f"{action_label} {auth_dump.get('filename', '')}")
+    outcome = str(report["capture_outcome"])
+    action_label = _capture_action_label(outcome, resumed=bool(resume_snapshot_id))
+    style = (
+        command.style.SUCCESS
+        if outcome == _CAPTURE_OUTCOME_FULL
+        else command.style.WARNING
     )
-    command.stdout.write(f"Artifact id: {auth_dump.get('artifact_id', '')}")
+    command.stdout.write(style(f"{action_label} {auth_dump.get('filename', '')}"))
+    artifact_id = auth_dump.get("artifact_id")
+    if artifact_id not in (None, ""):
+        command.stdout.write(f"Artifact id: {artifact_id}")
     command.stdout.write(f"Snapshot id: {report['snapshot_id']}")
     command.stdout.write(f"Snapshot status: {report['status']}")
+    command.stdout.write(f"Capture outcome: {outcome}")
     command.stdout.write(f"Snapshot root: {report['local_root_path']}")
     command.stdout.write(f"Local path: {auth_dump.get('local_path', '')}")
     if auth_dump.get("remote_key"):
         command.stdout.write(f"Remote key: {auth_dump['remote_key']}")
-    if report["failure_note"]:
+    failure_detail = _capture_failure_detail(report, outcome)
+    if failure_detail:
         command.stdout.write(
-            command.style.WARNING(f"Snapshot warning: {report['failure_note']}")
+            command.style.WARNING(f"Snapshot warning: {failure_detail}")
         )
 
 
@@ -92,9 +159,20 @@ class Command(BaseCommand):
         except BackupError as exc:
             raise CommandError(str(exc)) from exc
 
+        outcome = str(report.get("capture_outcome") or "").strip()
+        if not outcome:
+            raise CommandError(
+                "Snapshot capture report is missing its capture_outcome."
+            )
+        report = _sanitize_capture_report(report)
         _write_capture_report(
             self,
             report,
             resume_snapshot_id,
             bool(options["as_json"]),
         )
+        if (
+            outcome != _CAPTURE_OUTCOME_FULL
+            or str(report.get("capture_failure") or "").strip()
+        ):
+            raise CommandError(_capture_failure_message(report, outcome))

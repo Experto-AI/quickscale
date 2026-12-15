@@ -41,6 +41,7 @@ from quickscale_cli.commands._dr_context import (
     DrRouteSpec as DrRouteSpec,
 )
 import quickscale_cli.commands.dr_output as _dr_output
+from quickscale_core.dr_engine._capture_outcome import _sanitize_capture_report
 import quickscale_core.dr_engine._primitives as _primitives
 from quickscale_core.dr_engine._safe_failures import (
     safe_backup_failure_message,
@@ -101,12 +102,23 @@ def capture(
         context,
         resume_snapshot_id=str(resume_snapshot_id or "").strip() or None,
     )
+    outcome = str(snapshot_report.get("capture_outcome") or "").strip()
+    if not outcome:
+        raise click.ClickException(
+            "Snapshot capture report is missing its capture_outcome."
+        )
+    snapshot_report = _sanitize_capture_report(snapshot_report)
     if as_json:
         _dr_report._echo_json(
             {"route": context.route.label, "snapshot": snapshot_report}
         )
-        return
-    _dr_output._echo_capture_summary(context, snapshot_report)
+    else:
+        _dr_output._echo_capture_summary(context, snapshot_report)
+    if (
+        outcome != _primitives._CAPTURE_OUTCOME_FULL
+        or str(snapshot_report.get("capture_failure") or "").strip()
+    ):
+        raise click.exceptions.Exit(1)
 
 
 @dr.command()
