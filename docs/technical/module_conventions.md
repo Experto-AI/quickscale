@@ -165,7 +165,7 @@ not by a manifest key: a layer-defining key would have no runtime consumer and w
 - ✅ Within a layer, imports go one way only; no cycles. `orgs` does not import `auth`: auth owns the
   single allauth adapter and collects post-login redirects that orgs declares as a capability.
 - ✅ Upward needs use a capability (rule 4): billing declares account-deletion handlers that auth
-  collects; social declares org-scoped cache keys that orgs' purge collects.
+  collects; social declares its organization-cache invalidation hook that orgs' purge collects.
 - ✅ Core never names a module's settings: backups reads its own settings and passes a policy to
   the `dr_engine` call.
 - ✅ The layer order covers references by name as well as imports (rule 34).

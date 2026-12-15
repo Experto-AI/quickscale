@@ -39,7 +39,7 @@ write them to the generated settings, and `quickscale.yml` carries the desired v
 | `layout_variant` | string | `list` | `QS_SOCIAL_LAYOUT_VARIANT` | Default link-tree presentation variant: `list`, `cards`, or `grid`. |
 | `embeds_enabled` | boolean | `true` | `QS_SOCIAL_EMBEDS_ENABLED` | Enable the public embed gallery surface at the fixed `/social/embeds` route. |
 | `provider_allowlist` | list | `["facebook", "instagram", "linkedin", "tiktok", "x", "youtube"]` | `QS_SOCIAL_PROVIDER_ALLOWLIST` | Allowlisted social providers for curated links and embeds. Embed-capable providers are TikTok and YouTube. |
-| `cache_ttl_seconds` | integer | `300` | `QS_SOCIAL_CACHE_TTL_SECONDS` | Cache TTL in seconds for normalized social payloads and provider lookups. |
+| `cache_ttl_seconds` | integer | `300` | `QS_SOCIAL_CACHE_TTL_SECONDS` | Read-expiry TTL in seconds for cached social payloads and provider lookups. |
 | `links_per_page` | integer | `24` | `QS_SOCIAL_LINKS_PER_PAGE` | Maximum number of curated links exposed through the fixed `/social` surface. |
 | `embeds_per_page` | integer | `12` | `QS_SOCIAL_EMBEDS_PER_PAGE` | Maximum number of curated embeds exposed through the fixed `/social/embeds` surface. |
 
@@ -77,12 +77,29 @@ Services (`quickscale_modules_social.services`):
   embed-capability-filtered and capped.
 - `build_social_link_tree_payload()` and `build_social_embeds_payload()` build the JSON payloads
   the public pages and integration endpoints serve.
-- `organization_cache_keys(organization_id)` returns the module's organization-scoped cache keys;
-  the orgs purge collects it through the `organization_cache_keys` AppConfig capability and clears
-  every key without knowing their shapes.
-- Payloads are cached under `quickscale_social:` keys, partitioned per organization, with the
-  configured TTL; save, delete and admin bulk delete invalidate the bare and affected organization
-  keys.
+- `organization_cache_keys(organization_id)` returns the module's bare and organization-scoped
+  links/embeds cache keys for its invalidation helper and callers. Social owns purge invalidation
+  through its declared `organization_cache_invalidation_hooks()`, which deletes the bare and
+  organization partitions under the partition locks so purge serializes with concurrent fills;
+  Social does not declare the generic unlocked `organization_cache_keys` capability because that
+  clear would race the locked hook on database-cache rows.
+- Payloads are cached under `quickscale_social:` keys partitioned per organization. Each partition
+  holds one non-expiring entry (`timeout=None`) shaped
+  `{"generation": "<uuid4 hex>", "issued_at": <epoch seconds>, "records": [...]}`; the configured
+  `QS_SOCIAL_CACHE_TTL_SECONDS` is enforced on read from `issued_at`, so an expired, legacy or
+  corrupt entry is a miss and is replaced under the lock.
+- Cache mutations run under transaction-scoped PostgreSQL advisory locks (`pg_advisory_xact_lock`
+  over sorted partition keys inside `transaction.atomic()`), so a fill store and an invalidation
+  delete are ordered at commit and a stale fill cannot publish after a withdrawal invalidation.
+  Each fill locks both surface partitions of its current organization context, so composing both
+  public readers in one transaction cannot form a lock cycle with a purge or invalidation; when
+  Django's database cache is the configured backend, a Social-wide mutation lock is taken first so
+  participating Social mutations serialize with its table-wide cull; arbitrary non-Social writers
+  to the shared cache table are outside that lock.
+  Model saves, deletes and admin bulk deletes register one `transaction.on_commit` invalidation for
+  the deduped bare and affected organization partitions; a rolled-back write leaves entries intact.
+  The crash window between a database commit and its post-commit cache rotation with no later write
+  to that partition is bounded by the cache TTL because reads reject entries older than the TTL.
 
 Link-tree payload shape:
 
@@ -184,8 +201,8 @@ This module ships no management commands.
   scope.
 - Runtime configuration remains in generated settings and `quickscale.yml`; the database stores
   curated records and embed-resolution metadata, not a second mutable config surface.
-- Social payloads are cached with the configured TTL, and unchanged embeds do not blindly
-  re-resolve on every save.
+- Social payloads keep one generation-stamped cache entry per partition with read-time TTL
+  expiry, and unchanged embeds do not blindly re-resolve on every save.
 - Unresolved embeds do not crash page rendering: the public payload exposes explicit resolution
   state and error details, and the server-rendered gallery (or an older adopted React template)
   falls back cleanly.

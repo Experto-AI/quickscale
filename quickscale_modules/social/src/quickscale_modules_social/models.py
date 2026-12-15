@@ -5,12 +5,12 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models, transaction
 from django.utils import timezone
 
+from quickscale_modules_social import _cache
 from quickscale_modules_social._contracts import (
     _EMBED_PROVIDER_UNSUPPORTED_MESSAGE,
     SOCIAL_EMBEDS_CACHE_KEY,
@@ -133,19 +133,6 @@ class BaseSocialItem(TenantModel):
     def _prepare_for_save(self, update_fields: set[str] | None = None) -> None:
         return None
 
-    @staticmethod
-    def _org_cache_keys(
-        base_keys: tuple[str, ...],
-        org_id: object,
-    ) -> list[str]:
-        """Build org-scoped cache key variants for a given org ID."""
-        keys: list[str] = []
-        for base_key in base_keys:
-            keys.append(base_key)
-            if org_id is not None:
-                keys.append(f"{base_key}:org:{org_id}")
-        return keys
-
     def _extend_update_fields(self, update_fields: set[str]) -> set[str]:
         """Return a write set that also carries derived fields of saved inputs."""
         derived_fields: set[str] = set()
@@ -161,19 +148,17 @@ class BaseSocialItem(TenantModel):
         """Purge this model's cache partitions for *organization_ids* on commit.
 
         Callers capture the affected organizations before their rows disappear.
-        Registration after the write keeps a failed write from clearing a live
-        entry, and ``transaction.on_commit`` discards the purge if the
-        surrounding transaction rolls back.
+        The deduped bare and affected-org partitions are computed eagerly, then
+        one commit callback deletes them under their sorted partition locks;
+        ``transaction.on_commit`` discards the purge if the surrounding
+        transaction rolls back, and cache or lock errors propagate as before.
         """
-        keys: list[str] = []
-        seen: set[object] = set()
-        for organization_id in organization_ids:
-            if organization_id in seen:
-                continue
-            seen.add(organization_id)
-            keys.extend(cls._org_cache_keys(cls.cache_keys, organization_id))
-        if keys:
-            transaction.on_commit(lambda: cache.delete_many(keys))
+        partitions = _cache.organization_partitions(
+            cls.cache_keys,
+            organization_ids,
+        )
+        if partitions:
+            transaction.on_commit(lambda: _cache.invalidate_partitions(partitions))
 
     def save(self, *args: Any, **kwargs: Any) -> None:
         """Save the item, keeping derived values current on partial saves.
