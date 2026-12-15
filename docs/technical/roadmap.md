@@ -242,12 +242,12 @@ Track 1: — ► — ► QST27 → SA571 … QST19
 Track 2: — ► — ► SA564 → SA617 … SA628
 Track 3: — ► — ► SA523 → SA525 … SA447
 Track 4: — ► — ► SA541 → SA567 … SA629
-Next ready work: SA564 (Track 2), SA541 (Track 4)
+Next ready work: QST27 (Track 1), SA564 (Track 2), SA541 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST27 | in progress in `quickscale-wt-track1` (dirty tree) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
+| 1 | QST27 | yes: no open dependency | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
 | 2 | SA564 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA523 | in progress in `quickscale-wt-track3` (4 commits ahead) | yes: resume note 28ae8e6f575799eb0b19324209f0030f7eab201b | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
 | 4 | SA541 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
