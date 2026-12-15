@@ -44,7 +44,7 @@ def _error_frame(message: str) -> str:
 
 def _capture_error_frame(message: str, report: dict[str, Any]) -> str:
     """Return one capture failure frame carrying the adapter-owned report."""
-    return SAFE_DR_ERROR_MARKER + json.dumps(
+    return SAFE_DR_ERROR_MARKER + json.dumps(  # type: ignore[no-any-return]
         {"message": message, "report": report},
         ensure_ascii=False,
         sort_keys=True,
