@@ -248,10 +248,10 @@ Next ready work: none ready
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA570 | in progress in `quickscale-wt-track1` (dirty tree) | yes: triage recorded 2026-12-15 | task tier + vintage gate | after a clean review of `ec3c59e00..HEAD`, serialized queue | — |
+| 1 | SA570 | in progress in `quickscale-wt-track1` (dirty tree) | yes: triage recorded 2026-12-15 | task tier + vintage gate | after a clean review of the tree against `1ff8ca1e6`, serialized queue | — |
 | 2 | SA536 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA523 | in progress in `quickscale-wt-track3` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 4 | SA540 | in progress in `quickscale-wt-track4` (dirty tree) | yes: triage recorded 2026-12-15 | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
+| 4 | SA540 | in progress in `quickscale-wt-track4` (5 commits ahead) | yes: triage recorded 2026-12-15 | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
 
 
 ### Audit integration and sizing
@@ -350,22 +350,40 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   overlapping finalizer text checks without admitting a stale release, including the kit step that
   witnesses only `*KIT_APPS`. Exercise older installed fixtures and idempotent status.
   **Audit** `upgrade-path-manual-ledger` arch `ui-contract-not-kit-surface-bound`. **Dependencies** none.
-  **Progress** checkpoint `8423c39f8b61b488bfa67c7b00d47fdb8229e975` on `wt-track1`, not merged, red: `make check-change T=quickscale_cli/tests/test_contract_witness_replacement.py` pre-existing base failures only (generator manifest parity 3, website-migration source versions 3, gate-suite environment/release-lane tests 2, Bandit B506 untouched `_remove_recovery.py`, website-migration smoke, quality 6 fail-column; focused tests 99 passed); two delivery cycles without a clean review round.
+  **Progress** checkpoint `8423c39f8b61b488bfa67c7b00d47fdb8229e975`, kept on local branch `sa570-checkpoint`; on 2026-12-15 `wt-track1` was reset to `v91` `1ff8ca1e6` with the checkpoint's SA570 changes staged (25 files) and the post-triage deletion in progress unstaged. Checkpoint red: `make check-change T=quickscale_cli/tests/test_contract_witness_replacement.py` pre-existing base failures only (generator manifest parity 3, website-migration source versions 3, gate-suite environment/release-lane tests 2, Bandit B506 untouched `_remove_recovery.py`, website-migration smoke, quality 6 fail-column; focused tests 99 passed); two delivery cycles without a clean review round.
   **Triage (2026-12-15, user):** dropped both apply-preflight criteria (explicit-wheelhouse root-range and same-filename byte-conflict refusal before preparation; implicit-wheelhouse kit fallback) by removing the dependency prediction instead of extending it. Over-prediction is safe: a refusing sync aborts with the apply-recovery resume pointer, and the post-write adoption gate stops a plain run before the destructive phase, recording nothing. A review finding that the preflight does not predict a sync refusal is not a closure criterion. The split-ref fixture note stays a deferred lead.
   **Closure criteria**
   - Both apply preflights pass `declared_manifest_dependencies` of the apply modules' shipped manifests, gated only by whether the run reaches dependency sync; delete the wheelhouse, root-pyproject and embedded-manifest prediction from `_context_contract.py` and the tests that pin it.
   - Controls: a kit step deferred and recorded after real sync with `QS_LOCAL_WHEELHOUSE` unset; a refusing explicit wheelhouse aborts with a resume pointer and records nothing.
-  **Resume** Read `git log -1 8423c39f8b61b488bfa67c7b00d47fdb8229e975` first. User triage recorded 2026-12-15; this is the one post-triage cycle. The next delivery reviews `ec3c59e0086121e2e2d549bda167dc29e2ea1d4d..HEAD` as one delta, checkpoint included. **Sizing** Tier 2-full; no split (checkpoint 25 files, 3,391 insertions/399 deletions; remaining work is a deletion in `_context_contract.py`, `apply_command.py` and `quickscale_cli/tests/test_contract_witness_replacement.py`); base sync merges `3e82f1204` (`v91` `ec3c59e00`, resolving append-only contract steps) and `6172f4083` (`v91` `3b672ef17` roadmap) stay in the branch; base `v91` is now `7eb9108d9` (includes QST21 tier targets, merged at the next delivery's step 3).
+  **Resume** Read `git log -1 8423c39f8b61b488bfa67c7b00d47fdb8229e975` first. User triage recorded 2026-12-15; this is the one post-triage cycle. The next delivery reviews the `wt-track1` tree (staged and unstaged) against `1ff8ca1e6` as one delta. **Sizing** Tier 2-full; no split (checkpoint 25 files, 3,391 insertions/399 deletions; remaining work is a deletion in `_context_contract.py`, `apply_command.py` and `quickscale_cli/tests/test_contract_witness_replacement.py`); base is `v91` `1ff8ca1e6`, so the earlier base-sync merges `3e82f1204` and `6172f4083` are no longer on the branch (they remain in `sa570-checkpoint`).
 
 - [ ] **QST27 — Bound contract steps to declared ownership zones. Tier 2-fast, Track 1.**
-  After release. **Problem** 166 of 224 contract steps are manual, often text checks on QuickScale
-  policy emitted into project-owned files (`{package}/settings/base.py`, launchers, embedded module
-  source). **Scope** A script over `project_contract.yml` classifies each active step as package,
-  seam, managed or project-owned and lists the policy-in-project-file steps with the seam that would
-  retire them. Land the ownership-zones decision in `decisions.md` (QuickScale-owned behavior lives in
-  packages; project-owned code is never checked; a seam has one check; no new manual step carries
-  QuickScale policy). No step is retired here. **Files** `scripts/contract_step_zones.py` (new),
-  `docs/technical/decisions.md`. **Dependencies** none.
+  After release. **Problem** 166 of 224 contract steps are manual, and 165 of those are `contains`
+  text checks, often on QuickScale policy emitted into project-owned files (`{package}/settings/`,
+  launchers, theme source) or on embedded module source. The
+  [count to watch](project_migration_procedure.md#7-count-to-watch) targets zero.
+  **Scope** Land the ownership-zones decision in `decisions.md`:
+  - QuickScale-owned behavior lives in an installed package and needs no step.
+  - QuickScale never rewrites project-owned code and checks it only where it wires a contract seam.
+  - A contract seam has one check. It is a package API call, a schema-validated `quickscale.yml` key,
+    a hash-tracked managed file or a marker-paired managed region (`project_blocks.py`). Name it
+    "contract seam" to keep it apart from the test seam of §Split-Facade Seams.
+  - A step checks that a seam exists, never the policy behind it. No new manual step carries
+    QuickScale policy, and none text-checks embedded module source.
+  - Embedded module trees (git-subtree copies) are QuickScale-owned and reach a project through
+    `quickscale update`. A real local edit is upstreamed (`quickscale push --module`) or
+    re-expressed in project-owned code, never kept as a divergent copy
+    ([module divergence rule](project_migration_procedure.md#1-binding-rules)).
+  - Theme scaffolding stays project-owned (§Themes — generator templates). Anything QuickScale
+    needs from it ships as a managed seam file, like `frontend/src/quickscaleSeam.d.ts`. Manual
+    theme adoption checks only the seam it wires.
+  - Link the decision from §Generated-File Ownership, which classifies emitted files by migration
+    path, not upgrade ownership.
+  **Script** A script over `project_contract.yml` classifies each active step as
+  package, contract seam, managed file or region, or project-owned, reports `informational` steps
+  apart, and lists each policy-in-project-file step with the seam that would retire it. No step is
+  retired here. **Files** `scripts/contract_step_zones.py` (new), `docs/technical/decisions.md`.
+  **Dependencies** none.
 
 - [ ] **SA571 — Validate adopted package proof against the effective pin. Tier 2-full, Track 1.**
   After release. **Ownership** package adoption classifier and status view. **Scope and acceptance**
