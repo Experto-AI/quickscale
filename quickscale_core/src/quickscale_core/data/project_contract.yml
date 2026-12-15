@@ -2918,3 +2918,16 @@ steps:
     title: "Adopt generation-bound Social cache fills and commit-aware invalidation"
     adoption_steps:
       - "Update the embedded social module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: public link-tree and embed payloads keep one generation-stamped non-expiring cache entry per organization partition with read-time TTL expiry, cache fills and invalidation deletes serialize under transaction-scoped PostgreSQL advisory locks (with a Social-wide mutation lock when Django's database cache is configured), and model save/delete/admin bulk-delete invalidation plus Social's own purge hook clear the deduplicated bare and affected-organization partitions on commit. The check reads the shipped social cache helper and app config, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
+  - id: auth-profile-scoped-save
+    class: manual
+    content_check:
+      requires_modules: [auth]
+      targets:
+        - path: "modules/auth/src/quickscale_modules_auth/forms.py"
+          contains: "if updated != 1:"
+        - path: "modules/auth/src/quickscale_modules_auth/_profile_views.py"
+          contains: "return self.form_invalid(form)"
+    minimum: "0.91.0"
+    title: "Adopt scoped Auth profile saves"
+    adoption_steps:
+      - "Update the embedded auth module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the profile edit form writes only its declared name fields through one active-account update and refuses a missing, deactivated or anonymized account with a non-field form error, so concurrent authoritative account changes are preserved. The check reads the shipped auth form and profile views, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."

@@ -12,7 +12,8 @@ from typing import Any
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.http import HttpResponse
+from django.core.exceptions import ValidationError
+from django.http import HttpResponse, HttpResponseRedirect
 from django.urls import reverse_lazy
 from django.views.generic import DetailView, UpdateView
 
@@ -52,6 +53,11 @@ class ProfileUpdateView(LoginRequiredMixin, UpdateView):
         return self.request.user
 
     def form_valid(self, form: Any) -> HttpResponse:
-        """Add success message after profile update"""
+        """Save the profile or re-render with the write refusal."""
+        try:
+            self.object = form.save()
+        except ValidationError as error:
+            form.add_error(None, error)
+            return self.form_invalid(form)
         messages.success(self.request, "Your profile has been updated successfully.")
-        return super().form_valid(form)
+        return HttpResponseRedirect(self.get_success_url())

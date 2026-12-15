@@ -156,7 +156,11 @@ The profile edit page deliberately does not edit the email address:
 django-allauth owns the login identity through its `EmailAddress` rows, so an
 address change goes through `accounts/email/` (add, verify, make primary,
 remove the old address).  Writing `User.email` from the profile form would
-leave the old verified address usable for login and password reset.
+leave the old verified address usable for login and password reset.  The form
+writes only its declared name fields through one scoped update and refuses the
+save when the account row is missing or deactivated, so a concurrent
+authoritative account change (password, email, username or deactivation) is
+preserved.
 
 ## Management commands
 
