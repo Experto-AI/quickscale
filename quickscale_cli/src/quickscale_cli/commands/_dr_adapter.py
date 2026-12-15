@@ -34,8 +34,20 @@ def _no_duplicate_members(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return dict(pairs)
 
 
-def _parse_failure_frame(raw: str) -> str | None:
-    """Return one complete v1 failure message, or ``None`` for any other shape."""
+class _CaptureFailureReport(click.ClickException):
+    """A capture failure carrying the adapter-owned structured report."""
+
+    def __init__(self, message: str, report: dict[str, Any]) -> None:
+        super().__init__(message)
+        self.report = report
+
+
+def _parse_failure_payload(
+    raw: str,
+    *,
+    allow_report: bool,
+) -> tuple[str, dict[str, Any] | None] | None:
+    """Return one complete v1 failure payload, or ``None`` for any other shape."""
     text = raw.strip()
     prefix = "CommandError: "
     if text.startswith(prefix):
@@ -47,12 +59,28 @@ def _parse_failure_frame(raw: str) -> str | None:
         payload = json.loads(frame, object_pairs_hook=_no_duplicate_members)
     except json.JSONDecodeError, ValueError:
         return None
-    if not isinstance(payload, dict) or set(payload) != {"message"}:
+    if not isinstance(payload, dict):
         return None
-    message = payload["message"]
+    message = payload.get("message")
     if not isinstance(message, str) or not message.strip():
         return None
-    return message.strip()
+    keys = set(payload)
+    if keys == {"message"}:
+        return message.strip(), None
+    if (
+        allow_report
+        and keys == {"message", "report"}
+        and isinstance(payload.get("report"), dict)
+        and str(payload["report"].get("capture_outcome", "")).strip() == "failed"
+    ):
+        return message.strip(), payload["report"]
+    return None
+
+
+def _parse_failure_frame(raw: str) -> str | None:
+    """Return one complete v1 failure message, or ``None`` for any other shape."""
+    parsed = _parse_failure_payload(raw, allow_report=False)
+    return parsed[0] if parsed is not None else None
 
 
 def _call_adapter(
@@ -106,8 +134,14 @@ def _call_adapter(
             "Run the documented read-only checks for the diagnosis."
         )
     raw_output = stderr or stdout
-    frame_message = _parse_failure_frame(raw_output)
-    if frame_message is not None:
+    frame_payload = _parse_failure_payload(
+        raw_output,
+        allow_report=function_name == "capture_snapshot",
+    )
+    if frame_payload is not None:
+        frame_message, failure_report = frame_payload
+        if failure_report is not None:
+            raise _CaptureFailureReport(frame_message, failure_report)
         raise click.ClickException(frame_message)
     if _DOCKER_TRANSPORT_PATTERN.fullmatch(raw_output):
         raise click.ClickException(
@@ -137,11 +171,14 @@ def _capture_snapshot_report(
     *,
     resume_snapshot_id: str | None = None,
 ) -> dict[str, Any]:
-    return _call_adapter(
-        "capture_snapshot",
-        trigger="manual",
-        resume_snapshot_id=resume_snapshot_id,
-    )
+    try:
+        return _call_adapter(
+            "capture_snapshot",
+            trigger="manual",
+            resume_snapshot_id=resume_snapshot_id,
+        )
+    except _CaptureFailureReport as failure:
+        return failure.report
 
 
 def _record_verification(

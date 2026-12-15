@@ -20,8 +20,18 @@ def _echo_capture_summary(
     if context.source_service:
         click.echo(f"Source service: {context.source_service}")
     click.echo(f"Snapshot status: {snapshot_report['status']}")
+    click.echo(f"Capture outcome: {snapshot_report['capture_outcome']}")
     authoritative_dump = snapshot_report.get("authoritative_dump") or {}
     click.echo(f"Database artifact: {authoritative_dump.get('filename', 'unknown')}")
+    click.echo(f"Local path: {authoritative_dump.get('local_path', '')}")
+    failure_summary = str(snapshot_report.get("capture_failure") or "").strip()
+    if not failure_summary and snapshot_report.get("capture_outcome") != "full":
+        failure_summary = (
+            "Full snapshot capture failed; raw diagnostics are withheld. Run the "
+            "documented read-only checks for the diagnosis."
+        )
+    if failure_summary:
+        click.echo(f"Snapshot warning: {failure_summary}")
 
 
 def _echo_surface_warnings(surface_payload: Any) -> None:

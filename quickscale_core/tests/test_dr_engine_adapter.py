@@ -896,7 +896,407 @@ class TestExecuteDatabaseRestore:
 
 
 class TestCaptureSnapshot:
-    """capture_snapshot — error paths."""
+    """capture_snapshot — outcomes and error paths."""
+
+    @staticmethod
+    def _database_completeness(
+        *, local_available: bool = True, remote_available: bool = False
+    ) -> dict[str, object]:
+        return {
+            "status": "ready",
+            "local_available": local_available,
+            "remote_available": remote_available,
+        }
+
+    def test_reports_full_capture_outcome_for_a_complete_snapshot(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        mock_orch, _, _ = _mock_orch_and_backups
+        snapshot = SimpleNamespace(status="ready")
+        mock_orch.create_backup.return_value = SimpleNamespace(
+            authoritative_snapshot=snapshot
+        )
+        mock_orch.build_backup_snapshot_report.return_value = {
+            "status": "ready",
+            "full_backup": {
+                "status": "complete",
+                "completeness": {"database": self._database_completeness()},
+            },
+            "authoritative_dump": {
+                "status": "ready",
+                "filename": "db.dump",
+                "local_path": "/tmp/db.dump",
+            },
+        }
+
+        result = capture_snapshot(trigger="scheduled")
+
+        assert result["capture_outcome"] == "full"
+        assert result["capture_failure"] == ""
+        mock_orch.build_backup_snapshot_report.assert_called_once_with(snapshot)
+        mock_orch.create_backup.assert_called_once_with(
+            trigger="scheduled", resume_snapshot_id=None
+        )
+
+    def test_reports_dump_only_capture_outcome_when_full_snapshot_fails(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        mock_orch, _, _ = _mock_orch_and_backups
+        snapshot = SimpleNamespace(status="failed")
+        mock_orch.create_backup.return_value = SimpleNamespace(
+            authoritative_snapshot=snapshot
+        )
+        mock_orch.build_backup_snapshot_report.return_value = {
+            "status": "failed",
+            "failure_note": "raw storage provider sentinel detail",
+            "full_backup": {
+                "status": "incomplete",
+                "completeness": {"database": self._database_completeness()},
+            },
+            "sidecar_summary": {
+                "media-sync-manifest.json": {"status": "failed"},
+                "release-metadata.json": {"status": "ready"},
+            },
+            "authoritative_dump": {
+                "status": "ready",
+                "filename": "db.dump",
+                "local_path": "/tmp/db.dump",
+            },
+        }
+
+        result = capture_snapshot(trigger="scheduled")
+
+        assert result["capture_outcome"] == "dump-only"
+        assert result["status"] == "failed"
+        assert "media-sync-manifest.json failed" in result["capture_failure"]
+        assert "raw storage provider sentinel detail" not in result["capture_failure"]
+        assert "raw diagnostics are withheld" in result["capture_failure"]
+
+    def test_reports_failed_capture_outcome_when_dump_bytes_are_gone(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        mock_orch, _, _ = _mock_orch_and_backups
+        snapshot = SimpleNamespace(status="failed")
+        mock_orch.create_backup.return_value = SimpleNamespace(
+            authoritative_snapshot=snapshot
+        )
+        mock_orch.build_backup_snapshot_report.return_value = {
+            "status": "failed",
+            "full_backup": {
+                "status": "incomplete",
+                "completeness": {
+                    "database": self._database_completeness(
+                        local_available=False, remote_available=False
+                    )
+                },
+            },
+            "authoritative_dump": {
+                "status": "ready",
+                "filename": "db.dump",
+                "local_path": "/tmp/db.dump",
+            },
+        }
+
+        result = capture_snapshot(trigger="scheduled")
+
+        assert result["capture_outcome"] == "failed"
+
+    def test_reports_failed_outcome_when_dump_validation_rejects_local_copy(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        from quickscale_core.dr_engine._capture_outcome import (
+            _attach_capture_snapshot,
+            _mark_capture_dump_unusable,
+        )
+
+        mock_orch, _, _ = _mock_orch_and_backups
+        snapshot = SimpleNamespace(status="ready")
+        error = _mark_capture_dump_unusable(
+            _attach_capture_snapshot(BackupError("checksum mismatch"), snapshot)
+        )
+        mock_orch.create_backup.side_effect = error
+        mock_orch.build_backup_snapshot_report.return_value = {
+            "status": "ready",
+            "full_backup": {
+                "status": "complete",
+                "completeness": {"database": self._database_completeness()},
+            },
+            "authoritative_dump": {
+                "status": "ready",
+                "filename": "db.dump",
+                "local_path": "/tmp/db.dump",
+            },
+        }
+
+        result = capture_snapshot(trigger="scheduled")
+
+        assert result["capture_outcome"] == "failed"
+        assert "captured database dump failed validation" in result["capture_failure"]
+
+    def test_exception_carried_ready_report_is_not_presented_as_committed(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        from quickscale_core.dr_engine._capture_outcome import _attach_capture_snapshot
+
+        mock_orch, _, _ = _mock_orch_and_backups
+        snapshot = SimpleNamespace(status="ready")
+        mock_orch.create_backup.side_effect = _attach_capture_snapshot(
+            BackupError("catalog write failed"), snapshot
+        )
+        mock_orch.build_backup_snapshot_report.return_value = {
+            "status": "ready",
+            "full_backup": {
+                "status": "complete",
+                "completeness": {
+                    "status": "complete",
+                    "database": self._database_completeness(),
+                    "issues": [],
+                },
+            },
+            "authoritative_dump": {
+                "status": "ready",
+                "filename": "db.dump",
+                "local_path": "/tmp/db.dump",
+            },
+        }
+
+        result = capture_snapshot(trigger="scheduled")
+
+        assert result["capture_outcome"] == "dump-only"
+        assert result["status"] == "failed"
+        assert result["full_backup"]["status"] == "incomplete"
+        assert result["full_backup"]["completeness"]["status"] == "incomplete"
+        assert result["authoritative_dump"]["filename"] == "db.dump"
+        assert "raw diagnostics are withheld" in result["capture_failure"]
+
+    def test_committed_ready_capture_keeps_ready_state_with_safe_failure_stage(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        from quickscale_core.dr_engine._capture_outcome import _attach_capture_snapshot
+
+        mock_orch, _, _ = _mock_orch_and_backups
+        snapshot = SimpleNamespace(status="ready", _capture_ready_committed=True)
+        error = BackupError("post-ready metadata write failed")
+        error._capture_state_failure = True  # type: ignore[attr-defined]
+        mock_orch.create_backup.side_effect = _attach_capture_snapshot(
+            error,
+            snapshot,
+        )
+        mock_orch.build_backup_snapshot_report.return_value = {
+            "status": "ready",
+            "full_backup": {
+                "status": "complete",
+                "completeness": {
+                    "status": "complete",
+                    "database": self._database_completeness(),
+                    "issues": [],
+                },
+            },
+            "authoritative_dump": {
+                "status": "ready",
+                "filename": "db.dump",
+                "local_path": "/tmp/db.dump",
+            },
+        }
+
+        result = capture_snapshot(trigger="scheduled")
+
+        assert result["capture_outcome"] == "full"
+        assert result["status"] == "ready"
+        assert result["full_backup"]["status"] == "complete"
+        assert "snapshot capture state persistence failed" in result["capture_failure"]
+        assert "raw diagnostics are withheld" in result["capture_failure"]
+        assert "post-ready metadata write failed" not in result["capture_failure"]
+
+    def test_keeps_classified_stage_diagnostic_in_capture_report(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        from quickscale_core.dr_engine._capture_outcome import _attach_capture_snapshot
+        from quickscale_core.dr_engine.primitives import BackupStageError
+
+        mock_orch, _, _ = _mock_orch_and_backups
+        snapshot = SimpleNamespace(status="failed")
+        stage_message = (
+            "Command failed: pg_dump (exit 1); raw diagnostics are withheld."
+        )
+        mock_orch.create_backup.side_effect = _attach_capture_snapshot(
+            BackupStageError(stage_message), snapshot
+        )
+        mock_orch.build_backup_snapshot_report.return_value = {
+            "status": "failed",
+            "full_backup": {
+                "status": "incomplete",
+                "completeness": {
+                    "database": self._database_completeness(
+                        local_available=False, remote_available=False
+                    )
+                },
+            },
+            "authoritative_dump": None,
+        }
+
+        result = capture_snapshot(trigger="scheduled")
+
+        assert result["capture_outcome"] == "failed"
+        assert result["capture_failure"] == stage_message
+
+    def test_sanitizes_raw_diagnostics_from_capture_payload(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        mock_orch, _, _ = _mock_orch_and_backups
+        snapshot = SimpleNamespace(status="failed")
+        mock_orch.create_backup.return_value = SimpleNamespace(
+            authoritative_snapshot=snapshot
+        )
+        mock_orch.build_backup_snapshot_report.return_value = {
+            "status": "failed",
+            "failure_note": "raw failure note sentinel",
+            "full_backup": {
+                "status": "incomplete",
+                "completeness": {
+                    "status": "incomplete",
+                    "database": self._database_completeness(),
+                    "issues": ["raw completeness filename.png sentinel"],
+                },
+                "provenance": {
+                    "status": "inconsistent",
+                    "issues": ["raw provenance exception sentinel"],
+                },
+            },
+            "children": {
+                "database": {"status": "ready", "error": "raw nested sentinel"},
+                "sidecars": {
+                    "media-sync-manifest.json": {
+                        "status": "failed",
+                        "error": "raw sidecar sentinel",
+                    }
+                },
+            },
+            "sidecar_summary": {"media-sync-manifest.json": {"status": "failed"}},
+            "authoritative_dump": {
+                "status": "ready",
+                "filename": "db.dump",
+                "local_path": "/tmp/db.dump",
+            },
+        }
+
+        result = capture_snapshot(trigger="scheduled")
+
+        assert result["failure_note"] == result["capture_failure"]
+        assert (
+            result["children"]["database"]["error"] == "raw diagnostics are withheld."
+        )
+        assert (
+            result["children"]["sidecars"]["media-sync-manifest.json"]["error"]
+            == "raw diagnostics are withheld."
+        )
+        assert result["full_backup"]["completeness"]["issues"] == [
+            "raw diagnostics are withheld (1 issue(s))"
+        ]
+        assert result["full_backup"]["provenance"]["issues"] == [
+            "raw diagnostics are withheld (1 issue(s))"
+        ]
+        assert result["full_backup"]["completeness"]["status"] == "incomplete"
+        assert result["full_backup"]["provenance"]["status"] == "inconsistent"
+        serialized = json.dumps(result)
+        assert "raw failure note sentinel" not in serialized
+        assert "raw nested sentinel" not in serialized
+        assert "raw sidecar sentinel" not in serialized
+        assert "raw completeness filename.png sentinel" not in serialized
+        assert "raw provenance exception sentinel" not in serialized
+
+    def test_reports_failed_capture_outcome_without_a_readable_dump(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        mock_orch, _, _ = _mock_orch_and_backups
+        snapshot = SimpleNamespace(status="failed")
+        mock_orch.create_backup.return_value = SimpleNamespace(
+            authoritative_snapshot=snapshot
+        )
+        mock_orch.build_backup_snapshot_report.return_value = {
+            "status": "failed",
+            "full_backup": {
+                "status": "incomplete",
+                "completeness": {
+                    "database": self._database_completeness(
+                        local_available=False, remote_available=False
+                    )
+                },
+            },
+            "authoritative_dump": None,
+        }
+
+        result = capture_snapshot(trigger="scheduled")
+
+        assert result["capture_outcome"] == "failed"
+        assert (
+            "before a readable database dump was retained" in result["capture_failure"]
+        )
+        assert "raw diagnostics are withheld" in result["capture_failure"]
+
+    def test_returns_report_when_create_backup_raises_with_attached_snapshot(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        from quickscale_core.dr_engine._capture_outcome import _attach_capture_snapshot
+
+        mock_orch, _, _ = _mock_orch_and_backups
+        snapshot = SimpleNamespace(status="failed")
+        mock_orch.create_backup.side_effect = _attach_capture_snapshot(
+            BackupError("pg_dump exploded"), snapshot
+        )
+        mock_orch.build_backup_snapshot_report.return_value = {
+            "status": "failed",
+            "full_backup": {
+                "status": "incomplete",
+                "completeness": {
+                    "database": self._database_completeness(
+                        local_available=False, remote_available=False
+                    )
+                },
+            },
+            "authoritative_dump": None,
+        }
+
+        result = capture_snapshot(trigger="scheduled")
+
+        assert result["capture_outcome"] == "failed"
+        mock_orch.build_backup_snapshot_report.assert_called_once_with(snapshot)
+
+    def test_returns_dump_only_report_when_remote_upload_failure_keeps_dump(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        from quickscale_core.dr_engine._capture_outcome import _attach_capture_snapshot
+
+        mock_orch, _, _ = _mock_orch_and_backups
+        snapshot = SimpleNamespace(status="failed")
+        mock_orch.create_backup.side_effect = _attach_capture_snapshot(
+            BackupError("Private remote upload failed"), snapshot
+        )
+        mock_orch.build_backup_snapshot_report.return_value = {
+            "status": "failed",
+            "failure_note": "raw upload provider detail",
+            "full_backup": {
+                "status": "incomplete",
+                "completeness": {
+                    "database": {
+                        "status": "failed",
+                        "local_available": True,
+                        "remote_available": False,
+                    }
+                },
+            },
+            "authoritative_dump": {
+                "status": "failed",
+                "filename": "db.dump",
+                "local_path": "/tmp/db.dump",
+            },
+        }
+
+        result = capture_snapshot(trigger="scheduled")
+
+        assert result["capture_outcome"] == "dump-only"
+        assert "database dump upload failed" in result["capture_failure"]
+        assert "raw upload provider detail" not in result["capture_failure"]
 
     def test_missing_authoritative_snapshot_raises(
         self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
