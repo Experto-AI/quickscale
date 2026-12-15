@@ -99,6 +99,7 @@ class DeclaredStep:
     step_class: object
     content_check: object
     package_minimum: object = None
+    supersedes: object = None
     prose_only: object = None
     body: object = None
 
@@ -434,6 +435,7 @@ def _declared_step_bodies(content: str, label: str) -> dict[str, DeclaredStep]:
             step_class=step.get("class"),
             content_check=step.get("content_check"),
             package_minimum=step.get("package_minimum"),
+            supersedes=step.get("supersedes"),
             prose_only=prose_only,
             body={key: value for key, value in step.items() if key != "prose_only"},
         )

@@ -32,6 +32,7 @@ misclassification.
 
 from __future__ import annotations
 
+import ast
 import re
 from collections.abc import Callable, Iterable, Mapping
 
@@ -331,13 +332,19 @@ def _declared_check_modes_problem(raw_target: dict) -> str | None:
             "sha256",
             "logging_handlers_require_filter",
             "manifest_enabled_setting",
+            "manifest_dependency",
+            "python_ast_contains",
+            "toml_dependency",
+            "toml_lockstep_dependency",
         )
     ) + int(yaml_mode)
     if declared_modes != 1:
         return (
             "declares a content/hash target with exactly one of "
             "contains/sha256/logging_handlers_require_filter/"
-            "manifest_enabled_setting/the yaml_path+yaml_equals pair required"
+            "manifest_enabled_setting/manifest_dependency/python_ast_contains/"
+            "toml_dependency/toml_lockstep_dependency/the "
+            "yaml_path+yaml_equals pair required"
         )
     return None
 
@@ -360,24 +367,56 @@ def _yaml_check_mode_problem(raw_target: dict) -> str | None:
     return None
 
 
+_MODE_EMPTY_MESSAGES = {
+    "contains": "declares a content/hash target with an empty contains value",
+    "logging_handlers_require_filter": (
+        "declares a content/hash target with an empty logging filter name"
+    ),
+    "manifest_enabled_setting": (
+        "declares a content/hash target with an empty manifest enabled setting"
+    ),
+    "manifest_dependency": ("declares a content/hash target with an empty manifest dependency"),
+    "toml_dependency": "declares a content/hash target with an empty TOML dependency",
+    "toml_lockstep_dependency": (
+        "declares a content/hash target with an empty TOML lockstep dependency"
+    ),
+    "python_ast_contains": "declares a content/hash target with an empty Python AST check",
+}
+
+
+def _mode_empty_string_problem(raw_target: dict) -> str | None:
+    for field, message in _MODE_EMPTY_MESSAGES.items():
+        value = raw_target.get(field)
+        if value is not None and (not isinstance(value, str) or not value):
+            return message
+    return None
+
+
+def _python_ast_mode_problem(raw_target: dict) -> str | None:
+    python_check = raw_target.get("python_ast_contains")
+    if python_check is None:
+        return None
+    try:
+        ast.parse(python_check)
+    except SyntaxError as error:
+        return (
+            "declares a content/hash target whose python_ast_contains is not "
+            f"valid Python: {error.msg}"
+        )
+    return None
+
+
 def _check_mode_value_problem(raw_target: dict) -> str | None:
     """Return why a declared mode's value is malformed, or ``None``."""
-    contains = raw_target.get("contains")
-    if contains is not None and (not isinstance(contains, str) or not contains):
-        return "declares a content/hash target with an empty contains value"
+    empty_mode_problem = _mode_empty_string_problem(raw_target)
+    if empty_mode_problem is not None:
+        return empty_mode_problem
     sha256 = raw_target.get("sha256")
     if sha256 is not None and (not isinstance(sha256, str) or not _SHA256_RE.match(sha256)):
         return "declares a content/hash target with an invalid sha256 digest"
-    required_filter = raw_target.get("logging_handlers_require_filter")
-    if required_filter is not None and (
-        not isinstance(required_filter, str) or not required_filter
-    ):
-        return "declares a content/hash target with an empty logging filter name"
-    enabled_setting = raw_target.get("manifest_enabled_setting")
-    if enabled_setting is not None and (
-        not isinstance(enabled_setting, str) or not enabled_setting
-    ):
-        return "declares a content/hash target with an empty manifest enabled setting"
+    python_problem = _python_ast_mode_problem(raw_target)
+    if python_problem is not None:
+        return python_problem
     return _yaml_check_mode_problem(raw_target)
 
 
@@ -415,11 +454,14 @@ def content_check_problem(raw_check: object) -> str | None:
     Return why a declared content/hash check is invalid, or ``None``.
 
     Mirrors the packaged declaration loader so the gate and the runtime
-    refuse the same shapes without importing each other.  A check declares
+    refuse the same shapes without importing each other.      A check declares
     either one target with ``path`` plus exactly one of ``contains``,
     ``sha256``, ``logging_handlers_require_filter``,
-    ``manifest_enabled_setting`` and the ``yaml_path``/``yaml_equals`` pair,
-    or a non-empty ``targets`` list of such targets (the step-class rule).
+    ``manifest_enabled_setting``, ``manifest_dependency``,
+    ``python_ast_contains``, ``toml_dependency``,
+    ``toml_lockstep_dependency`` and the ``yaml_path``/``yaml_equals`` pair,
+    or a non-empty ``targets`` list of
+    such targets (the step-class rule).
     """
     if raw_check is None:
         return "declares no content/hash check"
@@ -443,6 +485,10 @@ def content_check_problem(raw_check: object) -> str | None:
             "sha256",
             "logging_handlers_require_filter",
             "manifest_enabled_setting",
+            "manifest_dependency",
+            "python_ast_contains",
+            "toml_dependency",
+            "toml_lockstep_dependency",
             "yaml_path",
             "yaml_equals",
         )

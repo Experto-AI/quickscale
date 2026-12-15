@@ -33,6 +33,7 @@ from quickscale_core.manifest.schema import (
     ModuleOperations,
     ProjectContractStep,
     ProjectContractVintage,
+    parse_version_tuple,
 )
 
 
@@ -581,6 +582,25 @@ def _validate_project_contract_step_id(raw_step: dict[str, Any], label: str) -> 
     return step_id
 
 
+def _parse_step_supersedes(raw_step: dict[str, Any], label: str) -> tuple[str, ...]:
+    """Parse one step's optional ``supersedes`` list of replaced step ids."""
+    if "supersedes" not in raw_step:
+        return ()
+    raw = raw_step.get("supersedes")
+    if not isinstance(raw, list) or not raw:
+        raise ManifestError(f"'{label}.supersedes' must be a non-empty list")
+    supersedes: list[str] = []
+    for index, entry in enumerate(raw):
+        if not isinstance(entry, str) or not entry:
+            raise ManifestError(
+                f"'{label}.supersedes[{index}]' must be a non-empty string"
+            )
+        if entry in supersedes:
+            raise ManifestError(f"'{label}.supersedes' repeats {entry!r}")
+        supersedes.append(entry)
+    return tuple(supersedes)
+
+
 def _parse_project_contract_step_body(
     raw_step: dict[str, Any], label: str, step_id: str
 ) -> ProjectContractStep:
@@ -627,6 +647,7 @@ def _parse_project_contract_step_body(
         manual_adoption_steps=adoption_steps,
         content_check=content_check,
         package_minimum=package_minimum,
+        supersedes=_parse_step_supersedes(raw_step, label),
     )
 
 
@@ -689,6 +710,8 @@ def _parse_project_contract_vintage(data: dict[str, Any]) -> ProjectContractVint
 
         steps.append(_parse_project_contract_step_body(raw_step, label, step_id))
 
+    _validate_supersession(steps)
+
     floor_raw = data.get("direct_upgrade_floor")
     direct_upgrade_floor = (
         _validate_declared_minimum(floor_raw, "'direct_upgrade_floor'")
@@ -701,3 +724,37 @@ def _parse_project_contract_vintage(data: dict[str, Any]) -> ProjectContractVint
         railway=_parse_railway_service_settings(data),
         direct_upgrade_floor=direct_upgrade_floor,
     )
+
+
+def _validate_supersession(steps: list[ProjectContractStep]) -> None:
+    """Refuse a supersession that names no step, itself, a newer step, or cycles."""
+    by_id = {step.id: step for step in steps}
+    superseded_by: dict[str, str] = {}
+    for step in steps:
+        for target_id in step.supersedes:
+            if target_id == step.id:
+                raise ManifestError(f"step {step.id!r} cannot supersede itself")
+            target = by_id.get(target_id)
+            if target is None:
+                raise ManifestError(
+                    f"step {step.id!r} supersedes unknown step {target_id!r}"
+                )
+            if target_id in superseded_by:
+                raise ManifestError(
+                    f"step {target_id!r} is superseded by both "
+                    f"{superseded_by[target_id]!r} and {step.id!r}"
+                )
+            if parse_version_tuple(step.minimum) < parse_version_tuple(target.minimum):
+                raise ManifestError(
+                    f"step {step.id!r} supersedes {target_id!r} before its "
+                    f"minimum {target.minimum!r}"
+                )
+            superseded_by[target_id] = step.id
+    for target_id in superseded_by:
+        seen: set[str] = set()
+        current = target_id
+        while current in superseded_by:
+            if current in seen:
+                raise ManifestError(f"supersession cycle includes {current!r}")
+            seen.add(current)
+            current = superseded_by[current]

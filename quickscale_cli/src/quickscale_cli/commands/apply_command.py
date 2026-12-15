@@ -155,6 +155,7 @@ from quickscale_cli.cli_help import QuickScaleCommand
 from quickscale_cli.commands._types import ApplyContext as ApplyContext
 from quickscale_cli.commands._types import EmbedModulesResult as EmbedModulesResult
 import quickscale_cli.commands.apply_support as _apply_support
+from quickscale_cli.commands._context_contract import apply_pending_dependencies
 import quickscale_cli.commands.contract_vintage as _contract_vintage
 import quickscale_cli.commands.interaction as _interaction
 import quickscale_cli.commands._generation as _generation
@@ -314,6 +315,7 @@ def apply(
         output_path,
         acknowledged=acknowledge_contract_vintage,
         confirmed=confirm_contract_adoption,
+        discard_recovery=discard_recovery,
     )
 
     # Prepare context
@@ -327,10 +329,21 @@ def apply(
     ctx.confirm_contract_adoption = confirm_contract_adoption
     ctx.acknowledge_contract_vintage = acknowledge_contract_vintage
     ctx.discard_recovery = discard_recovery
+    apply_modules = set(ctx.qs_config.modules) | set(
+        ctx.existing_state.modules if ctx.existing_state else ()
+    )
+    pending_dependencies = apply_pending_dependencies(
+        ctx.output_path,
+        shipped_manifests=_contract_vintage.load_shipped_contract_manifests(
+            apply_modules
+        ),
+        delta_has_changes=ctx.delta.has_changes,
+        has_pending_recovery=ctx.has_pending_post_embed_recovery,
+        discard_recovery=discard_recovery,
+    )
     _contract_vintage.enforce_shipped_contract_vintage(
         ctx.existing_state,
-        set(ctx.qs_config.modules)
-        | set(ctx.existing_state.modules if ctx.existing_state else ()),
+        apply_modules,
         operation="'quickscale apply'",
         acknowledged=acknowledge_contract_vintage or confirm_contract_adoption,
         allow_mechanical_steps=True,
@@ -341,6 +354,7 @@ def apply(
         project_path=ctx.output_path,
         writes_managed_files=True,
         records_verified_steps=True,
+        pending_dependencies=pending_dependencies,
     )
     if split_refs_from_branches:
         split_ref_overrides = _split_refs._expand_split_refs_from_branches(ctx)

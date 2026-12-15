@@ -2,18 +2,20 @@
 Per-step project-contract identity for the step-identity rule.
 
 An adopted project step's id certifies the evidence it declared: its class, its
-content/hash check (every target and its optionality), and a package step's
-minimum pin.  This sibling owns the digests and the identity violations.  The
-facade and the staged walkers hand it the compared declaration bodies, so a
-changed evidence body cannot keep its id and a project that already recorded
-the old id is asked to adopt the new evidence.
+content/hash check (every target and its optionality), a package step's
+minimum pin, and a lockstep dependency witness's minimum release threshold.
+This sibling owns the digests and the identity violations.  The facade and the
+staged walkers hand it the compared declaration bodies, so a changed evidence
+body cannot keep its id and a project that already recorded the old id is
+asked to adopt the new evidence.
 
-A prose-only edit (title, adoption steps, or minimum) keeps its id only with
-the step's explicit ``prose_only: true`` marker, the reviewed claim that the
-edit changes no evidence.  The marker never excuses a change to the semantic
-projection.  The rule is bounded by the declaration's ``step_identity_since``
-field, mirroring the runtime-watch and step-class boundaries: history reviewed
-under the earlier id-only and class rules stays exempt.
+A prose-only edit (title, adoption steps, or any other minimum) keeps its id
+only with the step's explicit ``prose_only: true`` marker, the reviewed claim
+that the edit changes no evidence.  The marker never excuses a change to the
+semantic projection.  The rule is bounded by the declaration's
+``step_identity_since`` field, mirroring the runtime-watch and step-class
+boundaries: history reviewed under the earlier id-only and class rules stays
+exempt.
 
 The facade imports these names from this defining sibling, never through the
 facade (decisions.md, Split-Facade Seams).
@@ -39,6 +41,7 @@ from _vintage_manifest import (
     _declared_step_bodies_at,
     _index_declared_step_bodies,
 )
+from _vintage_module_runtime import _content_check_target_entries
 
 #: Declaration key that activates the per-step identity rule.
 STEP_IDENTITY_FIELD = "step_identity_since"
@@ -51,22 +54,42 @@ def _canonical_digest(value: object) -> str:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+def _lockstep_release_threshold(step: DeclaredStep) -> object:
+    """Return the release threshold a lockstep witness reads from ``minimum``."""
+    check = step.content_check
+    if not isinstance(check, dict):
+        return None
+    if not any(
+        isinstance(target, dict) and target.get("toml_lockstep_dependency") is not None
+        for target in _content_check_target_entries(check)
+    ):
+        return None
+    if not isinstance(step.body, dict):
+        return None
+    return step.body.get("minimum")
+
+
 def _semantic_step_digest(step: DeclaredStep) -> str:
     """
     Return the digest of the evidence a step id certifies.
 
     The semantic projection is the class, the content/hash check with every
-    target and its optionality, and a package step's minimum pin.  Prose
-    fields (title, adoption steps, minimum) stay outside it: they describe
-    the change but do not decide what an adopting project must carry.
+    target and its optionality, a package step's minimum pin, any supersession
+    list, and — for a lockstep dependency witness — the ``minimum`` release
+    that witness enforces.  Other prose fields (title, adoption steps,
+    minimum) stay outside it: they describe the change but do not decide what
+    an adopting project must carry.
     """
-    return _canonical_digest(
-        {
-            "class": step.step_class,
-            "content_check": step.content_check,
-            "package_minimum": step.package_minimum,
-        }
-    )
+    projection: dict[str, object] = {
+        "class": step.step_class,
+        "content_check": step.content_check,
+        "package_minimum": step.package_minimum,
+        "supersedes": step.supersedes,
+    }
+    lockstep_release = _lockstep_release_threshold(step)
+    if lockstep_release is not None:
+        projection["lockstep_release"] = lockstep_release
+    return _canonical_digest(projection)
 
 
 def _step_body_digest(step: DeclaredStep) -> str:
@@ -87,9 +110,10 @@ def _step_identity_violations(
     A step is compared only against the compared revisions that declare the
     same id; a body inherited unchanged from one of them is not authored here
     (merge resolutions).  A change to the semantic projection — class, check,
-    targets, optionality, or package minimum — needs a new id.  A prose-only
-    change may keep its id only with the step's explicit ``prose_only: true``
-    marker, which is the reviewed claim that the edit changes no evidence.
+    targets, optionality, package minimum, supersession, or a lockstep
+    witness's release threshold — needs a new id.  A prose-only change may
+    keep its id only with the step's explicit ``prose_only: true`` marker,
+    which is the reviewed claim that the edit changes no evidence.
     """
     parent_ids: set[str] = set()
     for steps in before:

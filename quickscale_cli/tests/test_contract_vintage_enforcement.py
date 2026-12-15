@@ -26,6 +26,7 @@ import json
 import os
 import stat
 import subprocess
+import tomllib
 from collections.abc import Iterable
 from dataclasses import replace
 from pathlib import Path
@@ -43,6 +44,7 @@ from quickscale_cli.commands import (
     status_command,
 )
 from quickscale_cli.commands.contract_vintage import (
+    active_contract_steps,
     check_contract_vintage,
     declared_adoption_step_ids,
     enforce_contract_vintage,
@@ -90,13 +92,14 @@ import quickscale_cli.commands.check_command as _check_command
 
 
 _DECLARED_STEP_IDS = tuple(step.id for step in load_project_contract_vintage().steps)
-# Steps active at the 0.90.0 direct-upgrade floor: pre-floor steps retire
-# as predicates and completion never mints their ids (previously
-# recorded retired ids are retained through the adopted-before union).
+# Steps active at the 0.90.0 direct-upgrade floor: pre-floor and superseded
+# steps retire as predicates and completion never mints their ids
+# (previously recorded ids are retained through the adopted-before union).
 _ACTIVE_STEP_IDS = tuple(
     step.id
-    for step in load_project_contract_vintage().steps
-    if parse_version_tuple(step.minimum) >= parse_version_tuple("0.90.0")
+    for step in active_contract_steps(
+        load_project_contract_vintage().steps, "0.90.0", "0.90.0"
+    )
 )
 
 
@@ -118,6 +121,34 @@ def _stub_module_content_drift(monkeypatch: pytest.MonkeyPatch) -> None:
 # The ids a confirmation records for the default fixture state: the project
 # declaration steps plus each installed module's declared vintage id.
 _RECORDED_STEP_IDS = tuple(declared_adoption_step_ids(("orgs",)))
+
+
+def _ensure_toml_dependency(target: Path, dependency: str) -> None:
+    """Write a Poetry dependency into *target*, preserving existing content."""
+    text = target.read_text(encoding="utf-8") if target.exists() else ""
+    try:
+        data = tomllib.loads(text) if text else {}
+    except tomllib.TOMLDecodeError:
+        data = {}
+    tool = data.get("tool") if isinstance(data, dict) else None
+    poetry = tool.get("poetry") if isinstance(tool, dict) else None
+    dependencies = poetry.get("dependencies") if isinstance(poetry, dict) else None
+    if isinstance(dependencies, dict) and dependency in dependencies:
+        return
+    line = f'{dependency} = ">=0.91.0,<0.92.0"\n'
+    header = "[tool.poetry.dependencies]"
+    lines = text.splitlines(keepends=True)
+    if any(current.strip() == header for current in lines):
+        index = next(
+            position
+            for position, current in enumerate(lines)
+            if current.strip() == header
+        )
+        lines.insert(index + 1, line)
+        target.write_text("".join(lines), encoding="utf-8")
+        return
+    prefix = text if not text or text.endswith("\n") else f"{text}\n"
+    target.write_text(f"{prefix}{header}\n{line}", encoding="utf-8")
 
 
 def _write_declared_content_checks(
@@ -177,7 +208,35 @@ def _write_declared_content_checks(
                     source_manifest.read_text(encoding="utf-8"), encoding="utf-8"
                 )
                 continue
+            if content_target.manifest_dependency is not None:
+                module_name = content_target.path.split("/")[1]
+                source_manifest = (
+                    Path(__file__).parents[2]
+                    / "quickscale_modules"
+                    / module_name
+                    / "module.yml"
+                )
+                target.write_text(
+                    source_manifest.read_text(encoding="utf-8"), encoding="utf-8"
+                )
+                continue
+            if content_target.toml_dependency is not None:
+                if content_target.path.startswith("modules/") and not target.exists():
+                    continue
+                _ensure_toml_dependency(target, content_target.toml_dependency)
+                continue
+            if content_target.toml_lockstep_dependency is not None:
+                if content_target.path.startswith("modules/") and not target.exists():
+                    continue
+                _ensure_toml_dependency(target, "quickscale-core")
+                _ensure_toml_dependency(target, content_target.toml_lockstep_dependency)
+                continue
             prefix = target.read_text(encoding="utf-8") if target.exists() else ""
+            if content_target.python_ast_contains is not None:
+                snippet = content_target.python_ast_contains.rstrip()
+                separator = "\n" if prefix and not prefix.endswith("\n") else ""
+                target.write_text(f"{prefix}{separator}{snippet}\n", encoding="utf-8")
+                continue
             if content_target.logging_handlers_require_filter is not None:
                 required = content_target.logging_handlers_require_filter
                 line = (
@@ -531,6 +590,7 @@ def test_update_records_adoption_after_module_mutations(
         (project / "modules" / module_name).mkdir(parents=True, exist_ok=True)
         (project / "modules" / module_name / "module.yml").write_text(
             f"name: {module_name}\nversion: '0.89.0'\n"
+            "dependencies:\n  - quickscale-ui\n"
         )
     for command in (
         ["git", "init", "-q"],
@@ -642,9 +702,12 @@ def test_confirmed_update_completes_with_two_pre_id_embedded_vintages(
         'Django = ">=6.0.8,<6.1.0"\n'
         '\n[tool.pytest.ini_options]\ntestpaths = ["tests"]\n'
     )
+    _write_declared_content_checks(
+        project, package="example", modules=("backups", "social")
+    )
     for module in ("backups", "social"):
         module_dir = project / "modules" / module
-        module_dir.mkdir(parents=True)
+        module_dir.mkdir(parents=True, exist_ok=True)
         (module_dir / "module.yml").write_text(
             f"name: {module}\n"
             "version: '0.88.0'\n"
@@ -654,15 +717,14 @@ def test_confirmed_update_completes_with_two_pre_id_embedded_vintages(
             "    - 'Adopt the tooling'\n"
             "dependencies:\n"
             "  - quickscale-core\n"
+            "  - quickscale-ui\n"
         )
         (module_dir / "pyproject.toml").write_text(
             f'[project]\nname = "quickscale-modules-{module}"\n\n'
             '[tool.poetry.dependencies]\npython = "^3.14"\n'
             'quickscale-core = ">=0.91.0,<0.92.0"\n'
+            'quickscale-ui = ">=0.91.0,<0.92.0"\n'
         )
-    _write_declared_content_checks(
-        project, package="example", modules=("backups", "social")
-    )
     for command in (
         ["git", "init", "-q"],
         ["git", "config", "user.name", "Test User"],
@@ -779,7 +841,7 @@ def test_update_confirm_contract_adoption_records_and_proceeds(
     module_name = next(iter(state.modules))
     (project / "modules" / module_name).mkdir(parents=True, exist_ok=True)
     (project / "modules" / module_name / "module.yml").write_text(
-        f"name: {module_name}\nversion: '0.89.0'\n"
+        f"name: {module_name}\nversion: '0.89.0'\ndependencies:\n  - quickscale-ui\n"
     )
     update_module = Mock(
         return_value=_ModuleUpdateTarget(
@@ -1982,6 +2044,7 @@ def test_update_enforces_vintage_before_module_mutation(
     expected_exit: int,
 ) -> None:
     monkeypatch.chdir(tmp_path)
+    _write_lockstep_pins(tmp_path)
     state = _state(project_contract, adopted_steps=adopted_steps)
     manager = Mock()
     manager.load_state.return_value = state
@@ -2322,6 +2385,19 @@ def _write_core_pin(project: Path, pin: str) -> None:
     )
 
 
+def _write_lockstep_pins(project: Path, version: str = "0.91.0") -> None:
+    """Write matching core and UI lockstep pins for completed-state fixtures."""
+    major, minor, *_ = version.split(".")
+    pin = f">={version},<{major}.{int(minor) + 1}.0"
+    (project / "pyproject.toml").write_text(
+        "[tool.poetry.dependencies]\n"
+        'python = ">=3.14,<3.15"\n'
+        f'quickscale-core = "{pin}"\n'
+        f'quickscale-ui = "{pin}"\n',
+        encoding="utf-8",
+    )
+
+
 def _package_step(step_id: str = "fixture-package") -> ProjectContractStep:
     return ProjectContractStep(
         id=step_id,
@@ -2525,7 +2601,7 @@ def test_no_delta_apply_repairs_a_stale_kit_stylesheet(
     project = tmp_path / "example"
     project.mkdir()
     (project / "quickscale.yml").write_text("version: '1'\n", encoding="utf-8")
-    _write_core_pin(project, ">=0.90.0,<0.91.0")
+    _write_lockstep_pins(project)
     _write_declared_content_checks(project, package="example", modules=())
     stylesheet = project / KIT_STYLES_RELATIVE_PATH
     stylesheet.parent.mkdir(parents=True, exist_ok=True)
@@ -2956,7 +3032,7 @@ def test_apply_records_package_only_pending_steps_without_the_flag(
     """A no-delta apply records a pin-proven package step."""
     project = tmp_path / "example"
     project.mkdir()
-    _write_core_pin(project, ">=0.90.0,<0.91.0")
+    _write_lockstep_pins(project)
     package_ids = {
         "quality-refactor-core-runtime",
         "runtime-logging-redaction-split",
@@ -2995,7 +3071,7 @@ def test_executed_apply_records_package_steps_after_a_delta(
     """A delta apply records a pin-proven package step after its write."""
     project = tmp_path / "example"
     project.mkdir()
-    _write_core_pin(project, ">=0.90.0,<0.91.0")
+    _write_lockstep_pins(project)
     package_ids = {
         "sa334a-request-only-shell-routes",
         "sa334b-read-only-admin-union",
@@ -3038,7 +3114,7 @@ def test_update_records_package_steps_without_a_confirmation_flag(
     """Update finalization records a pin-proven package step."""
     project = tmp_path / "example"
     project.mkdir()
-    _write_core_pin(project, ">=0.90.0,<0.91.0")
+    _write_lockstep_pins(project)
     package_ids = {
         "sa334a-request-only-shell-routes",
         "sa334b-read-only-admin-union",
@@ -3079,6 +3155,7 @@ def test_update_records_mechanical_adoption_without_a_confirmation_flag(
     """The update set records the managed/region classes its wiring rewrote."""
     project = tmp_path / "example"
     project.mkdir()
+    _write_lockstep_pins(project)
     managed_ids = {
         step.id
         for step in load_project_contract_vintage().steps
@@ -3320,6 +3397,34 @@ def test_every_declared_manual_check_passes_on_a_generated_project(
             assert (
                 manifest.get_django_settings_mapping()["enabled"]
                 == target.manifest_enabled_setting
+            )
+            continue
+        if target.manifest_dependency is not None:
+            manifest = load_manifest_from_path(source, require_vintage_id=False)
+            assert target.manifest_dependency in manifest.dependencies
+            continue
+        if target.toml_dependency is not None:
+            from quickscale_core.contracts._adoption_modes import (
+                toml_dependency_problem,
+            )
+
+            assert (
+                toml_dependency_problem(
+                    source.read_text(encoding="utf-8"), target.toml_dependency
+                )
+                is None
+            )
+            continue
+        if target.python_ast_contains is not None:
+            from quickscale_core.contracts._adoption_modes import (
+                python_ast_contains_problem,
+            )
+
+            assert (
+                python_ast_contains_problem(
+                    source.read_text(encoding="utf-8"), target.python_ast_contains
+                )
+                is None
             )
             continue
         assert target.contains is not None

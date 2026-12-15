@@ -30,6 +30,8 @@ import quickscale_cli.commands._module_update_journal as _module_update_journal
 import quickscale_cli.commands._module_update_seal as _module_update_seal
 from quickscale_cli.commands._contract_vintage_support import (
     applied_mechanical_step_classes,
+    declared_manifest_dependencies,
+    load_shipped_contract_manifests,
 )
 from quickscale_cli.commands.contract_vintage import (
     enforce_shipped_contract_vintage,
@@ -120,6 +122,7 @@ def _validate_update_preconditions(
     state: Any, project_path: Path, *, acknowledged: bool, confirming: bool
 ) -> None:
     """Enforce contract vintage, warn on drift, and validate module readiness."""
+    shipped_manifests = load_shipped_contract_manifests(state.modules)
     enforce_shipped_contract_vintage(
         state,
         state.modules,
@@ -131,6 +134,7 @@ def _validate_update_preconditions(
         project_path=project_path,
         writes_managed_files=True,
         records_verified_steps=True,
+        pending_dependencies=declared_manifest_dependencies(shipped_manifests),
     )
 
     # Surface module version drift between state and legacy config.

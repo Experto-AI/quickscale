@@ -152,9 +152,10 @@ class ContentCheckTarget:
     A check declares one or more targets, and the step is satisfied only
     while every applicable target carries its declared change.  Exactly one
     of ``contains``, ``sha256``, ``logging_handlers_require_filter``,
-    ``manifest_enabled_setting`` and the ``yaml_path``/``yaml_equals`` pair is
-    declared per target, so each target has one meaning and never passes on an
-    ambiguous comparison.
+    ``manifest_enabled_setting``, ``manifest_dependency``,
+    ``python_ast_contains``, ``toml_dependency``, ``toml_lockstep_dependency``
+    and the ``yaml_path``/``yaml_equals`` pair is declared per target, so each
+    target has one meaning and never passes on an ambiguous comparison.
 
     Attributes:
         path: Project-relative target, with ``{package}`` standing in for
@@ -173,6 +174,28 @@ class ContentCheckTarget:
             is parsed through the authoritative module-manifest loader, so
             comments, quoting and line endings do not affect the comparison
             and a differently named setting fails.
+        manifest_dependency: Package name the target module manifest's
+            ``dependencies`` list must declare.  The target is parsed through
+            the authoritative module-manifest loader, so comments, quoting and
+            line endings do not affect the comparison.
+        python_ast_contains: Python source statements the target must contain,
+            matched structurally through :mod:`ast` rather than as text.
+            Comments and formatting cannot satisfy it; an import matches when
+            the target imports every declared binding from the same module, and
+            a list literal matches when its declared elements appear in order
+            among the target's elements.  It proves source structure, not
+            whether the matching statements execute or supply the effective
+            runtime setting.
+        toml_dependency: Package name the target TOML file's
+            ``[tool.poetry.dependencies]`` table must declare with a non-empty
+            string or table specification.  The target is parsed as TOML, so a
+            comment cannot satisfy it.
+        toml_lockstep_dependency: Package name the target TOML file must
+            declare in ``[tool.poetry.dependencies]`` with a declared version
+            range that overlaps the file's declared ``quickscale-core`` pin and
+            admits a version at or after the step's ``minimum`` release.  Both
+            dependencies must carry a usable declared version; a missing,
+            malformed, disjoint or stale declaration fails closed.
         yaml_path: Dot-separated mapping path in a YAML target, such as
             ``services.backend.user``.  Declared with ``yaml_equals``; both
             fields are one check mode, so a commented-out or differently
@@ -189,6 +212,10 @@ class ContentCheckTarget:
     logging_handlers_require_filter: str | None = None
     optional: bool = False
     manifest_enabled_setting: str | None = None
+    manifest_dependency: str | None = None
+    python_ast_contains: str | None = None
+    toml_dependency: str | None = None
+    toml_lockstep_dependency: str | None = None
     yaml_path: str | None = None
     yaml_equals: str | None = None
 
@@ -295,6 +322,10 @@ class ProjectContractStep:
             ``quickscale-core`` version that carries the change.  The project's
             declared lockstep pin is compared against it, so the step records
             with no confirmation flag once the pin carries this release.
+        supersedes: Earlier declared step ids this step replaces as active
+            predicates.  The replaced steps keep their declarations and
+            recorded ids stay readable; at or after the direct-upgrade floor
+            they no longer appear behind, pend for recording, or re-verify.
     """
 
     id: str
@@ -304,6 +335,7 @@ class ProjectContractStep:
     manual_adoption_steps: list[str] = field(default_factory=list)
     content_check: ContractContentCheck | None = None
     package_minimum: str | None = None
+    supersedes: tuple[str, ...] = ()
 
 
 @dataclass

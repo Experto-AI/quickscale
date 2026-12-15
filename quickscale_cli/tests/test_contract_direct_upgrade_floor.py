@@ -322,11 +322,10 @@ def test_fresh_snapshot_stamps_active_ids_only_through_production_path(
     snapshot = _build_project_state_snapshot(
         tmp_path, config, None, [], SimpleNamespace(config_deltas={})
     )
-    floor_tuple = parse_version_tuple(_FLOOR)
     declared = load_declared_project_steps()
     adopted = set(snapshot.project.adopted_contract_steps or ())
     assert adopted == {
-        step.id for step in declared if parse_version_tuple(step.minimum) >= floor_tuple
+        step.id for step in active_contract_steps(declared, _FLOOR, _FLOOR)
     }
 
 
@@ -430,3 +429,61 @@ def test_deploy_confirming_below_floor_refuses_before_witness_reads_and_remote(
     assert "Deploying to Railway" not in result.output
     assert first_step.call_count == 0
     assert state_path.read_bytes() == before
+
+
+def test_superseded_steps_leave_the_floor_active_window() -> None:
+    """A successor replaces its named steps only inside the active window."""
+    old = _step("old-0-90-step", "0.90.0")
+    new = ProjectContractStep(
+        id="new-0-91-step",
+        minimum="0.91.0",
+        title="Adopt the replacement",
+        step_class="manual",
+        manual_adoption_steps=["Complete the replacement."],
+        supersedes=("old-0-90-step",),
+    )
+
+    assert [step.id for step in active_contract_steps((old, new), _FLOOR, _FLOOR)] == [
+        "new-0-91-step"
+    ]
+    for contract, floor in (("0.89.0", _FLOOR), (None, _FLOOR), (_FLOOR, None)):
+        assert {
+            step.id for step in active_contract_steps((old, new), contract, floor)
+        } == {"old-0-90-step", "new-0-91-step"}
+
+
+def test_shipped_superseded_ids_are_retired_in_the_active_window() -> None:
+    """The shipped replacements retire the old witnesses at the floor."""
+    declared = load_declared_project_steps()
+    active = active_contract_steps(declared, _FLOOR, _FLOOR)
+    active_ids = {step.id for step in active}
+    superseded_ids = {old for step in active for old in step.supersedes}
+    assert superseded_ids
+    assert superseded_ids.isdisjoint(active_ids)
+    assert {
+        "orgs-restore-finalizer-chain-order",
+        "ui-kit-lockstep-adoption",
+    } <= active_ids
+
+    diagnostics = check_contract_vintage(
+        _FLOOR,
+        None,
+        project_steps=declared,
+        adopted_steps=(),
+        direct_upgrade_floor=_FLOOR,
+    )
+    behind_ids = {
+        cast(dict[str, object], entry)["id"]
+        for entry in cast(list[object], diagnostics["project_steps_behind"])
+    }
+    assert superseded_ids.isdisjoint(behind_ids)
+    assert {
+        "orgs-restore-finalizer-chain-order",
+        "ui-kit-lockstep-adoption",
+    } <= behind_ids
+    fresh_ids = set(active_adoption_step_ids((), _FLOOR))
+    assert superseded_ids.isdisjoint(fresh_ids)
+    assert {
+        "orgs-restore-finalizer-chain-order",
+        "ui-kit-lockstep-adoption",
+    } <= fresh_ids
