@@ -52,6 +52,7 @@ from quickscale_modules_billing._subscription_events import (
     _upsert_subscription_from_payload as _upsert_subscription_from_payload,
 )
 from quickscale_modules_billing.exceptions import (
+    BillingError,
     BillingWebhookError,
 )
 from quickscale_modules_billing.models import (
@@ -685,7 +686,7 @@ def _retrieve_subscription_for_paid_invoice(
             "Stripe invoice payload is missing a subscription id for local reconciliation."
         )
     if stripe_client is None or not hasattr(stripe_client, "retrieve_subscription"):
-        raise BillingWebhookError(
+        raise BillingError(
             "Stripe subscription retrieval is unavailable for invoice reconciliation."
         )
 
