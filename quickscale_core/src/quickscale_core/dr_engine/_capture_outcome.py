@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import shutil
 from contextlib import contextmanager
 from copy import deepcopy
+from pathlib import Path
 from typing import Any, Iterator, cast
 
 import quickscale_core.dr_engine._primitives as _primitives
@@ -16,6 +18,46 @@ from quickscale_core.dr_engine._primitives import (
 )
 
 _WITHHELD_FIELD = "raw diagnostics are withheld."
+
+
+def _create_pending_capture_snapshot(
+    *,
+    snapshot_id: str,
+    snapshot_root: Path,
+    resolved_policy: Any,
+) -> Any:
+    """Create the initial pending snapshot, removing its root on failure."""
+    from quickscale_core.dr_engine import _metadata as _metadata
+    from quickscale_core.dr_engine import _paths as _paths
+    from quickscale_core.dr_engine import persistence as _persistence
+
+    try:
+        return _persistence.create_snapshot(
+            snapshot_id=snapshot_id,
+            status="pending",
+            source_environment=_metadata._get_source_environment(),
+            local_root_path=str(snapshot_root),
+            remote_root_key=(
+                _paths._build_snapshot_remote_root(resolved_policy, snapshot_id)
+                if resolved_policy.target_mode == "private_remote"
+                else ""
+            ),
+            child_descriptors_json={"sidecars": {}},
+        )
+    except Exception as exc:
+        cleanup_error: Exception | None = None
+        if snapshot_root.exists():
+            try:
+                shutil.rmtree(snapshot_root)
+            except OSError as cleanup_exc:
+                cleanup_error = cleanup_exc
+        message = (
+            "Snapshot capture failed: initial snapshot catalog write failed "
+            "before the database dump was created."
+        )
+        if cleanup_error is not None:
+            message += " Snapshot directory cleanup failed."
+        raise _primitives.BackupStageError(message) from exc
 
 
 def _attach_capture_snapshot(error: BaseException, snapshot: Any) -> BaseException:
@@ -432,6 +474,7 @@ __all__ = [
     "_capture_snapshot_from_error",
     "_capture_state_failure_from_error",
     "_classified_capture_failure",
+    "_create_pending_capture_snapshot",
     "_finish_capture_report",
     "_get_resume_media_issue",
     "_mark_capture_dump_unusable",

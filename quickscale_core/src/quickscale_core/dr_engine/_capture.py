@@ -36,6 +36,7 @@ from quickscale_core.dr_engine._capture_outcome import (
     _attach_capture_failure_stage,
     _capture_refusal_with_snapshot,
     _capture_snapshot_error_context,
+    _create_pending_capture_snapshot,
     _get_resume_media_issue,
     _mark_capture_dump_unusable,
 )
@@ -618,33 +619,11 @@ def create_backup(
         _primitives._ensure_private_directory(snapshot_root)
         database_directory = snapshot_root / _primitives._SNAPSHOT_DB_DIRECTORY_NAME
         _primitives._ensure_private_directory(database_directory)
-        try:
-            snapshot = _persistence.create_snapshot(
-                snapshot_id=snapshot_id,
-                status="pending",
-                source_environment=_metadata._get_source_environment(),
-                local_root_path=str(snapshot_root),
-                remote_root_key=(
-                    _paths._build_snapshot_remote_root(resolved_policy, snapshot_id)
-                    if resolved_policy.target_mode == "private_remote"
-                    else ""
-                ),
-                child_descriptors_json={"sidecars": {}},
-            )
-        except Exception as exc:
-            cleanup_error: Exception | None = None
-            if snapshot_root.exists():
-                try:
-                    shutil.rmtree(snapshot_root)
-                except OSError as cleanup_exc:
-                    cleanup_error = cleanup_exc
-            message = (
-                "Snapshot capture failed: initial snapshot catalog write failed "
-                "before the database dump was created."
-            )
-            if cleanup_error is not None:
-                message += " Snapshot directory cleanup failed."
-            raise _primitives.BackupStageError(message) from exc
+        snapshot = _create_pending_capture_snapshot(
+            snapshot_id=snapshot_id,
+            snapshot_root=snapshot_root,
+            resolved_policy=resolved_policy,
+        )
         with _capture_snapshot_error_context(snapshot):
             try:
                 source_database_identity = _metadata._source_database_identity(
