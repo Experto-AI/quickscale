@@ -15,18 +15,20 @@ class QuickscaleSocialConfig(AppConfig):
     label = "quickscale_social"
     verbose_name = "QuickScale Social"
 
-    def organization_cache_keys(
+    def organization_cache_invalidation_hooks(
         self,
-    ) -> tuple[Callable[[object], tuple[str, ...]], ...]:
-        """Declare the module's organization-scoped cache keys (rule 4).
+    ) -> tuple[Callable[[object], None], ...]:
+        """Declare social's organization-cache invalidation hook (rule 4).
 
-        The orgs removal boundary collects this capability and clears every
-        declared key, so social owns its cache-key shapes and the boundary
-        imports no part of social.
+        The purge boundary collects every installed app's declared hook through
+        the shared core helper, so social deletes its bare and organization
+        partitions under the partition locks that serialize with fills.  Social
+        does not declare the generic ``organization_cache_keys`` capability:
+        that unlocked clear would race its locked hook on ``DatabaseCache`` rows.
         """
         from quickscale_modules_social import services
 
-        return (services.organization_cache_keys,)
+        return (services.invalidate_organization_cache,)
 
     def ready(self) -> None:
         """Register rule 3's generic settings check for this module."""
