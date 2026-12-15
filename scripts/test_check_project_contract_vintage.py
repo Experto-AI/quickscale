@@ -2776,6 +2776,134 @@ def test_mixed_manifest_enabled_setting_check_fails(
     assert "mixes one target with a targets list" in result.stderr
 
 
+def test_new_behavior_check_modes_pass_the_gate(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """The gate accepts the structured Python, TOML and manifest modes."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare structured behavior checks",
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="example-behavior-modes",
+                step_class="manual",
+                content_check=(
+                    "    content_check:\n"
+                    "      targets:\n"
+                    '        - path: "pyproject.toml"\n'
+                    "          toml_dependency: quickscale-ui\n"
+                    '        - path: "<package>/settings/base.py"\n'
+                    "          python_ast_contains: |\n"
+                    "            INSTALLED_APPS = [*KIT_APPS]\n"
+                    '        - path: "modules/forms/module.yml"\n'
+                    "          manifest_dependency: quickscale-ui\n"
+                    '        - path: "pyproject.toml"\n'
+                    "          toml_lockstep_dependency: quickscale-ui\n"
+                ),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_mixed_behavior_check_mode_fails_the_gate(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """A target cannot declare both a behavior mode and text containment."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare an ambiguous behavior check",
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="example-mixed-behavior",
+                step_class="manual",
+                content_check=(
+                    "    content_check:\n"
+                    '      path: "pyproject.toml"\n'
+                    '      contains: "quickscale-ui"\n'
+                    "      toml_dependency: quickscale-ui\n"
+                ),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "exactly one of contains/sha256" in result.stderr
+
+
+def test_malformed_python_ast_declaration_fails_the_gate(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """The gate rejects the malformed Python snippet the loader refuses."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare a malformed Python AST check",
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="example-bad-python",
+                step_class="manual",
+                content_check=(
+                    "    content_check:\n"
+                    '      path: "pyproject.toml"\n'
+                    "      python_ast_contains: 'def broken('\n"
+                ),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "python_ast_contains is not valid Python" in result.stderr
+
+
+def test_malformed_lockstep_toml_declaration_fails_the_gate(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """The gate rejects an empty lockstep TOML dependency the loader refuses."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare an empty lockstep TOML dependency",
+        {
+            SETTINGS_TEMPLATE: "settings v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="example-empty-lockstep",
+                step_class="manual",
+                content_check=(
+                    "    content_check:\n"
+                    '      path: "pyproject.toml"\n'
+                    "      toml_lockstep_dependency: ''\n"
+                ),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "empty TOML lockstep dependency" in result.stderr
+
+
 def test_module_runtime_manual_step_with_module_evidence_passes(
     classed_repository: tuple[Path, str],
 ) -> None:
@@ -3741,6 +3869,19 @@ _IDENTITY_STEP = (
 )
 
 
+_IDENTITY_LOCKSTEP_STEP = (
+    "  - id: example-lockstep\n"
+    "    class: manual\n"
+    "    content_check:\n"
+    '      path: "pyproject.toml"\n'
+    "      toml_lockstep_dependency: quickscale-ui\n"
+    "    minimum: '0.91.0'\n"
+    "    title: Adopt the lockstep witness\n"
+    "    adoption_steps:\n"
+    "      - Follow the lockstep adoption step.\n"
+)
+
+
 def _identity_declaration(step: str = _IDENTITY_STEP) -> str:
     return "step_identity_since: '0.90.0'\nsteps:\n" + step
 
@@ -3761,6 +3902,25 @@ def identity_repository(tmp_path: Path) -> tuple[Path, str]:
         repo,
         "initial",
         {"README.md": "initial\n", DECLARATION: _identity_declaration()},
+    )
+    return repo, base
+
+
+@pytest.fixture
+def lockstep_identity_repository(tmp_path: Path) -> tuple[Path, str]:
+    """Build a repository whose declaration includes a lockstep witness step."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.name", "Test User")
+    _git(repo, "config", "user.email", "test@example.invalid")
+    base = _commit(
+        repo,
+        "initial",
+        {
+            "README.md": "initial\n",
+            DECLARATION: _identity_declaration(_IDENTITY_STEP + _IDENTITY_LOCKSTEP_STEP),
+        },
     )
     return repo, base
 
@@ -3867,6 +4027,52 @@ def test_prose_only_marker_does_not_excuse_a_semantic_rewrite(
 
     assert result.returncode == 1
     assert "changed its class, check, targets, or optionality" in result.stderr
+
+
+def test_prose_only_marker_does_not_excuse_a_lockstep_release_change(
+    lockstep_identity_repository: tuple[Path, str],
+) -> None:
+    """Raising a lockstep witness's minimum threshold needs a new id."""
+    repo, base = lockstep_identity_repository
+    step = _IDENTITY_LOCKSTEP_STEP.replace("minimum: '0.91.0'", "minimum: '0.92.0'").replace(
+        "    title: Adopt the lockstep witness\n",
+        "    prose_only: true\n    title: Adopt the lockstep witness\n",
+    )
+    commit = _commit(
+        repo,
+        "raise the lockstep threshold under the same id",
+        {DECLARATION: _identity_declaration(_IDENTITY_STEP + step)},
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert commit[:12] in result.stderr
+    assert "example-lockstep" in result.stderr
+    assert "changed its class, check, targets, or optionality" in result.stderr
+
+
+def test_prose_only_title_edit_on_lockstep_step_passes(
+    lockstep_identity_repository: tuple[Path, str],
+) -> None:
+    """A title-only edit on a lockstep step keeps its id with the marker."""
+    repo, base = lockstep_identity_repository
+    step = _IDENTITY_LOCKSTEP_STEP.replace(
+        "title: Adopt the lockstep witness",
+        "title: Adopt the lockstep witness clearly",
+    ).replace(
+        "    minimum: '0.91.0'\n",
+        "    prose_only: true\n    minimum: '0.91.0'\n",
+    )
+    _commit(
+        repo,
+        "clarify the lockstep adoption title",
+        {DECLARATION: _identity_declaration(_IDENTITY_STEP + step)},
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
 
 
 def test_reissuing_a_step_id_passes(identity_repository: tuple[Path, str]) -> None:

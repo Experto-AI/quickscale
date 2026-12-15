@@ -247,6 +247,35 @@ def _materialize_required_module_configs(qs_config: QuickScaleConfig) -> list[st
     return list(required_configs.keys())
 
 
+def _normalize_desired_config(qs_config: QuickScaleConfig) -> None:
+    """Normalize desired config in memory exactly as apply prepares its delta."""
+    _sanitize_loaded_module_configs(qs_config)
+    _materialize_required_module_configs(qs_config)
+
+
+def _read_normalized_desired_config(config_path: Path) -> QuickScaleConfig | None:
+    """Return the read-only normalized desired state, or ``None`` if unreadable.
+
+    Mirrors the validation and normalization apply's context preparation runs
+    before computing its delta, without writing config or printing diagnostics.
+    A malformed or unreadable config returns ``None`` so the command path that
+    owns the diagnostic reports it.
+    """
+    try:
+        yaml_content = config_path.read_bytes().decode("utf-8")
+        qs_config = _config_schema.validate_config(yaml_content)
+        _normalize_desired_config(qs_config)
+    except (
+        _config_schema.ConfigValidationError,
+        ManifestError,
+        _required_modules.ImproperlyConfigured,
+        OSError,
+        UnicodeDecodeError,
+    ):
+        return None
+    return qs_config
+
+
 def _echo_refused_module_option_hint(yaml_content: str, module_name: str) -> None:
     """Render the remediation hint for a config-load module-option refusal.
 

@@ -50,6 +50,7 @@ from quickscale_cli.commands._contract_vintage_support import (
     _automatic_step_ids as _automatic_step_ids,
     _confirmed_failures as _confirmed_failures,
     _confirmed_selected_ids as _confirmed_selected_ids,
+    _raise_recorded_lockstep_failures as _raise_recorded_lockstep_failures,
     _failure_lines as _failure_lines,
     _filter_automatic_steps as _filter_automatic_steps,
     _filter_mechanical_steps as _filter_mechanical_steps,
@@ -65,6 +66,7 @@ from quickscale_cli.commands._contract_vintage_support import (
     active_contract_steps as active_contract_steps,
     applied_mechanical_step_classes as applied_mechanical_step_classes,
     check_contract_vintage as check_contract_vintage,
+    declared_adoption_step_ids as _declared_adoption_step_ids,
     declared_check_target_paths as declared_check_target_paths,
     declared_project_vintage as declared_project_vintage,
     direct_upgrade_floor_below as direct_upgrade_floor_below,
@@ -83,17 +85,10 @@ from quickscale_core.utils.regular_file import (
 
 
 def declared_adoption_step_ids(module_names: Iterable[str] = ()) -> list[str]:
-    """Every adoption step id the shipped declarations currently require.
-
-    The project-level declaration contributes its steps; each shipped module
-    manifest contributes its own id when it declares one.
-    """
-    step_ids = [step.id for step in load_declared_project_steps()]
-    for manifest in load_shipped_contract_manifests(module_names).values():
-        vintage = manifest.contract_vintage
-        if vintage is not None and vintage.id:
-            step_ids.append(vintage.id)
-    return step_ids
+    """Every adoption step id the shipped declarations currently require."""
+    return _declared_adoption_step_ids(
+        module_names, steps=load_declared_project_steps()
+    )
 
 
 def recorded_step_content_failures(
@@ -106,8 +101,9 @@ def recorded_step_content_failures(
     while one of its declared targets is missing or no longer carries the
     change.  The report is read-only: the ledger keeps the id and
     the operator decides whether to restore the file or re-run the adoption.
-    Retired pre-floor steps are excluded for a project at or after the
-    floor, so a superseded check raises no false drift.
+    Retired pre-floor steps and steps replaced through a successor's
+    ``supersedes`` list are excluded for a project at or after the floor, so
+    a superseded check raises no false drift.
     """
     if state is None:
         return ()
@@ -138,6 +134,7 @@ def enforce_contract_vintage(
     project_path: Path | None = None,
     writes_managed_files: bool = False,
     records_verified_steps: bool = False,
+    pending_dependencies: Iterable[str] = (),
     direct_upgrade_floor: str | None = None,
 ) -> None:
     """Refuse an operation when upgradable code outruns generated files.
@@ -170,7 +167,9 @@ def enforce_contract_vintage(
     refused before any of those paths with the intermediate-path
     instruction on every flag form, confirming included: this release
     does not carry a pre-baseline project directly. At or after the
-    floor, steps below the floor are retired and judged by neither path.
+    floor, steps below the floor and steps named by an active successor's
+    ``supersedes`` list are retired and judged by neither path, while their
+    declarations and recorded ids stay readable.
     """
     if state is None:
         return
@@ -226,6 +225,7 @@ def enforce_contract_vintage(
         project_path,
         writes_managed_files=writes_managed_files,
         records_verified_steps=records_verified_steps,
+        pending_dependencies=pending_dependencies,
     )
     _raise_adopted_check_failures(
         state,
@@ -270,6 +270,7 @@ def enforce_shipped_contract_vintage(
     project_path: Path | None = None,
     writes_managed_files: bool = False,
     records_verified_steps: bool = False,
+    pending_dependencies: Iterable[str] = (),
     direct_upgrade_floor: str | None = None,
 ) -> None:
     """Enforce current shipped requirements for an existing project."""
@@ -287,6 +288,7 @@ def enforce_shipped_contract_vintage(
         project_path=project_path,
         writes_managed_files=writes_managed_files,
         records_verified_steps=records_verified_steps,
+        pending_dependencies=pending_dependencies,
         direct_upgrade_floor=direct_upgrade_floor,
     )
 
@@ -351,6 +353,8 @@ def _automatic_adoption(
         step_id for step_id in recorded_ids if step_id not in adopted_set
     )
     target_contract = _confirmed_target_contract(current, steps, not outstanding)
+    if project_path is not None and target_contract != current:
+        _raise_recorded_lockstep_failures(steps, state, project_path, adopted)
     adoption = _ContractAdoption(
         target_contract=target_contract,
         adopted_steps=tuple(adopted),
@@ -452,6 +456,8 @@ def _confirmed_adoption(
     # project's state must not discard ids it does not declare.
     adopted = list(dict.fromkeys([*adopted_before, *recorded_ids]))
     target_contract = _confirmed_target_contract(current, steps, complete)
+    if target_contract != current:
+        _raise_recorded_lockstep_failures(steps, state, project_path, adopted)
     outstanding = tuple(step.id for step in steps if step.id not in set(adopted))
     if adopted != adopted_before:
         state.project.adopted_contract_steps = adopted

@@ -8,6 +8,7 @@ helpers from this defining module, and nothing here imports the loader.
 
 from __future__ import annotations
 
+import ast
 import re
 from typing import Any
 
@@ -30,13 +31,18 @@ def _declared_mode_problem(raw_target: dict[str, Any], label: str) -> str | None
             "sha256",
             "logging_handlers_require_filter",
             "manifest_enabled_setting",
+            "manifest_dependency",
+            "python_ast_contains",
+            "toml_dependency",
+            "toml_lockstep_dependency",
         )
     ) + int(yaml_mode)
     if declared_modes != 1:
         return (
             f"'{label}' must declare exactly one of 'contains', 'sha256', "
-            "'logging_handlers_require_filter', 'manifest_enabled_setting' or "
-            "the 'yaml_path'/'yaml_equals' pair"
+            "'logging_handlers_require_filter', 'manifest_enabled_setting', "
+            "'manifest_dependency', 'python_ast_contains', 'toml_dependency', "
+            "'toml_lockstep_dependency', or the 'yaml_path'/'yaml_equals' pair"
         )
     return None
 
@@ -67,26 +73,52 @@ def _yaml_mode_problem(raw_target: dict[str, Any], label: str) -> str | None:
     return None
 
 
+_NON_EMPTY_STRING_MODES = (
+    "contains",
+    "logging_handlers_require_filter",
+    "manifest_enabled_setting",
+    "manifest_dependency",
+    "toml_dependency",
+    "toml_lockstep_dependency",
+)
+
+
+def _non_empty_mode_string_problem(
+    raw_target: dict[str, Any], field: str, label: str
+) -> str | None:
+    value = raw_target.get(field)
+    if value is not None and (not isinstance(value, str) or not value):
+        return f"'{label}.{field}' must be a non-empty string"
+    return None
+
+
+def _python_mode_problem(raw_target: dict[str, Any], label: str) -> str | None:
+    python_check = raw_target.get("python_ast_contains")
+    if python_check is None:
+        return None
+    if not isinstance(python_check, str) or not python_check:
+        return f"'{label}.python_ast_contains' must be a non-empty string"
+    try:
+        ast.parse(python_check)
+    except SyntaxError as error:
+        return f"'{label}.python_ast_contains' must be valid Python source: {error.msg}"
+    return None
+
+
 def _mode_value_problem(raw_target: dict[str, Any], label: str) -> str | None:
     """Return why a declared mode's value is malformed, or ``None``."""
-    contains = raw_target.get("contains")
-    if contains is not None and (not isinstance(contains, str) or not contains):
-        return f"'{label}.contains' must be a non-empty string"
+    for field in _NON_EMPTY_STRING_MODES:
+        problem = _non_empty_mode_string_problem(raw_target, field, label)
+        if problem is not None:
+            return problem
     sha256 = raw_target.get("sha256")
     if sha256 is not None and (
         not isinstance(sha256, str) or not _SHA256_RE.match(sha256)
     ):
         return f"'{label}.sha256' must be a 64-character hex digest"
-    required_filter = raw_target.get("logging_handlers_require_filter")
-    if required_filter is not None and (
-        not isinstance(required_filter, str) or not required_filter
-    ):
-        return f"'{label}.logging_handlers_require_filter' must be a non-empty string"
-    enabled_setting = raw_target.get("manifest_enabled_setting")
-    if enabled_setting is not None and (
-        not isinstance(enabled_setting, str) or not enabled_setting
-    ):
-        return f"'{label}.manifest_enabled_setting' must be a non-empty string"
+    python_problem = _python_mode_problem(raw_target, label)
+    if python_problem is not None:
+        return python_problem
     return _yaml_mode_problem(raw_target, label)
 
 
@@ -117,6 +149,10 @@ def _parse_contract_content_target(raw_target: Any, label: str) -> ContentCheckT
             "logging_handlers_require_filter"
         ),
         manifest_enabled_setting=raw_target.get("manifest_enabled_setting"),
+        manifest_dependency=raw_target.get("manifest_dependency"),
+        python_ast_contains=raw_target.get("python_ast_contains"),
+        toml_dependency=raw_target.get("toml_dependency"),
+        toml_lockstep_dependency=raw_target.get("toml_lockstep_dependency"),
         yaml_path=raw_target.get("yaml_path"),
         yaml_equals=raw_target.get("yaml_equals"),
         optional=optional,
@@ -130,12 +166,14 @@ def _parse_contract_content_check(
 
     A check declares either one target with ``path`` plus exactly one of
     ``contains``, ``sha256``, ``logging_handlers_require_filter``,
-    ``manifest_enabled_setting`` and the ``yaml_path``/``yaml_equals`` pair,
-    or a non-empty ``targets`` list of such targets.  The forms are mutually
-    exclusive, so a check never mixes a single path with a target list.  A
-    malformed check fails closed instead of being dropped.
-    ``requires_modules`` optionally limits the whole check to projects that
-    install every named module.
+    ``manifest_enabled_setting``, ``manifest_dependency``,
+    ``python_ast_contains``, ``toml_dependency``,
+    ``toml_lockstep_dependency`` and the ``yaml_path``/``yaml_equals`` pair,
+    or a non-empty ``targets`` list of
+    such targets.  The forms are mutually exclusive, so a check never mixes a
+    single path with a target list.  A malformed check fails closed instead of
+    being dropped.  ``requires_modules`` optionally limits the whole check to
+    projects that install every named module.
     """
     if raw_check is None:
         return None
@@ -160,6 +198,10 @@ def _parse_contract_content_check(
                 "sha256",
                 "logging_handlers_require_filter",
                 "manifest_enabled_setting",
+                "manifest_dependency",
+                "python_ast_contains",
+                "toml_dependency",
+                "toml_lockstep_dependency",
                 "yaml_path",
                 "yaml_equals",
             )
@@ -195,6 +237,12 @@ def _parse_contract_content_check(
                     ),
                     "manifest_enabled_setting": raw_check.get(
                         "manifest_enabled_setting"
+                    ),
+                    "manifest_dependency": raw_check.get("manifest_dependency"),
+                    "python_ast_contains": raw_check.get("python_ast_contains"),
+                    "toml_dependency": raw_check.get("toml_dependency"),
+                    "toml_lockstep_dependency": raw_check.get(
+                        "toml_lockstep_dependency"
                     ),
                     "yaml_path": raw_check.get("yaml_path"),
                     "yaml_equals": raw_check.get("yaml_equals"),

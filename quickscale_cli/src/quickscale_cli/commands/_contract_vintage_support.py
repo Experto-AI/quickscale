@@ -23,6 +23,7 @@ from quickscale_core.contracts.adoption_checks import (
 from quickscale_core.contracts.adoption_verification import (
     manual_content_failures as _manual_content_failures,
     recordable_manual_step_ids as _recordable_manual_step_ids,
+    recorded_lockstep_failures as _recorded_lockstep_failures,
 )
 from quickscale_core.contracts.resolvers import load_module_manifest_with_fallback
 from quickscale_core.generator.project_blocks import (
@@ -55,6 +56,17 @@ def declared_project_vintage(steps: Sequence[ProjectContractStep]) -> str:
     return max(steps, key=lambda step: parse_version_tuple(step.minimum)).minimum
 
 
+def declared_manifest_dependencies(
+    manifests: Mapping[str, ModuleManifest] | None,
+) -> frozenset[str]:
+    """Return every dependency the declared module manifests list."""
+    return frozenset(
+        dependency
+        for manifest in (manifests or {}).values()
+        for dependency in manifest.dependencies
+    )
+
+
 def direct_upgrade_floor_below(
     project_contract: str | None,
     direct_upgrade_floor: str | None,
@@ -82,11 +94,12 @@ def active_contract_steps(
     """Return the steps active for a project recorded at *project_contract*.
 
     At or after the floor, steps whose ``minimum`` is below it are
-    retired as active predicates and drop out; their declarations stay
-    in the full set callers load, so recorded ids remain readable.
-    Below the floor (enforcement refuses separately), for an unknown
-    recorded version, and without a floor, every declared step stays
-    active.
+    retired as active predicates and drop out, and a step named by an
+    active step's ``supersedes`` list is replaced by its successor and
+    drops out too; all declarations stay in the full set callers load,
+    so recorded ids remain readable.  Below the floor (enforcement
+    refuses separately), for an unknown recorded version, and without a
+    floor, every declared step stays active.
     """
     if (
         direct_upgrade_floor is None
@@ -95,7 +108,11 @@ def active_contract_steps(
     ):
         return tuple(steps)
     floor = parse_version_tuple(direct_upgrade_floor)
-    return tuple(step for step in steps if parse_version_tuple(step.minimum) >= floor)
+    at_floor = tuple(
+        step for step in steps if parse_version_tuple(step.minimum) >= floor
+    )
+    superseded = {old_id for step in at_floor for old_id in step.supersedes}
+    return tuple(step for step in at_floor if step.id not in superseded)
 
 
 def _print_below_direct_upgrade_floor(
@@ -261,6 +278,25 @@ def load_shipped_contract_manifests(
     return manifests
 
 
+def declared_adoption_step_ids(
+    module_names: Iterable[str] = (),
+    *,
+    steps: Sequence[ProjectContractStep] | None = None,
+) -> list[str]:
+    """Every adoption step id the shipped declarations currently require.
+
+    The project-level declaration contributes its steps; each shipped module
+    manifest contributes its own id when it declares one.
+    """
+    project_steps = steps if steps is not None else load_declared_project_steps()
+    step_ids = [step.id for step in project_steps]
+    for manifest in load_shipped_contract_manifests(module_names).values():
+        vintage = manifest.contract_vintage
+        if vintage is not None and vintage.id:
+            step_ids.append(vintage.id)
+    return step_ids
+
+
 def _failure_lines(failures: Sequence[ContentCheckResult]) -> list[str]:
     """Name each failing manual step and its target."""
     lines: list[str] = []
@@ -368,6 +404,7 @@ def _automatic_step_ids(
     project_path: Path,
     *,
     writes_managed_files: bool,
+    pending_dependencies: Iterable[str] = (),
 ) -> frozenset[str]:
     """Return the unrecorded steps an automatic run records without a flag.
 
@@ -383,6 +420,7 @@ def _automatic_step_ids(
             steps,
             project_path,
             writes_managed_files=writes_managed_files,
+            pending_dependencies=pending_dependencies,
         )
     )
     return frozenset(
@@ -435,6 +473,7 @@ def _filter_automatic_steps(
     *,
     writes_managed_files: bool,
     records_verified_steps: bool,
+    pending_dependencies: Iterable[str] = (),
 ) -> list[dict[str, object]]:
     """Drop steps the run records automatically without a flag."""
     if not records_verified_steps:
@@ -445,6 +484,7 @@ def _filter_automatic_steps(
             state,
             project_path,
             writes_managed_files=writes_managed_files,
+            pending_dependencies=pending_dependencies,
         )
         if project_path is not None
         else frozenset(
@@ -574,6 +614,24 @@ def report_contract_adoption(adoption: _ContractAdoption) -> str | None:
     if not adoption.complete:
         click.echo(f"   Outstanding steps: {', '.join(adoption.outstanding_steps)}")
     return adoption.target_contract
+
+
+def _raise_recorded_lockstep_failures(
+    steps: Sequence[ProjectContractStep],
+    state: QuickScaleState,
+    project_path: Path,
+    adopted_steps: Iterable[str],
+) -> None:
+    """Refuse completion when a recorded lockstep proof no longer verifies."""
+    failures = _recorded_lockstep_failures(
+        steps,
+        project_path,
+        package=state.project.package,
+        installed_modules=state.modules,
+        adopted_steps=adopted_steps,
+    )
+    if failures:
+        raise click.ClickException(_format_adopted_check_failures(failures))
 
 
 def _confirmed_failures(

@@ -42,11 +42,14 @@
 # edit), or `informational` (no generated-project runtime behavior changes:
 # tests, docs, CI pins, or lockfiles).  A manual step's `content_check` names
 # the target and either text it must contain, its SHA-256 digest, the filter
-# every handler in every `LOGGING` block must list, the enabled setting its
-# module manifest declares, or a string value at a YAML mapping path.  The
-# loader refuses a manual step without one.  The vintage gate's new-step class
-# rule applies from `step_classes_since` onward, and it refuses a new manual
-# step that declares no content/hash check.
+# every handler in every `LOGGING` block must list, the enabled setting or
+# dependency its module manifest declares, a string value at a YAML mapping
+# path, Python statements matched structurally by AST, a Poetry dependency
+# read from TOML, or a lockstep Poetry dependency whose declared range overlaps
+# the project's `quickscale-core` pin and admits the step's minimum release.
+# The loader refuses a manual step without one.  The vintage
+# gate's new-step class rule applies from `step_classes_since` onward, and it
+# refuses a new manual step that declares no content/hash check.
 #
 # The deterministic write is the adoption for the `managed` and
 # `region` classes: `quickscale apply`/`update` rewrite that managed file or
@@ -92,13 +95,15 @@
 # confirmation flag.
 # Each step id is bound to the evidence it certified.  A commit that
 # changes an existing step's semantic body — its `class`, its
-# `content_check` (including every target and its `optional` flag), or a
-# package step's `package_minimum` — must give that step a new id, so a
-# project that already recorded the old id is asked to adopt the new
-# evidence.  A prose-only edit (title, adoption steps, or minimum) stays on
-# the same id only when the step declares `prose_only: true`, the explicit
-# reviewed marker.  The rule applies from `step_identity_since` onward;
-# history reviewed under the earlier id-only and class rules stays exempt.
+# `content_check` (including every target and its `optional` flag), a
+# package step's `package_minimum`, its `supersedes` list, or the `minimum`
+# release threshold of a step whose content check declares a lockstep
+# dependency — must give that step a new id, so a project that already
+# recorded the old id is asked to adopt the new evidence.  A prose-only edit
+# (title, adoption steps, or any other minimum) stays on the same id only
+# when the step declares `prose_only: true`, the explicit reviewed marker.
+# The rule applies from `step_identity_since` onward; history reviewed under
+# the earlier id-only and class rules stays exempt.
 #
 # Runtime adoption evidence is explicit.  A new step for a changed
 # public `quickscale_core.runtime` module cannot be `informational`: the
@@ -133,6 +138,13 @@
 # evidence is preserved; retirement changes applicability, never an id
 # or a step body. Module `contract_vintage` steps keep their own
 # id-based enforcement and are not governed by this floor.
+# A replacement step can name the earlier ids it replaces in its
+# `supersedes` list.  At or after the floor, a superseded step drops out
+# of the active window with the same effect: it is no longer behind,
+# pending, recorded against, or re-verified, while its declaration and any
+# recorded id stay readable.  The replacement carries a new id and its own
+# behavior witness, so an old witness can neither admit a stale
+# implementation nor raise false drift after its replacement is adopted.
 #
 # A new `manual` step must state its reason in its title and adoption
 # steps: which user-owned target must change and why the change cannot
@@ -1373,7 +1385,7 @@ steps:
     adoption_steps:
       - "Compare and manually adopt the current templates/base.html: the shell renders its header, main region, flash messages and footer through the `qs_ui` kit tags (`{% qs_header %}`, `{% qs_main %}`, `{% qs_messages %}`, `{% qs_footer %}`) instead of an inline `<style>` block and module-specific navigation. Keep the blocks `title`, `extra_css`, `content`, `extra_js` and the new `head_extra`, `header`, `nav`, `footer` and `scripts` hooks, put the project's own navigation in the `nav` block, and add any Social or Embeds links by hand: a module no longer contributes a header or nav entry. This supersedes the shell-class part of `sa367-kit-component-classes` and the shell module-setting reads in `sa373-module-qs-settings-v2`."
       - "The public social pages are owned by the `sa384d-social-server-rendered-pages` step: adopt them there. They are server-rendered, carry no `<noscript>` notice, and no longer override the shell's `.qs-shell-main`."
-      - "Add `FORM_RENDERER = \"quickscale_ui.forms.QuickScaleFormRenderer\"` to `<package>/settings/base.py` so `{{ form }}`, `{{ field.as_field_group }}` and allauth's forms render on the kit field templates; the renderer ships with the `quickscale-ui` lockstep dependency added by `sa388-ui-kit-lockstep-v2`."
+      - "Add `FORM_RENDERER = \"quickscale_ui.forms.QuickScaleFormRenderer\"` to `<package>/settings/base.py` so `{{ form }}`, `{{ field.as_field_group }}` and allauth's forms render on the kit field templates; the renderer ships with the `quickscale-ui` lockstep dependency added by `ui-kit-lockstep-adoption`."
       - "Rebuild the frontend (`pnpm build`) after the edits: the kit classes come from the managed `frontend/src/quickscaleUi.css` that `quickscale apply`/`update` renders, and no inline style block remains in the shell."
 
   - id: sa384d-social-server-rendered-pages
@@ -1389,7 +1401,7 @@ steps:
     title: "Adopt the server-rendered social public pages"
     adoption_steps:
       - "Compare and manually adopt the current templates/social/link_tree.html and templates/social/embeds.html: both extend base.html, load the `qs_ui` kit, and render the social module's payload (`social.links`, `social.embeds`, and its status/error states) in the first HTML response instead of mounting `#root`, writing `window.__QUICKSCALE__.publicPage`, and loading `frontend/assets/index.js`. Keep the installed-and-enabled fallback (the `QS_SOCIAL_ENABLED` guard and the `qs-social-card` inactive state) so a switched-off module still renders its reserved route."
-      - "Adopt the kit first (the `sa388-ui-kit-lockstep-v2` step): both pages load `{% load qs_ui %}`, so a project without `quickscale_ui` in `INSTALLED_APPS` fails the page with `TemplateSyntaxError: 'qs_ui' is not a registered tag library`."
+      - "Adopt the kit first (the `ui-kit-lockstep-adoption` step): both pages load `{% load qs_ui %}`, so a project without `quickscale_ui` in `INSTALLED_APPS` fails the page with `TemplateSyntaxError: 'qs_ui' is not a registered tag library`."
       - "Run `quickscale apply` (or `quickscale update` when the project embeds modules) after updating the embedded social module: it regenerates the managed `<package>/urls_modules.py` with the module's `social/` page mount ahead of the theme's inactive fallback, and the module's page views render the adopted templates with the curated payload."
 
   - id: sa380e-base-html-seo-head
@@ -1558,6 +1570,7 @@ steps:
 
   - id: sa379c-generated-shell-failure-detection-v3
     class: manual
+    prose_only: true
     content_check:
       targets:
         - path: "templates/base.html"
@@ -1573,7 +1586,7 @@ steps:
     title: "Adopt the kit failure-detection module, its report endpoint and head hash"
     adoption_steps:
       - "Compare and manually adopt the current templates/base.html and templates/index.html: the shell renders the kit failure detector through `{% qs_shell_head %}`, and a project that still carries the retired SPA document loads `{% static 'quickscale_ui/js/qs-errors.js' %}` there as a module before any other page module. The detector installs the uncaught-error, unhandled-rejection, CSP-violation and htmx failure handlers, shows the visible failure alert, gives islands the mount-failure state, and marks `<html data-qs-ready>` once the handlers are installed. The script posts to the kit's default `/csp-report/` path."
-      - "Compare and manually adopt the current <package>/urls.py: add `path(\"\", include(\"quickscale_ui.urls\")),` so the kit's `csp_report` view answers `/csp-report/`; a project that serves the report view elsewhere sets `data-qs-report-url` on `<html>`. Adopt the kit first (`sa388-ui-kit-lockstep-v2`): a project without `quickscale_ui` in `INSTALLED_APPS` cannot import its URLconf. Connect the `quickscale_ui.reporting` logger to the project's error tracker."
+      - "Compare and manually adopt the current <package>/urls.py: add `path(\"\", include(\"quickscale_ui.urls\")),` so the kit's `csp_report` view answers `/csp-report/`; a project that serves the report view elsewhere sets `data-qs-report-url` on `<html>`. Adopt the kit first (`ui-kit-lockstep-adoption`): a project without `quickscale_ui` in `INSTALLED_APPS` cannot import its URLconf. Connect the `quickscale_ui.reporting` logger to the project's error tracker."
       - "Compare and manually adopt the current <package>/settings/base.py `script-src`: import `kit_csp_script_sources()` from `quickscale_ui.settings` and spread it after `'self'`, so the one fixed pre-paint bootstrap is allowed by hash. The shell emits the same fixed text on pages without an SEO head and `{% qs_head %}` emits it on SEO pages, so one hash covers both; drop the retired shell fallback hash. Keep `script-src` free of `'unsafe-inline'`, `'unsafe-eval'` and nonces."
       - "Compare and optionally copy the current frontend/e2e/public-pages.ts, frontend/e2e/public-pages.spec.ts and frontend/playwright.config.ts: the checks wait for `<html data-qs-ready>` and fail on a `securitypolicyviolation` outside the development asset server, exempting only the configured `QS_FRONTEND_ORIGIN` (or the `QS_FRONTEND_HOST_PORT` fallback) under the report-only development policy and only for asset loads; the config reads the project root `.env` so `pnpm test:e2e` resolves the same origin Django and Vite use. Test-only beyond the shell and settings files."
 
@@ -1598,7 +1611,7 @@ steps:
     prose_only: true
     title: "Adopt the kit error pages and the database-free 500 handler"
     adoption_steps:
-      - "Compare and manually adopt the current templates/404.html and templates/500.html: both extend base.html, load the `qs_ui` kit, translate their copy, and render the message through the kit's card, alert and button partials with no inline `<style>` block. The module hints keep the `accounts/` and `billing/` guidance and render them as kit alerts. Adopt the kit first (`sa388-ui-kit-lockstep-v2`): a project without `quickscale_ui` in `INSTALLED_APPS` fails the page with `TemplateSyntaxError: 'qs_ui' is not a registered tag library`."
+      - "Compare and manually adopt the current templates/404.html and templates/500.html: both extend base.html, load the `qs_ui` kit, translate their copy, and render the message through the kit's card, alert and button partials with no inline `<style>` block. The module hints keep the `accounts/` and `billing/` guidance and render them as kit alerts. Adopt the kit first (`ui-kit-lockstep-adoption`): a project without `quickscale_ui` in `INSTALLED_APPS` fails the page with `TemplateSyntaxError: 'qs_ui' is not a registered tag library`."
       - "Compare and manually adopt the current `<package>/views.py` `custom_500_view`: it renders `500.html` through `render_to_string` with only the project settings context and returns `HttpResponseServerError`, so the request context processors (and with them the session and messages database reads) never run while a failing request is explained. Keep the `request` parameter for Django's handler contract and the custom handler registration in urls.py."
       - "Compare and adopt the current `tests/test_example.py`: `test_unknown_url_returns_404` requests an undeclared URL with `DEBUG` off and asserts the custom 404 page's kit card and copy, and `test_error_handlers_render` asserts both handlers' kit markup. The browser suite cannot prove this page because its test settings run with `DEBUG=True`, where Django serves its technical 404 instead of `handler404`."
 
@@ -2858,6 +2871,126 @@ steps:
     title: "Adopt the kit-rendered VIEW-AS controls"
     adoption_steps:
       - "Update the embedded orgs module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the shell VIEW-AS debug banner now renders through the kit alert and button components without inline styles while keeping its superuser-only POST and CSRF exit form, and the admin organization change list renders an admin-styled warning with its own superuser-only exit control; the exit routes, authorization and session behavior are unchanged. The check reads the shipped orgs templates, so a stale embedded copy leaves the step outstanding. Projects that override the orgs VIEW-AS banner or admin change list keep their own copy unless they adopt the shipped templates; projects using the shipped templates need no other project-side edit."
+
+  - id: orgs-restore-finalizer-chain-order
+    class: manual
+    minimum: "0.91.0"
+    supersedes:
+      - sa473-orgs-restore-finalizer-order
+      - sa473-orgs-restore-finalizer-order-v2
+    content_check:
+      requires_modules: [orgs]
+      path: "modules/orgs/src/quickscale_modules_orgs/_restore_lease.py"
+      python_ast_contains: |
+        for row in prior:
+            problem = _supersede_problem(
+                started_at=row[1],
+                finished_at=row[2],
+                outcome=row[3],
+                cross_database=row[5],
+                retry_started_at=current[1],
+            )
+            if problem is not None:
+                raise PurgeAuthorityError(problem)
+            if row[3] in RESOLVED_RESTORE_ATTEMPT_OUTCOMES:
+                delete_ids.append(row[0])
+                continue
+    title: "Adopt the finalizer chain order before resolved-row deletion"
+    adoption_steps:
+      - "Update the embedded orgs module with `quickscale update` from a clean tree: the finalizer applies the shared chain predicate to every predecessor before it queues a resolved row for deletion, so an equal or later start keeps the marker even when its outcome is already resolved. The behavior check reads the shipped finalizer's executable statements, so comments and formatting cannot satisfy it and a stale deletion-first checkout leaves the step outstanding. No project-side file edit is needed."
+
+  - id: ui-kit-lockstep-adoption
+    class: manual
+    minimum: "0.91.0"
+    supersedes:
+      - sa388-ui-kit-lockstep-v2
+    content_check:
+      targets:
+        - path: "pyproject.toml"
+          toml_lockstep_dependency: "quickscale-ui"
+        - path: "{package}/settings/base.py"
+          python_ast_contains: |
+            from quickscale_ui.settings import KIT_APPS
+        - path: "{package}/settings/base.py"
+          python_ast_contains: |
+            INSTALLED_APPS = [*KIT_APPS]
+        - path: "modules/auth/module.yml"
+          manifest_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/auth/pyproject.toml"
+          toml_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/auth/quickscale_modules/auth/pyproject.toml"
+          toml_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/billing/module.yml"
+          manifest_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/billing/pyproject.toml"
+          toml_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/billing/quickscale_modules/billing/pyproject.toml"
+          toml_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/blog/module.yml"
+          manifest_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/blog/pyproject.toml"
+          toml_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/blog/quickscale_modules/blog/pyproject.toml"
+          toml_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/crm/module.yml"
+          manifest_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/crm/pyproject.toml"
+          toml_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/crm/quickscale_modules/crm/pyproject.toml"
+          toml_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/forms/module.yml"
+          manifest_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/forms/pyproject.toml"
+          toml_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/forms/quickscale_modules/forms/pyproject.toml"
+          toml_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/listings/module.yml"
+          manifest_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/listings/pyproject.toml"
+          toml_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/listings/quickscale_modules/listings/pyproject.toml"
+          toml_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/orgs/module.yml"
+          manifest_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/orgs/pyproject.toml"
+          toml_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/orgs/quickscale_modules/orgs/pyproject.toml"
+          toml_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/social/module.yml"
+          manifest_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/social/pyproject.toml"
+          toml_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/social/quickscale_modules/social/pyproject.toml"
+          toml_dependency: "quickscale-ui"
+          optional: true
+    title: "Adopt the quickscale-ui lockstep distribution across the project and modules"
+    adoption_steps:
+      - "Add the kit to the project's runtime dependencies: `quickscale-ui = \">=X.Y.Z,<X.Y+1.0\"` alongside the `quickscale-core` lockstep pin in pyproject.toml, with a declared range that overlaps the core pin and admits this release, then run `poetry lock` and `poetry install`."
+      - "Import the kit app set in `<package>/settings/base.py` (`from quickscale_ui.settings import KIT_APPS`) and spread `*KIT_APPS` into `INSTALLED_APPS`; the tuple installs `quickscale_ui` with the htmx build and django-vite its shell needs. Without the app Django cannot find the `qs_ui` tag library or the kit partials, and every migrated module page fails with `TemplateSyntaxError: 'qs_ui' is not a registered tag library`."
+      - "Update the embedded auth, billing, blog, crm, forms, listings, orgs and social modules (`quickscale update`, or `quickscale apply` when they are not embedded) so each module's manifest dependency list and pyproject.toml declare `quickscale-ui`. The check reads the project pin, the settings import and spread, and every installed module that declares the kit in its manifest or uses it in its templates or views, so the old `*KIT_APPS`-only witness no longer records a partial adoption; no project-side file edit is needed beyond those declarations."
 
   - id: auth-account-route-ownership
     class: manual

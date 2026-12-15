@@ -201,8 +201,7 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA567 | Classify Social public pages in both runtime modes | 4 | — | Optional |
 | SA569 | Retain provider configuration through module disable | 4 | SA541 | Optional |
 | SA557 | Apply direct typed snapshot reads where rule 42 governs | 4 | SA569 | Optional |
-| SA570 | Replace stale adoption witnesses without rewriting history | 1 | — | Optional |
-| SA571 | Validate adopted package proof against the effective pin | 1 | SA570 | Optional |
+| SA571 | Validate adopted package proof against the effective pin | 1 | — | Optional |
 | QST27 | Bound contract steps to declared ownership zones | 1 | — | Optional |
 | SA630 | Record a newly added module's adoption step at install | 1 | QST27, SA571 | Optional |
 | SA574 | Verify a backend’s zero-send result is a delivery failure | 4 | SA569 | Optional |
@@ -232,14 +231,14 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | — | SA570 → QST27 → SA571 → SA630 → QST18 → QST19 |
+| 1 | — | — | QST27 → SA571 → SA630 → QST18 → QST19 |
 | 2 | — | — | SA564 → SA617 → SA618 → SA554 → SA576 → SA627 → SA628 |
 | 3 | — | — | SA523 → SA525 → SA524 → SA445 → SA457 → SA446 → SA447 |
 | 4 | — | — | SA541 → SA567 → SA569 → SA557 → SA574 → SA616 → SA629 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► — ► SA570 → QST27 … QST19
+Track 1: — ► — ► QST27 → SA571 … QST19
 Track 2: — ► — ► SA564 → SA617 … SA628
 Track 3: — ► — ► SA523 → SA525 … SA447
 Track 4: — ► — ► SA541 → SA567 … SA629
@@ -248,7 +247,7 @@ Next ready work: SA564 (Track 2), SA541 (Track 4)
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA570 | in progress; user-reported 2026-12-15, dirty tree in `quickscale-wt-track1` | yes: triage recorded 2026-12-15 | task tier + vintage gate | after a clean review of the tree against `1ff8ca1e6`, serialized queue | — |
+| 1 | QST27 | in progress in `quickscale-wt-track1` (dirty tree) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
 | 2 | SA564 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA523 | in progress in `quickscale-wt-track3` (4 commits ahead) | yes: resume note 28ae8e6f575799eb0b19324209f0030f7eab201b | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
 | 4 | SA541 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
@@ -258,7 +257,7 @@ Next ready work: SA564 (Track 2), SA541 (Track 4)
 | Architecture finding | Root change and delivery boundary |
 |---|---|
 | `recovery-lifecycle-protocol-unowned` · Recovery lifecycle | A writer must retain operation authority through its commit. The archive, schema and replay fence is the writer authority fencing watch under Deferred and monitored. |
-| `upgrade-path-manual-ledger` · Generated-project upgrades | Expire obsolete active predicates in SA488 and SA570 without altering historical IDs. |
+| `upgrade-path-manual-ledger` · Generated-project upgrades | Expire obsolete active predicates in SA488 and SA570 without altering historical IDs; SA571 and QST18–QST19 cover the remaining ledger work. |
 | `project-recovery-admission-procedural` · Project recovery admission | Each command keeps its own durable record (D2); the remainder is the shared project recovery record watch. |
 | `privilege-mode-multi-decider` · Privileged database roles | Only the per-site serving recheck remains, as a watch under Deferred and monitored. |
 
@@ -332,20 +331,17 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 #### Post-release audit work
 
-- [ ] **SA570 — Replace stale adoption witnesses without rewriting history. Tier 2-full, Track 1.**
-  After release. **Ownership** adoption checks and module witness evidence. **Scope and acceptance**
-  Keep prior IDs and their recorded evidence readable. Where the witness changes a check,
-  target or class, issue a new ID under the locked identity rule and prove the transition for
-  an already-adopted project. Use the active window and behavior witnesses to replace
-  overlapping finalizer text checks without admitting a stale release, including the kit step that
-  witnesses only `*KIT_APPS`. Exercise older installed fixtures and idempotent status.
-  **Audit** `upgrade-path-manual-ledger` arch `ui-contract-not-kit-surface-bound`. **Dependencies** none.
-  **Progress** checkpoint `8423c39f8b61b488bfa67c7b00d47fdb8229e975`, kept on local branch `sa570-checkpoint`; on 2026-12-15 `wt-track1` was reset to `v91` `1ff8ca1e6` with the checkpoint's SA570 changes staged (25 files) and the post-triage deletion in progress unstaged. Checkpoint red: `make check-change T=quickscale_cli/tests/test_contract_witness_replacement.py` pre-existing base failures only (generator manifest parity 3, website-migration source versions 3, gate-suite environment/release-lane tests 2, Bandit B506 untouched `_remove_recovery.py`, website-migration smoke, quality 6 fail-column; focused tests 99 passed); two delivery cycles without a clean review round.
-  **Triage (2026-12-15, user):** dropped both apply-preflight criteria (explicit-wheelhouse root-range and same-filename byte-conflict refusal before preparation; implicit-wheelhouse kit fallback) by removing the dependency prediction instead of extending it. Over-prediction is safe: a refusing sync aborts with the apply-recovery resume pointer, and the post-write adoption gate stops a plain run before the destructive phase, recording nothing. A review finding that the preflight does not predict a sync refusal is not a closure criterion. The split-ref fixture note stays a deferred lead.
-  **Closure criteria**
-  - Both apply preflights pass `declared_manifest_dependencies` of the apply modules' shipped manifests, gated only by whether the run reaches dependency sync; delete the wheelhouse, root-pyproject and embedded-manifest prediction from `_context_contract.py` and the tests that pin it.
-  - Controls: a kit step deferred and recorded after real sync with `QS_LOCAL_WHEELHOUSE` unset; a refusing explicit wheelhouse aborts with a resume pointer and records nothing.
-  **Resume** Read `git log -1 8423c39f8b61b488bfa67c7b00d47fdb8229e975` first. User triage recorded 2026-12-15; this is the one post-triage cycle. The next delivery reviews the `wt-track1` tree (staged and unstaged) against `1ff8ca1e6` as one delta. **Sizing** Tier 2-full; no split (checkpoint 25 files, 3,391 insertions/399 deletions; remaining work is a deletion in `_context_contract.py`, `apply_command.py` and `quickscale_cli/tests/test_contract_witness_replacement.py`); base is `v91` `1ff8ca1e6`, so the earlier base-sync merges `3e82f1204` and `6172f4083` are no longer on the branch (they remain in `sa570-checkpoint`).
+- [x] **SA488 — Retire active checks older than the migrated v0.90 baseline. Tier 2-full, Track 1.**
+
+- [x] **QST25 — Settle wheelhouse-free update recovery at both crash points. Tier 2-full, Track 1.**
+
+- [x] **SA551 — Cache full-page and fragment responses by their actual variants. Tier 2-full, Track 1.**
+
+- [x] **SA552 — Use a bounded report decoder and dependable throttle. Tier 2-full, Track 1.**
+
+- [x] **SA553 — Bound discarded browser report work. Tier 2-fast, Track 1.**
+
+- [x] **SA570 — Replace stale adoption witnesses without rewriting history. Tier 2-full, Track 1.**
 
 - [ ] **QST27 — Bound contract steps to declared ownership zones. Tier 2-fast, Track 1.**
   After release. **Problem** 166 of 224 contract steps are manual, and 165 of those are `contains`
@@ -380,7 +376,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   Re-adjudicate active package proof from the authoritative installed support and lock state. Test a
   supported upgrade, a downgraded package and a partial project install. Preserve recorded history.
   **Audit** A `package-proof-reads-core-pin-only`,`package-step-pin-not-self-satisfying`.
-  **Dependencies** SA570.
+  **Dependencies** none.
   Define the proof from the declared version bounds, effective resolved lock entries, and
   installed distribution metadata for core and UI. Test a mismatch in each source and a missing
   distribution. An unsupported or incomplete install must leave current adoption proof unsatisfied.
@@ -426,8 +422,8 @@ alone are about 4,100). Every step already carries a
 `minimum` release, so the version already exists next to each ID. Closing QST18 supersedes the
 "Contract step identity" row of Decisions locked in [roadmap.md](roadmap.md) and narrows D14's
 "keep historical adoption evidence" to readable legacy IDs. Record that change in
-`decisions.md`. If QST18 lands before SA570, rescope SA570's new-ID work to a new step in the
-current release file.
+`decisions.md`. SA570 landed before QST18; QST18 carries the replacement steps into the 0.91.0
+release file.
 
 - [ ] **QST18 — Key contract steps by release version. Tier 2-full, Track 1. Plan first.**
   After release. **Problem** A project's adoption state is a list of step IDs
@@ -1037,6 +1033,8 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The long-description check misjudges footnote edge cases: authored HTML fragment links in footnote continuations (incl. id= lookalikes in code text), and CommonMark-declared bodies parsed with GFM footnotes. (found in QST22)
 - The website-migration supported source-version declaration still ends at 0.90.0 while the running release is 0.91.0, so its three window tests fail identically on `v91`. (found in QST25)
 - The split-ref refusal fixture seeds older branch heads in a local bare remote, but the CLI source-resolution path is not bound to that remote; bind the fixture remote if revisited. (found in SA570)
+- The kit adoption check verifies both a module's present outer and nested `pyproject.toml` targets while dependency sync selects the nested one when both exist; align them on one precedence rule if a shipped split carries both. (found in SA570)
+- Plain `quickscale update` does not recheck recorded module-target drift at finalization; exercise a sealed fixture and check recorded module targets before publishing update success if that path is supported. (found in SA570)
 - A lock-free `DatabaseCache` lookup can still trigger Django's read-side cleanup of an expired legacy cache row after upgrade and delete a fresh replacement written under that key, costing one cache hit (never withdrawn data); user triage 2026-12-15 accepted this outside SA540's closure criteria. (found in SA540)
 - The missing-table cache fallbacks in `list_published_social_links` and `list_published_social_embeds` classify a genuinely missing relation inside the partition-lock transaction without rolling back to a savepoint first, so a public builder called inside an outer `org_scope()` transaction raises `InternalError` on savepoint release instead of returning an empty payload; this predates SA540. (found in SA540)
 - The restore claim conflict message can report "currently being restored" for a retryable state change; add a validation-between-read-and-update control if this path is revisited. (found in SA523)

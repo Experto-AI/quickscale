@@ -4307,3 +4307,265 @@ class TestLoadProjectContractVintage:
             "allow_bypass_rls",
         ]
         assert check.requires_modules == ("orgs",)
+
+
+def test_project_contract_new_behavior_modes_parse(tmp_path: Path) -> None:
+    """Python AST, TOML dependency and manifest dependency targets parse."""
+    declaration_path = tmp_path / "project_contract.yml"
+    declaration_path.write_text(
+        "steps:\n"
+        "  - id: sample-behavior\n"
+        "    class: manual\n"
+        "    minimum: '0.91.0'\n"
+        "    title: t\n"
+        "    adoption_steps: [s]\n"
+        "    content_check:\n"
+        "      targets:\n"
+        "        - path: '{package}/settings/base.py'\n"
+        "          python_ast_contains: |\n"
+        "            INSTALLED_APPS = [*KIT_APPS]\n"
+        "        - path: pyproject.toml\n"
+        "          toml_dependency: quickscale-ui\n"
+        "        - path: modules/auth/module.yml\n"
+        "          manifest_dependency: quickscale-ui\n"
+        "        - path: pyproject.toml\n"
+        "          toml_lockstep_dependency: quickscale-ui\n",
+        encoding="utf-8",
+    )
+
+    check = load_project_contract_vintage(declaration_path).steps[0].content_check
+    assert check is not None
+    assert check.targets[0].python_ast_contains == "INSTALLED_APPS = [*KIT_APPS]\n"
+    assert check.targets[1].toml_dependency == "quickscale-ui"
+    assert check.targets[2].manifest_dependency == "quickscale-ui"
+    assert check.targets[3].toml_lockstep_dependency == "quickscale-ui"
+
+
+@pytest.mark.parametrize(
+    ("mode_line", "match"),
+    [
+        ("python_ast_contains: 'def broken('", "valid Python"),
+        ("python_ast_contains: ''", "non-empty"),
+        ("toml_dependency: ''", "non-empty"),
+        ("toml_lockstep_dependency: ''", "non-empty"),
+        ("manifest_dependency: ''", "non-empty"),
+    ],
+)
+def test_project_contract_new_behavior_mode_malformed_fails_closed(
+    tmp_path: Path, mode_line: str, match: str
+) -> None:
+    declaration_path = tmp_path / "project_contract.yml"
+    declaration_path.write_text(
+        "steps:\n"
+        "  - id: sample-behavior\n"
+        "    class: manual\n"
+        "    minimum: '0.91.0'\n"
+        "    title: t\n"
+        "    adoption_steps: [s]\n"
+        "    content_check:\n"
+        "      path: pyproject.toml\n"
+        f"      {mode_line}\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ManifestError, match=match):
+        load_project_contract_vintage(declaration_path)
+
+
+def test_project_contract_new_behavior_mode_cannot_mix_with_contains(
+    tmp_path: Path,
+) -> None:
+    declaration_path = tmp_path / "project_contract.yml"
+    declaration_path.write_text(
+        "steps:\n"
+        "  - id: sample-behavior\n"
+        "    class: manual\n"
+        "    minimum: '0.91.0'\n"
+        "    title: t\n"
+        "    adoption_steps: [s]\n"
+        "    content_check:\n"
+        "      path: pyproject.toml\n"
+        "      contains: quickscale-ui\n"
+        "      toml_dependency: quickscale-ui\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ManifestError, match="exactly one"):
+        load_project_contract_vintage(declaration_path)
+
+
+def test_project_contract_supersedes_parses(tmp_path: Path) -> None:
+    declaration_path = tmp_path / "project_contract.yml"
+    declaration_path.write_text(
+        "steps:\n"
+        "  - id: old-step\n"
+        "    class: manual\n"
+        "    minimum: '0.90.0'\n"
+        "    title: old\n"
+        "    adoption_steps: [old]\n"
+        "    content_check: {path: Makefile, contains: old}\n"
+        "  - id: new-step\n"
+        "    class: manual\n"
+        "    minimum: '0.91.0'\n"
+        "    supersedes: [old-step]\n"
+        "    title: new\n"
+        "    adoption_steps: [new]\n"
+        "    content_check: {path: Makefile, contains: new}\n",
+        encoding="utf-8",
+    )
+
+    declaration = load_project_contract_vintage(declaration_path)
+    by_id = {step.id: step for step in declaration.steps}
+    assert by_id["old-step"].supersedes == ()
+    assert by_id["new-step"].supersedes == ("old-step",)
+
+
+def test_project_contract_rejects_supersession_cycles(tmp_path: Path) -> None:
+    declaration_path = tmp_path / "project_contract.yml"
+    declaration_path.write_text(
+        "steps:\n"
+        "  - id: step-a\n"
+        "    class: manual\n"
+        "    minimum: '0.91.0'\n"
+        "    supersedes: [step-b]\n"
+        "    title: a\n"
+        "    adoption_steps: [a]\n"
+        "    content_check: {path: Makefile, contains: a}\n"
+        "  - id: step-b\n"
+        "    class: manual\n"
+        "    minimum: '0.91.0'\n"
+        "    supersedes: [step-a]\n"
+        "    title: b\n"
+        "    adoption_steps: [b]\n"
+        "    content_check: {path: Makefile, contains: b}\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ManifestError, match="supersession cycle"):
+        load_project_contract_vintage(declaration_path)
+
+
+@pytest.mark.parametrize(
+    ("declaration_body", "match"),
+    [
+        (
+            "  - id: old-step\n"
+            "    class: manual\n"
+            "    minimum: '0.90.0'\n"
+            "    title: old\n"
+            "    adoption_steps: [old]\n"
+            "    content_check: {path: Makefile, contains: old}\n"
+            "  - id: new-step\n"
+            "    class: manual\n"
+            "    minimum: '0.91.0'\n"
+            "    supersedes: [missing-step]\n"
+            "    title: new\n"
+            "    adoption_steps: [new]\n"
+            "    content_check: {path: Makefile, contains: new}\n",
+            "unknown step",
+        ),
+        (
+            "  - id: old-step\n"
+            "    class: manual\n"
+            "    minimum: '0.90.0'\n"
+            "    supersedes: [old-step]\n"
+            "    title: old\n"
+            "    adoption_steps: [old]\n"
+            "    content_check: {path: Makefile, contains: old}\n",
+            "cannot supersede itself",
+        ),
+        (
+            "  - id: old-step\n"
+            "    class: manual\n"
+            "    minimum: '0.90.0'\n"
+            "    title: old\n"
+            "    adoption_steps: [old]\n"
+            "    content_check: {path: Makefile, contains: old}\n"
+            "  - id: new-a\n"
+            "    class: manual\n"
+            "    minimum: '0.91.0'\n"
+            "    supersedes: [old-step]\n"
+            "    title: a\n"
+            "    adoption_steps: [a]\n"
+            "    content_check: {path: Makefile, contains: a}\n"
+            "  - id: new-b\n"
+            "    class: manual\n"
+            "    minimum: '0.91.0'\n"
+            "    supersedes: [old-step]\n"
+            "    title: b\n"
+            "    adoption_steps: [b]\n"
+            "    content_check: {path: Makefile, contains: b}\n",
+            "superseded by both",
+        ),
+        (
+            "  - id: old-step\n"
+            "    class: manual\n"
+            "    minimum: '0.91.0'\n"
+            "    title: old\n"
+            "    adoption_steps: [old]\n"
+            "    content_check: {path: Makefile, contains: old}\n"
+            "  - id: new-step\n"
+            "    class: manual\n"
+            "    minimum: '0.90.0'\n"
+            "    supersedes: [old-step]\n"
+            "    title: new\n"
+            "    adoption_steps: [new]\n"
+            "    content_check: {path: Makefile, contains: new}\n",
+            "before its minimum",
+        ),
+        (
+            "  - id: old-step\n"
+            "    class: manual\n"
+            "    minimum: '0.90.0'\n"
+            "    supersedes:\n"
+            "    title: old\n"
+            "    adoption_steps: [old]\n"
+            "    content_check: {path: Makefile, contains: old}\n",
+            "non-empty list",
+        ),
+        (
+            "  - id: old-step\n"
+            "    class: manual\n"
+            "    minimum: '0.90.0'\n"
+            "    supersedes: []\n"
+            "    title: old\n"
+            "    adoption_steps: [old]\n"
+            "    content_check: {path: Makefile, contains: old}\n",
+            "non-empty list",
+        ),
+        (
+            "  - id: old-step\n"
+            "    class: manual\n"
+            "    minimum: '0.90.0'\n"
+            "    supersedes: ['']\n"
+            "    title: old\n"
+            "    adoption_steps: [old]\n"
+            "    content_check: {path: Makefile, contains: old}\n",
+            "non-empty string",
+        ),
+        (
+            "  - id: old-step\n"
+            "    class: manual\n"
+            "    minimum: '0.90.0'\n"
+            "    title: old\n"
+            "    adoption_steps: [old]\n"
+            "    content_check: {path: Makefile, contains: old}\n"
+            "  - id: new-step\n"
+            "    class: manual\n"
+            "    minimum: '0.91.0'\n"
+            "    supersedes: [old-step, old-step]\n"
+            "    title: new\n"
+            "    adoption_steps: [new]\n"
+            "    content_check: {path: Makefile, contains: new}\n",
+            "repeats",
+        ),
+    ],
+)
+def test_project_contract_malformed_supersession_fails_closed(
+    tmp_path: Path, declaration_body: str, match: str
+) -> None:
+    declaration_path = tmp_path / "project_contract.yml"
+    declaration_path.write_text(f"steps:\n{declaration_body}", encoding="utf-8")
+
+    with pytest.raises(ManifestError, match=match):
+        load_project_contract_vintage(declaration_path)

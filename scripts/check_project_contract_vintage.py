@@ -55,11 +55,12 @@ reviewed under the id-only rule stay exempt.
 
 The step-identity rule binds each existing step id to the evidence it certifies.  A commit that
 changes an adopted step's semantic body — class, content/hash check and its
-targets, optionality, or a package step's minimum pin — must give the changed
-step a new id; the same id under changed evidence would let a project that
-already recorded it pass work it never did.  A prose-only edit (title,
-adoption steps, or minimum) stays on the same id only when the step carries
-the explicit ``prose_only: true`` reviewed marker.  The rule applies from
+targets, optionality, a package step's minimum pin, or a lockstep witness's
+minimum release threshold — must give the changed step a new id; the same id
+under changed evidence would let a project that already recorded it pass work
+it never did.  A prose-only edit (title, adoption steps, or any other
+minimum) stays on the same id only when the step carries the explicit
+``prose_only: true`` reviewed marker.  The rule applies from
 ``step_identity_since`` onward, so history reviewed under the earlier rules
 stays exempt, and it is checked on ordinary commits, merge resolutions, and
 the staged index.

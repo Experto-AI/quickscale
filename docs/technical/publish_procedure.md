@@ -65,9 +65,9 @@ check carries a target under `modules/<name>/` for every changed module, because
 not prove the embedded copy.
 A module manifest's `contract_vintage` step whose
 text changes needs a new id in the same manifest. An existing project step's class, content/hash
-check (including every target and its optionality), or package minimum is its evidence: changing
-one under the same id must reissue the step, while a prose-only edit keeps its id only with an
-explicit `prose_only: true` marker. That identity rule applies from the declaration's
+check (including every target and its optionality), package minimum, or lockstep witness minimum
+release threshold is its evidence: changing one under the same id must reissue the step, while a
+prose-only edit keeps its id only with an explicit `prose_only: true` marker. That identity rule applies from the declaration's
 `step_identity_since` boundary onward. A new id must be unused by every other
 declaration; adopted ids share one namespace in applied state. The contract-vintage gate in the
 static lane fails when any does not. A changed contract gets a new id so already-adopted projects are flagged again. Existing-project `update`, `apply`, and Railway deploy enforce the project-level steps

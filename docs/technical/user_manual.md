@@ -285,13 +285,14 @@ canonical remote again. No flag on this release — plain,
 `--acknowledge-contract-vintage`, or `--confirm-contract-adoption` — bypasses the floor;
 confirmed adoption applies at or after the floor. At or
 after the floor, the active predicates being retired are the 79 generated-project steps first
-declared at `0.89.0` (55 `manual`, 13 `informational`, 9 `package`, and 2 `managed`): their
-declarations and recorded step ids stay readable in state, but they no longer appear behind,
-block a run, pend for recording, or re-verify after adoption, so a superseded check can
-neither authorize a stale implementation nor raise false drift. Steps declared at `0.90.0` or
-later stay fully active, and a missing one still rejects the run. Module `contract_vintage`
-steps keep their own id-based enforcement, and the website-migration donor window keeps its
-existing policy.
+declared at `0.89.0` (55 `manual`, 13 `informational`, 9 `package`, and 2 `managed`) and every
+step named by an active step's `supersedes` list: their declarations and recorded step ids stay
+readable in state, but they no longer appear behind, block a run, pend for recording, or
+re-verify after adoption, so a superseded check can neither authorize a stale implementation nor
+raise false drift. A replacement step carries a new id and a behavior witness, so a stale
+implementation or comment cannot satisfy it. Active steps declared at `0.90.0` or later stay
+active, and a missing one still rejects the run. Module `contract_vintage` steps keep their own
+id-based enforcement, and the website-migration donor window keeps its existing policy.
 
 `quickscale apply` and `quickscale update` record the steps they can prove in the same run: the
 verified manual steps, the informational steps, any package step the installed pin proves, and the
@@ -320,7 +321,7 @@ A manual step that names an embedded module's own source is verified after `quic
 pulls the module, so the update can install the implementation and records the step only once
 the new source is in place. `quickscale status` lists any recorded active step whose declared
 targets no longer verify under `Recorded steps failing their content check` (a retired
-pre-floor step is skipped at or after the floor), so a target edited after
+pre-floor step or a superseded step is skipped at or after the floor), so a target edited after
 adoption stays visible. A step that changes a project-owned file (CI,
 tests, docs, or a lockfile) can never be classified `package`: the pin proves a version, not those
 files, so it is `informational` when it changes no runtime behavior or `manual` with a check when

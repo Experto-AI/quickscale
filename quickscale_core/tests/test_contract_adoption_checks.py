@@ -34,11 +34,12 @@ def _step(
     *,
     step_id: str = "fixture-manual",
     step_class: str = "manual",
+    minimum: str = "0.89.0",
     check: ContractContentCheck | None = None,
 ) -> ProjectContractStep:
     return ProjectContractStep(
         id=step_id,
-        minimum="0.89.0",
+        minimum=minimum,
         title="Temporary adoption step",
         step_class=step_class,
         manual_adoption_steps=["Adopt the change."],
@@ -77,6 +78,10 @@ def _check(
     contains: str | None = None,
     sha256: str | None = None,
     logging_handlers_require_filter: str | None = None,
+    manifest_dependency: str | None = None,
+    python_ast_contains: str | None = None,
+    toml_dependency: str | None = None,
+    toml_lockstep_dependency: str | None = None,
     requires_modules: tuple[str, ...] = (),
 ) -> ContractContentCheck:
     """Build a single-target check for the verification tests."""
@@ -87,6 +92,10 @@ def _check(
                 contains=contains,
                 sha256=sha256,
                 logging_handlers_require_filter=logging_handlers_require_filter,
+                manifest_dependency=manifest_dependency,
+                python_ast_contains=python_ast_contains,
+                toml_dependency=toml_dependency,
+                toml_lockstep_dependency=toml_lockstep_dependency,
             ),
         ),
         requires_modules=requires_modules,
@@ -532,6 +541,73 @@ def test_an_adopted_module_scoped_check_is_reverified(tmp_path: Path) -> None:
     )
 
     assert results and results[0].step_id == step.id
+
+
+def test_an_adopted_check_with_module_targets_is_reverified(
+    tmp_path: Path,
+) -> None:
+    """A recorded project witness still checks module targets it names."""
+    (tmp_path / "pyproject.toml").write_text("pin\n", encoding="utf-8")
+    module_path = tmp_path / "modules" / "social" / "module.yml"
+    module_path.parent.mkdir(parents=True)
+    module_path.write_text("old declarations\n", encoding="utf-8")
+    step = _step(
+        step_id="fixture-kit-witness",
+        check=ContractContentCheck(
+            targets=(
+                ContentCheckTarget(path="pyproject.toml", contains="pin"),
+                ContentCheckTarget(
+                    path="modules/social/module.yml",
+                    contains="kit",
+                    optional=True,
+                ),
+            )
+        ),
+    )
+
+    assert (
+        check_manual_step_contents(
+            (step,),
+            tmp_path,
+            package="example",
+            adopted_steps=(step.id,),
+        )
+        == ()
+    )
+    assert (
+        failed_content_checks(
+            (step,),
+            tmp_path,
+            package="example",
+            adopted_steps=(step.id,),
+            include_adopted_module_checks=True,
+        )
+        == ()
+    )
+    failures = failed_content_checks(
+        (step,),
+        tmp_path,
+        package="example",
+        installed_modules=("social",),
+        adopted_steps=(step.id,),
+        include_adopted_module_checks=True,
+    )
+    assert [(failure.step_id, failure.path) for failure in failures] == [
+        (step.id, "modules/social/module.yml")
+    ]
+
+    module_path.write_text("kit declarations\n", encoding="utf-8")
+    assert (
+        failed_content_checks(
+            (step,),
+            tmp_path,
+            package="example",
+            installed_modules=("social",),
+            adopted_steps=(step.id,),
+            include_adopted_module_checks=True,
+        )
+        == ()
+    )
 
 
 def test_contains_placeholder_resolves_from_project_state(tmp_path: Path) -> None:
@@ -1061,6 +1137,499 @@ def test_adoption_requires_the_renamed_backups_wiring(
         result.outcome == CHECK_NOT_APPLICABLE
         for result in check_contract_content(step, tmp_path, package="example")
     )
+
+
+def test_python_ast_contains_requires_executable_statements(tmp_path: Path) -> None:
+    """List membership matches executable code; a comment cannot satisfy it."""
+    (tmp_path / "settings.py").write_text(
+        "from quickscale_ui.settings import KIT_APPS, KIT_MIDDLEWARE\n"
+        'INSTALLED_APPS = [\n    "django.contrib.admin",\n    *KIT_APPS,\n]\n',
+        encoding="utf-8",
+    )
+    check = _check("settings.py", python_ast_contains="INSTALLED_APPS = [*KIT_APPS]")
+    result = _result(_step(check=check), tmp_path, package="example")
+    assert result.outcome == CHECK_PASSED
+
+    (tmp_path / "settings.py").write_text(
+        "# INSTALLED_APPS = [*KIT_APPS]\n", encoding="utf-8"
+    )
+    failed = _result(_step(check=check), tmp_path, package="example")
+    assert failed.outcome == CHECK_FAILED
+    assert "does not contain the declared Python statements" in failed.reason
+
+
+def test_python_ast_contains_matches_an_import_binding_subset(tmp_path: Path) -> None:
+    """A declared import matches when its binding is among the target's."""
+    (tmp_path / "settings.py").write_text(
+        "from quickscale_ui.settings import KIT_APPS, KIT_MIDDLEWARE\n",
+        encoding="utf-8",
+    )
+    passing = _check(
+        "settings.py", python_ast_contains="from quickscale_ui.settings import KIT_APPS"
+    )
+    assert (
+        _result(_step(check=passing), tmp_path, package="example").outcome
+        == CHECK_PASSED
+    )
+
+    renamed = _check(
+        "settings.py",
+        python_ast_contains="from quickscale_ui.settings import KIT_APPS as APPS",
+    )
+    assert (
+        _result(_step(check=renamed), tmp_path, package="example").outcome
+        == CHECK_FAILED
+    )
+
+
+def test_python_ast_contains_rejects_invalid_python_target(tmp_path: Path) -> None:
+    (tmp_path / "settings.py").write_text("INSTALLED_APPS = [\n", encoding="utf-8")
+    check = _check("settings.py", python_ast_contains="INSTALLED_APPS = []")
+    failed = _result(_step(check=check), tmp_path, package="example")
+    assert failed.outcome == CHECK_FAILED
+    assert "not valid Python" in failed.reason
+
+
+def test_finalizer_behavior_witness_rejects_the_stale_loop_even_with_comment(
+    tmp_path: Path,
+) -> None:
+    """The declared finalizer step witnesses order, not a comment or stale code."""
+    declaration = load_project_contract_vintage()
+    step = next(
+        step
+        for step in declaration.steps
+        if step.id == "orgs-restore-finalizer-chain-order"
+    )
+    target = tmp_path / "modules/orgs/src/quickscale_modules_orgs/_restore_lease.py"
+    target.parent.mkdir(parents=True)
+    repo_source = (
+        Path(__file__).parents[2]
+        / "quickscale_modules/orgs/src/quickscale_modules_orgs/_restore_lease.py"
+    ).read_text(encoding="utf-8")
+    target.write_text(repo_source, encoding="utf-8")
+    assert all(
+        result.outcome == CHECK_PASSED
+        for result in check_contract_content(
+            step, tmp_path, package="example", installed_modules=("orgs",)
+        )
+    )
+
+    target.write_text(
+        repo_source.replace(
+            "    # The shared predicate runs before the resolved-row deletion; equal starts refuse.\n",
+            "",
+        ),
+        encoding="utf-8",
+    )
+    assert all(
+        result.outcome == CHECK_PASSED
+        for result in check_contract_content(
+            step, tmp_path, package="example", installed_modules=("orgs",)
+        )
+    )
+
+    target.write_text(
+        "def _retire_attempts():\n"
+        "    # The shared predicate runs before the resolved-row deletion; equal starts refuse.\n"
+        "    for row in prior:\n"
+        "        if row[3] in RESOLVED_RESTORE_ATTEMPT_OUTCOMES:\n"
+        "            delete_ids.append(row[0])\n"
+        "            continue\n"
+        "        problem = _supersede_problem(\n"
+        "            started_at=row[1], finished_at=row[2], outcome=row[3],\n"
+        "            cross_database=row[5], retry_started_at=current[1],\n"
+        "        )\n"
+        "        if problem is not None:\n"
+        "            raise PurgeAuthorityError(problem)\n",
+        encoding="utf-8",
+    )
+    failed = check_contract_content(
+        step, tmp_path, package="example", installed_modules=("orgs",)
+    )
+    assert [result.outcome for result in failed] == [CHECK_FAILED]
+    assert "does not contain the declared Python statements" in failed[0].reason
+
+
+def test_toml_dependency_reads_the_poetry_table(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.poetry.dependencies]\nquickscale-ui = ">=0.91.0,<0.92.0"\n'
+        '[tool.poetry.group.dev.dependencies]\npytest = "^9.1.1"\n',
+        encoding="utf-8",
+    )
+    check = _check("pyproject.toml", toml_dependency="quickscale-ui")
+    assert (
+        _result(_step(check=check), tmp_path, package="example").outcome == CHECK_PASSED
+    )
+
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.poetry.dependencies]\n# quickscale-ui = ">=0.91.0,<0.92.0"\n',
+        encoding="utf-8",
+    )
+    failed = _result(_step(check=check), tmp_path, package="example")
+    assert failed.outcome == CHECK_FAILED
+    assert "does not declare" in failed.reason
+
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.poetry.dependencies]\nquickscale-ui = {path = "../quickscale_ui"}\n',
+        encoding="utf-8",
+    )
+    assert (
+        _result(_step(check=check), tmp_path, package="example").outcome == CHECK_PASSED
+    )
+
+    (tmp_path / "pyproject.toml").write_text("not toml = [\n", encoding="utf-8")
+    assert (
+        "not valid TOML"
+        in _result(_step(check=check), tmp_path, package="example").reason
+    )
+
+
+def test_toml_lockstep_dependency_requires_overlapping_declared_ranges(
+    tmp_path: Path,
+) -> None:
+    """Declared core and UI pins must overlap and admit the step release."""
+    check = _check("pyproject.toml", toml_lockstep_dependency="quickscale-ui")
+    step = _step(check=check, minimum="0.91.0")
+    (tmp_path / "pyproject.toml").write_text(
+        "[tool.poetry.dependencies]\n"
+        'quickscale-core = ">=0.91.0,<0.92.0"\n'
+        'quickscale-ui = ">=0.91.0,<0.92.0"\n',
+        encoding="utf-8",
+    )
+    assert _result(step, tmp_path, package="example").outcome == CHECK_PASSED
+
+    (tmp_path / "pyproject.toml").write_text(
+        "[tool.poetry.dependencies]\n"
+        'quickscale-core = ">=0.91.0,<0.92.0"\n'
+        'quickscale-ui = ">=0.90.0,<0.91.0"\n',
+        encoding="utf-8",
+    )
+    failed = _result(step, tmp_path, package="example")
+    assert failed.outcome == CHECK_FAILED
+    assert "does not overlap" in failed.reason
+    assert failed.toml_dependency == "quickscale-ui"
+
+    (tmp_path / "pyproject.toml").write_text(
+        "[tool.poetry.dependencies]\n"
+        'quickscale-core = ">=0.90.0,<0.91.0"\n'
+        'quickscale-ui = ">=0.90.0,<0.91.0"\n',
+        encoding="utf-8",
+    )
+    stale = _result(step, tmp_path, package="example")
+    assert stale.outcome == CHECK_FAILED
+    assert "do not admit the required release" in stale.reason
+
+    (tmp_path / "pyproject.toml").write_text(
+        "[tool.poetry.dependencies]\n"
+        'quickscale-core = ">=0.92.0,<0.93.0"\n'
+        'quickscale-ui = ">=0.92.0,<0.93.0"\n',
+        encoding="utf-8",
+    )
+    assert _result(step, tmp_path, package="example").outcome == CHECK_PASSED
+
+    (tmp_path / "pyproject.toml").write_text(
+        "[tool.poetry.dependencies]\n"
+        'quickscale-core = {path = ".quickscale/wheels/quickscale_core-0.91.0-py3-none-any.whl"}\n'
+        'quickscale-ui = ">=0.91.0,<0.92.0"\n',
+        encoding="utf-8",
+    )
+    assert _result(step, tmp_path, package="example").outcome == CHECK_PASSED
+
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.poetry.dependencies]\nquickscale-ui = ">=0.91.0,<0.92.0"\n',
+        encoding="utf-8",
+    )
+    missing_core = _result(step, tmp_path, package="example")
+    assert missing_core.outcome == CHECK_FAILED
+    assert "no 'quickscale-core' lockstep dependency" in missing_core.reason
+
+    (tmp_path / "pyproject.toml").write_text(
+        "[tool.poetry.dependencies]\n"
+        'quickscale-core = "*"\n'
+        'quickscale-ui = ">=0.91.0,<0.92.0"\n',
+        encoding="utf-8",
+    )
+    unbounded = _result(step, tmp_path, package="example")
+    assert unbounded.outcome == CHECK_FAILED
+    assert "unbounded" in unbounded.reason
+
+
+def test_manifest_dependency_uses_the_manifest_loader(tmp_path: Path) -> None:
+    target = tmp_path / "modules" / "auth" / "module.yml"
+    target.parent.mkdir(parents=True)
+    target.write_text(
+        'name: auth\nversion: "0.91.0"\ndependencies:\n  - quickscale-ui\n',
+        encoding="utf-8",
+    )
+    check = _check("modules/auth/module.yml", manifest_dependency="quickscale-ui")
+    assert (
+        _result(_step(check=check), tmp_path, package="example").outcome == CHECK_PASSED
+    )
+
+    target.write_text(
+        'name: auth\nversion: "0.91.0"\n# quickscale-ui\n', encoding="utf-8"
+    )
+    failed = _result(_step(check=check), tmp_path, package="example")
+    assert failed.outcome == CHECK_FAILED
+    assert "does not declare" in failed.reason
+
+
+def test_kit_behavior_witness_covers_pin_import_and_module_declarations(
+    tmp_path: Path,
+) -> None:
+    """A partial ``*KIT_APPS`` adoption no longer satisfies the kit step."""
+    declaration = load_project_contract_vintage()
+    step = next(
+        step for step in declaration.steps if step.id == "ui-kit-lockstep-adoption"
+    )
+    package = tmp_path / "example"
+    (package / "settings").mkdir(parents=True)
+    (package / "settings" / "base.py").write_text(
+        "from quickscale_ui.settings import KIT_APPS, KIT_MIDDLEWARE\n"
+        'INSTALLED_APPS = ["django.contrib.admin", *KIT_APPS]\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "pyproject.toml").write_text(
+        "[tool.poetry.dependencies]\n"
+        'quickscale-core = ">=0.91.0,<0.92.0"\n'
+        'quickscale-ui = ">=0.91.0,<0.92.0"\n',
+        encoding="utf-8",
+    )
+
+    def applicable_results():
+        return tuple(
+            result
+            for result in check_contract_content(step, tmp_path, package="example")
+            if result.applicable
+        )
+
+    assert all(result.outcome == CHECK_PASSED for result in applicable_results())
+
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.poetry.dependencies]\nquickscale-core = ">=0.91.0,<0.92.0"\n',
+        encoding="utf-8",
+    )
+    assert any(
+        result.outcome == CHECK_FAILED and result.path == "pyproject.toml"
+        for result in applicable_results()
+    )
+
+    (tmp_path / "pyproject.toml").write_text(
+        "[tool.poetry.dependencies]\n"
+        'quickscale-core = ">=0.91.0,<0.92.0"\n'
+        'quickscale-ui = ">=0.91.0,<0.92.0"\n',
+        encoding="utf-8",
+    )
+    (package / "settings" / "base.py").write_text("# *KIT_APPS\n", encoding="utf-8")
+    failed = [
+        result for result in applicable_results() if result.outcome == CHECK_FAILED
+    ]
+    assert len(failed) == 2
+    assert all(result.path == "example/settings/base.py" for result in failed)
+
+    (package / "settings" / "base.py").write_text(
+        "from quickscale_ui.settings import KIT_APPS\n"
+        'INSTALLED_APPS = ["django.contrib.admin", *KIT_APPS]\n',
+        encoding="utf-8",
+    )
+    auth = tmp_path / "modules" / "auth"
+    auth.mkdir(parents=True)
+    (auth / "module.yml").write_text(
+        'name: auth\nversion: "0.91.0"\n', encoding="utf-8"
+    )
+    (auth / "pyproject.toml").write_text(
+        '[tool.poetry.dependencies]\nquickscale-ui = ">=0.91.0,<0.92.0"\n',
+        encoding="utf-8",
+    )
+    failed = [
+        result for result in applicable_results() if result.outcome == CHECK_FAILED
+    ]
+    assert [result.path for result in failed] == ["modules/auth/module.yml"]
+
+    (auth / "module.yml").write_text(
+        'name: auth\nversion: "0.91.0"\ndependencies:\n  - quickscale-ui\n',
+        encoding="utf-8",
+    )
+    assert all(result.outcome == CHECK_PASSED for result in applicable_results())
+
+
+def test_kit_behavior_witness_rejects_an_older_social_split(
+    tmp_path: Path,
+) -> None:
+    """An installed older Social split must declare the kit in both files."""
+    declaration = load_project_contract_vintage()
+    step = next(
+        step for step in declaration.steps if step.id == "ui-kit-lockstep-adoption"
+    )
+    package = tmp_path / "example"
+    (package / "settings").mkdir(parents=True)
+    (package / "settings" / "base.py").write_text(
+        "from quickscale_ui.settings import KIT_APPS\n"
+        'INSTALLED_APPS = ["django.contrib.admin", *KIT_APPS]\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "pyproject.toml").write_text(
+        "[tool.poetry.dependencies]\n"
+        'quickscale-core = ">=0.91.0,<0.92.0"\n'
+        'quickscale-ui = ">=0.91.0,<0.92.0"\n',
+        encoding="utf-8",
+    )
+    social = tmp_path / "modules" / "social"
+    social.mkdir(parents=True)
+    (social / "module.yml").write_text(
+        'name: social\nversion: "0.89.0"\ndependencies:\n'
+        "  - sqlparse\n  - quickscale-core\n",
+        encoding="utf-8",
+    )
+    (social / "pyproject.toml").write_text(
+        '[tool.poetry.dependencies]\npython = ">=3.14,<3.15"\n'
+        'quickscale-core = {path = "../../quickscale_core"}\n',
+        encoding="utf-8",
+    )
+    failed = [
+        result
+        for result in check_contract_content(step, tmp_path, package="example")
+        if result.outcome == CHECK_FAILED
+    ]
+    assert sorted(result.path for result in failed) == [
+        "modules/social/module.yml",
+        "modules/social/pyproject.toml",
+    ]
+
+    repo_root = Path(__file__).parents[2]
+    (social / "module.yml").write_text(
+        (repo_root / "quickscale_modules/social/module.yml").read_text(
+            encoding="utf-8"
+        ),
+        encoding="utf-8",
+    )
+    (social / "pyproject.toml").write_text(
+        (repo_root / "quickscale_modules/social/pyproject.toml").read_text(
+            encoding="utf-8"
+        ),
+        encoding="utf-8",
+    )
+    assert all(
+        result.outcome == CHECK_PASSED
+        for result in check_contract_content(step, tmp_path, package="example")
+        if result.applicable
+    )
+
+
+def test_kit_behavior_witness_checks_the_effective_nested_module_pyproject(
+    tmp_path: Path,
+) -> None:
+    """The witness follows dependency sync's nested-first module layout."""
+    declaration = load_project_contract_vintage()
+    step = next(
+        step for step in declaration.steps if step.id == "ui-kit-lockstep-adoption"
+    )
+    repo_root = Path(__file__).parents[2]
+    base = tmp_path / "plain"
+    package = base / "example"
+    (package / "settings").mkdir(parents=True)
+    (package / "settings" / "base.py").write_text(
+        "from quickscale_ui.settings import KIT_APPS\n"
+        'INSTALLED_APPS = ["django.contrib.admin", *KIT_APPS]\n',
+        encoding="utf-8",
+    )
+    (base / "pyproject.toml").write_text(
+        "[tool.poetry.dependencies]\n"
+        'quickscale-core = ">=0.91.0,<0.92.0"\n'
+        'quickscale-ui = ">=0.91.0,<0.92.0"\n',
+        encoding="utf-8",
+    )
+    assert all(
+        result.outcome == CHECK_PASSED
+        for result in check_contract_content(step, base, package="example")
+        if result.applicable
+    )
+
+    nested = tmp_path / "nested"
+    (nested / "example/settings").mkdir(parents=True)
+    (nested / "example/settings/base.py").write_text(
+        "from quickscale_ui.settings import KIT_APPS\n"
+        'INSTALLED_APPS = ["django.contrib.admin", *KIT_APPS]\n',
+        encoding="utf-8",
+    )
+    (nested / "pyproject.toml").write_text(
+        "[tool.poetry.dependencies]\n"
+        'quickscale-core = ">=0.91.0,<0.92.0"\n'
+        'quickscale-ui = ">=0.91.0,<0.92.0"\n',
+        encoding="utf-8",
+    )
+    social = nested / "modules" / "social"
+    module_package = social / "quickscale_modules" / "social"
+    module_package.mkdir(parents=True)
+    (social / "module.yml").write_text(
+        (repo_root / "quickscale_modules/social/module.yml").read_text(
+            encoding="utf-8"
+        ),
+        encoding="utf-8",
+    )
+    (module_package / "pyproject.toml").write_text(
+        '[tool.poetry.dependencies]\npython = ">=3.14,<3.15"\n'
+        'quickscale-core = {path = "../../quickscale_core"}\n',
+        encoding="utf-8",
+    )
+    failed = [
+        result
+        for result in check_contract_content(step, nested, package="example")
+        if result.outcome == CHECK_FAILED
+    ]
+    assert [result.path for result in failed] == [
+        "modules/social/quickscale_modules/social/pyproject.toml"
+    ]
+
+    (module_package / "pyproject.toml").write_text(
+        (repo_root / "quickscale_modules/social/pyproject.toml").read_text(
+            encoding="utf-8"
+        ),
+        encoding="utf-8",
+    )
+    assert all(
+        result.outcome == CHECK_PASSED
+        for result in check_contract_content(step, nested, package="example")
+        if result.applicable
+    )
+
+
+def test_kit_behavior_witness_rejects_a_module_without_kit_pyproject(
+    tmp_path: Path,
+) -> None:
+    declaration = load_project_contract_vintage()
+    step = next(
+        step for step in declaration.steps if step.id == "ui-kit-lockstep-adoption"
+    )
+    package = tmp_path / "example"
+    (package / "settings").mkdir(parents=True)
+    (package / "settings" / "base.py").write_text(
+        "from quickscale_ui.settings import KIT_APPS\n"
+        'INSTALLED_APPS = ["django.contrib.admin", *KIT_APPS]\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "pyproject.toml").write_text(
+        "[tool.poetry.dependencies]\n"
+        'quickscale-core = ">=0.91.0,<0.92.0"\n'
+        'quickscale-ui = ">=0.91.0,<0.92.0"\n',
+        encoding="utf-8",
+    )
+    auth = tmp_path / "modules" / "auth"
+    auth.mkdir(parents=True)
+    (auth / "module.yml").write_text(
+        'name: auth\nversion: "0.91.0"\ndependencies:\n  - quickscale-ui\n',
+        encoding="utf-8",
+    )
+    (auth / "pyproject.toml").write_text(
+        '[tool.poetry.dependencies]\nquickscale-core = ">=0.91.0,<0.92.0"\n',
+        encoding="utf-8",
+    )
+    failed = [
+        result
+        for result in check_contract_content(step, tmp_path, package="example")
+        if result.outcome == CHECK_FAILED
+    ]
+    assert [result.path for result in failed] == ["modules/auth/pyproject.toml"]
 
 
 _MEDIA_OWNERSHIP_STEP_ID = "release-2026-11-30-compose-media-ownership-v3"

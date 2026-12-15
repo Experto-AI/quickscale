@@ -10,10 +10,12 @@ no verification mechanism of its own.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from dataclasses import replace
 from pathlib import Path
 
 from quickscale_core.contracts.adoption_checks import (
     ContentCheckResult,
+    check_contract_content,
     failed_content_checks,
 )
 from quickscale_core.generator.project_blocks import (
@@ -25,6 +27,44 @@ from quickscale_core.generator.project_blocks import (
 from quickscale_core.manifest import ProjectContractStep
 from quickscale_core.project_state_hashes import resolve_managed_file_paths
 from quickscale_core.schema.state_schema import QuickScaleState
+
+
+def recorded_lockstep_failures(
+    steps: Iterable[ProjectContractStep],
+    project_path: Path,
+    *,
+    package: str | None,
+    installed_modules: Iterable[str] = (),
+    adopted_steps: Iterable[str] = (),
+) -> tuple[ContentCheckResult, ...]:
+    """Return recorded lockstep dependency proofs that no longer verify."""
+    adopted = set(adopted_steps)
+    failures: list[ContentCheckResult] = []
+    for step in steps:
+        if (
+            step.step_class != "manual"
+            or step.id not in adopted
+            or step.content_check is None
+        ):
+            continue
+        for target in step.content_check.targets:
+            if target.toml_lockstep_dependency is None:
+                continue
+            lockstep_step = replace(
+                step,
+                content_check=replace(step.content_check, targets=(target,)),
+            )
+            failures.extend(
+                result
+                for result in check_contract_content(
+                    lockstep_step,
+                    project_path,
+                    package=package,
+                    installed_modules=installed_modules,
+                )
+                if not result.passed
+            )
+    return tuple(failures)
 
 
 def rewritten_region_texts(
@@ -93,13 +133,18 @@ def _deferred_by_deterministic_write(
     managed_paths: frozenset[str],
     rendered_regions: Mapping[tuple[str, str], str],
     present_regions: frozenset[tuple[str, str]],
+    pending_dependencies: frozenset[str] = frozenset(),
 ) -> bool:
     """Return whether the pending apply/update write can satisfy *failure*.
 
     An embedded module's source is installed by the update, a managed file is
     rewritten wholesale, and a region target is deferred only while its
     declared text falls inside a region body whose marker pair exists and the
-    sync therefore refreshes.  A check on the user-owned lines around a
+    sync therefore refreshes.  A missing root Poetry dependency is deferred
+    when the caller's shipped declaration for the pending dependency sync
+    names that dependency, because the sync adds it before the recorder
+    re-verifies the step; the post-write gate refuses a run whose sync did not
+    actually satisfy the check.  A check on the user-owned lines around a
     region, or on a region whose markers are absent, is not deferred: the
     pending write cannot install it, so the preflight must refuse before
     mutation.  Each target is decided on its own, so a deferred target never
@@ -108,6 +153,12 @@ def _deferred_by_deterministic_write(
     if failure.path.startswith("modules/"):
         return True
     if failure.path in managed_paths:
+        return True
+    if (
+        failure.path == "pyproject.toml"
+        and failure.toml_dependency is not None
+        and failure.toml_dependency in pending_dependencies
+    ):
         return True
     return _repairable_by_region(
         failure,
@@ -123,6 +174,7 @@ def _without_deferred_failures(
     *,
     region_modules: Iterable[str] | None,
     adopted_steps: Iterable[str] = (),
+    pending_dependencies: Iterable[str] = (),
 ) -> tuple[ContentCheckResult, ...]:
     """Drop the failures the pending deterministic write satisfies.
 
@@ -139,6 +191,7 @@ def _without_deferred_failures(
     if not failures:
         return failures
     adopted = set(adopted_steps)
+    pending_dependency_set = frozenset(pending_dependencies)
     managed_paths = frozenset(
         resolve_managed_file_paths(state.project.package, project_path)
     )
@@ -159,6 +212,7 @@ def _without_deferred_failures(
             managed_paths=managed_paths,
             rendered_regions=rendered_regions,
             present_regions=present_regions,
+            pending_dependencies=pending_dependency_set,
         )
 
     return tuple(failure for failure in failures if not _deferred(failure))
@@ -175,11 +229,12 @@ def manual_content_failures(
 ) -> tuple[ContentCheckResult, ...]:
     """Return the content checks a command boundary must refuse.
 
-    An adopted step whose check declares ``requires_modules`` is always
-    verified: a module-scoped safety contract can be absent while its id is
-    recorded.  Unadopted checks are returned only with
-    *include_unadopted*, so a non-confirming run keeps the vintage-gap
-    message instead of a content-check message.
+    An adopted step whose check declares ``requires_modules`` or names a
+    target under ``modules/`` is always verified: a module-scoped contract
+    can change with the installed module set while the id is recorded.
+    Unadopted checks are returned only with *include_unadopted*, so a
+    non-confirming run keeps the vintage-gap message instead of a
+    content-check message.
 
     *writes_managed_files* drops a failure whose target the calling apply or
     update run is about to rewrite: a managed file, a present region body, or
@@ -221,14 +276,16 @@ def recordable_manual_step_ids(
     *,
     writes_managed_files: bool,
     region_modules: Iterable[str] | None = None,
+    pending_dependencies: Iterable[str] = (),
 ) -> tuple[str, ...]:
     """Return unadopted manual steps an automatic run can record.
 
     A step is recordable when every applicable target already verifies, or
     when the pending deterministic write can install a failing target: an
-    update's embedded-module pull, or the apply/update managed-file and region
-    sync.  A step whose target the run cannot rewrite stays out, so the
-    automatic path records a claim only when the project carries it.
+    update's embedded-module pull, the apply/update managed-file and region
+    sync, or a root dependency the pending dependency sync supplies.  A step
+    whose target the run cannot rewrite stays out, so the automatic path
+    records a claim only when the project carries it.
     """
     steps = tuple(project_steps)
     adopted = set(state.project.adopted_contract_steps or ())
@@ -245,6 +302,7 @@ def recordable_manual_step_ids(
             state,
             project_path,
             region_modules=region_modules,
+            pending_dependencies=pending_dependencies,
         )
     failed_step_ids = {failure.step_id for failure in failures}
     return tuple(
