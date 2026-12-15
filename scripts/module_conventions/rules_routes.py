@@ -78,6 +78,7 @@ from scripts.module_conventions._routes_urls import (
     _declares_literal_wiring,
     _dev_proxy_mount_literal_violations,
     _module_url_violations,
+    _nested_route_ownership_violations,
     _route_name_violations,
     _theme_api_literal_violations,
     _url_prefix_collision_violations,
@@ -151,6 +152,7 @@ __all__ = (
     "_is_view_base",
     "_is_view_module",
     "_module_helper_index",
+    "_nested_route_ownership_violations",
     "_pagination_bindings",
     "_pagination_violations",
     "_paginator_classifications",
@@ -302,6 +304,7 @@ def rule_7_urls(corpus: Corpus) -> list[str]:
         violations.extend(_module_url_violations(module))
     violations.extend(_template_mount_literal_violations(corpus))
     violations.extend(_url_prefix_collision_violations(corpus))
+    violations.extend(_nested_route_ownership_violations(corpus))
     violations.extend(_theme_api_literal_violations(corpus))
     violations.extend(_dev_proxy_mount_literal_violations(corpus))
     return violations

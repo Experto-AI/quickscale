@@ -101,11 +101,14 @@ derivation:
       derivation_type: static
       expression:
         value:
+          # Direct allauth owns its account routes under accounts/; the module
+          # URLconf owns only QuickScale's own profile routes under the same
+          # prefix and never includes allauth again (rule 41).
           - - accounts/
             - allauth.urls
           - - accounts/
             - quickscale_modules_auth.urls
-      description: "Auth URL includes"
+      description: "Auth URL includes (direct allauth account routes, then module profile routes)"
 
   # Static settings the auth module always contributes while installed; the
   # login/signup composites derived from authentication_method stay in the

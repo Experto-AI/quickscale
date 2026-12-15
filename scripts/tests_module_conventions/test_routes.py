@@ -154,6 +154,146 @@ def test_url_prefix_collision_control() -> None:
     assert checker.rule_7_urls(_corpus(_chain_same_prefix(_golden_module("alpha")))) == []
 
 
+def _with_url_includes(module, *pairs: tuple[str, str]):
+    """Replace one module's manifest URL includes with *pairs*."""
+    manifest = copy.deepcopy(module.manifest)
+    for projection in manifest["derivation"]["wiring_projections"]:
+        if projection.get("wiring_field") == "url_includes":
+            projection["expression"]["value"] = [list(pair) for pair in pairs]
+    return replace(module, manifest=manifest)
+
+
+def _extra_urlconf(route: str, name: str) -> str:
+    """Return a small module URLconf declaring one named route."""
+    return (
+        '"""Additional module routes."""\n\n'
+        "from django.urls import path\n\n"
+        "from . import views\n\n"
+        "urlpatterns = [\n"
+        f"    path({route!r}, views.IndexView.as_view(), name={name!r}),\n"
+        "]\n"
+    )
+
+
+def test_nested_route_ownership_control() -> None:
+    """Rule 41: shared prefixes accept distinct routes and reject duplicates."""
+    chained = _with_url_includes(
+        _with_files(
+            _golden_module(),
+            **{"profile_urls.py": _extra_urlconf("profile/", "profile")},
+        ),
+        ("accounts/", "quickscale_modules_demo.urls"),
+        ("accounts/", "quickscale_modules_demo.profile_urls"),
+    )
+    assert checker.rule_7_urls(_corpus(chained)) == []
+
+    duplicate_path = _with_url_includes(
+        _with_files(
+            _golden_module(),
+            **{"extra_urls.py": _extra_urlconf("", "extra_index")},
+        ),
+        ("accounts/", "quickscale_modules_demo.urls"),
+        ("accounts/", "quickscale_modules_demo.extra_urls"),
+    )
+    violations = checker.rule_7_urls(_corpus(duplicate_path))
+    assert any(
+        "duplicate route path 'accounts/'" in violation
+        and "'extra_index'" in violation
+        and "'index'" in violation
+        for violation in violations
+    )
+
+
+def test_inline_include_route_ownership_control() -> None:
+    """Rule 41: an inline include keeps its parent prefix while checking paths."""
+
+    def _with_urls(urls: str):
+        return _with_url_includes(
+            _with_files(_golden_module(), urls=urls),
+            ("accounts/", "quickscale_modules_demo.urls"),
+        )
+
+    header = (
+        "from django.urls import include, path\n\n"
+        "from . import views\n\n"
+        'app_name = "quickscale_demo"\n\n'
+        "urlpatterns = [\n"
+    )
+    duplicate = _with_urls(
+        header
+        + "    path('profile/', views.IndexView.as_view(), name='profile'),\n"
+        + "    path('profile/', include([\n"
+        + "        path('', views.IndexView.as_view(), name='nested_profile')\n"
+        + "    ])),\n"
+        + "]\n"
+    )
+    violations = checker.rule_7_urls(_corpus(duplicate))
+    assert any(
+        "duplicate route path 'accounts/profile/'" in violation and "'nested_profile'" in violation
+        for violation in violations
+    )
+    distinct = _with_urls(
+        header
+        + "    path('edit/', views.IndexView.as_view(), name='edit'),\n"
+        + "    path('profile/', include([\n"
+        + "        path('edit/', views.IndexView.as_view(), name='profile_edit')\n"
+        + "    ])),\n"
+        + "]\n"
+    )
+    assert checker.rule_7_urls(_corpus(distinct)) == []
+    tuple_duplicate = _with_urls(
+        header
+        + "    path('profile/', views.IndexView.as_view(), name='profile'),\n"
+        + "    path('profile/', include((\n"
+        + "        (path('', views.IndexView.as_view(), name='nested_tuple_profile'),),\n"
+        + "        'quickscale_demo',\n"
+        + "    ))),\n"
+        + "]\n"
+    )
+    tuple_violations = checker.rule_7_urls(_corpus(tuple_duplicate))
+    assert any(
+        "duplicate route path 'accounts/profile/'" in violation
+        and "'nested_tuple_profile'" in violation
+        for violation in tuple_violations
+    )
+    tuple_distinct = _with_urls(
+        header
+        + "    path('edit/', views.IndexView.as_view(), name='edit'),\n"
+        + "    path('profile/', include((\n"
+        + "        (path('edit/', views.IndexView.as_view(), name='profile_edit_tuple'),),\n"
+        + "        'quickscale_demo',\n"
+        + "    ))),\n"
+        + "]\n"
+    )
+    assert checker.rule_7_urls(_corpus(tuple_distinct)) == []
+
+
+def test_nested_target_mount_ownership_control() -> None:
+    """Rule 41: a module URLconf may not include a manifest target again."""
+    nested = _with_url_includes(
+        _with_files(
+            _golden_module(),
+            urls=(
+                "from django.urls import include, path\n\n"
+                "from . import views\n\n"
+                'app_name = "quickscale_demo"\n\n'
+                "urlpatterns = [\n"
+                "    path('', include('vendor.urls')),\n"
+                "    path('profile/', views.IndexView.as_view(), name='profile'),\n"
+                "]\n"
+            ),
+        ),
+        ("accounts/", "vendor.urls"),
+        ("accounts/", "quickscale_modules_demo.urls"),
+    )
+    violations = checker.rule_7_urls(_corpus(nested))
+    assert any(
+        "URL mount 'accounts/' to target 'vendor.urls' is repeated" in violation
+        for violation in violations
+    )
+    assert checker.rule_7_urls(_corpus(_golden_module())) == []
+
+
 @pytest.mark.parametrize("targets", [("vendor.urls", "alpha.urls"), ("alpha.urls", "vendor.urls")])
 @pytest.mark.parametrize("duplicate_index", [0, 1])
 @pytest.mark.parametrize("chain_bucket", ["pre", "post", "split"])
