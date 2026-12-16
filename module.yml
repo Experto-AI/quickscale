@@ -84,10 +84,9 @@ project_blocks:
   compose_env:
     - posthog_api_key_env_var
 
-# Required first-party modules (bare names; rule 39): the overview page's
-# guard uses orgs' published role check.
-required_modules:
-  - orgs
+# Required first-party modules (bare names; rule 39): analytics is
+# site-wide and depends on no other first-party module.
+required_modules: []
 
 dependencies:
   - posthog

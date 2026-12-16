@@ -62,9 +62,11 @@ modules:
   `analytics_public_config` returns the resolved runtime config dictionary for the current
   request, and `analytics_public_config_json` returns the same payload as JSON for inline
   script or bootstrap patterns.
-- The module-owned dashboard page at `analytics/` requires login and the active organization's
-  `viewer` role (rule 19); anonymous visitors are redirected to login, and a caller below the
-  role is refused (`403`).
+- The module-owned dashboard page at `analytics/` is site-wide: it requires login and staff
+  access (rule 19 lists this staff guard as an exception); anonymous visitors are redirected
+  to the admin sign-in, and an authenticated non-staff caller is refused (`403`). No
+  organization is involved, so the page works the same with or without the orgs module
+  installed.
 
 ## URLs
 
@@ -72,7 +74,7 @@ modules:
 
 | URL name | Path | View |
 |----------|------|------|
-| `quickscale_analytics:dashboard` | `analytics/` | Module-owned analytics overview page. |
+| `quickscale_analytics:dashboard` | `analytics/` | Module-owned analytics overview page (staff-only; see Public surface). |
 
 ## Management commands
 
