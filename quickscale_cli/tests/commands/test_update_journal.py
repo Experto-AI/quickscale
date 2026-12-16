@@ -2482,6 +2482,79 @@ def test_foreign_staging_index_entry_refuses(tmp_path: Path) -> None:
     assert foreign in _git(project, "diff", "--cached", "--name-only")
 
 
+def test_staging_prefix_helpers_cover_an_empty_transaction_id() -> None:
+    """A journal without an id prefixes the whole staging and state-stage areas."""
+    blank = SimpleNamespace(transaction_id="")
+    assert (
+        journal_staging._journal_staging_relative_prefix(blank)
+        == ".quickscale/update-staging"
+    )
+    assert journal_staging._journal_state_stage_prefix(blank) == ""
+
+
+def test_staging_inspection_failures_refuse(tmp_path: Path) -> None:
+    """Uninspectable staging areas refuse instead of being treated as absent."""
+    project = _write_project(tmp_path)
+    recorded = journal._write_update_journal(
+        project,
+        pre_update_head=_git(project, "rev-parse", "HEAD"),
+        targets=(
+            _ModuleUpdateTarget(
+                "backups", CORE_VERSION, "splits/backups-module", "a" * 40
+            ),
+        ),
+    )
+    state_dir_file = tmp_path / "state-dir-file"
+    state_dir_file.mkdir()
+    (state_dir_file / ".quickscale").write_text("not a directory\n")
+    with pytest.raises(journal._UpdateJournalError, match="state staging directory"):
+        journal_staging._journal_state_stage_entries(state_dir_file, recorded)
+
+    staging_parent = project / ".quickscale" / "update-staging"
+    staging_parent.write_text("not a directory\n")
+    with pytest.raises(journal._UpdateJournalError, match="update staging area"):
+        journal_staging._assert_journal_staging_owned(project, recorded)
+    staging_parent.unlink()
+
+    staging_parent.mkdir()
+    (staging_parent / recorded.transaction_id).write_text("not a directory\n")
+    with pytest.raises(journal._UpdateJournalError, match="not a directory"):
+        journal_staging._assert_journal_staging_owned(project, recorded)
+
+
+def test_staging_root_discard_failure_modes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed staging-root removal refuses; a failed parent rmdir is tolerated."""
+    project = _write_project(tmp_path)
+    recorded = journal._write_update_journal(
+        project,
+        pre_update_head=_git(project, "rev-parse", "HEAD"),
+        targets=(
+            _ModuleUpdateTarget(
+                "backups", CORE_VERSION, "splits/backups-module", "a" * 40
+            ),
+        ),
+    )
+    root = journal_staging._journal_staging_root(project, recorded)
+    root.mkdir(parents=True)
+    (root / "stage.txt").write_text("stage\n")
+
+    def _raise_oserror(*_args: object) -> None:
+        raise OSError("boom")
+
+    monkeypatch.setattr(journal_staging.shutil, "rmtree", _raise_oserror)
+    with pytest.raises(journal._UpdateJournalError, match="Failed to remove"):
+        journal_staging._discard_journal_staging_root(project, recorded)
+    assert journal._update_journal_path(project).exists()
+
+    monkeypatch.undo()
+    shutil.rmtree(root)
+    monkeypatch.setattr(Path, "rmdir", _raise_oserror)
+    journal_staging._discard_journal_staging_root(project, recorded)
+    assert journal._update_journal_path(project).exists()
+
+
 def test_state_intent_records_the_exact_staged_bytes(tmp_path: Path) -> None:
     """The state writer exposes its proved bytes before the rename."""
     project = _write_project(tmp_path)
