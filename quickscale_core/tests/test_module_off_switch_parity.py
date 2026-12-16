@@ -37,10 +37,18 @@ def _shipped_adapter(module_name: str) -> Adapter:
     return module.get_manifest_adapter()
 
 
-def parity_violations(adapter: Adapter) -> list[str]:
-    """Return the wiring an off spec drops relative to its on spec."""
-    off = adapter({"enabled": False}, project_package="parity_probe")
-    on = adapter({"enabled": True}, project_package="parity_probe")
+def parity_violations(
+    adapter: Adapter, profile: dict[str, Any] | None = None
+) -> list[str]:
+    """Return the wiring an off spec drops relative to its on spec.
+
+    *profile* carries the same secondary options into both branches, so a
+    configuration-dependent projection is compared under one configured
+    profile instead of defaults only.
+    """
+    configured = dict(profile or {})
+    off = adapter({**configured, "enabled": False}, project_package="parity_probe")
+    on = adapter({**configured, "enabled": True}, project_package="parity_probe")
     violations: list[str] = []
     missing_apps = [app for app in on.apps if app not in off.apps]
     if missing_apps:
@@ -63,6 +71,25 @@ def test_shipped_module_set_is_closed_world() -> None:
 def test_off_keeps_apps_and_middleware(module_name: str) -> None:
     """Every shipped adapter keeps its apps and middleware while off."""
     assert parity_violations(_shipped_adapter(module_name)) == []
+
+
+def test_configured_notifications_profile_drops_only_anymail_while_off() -> None:
+    """Characterize the one key a configured live profile drops while off.
+
+    The profile is a valid non-default live Resend configuration, identical
+    in both branches except for the switch.  A correction to the switch
+    contract flips this expectation to no violations.
+    """
+    profile = {
+        "sender_name": "Ops",
+        "sender_email": "ops@example.com",
+        "resend_domain": "mg.example.com",
+        "resend_api_key_env_var": "OPS_RESEND_API_KEY",
+    }
+
+    assert parity_violations(_shipped_adapter("notifications"), profile) == [
+        "off drops settings: ['ANYMAIL']"
+    ]
 
 
 def test_parity_comparison_detects_a_dropping_adapter() -> None:
