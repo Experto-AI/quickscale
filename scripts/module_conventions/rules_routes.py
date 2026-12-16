@@ -3,7 +3,8 @@ Route, template, API, authorization, and throttle rules.
 
 The mechanics live in private sibling modules grouped by rule theme
 (``_routes_urls``, ``_routes_templates``, ``_routes_http_apis``,
-``_routes_view_index``, ``_routes_authorization``, ``_routes_throttles``);
+``_routes_view_index``, ``_routes_authorization``, ``_routes_throttles``,
+``_routes_post_redirect``);
 this module keeps rule 37's module-name exception tables (rule 37's allowlist
 exempts only ``rules_routes.py``), orchestrates
 rule 7's and rule 19's ordered finding groups, and re-exports every moved name
@@ -58,6 +59,9 @@ from scripts.module_conventions._routes_http_apis import (
 )
 from scripts.module_conventions._routes_http_apis import (
     rule_9_http_apis as _rule_9_http_apis,
+)
+from scripts.module_conventions._routes_post_redirect import (
+    rule_53_post_redirect,
 )
 from scripts.module_conventions._routes_templates import (
     _is_admin_model_override,
@@ -181,6 +185,7 @@ __all__ = (
     "_webhook_view_names",
     "rule_19_authorization",
     "rule_32_throttles",
+    "rule_53_post_redirect",
     "rule_7_urls",
     "rule_8_templates",
     "rule_9_http_apis",

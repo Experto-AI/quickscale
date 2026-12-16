@@ -196,9 +196,7 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA457 | Let orgs declare its purge tombstone lookup through the registrar | 3 | — | Optional |
 | SA446 | Pass the backup connection through the backups DR policy | 3 | — | Optional |
 | SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 2 | — | Optional |
-| SA564 | Check post-redirect-get at its shared behavior boundary | 2 | — | Optional |
 | SA631 | Clear the pre-existing failures of the full local gates | 2 | — | Optional |
-| SA567 | Classify Social public pages in both runtime modes | 4 | — | Optional |
 | SA569 | Retain provider configuration through module disable | 4 | — | Optional |
 | SA557 | Apply direct typed snapshot reads where rule 42 governs | 4 | SA569 | Optional |
 | SA630 | Record a newly added module's adoption step at install | 1 | — | Optional |
@@ -230,25 +228,25 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | — | — | SA630 → QST18 → QST19 |
-| 2 | — | — | SA564 → SA631 → SA617 → SA618 → SA554 → SA576 → SA627 → SA628 |
+| 2 | — | — | SA631 → SA617 → SA618 → SA554 → SA576 → SA627 → SA628 |
 | 3 | — | — | SA523 → SA525 → SA524 → SA445 → SA457 → SA446 → SA447 |
-| 4 | — | — | SA567 → SA569 → SA557 → SA574 → SA616 → SA629 |
+| 4 | — | — | SA569 → SA557 → SA574 → SA616 → SA629 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA630 → QST18 … QST19
-Track 2: — ► — ► SA564 → SA631 … SA628
+Track 2: — ► — ► SA631 → SA617 … SA628
 Track 3: — ► — ► SA523 → SA525 … SA447
-Track 4: — ► — ► SA567 → SA569 … SA629
-Next ready work: SA564 (Track 2), SA567 (Track 4)
+Track 4: — ► — ► SA569 → SA557 … SA629
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA630 | in progress in `quickscale-wt-track1` (dirty tree) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
-| 2 | SA564 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 2 | SA631 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA523 | in progress in `quickscale-wt-track3` (dirty tree) | yes: resume note 28ae8e6f575799eb0b19324209f0030f7eab201b | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
-| 4 | SA567 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA569 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 ### Audit integration and sizing
 
@@ -494,14 +492,7 @@ release file.
 
 #### Post-release audit work
 
-- [ ] **SA564 — Check post-redirect-get at its shared behavior boundary. Tier 2-full, Track 2.**
-  After release. **Ownership** module convention tests and successful HTML POST cases. **Scope and
-  acceptance** Discover eligible HTML POST successes, accept redirects, reject rendering directly
-  after success and retain deliberate error responses.
-  **Audit** `post-redirect-get`. **Dependencies** none.
-  List eligible HTML command paths, how each indicates successful persistence, and
-  intentional direct-response exceptions. Include an accepted redirect, an intended error,
-  and a rejecting direct render after confirmed success.
+- [x] **SA564 — Check post-redirect-get at its shared behavior boundary. Tier 2-full, Track 2.**
 
 - [ ] **SA631 — Clear the pre-existing failures of the full local gates. Tier 2-full, Track 2.**
   After release. **Problem** Deliveries close against "pre-existing base failures" that no task
@@ -727,14 +718,7 @@ against its integration branch and by inspecting its working tree.
 
 - [x] **SA541 — Prove disabled provider projections on a configured profile. Tier 2-full, Track 4.**
 
-- [ ] **SA567 — Classify Social public pages in both runtime modes. Tier 2-full, Track 4.**
-  After release. **Ownership** Social active and inactive public views. **Scope and acceptance** Use
-  the shared metadata contract for preview and runtime public surfaces. Compare active and inactive
-  views against direct serving.
-  **Audit** T `public-page-seo-head`. **Dependencies** none. **Files** `quickscale_modules/social/src/quickscale_modules_social/views.py`, `quickscale_modules/social/src/quickscale_modules_social/urls.py`.
-  Enumerate the inactive views, previews and enabled runtime routes from the actual
-  URLconfs. Record each as public or explicitly noindex under the kit policy and verify
-  rendered results in both modes.
+- [x] **SA567 — Classify Social public pages in both runtime modes. Tier 2-full, Track 4.**
 
 - [ ] **SA569 — Retain provider configuration through module disable. Tier 2-full, Track 4.**
   After release. **Ownership** Notifications adapter and enabled-state profile controls. **Scope and

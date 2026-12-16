@@ -191,6 +191,21 @@ views live in the module and the transport views are rendered into the generated
   (`_quickscale/social/`) is declared in the module's manifest `url_includes` entry, and the
   managed URLconf names its routes `link_tree` and `embeds`.
 
+Page metadata classification (the kit's `{% qs_page_metadata %}` policy):
+
+- An enabled link-tree or embed surface — published content or the empty state — is a
+  **public** page: its view supplies a canonical `seo` object (title, description and the
+  absolute request-path canonical) built with the shared seo builder, so it renders
+  indexable head metadata; a classified public page that supplies no `seo` object fails.
+- A paused (`link_tree_enabled`/`embeds_enabled` off) or errored surface is **explicitly
+  noindex**: its view carries the noindex classification with no `seo` object, so the shell
+  keeps the page title and emits `<meta name="robots" content="noindex">`.
+- The inactive theme fallback pages (module absent or switched off) supply no `seo`
+  object, so the same shell policy renders explicit noindex for them.
+- The managed JSON endpoints and the bare-path redirects to the trailing-slash pages are
+  transport, not HTML pages, and carry no page metadata classification. There is no
+  preview route; embed preview metadata is payload content of the public embeds page.
+
 ## Management commands
 
 This module ships no management commands.

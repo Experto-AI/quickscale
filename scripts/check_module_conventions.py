@@ -142,6 +142,7 @@ from scripts.module_conventions.rules_routes import (
     rule_9_http_apis,
     rule_19_authorization,
     rule_32_throttles,
+    rule_53_post_redirect,
 )
 from scripts.module_conventions.rules_settings import (
     rule_1_settings_names,
@@ -222,6 +223,7 @@ __all__ = [
     "rule_50_notification_links",
     "rule_51_module_ui",
     "rule_52_extension_surfaces",
+    "rule_53_post_redirect",
     "rule_5_dependency_direction",
     "rule_6_no_legacy_names",
     "rule_7_urls",
