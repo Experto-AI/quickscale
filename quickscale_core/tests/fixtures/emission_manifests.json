@@ -1,5 +1,6 @@
 {
   "_provenance": {
+    "frontend-whole-output-copy": "Regenerated 2026-12-16 — the generated Dockerfile copies the whole frontend build output directory in one step instead of naming assets, favicon.svg and .vite, so every file under frontend/public/ reaches collectstatic. 1 fixture hash updated per variant: Dockerfile. All unrelated paths, hashes, and modes remain authoritative.",
     "version-stamp-refresh-0.91": "Regenerated 2026-12-16 — VERSION is 0.91.0, so generated pyproject.toml carries the >=0.91.0,<0.92.0 lockstep pins and frontend/src/quickscaleUi.css is stamped QuickScale UI kit v0.91.0. 2 fixture hashes updated per variant: pyproject.toml, frontend/src/quickscaleUi.css. All unrelated paths, hashes, and modes remain authoritative.",
     "release-action-pin-refresh": "Regenerated 2026-12-09 \u2014 the generated CI workflow pins actions/setup-node v7.2.0 (was v7.1.0), matching the repository workflows refreshed for the 0.90.0 release candidate. 1 fixture hash updated per variant: .github/workflows/ci.yml. All unrelated paths, hashes, and modes remain authoritative.",
     "prod-local-rehearsal": "Regenerated 2026-12-07 \u2014 the generated Makefile gains the prod-local target, which builds the production image and runs the pre-deploy and serving steps against a disposable database on the Compose db service with a rehearsal-only runtime role and positive database/role ownership markers, refuses the development database name and role, and requires a direct HTTP 200; the generated .env.example documents the .env.prod.local overrides. 2 fixture hashes updated per variant: Makefile, .env.example. All unrelated paths, hashes, and modes remain authoritative.",
@@ -207,7 +208,7 @@
     },
     "Dockerfile": {
       "mode": "644",
-      "sha256": "9cb719022a9bd741a22f749238d429ae575fcde115694b399212804ad842ac95"
+      "sha256": "b02d76912dbffc76706e2d87cd6366272d366648c7804e1a5d0956fe680c4eae"
     },
     "Makefile": {
       "mode": "644",
@@ -565,7 +566,7 @@
     },
     "Dockerfile": {
       "mode": "644",
-      "sha256": "9cb719022a9bd741a22f749238d429ae575fcde115694b399212804ad842ac95"
+      "sha256": "b02d76912dbffc76706e2d87cd6366272d366648c7804e1a5d0956fe680c4eae"
     },
     "Makefile": {
       "mode": "644",
@@ -923,7 +924,7 @@
     },
     "Dockerfile": {
       "mode": "644",
-      "sha256": "9cb719022a9bd741a22f749238d429ae575fcde115694b399212804ad842ac95"
+      "sha256": "b02d76912dbffc76706e2d87cd6366272d366648c7804e1a5d0956fe680c4eae"
     },
     "Makefile": {
       "mode": "644",

@@ -119,12 +119,18 @@ def _repairable_by_region(
     present_regions: frozenset[tuple[str, str]],
 ) -> bool:
     """Return whether a pending region sync restores *failure*'s target text."""
-    if failure.contains is None:
+    alternatives = failure.contains_any or (
+        (failure.contains,) if failure.contains is not None else ()
+    )
+    if not alternatives:
         return False
     return any(
         region.relative_path == failure.path
         and (region.relative_path, region.title) in present_regions
-        and failure.contains in rendered_regions[(region.relative_path, region.title)]
+        and any(
+            alternative in rendered_regions[(region.relative_path, region.title)]
+            for alternative in alternatives
+        )
         for region in REGIONS
     )
 

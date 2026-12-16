@@ -202,7 +202,6 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA627 | Add an optional signed time token to Forms submissions | 2 | — | Optional |
 | SA628 | Add an optional proof-of-work check to Forms submissions | 2 | SA627 | Optional |
 | SA629 | Remove analytics' dependency on orgs | 4 | — | Optional |
-| SA617 | Ship the whole frontend build output in the production image | 2 | — | Optional |
 | SA618 | Keep a project app's applied migrations through the website migration | 2 | — | Optional |
 | QST18 | Key contract steps by release version | 1 | — | Optional |
 | QST19 | Replace the history-walking vintage gate with diff checks | 1 | QST18 | Optional |
@@ -223,23 +222,23 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 2 | — | — | SA617 → SA618 → SA554 → SA576 → SA627 → SA628 |
+| 2 | — | — | SA618 → SA554 → SA576 → SA627 → SA628 |
 | 1 | — | — | SA630 → QST18 → QST19 |
 | 3 | — | — | SA523 → SA525 → SA524 → SA445 → SA457 → SA446 → SA447 |
 | 4 | — | — | SA629 → SA616 |
 
 ```text
          Before migration                Before publication     After release
-Track 2: — ► — ► SA617 → SA618 … SA628
+Track 2: — ► — ► SA618 → SA554 … SA628
 Track 1: — ► — ► SA630 → QST18 … QST19
 Track 3: — ► — ► SA523 → SA525 … SA447
 Track 4: — ► — ► SA629 → SA616
-Next ready work: SA617 (Track 2), SA629 (Track 4)
+Next ready work: SA629 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 2 | SA617 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 2 | SA618 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 1 | SA630 | in progress in `quickscale-wt-track1` (dirty tree) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA523 | in progress in `quickscale-wt-track3` (dirty tree) | yes: resume note 28ae8e6f575799eb0b19324209f0030f7eab201b | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
 | 4 | SA629 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
@@ -492,22 +491,7 @@ release file.
 
 - [x] **SA631 — Clear the pre-existing failures of the full local gates. Tier 2-full, Track 2.**
 
-- [ ] **SA617 — Ship the whole frontend build output in the production image. Tier 2-full, Track 2.**
-  After release. **Problem** (measured 2026-12-09 on bap-web develop): the generated
-  `Dockerfile.j2` (showcase_react block) copies only `static/frontend/assets`, `favicon.svg` and
-  `.vite` from the `frontend-builder` stage. Vite copies everything under `frontend/public/` into
-  that output root, so any other public file (images, extra icons, fonts, manifests) is missing from
-  the production image and serves 404, while styles and scripts work. Two migrated sites hit it:
-  experto-ai-web carries a hand-added `images` COPY line, and bap-web added the same line in
-  `4b495da` after its logo and hero images 404ed on Railway. **Scope** Copy the whole build output
-  directory in one step, so `frontend/public/` reaches `collectstatic` without a per-folder list,
-  and give existing projects the change through the generated-project contract (a step that
-  recognises the sites' hand-added lines as satisfying it, so `quickscale update` neither conflicts
-  nor duplicates them). **Files** `quickscale_core/src/quickscale_core/generator/templates/Dockerfile.j2`,
-  the project contract step, generator and contract tests. **Acceptance** A generated showcase_react project
-  with a file under `frontend/public/images/` builds a production image whose `staticfiles/`
-  holds it, and `make prod-local` serves it 200; the experto-ai-web and bap-web Dockerfiles pass the
-  contract check unchanged. **Dependencies** none. **Gate** Task tier and the vintage gate. why → measured defect on two migrated sites
+- [x] **SA617 — Ship the whole frontend build output in the production image. Tier 2-full, Track 2.**
 
 - [ ] **SA618 — Keep a project app's applied migrations through the website migration. Tier 2-full, Track 2. Plan first.**
   After release. **Problem** (measured 2026-12-09 on bap-web develop): the website migration
@@ -959,6 +943,9 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The shipped contract declaration's header prose still describes package proof by the declared
   pin floor; the version-keyed declaration rewrite should restate it as the effective lockstep
   pin state (declared bounds, resolved lock, installed distributions). (found in SA571)
+- The frontend whole-output copy witness reads literal `COPY` text, so a commented-out copy
+  line can satisfy adoption while the image still omits the public file; an instruction-aware
+  Dockerfile witness would close it. (found in SA617)
 
 **Additional activation watches.** Promote automated restore fencing only through the writer
 authority fencing watch, with successful archive, migration and replay drills and separate

@@ -152,17 +152,26 @@ class ContentCheckTarget:
 
     A check declares one or more targets, and the step is satisfied only
     while every applicable target carries its declared change.  Exactly one
-    of ``contains``, ``sha256``, ``logging_handlers_require_filter``,
-    ``manifest_enabled_setting``, ``manifest_dependency``,
-    ``python_ast_contains``, ``toml_dependency``, ``toml_lockstep_dependency``
-    and the ``yaml_path``/``yaml_equals`` pair is declared per target, so each
-    target has one meaning and never passes on an ambiguous comparison.
+    of ``contains``, ``contains_any``, ``sha256``,
+    ``logging_handlers_require_filter``, ``manifest_enabled_setting``,
+    ``manifest_dependency``, ``python_ast_contains``, ``toml_dependency``,
+    ``toml_lockstep_dependency`` and the ``yaml_path``/``yaml_equals`` pair
+    is declared per target, so each target has one meaning and never passes
+    on an ambiguous comparison.
 
     Attributes:
         path: Project-relative target, with ``{package}`` standing in for
             the generated project's Python package where needed.
         contains: Text the target must contain.  ``{package}`` is
             substituted from the project's Python package like the path.
+        contains_any: Non-empty alternatives, at least one of which the
+            target must contain.  This is the form for a change a project
+            may already carry in an equivalent hand-written shape (for
+            example a per-folder ``COPY`` line added by hand where the
+            shipped template now copies the whole build output): every
+            alternative is a complete accepted form, and a target carrying
+            none of them still fails.  ``{package}`` is substituted in
+            each alternative like ``contains``.
         sha256: Hex SHA-256 digest the target must match.
         logging_handlers_require_filter: Name of a logging filter every
             handler in every module-level ``LOGGING`` block of the target
@@ -219,6 +228,11 @@ class ContentCheckTarget:
     toml_lockstep_dependency: str | None = None
     yaml_path: str | None = None
     yaml_equals: str | None = None
+    # Declared last, after every pre-existing field: this type is exported
+    # and constructed positionally by callers, so a new mode must never
+    # rebind an established positional slot (a digest passed third must
+    # stay the digest).
+    contains_any: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)

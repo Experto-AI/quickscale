@@ -41,8 +41,11 @@
 # through the installed `quickscale-core` lockstep pin, with no project-file
 # edit), or `informational` (no generated-project runtime behavior changes:
 # tests, docs, CI pins, or lockfiles).  A manual step's `content_check` names
-# the target and either text it must contain, its SHA-256 digest, the filter
-# every handler in every `LOGGING` block must list, the enabled setting or
+# the target and either text it must contain, at least one of a list of
+# alternative texts it may contain (`contains_any`, for a change a project
+# may already carry in an equivalent hand-written shape), its SHA-256 digest,
+# the filter every handler in every `LOGGING` block must list, the enabled
+# setting or
 # dependency its module manifest declares, a string value at a YAML mapping
 # path, Python statements matched structurally by AST, a Poetry dependency
 # read from TOML, or a lockstep Poetry dependency whose declared range overlaps
@@ -3173,3 +3176,15 @@ steps:
     title: "Adopt notifications zero-send delivery failure"
     adoption_steps:
       - "Update the embedded notifications module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: when the configured email backend reports zero sent messages, each affected delivery is marked failed with the zero-send reason (the message status follows all of its deliveries) instead of sent, while a successful send without a provider message id still marks sent and a disabled notifications service still refuses dispatch. The check reads the shipped notifications delivery module, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
+  - id: frontend-whole-output-copy
+    class: manual
+    content_check:
+      path: "Dockerfile"
+      contains_any:
+        - "COPY --from=frontend-builder --chown=django:django /app/static/frontend /app/static/frontend"
+        - "COPY --from=frontend-builder --chown=django:django /app/static/frontend/images /app/static/frontend/images"
+    minimum: "0.91.0"
+    title: "Adopt the whole frontend build output in the production image"
+    adoption_steps:
+      - "Compare and manually adopt the current Dockerfile frontend copy block: replace the per-folder COPY lines (assets, favicon.svg, .vite, and any hand-added folder such as images) with the single whole-output copy `COPY --from=frontend-builder --chown=django:django /app/static/frontend /app/static/frontend`, keeping the comment that names `/app/static/frontend/.vite/manifest.json`, so every file under `frontend/public/` reaches collectstatic instead of serving 404 for any folder the old list did not name. A Dockerfile that already carries the hand-added `images` COPY line satisfies this step unchanged. The check reads the named COPY text literally, so the named line must be an active instruction, not a comment. Rebuild the image after adopting and confirm a file under `frontend/public/images/` is served."
+      - "Run `quickscale update` (or `quickscale apply` when no module is embedded) from a clean tree to record the step once the copy verifies, then rebuild the production image and confirm a file under `frontend/public/images/` is served."

@@ -132,6 +132,9 @@ Contract points, all of which must move together:
 - `manifest: true` is consumed by django-vite for island entries: a page's `{% vite_asset %}`
   resolves its built filename, and the production Dockerfile copies
   `static/frontend/.vite/manifest.json` beside the assets.
+- Vite copies `frontend/public/` into the build output root, and the production Dockerfile
+  copies that whole output directory in one step, so public files (for example under
+  `frontend/public/images/`) reach `collectstatic` without a per-folder COPY list.
 - There is no Node runtime in production. Only the Docker build stage runs pnpm.
 
 In development, Vite listens on `:5173`, serves the stylesheet entry at

@@ -348,7 +348,15 @@ def _write_declared_content_checks(
                 target.write_text("\n".join([*comments, body]), encoding="utf-8")
                 continue
 
-            declared = (content_target.contains or "").replace("{package}", package)
+            alternatives = tuple(
+                alternative.replace("{package}", package)
+                for alternative in (content_target.contains_any or ())
+            )
+            if any(alternative in prefix for alternative in alternatives):
+                continue
+            declared = (
+                content_target.contains or (alternatives[0] if alternatives else "")
+            ).replace("{package}", package)
             if declared in prefix:
                 continue
             # A Python target's fragments go in a module-level string so the
@@ -3993,6 +4001,10 @@ def test_every_declared_manual_check_passes_on_a_generated_project(
                 )
                 is None
             )
+            continue
+        if target.contains_any is not None:
+            text = source.read_text(encoding="utf-8")
+            assert any(alternative in text for alternative in target.contains_any)
             continue
         assert target.contains is not None
         assert target.contains in source.read_text(encoding="utf-8")
