@@ -197,7 +197,6 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA446 | Pass the backup connection through the backups DR policy | 3 | — | Optional |
 | SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 2 | — | Optional |
 | SA631 | Clear the pre-existing failures of the full local gates | 2 | — | Optional |
-| SA557 | Apply direct typed snapshot reads where rule 42 governs | 4 | — | Optional |
 | SA571 | Validate adopted package proof against the effective pin | 1 | — | Optional |
 | SA630 | Record a newly added module's adoption step at install | 1 | SA571 | Optional |
 | SA574 | Verify a backend’s zero-send result is a delivery failure | 4 | — | Optional |
@@ -230,23 +229,23 @@ a join and reads the merged files.
 | 1 | — | — | SA571 → SA630 → QST18 → QST19 |
 | 2 | — | — | SA631 → SA617 → SA618 → SA554 → SA576 → SA627 → SA628 |
 | 3 | — | — | SA523 → SA525 → SA524 → SA445 → SA457 → SA446 → SA447 |
-| 4 | — | — | SA557 → SA574 → SA616 → SA629 |
+| 4 | — | — | SA574 → SA616 → SA629 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA571 → SA630 … QST19
 Track 2: — ► — ► SA631 → SA617 … SA628
 Track 3: — ► — ► SA523 → SA525 … SA447
-Track 4: — ► — ► SA557 → SA574 … SA629
-Next ready work: SA557 (Track 4)
+Track 4: — ► — ► SA574 → SA616 … SA629
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA571 | in progress in `quickscale-wt-track1` (dirty tree) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
-| 2 | SA631 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 1 | SA571 | in progress in `quickscale-wt-track1` (7 commits ahead) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
+| 2 | SA631 | in progress in `quickscale-wt-track2` (2 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA523 | in progress in `quickscale-wt-track3` (1 commits ahead) | yes: resume note 28ae8e6f575799eb0b19324209f0030f7eab201b | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
-| 4 | SA557 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA574 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 ### Audit integration and sizing
 
@@ -727,13 +726,7 @@ against its integration branch and by inspecting its working tree.
 
 - [x] **SA569 — Retain provider configuration through module disable. Tier 2-full, Track 4.**
 
-- [ ] **SA557 — Apply direct typed snapshot reads where rule 42 governs. Tier 2-full, Track 4.**
-  After release. **Ownership** owned module snapshot producers and rule 42 scanner. **Scope and
-  acceptance** Verify typed accessors already guarantee values before removing redundant casts. Test
-  annotated reads, invalid inputs and a rejecting wrapped-read control.
-  **Audit** `module-snapshot-scalar-coercion`. **Dependencies** none. **Files** `quickscale_modules/analytics/src/quickscale_modules_analytics/_settings.py`, `quickscale_modules/backups/src/quickscale_modules_backups/_settings.py`, `quickscale_modules/billing/src/quickscale_modules_billing/_settings.py`, `quickscale_modules/notifications/src/quickscale_modules_notifications/_settings.py`, `scripts/module_conventions/_settings_snapshots.py`.
-  Inventory the affected Rule 42 producers and existing typed accessor guarantees.
-  Exercise accepted direct reads, rejected wrapped reads and unchanged invalid-input behavior.
+- [x] **SA557 — Apply direct typed snapshot reads where rule 42 governs. Tier 2-full, Track 4.**
 
 - [ ] **SA574 — Verify a backend’s zero-send result is a delivery failure. Tier 2-full, Track 4.**
   After release. **Ownership** Notifications Django delivery adapter and dispatch tests. **Scope and
@@ -799,10 +792,9 @@ against its integration branch and by inspecting its working tree.
   `decisions.md`); (v) the adoption path for existing projects: a `project_contract.yml` step that
   removes hand-written PostHog origins (experto-ai-web `settings/base.py:331-340`, bap-web's
   `POSTHOG_CSP_ORIGINS` in `settings/base.py`), recognises both sites' server JSON block and
-  `analytics.ts`, and drops the retired option, plus the CLI finalize text; (vi) shared files with SA557 (both touch
-  module settings) and the dependency edges they need; (vii) the documented wildcard against
-  exact derived origins (the wildcard covers both clouds but not self-hosting or a proxy); (viii)
-  one browser config source, server JSON or build-time `VITE_*`; (ix) whether the remaining SDK conformance
+  `analytics.ts`, and drops the retired option, plus the CLI finalize text; (vi) the documented wildcard against
+  exact derived origins (the wildcard covers both clouds but not self-hosting or a proxy); (vii)
+  one browser config source, server JSON or build-time `VITE_*`; (viii) whether the remaining SDK conformance
   gaps above stay in this ticket or become their own, within the slice size. A choice the user
   makes is recorded in the ticket with its date.
   (b) **Implement** the decided plan.
@@ -903,7 +895,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 | Production local media (arch `production-local-media-flag`) | 1 | D10 confirms both sites serve public assets only. Revisit the local-media exception when a site plans uploads that change its deployment assumptions. A private upload triggers the signed-link or separate-storage decision before it ships. |
 | Saved-report restore source (arch `restore-source-evidence-unbound`) | 3 | A replacement restore from a saved report/archive pair that was not exported together from one catalog capture. M5 drills use catalog-backed artifacts or a pair exported together. On promotion: pass the report fingerprint through both adapters to the archive materializer and refuse a mismatch before target effects (option 1, Tier 2-full). |
 | Multi-language support in core and kit | 1 | Decided 2026-12-14: a browser-language suggestion banner, no geolocation or automatic redirect. Trigger: carau-web has one tool working in two languages. On promotion: confirm the proposed ownership and scope, then move `hreflang` alternates, the language switcher, the banner and `<html lang>` here, and settle the `Vary: Accept-Language` and kit-text gaps; adopt in experto-ai-web and bap-web after their 0.90 cutovers. Translating listings and blog posts is a separate, undesigned question. Plan: [shared-design-system.md](../planning/shared-design-system.md#multi-language-plan). |
-| Coherence policy questions and companion leads | 1–3 | Escalate the blog missing-org fallback and orgs confirmation policy before changing those user-visible behaviors (Track 2). Use SA557 for the scoped snapshot casts. Revisit contract `minimum` semantics before any historical pin sweep that would change compatibility (Track 1), and template translation scope when a localization consumer exists (Track 1). Validate remaining hand-offs at their owning seam before promotion, including first observed stuck backup dispatch or lost delivery (Tracks 3 and 2), a measured SDK latency breach (Track 2), and a site-owned override preventing the Billing and Forms fixes from reaching the site (the site ports; the procedure's [port and configuration](project_migration_procedure.md#port-and-configuration) edge cases name the masking surfaces). The `http-api-shape` coverage watch stays. |
+| Coherence policy questions and companion leads | 1–3 | Escalate the blog missing-org fallback and orgs confirmation policy before changing those user-visible behaviors (Track 2). Revisit contract `minimum` semantics before any historical pin sweep that would change compatibility (Track 1), and template translation scope when a localization consumer exists (Track 1). Validate remaining hand-offs at their owning seam before promotion, including first observed stuck backup dispatch or lost delivery (Tracks 3 and 2), a measured SDK latency breach (Track 2), and a site-owned override preventing the Billing and Forms fixes from reaching the site (the site ports; the procedure's [port and configuration](project_migration_procedure.md#port-and-configuration) edge cases name the masking surfaces). The `http-api-shape` coverage watch stays. |
 | Release artifacts (arch `independently-rebuilt-release-candidates`) | 2 | Every planned slice landed (SA544–SA548, SA577, SA580), but the 0.90.0 TestPyPI upload failed because three projects did not exist there (`5faf619aa` added `make release-tag-check` for it), so the full build-once, TestPyPI-confirmed promotion has not yet run end to end. Close the finding when the v0.91 publication's Phase 7 closeout matches every release file on both indexes; promote to a task if it does not. |
 | Unresolved restore attempts block recovery entries (tech `restore-retry-cannot-clear-after-unresolved-attempt`) | 3 | A real recovery needs to clear an attempt after the writer is proved stopped, or the writer authority fencing watch below is promoted and its isolated proofs land. Until then the M5 runbook keeps deployment blocked and escalates. |
 

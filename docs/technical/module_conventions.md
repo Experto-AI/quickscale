@@ -884,7 +884,14 @@ each foundation's published extension bases, and every listed exception live in 
 - ✅ A module that needs one consistent view of several of its own settings builds it in its private
   `_settings.py` as a frozen dataclass with a `from_settings()` classmethod, reading each setting
   directly, with no default and no coercion. It stays private; callers outside the module ask
-  `is_enabled()` or a `services.py` function.
+  `is_enabled()` or a `services.py` function. Explicit scope: an immutable `tuple` copy of a
+  validated list setting into the snapshot's annotated `tuple` field is a sequence copy, not a
+  scalar coercion, and stays allowed (the detector also recognizes a `list` sequence shape without
+  checking the annotated field type, so a `list` field gains no immutability from this exception);
+  scalar `bool`/`int`/`str`/`float` wrapping of a manifest-declared setting read in a snapshot
+  factory is refused. A setting the manifest does not declare carries no validated-type guarantee
+  (for example Django's own `EMAIL_BACKEND`, whose existing `str()` normalization notifications
+  keeps at its snapshot boundary); rule 3 governs whether reading it is allowed at all.
 - ❌ A settings snapshot defined outside `_settings.py`, named in `__all__`, or read by another
   module; a snapshot that defaults, coerces, or reads another module's settings.
 

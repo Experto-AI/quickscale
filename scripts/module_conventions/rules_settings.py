@@ -68,12 +68,15 @@ from scripts.module_conventions._settings_senders import (
 from scripts.module_conventions._settings_snapshots import (
     _COERCION_BUILTINS,
     _RULE_42_EXPORTED_SNAPSHOT,
+    _SCALAR_COERCION_BUILTINS,
     _call_builds_settings_snapshot,
     _class_defines_from_settings,
     _intra_module_import_names,
     _is_direct_setting_read,
     _returns_settings_snapshot,
+    _scalar_wrapped_reads,
     _settings_snapshot_names,
+    _snapshot_factory_calls,
     _snapshot_scan_violations,
 )
 from scripts.module_conventions.core import (
@@ -167,6 +170,7 @@ __all__ = (
     "SETTING_SUFFIX_TYPES",
     "_COERCION_BUILTINS",
     "_RULE_42_EXPORTED_SNAPSHOT",
+    "_SCALAR_COERCION_BUILTINS",
     "_RULE_43_BEST_EFFORT_MODULES",
     "_RULE_43_SETTINGS_ATTRIBUTE",
     "_adapter_default_throttle_rates_violations",
@@ -188,7 +192,9 @@ __all__ = (
     "_other_module_service_imports",
     "_reference_module_name",
     "_returns_settings_snapshot",
+    "_scalar_wrapped_reads",
     "_settings_snapshot_names",
+    "_snapshot_factory_calls",
     "rule_12_manifest_options",
     "rule_1_settings_names",
     "rule_30_settings_composition",
