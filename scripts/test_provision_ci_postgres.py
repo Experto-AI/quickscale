@@ -140,7 +140,12 @@ if [[ "$count" -eq 1 ]]; then
   echo "424242"
   exit 0
 fi
-sleep 0.1
+for _attempt in {{1..1000}}; do
+  if [[ ! -r "/proc/$4/stat" ]]; then break; fi
+  read -r _pid _command state _rest < "/proc/$4/stat"
+  [[ "$state" == Z ]] && break
+  /bin/sleep 0.01
+done
 exit 1''',
     )
 

@@ -237,13 +237,13 @@ Track 1: — ► — ► SA571 → SA630 … QST19
 Track 2: — ► — ► SA631 → SA617 … SA628
 Track 3: — ► — ► SA523 → SA525 … SA447
 Track 4: — ► — ► SA574 → SA616 … SA629
-Next ready work: none ready
+Next ready work: SA631 (Track 2)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA571 | in progress in `quickscale-wt-track1` (7 commits ahead) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
-| 2 | SA631 | in progress in `quickscale-wt-track2` (2 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 2 | SA631 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA523 | in progress in `quickscale-wt-track3` (1 commits ahead) | yes: resume note 28ae8e6f575799eb0b19324209f0030f7eab201b | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
 | 4 | SA574 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
@@ -502,22 +502,24 @@ release file.
 - [x] **SA564 — Check post-redirect-get at its shared behavior boundary. Tier 2-full, Track 2.**
 
 - [ ] **SA631 — Clear the pre-existing failures of the full local gates. Tier 2-full, Track 2.**
-  After release. **Problem** Deliveries close against "pre-existing base failures" that no task
-  owns, so every track re-reads the same red and the release gate cannot tell new breakage from
-  old. Known on `v91` (SA523 checkpoint, 2026-12): 3 `TestExactManifestParity` failures in
-  `quickscale_core/tests/test_generator/test_generator.py` and Bandit B506 at
-  `_remove_recovery.py:129`; load-sensitive tests recorded under Deferred and monitored (SA597
-  `test_provision_ci_postgres.py` process-group race, SA615a port-8000 fixture and
-  `test_ci_local_parallel.py` SIGTERM wait). **Scope** On a fresh `v91` merge, run `make check`,
-  `make ci-e2e` (which ends with `test-bypassrls`) and the local-only quality/vintage lanes, and
-  list every failure with its log. Fix each one at its owner (product defect, stale expectation or
-  test race), never by skip, xfail, a widened tolerance or a Bandit `nosec` without a written
-  reason. Retire the matching Deferred and monitored leads. A failure whose fix belongs to another
-  track's open task, or that is environmental (the IPv6 Docker Hub pull, SA597), is recorded as a
-  named dependency or lead instead. Record the concrete write paths in the task before editing,
-  since they cross track ownership. **Files** found by the gate runs; the starting set is above.
-  **Acceptance** `make check` and `make ci-e2e` pass twice in a row on the delivered tree with no
-  failure left unexplained, and the list of fixed and handed-off failures is in the task.
+  After release. **Progress** Fixed at their owners: the `TestExactManifestParity` fixture
+  hashes for the 0.91.0 version stamps (pyproject pins, kit stylesheet stamp), Bandit B506 by
+  loading the strict SafeLoader through its instance API, the provision-script fake-`ps` race
+  (synchronized on child exit), the Compose-namespace port-8000 fixture (free port), the
+  serial-signal death wait (process-identity start times, bounded poll), the two module-update
+  command tests whose mocks lacked the project package, the
+  website-migration source window (`0.89.0`–`0.91.0`) with its smoke-matrix expectation, and
+  `_unreproduced_journal_wheels` complexity (split helpers). Matching Deferred leads retired;
+  the IPv6 Docker Hub pull stays environmental. **Files** (queued remainder)
+  `quickscale_cli/src/quickscale_cli/commands/_remove_recovery.py`,
+  `quickscale_cli/src/quickscale_cli/commands/remove_command.py`,
+  `quickscale_cli/src/quickscale_cli/commands/_module_update_journal.py`,
+  `quickscale_cli/src/quickscale_cli/commands/development_commands.py`. **Closure criteria**
+  - The quality gate passes: `load_record` complexity is below the fail threshold and no scanned
+    file reaches 800 lines (`_remove_recovery.py`, `remove_command.py`,
+    `_module_update_journal.py`, `development_commands.py` split or shrunk below it).
+  - `make check` and `make ci-e2e` pass twice in a row on the delivered tree with no failure
+    left unexplained.
   **Dependencies** none. **Gate** Release tier locally (`make check`, `make ci-e2e`); the hosted
   `verify.yml` run stays with the release ticket. why → no task owns the shared red baseline
 
@@ -906,9 +908,8 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - A no-op clear control that reruns the finalizer directly leaves a public retry regression unobserved. (found in SA508)
 - The non-merge status readers split the human-readable ` -> ` rename separator; no QuickScale-produced path uses that spelling. (found in SA508)
 - An absent module paired with a nested `pyproject.toml` target can lose the pin path; the combination is not established as produced by current compensation. (found in SA508)
-- The security static-analysis gate reports an unsuppressed Bandit B506 on the strict YAML loader in `quickscale_cli/src/quickscale_cli/commands/_remove_recovery.py`; the same finding is present on `v91` before this delivery. (found in SA595)
 - The secret-scanning gate reports a stale `generic-api-key` suppression for `quickscale_cli/tests/commands/test_publication_boundary_regressions.py`; the suppression is already stale on `v91` before this delivery. (found in SA595)
-- The quality gate reports four fail-column findings: `_remove_recovery.py` at CC 66 and 1976 lines, `remove_command.py` at 1098 lines, and `development_commands.py` at 801 lines; the same counts are present on `v91`. (found in QST7)
+- The quality gate reports five fail-column findings: `load_record` at CC 66, `_remove_recovery.py` at 1980 lines, `remove_command.py` at 1098 lines, `_module_update_journal.py` at 905 lines, and `development_commands.py` at 801 lines; the same findings are present on `v91` before this delivery. (found in QST7, SA631)
 - The coverage policy reports `_purge_authority_events.py`, `_purge_authority_files.py` and `_purge_authority_journal.py` below the per-file floor; the same percentages are present on `v91`. (found in QST7)
 - The module-seal check reports backups, billing, crm, forms and orgs stale against the `0.90.0` tags; the module trees and split inputs are identical on `v91`. (found in QST7)
 - Rerun one migrated-site fixture update against the published 0.91 seals on the canonical remote once the v0.91 publication pushes them; SA573 proves delivery from a locally sealed candidate only. (found in SA573)
@@ -931,15 +932,12 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The backups adapter reads its retained-report catalog before the engine's empty-target preflight, so a genuinely schema-empty replacement target fails closed; successful schema-empty support is a Track 3 follow-up deferred to the v91 owner. (found in SA448)
 - The hashed media owner is not bound to the exact backend image reference through Apply's census handoff and dispatch; the child recomputes the owner and can differ after `QS_RESOURCE_PREFIX` injection. A CLI package fix, so D1 places it after release; deferred to v91 by the 2026-11-30 triage. (found in SA448)
 - The media-volume adoption guidance does not prove the recreation selects the inspected physical volume before removal; the step tells the operator to use the inspected volume and forbids `down -v`. Once released, a prose-only edit to that step carries the reviewed marker (Contract step identity); deferred to v91 by the 2026-11-30 triage. (found in SA448)
-- `test_immediate_children_preserve_status_and_cleanup[success]` in `scripts/test_provision_ci_postgres.py` can fail under the aggregate's load (`cannot verify the process group of a live child`, `~/qs-evidence/sa597/ci-e2e-4.log`) and passes alone; the fake `ps` window races `/bin/true`'s exit. (found in SA597)
 - On a host without an IPv6 default route, Docker Hub pulls of `docker/dockerfile:1` can pick an IPv6 address and fail `network is unreachable`, reddening the CLI E2E lane (`ci-e2e-6.log`). (found in SA597)
 - A first `quickscale apply` whose Docker startup fails (here while the frontend container was still installing npm packages) leaves a stale `.quickscale/state.lock` and Compose `.pending` marker, and the retry then refuses re-attachment for lack of saved target evidence; the startup failure reason was also not kept in the captured log. (found in SA448)
 - The orgs admin add form refuses an unselected Organization (`---------`) with a 403 "You cannot add records for the selected organization." instead of a field error; `_explicit_org_selection` treats an empty POST value as a malformed selection, contrary to `_explicit_org_from_request`'s docstring ("empty sources are skipped"). (found in SA448)
 - `quickscale_backups_restore --snapshot-id` cannot restore into a different database whose catalog lacks the snapshot row, and `--file` is always refused; a cross-database restore today runs only through the DR adapter (`quickscale dr execute --database`). A fresh target also needs `QS_RUNTIME_DB_PASSWORD` for `predeploy.sh` to grant the runtime role. Document both in the restore runbook. (found in SA448)
 - `quickscale manage <command>` reported "Container not running" against a healthy local stack, while `docker compose exec backend python manage.py …` worked. (found in SA448)
 - Orgs' four-worker integration run can leave a worker database behind when a threaded test still holds a session at teardown; pytest-django reports the failed `DROP DATABASE` as a warning and the run passes. (found in SA614)
-- `quickscale_cli/tests/utils/test_compose_namespace_recovery.py::test_startup_binding_survives_parent_exit_under_a_changed_namespace` assumes port 8000 is free and fails while another project publishes it; make the fixture pick a free port or document the requirement. (found in SA615a)
-- `scripts/test_ci_local_parallel.py::test_signals_in_serial_foreground_mode_do_not_use_worker_trap[TERM]` is flaky under load: it reported the lint worker alive after SIGTERM in the aggregate run and passed alone on retry; harden the death wait or mark it load-sensitive. (found in SA615a)
 - The Apply `.railway` auto-deploy path still keys on a `.railway` directory the Railway CLI no longer writes; align it with the deploy's link and recovery flow as a v0.91 task. (found in SA596)
 - The `quickscale apply --split-ref` override resolves remote branches only: a sealed `splits/<module>-module/<version>` tag passed to it is refused before embedding, so sealed tags must use the default version-tag path. Document the distinction between pre-seal branch overrides and sealed tags. (found in SA395)
 - experto-ai-web's host make targets source `.env` with `set -a` after inheriting the shell, while Docker Compose gives the shell precedence, so a shell-exported `QS_DB_HOST_PORT` that differs from `.env` can publish one port while the fixture phases use another; the site's `.env` sets no port today. Deferred by the 2026-12-04 triage. (found in SA395)
@@ -986,7 +984,6 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - Admin and model-form Blog image uploads (`Post.featured_image`, `AuthorProfile.avatar`) write their file before the row insert with no compensation when the insert fails; the same orphan class as the API upload service, for its own scoped task. (found in SA539)
 - The release wheel long-description check renders with readme_renderer but inspects wheels only, not sdists; extend it to sdists. (found in QST22)
 - The long-description check misjudges footnote edge cases: authored HTML fragment links in footnote continuations (incl. id= lookalikes in code text), and CommonMark-declared bodies parsed with GFM footnotes. (found in QST22)
-- The website-migration supported source-version declaration still ends at 0.90.0 while the running release is 0.91.0, so its three window tests fail identically on `v91`. (found in QST25)
 - The split-ref refusal fixture seeds older branch heads in a local bare remote, but the CLI source-resolution path is not bound to that remote; bind the fixture remote if revisited. (found in SA570)
 - The kit adoption check verifies both a module's present outer and nested `pyproject.toml` targets while dependency sync selects the nested one when both exist; align them on one precedence rule if a shipped split carries both. (found in SA570)
 - Plain `quickscale update` does not recheck recorded module-target drift at finalization; exercise a sealed fixture and check recorded module targets before publishing update success if that path is supported. (found in SA570)

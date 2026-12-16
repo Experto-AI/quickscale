@@ -17,18 +17,18 @@ def test_declared_window_ends_at_the_running_release() -> None:
     """The declaration is the release window the smoke gate proves."""
     declared = source_versions.validate_supported_source_versions()
 
-    assert declared == ("0.88.0", "0.89.0", "0.90.0")
+    assert declared == ("0.89.0", "0.90.0", "0.91.0")
     assert declared[-1] == running_release
 
 
 def test_declared_range_spans_the_running_minor_line() -> None:
     """The range string names the oldest supported release and the next ceiling."""
-    assert source_versions.supported_source_version_range() == ">=0.88.0,<0.91.0"
+    assert source_versions.supported_source_version_range() == ">=0.89.0,<0.92.0"
 
 
 def test_tag_generated_versions_exclude_the_running_release() -> None:
     """Only older releases come from tags; the running release is generated live."""
-    assert source_versions.tag_generated_source_versions() == ("0.88.0", "0.89.0")
+    assert source_versions.tag_generated_source_versions() == ("0.89.0", "0.90.0")
 
 
 def test_parse_release_version_returns_numeric_components() -> None:
