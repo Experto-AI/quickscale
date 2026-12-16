@@ -68,6 +68,10 @@ class ApplyContext:
     # exists.  A changed-intent discard must not replace the recovery pointer
     # while this evidence would otherwise be reused or refused.
     scheduled_embed_has_prefixes: bool = False
+    # Verified first installs captured under the lock before any state
+    # write consolidates legacy read-through state.
+    first_install_modules: frozenset[str] = frozenset()
+    apply_operation_token: str | None = None
 
 
 @dataclass

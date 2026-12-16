@@ -32,10 +32,10 @@ misclassification.
 
 from __future__ import annotations
 
-import ast
 import re
 from collections.abc import Callable, Iterable, Mapping
 
+from _vintage_check_modes import _content_check_target_problem
 from _vintage_emission import (
     _destinations_for_template_paths,
     _mapping_changed_destinations,
@@ -110,8 +110,6 @@ INFORMATIONAL_PREFIXES = (
     "frontend/src/test/",
     "frontend/e2e/",
 )
-
-_SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
 #: Ownership precedence: the strongest ownership in a change decides its
 #: step class.  Same-rank destinations intersect their acceptable classes.
@@ -322,117 +320,6 @@ def acceptable_step_classes(
     return acceptable
 
 
-def _declared_check_modes_problem(raw_target: dict) -> str | None:
-    """Return why the target does not declare exactly one check mode."""
-    yaml_mode = raw_target.get("yaml_path") is not None or raw_target.get("yaml_equals") is not None
-    declared_modes = sum(
-        raw_target.get(field) is not None
-        for field in (
-            "contains",
-            "sha256",
-            "logging_handlers_require_filter",
-            "manifest_enabled_setting",
-            "manifest_dependency",
-            "python_ast_contains",
-            "toml_dependency",
-            "toml_lockstep_dependency",
-        )
-    ) + int(yaml_mode)
-    if declared_modes != 1:
-        return (
-            "declares a content/hash target with exactly one of "
-            "contains/sha256/logging_handlers_require_filter/"
-            "manifest_enabled_setting/manifest_dependency/python_ast_contains/"
-            "toml_dependency/toml_lockstep_dependency/the "
-            "yaml_path+yaml_equals pair required"
-        )
-    return None
-
-
-def _yaml_check_mode_problem(raw_target: dict) -> str | None:
-    """Return why the YAML value mode is malformed, or ``None``."""
-    yaml_path = raw_target.get("yaml_path")
-    yaml_equals = raw_target.get("yaml_equals")
-    if yaml_path is None and yaml_equals is None:
-        return None
-    if (
-        not isinstance(yaml_path, str)
-        or not yaml_path
-        or not isinstance(yaml_equals, str)
-        or not yaml_equals
-    ):
-        return "declares a content/hash target whose yaml_path/yaml_equals pair is incomplete"
-    if any(not segment or segment.strip() != segment for segment in yaml_path.split(".")):
-        return "declares a content/hash target with a malformed yaml_path"
-    return None
-
-
-_MODE_EMPTY_MESSAGES = {
-    "contains": "declares a content/hash target with an empty contains value",
-    "logging_handlers_require_filter": (
-        "declares a content/hash target with an empty logging filter name"
-    ),
-    "manifest_enabled_setting": (
-        "declares a content/hash target with an empty manifest enabled setting"
-    ),
-    "manifest_dependency": ("declares a content/hash target with an empty manifest dependency"),
-    "toml_dependency": "declares a content/hash target with an empty TOML dependency",
-    "toml_lockstep_dependency": (
-        "declares a content/hash target with an empty TOML lockstep dependency"
-    ),
-    "python_ast_contains": "declares a content/hash target with an empty Python AST check",
-}
-
-
-def _mode_empty_string_problem(raw_target: dict) -> str | None:
-    for field, message in _MODE_EMPTY_MESSAGES.items():
-        value = raw_target.get(field)
-        if value is not None and (not isinstance(value, str) or not value):
-            return message
-    return None
-
-
-def _python_ast_mode_problem(raw_target: dict) -> str | None:
-    python_check = raw_target.get("python_ast_contains")
-    if python_check is None:
-        return None
-    try:
-        ast.parse(python_check)
-    except SyntaxError as error:
-        return (
-            "declares a content/hash target whose python_ast_contains is not "
-            f"valid Python: {error.msg}"
-        )
-    return None
-
-
-def _check_mode_value_problem(raw_target: dict) -> str | None:
-    """Return why a declared mode's value is malformed, or ``None``."""
-    empty_mode_problem = _mode_empty_string_problem(raw_target)
-    if empty_mode_problem is not None:
-        return empty_mode_problem
-    sha256 = raw_target.get("sha256")
-    if sha256 is not None and (not isinstance(sha256, str) or not _SHA256_RE.match(sha256)):
-        return "declares a content/hash target with an invalid sha256 digest"
-    python_problem = _python_ast_mode_problem(raw_target)
-    if python_problem is not None:
-        return python_problem
-    return _yaml_check_mode_problem(raw_target)
-
-
-def _content_check_target_problem(raw_target: object) -> str | None:
-    """Return why one declared check target is invalid, or ``None``."""
-    if not isinstance(raw_target, dict):
-        return "declares a malformed content/hash target (must be a mapping)"
-    path = raw_target.get("path")
-    if not isinstance(path, str) or not path:
-        return "declares a content/hash target with no path"
-    mode_problem = _declared_check_modes_problem(raw_target)
-    if mode_problem is not None:
-        return mode_problem
-    return _check_mode_value_problem(raw_target)
-
-
 def package_minimum_problem(raw_minimum: object) -> str | None:
     """
     Return why a package step's ``package_minimum`` is invalid, or ``None``.
@@ -456,7 +343,7 @@ def content_check_problem(raw_check: object) -> str | None:
     Mirrors the packaged declaration loader so the gate and the runtime
     refuse the same shapes without importing each other.      A check declares
     either one target with ``path`` plus exactly one of ``contains``,
-    ``sha256``, ``logging_handlers_require_filter``,
+    ``contains_any``, ``sha256``, ``logging_handlers_require_filter``,
     ``manifest_enabled_setting``, ``manifest_dependency``,
     ``python_ast_contains``, ``toml_dependency``,
     ``toml_lockstep_dependency`` and the ``yaml_path``/``yaml_equals`` pair,
@@ -482,6 +369,7 @@ def content_check_problem(raw_check: object) -> str | None:
         for key in (
             "path",
             "contains",
+            "contains_any",
             "sha256",
             "logging_handlers_require_filter",
             "manifest_enabled_setting",

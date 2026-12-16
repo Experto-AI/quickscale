@@ -20,10 +20,19 @@ from __future__ import annotations
 import ast
 import hashlib
 from collections.abc import Iterable
-from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from string import Formatter
 
+from ._adoption_contains import (
+    CHECK_FAILED,
+    CHECK_NOT_APPLICABLE,
+    CHECK_PASSED,
+    ContentCheckResult,
+    _PACKAGE_PLACEHOLDER,
+    contains_result,
+    expand_contains,
+    expand_contains_any,
+)
 from ._adoption_modes import python_ast_contains_problem, toml_dependency_problem
 from ._adoption_modes import toml_lockstep_dependency_problem
 from ._package_proof import (
@@ -47,41 +56,7 @@ from quickscale_core.manifest.schema import (
     ProjectContractStep,
 )
 
-#: Outcomes of one content check.
-CHECK_PASSED = "passed"
-CHECK_FAILED = "failed"
-CHECK_NOT_APPLICABLE = "not_applicable"
-
-_PACKAGE_PLACEHOLDER = "{package}"
 _ALLOWED_PLACEHOLDERS = frozenset({"package"})
-
-
-@dataclass(frozen=True)
-class ContentCheckResult:
-    """One content-check target's outcome.
-
-    ``contains`` is the declared text (after ``{package}`` substitution) or
-    ``None`` for non-text modes; ``toml_dependency`` names the Poetry
-    dependency a TOML/lockstep target checks.  Both let the preflight defer
-    a failure its pending write or sync can satisfy.
-    """
-
-    step_id: str
-    path: str
-    outcome: str
-    reason: str = ""
-    contains: str | None = None
-    toml_dependency: str | None = None
-
-    @property
-    def passed(self) -> bool:
-        """Return whether the check passed or does not apply."""
-        return self.outcome != CHECK_FAILED
-
-    @property
-    def applicable(self) -> bool:
-        """Return whether the project was required to carry the check."""
-        return self.outcome != CHECK_NOT_APPLICABLE
 
 
 def _expand_check_path(check_path: str, package: str | None) -> str | None:
@@ -102,17 +77,6 @@ def _expand_check_path(check_path: str, package: str | None) -> str | None:
             return None
         return check_path.replace(_PACKAGE_PLACEHOLDER, package)
     return check_path
-
-
-def _expand_contains(contains: str | None, package: str | None) -> str | None:
-    """Return the expected text with ``{package}`` substituted, or ``None``."""
-    if contains is None:
-        return None
-    if _PACKAGE_PLACEHOLDER not in contains:
-        return contains
-    if not isinstance(package, str) or not package:
-        return None
-    return contains.replace(_PACKAGE_PLACEHOLDER, package)
 
 
 def _literal_dict_items(
@@ -507,38 +471,6 @@ def _digest_or_logging_result(
     return None
 
 
-def _contains_result(
-    step_id: str,
-    target: ContentCheckTarget,
-    data: bytes,
-    relative_path: str,
-    contains: str | None,
-) -> ContentCheckResult | None:
-    if target.contains is None:
-        return None
-    if contains is None:
-        return ContentCheckResult(
-            step_id=step_id,
-            path=relative_path,
-            outcome=CHECK_FAILED,
-            reason="declared text cannot be resolved for this project",
-        )
-    text = data.decode("utf-8", errors="replace")
-    # A user-owned file may be checked out with CRLF endings; normalize the
-    # pair.  A bare CR is not a line separator to Docker or Git, so it must
-    # not manufacture a rule boundary the file's readers do not see.
-    text = text.replace("\r\n", "\n")
-    if contains not in text:
-        return ContentCheckResult(
-            step_id=step_id,
-            path=relative_path,
-            outcome=CHECK_FAILED,
-            reason="target does not contain the declared text",
-            contains=contains,
-        )
-    return None
-
-
 def _check_target(
     step: ProjectContractStep,
     target: ContentCheckTarget,
@@ -548,7 +480,8 @@ def _check_target(
 ) -> ContentCheckResult:
     """Apply one declared target to the project."""
     declared_path = target.path
-    contains = _expand_contains(target.contains, package)
+    contains = expand_contains(target.contains, package)
+    contains_any = expand_contains_any(target.contains_any, package)
     relative_path = _expand_check_path(declared_path, package)
     if relative_path is None:
         return ContentCheckResult(
@@ -599,7 +532,7 @@ def _check_target(
         _manifest_target_result(step.id, target, data, resolved, relative_path),
         _structured_text_result(step.id, target, data, relative_path, step.minimum),
         _digest_or_logging_result(step.id, target, data, relative_path),
-        _contains_result(step.id, target, data, relative_path, contains),
+        contains_result(step.id, target, data, relative_path, contains, contains_any),
     ):
         if result is not None:
             return result

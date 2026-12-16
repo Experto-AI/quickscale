@@ -5,7 +5,7 @@ from __future__ import annotations
 from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import ANY, Mock, patch
 
 import click
 import pytest
@@ -2885,7 +2885,9 @@ class TestRealRunnerRestarts:
                     no_modules=False,
                     has_pending_post_embed_recovery=True,
                 )
-        embed.assert_called_once_with(tmp_path, ["blog"], False, saved)
+        embed.assert_called_once_with(
+            tmp_path, ["blog"], False, saved, operation_token=ANY
+        )
         assert conflict.call_count == int(auto_start)
         start.assert_not_called()
         local_migrate.assert_not_called()

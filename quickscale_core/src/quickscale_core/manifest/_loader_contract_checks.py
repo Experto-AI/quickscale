@@ -28,6 +28,7 @@ def _declared_mode_problem(raw_target: dict[str, Any], label: str) -> str | None
         raw_target.get(field) is not None
         for field in (
             "contains",
+            "contains_any",
             "sha256",
             "logging_handlers_require_filter",
             "manifest_enabled_setting",
@@ -39,8 +40,9 @@ def _declared_mode_problem(raw_target: dict[str, Any], label: str) -> str | None
     ) + int(yaml_mode)
     if declared_modes != 1:
         return (
-            f"'{label}' must declare exactly one of 'contains', 'sha256', "
-            "'logging_handlers_require_filter', 'manifest_enabled_setting', "
+            f"'{label}' must declare exactly one of 'contains', 'contains_any', "
+            "'sha256', 'logging_handlers_require_filter', "
+            "'manifest_enabled_setting', "
             "'manifest_dependency', 'python_ast_contains', 'toml_dependency', "
             "'toml_lockstep_dependency', or the 'yaml_path'/'yaml_equals' pair"
         )
@@ -105,8 +107,25 @@ def _python_mode_problem(raw_target: dict[str, Any], label: str) -> str | None:
     return None
 
 
+def _contains_any_problem(raw_target: dict[str, Any], label: str) -> str | None:
+    """Return why a ``contains_any`` value is malformed, or ``None``."""
+    value = raw_target.get("contains_any")
+    if value is None:
+        return None
+    if (
+        not isinstance(value, list)
+        or not value
+        or any(not isinstance(entry, str) or not entry for entry in value)
+    ):
+        return f"'{label}.contains_any' must be a non-empty list of non-empty strings"
+    return None
+
+
 def _mode_value_problem(raw_target: dict[str, Any], label: str) -> str | None:
     """Return why a declared mode's value is malformed, or ``None``."""
+    contains_any_problem = _contains_any_problem(raw_target, label)
+    if contains_any_problem is not None:
+        return contains_any_problem
     for field in _NON_EMPTY_STRING_MODES:
         problem = _non_empty_mode_string_problem(raw_target, field, label)
         if problem is not None:
@@ -141,9 +160,11 @@ def _parse_contract_content_target(raw_target: Any, label: str) -> ContentCheckT
     optional = raw_target.get("optional", False)
     if not isinstance(optional, bool):
         raise ManifestError(f"'{label}.optional' must be a boolean")
+    contains_any = raw_target.get("contains_any")
     return ContentCheckTarget(
         path=path,
         contains=raw_target.get("contains"),
+        contains_any=tuple(contains_any) if contains_any is not None else None,
         sha256=raw_target.get("sha256"),
         logging_handlers_require_filter=raw_target.get(
             "logging_handlers_require_filter"
@@ -165,9 +186,9 @@ def _parse_contract_content_check(
     """Parse a step's optional content/hash check.
 
     A check declares either one target with ``path`` plus exactly one of
-    ``contains``, ``sha256``, ``logging_handlers_require_filter``,
-    ``manifest_enabled_setting``, ``manifest_dependency``,
-    ``python_ast_contains``, ``toml_dependency``,
+    ``contains``, ``contains_any``, ``sha256``,
+    ``logging_handlers_require_filter``, ``manifest_enabled_setting``,
+    ``manifest_dependency``, ``python_ast_contains``, ``toml_dependency``,
     ``toml_lockstep_dependency`` and the ``yaml_path``/``yaml_equals`` pair,
     or a non-empty ``targets`` list of
     such targets.  The forms are mutually exclusive, so a check never mixes a
@@ -195,6 +216,7 @@ def _parse_contract_content_check(
             for key in (
                 "path",
                 "contains",
+                "contains_any",
                 "sha256",
                 "logging_handlers_require_filter",
                 "manifest_enabled_setting",
@@ -231,6 +253,7 @@ def _parse_contract_content_check(
                 {
                     "path": raw_check.get("path"),
                     "contains": raw_check.get("contains"),
+                    "contains_any": raw_check.get("contains_any"),
                     "sha256": raw_check.get("sha256"),
                     "logging_handlers_require_filter": raw_check.get(
                         "logging_handlers_require_filter"

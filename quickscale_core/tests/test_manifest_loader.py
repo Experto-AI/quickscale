@@ -4202,6 +4202,68 @@ class TestLoadProjectContractVintage:
         assert target.logging_handlers_require_filter is None
         assert step.content_check.requires_modules == ("orgs",)
 
+    def test_contains_any_content_check_parses(self, tmp_path: Path) -> None:
+        """Alternatives round-trip as one target's accepted forms."""
+        declaration_path = tmp_path / "project_contract.yml"
+        declaration_path.write_text(
+            "steps:\n"
+            "  - id: sample-step\n"
+            "    class: manual\n"
+            "    minimum: '0.91.0'\n"
+            "    title: t\n"
+            "    adoption_steps: [s]\n"
+            "    content_check:\n"
+            "      path: 'Dockerfile'\n"
+            "      contains_any: ['whole-output copy', 'hand-added copy']\n",
+            encoding="utf-8",
+        )
+
+        step = load_project_contract_vintage(declaration_path).steps[0]
+
+        assert step.content_check is not None
+        target = step.content_check.targets[0]
+        assert target.contains is None
+        assert target.contains_any == ("whole-output copy", "hand-added copy")
+
+    def test_contains_any_rejects_an_empty_alternative_list(
+        self, tmp_path: Path
+    ) -> None:
+        declaration_path = tmp_path / "project_contract.yml"
+        declaration_path.write_text(
+            "steps:\n"
+            "  - id: sample-step\n"
+            "    class: manual\n"
+            "    minimum: '0.91.0'\n"
+            "    title: t\n"
+            "    adoption_steps: [s]\n"
+            "    content_check:\n"
+            "      path: 'Dockerfile'\n"
+            "      contains_any: []\n",
+            encoding="utf-8",
+        )
+
+        with pytest.raises(ManifestError, match=r"content_check\.contains_any"):
+            load_project_contract_vintage(declaration_path)
+
+    def test_contains_any_rejects_a_second_mode(self, tmp_path: Path) -> None:
+        declaration_path = tmp_path / "project_contract.yml"
+        declaration_path.write_text(
+            "steps:\n"
+            "  - id: sample-step\n"
+            "    class: manual\n"
+            "    minimum: '0.91.0'\n"
+            "    title: t\n"
+            "    adoption_steps: [s]\n"
+            "    content_check:\n"
+            "      path: 'Dockerfile'\n"
+            "      contains: whole-output copy\n"
+            "      contains_any: ['hand-added copy']\n",
+            encoding="utf-8",
+        )
+
+        with pytest.raises(ManifestError, match="exactly one of"):
+            load_project_contract_vintage(declaration_path)
+
     def test_logging_handler_content_check_parses(self, tmp_path: Path) -> None:
         """A target may require one filter on every LOGGING handler."""
         declaration_path = tmp_path / "project_contract.yml"

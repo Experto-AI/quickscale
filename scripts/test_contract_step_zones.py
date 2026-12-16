@@ -133,6 +133,121 @@ def test_step_classes_and_seam_targets_land_in_their_zones(
     assert report.policy_targets == ()
 
 
+def test_contains_any_dockerfile_target_classifies_project_owned() -> None:
+    """An alternatives check on a user-owned file is a policy target, not an error."""
+    report = zones.classify_steps(
+        _declaration(
+            [
+                _step(
+                    "only-step",
+                    "manual",
+                    {
+                        "path": "Dockerfile",
+                        "contains_any": ["whole-output copy", "hand-added copy"],
+                    },
+                )
+            ]
+        )
+    )
+
+    assert _by_id(report)["only-step"].zone == zones.ZONE_PROJECT_OWNED
+    assert [(entry.step_id, entry.path) for entry in report.policy_targets] == [
+        ("only-step", "Dockerfile")
+    ]
+
+
+def test_contains_any_region_target_keeps_the_weakest_alternatives_zone() -> None:
+    """One non-marker alternative makes a Makefile target project-owned."""
+    report = zones.classify_steps(
+        _declaration(
+            [
+                _step(
+                    "only-step",
+                    "manual",
+                    {
+                        "path": "Makefile",
+                        "contains_any": [
+                            "# QuickScale module make targets (managed)",
+                            "project-owned makefile policy text",
+                        ],
+                    },
+                )
+            ]
+        )
+    )
+
+    assert _by_id(report)["only-step"].zone == zones.ZONE_PROJECT_OWNED
+    assert [(entry.step_id, entry.path) for entry in report.policy_targets] == [
+        ("only-step", "Makefile")
+    ]
+
+
+def test_contains_any_all_seam_alternatives_stay_a_contract_seam() -> None:
+    """Alternatives that are all kit-tag invocations classify as a seam."""
+    report = zones.classify_steps(
+        _declaration(
+            [
+                _step(
+                    "only-step",
+                    "manual",
+                    {
+                        "path": "templates/base.html",
+                        "contains_any": ["{% qs_shell_banner %}", "{% qs_field_help %}"],
+                    },
+                )
+            ]
+        )
+    )
+
+    assert _by_id(report)["only-step"].zone == zones.ZONE_CONTRACT_SEAM
+    assert report.policy_targets == ()
+
+
+def test_contains_any_import_alternative_does_not_upgrade_another() -> None:
+    """Import evidence in one alternative cannot seam-classify a local form."""
+    report = zones.classify_steps(
+        _declaration(
+            [
+                _step(
+                    "only-step",
+                    "manual",
+                    {
+                        "path": "{package}/settings/base.py",
+                        "contains_any": [
+                            "from quickscale_core.runtime.settings import JsonFormatter",
+                            "JsonFormatter = local_formatter",
+                        ],
+                    },
+                )
+            ]
+        )
+    )
+
+    assert _by_id(report)["only-step"].zone == zones.ZONE_PROJECT_OWNED
+
+
+def test_contains_any_ignores_a_null_contains_placeholder() -> None:
+    """A null ``contains`` declares no mode and cannot change the zone."""
+    report = zones.classify_steps(
+        _declaration(
+            [
+                _step(
+                    "only-step",
+                    "manual",
+                    {
+                        "path": "templates/base.html",
+                        "contains": None,
+                        "contains_any": ["{% qs_shell_banner %}", "{% qs_field_help %}"],
+                    },
+                )
+            ]
+        )
+    )
+
+    assert _by_id(report)["only-step"].zone == zones.ZONE_CONTRACT_SEAM
+    assert report.policy_targets == ()
+
+
 @pytest.mark.parametrize(
     ("path", "check_value", "expected_seam_fragment"),
     [

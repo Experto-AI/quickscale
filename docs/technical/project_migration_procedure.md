@@ -610,9 +610,12 @@ project-owned code; **operator** = gated human action.
   redeploy.
 - New module admin section missing after deploy → migrations did not run; check pre-deploy logs.
 - Dockerfile PostgreSQL client step fails → use the explicit `-bookworm` base image.
-- Images or other `frontend/public/` files 404 in production while styles load → the generated
-  Dockerfile copies only `assets/`, `favicon.svg` and `.vite/` from the frontend stage; add a
-  `COPY --from=frontend-builder` line for `static/frontend/images` (or the missing folder).
+- Images or other `frontend/public/` files 404 in production while styles load → the
+  Dockerfile still carries the old per-folder COPY list from the frontend stage; replace it
+  with the single whole-output `COPY --from=frontend-builder` line for `/app/static/frontend`
+  and rebuild (the frontend whole-output contract step names that form and the hand-added
+  per-folder form). A hand-added per-folder line for the missing folder serves that folder
+  until then.
 - `django-markdownx` import fails at startup → the blog module needs it; confirm the scaffold
   includes it, then `poetry lock && poetry install`.
 - Formatter rewrote `settings/modules.py` or `urls_modules.py` → exclude both from Ruff/format,

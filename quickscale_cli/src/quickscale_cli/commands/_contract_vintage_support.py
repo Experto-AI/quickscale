@@ -184,10 +184,7 @@ def active_adoption_step_ids(
             vintage.steps, project_contract, vintage.direct_upgrade_floor
         )
     ]
-    for manifest in load_shipped_contract_manifests(module_names).values():
-        module_vintage = manifest.contract_vintage
-        if module_vintage is not None and module_vintage.id:
-            step_ids.append(module_vintage.id)
+    step_ids.extend(declared_adoption_step_ids(module_names, steps=[]))
     return step_ids
 
 
@@ -237,14 +234,13 @@ def check_contract_vintage(
 
     consumers_behind: list[dict[str, object]] = []
     for consumer, vintage in declared.items():
-        # Every declared vintage carries an id; it is satisfied only while
-        # the project records that id.  An id-less vintage (refused by the
-        # loader, constructible only by a caller) is never recorded and so
-        # stays behind instead of passing on a version comparison.
+        # Satisfied only while the project records the vintage id; an
+        # id-less vintage is never recorded and so stays behind.
         if vintage.id not in adopted:
             consumers_behind.append(
                 {
                     "module": consumer,
+                    "id": vintage.id,
                     "minimum": vintage.minimum,
                     "manual_adoption_steps": list(vintage.manual_adoption_steps),
                 }
@@ -580,12 +576,11 @@ def _raise_adopted_check_failures(
 def _print_behind_steps(
     steps_behind: list[dict[str, object]],
     consumers_behind: list[dict[str, object]],
-    project_contract: str,
     operation: str,
 ) -> None:
     """Print the contract-vintage gap that blocks *operation*."""
     click.secho(
-        f"\n❌ Cannot run {operation}: project contract {project_contract} is behind.",
+        f"\n❌ Cannot run {operation}: unadopted contract requirements remain.",
         fg="red",
         err=True,
         bold=True,
@@ -609,10 +604,13 @@ def _print_behind_steps(
         for problem in cast(list[str], entry.get("proof_problems", [])):
             click.echo(f"    - {problem}", err=True)
     for entry in consumers_behind:
-        click.echo(
-            f"  • {entry['module']} requires project_contract >= {entry['minimum']}",
-            err=True,
+        detail = (
+            f"adoption step {entry['id']} (introduced in {entry['minimum']})"
+            " is not recorded"
+            if entry.get("id")
+            else f"requires project_contract >= {entry['minimum']}"
         )
+        click.echo(f"  • {entry['module']} {detail}", err=True)
         adoption_steps = cast(list[str], entry["manual_adoption_steps"])
         for step in adoption_steps:
             click.echo(f"    - {step}", err=True)

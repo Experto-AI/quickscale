@@ -1,0 +1,145 @@
+"""
+Content-check mode validation for the project-contract vintage gate.
+
+This sibling owns why one declared check target is invalid — its mode count
+and each mode's value shape — so :mod:`_vintage_classes` stays below the
+repository file-size ceiling and names no mode-shape rule of its own.  The
+shapes mirror the packaged declaration loader so the gate and the runtime
+refuse the same declarations without importing each other.
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+
+_SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+
+
+def _declared_check_modes_problem(raw_target: dict) -> str | None:
+    """Return why the target does not declare exactly one check mode."""
+    yaml_mode = raw_target.get("yaml_path") is not None or raw_target.get("yaml_equals") is not None
+    declared_modes = sum(
+        raw_target.get(field) is not None
+        for field in (
+            "contains",
+            "contains_any",
+            "sha256",
+            "logging_handlers_require_filter",
+            "manifest_enabled_setting",
+            "manifest_dependency",
+            "python_ast_contains",
+            "toml_dependency",
+            "toml_lockstep_dependency",
+        )
+    ) + int(yaml_mode)
+    if declared_modes != 1:
+        return (
+            "declares a content/hash target with exactly one of "
+            "contains/contains_any/sha256/logging_handlers_require_filter/"
+            "manifest_enabled_setting/manifest_dependency/python_ast_contains/"
+            "toml_dependency/toml_lockstep_dependency/the "
+            "yaml_path+yaml_equals pair required"
+        )
+    return None
+
+
+def _yaml_check_mode_problem(raw_target: dict) -> str | None:
+    """Return why the YAML value mode is malformed, or ``None``."""
+    yaml_path = raw_target.get("yaml_path")
+    yaml_equals = raw_target.get("yaml_equals")
+    if yaml_path is None and yaml_equals is None:
+        return None
+    if (
+        not isinstance(yaml_path, str)
+        or not yaml_path
+        or not isinstance(yaml_equals, str)
+        or not yaml_equals
+    ):
+        return "declares a content/hash target whose yaml_path/yaml_equals pair is incomplete"
+    if any(not segment or segment.strip() != segment for segment in yaml_path.split(".")):
+        return "declares a content/hash target with a malformed yaml_path"
+    return None
+
+
+_MODE_EMPTY_MESSAGES = {
+    "contains": "declares a content/hash target with an empty contains value",
+    "logging_handlers_require_filter": (
+        "declares a content/hash target with an empty logging filter name"
+    ),
+    "manifest_enabled_setting": (
+        "declares a content/hash target with an empty manifest enabled setting"
+    ),
+    "manifest_dependency": ("declares a content/hash target with an empty manifest dependency"),
+    "toml_dependency": "declares a content/hash target with an empty TOML dependency",
+    "toml_lockstep_dependency": (
+        "declares a content/hash target with an empty TOML lockstep dependency"
+    ),
+    "python_ast_contains": "declares a content/hash target with an empty Python AST check",
+}
+
+
+def _mode_empty_string_problem(raw_target: dict) -> str | None:
+    for field, message in _MODE_EMPTY_MESSAGES.items():
+        value = raw_target.get(field)
+        if value is not None and (not isinstance(value, str) or not value):
+            return message
+    return None
+
+
+def _python_ast_mode_problem(raw_target: dict) -> str | None:
+    python_check = raw_target.get("python_ast_contains")
+    if python_check is None:
+        return None
+    try:
+        ast.parse(python_check)
+    except SyntaxError as error:
+        return (
+            "declares a content/hash target whose python_ast_contains is not "
+            f"valid Python: {error.msg}"
+        )
+    return None
+
+
+def _contains_any_mode_problem(raw_target: dict) -> str | None:
+    """Return why a ``contains_any`` value is malformed, or ``None``."""
+    value = raw_target.get("contains_any")
+    if value is None:
+        return None
+    if (
+        not isinstance(value, list)
+        or not value
+        or any(not isinstance(entry, str) or not entry for entry in value)
+    ):
+        return "declares a content/hash target with an empty contains_any value"
+    return None
+
+
+def _check_mode_value_problem(raw_target: dict) -> str | None:
+    """Return why a declared mode's value is malformed, or ``None``."""
+    contains_any_problem = _contains_any_mode_problem(raw_target)
+    if contains_any_problem is not None:
+        return contains_any_problem
+    empty_mode_problem = _mode_empty_string_problem(raw_target)
+    if empty_mode_problem is not None:
+        return empty_mode_problem
+    sha256 = raw_target.get("sha256")
+    if sha256 is not None and (not isinstance(sha256, str) or not _SHA256_RE.match(sha256)):
+        return "declares a content/hash target with an invalid sha256 digest"
+    python_problem = _python_ast_mode_problem(raw_target)
+    if python_problem is not None:
+        return python_problem
+    return _yaml_check_mode_problem(raw_target)
+
+
+def _content_check_target_problem(raw_target: object) -> str | None:
+    """Return why one declared check target is invalid, or ``None``."""
+    if not isinstance(raw_target, dict):
+        return "declares a malformed content/hash target (must be a mapping)"
+    path = raw_target.get("path")
+    if not isinstance(path, str) or not path:
+        return "declares a content/hash target with no path"
+    mode_problem = _declared_check_modes_problem(raw_target)
+    if mode_problem is not None:
+        return mode_problem
+    return _check_mode_value_problem(raw_target)

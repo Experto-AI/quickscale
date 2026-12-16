@@ -201,37 +201,71 @@ class _Classifier:
 
     def _names_region_markers(self, target: dict[str, Any], path: str) -> bool:
         """Return whether a check value names a marker declared for its path."""
-        return any(
-            marker in value
+        values = (
+            entry
             for value in target.values()
-            if isinstance(value, str)
-            for marker in self._region_markers.get(path, ())
+            for entry in (value if isinstance(value, list) else (value,))
+            if isinstance(entry, str)
+        )
+        return any(
+            marker in value for value in values for marker in self._region_markers.get(path, ())
+        )
+
+    @staticmethod
+    def _target_texts(target: dict[str, Any]) -> tuple[str, ...]:
+        """Return every text alternative one target can be satisfied by."""
+        mode = _check_mode(target)
+        if mode == "contains_any":
+            value = target.get("contains_any")
+            return (
+                tuple(entry for entry in value if isinstance(entry, str))
+                if isinstance(value, list)
+                else ()
+            )
+        if mode in {"contains", "python_ast_contains"}:
+            return (str(target.get(mode, "")),)
+        return ()
+
+    def _text_is_seam(self, value: str, imported_names: frozenset[str]) -> bool:
+        """Return whether one alternative text names a package seam."""
+        return (
+            _PACKAGE_API_RE.search(value) is not None
+            or self._kit_tag_re.search(value) is not None
+            or any(re.search(rf"\b{re.escape(name)}\b", value) for name in imported_names)
         )
 
     def _is_seam_target(
         self, target: dict[str, Any], path: str, imported_names: frozenset[str] = frozenset()
     ) -> bool:
-        """Return whether a target checks a seam instead of policy text."""
+        """
+        Return whether a target checks a seam instead of policy text.
+
+        An alternatives target is a seam only while every alternative is:
+        a project can satisfy it with the project-owned alternative alone,
+        so the target keeps the weakest alternative's zone.
+        """
         mode = _check_mode(target)
         if mode in _SEAM_MODES:
             return True
         if mode == "yaml_path" and path == "quickscale.yml":
             return True
-        if mode in {"contains", "python_ast_contains"}:
-            value = str(target.get(mode, ""))
-            return (
-                _PACKAGE_API_RE.search(value) is not None
-                or self._kit_tag_re.search(value) is not None
-                or any(re.search(rf"\b{re.escape(name)}\b", value) for name in imported_names)
-            )
-        return False
+        texts = self._target_texts(target)
+        if mode == "contains_any":
+            # Paired import evidence from another alternative (or target)
+            # must not upgrade this one: a project can satisfy the check
+            # with a single alternative carrying none of that evidence.
+            return bool(texts) and all(self._text_is_seam(value, frozenset()) for value in texts)
+        return bool(texts) and all(self._text_is_seam(value, imported_names) for value in texts)
 
     def _imported_package_names(self, targets: tuple[dict[str, Any], ...]) -> frozenset[str]:
         """Return names a step imports from an installed package API."""
         names: set[str] = set()
         for target in targets:
-            for mode in ("contains", "python_ast_contains"):
-                value = str(target.get(mode, ""))
+            # Only single-text targets feed paired import evidence: an
+            # alternatives target can pass without its import alternative.
+            if _check_mode(target) == "contains_any":
+                continue
+            for value in self._target_texts(target):
                 if _PACKAGE_API_RE.search(value) is None:
                     continue
                 for match in re.finditer(r"import\s+([^\n;]+)", value):
@@ -251,8 +285,16 @@ class _Classifier:
         """Return managed, region, seam, embedded or project-owned."""
         if path in self._managed_paths or path.startswith(self._managed_prefixes):
             return "managed"
-        if path in self._region_paths and self._names_region_markers(target, path):
-            return "region"
+        if path in self._region_paths:
+            # An alternatives target is region-owned only while every
+            # alternative names a region marker: one alternative outside
+            # the marker pair can satisfy it as project-owned text.
+            texts = self._target_texts(target)
+            markers = self._region_markers.get(path, ())
+            if texts and all(any(marker in text for marker in markers) for text in texts):
+                return "region"
+            if not texts and self._names_region_markers(target, path):
+                return "region"
         if self._is_seam_target(target, path, imported_names):
             return "seam"
         if path.startswith("modules/"):
@@ -314,6 +356,7 @@ _TARGET_KEYS = frozenset(
         "optional",
         "requires_modules",
         "contains",
+        "contains_any",
         "sha256",
         "logging_handlers_require_filter",
         "manifest_enabled_setting",
@@ -353,8 +396,15 @@ def _step_targets(step: dict[str, Any], step_id: str) -> tuple[dict[str, Any], .
 
 
 def _check_mode(target: dict[str, Any]) -> str:
-    """Return a target's check mode, or an empty string when it has none."""
-    modes = sorted(set(target) - _NON_MODE_KEYS)
+    """
+    Return a target's check mode, or an empty string when it has none.
+
+    A null-valued mode key declares nothing (the loader and vintage gate
+    treat it as absent), so it never selects the mode.
+    """
+    modes = sorted(
+        key for key, value in target.items() if key not in _NON_MODE_KEYS and value is not None
+    )
     if "yaml_path" in modes:
         return "yaml_path"
     return modes[0] if modes else ""

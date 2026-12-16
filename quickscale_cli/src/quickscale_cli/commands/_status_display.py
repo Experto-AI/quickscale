@@ -549,11 +549,13 @@ def _display_contract_vintage(diagnostics: dict) -> None:
             fg="yellow",
         )
         for entry in modules_behind:
-            click.secho(
-                f"\n   • {entry['module']} requires project_contract"
-                f" >= {entry['minimum']}",
-                fg="yellow",
+            detail = (
+                f"adoption step {entry['id']} (introduced in {entry['minimum']})"
+                " is not recorded"
+                if entry.get("id")
+                else f"requires project_contract >= {entry['minimum']}"
             )
+            click.secho(f"\n   • {entry['module']} {detail}", fg="yellow")
             steps = entry.get("manual_adoption_steps", [])
             for step in steps:
                 click.echo(f"     {step}")

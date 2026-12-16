@@ -15,6 +15,7 @@ import click
 
 from quickscale_cli.commands._types import ApplyContext
 
+import quickscale_cli.commands._apply_evidence as _apply_evidence
 import quickscale_cli.commands._apply_intent as _apply_intent
 import quickscale_cli.commands._config as _config
 import quickscale_cli.commands._context as _context
@@ -148,9 +149,11 @@ def _run_locked_apply_gates(
 
     # Provenance repair writes applied state, so it runs only after the last
     # desired-source check above: a source refusal can no longer leave a
-    # repaired SHA on disk.
+    # repaired SHA on disk.  Capture verified first installs first, while
+    # the raw persisted state still predates that write.
     if verify_lock is not None:
         verify_lock()
+    ctx.first_install_modules = _apply_evidence.capture_first_install_modules(ctx)
     _context._attempt_provenance_repair_if_needed(ctx)
 
     # Bind this invocation's intent, or refuse progress recorded for a

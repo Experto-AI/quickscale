@@ -555,14 +555,19 @@ def _git_commit(
     message: str,
     *,
     module_name: str | None = None,
+    operation_token: str | None = None,
 ) -> bool:
     """Create a git commit.
 
     A fresh project's initial commit carries every generated file.  A module
     embed checkpoint passes *module_name* and commits only that module's owned
     paths, so the transient recovery ledger and unrelated staged edits stay out
-    of project history.
+    of project history.  *operation_token* (the admitted apply operation's
+    token) is recorded as a commit trailer so a retry can prove this
+    operation embedded the module.
     """
+    if operation_token:
+        message = f"{message}\n\nQuickScale-Operation: {operation_token}"
     if module_name is not None:
         return _commit_module_checkpoint(project_path, message, module_name)
 

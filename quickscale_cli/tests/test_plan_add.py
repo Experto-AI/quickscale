@@ -385,6 +385,7 @@ docker:
             result = runner.invoke(plan, ["--add"], input="orgs\ny\n")
 
             assert result.exit_code == 0
+            assert "added because orgs requires notifications" in result.output
             with open("quickscale.yml") as f:
                 config = yaml.safe_load(f)
 
@@ -416,6 +417,8 @@ docker:
             result = runner.invoke(plan, ["--add"], input="billing\ny\n")
 
             assert result.exit_code == 0
+            assert "added because billing requires orgs" in result.output
+            assert "added because orgs requires notifications" in result.output
             with open("quickscale.yml") as f:
                 config = yaml.safe_load(f)
 

@@ -43,6 +43,7 @@ import quickscale_core.project_state_manager as _project_state_manager
 import quickscale_core.project_state_drift as _project_state_drift
 import quickscale_core.apply.steps.types as _types
 import quickscale_core.apply.steps as _steps
+import quickscale_cli.commands._apply_evidence as _apply_evidence
 import quickscale_cli.commands._config as _config
 import quickscale_core.apply as _apply
 import quickscale_core.project_state_hashes as _project_state_hashes
@@ -250,6 +251,37 @@ def _build_project_state_snapshot(
     else:
         new_state = copy.deepcopy(existing_state)
         new_state.project.last_applied = timestamp
+        # A first embedded module records its vintage id at install; an
+        # already-installed module is never stamped by this snapshot.
+        # Verified interrupted first installs were already stamped onto
+        # the in-memory state at locked admission (see
+        # capture_first_install_modules), so the deepcopy above carries
+        # them into every write this invocation makes.
+        # Modules this run actually embedded stamp directly; modules
+        # merely carried from checkpoint evidence stamp only when their
+        # checkpoint carries this operation's token (a historical carry
+        # from another operation is not this operation's first install).
+        embedded_candidates = [
+            name for name in embedded_modules if name in qs_config.modules
+        ]
+        carried = set(verified_commit_shas or {})
+        stamp_candidates = [name for name in embedded_candidates if name not in carried]
+        if carried & set(embedded_candidates):
+            stamp_candidates += sorted(
+                _apply_evidence.token_verified_modules(
+                    output_path, carried & set(embedded_candidates)
+                )
+            )
+        stamp_ids = _apply_evidence.first_install_adoption_step_ids(
+            existing_state,
+            stamp_candidates,
+        )
+        if stamp_ids:
+            adopted = list(new_state.project.adopted_contract_steps or ())
+            for step_id in stamp_ids:
+                if step_id not in adopted:
+                    adopted.append(step_id)
+            new_state.project.adopted_contract_steps = adopted
         # project_contract records generation-vintage evidence.
         # Fresh states set it from the current version (above).
         # Existing states preserve whatever they already have — legacy
@@ -519,6 +551,7 @@ def _bind_apply_intent(
     first_provision: bool = False,
     railway_deploy_submitted_at: str | None = None,
     railway_deploy_tracking_format: int = 1,
+    operation_token: str | None = None,
 ) -> bool:
     """Write a fresh recovery ledger bound to *intent*.
 
@@ -542,6 +575,7 @@ def _bind_apply_intent(
                 first_provision=first_provision,
                 railway_deploy_submitted_at=railway_deploy_submitted_at,
                 railway_deploy_tracking_format=railway_deploy_tracking_format,
+                operation_token=operation_token,
             )
         )
         return True
