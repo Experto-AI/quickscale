@@ -815,7 +815,7 @@ action in its README's Public surface (rule 19).
   package spec in the module `pyproject.toml`.
 
 **40. Enforcement.** A conformance test over every `module.yml`, every module's source, and core's
-and the CLI's option handling fails on each of rules 1–30, 32–39, 42–48, and 50–52 (rule 21 stays a review rule
+and the CLI's option handling fails on each of rules 1–30, 32–39, 42–48, and 50–53 (rule 21 stays a review rule
 with each module's write-effect rollback test; rule 27 through the user-FK conformance gate; rule 30
 in `apply` itself; rules 41 and 46 through the covered rules that carry their clauses; rule 49
 through the closed-world inventory test and orgs' `W006` check): names, suffixes and types, `_ENABLED`
@@ -842,7 +842,7 @@ outside the modules, string-form module names in core and the kit, option keys a
 in READMEs, and `required_modules` specifiers
 and `implies`, settings snapshots outside `_settings.py` or in `__all__` and cross-module settings
 objects, `OrganizationMembership` queries outside orgs that filter by a string `role=`, and
-`except Exception` around another module's service call, identity redaction matchers and replacement-value sentinels, a hand-stamped notification person-link key, a missing or unsupported `ui_contract`, a kit class in a module template, and an unlisted module stylesheet — with a control case proving each rule rejects a violation. The layer table,
+`except Exception` around another module's service call, identity redaction matchers and replacement-value sentinels, a hand-stamped notification person-link key, direct renders after a successful HTML POST, a missing or unsupported `ui_contract`, a kit class in a module template, and an unlisted module stylesheet — with a control case proving each rule rejects a violation. The layer table,
 each foundation's published extension bases, and every listed exception live in one test-owned mapping that mirrors this section.
 
 **41. Module UI paths.**
@@ -948,24 +948,11 @@ each foundation's published extension bases, and every listed exception live in 
 - Exception: wholesale-replaced provider prose keeps `REDACTED`.
 
 **49. Personal-data declarations.**
-- ✅ A module declares the treatment of each of its own user-linked fields on its own
-  `AppConfig`, through the `personal_data_declarations` capability beside the module's
-  anonymization handler where it has one. The entries are `PersonalDataField` /
-  `PersonalDataExclusion` records from `quickscale_core.runtime`, so every layer declares them by
-  importing only core. `orgs`' own module keeps only the rows no installed module declares for
-  itself: orgs', Django contrib's, and the third-party rows.
-- ✅ A module that declares a personal-data field the candidate walk cannot see pins it in its
-  own tests.
-- ✅ The inventory test pins only orgs', contrib, and third-party rows.
-- ✅ The closed-world inventory test collects the declarations, and orgs' system check
-  (`quickscale_orgs.W006`) reports both kinds of gap where the project's models are installed:
-  a candidate field on a project-owned model with no declared treatment or reasoned exclusion,
-  and a declared treatment whose app contributes no executor.
-- ✅ A declared treatment other than `KEEP_LINK` is executed by the declaring app's own
-  `anonymize_handlers` capability.
-- ❌ One module's source or test listing another module's fields; a pinned key in orgs' tests
-  whose `app_label` is another installed module; a field declared with a treatment whose
-  declaring app provides no handler.
+- ✅ A module declares each own user-linked field's treatment on its `AppConfig` via the `personal_data_declarations` capability (beside its anonymization handler where it has one), as `PersonalDataField`/`PersonalDataExclusion` records from `quickscale_core.runtime` — importing only core, every layer can declare. Orgs' own module keeps only rows no installed module declares: orgs', contrib's, third-party.
+- ✅ A field the candidate walk cannot see is pinned in its own module's tests; the inventory test pins only orgs'/contrib/third-party rows.
+- ✅ The closed-world inventory test collects declarations; orgs' `W006` check reports both gap kinds where the project's models are installed (undeclared/unreasoned candidate field; declared treatment with no executor).
+- ✅ A treatment other than `KEEP_LINK` runs through the declaring app's `anonymize_handlers` capability.
+- ❌ Another module's fields listed in a module's source/tests; an orgs-test pinned key whose `app_label` is another module's; a declared treatment whose app provides no handler.
 
 **50. Notification person links.**
 - ✅ A sender declares the persons a notification message is about through `send_notification`'s
@@ -997,3 +984,9 @@ extension mechanisms the module supports:
   rule 38's five `## Extending` headings stay fixed, so no subsection is added.
 - ❌ An unknown value, a missing `settings`, a declaration that disagrees with the README, or a
   shipped `extension.py`, `signals.py`, or module template folder that is not declared.
+
+**53. Post-redirect-get.**
+- ✅ A successful HTML POST answers with a redirect, never a direct page render, so a browser refresh cannot resubmit the command. Eligible handlers: class-based Django views' `post` and `form_valid` — auth's profile update (form save) and account deletion (anonymizing transaction); orgs' organization creation, invitation, member role change and removal, invitation revocation and settings (form/service saves), and VIEW-AS activate/exit (session mutation); forms' public page submit (service submission); billing's portal creation and subscription cancellation (provider call, persisted session/snapshot). Success is persisting first, then returning the redirect (a same-module helper is allowed).
+- ✅ Deliberate errors stay direct: a render carrying a literal 4xx/5xx status (forms field-error 422, billing cancellation-confirmation 400, orgs member-error 400), a `form_invalid` return, and raised/plain error-status responses (throttle 429, not-found) are retained; only a success-shaped render is refused.
+- ❌ A `post`/`form_valid` returning a direct render (`render`, `render_to_response`, `TemplateResponse`, or a same-module helper returning one) without a literal error status. The detector resolves same-module helpers (through import bindings) and an assigned-then-returned render; cross-module helpers, function-based views, package-alias paths into a submodule, and call-site import shadows are outside it.
+- Not eligible: DRF APIs (rule 9), signature-verified webhooks (rule 26), storage's MarkdownX editor endpoints (XHR client), Django admin, allauth's own account routes (auth's handlers above are eligible), and GET handlers (orgs' GET mutations already redirect).
