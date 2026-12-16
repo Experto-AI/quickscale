@@ -17,9 +17,12 @@ from quickscale_core.contracts.adoption_checks import (
     check_contract_content,
     check_manual_step_contents,
     declared_core_version,
+    declared_package_step_satisfied,
     failed_content_checks,
+    package_step_proof_problems,
     package_step_satisfied,
     recorded_content_check_failures,
+    recorded_package_proof_failures,
     satisfied_package_step_ids,
 )
 from quickscale_core.manifest import load_project_contract_vintage
@@ -70,6 +73,67 @@ def _write_core_dependency(project_path: Path, value: str) -> None:
         f"quickscale-core = {value}\n",
         encoding="utf-8",
     )
+
+
+def _write_effective_pin_state(
+    project_path: Path,
+    *,
+    declared_core: str | None = '">=0.90.0,<0.91.0"',
+    declared_ui: str | None = '">=0.90.0,<0.91.0"',
+    lock_core: str | None = "0.90.0",
+    lock_ui: str | None = "0.90.0",
+    installed_core: str | None = "0.90.0",
+    installed_ui: str | None = "0.90.0",
+    write_lock: bool = True,
+    write_venv: bool = True,
+) -> None:
+    """Write declared bounds, a resolved lock, and a fake project interpreter.
+
+    The fake interpreter reports the installed versions as JSON, the same
+    shape the effective-pin probe reads from a real project environment.
+    ``None`` for a lock or installed version omits that distribution.
+    """
+    lines = [
+        "[tool.poetry.dependencies]",
+        'python = ">=3.14,<3.15"',
+    ]
+    if declared_core is not None:
+        lines.append(f"quickscale-core = {declared_core}")
+    if declared_ui is not None:
+        lines.append(f"quickscale-ui = {declared_ui}")
+    (project_path / "pyproject.toml").write_text(
+        "\n".join(lines) + "\n", encoding="utf-8"
+    )
+    if write_lock:
+        entries = []
+        if lock_core is not None:
+            entries.append(
+                f'[[package]]\nname = "quickscale-core"\nversion = "{lock_core}"\n'
+            )
+        if lock_ui is not None:
+            entries.append(
+                f'[[package]]\nname = "quickscale-ui"\nversion = "{lock_ui}"\n'
+            )
+        (project_path / "poetry.lock").write_text("".join(entries), encoding="utf-8")
+    if write_venv:
+        bin_dir = project_path / ".venv" / "bin"
+        bin_dir.mkdir(parents=True, exist_ok=True)
+        script = bin_dir / "python"
+
+        def _json_version(version: str | None) -> str:
+            return f'"{version}"' if version is not None else "null"
+
+        payload = (
+            '{"quickscale-core": '
+            + _json_version(installed_core)
+            + ', "quickscale-ui": '
+            + _json_version(installed_ui)
+            + "}"
+        )
+        script.write_text(
+            f"#!/bin/sh\nprintf \"%s\\n\" '{payload}'\n", encoding="utf-8"
+        )
+        script.chmod(0o755)
 
 
 def _check(
@@ -988,8 +1052,10 @@ def test_declared_core_version_returns_none_without_a_readable_pin(
     assert declared_core_version(tmp_path) is None
 
 
-def test_package_step_satisfied_compares_the_pin_floor(tmp_path: Path) -> None:
-    _write_core_dependency(tmp_path, '">=0.90.0,<0.91.0"')
+def test_package_step_satisfied_requires_the_effective_pin_state(
+    tmp_path: Path,
+) -> None:
+    _write_effective_pin_state(tmp_path)
 
     assert package_step_satisfied(_package_step(), tmp_path)
     assert not package_step_satisfied(_package_step(package_minimum="0.90.1"), tmp_path)
@@ -999,7 +1065,7 @@ def test_package_step_satisfied_compares_the_pin_floor(tmp_path: Path) -> None:
 
 def test_satisfied_package_step_ids_ignores_other_classes(tmp_path: Path) -> None:
     """The pin proves package steps only; a project-file step stays out."""
-    _write_core_dependency(tmp_path, '">=0.90.0,<0.91.0"')
+    _write_effective_pin_state(tmp_path)
     steps = (
         _package_step(step_id="fixture-package"),
         _package_step(step_id="fixture-informational", step_class="informational"),
@@ -1007,6 +1073,252 @@ def test_satisfied_package_step_ids_ignores_other_classes(tmp_path: Path) -> Non
     )
 
     assert satisfied_package_step_ids(steps, tmp_path) == ("fixture-package",)
+
+
+def test_package_proof_accepts_a_supported_upgrade_inside_declared_bounds(
+    tmp_path: Path,
+) -> None:
+    """A lock/installed version above the declared floor proves the step."""
+    _write_effective_pin_state(
+        tmp_path,
+        declared_core='">=0.89.0,<0.92.0"',
+        declared_ui='">=0.89.0,<0.92.0"',
+        lock_core="0.91.0",
+        lock_ui="0.91.0",
+        installed_core="0.91.0",
+        installed_ui="0.91.0",
+    )
+
+    assert package_step_satisfied(_package_step(), tmp_path)
+    assert package_step_proof_problems(_package_step(), tmp_path) == ()
+
+
+def test_package_proof_rejects_a_downgraded_lock_and_install(tmp_path: Path) -> None:
+    """A downgrade below package_minimum leaves the proof unsatisfied."""
+    _write_effective_pin_state(
+        tmp_path,
+        declared_core='">=0.89.0,<0.92.0"',
+        declared_ui='">=0.89.0,<0.92.0"',
+        lock_core="0.89.0",
+        lock_ui="0.91.0",
+        installed_core="0.89.0",
+        installed_ui="0.91.0",
+    )
+
+    assert not package_step_satisfied(_package_step(), tmp_path)
+    problems = package_step_proof_problems(_package_step(), tmp_path)
+    assert any(
+        "quickscale-core locked version 0.89.0 is below" in problem
+        for problem in problems
+    )
+    assert any(
+        "quickscale-core installed version 0.89.0 is below" in problem
+        for problem in problems
+    )
+
+
+def test_package_proof_rejects_a_stale_install(tmp_path: Path) -> None:
+    """Installed metadata behind the lock is a partial install."""
+    _write_effective_pin_state(
+        tmp_path,
+        declared_core='">=0.89.0,<0.92.0"',
+        declared_ui='">=0.89.0,<0.92.0"',
+        installed_ui="0.89.0",
+    )
+
+    assert not package_step_satisfied(_package_step(), tmp_path)
+    problems = package_step_proof_problems(_package_step(), tmp_path)
+    assert any("does not match locked version" in problem for problem in problems)
+
+
+def test_package_proof_rejects_versions_outside_the_declared_bounds(
+    tmp_path: Path,
+) -> None:
+    """A locked/installed mismatch with the declared bounds proves nothing."""
+    _write_effective_pin_state(
+        tmp_path,
+        lock_core="0.91.0",
+        installed_core="0.91.0",
+    )
+
+    # The declared bounds admit the step minimum, so a preflight may proceed
+    # to sync; the recording proof still refuses the out-of-bounds versions.
+    assert declared_package_step_satisfied(_package_step(), tmp_path)
+    assert not package_step_satisfied(_package_step(), tmp_path)
+    problems = package_step_proof_problems(_package_step(), tmp_path)
+    assert sum("outside the declared bounds" in problem for problem in problems) == 2
+
+
+def test_declared_bounds_admit_a_step_before_the_sync_installs_it(
+    tmp_path: Path,
+) -> None:
+    """Preflight admission uses declared bounds, never the stale lock."""
+    _write_effective_pin_state(
+        tmp_path,
+        lock_core="0.89.0",
+        lock_ui="0.89.0",
+        installed_core="0.89.0",
+        installed_ui="0.89.0",
+    )
+
+    assert declared_package_step_satisfied(_package_step(), tmp_path)
+    assert not package_step_satisfied(_package_step(), tmp_path)
+
+
+def test_package_proof_rejects_a_missing_lock(tmp_path: Path) -> None:
+    """Without a resolved lock the effective versions cannot be verified."""
+    _write_effective_pin_state(tmp_path, write_lock=False)
+
+    assert not package_step_satisfied(_package_step(), tmp_path)
+    problems = package_step_proof_problems(_package_step(), tmp_path)
+    assert any("poetry.lock is missing" in problem for problem in problems)
+
+
+def test_package_proof_rejects_a_partial_lock(tmp_path: Path) -> None:
+    """A lock resolving only one lockstep distribution proves nothing."""
+    _write_effective_pin_state(tmp_path, lock_ui=None)
+
+    assert not package_step_satisfied(_package_step(), tmp_path)
+    problems = package_step_proof_problems(_package_step(), tmp_path)
+    assert any(
+        "quickscale-ui has no resolved poetry.lock entry" in problem
+        for problem in problems
+    )
+
+
+def test_package_proof_rejects_an_ambiguous_lock(tmp_path: Path) -> None:
+    """Two resolved versions for one distribution prove nothing."""
+    _write_effective_pin_state(tmp_path)
+    (tmp_path / "poetry.lock").write_text(
+        '[[package]]\nname = "quickscale-core"\nversion = "0.90.0"\n'
+        '[[package]]\nname = "quickscale-core"\nversion = "0.90.1"\n'
+        '[[package]]\nname = "quickscale-ui"\nversion = "0.90.0"\n',
+        encoding="utf-8",
+    )
+
+    assert not package_step_satisfied(_package_step(), tmp_path)
+    problems = package_step_proof_problems(_package_step(), tmp_path)
+    assert any("multiple poetry.lock versions" in problem for problem in problems)
+
+
+def test_package_proof_rejects_a_missing_distribution(tmp_path: Path) -> None:
+    """A partial install missing the UI distribution proves nothing."""
+    _write_effective_pin_state(tmp_path, installed_ui=None)
+
+    assert not package_step_satisfied(_package_step(), tmp_path)
+    problems = package_step_proof_problems(_package_step(), tmp_path)
+    assert any("quickscale-ui is not installed" in problem for problem in problems)
+
+
+def test_package_proof_rejects_a_missing_project_environment(tmp_path: Path) -> None:
+    """Without a project environment the installed metadata cannot be read."""
+    _write_effective_pin_state(tmp_path, write_venv=False)
+
+    assert not package_step_satisfied(_package_step(), tmp_path)
+    problems = package_step_proof_problems(_package_step(), tmp_path)
+    assert any(
+        "interpreter" in problem or "not installed" in problem for problem in problems
+    )
+
+
+def test_package_proof_honors_an_excluded_declared_version(tmp_path: Path) -> None:
+    """A ``!=`` exclusion is a bound: satisfying versions prove, excluded do not."""
+    _write_effective_pin_state(
+        tmp_path,
+        declared_core='">=0.90.0,!=0.90.5,<0.91.0"',
+        declared_ui='">=0.90.0,!=0.90.5,<0.91.0"',
+    )
+    assert package_step_satisfied(_package_step(), tmp_path)
+
+    _write_effective_pin_state(
+        tmp_path,
+        declared_core='">=0.90.0,!=0.90.5,<0.91.0"',
+        declared_ui='">=0.90.0,!=0.90.5,<0.91.0"',
+        lock_core="0.90.5",
+        installed_core="0.90.5",
+    )
+    assert not package_step_satisfied(_package_step(), tmp_path)
+    problems = package_step_proof_problems(_package_step(), tmp_path)
+    assert any(
+        "quickscale-core locked version 0.90.5 lies outside" in problem
+        for problem in problems
+    )
+
+
+def test_toml_lockstep_honors_exclusions_in_the_shared_range(tmp_path: Path) -> None:
+    """An excluded-only overlap is no overlap for the manual kit witness."""
+    check = _check("pyproject.toml", toml_lockstep_dependency="quickscale-ui")
+    step = _step(check=check, minimum="0.91.0")
+    (tmp_path / "pyproject.toml").write_text(
+        "[tool.poetry.dependencies]\n"
+        'quickscale-core = ">=0.91.0,<0.92.0,!=0.91.0"\n'
+        'quickscale-ui = "==0.91.0"\n',
+        encoding="utf-8",
+    )
+    failed = _result(step, tmp_path, package="example")
+    assert failed.outcome == CHECK_FAILED
+    assert "does not overlap" in failed.reason
+
+    (tmp_path / "pyproject.toml").write_text(
+        "[tool.poetry.dependencies]\n"
+        'quickscale-core = ">=0.91.0,<0.92.0,!=0.91.0"\n'
+        'quickscale-ui = ">=0.91.0,<0.92.0"\n',
+        encoding="utf-8",
+    )
+    assert _result(step, tmp_path, package="example").outcome == CHECK_PASSED
+
+
+def test_package_proof_rejects_a_missing_ui_declaration(tmp_path: Path) -> None:
+    """Core-only declared bounds no longer prove a package step."""
+    _write_effective_pin_state(tmp_path, declared_ui=None)
+
+    assert not declared_package_step_satisfied(_package_step(), tmp_path)
+    assert not package_step_satisfied(_package_step(), tmp_path)
+    problems = package_step_proof_problems(_package_step(), tmp_path)
+    assert any("declares no 'quickscale-ui'" in problem for problem in problems)
+
+    # A pending dependency sync that will add the UI pin defers the
+    # preflight question, but the recording proof still refuses today.
+    assert declared_package_step_satisfied(
+        _package_step(), tmp_path, pending_dependencies=("quickscale-ui",)
+    )
+    assert not declared_package_step_satisfied(
+        _package_step(), tmp_path, pending_dependencies=("quickscale-core",)
+    )
+
+
+def test_recorded_package_proof_failures_report_only_adopted_package_steps(
+    tmp_path: Path,
+) -> None:
+    """Status re-adjudicates a recorded package step that was downgraded."""
+    _write_effective_pin_state(
+        tmp_path,
+        declared_core='">=0.89.0,<0.92.0"',
+        declared_ui='">=0.89.0,<0.92.0"',
+        lock_core="0.89.0",
+        installed_core="0.89.0",
+    )
+    steps = (
+        _package_step(step_id="fixture-recorded"),
+        _package_step(step_id="fixture-unrecorded"),
+        _package_step(step_id="fixture-manual", step_class="manual"),
+    )
+
+    failures = recorded_package_proof_failures(
+        steps, tmp_path, adopted_steps=("fixture-recorded",)
+    )
+
+    assert [failure.step_id for failure in failures] == ["fixture-recorded"]
+    assert failures[0].outcome == CHECK_FAILED
+    assert "below package_minimum" in failures[0].reason
+
+    _write_effective_pin_state(tmp_path)
+    assert (
+        recorded_package_proof_failures(
+            steps, tmp_path, adopted_steps=("fixture-recorded",)
+        )
+        == ()
+    )
 
 
 def _write_env_name_targets(

@@ -18,8 +18,9 @@ MANAGED_FILE_ROOT_PREFIX = "quickscale_managed/"
 #: ``managed`` is written by ``quickscale apply``/``update``,
 #: ``region`` is refreshed inside a marker-paired region, ``manual`` is a
 #: user-owned file the operator edits and verifies, ``package`` is a change
-#: that reaches the project only through the installed ``quickscale-core``
-#: lockstep pin, and ``informational`` records a change with no generated-project
+#: that reaches the project only through the effective lockstep pin state
+#: (declared bounds, resolved lock, installed core/UI distributions), and
+#: ``informational`` records a change with no generated-project
 #: runtime behavior (tests, docs, CI pins, or lockfiles).
 CONTRACT_STEP_CLASSES = frozenset(
     {"managed", "region", "manual", "package", "informational"}
@@ -304,7 +305,7 @@ class ProjectContractStep:
     ``managed`` file is rewritten by ``quickscale apply``/``update``,
     a ``region`` file is refreshed in its marker pair, a ``manual`` file is
     edited by the operator, a ``package`` step is proven by the project's
-    installed ``quickscale-core`` lockstep pin, and an
+    effective lockstep pin state, and an
     ``informational`` step changes no generated-project runtime behavior.  A
     ``manual`` step always declares a check and adoption records it only after
     the target verifies.
@@ -318,10 +319,11 @@ class ProjectContractStep:
         manual_adoption_steps: Human-readable steps an existing project
             follows to catch up.
         content_check: The verifiable check a ``manual`` step declares.
-        package_minimum: For a ``package`` step, the minimum installed
-            ``quickscale-core`` version that carries the change.  The project's
-            declared lockstep pin is compared against it, so the step records
-            with no confirmation flag once the pin carries this release.
+        package_minimum: For a ``package`` step, the minimum version that
+            carries the change.  The step records with no confirmation flag
+            only once the declared core/UI bounds, the resolved lock
+            entries, and the installed distributions all agree at or above
+            this release.
         supersedes: Earlier declared step ids this step replaces as active
             predicates.  The replaced steps keep their declarations and
             recorded ids stay readable; at or after the direct-upgrade floor

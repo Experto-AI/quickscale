@@ -155,7 +155,10 @@ from quickscale_cli.cli_help import QuickScaleCommand
 from quickscale_cli.commands._types import ApplyContext as ApplyContext
 from quickscale_cli.commands._types import EmbedModulesResult as EmbedModulesResult
 import quickscale_cli.commands.apply_support as _apply_support
-from quickscale_cli.commands._context_contract import apply_pending_dependencies
+from quickscale_cli.commands._context_contract import (
+    apply_pending_dependencies,
+    package_install_pending,
+)
 import quickscale_cli.commands.contract_vintage as _contract_vintage
 import quickscale_cli.commands.interaction as _interaction
 import quickscale_cli.commands._generation as _generation
@@ -355,6 +358,13 @@ def apply(
         writes_managed_files=True,
         records_verified_steps=True,
         pending_dependencies=pending_dependencies,
+        package_sync_pending=package_install_pending(
+            ctx.output_path,
+            delta_has_changes=ctx.delta.has_changes,
+            has_pending_recovery=ctx.has_pending_post_embed_recovery,
+            discard_recovery=discard_recovery,
+        ),
+        check_recorded_package_proof=True,
     )
     if split_refs_from_branches:
         split_ref_overrides = _split_refs._expand_split_refs_from_branches(ctx)

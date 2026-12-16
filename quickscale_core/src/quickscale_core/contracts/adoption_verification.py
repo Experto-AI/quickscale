@@ -9,14 +9,16 @@ no verification mechanism of its own.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 
 from quickscale_core.contracts.adoption_checks import (
+    CHECK_FAILED,
     ContentCheckResult,
     check_contract_content,
     failed_content_checks,
+    package_proof_problems_by_id,
 )
 from quickscale_core.generator.project_blocks import (
     REGION_MARKERS_PRESENT,
@@ -312,3 +314,48 @@ def recordable_manual_step_ids(
         and step.id not in adopted
         and step.id not in failed_step_ids
     )
+
+
+def confirmed_content_failures(
+    steps: Sequence[ProjectContractStep],
+    state: QuickScaleState,
+    project_path: Path,
+) -> tuple[tuple[ContentCheckResult, ...], tuple[ContentCheckResult, ...]]:
+    """Return (unadopted failures, adopted failures) for a confirmation.
+
+    Unadopted package steps report their proof problems as failures
+    without being recorded; adopted package proof is distinguished at
+    completion by the caller, not refused here.
+    """
+    adopted_set = set(state.project.adopted_contract_steps or ())
+    failures = failed_content_checks(
+        steps,
+        project_path,
+        package=state.project.package,
+        installed_modules=state.modules,
+        adopted_steps=list(state.project.adopted_contract_steps or ()),
+        include_adopted_module_checks=True,
+    )
+    adopted_failures = tuple(
+        failure for failure in failures if failure.step_id in adopted_set
+    )
+    failed_checks = tuple(
+        failure for failure in failures if failure.step_id not in adopted_set
+    )
+    unrecorded_package = [
+        step
+        for step in steps
+        if step.step_class == "package" and step.id not in adopted_set
+    ]
+    failed_checks += tuple(
+        ContentCheckResult(
+            step_id=step_id,
+            path="poetry.lock",
+            outcome=CHECK_FAILED,
+            reason="; ".join(problems),
+        )
+        for step_id, problems in package_proof_problems_by_id(
+            unrecorded_package, project_path
+        ).items()
+    )
+    return failed_checks, adopted_failures

@@ -20,6 +20,10 @@ from quickscale_core.utils.regular_file import (
     read_regular_bytes,
 )
 
+from quickscale_cli.commands._contract_vintage_support import (
+    clear_poetry_lock_skipped,
+)
+
 import quickscale_cli.commands.interaction as _interaction
 import quickscale_cli.utils._railway_project as _railway_project
 import quickscale_cli.utils._railway_cli as _railway_cli
@@ -149,6 +153,7 @@ def _check_poetry_lock_step(
                         raise click.ClickException(
                             "The approved Poetry repair left no poetry.lock file."
                         )
+                    clear_poetry_lock_skipped(Path.cwd())
                 else:
                     click.secho(f"❌ Error: {fix_message}", fg="red", err=True)
                     click.echo("💡 Try running manually: poetry lock", err=True)

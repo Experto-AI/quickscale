@@ -10,9 +10,9 @@ target is unchanged, missing or absent.
 
 A check's ``requires_modules`` limits it to projects installing all named modules.
 
-A ``package`` step changes no project file: :func:`declared_core_version` and
-:func:`package_step_satisfied` prove it from the quickscale-core lockstep pin;
-an unresolvable pin proves nothing.
+A ``package`` step changes no project file: :func:`package_step_satisfied`
+proves it from the effective lockstep pin state (declared bounds, resolved
+lock, installed metadata for core and UI); an unresolvable source proves nothing.
 """
 
 from __future__ import annotations
@@ -28,7 +28,12 @@ from ._adoption_modes import python_ast_contains_problem, toml_dependency_proble
 from ._adoption_modes import toml_lockstep_dependency_problem
 from ._package_proof import (
     declared_core_version as declared_core_version,
+    declared_package_step_satisfied as declared_package_step_satisfied,
+    package_proof_problems_by_id as package_proof_problems_by_id,
+    package_step_proof_problems as package_step_proof_problems,
     package_step_satisfied as package_step_satisfied,
+    recorded_package_proof_problems as recorded_package_proof_problems,
+    satisfied_declared_package_step_ids as satisfied_declared_package_step_ids,
     satisfied_package_step_ids as satisfied_package_step_ids,
 )
 from ._yaml_values import yaml_value_problem
@@ -53,26 +58,12 @@ _ALLOWED_PLACEHOLDERS = frozenset({"package"})
 
 @dataclass(frozen=True)
 class ContentCheckResult:
-    """The outcome of applying one target of a step's content check.
+    """One content-check target's outcome.
 
-    Attributes:
-        step_id: The declared step the check belongs to.
-        path: The project-relative target, or the declared path when it could
-            not be resolved.
-        outcome: :data:`CHECK_PASSED`, :data:`CHECK_FAILED`, or
-            :data:`CHECK_NOT_APPLICABLE`.
-        reason: Human-readable failure detail; empty when the check passed or
-            did not apply.
-        contains: The declared text the target must contain, after
-            ``{package}`` substitution; ``None`` for a digest, logging-filter,
-            enabled-setting, manifest-dependency, YAML-value, AST or TOML
-            target, or an unresolvable placeholder.  The preflight uses it to
-            defer a failing region check only when the rendered region body
-            actually carries the required text.
-        toml_dependency: The declared Poetry dependency name for a TOML
-            dependency or lockstep-dependency target, or ``None`` for every
-            other mode.  The preflight uses it to defer a missing dependency
-            that the pending dependency sync supplies.
+    ``contains`` is the declared text (after ``{package}`` substitution) or
+    ``None`` for non-text modes; ``toml_dependency`` names the Poetry
+    dependency a TOML/lockstep target checks.  Both let the preflight defer
+    a failure its pending write or sync can satisfy.
     """
 
     step_id: str
@@ -255,13 +246,8 @@ def logging_handler_filter_problems(
 ) -> tuple[str, ...]:
     """Return why any ``LOGGING`` handler in *source* may skip *required_filter*.
 
-    Every module-level ``LOGGING`` assignment must be a dict literal whose
-    ``handlers`` mapping is a dict literal and whose every handler's
-    ``filters`` list names *required_filter*.  A reference to ``LOGGING``
-    outside those assignments, an assignment that also binds another name (an
-    alias that could mutate the mapping), a non-literal value, a dict
-    unpacking, or a dynamic filter entry is unverifiable and fails closed:
-    the check reports it rather than assuming the handler is covered.
+    Unverifiable shapes (aliases, references, non-literals, dynamic entries)
+    fail closed rather than assuming the handler is covered.
     """
     if not required_filter:
         return ("no required logging filter is declared",)
@@ -634,12 +620,8 @@ def check_contract_content(
 ) -> tuple[ContentCheckResult, ...]:
     """Evaluate every target of one step's content check against *project_path*.
 
-    Returns one result per declared target, in declaration order, so a
-    multi-target check reports each file that still fails.  A step without a
-    check fails with one result, and a check whose ``requires_modules`` are
-    not installed returns one not-applicable result instead of failing.  An
-    ``optional`` target that is absent also returns not-applicable; a present
-    optional target is checked like any other.
+    One result per declared target, in order; no check fails, an inapplicable
+    or absent optional target is not-applicable.
     """
     check = step.content_check
     if check is None or not check.targets:
@@ -707,13 +689,7 @@ def check_manual_step_contents(
     adopted_steps: Iterable[str] = (),
     include_adopted_module_checks: bool = False,
 ) -> tuple[ContentCheckResult, ...]:
-    """Evaluate unadopted manual checks and applicable adopted module targets.
-
-    Adopted steps are skipped unless *include_adopted_module_checks* is set:
-    a check declaring ``requires_modules`` is evaluated in full, and one
-    without it is evaluated for ``modules/<installed-module>/`` targets.
-    Both guard contracts that can change with the installed module set.
-    """
+    """Evaluate unadopted manual checks and applicable adopted module targets."""
     adopted = set(adopted_steps)
     installed = frozenset(installed_modules)
     return tuple(
@@ -774,14 +750,7 @@ def recorded_content_check_failures(
     installed_modules: Iterable[str] = (),
     adopted_steps: Iterable[str] = (),
 ) -> tuple[ContentCheckResult, ...]:
-    """Return adopted manual steps whose content check no longer verifies.
-
-    ``quickscale status`` uses this to report a recorded step whose targets
-    changed after its adoption.  The step stays recorded; the
-    report makes the drift visible instead of treating ledger membership as
-    proof.  A check whose ``requires_modules`` are not installed does not
-    apply and is not reported.
-    """
+    """Return adopted manual steps whose content check no longer verifies."""
     adopted = set(adopted_steps)
     return tuple(
         result
@@ -794,4 +763,33 @@ def recorded_content_check_failures(
             installed_modules=installed_modules,
         )
         if not result.passed
+    )
+
+
+def recorded_package_proof_failures(
+    steps: Iterable[ProjectContractStep],
+    project_path: Path,
+    *,
+    adopted_steps: Iterable[str] = (),
+) -> tuple[ContentCheckResult, ...]:
+    """Return adopted package steps whose effective pin proof no longer holds.
+
+    ``quickscale status`` uses this to re-adjudicate a recorded package
+    step against the project's current declared bounds, resolved lock
+    entries, and installed distributions.  The step stays recorded; the
+    report makes a downgrade or partial install visible instead of
+    treating ledger membership as proof.
+    """
+    return tuple(
+        ContentCheckResult(
+            step_id=step_id,
+            path="poetry.lock",
+            outcome=CHECK_FAILED,
+            reason="; ".join(problems),
+        )
+        for step_id, problems in recorded_package_proof_problems(
+            steps,
+            project_path,
+            adopted_steps=adopted_steps,
+        )
     )

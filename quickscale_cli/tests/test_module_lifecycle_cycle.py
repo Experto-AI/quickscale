@@ -20,6 +20,9 @@ from quickscale_core.contracts.module_discovery import authoritative_module_name
 
 _types._AF5_DESTRUCTIVE_CONFIRM_BYPASS = True
 
+from quickscale_cli.commands._contract_vintage_support import (
+    record_poetry_lock_skipped,
+)
 from quickscale_cli.commands._types import EmbedModulesResult
 from quickscale_cli.commands._embedding import _embed_modules_step
 from quickscale_cli.commands.apply_command import (
@@ -463,6 +466,9 @@ def _generate_minimal_project(
     """Create the smallest generated-project layout needed for apply tests."""
     del force
     output_path.mkdir(parents=True, exist_ok=True)
+    # The fixture generation produces no lockfile, like a lock-skipped
+    # generation; record that generation-time fact on the project.
+    record_poetry_lock_skipped(output_path)
     package_dir = output_path / qs_config.project.package
     (package_dir / "settings").mkdir(parents=True, exist_ok=True)
     (package_dir / "__init__.py").write_text("")

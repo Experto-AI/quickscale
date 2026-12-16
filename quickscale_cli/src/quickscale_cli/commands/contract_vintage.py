@@ -15,7 +15,6 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
 
 import click
 
@@ -24,10 +23,21 @@ from quickscale_core.advisory_lock import (
     AdvisoryLockContentionError,
 )
 from quickscale_core.contracts.adoption_checks import (
+    CHECK_FAILED,
     ContentCheckResult,
     failed_content_checks,
-    recorded_content_check_failures as _recorded_content_check_failures,
+    package_proof_problems_by_id,
+    recorded_package_proof_failures as _recorded_package_proof_failures,
     satisfied_package_step_ids as _satisfied_package_step_ids,
+)
+from quickscale_core.contracts.adoption_verification import (
+    confirmed_content_failures as _confirmed_failures,
+    recorded_lockstep_failures as _recorded_lockstep_failures,
+)
+from quickscale_cli.commands._contract_vintage_enforce import (
+    _recorded_step_failures as _recorded_step_failures_impl,
+    enforce_contract_vintage as _enforce_contract_vintage_impl,
+    enforce_shipped_contract_vintage as _enforce_shipped_contract_vintage_impl,
 )
 from quickscale_core.manifest import (
     MECHANICAL_CONTRACT_STEP_CLASSES,
@@ -48,9 +58,7 @@ from quickscale_cli.commands._contract_vintage_support import (
     CONFIRM_CONTRACT_ADOPTION_OPTION as CONFIRM_CONTRACT_ADOPTION_OPTION,
     _ContractAdoption as _ContractAdoption,
     _automatic_step_ids as _automatic_step_ids,
-    _confirmed_failures as _confirmed_failures,
     _confirmed_selected_ids as _confirmed_selected_ids,
-    _raise_recorded_lockstep_failures as _raise_recorded_lockstep_failures,
     _failure_lines as _failure_lines,
     _filter_automatic_steps as _filter_automatic_steps,
     _filter_mechanical_steps as _filter_mechanical_steps,
@@ -64,6 +72,7 @@ from quickscale_cli.commands._contract_vintage_support import (
     _unadopted_manual_failures as _unadopted_manual_failures,
     active_adoption_step_ids as active_adoption_step_ids,
     active_contract_steps as active_contract_steps,
+    lock_absent_by_skip as lock_absent_by_skip,
     applied_mechanical_step_classes as applied_mechanical_step_classes,
     check_contract_vintage as check_contract_vintage,
     declared_adoption_step_ids as _declared_adoption_step_ids,
@@ -91,32 +100,42 @@ def declared_adoption_step_ids(module_names: Iterable[str] = ()) -> list[str]:
     )
 
 
+def _active_recorded_steps(state: QuickScaleState) -> tuple[ProjectContractStep, ...]:
+    """Return the active steps for recorded-failure reports, via facade seams."""
+    return active_contract_steps(
+        load_declared_project_steps(),
+        state.project.project_contract,
+        load_direct_upgrade_floor(),
+    )
+
+
 def recorded_step_content_failures(
     state: QuickScaleState | None,
     project_path: Path,
 ) -> tuple[ContentCheckResult, ...]:
-    """Return recorded manual steps whose declared check no longer verifies.
-
-    ``quickscale status`` calls this to report a step whose id is recorded
-    while one of its declared targets is missing or no longer carries the
-    change.  The report is read-only: the ledger keeps the id and
-    the operator decides whether to restore the file or re-run the adoption.
-    Retired pre-floor steps and steps replaced through a successor's
-    ``supersedes`` list are excluded for a project at or after the floor, so
-    a superseded check raises no false drift.
-    """
+    """Return recorded manual steps whose declared check no longer verifies."""
     if state is None:
         return ()
-    return _recorded_content_check_failures(
-        active_contract_steps(
-            load_declared_project_steps(),
-            state.project.project_contract,
-            load_direct_upgrade_floor(),
-        ),
+    return _recorded_step_failures_impl(
+        state,
         project_path,
-        package=state.project.package,
-        installed_modules=state.modules,
-        adopted_steps=state.project.adopted_contract_steps or (),
+        package_proof=False,
+        steps=_active_recorded_steps(state),
+    )
+
+
+def recorded_step_package_proof_failures(
+    state: QuickScaleState | None,
+    project_path: Path,
+) -> tuple[ContentCheckResult, ...]:
+    """Return recorded package steps whose effective pin proof no longer holds."""
+    if state is None:
+        return ()
+    return _recorded_step_failures_impl(
+        state,
+        project_path,
+        package_proof=True,
+        steps=_active_recorded_steps(state),
     )
 
 
@@ -136,125 +155,38 @@ def enforce_contract_vintage(
     records_verified_steps: bool = False,
     pending_dependencies: Iterable[str] = (),
     direct_upgrade_floor: str | None = None,
+    package_sync_pending: bool = False,
+    check_recorded_package_proof: bool = False,
 ) -> None:
     """Refuse an operation when upgradable code outruns generated files.
 
-    With *allow_mechanical_steps*, an unadopted mechanical step does not block
-    an apply/update run: the command writes it and records it after the
-    deterministic write succeeds.  *applied_mechanical_classes* narrows that
-    set to the classes the project can actually write; a region step stays
-    blocking while an existing region file lacks its marker pair, because the
-    sync cannot refresh it.  A ``package`` step the installed lockstep pin
-    satisfies never blocks, on any command.
-
-    With *records_verified_steps*, the command will record every step it can
-    prove with no flag: an ``informational`` step changes no runtime behavior
-    and needs no check, and a ``manual`` step whose declared check passes is
-    recorded.  Those steps therefore do not block, and a manual step whose
-    target the pending deterministic write can satisfy is deferred to that
-    write.  A manual step whose check still fails and that the write cannot
-    satisfy blocks a plain run.
-
-    With *confirming*, the one-invocation acknowledgement is honoured while a
-    manual check fails: the run proceeds and records only the steps whose
-    check passes, naming each failing file, and never records the rest.  An
-    adopted module-scoped safety check is still re-verified and refuses a
-    confirmation.  *writes_managed_files* skips a check
-    whose target is a managed file or marker-paired region, because this
-    command rewrites it before the post-write recorder verifies it again.
-
-    A project recorded below the declaration's direct-upgrade floor is
-    refused before any of those paths with the intermediate-path
-    instruction on every flag form, confirming included: this release
-    does not carry a pre-baseline project directly. At or after the
-    floor, steps below the floor and steps named by an active successor's
-    ``supersedes`` list are retired and judged by neither path, while their
-    declarations and recorded ids stay readable.
+    Steps and floor resolve through this facade's declaration seams;
+    enforcement itself lives in the leaf implementation.
     """
-    if state is None:
-        return
-
-    declared_steps = (
-        tuple(project_steps)
-        if project_steps is not None
-        else load_declared_project_steps()
+    resolved_steps = (
+        project_steps if project_steps is not None else load_declared_project_steps()
     )
-    # The floor comes from the shipped declaration unless the caller
-    # supplies one with its own step set.  A project recorded below it
-    # stops here with the intermediate-path instruction on every flag
-    # form: this release does not carry a pre-baseline project directly,
-    # confirmed or not — the baseline is reached with its own release
-    # or the migration procedure first.
     resolved_floor = direct_upgrade_floor
     if resolved_floor is None and project_steps is None:
         resolved_floor = load_direct_upgrade_floor()
-    if direct_upgrade_floor_below(state.project.project_contract, resolved_floor):
-        _print_below_direct_upgrade_floor(
-            state.project.project_contract or "unknown (legacy project)",
-            cast(str, resolved_floor),
-            operation,
-        )
-        raise click.Abort()
-    declared_steps = active_contract_steps(
-        declared_steps, state.project.project_contract, resolved_floor
-    )
-    diagnostics = check_contract_vintage(
-        state.project.project_contract,
-        manifests,
-        requirements=requirements,
-        project_steps=declared_steps,
-        adopted_steps=state.project.adopted_contract_steps,
-        direct_upgrade_floor=resolved_floor,
-    )
-    steps_behind = cast(list[dict[str, object]], diagnostics["project_steps_behind"])
-    consumers_behind = cast(list[dict[str, object]], diagnostics["modules_behind"])
-    steps_behind = _filter_mechanical_steps(
-        steps_behind, allow_mechanical_steps, applied_mechanical_classes
-    )
-    # A package-only step is satisfied by the project's installed lockstep pin:
-    # the change ships inside quickscale-core and no project file carries it.
-    # The installed pin is the record's proof, so it never blocks a command;
-    # apply/update record it, and status still lists it until then.
-    steps_behind = _filter_satisfied_package_steps(
-        steps_behind, declared_steps, project_path
-    )
-    steps_behind = _filter_automatic_steps(
-        steps_behind,
-        declared_steps,
+    _enforce_contract_vintage_impl(
         state,
-        project_path,
+        manifests,
+        operation=operation,
+        acknowledged=acknowledged,
+        requirements=requirements,
+        project_steps=resolved_steps,
+        allow_mechanical_steps=allow_mechanical_steps,
+        applied_mechanical_classes=applied_mechanical_classes,
+        confirming=confirming,
+        project_path=project_path,
         writes_managed_files=writes_managed_files,
         records_verified_steps=records_verified_steps,
         pending_dependencies=pending_dependencies,
+        direct_upgrade_floor=resolved_floor,
+        package_sync_pending=package_sync_pending,
+        check_recorded_package_proof=check_recorded_package_proof,
     )
-    _raise_adopted_check_failures(
-        state,
-        declared_steps,
-        project_path,
-        manifests,
-        confirming=confirming,
-        acknowledged=acknowledged,
-        writes_managed_files=writes_managed_files,
-    )
-
-    if not steps_behind and not consumers_behind:
-        return
-
-    if acknowledged:
-        click.secho(
-            f"⚠️  Contract-vintage gap explicitly acknowledged for {operation}.",
-            fg="yellow",
-            err=True,
-        )
-        return
-
-    _print_behind_steps(
-        steps_behind,
-        consumers_behind,
-        state.project.project_contract or "unknown (legacy project)",
-        operation,
-    )
-    raise click.Abort()
 
 
 def enforce_shipped_contract_vintage(
@@ -272,16 +204,22 @@ def enforce_shipped_contract_vintage(
     records_verified_steps: bool = False,
     pending_dependencies: Iterable[str] = (),
     direct_upgrade_floor: str | None = None,
+    package_sync_pending: bool = False,
+    check_recorded_package_proof: bool = False,
 ) -> None:
     """Enforce current shipped requirements for an existing project."""
-    if state is None:
-        return
-    enforce_contract_vintage(
+    resolved_steps = (
+        project_steps if project_steps is not None else load_declared_project_steps()
+    )
+    resolved_floor = direct_upgrade_floor
+    if resolved_floor is None and project_steps is None:
+        resolved_floor = load_direct_upgrade_floor()
+    _enforce_shipped_contract_vintage_impl(
         state,
-        load_shipped_contract_manifests(module_names),
+        module_names,
         operation=operation,
         acknowledged=acknowledged,
-        project_steps=project_steps,
+        project_steps=resolved_steps,
         allow_mechanical_steps=allow_mechanical_steps,
         applied_mechanical_classes=applied_mechanical_classes,
         confirming=confirming,
@@ -289,8 +227,96 @@ def enforce_shipped_contract_vintage(
         writes_managed_files=writes_managed_files,
         records_verified_steps=records_verified_steps,
         pending_dependencies=pending_dependencies,
-        direct_upgrade_floor=direct_upgrade_floor,
+        direct_upgrade_floor=resolved_floor,
+        package_sync_pending=package_sync_pending,
+        check_recorded_package_proof=check_recorded_package_proof,
     )
+
+
+def _unrecorded_package_failures(
+    steps: Sequence[ProjectContractStep],
+    project_path: Path | None,
+    adopted: Iterable[str],
+) -> tuple[ContentCheckResult, ...]:
+    """Return unrecorded package steps' proof problems as failures to report."""
+    if project_path is None:
+        return ()
+    adopted_set = set(adopted)
+    unrecorded = [
+        step
+        for step in steps
+        if step.step_class == "package" and step.id not in adopted_set
+    ]
+    return tuple(
+        ContentCheckResult(
+            step_id=step_id,
+            path="poetry.lock",
+            outcome=CHECK_FAILED,
+            reason="; ".join(problems),
+        )
+        for step_id, problems in package_proof_problems_by_id(
+            unrecorded, project_path
+        ).items()
+    )
+
+
+def _raise_recorded_manual_lockstep_failures(
+    steps: Sequence[ProjectContractStep],
+    state: QuickScaleState,
+    project_path: Path,
+    adopted_steps: Iterable[str],
+) -> None:
+    """Refuse recording when an adopted manual lockstep proof no longer verifies."""
+    failures = _recorded_lockstep_failures(
+        steps,
+        project_path,
+        package=state.project.package,
+        installed_modules=state.modules,
+        adopted_steps=adopted_steps,
+    )
+    if failures:
+        raise click.ClickException(_format_adopted_check_failures(failures))
+
+
+def _automatic_recorded_ids(
+    steps: Sequence[ProjectContractStep],
+    step_classes: frozenset[str],
+    automatic: frozenset[str],
+    package_ids: set[str],
+    adopted_before: list[str],
+) -> tuple[list[str], list[str]]:
+    """Return the ids an automatic run records and the resulting adopted list."""
+    recorded_ids = [
+        step.id
+        for step in steps
+        if step.step_class in step_classes
+        or step.step_class == "informational"
+        or step.id in automatic
+        or step.id in package_ids
+    ]
+    return recorded_ids, list(dict.fromkeys([*adopted_before, *recorded_ids]))
+
+
+def _package_failure_outstanding(
+    steps: Sequence[ProjectContractStep],
+    project_path: Path | None,
+    adopted: Iterable[str],
+) -> tuple[tuple[ContentCheckResult, ...], tuple[str, ...]]:
+    """Return recorded package-proof failures and the resulting outstanding ids."""
+    adopted_set = set(adopted)
+    if project_path is None:
+        failures: tuple[ContentCheckResult, ...] = ()
+    else:
+        failures = _recorded_package_proof_failures(
+            steps, project_path, adopted_steps=adopted_set
+        )
+    failing_ids = {failure.step_id for failure in failures}
+    outstanding = tuple(
+        step.id
+        for step in steps
+        if step.id not in adopted_set or step.id in failing_ids
+    )
+    return failures, outstanding
 
 
 def _automatic_adoption(
@@ -300,14 +326,7 @@ def _automatic_adoption(
     project_path: Path | None,
     step_classes: frozenset[str],
 ) -> _ContractAdoption:
-    """Record every step the project proves without a confirmation flag.
-
-    The automatic path records the mechanical classes a deterministic write
-    applied, any package-only step whose installed pin proves it, every
-    informational step, and every manual step whose declared check passes.  A
-    failing manual step stays unrecorded and is reported; the run itself
-    decides whether that is fatal.
-    """
+    """Record every step the project proves without a confirmation flag."""
     full_steps = tuple(steps)
     steps = active_contract_steps(
         full_steps, state.project.project_contract, load_direct_upgrade_floor()
@@ -339,22 +358,23 @@ def _automatic_adoption(
         if project_path is not None
         else ()
     )
-    recorded_ids = [
-        step.id
-        for step in steps
-        if step.step_class in step_classes
-        or step.step_class == "informational"
-        or step.id in automatic
-        or step.id in package_ids
-    ]
-    adopted = list(dict.fromkeys([*adopted_before, *recorded_ids]))
-    outstanding = tuple(step.id for step in steps if step.id not in set(adopted))
+    recorded_ids, adopted = _automatic_recorded_ids(
+        steps, step_classes, automatic, package_ids, adopted_before
+    )
+    package_failures, outstanding = _package_failure_outstanding(
+        steps, project_path, adopted
+    )
+    failed_checks = (
+        failed_checks
+        + package_failures
+        + _unrecorded_package_failures(steps, project_path, adopted)
+    )
     newly_recorded = tuple(
         step_id for step_id in recorded_ids if step_id not in adopted_set
     )
     target_contract = _confirmed_target_contract(current, steps, not outstanding)
-    if project_path is not None and target_contract != current:
-        _raise_recorded_lockstep_failures(steps, state, project_path, adopted)
+    if project_path is not None:
+        _raise_recorded_manual_lockstep_failures(steps, state, project_path, adopted)
     adoption = _ContractAdoption(
         target_contract=target_contract,
         adopted_steps=tuple(adopted),
@@ -419,13 +439,7 @@ def _confirmed_adoption(
     project_path: Path,
     mechanical_classes: frozenset[str] | None,
 ) -> _ContractAdoption:
-    """Verify each manual target, then record only the steps that pass.
-
-    An unadopted manual step whose check fails stays unrecorded and is
-    reported; the confirmation proceeds for this invocation but never records
-    an unverified claim.  An adopted module-scoped safety check is still
-    re-verified and refuses the confirmation.
-    """
+    """Verify each manual target, then record only the steps that pass."""
     full_steps = tuple(steps)
     steps = active_contract_steps(
         full_steps, state.project.project_contract, load_direct_upgrade_floor()
@@ -447,7 +461,17 @@ def _confirmed_adoption(
     selected_ids = _confirmed_selected_ids(
         steps, failed_step_ids, applied_mechanical, project_path
     )
-    complete = project_step_ids <= adopted_set | selected_ids
+    # Current completion is decided before module vintage ids are minted:
+    # a recorded package step whose proof broke blocks completion, so the
+    # confirmation neither advances nor mints module ids until it is repaired.
+    package_failures = _recorded_package_proof_failures(
+        steps, project_path, adopted_steps=adopted_before
+    )
+    failed_checks = failed_checks + package_failures
+    failing_package_ids = {failure.step_id for failure in package_failures}
+    complete = (
+        project_step_ids <= adopted_set | selected_ids and not failing_package_ids
+    )
     recorded_ids = _confirmed_recorded_ids(full_steps, state, selected_ids, complete)
     newly_recorded = tuple(
         step_id for step_id in recorded_ids if step_id not in adopted_set
@@ -456,9 +480,12 @@ def _confirmed_adoption(
     # project's state must not discard ids it does not declare.
     adopted = list(dict.fromkeys([*adopted_before, *recorded_ids]))
     target_contract = _confirmed_target_contract(current, steps, complete)
-    if target_contract != current:
-        _raise_recorded_lockstep_failures(steps, state, project_path, adopted)
-    outstanding = tuple(step.id for step in steps if step.id not in set(adopted))
+    _raise_recorded_manual_lockstep_failures(steps, state, project_path, adopted)
+    outstanding = tuple(
+        step.id
+        for step in steps
+        if step.id not in set(adopted) or step.id in failing_package_ids
+    )
     if adopted != adopted_before:
         state.project.adopted_contract_steps = adopted
     if target_contract != current:
@@ -483,22 +510,10 @@ def apply_contract_adoption(
 ) -> _ContractAdoption | None:
     """Apply the declared project vintage to in-memory state.
 
-    With *step_classes*, this is the automatic path: it records the declared
-    project steps of those classes, every informational step, every manual
-    step whose declared check passes, and any package-only step the installed
-    pin satisfies, with no confirmation flag.  A manual step whose check fails
-    stays unrecorded and is reported.  The path advances ``project_contract``
-    when it proves every declared step.
-
-    Without *step_classes*, this is the explicit confirmation.  Each unadopted
-    manual step's content/hash check is verified against *project_path*, and an
-    adopted module-scoped safety check is re-verified.  The confirmation
-    records only the steps whose check passes, every informational step, and
-    any package step the installed pin satisfies, plus the mechanical steps
-    this run actually wrote, named by *mechanical_classes*; a failing manual
-    step stays unrecorded and is reported instead of blocking the run.
-    Callers that own the save report the result with
-    :func:`report_contract_adoption`.
+    With *step_classes*: the automatic path (records proven steps, advances
+    the vintage when complete).  Without: the explicit confirmation (records
+    only passing steps plus the mechanical steps this run wrote).  Callers
+    that own the save report via :func:`report_contract_adoption`.
     """
     if not isinstance(state, QuickScaleState):
         return None
@@ -527,22 +542,19 @@ def enforce_adoption_content(
     state: QuickScaleState | None,
     project_path: Path,
 ) -> None:
-    """Refuse a plain apply whose manual targets still fail after its writes.
+    """Refuse a plain apply whose deferred checks or package proof still fail.
 
-    The preflight defers a check the managed-file or region sync is about to
-    write.  This runs after that sync and before the destructive/remote phase,
-    so a deferred check the sync could not satisfy stops a plain run before
-    Docker, migrations, or deployment.  A confirmation run proceeds by design
-    and reports the same failures without recording them.
+    Runs after the deterministic write, before the destructive/remote phase.
     """
     if state is None:
         return
+    steps = active_contract_steps(
+        load_declared_project_steps(),
+        state.project.project_contract,
+        load_direct_upgrade_floor(),
+    )
     failures = failed_content_checks(
-        active_contract_steps(
-            load_declared_project_steps(),
-            state.project.project_contract,
-            load_direct_upgrade_floor(),
-        ),
+        steps,
         project_path,
         package=state.project.package,
         installed_modules=state.modules,
@@ -550,13 +562,33 @@ def enforce_adoption_content(
         include_adopted_module_checks=True,
     )
     adopted_steps = set(state.project.adopted_contract_steps or ())
+    # The recheck adjudicates the lock/install this run established; a
+    # project whose generation recorded a skipped lock has no lock to
+    # adjudicate and keeps the pre-existing proceed behavior (status and
+    # recording still report its proof as unsatisfied).
+    has_lock = not lock_absent_by_skip(project_path)
     adopted_failures = tuple(
         failure for failure in failures if failure.step_id in adopted_steps
+    ) + (
+        _recorded_package_proof_failures(
+            steps, project_path, adopted_steps=adopted_steps
+        )
+        if has_lock
+        else ()
     )
     if adopted_failures:
         raise click.ClickException(_format_adopted_check_failures(adopted_failures))
     if failures:
         raise click.ClickException(_format_content_check_failures(failures))
+    unrecorded_package_failures = (
+        _unrecorded_package_failures(steps, project_path, adopted_steps)
+        if has_lock
+        else ()
+    )
+    if unrecorded_package_failures:
+        raise click.ClickException(
+            _format_content_check_failures(unrecorded_package_failures)
+        )
 
 
 def record_contract_adoption(
@@ -568,20 +600,8 @@ def record_contract_adoption(
 ) -> str | None:
     """Record the declared project vintage from the automatic or flag path.
 
-    With *step_classes*, this is the automatic path: it records those
-    mechanical steps, every informational step, every manual step whose
-    declared check passes, and any package step the installed pin satisfies,
-    with no flag, and advances the vintage when every declared step is proven.
-
-    Without *step_classes*, this is the explicit confirmation.  An adopted
-    module-scoped safety check is re-verified and refuses the confirmation;
-    every unadopted manual step's content/hash check is evaluated, and only
-    the passing steps, the informational steps, and any package step the
-    installed pin satisfies are recorded, plus the mechanical steps named by
-    *mechanical_classes* (default: every mechanical class).  A failing manual
-    step stays unrecorded and is named; the run proceeds for this invocation.
-    ``deploy`` passes an empty set because it does not rewrite
-    managed files or regions.
+    See :func:`apply_contract_adoption` for the two paths; ``deploy`` passes
+    an empty mechanical set because it rewrites no managed file or region.
     """
     if state is None:
         return None
@@ -667,31 +687,9 @@ def record_confirmed_adoption(
 ) -> ConfirmedAdoptionResult:
     """Reload current state under the advisory lock, then record adoption.
 
-    Recording from a state object loaded before the command's own preflight
-    could overwrite a concurrent locked change, so the write re-reads the
-    authoritative state while holding the project lock.  ``deploy`` rewrites
-    no managed file or region, so it records only the verified manual and
-    informational steps; a mechanical step stays outstanding until an
-    apply/update writes it.
-
-    *lock*, when supplied, is the caller's shared ``state.lock`` acquisition
-    for this project (``deploy`` keeps one admission acquisition across its
-    preflight, adoption write and remote effects).  The caller keeps
-    ownership, so this function neither acquires nor releases it.  Without
-    *lock*, this function acquires and releases its own acquisition.
-
-    With *verify_state_bytes*, *expected_state_bytes* binds the write to the
-    state the caller admitted.  The check runs before the load and again at
-    the save boundary; the result reports the bytes this invocation actually
-    wrote, so a caller never treats a fresh disk read after return as its own.
-    With *admitted*, the state and legacy read-through are parsed from the
-    caller's admitted bytes (``None`` means admitted absent) instead of
-    reopening the live paths; the pre-load byte check still refuses a live
-    state that differs from them.  The
-    save boundary also re-proves the supplied lock acquisition, and
-    *verify_project* runs last, after the payload is staged and immediately
-    before state.yml is replaced, so a caller can refuse a write whose
-    admitted inputs changed while checks ran.
+    A supplied *lock* stays caller-owned.  *verify_state_bytes* binds the
+    admitted bytes to the load and save; *verify_project* runs last, just
+    before state.yml is replaced.
     """
     held = lock
     expected_lock_path = Path(project_path) / ".quickscale" / "state.lock"

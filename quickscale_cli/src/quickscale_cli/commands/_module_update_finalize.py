@@ -177,7 +177,9 @@ def _finalize_commit_and_clear(
         transaction_id=transaction_id,
     )
     if adoption is not None and (
-        confirm_contract_adoption or not adoption.already_recorded
+        confirm_contract_adoption
+        or not adoption.already_recorded
+        or adoption.failed_checks
     ):
         report_contract_adoption(adoption)
     if committed:

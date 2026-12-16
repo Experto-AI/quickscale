@@ -416,6 +416,43 @@ def _display_version_drift(diagnostics: dict) -> None:
         )
 
 
+def _display_behind_project_steps(project_steps_behind: list) -> None:
+    """Name each unrecorded project step and what it requires."""
+    for entry in project_steps_behind:
+        if entry.get("class") == "package":
+            requirement = (
+                f"quickscale-core and quickscale-ui >= {entry.get('package_minimum')}"
+            )
+        else:
+            requirement = f"project_contract >= {entry['minimum']}"
+        click.secho(
+            f"\n   • generated project ({entry['id']}) requires {requirement}",
+            fg="yellow",
+        )
+        if entry.get("title"):
+            click.echo(f"     {entry['title']}")
+        for step in entry.get("manual_adoption_steps", []):
+            click.echo(f"     {step}")
+        for problem in entry.get("proof_problems", []):
+            click.echo(f"     {problem}")
+
+
+def _display_recorded_failures(
+    failures: list, heading: str, *, footer: str | None = None
+) -> None:
+    """Name each recorded step a current recheck no longer proves."""
+    if not failures:
+        return
+    click.secho(f"\n   {heading}: {len(failures)} ⚠️", fg="yellow")
+    for entry in failures:
+        click.secho(f"     • {entry['id']}", fg="yellow")
+        for target in entry.get("targets", []):
+            target_path = target.get("path") or "<unresolved target>"
+            click.echo(f"       {target_path}: {target.get('reason', '')}")
+    if footer is not None:
+        click.echo(footer)
+
+
 def _display_contract_vintage(diagnostics: dict) -> None:
     """Display contract-vintage diagnostics."""
     cv = diagnostics.get("contract_vintage", {})
@@ -425,6 +462,7 @@ def _display_contract_vintage(diagnostics: dict) -> None:
     project_step_count = cv.get("project_step_count", 0)
     project_steps_behind = cv.get("project_steps_behind", [])
     project_contract = cv.get("project_contract")
+    package_failures = cv.get("package_proof_failures", [])
 
     click.echo("")
     click.secho("🏛️  Contract Vintage:", bold=True)
@@ -450,42 +488,52 @@ def _display_contract_vintage(diagnostics: dict) -> None:
 
     if project_step_count == 0:
         click.echo("   Generated-project contract steps: none declared")
-    elif not project_steps_behind:
+    elif not project_steps_behind and not package_failures:
         click.secho(
             f"   Generated-project contract steps: {project_step_count}/"
             f"{project_step_count} satisfied ✅",
             fg="green",
         )
+    elif not project_steps_behind:
+        click.secho(
+            f"   Generated-project contract steps: {project_step_count}/"
+            f"{project_step_count} recorded — {len(package_failures)} recorded "
+            "package step(s) failing effective pin proof ⚠️",
+            fg="yellow",
+        )
     else:
+        satisfied_count = (
+            project_step_count - len(project_steps_behind) - len(package_failures)
+        )
+        package_note = (
+            f"; {len(package_failures)} recorded package step(s) failing "
+            "effective pin proof"
+            if package_failures
+            else ""
+        )
         click.secho(
             f"   Generated-project contract steps: "
-            f"{project_step_count - len(project_steps_behind)}/{project_step_count}"
-            f" satisfied — {len(project_steps_behind)} step(s) behind ⚠️",
+            f"{satisfied_count}/{project_step_count}"
+            f" satisfied — {len(project_steps_behind)} step(s) behind"
+            f"{package_note} ⚠️",
             fg="yellow",
         )
-        for entry in project_steps_behind:
-            click.secho(
-                f"\n   • generated project ({entry['id']}) requires"
-                f" project_contract >= {entry['minimum']}",
-                fg="yellow",
-            )
-            if entry.get("title"):
-                click.echo(f"     {entry['title']}")
-            for step in entry.get("manual_adoption_steps", []):
-                click.echo(f"     {step}")
+        _display_behind_project_steps(project_steps_behind)
 
-    content_failures = cv.get("content_check_failures", [])
-    if content_failures:
-        click.secho(
-            f"\n   Recorded steps failing their content check: "
-            f"{len(content_failures)} ⚠️",
-            fg="yellow",
-        )
-        for entry in content_failures:
-            click.secho(f"     • {entry['id']}", fg="yellow")
-            for target in entry.get("targets", []):
-                target_path = target.get("path") or "<unresolved target>"
-                click.echo(f"       {target_path}: {target.get('reason', '')}")
+    _display_recorded_failures(
+        cv.get("content_check_failures", []),
+        "Recorded steps failing their content check",
+    )
+    _display_recorded_failures(
+        package_failures,
+        "Recorded package steps failing their effective pin proof",
+        footer=(
+            "     Restore the declared lockstep bounds, lock resolution, and "
+            "installed quickscale-core/quickscale-ui versions so they agree, "
+            "then run 'quickscale apply' (or 'quickscale update') to re-prove "
+            "the step. The recorded step id is kept either way."
+        ),
+    )
 
     if module_count == 0:
         click.echo("   Module vintage requirements: none declared")

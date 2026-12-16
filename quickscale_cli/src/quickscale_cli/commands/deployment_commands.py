@@ -22,6 +22,9 @@ from quickscale_core.utils.regular_file import (
     ProjectInputError as ProjectInputError,
     read_regular_bytes as read_regular_bytes,
 )
+from quickscale_core.contracts.adoption_checks import (
+    package_proof_problems_by_id,
+)
 from quickscale_core.generator.runtime_database import (
     QS_RUNTIME_DB_ROLE as QS_RUNTIME_DB_ROLE,
 )
@@ -121,6 +124,54 @@ def _admitted_project_snapshot(project_path: Path) -> dict[str, bytes | None]:
         relative: _read_snapshot_file(project_path, relative)
         for relative in _SNAPSHOT_FILES
     }
+
+
+def _verify_package_proof_after_lock_repair(
+    state: _state_schema.QuickScaleState | None,
+    project_path: Path,
+    *,
+    acknowledged: bool,
+    confirming: bool,
+) -> None:
+    """Refuse deploy when the approved lock repair broke effective package proof.
+
+    The preflight proved package steps against the lockfile admitted at
+    admission; the operator-approved repair may have replaced it.  The
+    proof is rechecked against the repaired lock before any confirmation
+    records adoption or Railway setup begins.  An acknowledged plain run
+    keeps its one-invocation bypass; a confirmation refuses, exactly as
+    over a failing adopted check.  Recorded ids are never discarded.
+    """
+    if state is None or (acknowledged and not confirming):
+        return
+    adopted = set(state.project.adopted_contract_steps or ())
+    steps = _contract_vintage.active_contract_steps(
+        _contract_vintage.load_declared_project_steps(),
+        state.project.project_contract,
+        _contract_vintage.load_direct_upgrade_floor(),
+    )
+    lines: list[str] = []
+    for failure in _contract_vintage.recorded_step_package_proof_failures(
+        state, project_path
+    ):
+        lines.append(f"  \u2022 {failure.step_id}: {failure.reason}")
+    unrecorded = [
+        step
+        for step in steps
+        if step.step_class == "package" and step.id not in adopted
+    ]
+    for step_id, problems in package_proof_problems_by_id(
+        unrecorded, project_path
+    ).items():
+        lines.append(f"  \u2022 {step_id}: {'; '.join(problems)}")
+    if lines:
+        raise click.ClickException(
+            "Cannot deploy: a package step's effective pin proof no longer "
+            "holds against the approved lockfile.\n"
+            + "\n".join(lines)
+            + "\nRestore the locked and installed quickscale-core/"
+            "quickscale-ui versions so they agree, then re-run deploy."
+        )
 
 
 def _verify_admitted_snapshot(
@@ -273,8 +324,9 @@ def deploy() -> None:
     help=(
         "Record the generated-project contract steps that verify — the "
         "manual steps whose content/hash check passes, the informational "
-        "steps, and any package step the installed quickscale-core pin "
-        "proves — in .quickscale/state.yml and proceed for this invocation. "
+        "steps, and any package step the effective lockstep pin state "
+        "(declared core/UI bounds, poetry.lock, installed distributions) proves — in "
+        ".quickscale/state.yml and proceed for this invocation. "
         "A manual step whose check fails stays unrecorded and is named. "
         "Deploy rewrites no managed file or region, so those steps stay "
         "pending for apply or update."
@@ -328,6 +380,9 @@ def railway(
             acknowledged=acknowledge_contract_vintage or confirm_contract_adoption,
             confirming=confirm_contract_adoption,
             project_path=project_path,
+            # Deploy installs nothing, so a recorded package step whose
+            # effective proof broke refuses here instead of passing silently.
+            check_recorded_package_proof=True,
         )
 
         click.echo("🚀 Deploying to Railway...")
@@ -339,30 +394,6 @@ def railway(
         # Step 0: Pre-flight checks
         click.echo("\n🔍 Running pre-flight checks...")
         _deploy_steps._check_uncommitted_changes_step()
-        # Record the confirmed adoption after the uncommitted-changes check, so
-        # the operator is not warned about a change this command just made, and
-        # under the admission lock so the write cannot overwrite a concurrent
-        # change.
-        if confirm_contract_adoption:
-            _verify_admitted_snapshot(project_path, snapshot, lock)
-            adoption = _contract_vintage.record_confirmed_adoption(
-                project_path,
-                operation="deploy",
-                lock=lock,
-                expected_state_bytes=snapshot[".quickscale/state.yml"],
-                verify_state_bytes=True,
-                verify_project=_verify_admission,
-                admitted=True,
-                admitted_state_bytes=snapshot[".quickscale/state.yml"],
-                legacy_config_bytes=snapshot.get(".quickscale/config.yml"),
-                legacy_hashes_bytes=snapshot.get(".quickscale/file_hashes.yml"),
-            )
-            if adoption.state is not None:
-                state = adoption.state
-            # Advance the expected bytes only from the write this invocation
-            # proved, never from a fresh disk read after return.
-            if adoption.written_state_bytes is not None:
-                snapshot[".quickscale/state.yml"] = adoption.written_state_bytes
         _deploy_steps._verify_railway_files_step()
         _deploy_steps._verify_dependencies_step()
         poetry_metadata = (
@@ -386,6 +417,36 @@ def railway(
             # The operator approved the one local repair; exactly the bytes the
             # step read back are the admitted output. Other edits stay refused.
             snapshot["poetry.lock"] = repaired_poetry_lock
+            _verify_package_proof_after_lock_repair(
+                state,
+                project_path,
+                acknowledged=acknowledge_contract_vintage or confirm_contract_adoption,
+                confirming=confirm_contract_adoption,
+            )
+        # Record the confirmed adoption after the lock repair and its proof
+        # recheck, so confirmation never records against the pre-repair lock,
+        # and under the admission lock so the write cannot overwrite a
+        # concurrent change.
+        if confirm_contract_adoption:
+            _verify_admitted_snapshot(project_path, snapshot, lock)
+            adoption = _contract_vintage.record_confirmed_adoption(
+                project_path,
+                operation="deploy",
+                lock=lock,
+                expected_state_bytes=snapshot[".quickscale/state.yml"],
+                verify_state_bytes=True,
+                verify_project=_verify_admission,
+                admitted=True,
+                admitted_state_bytes=snapshot[".quickscale/state.yml"],
+                legacy_config_bytes=snapshot.get(".quickscale/config.yml"),
+                legacy_hashes_bytes=snapshot.get(".quickscale/file_hashes.yml"),
+            )
+            if adoption.state is not None:
+                state = adoption.state
+            # Advance the expected bytes only from the write this invocation
+            # proved, never from a fresh disk read after return.
+            if adoption.written_state_bytes is not None:
+                snapshot[".quickscale/state.yml"] = adoption.written_state_bytes
 
         # A stale preflight must not reach the first Railway call: a changed
         # input or a lost lock acquisition refuses here.

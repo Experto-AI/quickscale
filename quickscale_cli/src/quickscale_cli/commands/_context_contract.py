@@ -58,6 +58,36 @@ def dependency_sync_pending(
     return _dependency_sync_pending(delta_has_changes, recovery_ledger)
 
 
+def package_install_pending(
+    project_path: Path,
+    *,
+    delta_has_changes: bool,
+    has_pending_recovery: bool,
+    discard_recovery: bool = False,
+) -> bool:
+    """Return whether this apply invocation will run the lock/install step.
+
+    The install step (``post-generation dependency and migration setup``)
+    follows module dependency-entry sync, so a recovery resuming at or
+    before it will still refresh the lock and install the declared pins;
+    a resume past it will not.
+    """
+    if has_pending_recovery is not True:
+        return bool(delta_has_changes)
+    try:
+        recovery_ledger = _state._load_apply_recovery_ledger(project_path)
+    except _state_schema.StateError:
+        return False
+    if recovery_ledger is None:
+        return bool(delta_has_changes)
+    if discard_recovery is True:
+        return True
+    first_step = _apply.resolve_resume_step(recovery_ledger.resume_checkpoint)
+    return _apply.step_index(first_step.step_id) <= _apply.step_index(
+        "post-generation dependency and migration setup"
+    )
+
+
 def apply_pending_dependencies(
     project_path: Path,
     *,
@@ -165,4 +195,11 @@ def _enforce_apply_contract_vintage_preflight(
         writes_managed_files=True,
         records_verified_steps=True,
         pending_dependencies=pending_dependencies,
+        package_sync_pending=package_install_pending(
+            output_path,
+            delta_has_changes=delta.has_changes,
+            has_pending_recovery=recovery_ledger is not None,
+            discard_recovery=discard_recovery,
+        ),
+        check_recorded_package_proof=True,
     )
