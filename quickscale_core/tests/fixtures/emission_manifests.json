@@ -1,5 +1,6 @@
 {
   "_provenance": {
+    "version-stamp-refresh-0.91": "Regenerated 2026-12-16 — VERSION is 0.91.0, so generated pyproject.toml carries the >=0.91.0,<0.92.0 lockstep pins and frontend/src/quickscaleUi.css is stamped QuickScale UI kit v0.91.0. 2 fixture hashes updated per variant: pyproject.toml, frontend/src/quickscaleUi.css. All unrelated paths, hashes, and modes remain authoritative.",
     "release-action-pin-refresh": "Regenerated 2026-12-09 \u2014 the generated CI workflow pins actions/setup-node v7.2.0 (was v7.1.0), matching the repository workflows refreshed for the 0.90.0 release candidate. 1 fixture hash updated per variant: .github/workflows/ci.yml. All unrelated paths, hashes, and modes remain authoritative.",
     "prod-local-rehearsal": "Regenerated 2026-12-07 \u2014 the generated Makefile gains the prod-local target, which builds the production image and runs the pre-deploy and serving steps against a disposable database on the Compose db service with a rehearsal-only runtime role and positive database/role ownership markers, refuses the development database name and role, and requires a direct HTTP 200; the generated .env.example documents the .env.prod.local overrides. 2 fixture hashes updated per variant: Makefile, .env.example. All unrelated paths, hashes, and modes remain authoritative.",
     "generated-lint-contract": "Regenerated 2026-12-05 \u2014 the generated project's Ruff configuration and pre-commit hooks exclude the apply-managed settings/modules.py and urls_modules.py, and scripts/lint.sh keeps the --backend alias while rejecting unknown or empty arguments. 3 fixture hashes updated per variant: .pre-commit-config.yaml, pyproject.toml, scripts/lint.sh. All unrelated paths, hashes, and modes remain authoritative.",
@@ -362,7 +363,7 @@
     },
     "frontend/src/quickscaleUi.css": {
       "mode": "644",
-      "sha256": "5e82b2b524cdd8ccdbf81ac016dd0f02219015de390bd4f811e0ecb0671eab5a"
+      "sha256": "9c3f49bf786c99e0d22c03473e4bfc791903cec9ae503d11967236bb01bb4a89"
     },
     "frontend/src/test/islands.test.tsx": {
       "mode": "644",
@@ -402,7 +403,7 @@
     },
     "pyproject.toml": {
       "mode": "644",
-      "sha256": "29479763f3504b4c8e56ff1974242c20171ae428462f7a00ed49dfad70939a41"
+      "sha256": "9eab418f0e1560dbb49af919885f76fec2053e226c9b2060f590de6131b23193"
     },
     "quickscale-operations.md": {
       "mode": "644",
@@ -720,7 +721,7 @@
     },
     "frontend/src/quickscaleUi.css": {
       "mode": "644",
-      "sha256": "5e82b2b524cdd8ccdbf81ac016dd0f02219015de390bd4f811e0ecb0671eab5a"
+      "sha256": "9c3f49bf786c99e0d22c03473e4bfc791903cec9ae503d11967236bb01bb4a89"
     },
     "frontend/src/test/islands.test.tsx": {
       "mode": "644",
@@ -760,7 +761,7 @@
     },
     "pyproject.toml": {
       "mode": "644",
-      "sha256": "29479763f3504b4c8e56ff1974242c20171ae428462f7a00ed49dfad70939a41"
+      "sha256": "9eab418f0e1560dbb49af919885f76fec2053e226c9b2060f590de6131b23193"
     },
     "quickscale-operations.md": {
       "mode": "644",
@@ -1082,7 +1083,7 @@
     },
     "frontend/src/quickscaleUi.css": {
       "mode": "644",
-      "sha256": "5e82b2b524cdd8ccdbf81ac016dd0f02219015de390bd4f811e0ecb0671eab5a"
+      "sha256": "9c3f49bf786c99e0d22c03473e4bfc791903cec9ae503d11967236bb01bb4a89"
     },
     "frontend/src/test/islands.test.tsx": {
       "mode": "644",
@@ -1122,7 +1123,7 @@
     },
     "pyproject.toml": {
       "mode": "644",
-      "sha256": "29479763f3504b4c8e56ff1974242c20171ae428462f7a00ed49dfad70939a41"
+      "sha256": "9eab418f0e1560dbb49af919885f76fec2053e226c9b2060f590de6131b23193"
     },
     "quickscale-operations.md": {
       "mode": "644",

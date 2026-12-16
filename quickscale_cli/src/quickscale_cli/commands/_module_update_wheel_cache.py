@@ -115,13 +115,7 @@ def _unreproduced_journal_wheels(project_path: Path, journal: Any) -> list[str]:
     from quickscale_cli.commands._module_update_ownership import _commit_path_digest
     from quickscale_cli.utils._dependency_io import _resolve_wheelhouse_dir
 
-    recorded: dict[str, set[str]] = {}
-    for relative, digests in (getattr(journal, "outputs", {}) or {}).items():
-        recorded.setdefault(relative, set()).update(digests)
-    publications = getattr(journal, "publications", {}) or {}
-    publications_recorded = getattr(journal, "publications_recorded", False)
-    for relative, digest in (getattr(journal, "intents", {}) or {}).items():
-        recorded.setdefault(relative, set()).add(digest)
+    recorded, publications, publications_recorded = _journal_wheel_records(journal)
     wheelhouse = _resolve_wheelhouse_dir()
     missing: list[str] = []
     for relative in sorted(recorded):
@@ -149,22 +143,42 @@ def _unreproduced_journal_wheels(project_path: Path, journal: Any) -> list[str]:
             if candidate is not None and candidate.is_file()
             else None
         )
-        if live_digest == baseline:
-            # The baseline bytes are themselves authoritative; an exact
-            # wheelhouse copy reproduces them even when an older journal
-            # recorded no ownership entry for the live digest.
-            reproduced = (
-                candidate_digest is not None and candidate_digest == live_digest
-            )
-        else:
-            reproduced = (
-                live_digest in recorded[relative]
-                and candidate_digest is not None
-                and candidate_digest == live_digest
-            )
-        if not reproduced:
+        if not _wheel_is_reproduced(
+            live_digest, baseline, candidate_digest, recorded[relative]
+        ):
             missing.append(relative)
     return missing
+
+
+def _journal_wheel_records(
+    journal: Any,
+) -> tuple[dict[str, set[str]], dict[str, Any], bool]:
+    """Return the journal's recorded digests, publications and receipt flag."""
+    recorded: dict[str, set[str]] = {}
+    for relative, digests in (getattr(journal, "outputs", {}) or {}).items():
+        recorded.setdefault(relative, set()).update(digests)
+    publications = getattr(journal, "publications", {}) or {}
+    publications_recorded = getattr(journal, "publications_recorded", False)
+    for relative, digest in (getattr(journal, "intents", {}) or {}).items():
+        recorded.setdefault(relative, set()).add(digest)
+    return recorded, publications, publications_recorded
+
+
+def _wheel_is_reproduced(
+    live_digest: str,
+    baseline: str,
+    candidate_digest: str | None,
+    recorded_digests: set[str],
+) -> bool:
+    """Return whether the wheelhouse candidate exactly reproduces *live_digest*.
+
+    Baseline bytes are themselves authoritative, so an exact wheelhouse copy
+    reproduces them even when an older journal recorded no ownership entry
+    for the live digest; any other live digest must also be recorded.
+    """
+    if candidate_digest is None or candidate_digest != live_digest:
+        return False
+    return live_digest == baseline or live_digest in recorded_digests
 
 
 def _journal_wheel_refusal(project_path: Path, journal: Any) -> str | None:

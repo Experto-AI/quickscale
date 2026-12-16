@@ -623,13 +623,11 @@ def test_duplicate_record_keys_are_refused(tmp_path: Path) -> None:
     """A duplicated phase key cannot silently select the later value."""
     store = tmp_path / ".quickscale" / "remove-recovery"
     store.mkdir(parents=True)
-    (store / "record.yml").write_text(
-        "version: '1'\n"
-        "id: " + "a" * 32 + "\n"
-        "module: auth\n"
-        "phase: mutating\n"
-        "phase: committed\n"
-    )
+    # The payload is otherwise valid, so only duplicate-key refusal (not a
+    # later schema failure) can reject it: silently accepting the duplicate
+    # would load the record with the second phase value.
+    valid = yaml.safe_dump(_record_payload(), sort_keys=False)
+    (store / "record.yml").write_text(valid + "phase: committed\n")
 
     with pytest.raises(_remove_recovery.RemovalRecoveryError):
         _remove_recovery.load_record(tmp_path)
