@@ -237,13 +237,13 @@ Track 1: — ► — ► SA571 → SA630 … QST19
 Track 2: — ► — ► SA631 → SA617 … SA628
 Track 3: — ► — ► SA523 → SA525 … SA447
 Track 4: — ► — ► SA574 → SA616 … SA629
-Next ready work: SA631 (Track 2)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA571 | in progress in `quickscale-wt-track1` (7 commits ahead) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
-| 2 | SA631 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 1 | SA571 | in progress in `quickscale-wt-track1` (9 commits ahead) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
+| 2 | SA631 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA523 | in progress in `quickscale-wt-track3` (1 commits ahead) | yes: resume note 28ae8e6f575799eb0b19324209f0030f7eab201b | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
 | 4 | SA574 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
@@ -349,6 +349,14 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   Define the proof from the declared version bounds, effective resolved lock entries, and
   installed distribution metadata for core and UI. Test a mismatch in each source and a missing
   distribution. An unsupported or incomplete install must leave current adoption proof unsatisfied.
+  **Progress** Checkpoint `b85c3597689a0cc8223bb318a6f7abe772bc6db4` on `wt-track1`, not merged,
+  green (focused controls pass; full gate shows only proven pre-existing base failures).
+  **Closure criteria** Independently review `be90a6932` (lock-absent-by-skip scoping at both
+  refusal boundaries, with the ordinary-missing-lock controls) on top of the clean-reviewed
+  `4610549fe568fb12eece4a08d6eab911a88e0ae3` delta; on a clean round, close this task
+  (collapsed body, schedule row out, SA630 dependency none, CHANGELOG line) and merge back.
+  **Resume** Read `git log -1 b85c3597689a0cc8223bb318a6f7abe772bc6db4` first. The next delivery
+  reviews `4610549fe568fb12eece4a08d6eab911a88e0ae3..HEAD` as one delta, checkpoint included.
 
 - [ ] **SA630 — Record a newly added module's adoption step at install. Tier 2-full, Track 1.**
   After release. **Problem** (measured 2026-12-15 on carau-web, a 0.90 project with no modules):
@@ -990,6 +998,9 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - A lock-free `DatabaseCache` lookup can still trigger Django's read-side cleanup of an expired legacy cache row after upgrade and delete a fresh replacement written under that key, costing one cache hit (never withdrawn data); user triage 2026-12-15 accepted this outside SA540's closure criteria. (found in SA540)
 - The missing-table cache fallbacks in `list_published_social_links` and `list_published_social_embeds` classify a genuinely missing relation inside the partition-lock transaction without rolling back to a savepoint first, so a public builder called inside an outer `org_scope()` transaction raises `InternalError` on savepoint release instead of returning an empty payload; this predates SA540. (found in SA540)
 - The restore claim conflict message can report "currently being restored" for a retryable state change; add a validation-between-read-and-update control if this path is revisited. (found in SA523)
+- The shipped contract declaration's header prose still describes package proof by the declared
+  pin floor; the version-keyed declaration rewrite should restate it as the effective lockstep
+  pin state (declared bounds, resolved lock, installed distributions). (found in SA571)
 
 **Additional activation watches.** Promote automated restore fencing only through the writer
 authority fencing watch, with successful archive, migration and replay drills and separate
