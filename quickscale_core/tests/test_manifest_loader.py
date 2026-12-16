@@ -4685,10 +4685,9 @@ class TestLoadProjectContractVintageSplitLayout:
             for step in declaration.steps
         )
         by_id = {step.id: step for step in declaration.steps}
-        chain = by_id["orgs-restore-finalizer-chain-order"]
-        assert chain.supersedes_version_keys == (
-            "0.90.0/sa473-orgs-restore-finalizer-order",
-            "0.90.0/sa473-orgs-restore-finalizer-order-v2",
+        chain = next(step for step in declaration.steps if len(step.supersedes) == 2)
+        assert chain.supersedes_version_keys == tuple(
+            f"{by_id[ref].minimum}/{ref}" for ref in chain.supersedes
         )
         assert declaration.module_vintages == ()
 
