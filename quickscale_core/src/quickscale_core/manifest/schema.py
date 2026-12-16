@@ -139,11 +139,22 @@ class ContractVintage:
             key) and any present id that is not a non-empty string.  The
             step is satisfied only while the id is recorded in the
             project's ``adopted_contract_steps``.
+        module: The module that declares this vintage, set only on the
+            module entries the project-contract loader exposes from a
+            split release file.  A manifest's own parsed vintage leaves
+            it ``None``: the manifest is its own module context.
+        version_key: The version-keyed identity
+            ``<release>/<module>/<id>`` the loader derives for an
+            exposed module entry.  Empty on a manifest-parsed vintage,
+            whose legacy ``id`` remains its only identity until slice
+            C records version keys.
     """
 
     minimum: str
     manual_adoption_steps: list[str] = field(default_factory=list)
     id: str | None = None
+    module: str | None = None
+    version_key: str = ""
 
 
 @dataclass(frozen=True)
@@ -328,6 +339,22 @@ class ProjectContractStep:
             predicates.  The replaced steps keep their declarations and
             recorded ids stay readable; at or after the direct-upgrade floor
             they no longer appear behind, pend for recording, or re-verify.
+        supersedes_version_keys: The resolved version keys of the steps in
+            ``supersedes``, in the same order.  Each authored entry resolves
+            first by exact version key, then by a legacy name unique across
+            the declaration; the authored values in ``supersedes`` stay
+            byte-identical for existing readers.
+        order: The step's position in the declaration's loaded order.
+            The inline legacy layout synthesizes it from file position and
+            the split layout requires each step to declare it; consumers
+            that render or record steps in order keep today's order under
+            either layout.  ``None`` only on a directly constructed step
+            the loader never parsed.
+        version_key: The version-keyed identity ``<release>/<id>`` the
+            loader derives from the step's release (its ``minimum``, which
+            the split layout also requires to equal its file's release).
+            Empty only on a directly constructed step; ``id`` stays the
+            legacy identity every current reader records and compares.
     """
 
     id: str
@@ -338,6 +365,9 @@ class ProjectContractStep:
     content_check: ContractContentCheck | None = None
     package_minimum: str | None = None
     supersedes: tuple[str, ...] = ()
+    supersedes_version_keys: tuple[str, ...] = ()
+    order: int | None = None
+    version_key: str = ""
 
 
 @dataclass
@@ -362,11 +392,19 @@ class ProjectContractVintage:
             predicates for a project at or after it, while their
             declarations stay in ``steps`` so recorded history remains
             readable.
+        module_vintages: Module contract-vintage entries exposed from a
+            split declaration's release files, sorted by (release,
+            module).  They keep their manifest semantics under their
+            module tag and never become project steps; empty for the
+            inline legacy layout (and until module folding lands), where
+            each module manifest's own ``contract_vintage`` block stays
+            the module-vintage source.
     """
 
     steps: list[ProjectContractStep] = field(default_factory=list)
     railway: RailwayServiceSettings | None = None
     direct_upgrade_floor: str | None = None
+    module_vintages: tuple[ContractVintage, ...] = ()
 
 
 @dataclass

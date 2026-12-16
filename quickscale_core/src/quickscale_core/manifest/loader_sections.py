@@ -24,6 +24,10 @@ from quickscale_core.manifest._loader_contract_checks import (
 from quickscale_core.manifest.loader_railway import (
     _parse_railway_service_settings,
 )
+from quickscale_core.manifest.loader_contract_steps import (
+    _parse_direct_upgrade_floor,
+    _validate_supersession,
+)
 from quickscale_core.manifest.schema import (
     CONTRACT_STEP_CLASSES,
     MANAGED_FILE_ROOT_PREFIX,
@@ -33,7 +37,6 @@ from quickscale_core.manifest.schema import (
     ModuleOperations,
     ProjectContractStep,
     ProjectContractVintage,
-    parse_version_tuple,
 )
 
 
@@ -708,53 +711,20 @@ def _parse_project_contract_vintage(data: dict[str, Any]) -> ProjectContractVint
             raise ManifestError(f"'{label}.id' duplicates {step_id!r}")
         seen_ids.add(step_id)
 
-        steps.append(_parse_project_contract_step_body(raw_step, label, step_id))
+        step = _parse_project_contract_step_body(raw_step, label, step_id)
+        # The inline legacy layout synthesizes order from file position,
+        # exactly as it parsed before the split layout existed; a stray
+        # authored order is inert data here, never a refusal.
+        step.order = i
+        step.version_key = f"{step.minimum}/{step.id}"
+        steps.append(step)
 
     _validate_supersession(steps)
 
-    floor_raw = data.get("direct_upgrade_floor")
-    direct_upgrade_floor = (
-        _validate_declared_minimum(floor_raw, "'direct_upgrade_floor'")
-        if "direct_upgrade_floor" in data
-        else None
-    )
+    direct_upgrade_floor = _parse_direct_upgrade_floor(data)
 
     return ProjectContractVintage(
         steps=steps,
         railway=_parse_railway_service_settings(data),
         direct_upgrade_floor=direct_upgrade_floor,
     )
-
-
-def _validate_supersession(steps: list[ProjectContractStep]) -> None:
-    """Refuse a supersession that names no step, itself, a newer step, or cycles."""
-    by_id = {step.id: step for step in steps}
-    superseded_by: dict[str, str] = {}
-    for step in steps:
-        for target_id in step.supersedes:
-            if target_id == step.id:
-                raise ManifestError(f"step {step.id!r} cannot supersede itself")
-            target = by_id.get(target_id)
-            if target is None:
-                raise ManifestError(
-                    f"step {step.id!r} supersedes unknown step {target_id!r}"
-                )
-            if target_id in superseded_by:
-                raise ManifestError(
-                    f"step {target_id!r} is superseded by both "
-                    f"{superseded_by[target_id]!r} and {step.id!r}"
-                )
-            if parse_version_tuple(step.minimum) < parse_version_tuple(target.minimum):
-                raise ManifestError(
-                    f"step {step.id!r} supersedes {target_id!r} before its "
-                    f"minimum {target.minimum!r}"
-                )
-            superseded_by[target_id] = step.id
-    for target_id in superseded_by:
-        seen: set[str] = set()
-        current = target_id
-        while current in superseded_by:
-            if current in seen:
-                raise ManifestError(f"supersession cycle includes {current!r}")
-            seen.add(current)
-            current = superseded_by[current]

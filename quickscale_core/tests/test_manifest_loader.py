@@ -2,9 +2,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+import yaml
 
 from quickscale_core.contracts.module_options import STRIPE_API_VERSION
 from quickscale_core.manifest.loader import (
+    PROJECT_CONTRACT_DECLARATION_PATH,
     ManifestError,
     load_manifest,
     load_manifest_from_path,
@@ -4569,3 +4571,453 @@ def test_project_contract_malformed_supersession_fails_closed(
 
     with pytest.raises(ManifestError, match=match):
         load_project_contract_vintage(declaration_path)
+
+
+class TestLoadProjectContractVintageSplitLayout:
+    """A0 dual-path controls: split release files load as today's steps.
+
+    The shipped declaration still loads through the inline legacy path;
+    a synthetic split layout (index plus ``contract_steps/<release>.yml``
+    files) must produce the identical ordered step list, with module
+    entries exposed additively after the project steps.
+    """
+
+    def _write_split(
+        self,
+        tmp_path: Path,
+        files: dict[str, str],
+        *,
+        index_body: str = "direct_upgrade_floor: '0.90.0'\n",
+    ) -> Path:
+        declaration_path = tmp_path / "project_contract.yml"
+        declaration_path.write_text(index_body, encoding="utf-8")
+        steps_dir = tmp_path / "contract_steps"
+        steps_dir.mkdir()
+        for release, body in files.items():
+            (steps_dir / f"{release}.yml").write_text(body, encoding="utf-8")
+        return declaration_path
+
+    def _informational_step(
+        self, step_id: str, *, order: int, minimum: str, extra: str = ""
+    ) -> str:
+        return (
+            f"  - id: {step_id}\n"
+            f"    order: {order}\n"
+            "    class: informational\n"
+            f"    minimum: '{minimum}'\n"
+            f"    title: {step_id}\n"
+            f"    adoption_steps: [{step_id}]\n"
+            f"{extra}"
+        )
+
+    def test_shipped_declaration_carries_order_and_version_keys(self) -> None:
+        """The legacy path synthesizes order and derives version keys."""
+        declaration = load_project_contract_vintage()
+
+        assert [step.order for step in declaration.steps] == list(
+            range(len(declaration.steps))
+        )
+        assert all(
+            step.version_key == f"{step.minimum}/{step.id}"
+            for step in declaration.steps
+        )
+        by_id = {step.id: step for step in declaration.steps}
+        chain = by_id["orgs-restore-finalizer-chain-order"]
+        assert chain.supersedes_version_keys == (
+            "0.90.0/sa473-orgs-restore-finalizer-order",
+            "0.90.0/sa473-orgs-restore-finalizer-order-v2",
+        )
+        assert declaration.module_vintages == ()
+
+    def _write_shipped_split(
+        self, tmp_path: Path, *, tamper_title: bool = False
+    ) -> Path:
+        """Regroup the shipped declaration into synthetic release files."""
+        shipped = yaml.safe_load(
+            PROJECT_CONTRACT_DECLARATION_PATH.read_text(encoding="utf-8")
+        )
+        index = {key: value for key, value in shipped.items() if key != "steps"}
+        by_release: dict[str, list[dict]] = {}
+        for position, step in enumerate(shipped["steps"]):
+            entry = {**step, "order": position}
+            if tamper_title and position == 0:
+                entry["title"] = f"{entry['title']} tampered"
+            by_release.setdefault(str(step["minimum"]), []).append(entry)
+        files = {
+            release: yaml.safe_dump({"steps": entries}, sort_keys=False)
+            for release, entries in by_release.items()
+        }
+        return self._write_split(
+            tmp_path,
+            files,
+            index_body=yaml.safe_dump(index, sort_keys=False),
+        )
+
+    def test_split_layout_matches_the_shipped_declaration(self, tmp_path: Path) -> None:
+        """Shipped steps regrouped by release load identically, index included."""
+        shipped = load_project_contract_vintage()
+        split = load_project_contract_vintage(self._write_shipped_split(tmp_path))
+
+        assert split.steps == shipped.steps
+        assert split.direct_upgrade_floor == shipped.direct_upgrade_floor
+        assert split.railway == shipped.railway
+
+    def test_split_layout_detects_a_tampered_shipped_step(self, tmp_path: Path) -> None:
+        """A changed step body breaks shipped parity (the digest control)."""
+        shipped = load_project_contract_vintage()
+        split = load_project_contract_vintage(
+            self._write_shipped_split(tmp_path, tamper_title=True)
+        )
+
+        assert split.steps != shipped.steps
+        assert [step.id for step in split.steps] == [step.id for step in shipped.steps]
+
+    def test_split_layout_matches_its_inline_twin(self, tmp_path: Path) -> None:
+        """Release-grouped storage loads in the inline layout's exact order."""
+        gamma = (
+            "    class: manual\n"
+            "    supersedes: [alpha-step]\n"
+            "    content_check: {path: Makefile, contains: g}\n"
+        )
+        split_path = self._write_split(
+            tmp_path,
+            {
+                "0.87.0": (
+                    "module_steps:\n"
+                    "  - module: backups\n"
+                    "    id: backups-vintage-step\n"
+                    "    manual_adoption_steps: [do backups thing]\n"
+                ),
+                "0.89.0": (
+                    "steps:\n"
+                    + self._informational_step("alpha-step", order=0, minimum="0.89.0")
+                ),
+                "0.90.0": (
+                    "steps:\n"
+                    + self._informational_step("beta-step", order=2, minimum="0.90.0")
+                    + "module_steps:\n"
+                    "  - module: orgs\n"
+                    "    id: orgs-vintage-step\n"
+                    "    minimum: '0.90.0'\n"
+                    "    manual_adoption_steps: [do orgs thing]\n"
+                ),
+                "0.91.0": (
+                    "steps:\n"
+                    "  - id: gamma-step\n"
+                    "    order: 1\n" + gamma + "    minimum: '0.91.0'\n"
+                    "    title: gamma-step\n"
+                    "    adoption_steps: [gamma-step]\n"
+                ),
+            },
+        )
+        inline_path = tmp_path / "inline" / "project_contract.yml"
+        inline_path.parent.mkdir()
+        inline_path.write_text(
+            "direct_upgrade_floor: '0.90.0'\n"
+            "steps:\n"
+            + self._informational_step("alpha-step", order=0, minimum="0.89.0")
+            + "  - id: gamma-step\n"
+            "    class: manual\n"
+            "    minimum: '0.91.0'\n"
+            "    supersedes: [alpha-step]\n"
+            "    title: gamma-step\n"
+            "    adoption_steps: [gamma-step]\n"
+            "    content_check: {path: Makefile, contains: g}\n"
+            + self._informational_step("beta-step", order=2, minimum="0.90.0"),
+            encoding="utf-8",
+        )
+
+        split = load_project_contract_vintage(split_path)
+        inline = load_project_contract_vintage(inline_path)
+
+        assert split.steps == inline.steps
+        assert [step.id for step in split.steps] == [
+            "alpha-step",
+            "gamma-step",
+            "beta-step",
+        ]
+        assert split.direct_upgrade_floor == inline.direct_upgrade_floor == "0.90.0"
+        assert [
+            (vintage.module, vintage.id, vintage.minimum, vintage.version_key)
+            for vintage in split.module_vintages
+        ] == [
+            (
+                "backups",
+                "backups-vintage-step",
+                "0.87.0",
+                "0.87.0/backups/backups-vintage-step",
+            ),
+            (
+                "orgs",
+                "orgs-vintage-step",
+                "0.90.0",
+                "0.90.0/orgs/orgs-vintage-step",
+            ),
+        ]
+        assert inline.module_vintages == ()
+
+    def test_split_supersedes_resolves_version_key_and_alias(
+        self, tmp_path: Path
+    ) -> None:
+        """Authored spellings stay; resolved keys follow the alias rules."""
+        declaration_path = self._write_split(
+            tmp_path,
+            {
+                "0.89.0": "steps:\n"
+                + self._informational_step("alpha-step", order=0, minimum="0.89.0"),
+                "0.90.0": "steps:\n"
+                + self._informational_step("beta-step", order=1, minimum="0.90.0"),
+                "0.91.0": "steps:\n"
+                + self._informational_step(
+                    "gamma-step",
+                    order=2,
+                    minimum="0.91.0",
+                    extra="    supersedes: [alpha-step, '0.90.0/beta-step']\n",
+                ),
+            },
+        )
+
+        declaration = load_project_contract_vintage(declaration_path)
+
+        gamma = {step.id: step for step in declaration.steps}["gamma-step"]
+        assert gamma.supersedes == ("alpha-step", "0.90.0/beta-step")
+        assert gamma.supersedes_version_keys == (
+            "0.89.0/alpha-step",
+            "0.90.0/beta-step",
+        )
+
+    @pytest.mark.parametrize(
+        ("files", "match"),
+        [
+            (
+                {
+                    "0.90.0": "steps:\n"
+                    "  - id: no-order-step\n"
+                    "    class: informational\n"
+                    "    minimum: '0.90.0'\n"
+                    "    title: t\n"
+                    "    adoption_steps: [s]\n"
+                },
+                "order.*required",
+            ),
+            (
+                {
+                    "0.89.0": "steps:\n" + "  - id: alpha-step\n"
+                    "    order: true\n"
+                    "    class: informational\n"
+                    "    minimum: '0.89.0'\n"
+                    "    title: t\n"
+                    "    adoption_steps: [s]\n"
+                },
+                "non-negative integer",
+            ),
+            (
+                {
+                    "0.89.0": "steps:\n" + "  - id: alpha-step\n"
+                    "    order: 0\n"
+                    "    class: informational\n"
+                    "    minimum: '0.89.0'\n"
+                    "    title: t\n"
+                    "    adoption_steps: [s]\n",
+                    "0.90.0": "steps:\n" + "  - id: beta-step\n"
+                    "    order: 0\n"
+                    "    class: informational\n"
+                    "    minimum: '0.90.0'\n"
+                    "    title: t\n"
+                    "    adoption_steps: [s]\n",
+                },
+                "duplicates 0",
+            ),
+            (
+                {
+                    "0.89.0": "steps:\n" + "  - id: same-step\n"
+                    "    order: 0\n"
+                    "    class: informational\n"
+                    "    minimum: '0.89.0'\n"
+                    "    title: t\n"
+                    "    adoption_steps: [s]\n",
+                    "0.90.0": "steps:\n" + "  - id: same-step\n"
+                    "    order: 1\n"
+                    "    class: informational\n"
+                    "    minimum: '0.90.0'\n"
+                    "    title: t\n"
+                    "    adoption_steps: [s]\n",
+                },
+                "duplicates 'same-step'",
+            ),
+            (
+                {
+                    "0.90.0": "steps:\n" + "  - id: alpha-step\n"
+                    "    order: 0\n"
+                    "    class: informational\n"
+                    "    minimum: '0.89.0'\n"
+                    "    title: t\n"
+                    "    adoption_steps: [s]\n"
+                },
+                "must equal its release file release",
+            ),
+            (
+                {
+                    "0.90": "steps:\n" + "  - id: alpha-step\n"
+                    "    order: 0\n"
+                    "    class: informational\n"
+                    "    minimum: '0.90'\n"
+                    "    title: t\n"
+                    "    adoption_steps: [s]\n"
+                },
+                "canonical",
+            ),
+            (
+                {
+                    "0.89.0": "steps:\n" + "  - id: alpha-step\n"
+                    "    order: 0\n"
+                    "    class: informational\n"
+                    "    minimum: '0.89.0'\n"
+                    "    title: t\n"
+                    "    adoption_steps: [s]\n"
+                    "module_steps:\n"
+                    "  - module: orgs\n"
+                    "    id: orgs-vintage-step\n"
+                    "    manual_adoption_steps: [x]\n",
+                    "0.90.0": "module_steps:\n"
+                    "  - module: orgs\n"
+                    "    id: orgs-vintage-step\n"
+                    "    manual_adoption_steps: [y]\n",
+                },
+                "duplicates module vintage",
+            ),
+            (
+                {
+                    "0.89.0": "steps:\n" + "  - id: alpha-step\n"
+                    "    order: 1\n"
+                    "    class: informational\n"
+                    "    minimum: '0.89.0'\n"
+                    "    title: t\n"
+                    "    adoption_steps: [s]\n",
+                    "0.91.0": "steps:\n" + "  - id: gamma-step\n"
+                    "    order: 2\n"
+                    "    class: informational\n"
+                    "    minimum: '0.91.0'\n"
+                    "    supersedes: [alpha-step, '0.89.0/alpha-step']\n"
+                    "    title: t\n"
+                    "    adoption_steps: [s]\n",
+                },
+                "repeats",
+            ),
+            (
+                {
+                    "0.90.0": "steps:\n" + "  - id: orgs/boundary\n"
+                    "    order: 0\n"
+                    "    class: informational\n"
+                    "    minimum: '0.90.0'\n"
+                    "    title: t\n"
+                    "    adoption_steps: [s]\n"
+                    "module_steps:\n"
+                    "  - module: orgs\n"
+                    "    id: boundary\n"
+                    "    manual_adoption_steps: [x]\n"
+                },
+                "duplicate version key",
+            ),
+            (
+                {
+                    "0.90.0": "steps:\n" + "  - id: alpha-step\n"
+                    "    order: 0\n"
+                    "    class: informational\n"
+                    "    minimum: '0.90.0'\n"
+                    "    title: t\n"
+                    "    adoption_steps: [s]\n"
+                    "module_steps:\n"
+                    "  - module: orgs\n"
+                    "    id: sub/boundary\n"
+                    "    manual_adoption_steps: [x]\n"
+                    "  - module: orgs/sub\n"
+                    "    id: boundary\n"
+                    "    manual_adoption_steps: [y]\n"
+                },
+                "duplicate version key",
+            ),
+            (
+                {
+                    "0.89.0": "module_steps:\n"
+                    "  - module: orgs\n"
+                    "    id: shared\n"
+                    "    manual_adoption_steps: [x]\n",
+                    "0.90.0": "steps:\n" + "  - id: shared\n"
+                    "    order: 0\n"
+                    "    class: informational\n"
+                    "    minimum: '0.90.0'\n"
+                    "    title: t\n"
+                    "    adoption_steps: [s]\n",
+                },
+                "duplicate legacy id",
+            ),
+            (
+                {
+                    "0.89.0": "steps:\n" + "  - id: alpha-step\n"
+                    "    order: 0\n"
+                    "    class: informational\n"
+                    "    minimum: '0.89.0'\n"
+                    "    title: t\n"
+                    "    adoption_steps: [s]\n"
+                    "module_steps:\n"
+                    "  - module: orgs\n"
+                    "    id: shared\n"
+                    "    manual_adoption_steps: [x]\n",
+                    "0.90.0": "module_steps:\n"
+                    "  - module: billing\n"
+                    "    id: shared\n"
+                    "    manual_adoption_steps: [y]\n",
+                },
+                "duplicate legacy id",
+            ),
+        ],
+    )
+    def test_malformed_split_layout_fails_closed(
+        self, tmp_path: Path, files: dict[str, str], match: str
+    ) -> None:
+        declaration_path = self._write_split(tmp_path, files)
+
+        with pytest.raises(ManifestError, match=match):
+            load_project_contract_vintage(declaration_path)
+
+    def test_split_index_without_release_files_fails_closed(
+        self, tmp_path: Path
+    ) -> None:
+        """An index with neither inline steps nor release files refuses."""
+        declaration_path = tmp_path / "project_contract.yml"
+        declaration_path.write_text(
+            "direct_upgrade_floor: '0.90.0'\n", encoding="utf-8"
+        )
+
+        with pytest.raises(ManifestError, match="contract_steps"):
+            load_project_contract_vintage(declaration_path)
+
+    def test_inline_layout_synthesizes_order_from_position(
+        self, tmp_path: Path
+    ) -> None:
+        """Legacy parsing is unchanged: a stray authored order is inert."""
+        declaration_path = tmp_path / "project_contract.yml"
+        declaration_path.write_text(
+            "steps:\n"
+            "  - id: sample-step\n"
+            "    order: 5\n"
+            "    class: informational\n"
+            "    minimum: '0.89.0'\n"
+            "    title: t\n"
+            "    adoption_steps: [s]\n"
+            "  - id: second-step\n"
+            "    class: informational\n"
+            "    minimum: '0.90.0'\n"
+            "    title: t\n"
+            "    adoption_steps: [s]\n",
+            encoding="utf-8",
+        )
+
+        declaration = load_project_contract_vintage(declaration_path)
+
+        assert [(step.id, step.order) for step in declaration.steps] == [
+            ("sample-step", 0),
+            ("second-step", 1),
+        ]
+        assert declaration.steps[0].version_key == "0.89.0/sample-step"

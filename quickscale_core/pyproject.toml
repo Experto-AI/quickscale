@@ -33,6 +33,7 @@ include = [
     # filtering from dropping them.
     { path = "src/quickscale_core/data/manifests/*/module.yml", format = ["sdist", "wheel"] },
     "src/quickscale_core/data/project_contract.yml",
+    "src/quickscale_core/data/contract_steps/*.yml",
 ]
 
 [tool.poetry.dependencies]

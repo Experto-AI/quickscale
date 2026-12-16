@@ -17,9 +17,15 @@ from unittest.mock import Mock
 
 import click
 import pytest
+import yaml
 from click.testing import CliRunner
 
-from quickscale_core.manifest import ProjectContractStep, parse_version_tuple
+from quickscale_core.manifest import (
+    PROJECT_CONTRACT_DECLARATION_PATH,
+    ProjectContractStep,
+    load_project_contract_vintage,
+    parse_version_tuple,
+)
 from quickscale_core.schema.state_schema import (
     ModuleState,
     ProjectState,
@@ -487,3 +493,64 @@ def test_shipped_superseded_ids_are_retired_in_the_active_window() -> None:
         "orgs-restore-finalizer-chain-order",
         "ui-kit-lockstep-adoption",
     } <= fresh_ids
+
+
+def test_split_shipped_declaration_matches_inline_cli_diagnostics(tmp_path) -> None:
+    """Regrouped shipped steps give the CLI reader identical pending output.
+
+    The split layout is derived from the unchanged shipped declaration:
+    steps grouped by ``minimum`` into release files with their shipped
+    order, the remaining declaration keys as the index.  Under identical
+    recorded states the legacy CLI diagnostics must match exactly,
+    including a recorded at-floor step reducing the behind list.
+    """
+    shipped_raw = yaml.safe_load(
+        PROJECT_CONTRACT_DECLARATION_PATH.read_text(encoding="utf-8")
+    )
+    index = {key: value for key, value in shipped_raw.items() if key != "steps"}
+    by_release: dict[str, list[dict]] = {}
+    for position, step in enumerate(shipped_raw["steps"]):
+        by_release.setdefault(str(step["minimum"]), []).append(
+            {**step, "order": position}
+        )
+    declaration_path = tmp_path / "project_contract.yml"
+    declaration_path.write_text(
+        yaml.safe_dump(index, sort_keys=False), encoding="utf-8"
+    )
+    steps_dir = tmp_path / "contract_steps"
+    steps_dir.mkdir()
+    for release, entries in by_release.items():
+        (steps_dir / f"{release}.yml").write_text(
+            yaml.safe_dump({"steps": entries}, sort_keys=False), encoding="utf-8"
+        )
+
+    inline = load_project_contract_vintage()
+    split = load_project_contract_vintage(declaration_path)
+    assert split.steps == inline.steps
+
+    floor = inline.direct_upgrade_floor
+    assert floor is not None
+    first_active = active_contract_steps(inline.steps, _FLOOR, floor)[0]
+    recorded_states = [
+        (None, ()),
+        ("0.89.0", ()),
+        (_FLOOR, ()),
+        (_FLOOR, (first_active.id,)),
+    ]
+    for project_contract, adopted in recorded_states:
+        inline_diagnostics = check_contract_vintage(
+            project_contract,
+            None,
+            project_steps=inline.steps,
+            adopted_steps=adopted,
+            direct_upgrade_floor=floor,
+        )
+        split_diagnostics = check_contract_vintage(
+            project_contract,
+            None,
+            project_steps=split.steps,
+            adopted_steps=adopted,
+            direct_upgrade_floor=split.direct_upgrade_floor,
+        )
+        assert split_diagnostics == inline_diagnostics
+        assert inline_diagnostics["project_steps_behind"]
