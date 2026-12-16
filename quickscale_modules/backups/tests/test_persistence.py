@@ -787,7 +787,7 @@ class TestPolicyProviderSettingsSnapshot:
     """settings_policy_snapshot behavior — the engine's settings-derived snapshot."""
 
     @override_settings(
-        QS_BACKUPS_RETENTION_DAYS="7",
+        QS_BACKUPS_RETENTION_DAYS=7,
         QS_BACKUPS_NAMING_PREFIX=" app ",
         QS_BACKUPS_TARGET_MODE="private_remote",
         QS_BACKUPS_LOCAL_DIRECTORY="backups",
@@ -800,11 +800,11 @@ class TestPolicyProviderSettingsSnapshot:
         QS_BACKUPS_AUTOMATION_ENABLED=True,
         QS_BACKUPS_SCHEDULE="schedule",
     )
-    def test_settings_snapshot_applies_module_settings_and_coercion(
+    def test_settings_snapshot_applies_module_settings_directly(
         self,
         policy_provider: _BackupPolicyPersistenceProvider,
     ) -> None:
-        """The provider builds the engine snapshot from backups' own settings."""
+        """Rule 42: the provider builds the engine snapshot from backups' own settings as-is."""
         result = policy_provider.settings_policy_snapshot()
 
         assert result.retention_days == 7
@@ -819,6 +819,35 @@ class TestPolicyProviderSettingsSnapshot:
         assert result.remote_secret_access_key_env_var == "SECRET"
         assert result.automation_enabled is True
         assert result.schedule == "schedule"
+        assert type(result.retention_days) is int
+        assert type(result.automation_enabled) is bool
+
+    @override_settings(
+        QS_BACKUPS_RETENTION_DAYS="7",
+        QS_BACKUPS_AUTOMATION_ENABLED="false",
+        QS_BACKUPS_NAMING_PREFIX=123,
+    )
+    def test_settings_snapshot_does_not_coerce_wrong_typed_values(
+        self,
+        policy_provider: _BackupPolicyPersistenceProvider,
+    ) -> None:
+        """Rule 42: startup validation refuses wrong types; the snapshot never coerces."""
+        result = policy_provider.settings_policy_snapshot()
+
+        assert result.retention_days == "7"
+        assert result.automation_enabled == "false"
+        assert result.naming_prefix == 123
+
+    def test_settings_snapshot_missing_setting_raises_attribute_error(
+        self,
+        policy_provider: _BackupPolicyPersistenceProvider,
+        settings: Any,
+    ) -> None:
+        """Rule 42: a missing declared setting raises instead of defaulting."""
+        del settings.QS_BACKUPS_RETENTION_DAYS
+
+        with pytest.raises(AttributeError):
+            policy_provider.settings_policy_snapshot()
 
     @override_settings(QS_BACKUPS_RETENTION_DAYS=45)
     def test_settings_snapshot_prefers_settings_over_persisted_row(

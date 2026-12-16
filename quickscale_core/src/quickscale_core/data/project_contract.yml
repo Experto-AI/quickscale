@@ -3116,3 +3116,60 @@ steps:
     title: "Adopt notifications provider retention while disabled"
     adoption_steps:
       - "Update the embedded notifications module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the generated settings keep the configured Resend `ANYMAIL` map while `QS_NOTIFICATIONS_ENABLED=False`, with `EMAIL_BACKEND` staying on the console backend, so a complete live provider profile (sending domain plus the manifest-validated sender and API-key reference) survives switching notifications off and back on; an incomplete or unconfigured profile emits no `ANYMAIL` map, and notification creation and queued dispatch still refuse to send while the module is disabled. The check reads the shipped notifications adapter, so a stale embedded copy leaves the step outstanding and does not itself prove a rendered settings file; after deploying, confirm `settings/modules.py` carries the `ANYMAIL` map for a configured profile while notifications is disabled and carries none for an unconfigured one. No data migration runs."
+  - id: analytics-settings-snapshot-direct-reads
+    class: manual
+    content_check:
+      requires_modules: [analytics]
+      targets:
+        - path: "modules/analytics/src/quickscale_modules_analytics/_settings.py"
+          contains: "enabled=settings.QS_ANALYTICS_ENABLED"
+    minimum: "0.91.0"
+    title: "Adopt analytics settings snapshot direct reads"
+    adoption_steps:
+      - "Update the embedded analytics module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the analytics settings snapshot reads each manifest-validated setting directly without scalar coercion, so the startup validation remains the one refusal for a wrong-typed value and a missing setting still fails at startup. The check reads the shipped analytics `_settings.py`, so a stale embedded copy leaves the step outstanding. No data migration runs."
+  - id: backups-policy-snapshot-direct-reads
+    class: manual
+    content_check:
+      requires_modules: [backups]
+      targets:
+        - path: "modules/backups/src/quickscale_modules_backups/_settings.py"
+          contains: "retention_days=settings.QS_BACKUPS_RETENTION_DAYS"
+    minimum: "0.91.0"
+    title: "Adopt backups policy snapshot direct reads"
+    adoption_steps:
+      - "Update the embedded backups module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the backups policy snapshot reads each manifest-validated setting directly without scalar coercion, so the startup validation remains the one refusal for a wrong-typed value and a missing setting still fails at startup. The check reads the shipped backups `_settings.py`, so a stale embedded copy leaves the step outstanding. No data migration runs."
+  - id: billing-settings-snapshot-direct-reads
+    class: manual
+    content_check:
+      requires_modules: [billing]
+      targets:
+        - path: "modules/billing/src/quickscale_modules_billing/_settings.py"
+          contains: "enabled=settings.QS_BILLING_ENABLED"
+    minimum: "0.91.0"
+    title: "Adopt billing settings snapshot direct reads"
+    adoption_steps:
+      - "Update the embedded billing module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the billing settings snapshot reads each manifest-validated setting directly without scalar coercion, so the startup validation remains the one refusal for a wrong-typed value and a missing setting still fails at startup. The check reads the shipped billing `_settings.py`, so a stale embedded copy leaves the step outstanding. No data migration runs."
+  - id: notifications-settings-snapshot-direct-reads
+    class: manual
+    content_check:
+      requires_modules: [notifications]
+      targets:
+        - path: "modules/notifications/src/quickscale_modules_notifications/_settings.py"
+          contains: "enabled=settings.QS_NOTIFICATIONS_ENABLED"
+    minimum: "0.91.0"
+    title: "Adopt notifications settings snapshot direct reads"
+    adoption_steps:
+      - "Update the embedded notifications module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the notifications settings snapshot reads each manifest-validated setting directly without scalar coercion, so the startup validation remains the one refusal for a wrong-typed value and a missing setting still fails at startup; Django's own `EMAIL_BACKEND` keeps its `str()` normalization because it is not manifest-validated. The check reads the shipped notifications `_settings.py`, so a stale embedded copy leaves the step outstanding. No data migration runs."
+  - id: notifications-zero-send-is-delivery-failure
+    class: manual
+    content_check:
+      requires_modules: [notifications]
+      targets:
+        - path: "modules/notifications/src/quickscale_modules_notifications/_delivery.py"
+          contains: "sent_count == 0"
+        - path: "modules/notifications/src/quickscale_modules_notifications/_delivery.py"
+          contains: "Email backend sent zero messages for this delivery."
+    minimum: "0.91.0"
+    title: "Adopt notifications zero-send delivery failure"
+    adoption_steps:
+      - "Update the embedded notifications module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: when the configured email backend reports zero sent messages, each affected delivery is marked failed with the zero-send reason (the message status follows all of its deliveries) instead of sent, while a successful send without a provider message id still marks sent and a disabled notifications service still refuses dispatch. The check reads the shipped notifications delivery module, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."

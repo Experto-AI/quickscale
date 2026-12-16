@@ -914,6 +914,112 @@ def test_settings_snapshot_location_controls() -> None:
     assert _violations(checker.rule_42_settings_snapshots, alias_allowed) == []
 
 
+def test_settings_snapshot_wrapped_read_controls() -> None:
+    """Rule 42: a snapshot factory reads validated settings directly, with no scalar coercion."""
+    module = _golden_module()
+    wrapped = _with_files(
+        module,
+        **{
+            "_settings.py": (
+                "from dataclasses import dataclass\n\n"
+                "from django.conf import settings\n\n\n"
+                "@dataclass(frozen=True)\n"
+                "class DemoSettingsSnapshot:\n"
+                "    enabled: bool\n"
+                "    retention_days: int\n"
+                "    backend: str\n"
+                "    allowed_tags: tuple[str, ...]\n\n"
+                "    @classmethod\n"
+                "    def from_settings(cls):\n"
+                "        return cls(\n"
+                "            enabled=bool(settings.QUICKSCALE_DEMO_ENABLED),\n"
+                "            retention_days=int(settings.QUICKSCALE_DEMO_API_RATE_LIMIT),\n"
+                "            backend=str(settings.QUICKSCALE_DEMO_BACKEND),\n"
+                "            allowed_tags=tuple(settings.QUICKSCALE_DEMO_ALLOWED_TAGS),\n"
+                "        )\n\n"
+                "    def resolve_backend(self) -> str:\n"
+                "        return str(settings.QUICKSCALE_DEMO_BACKEND).strip()\n"
+            ),
+        },
+    )
+    violations = _violations(checker.rule_42_settings_snapshots, wrapped)
+    for builtin in ("bool", "int", "str"):
+        assert any(
+            f"coerces a settings snapshot value with {builtin}()" in violation
+            for violation in violations
+        ), violations
+    assert not any("tuple()" in violation for violation in violations), violations
+    # The projected-secret accessor's strip() is not a snapshot factory read.
+    assert len(violations) == 3, violations
+
+    nested = _with_files(
+        module,
+        **{
+            "_settings.py": (
+                "from django.conf import settings\n\n\n"
+                "class DemoSettingsSnapshot:\n"
+                "    enabled: bool\n\n"
+                "    @classmethod\n"
+                "    def from_settings(cls):\n"
+                "        return cls(enabled=bool(str(settings.QUICKSCALE_DEMO_ENABLED)))\n"
+            ),
+        },
+    )
+    nested_violations = _violations(checker.rule_42_settings_snapshots, nested)
+    assert [
+        violation
+        for violation in nested_violations
+        if "coerces a settings snapshot value" in violation
+    ] == [
+        violation
+        for violation in nested_violations
+        if "coerces a settings snapshot value with bool()" in violation
+    ]
+    assert len(nested_violations) == 1, nested_violations
+
+    function_builder = _with_files(
+        module,
+        **{
+            "_settings.py": (
+                "from django.conf import settings\n\n\n"
+                "class DemoPolicySnapshot:\n"
+                "    retention_days: int\n\n\n"
+                "def demo_policy_snapshot():\n"
+                "    return DemoPolicySnapshot(\n"
+                "        retention_days=int(settings.QUICKSCALE_DEMO_API_RATE_LIMIT)\n"
+                "    )\n"
+            ),
+        },
+    )
+    assert any(
+        "coerces a settings snapshot value with int()" in violation
+        for violation in _violations(checker.rule_42_settings_snapshots, function_builder)
+    )
+
+    direct = _with_files(
+        module,
+        **{
+            "_settings.py": (
+                "from django.conf import settings\n\n\n"
+                "class DemoSettingsSnapshot:\n"
+                "    enabled: bool\n"
+                "    email_backend: str\n"
+                "    allowed_tags: tuple[str, ...]\n\n"
+                "    @classmethod\n"
+                "    def from_settings(cls):\n"
+                "        return cls(\n"
+                "            enabled=settings.QUICKSCALE_DEMO_ENABLED,\n"
+                # EMAIL_BACKEND is Django-owned, not manifest-declared, so it
+                # carries no validated-type guarantee and keeps str().
+                "            email_backend=str(settings.EMAIL_BACKEND),\n"
+                "            allowed_tags=tuple(settings.QUICKSCALE_DEMO_ALLOWED_TAGS),\n"
+                "        )\n"
+            ),
+        },
+    )
+    assert _violations(checker.rule_42_settings_snapshots, direct) == []
+
+
 def test_optional_sender_controls() -> None:
     module = _golden_module()
     assert _violations(checker.rule_43_optional_senders, module) == []
