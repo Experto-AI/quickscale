@@ -227,26 +227,26 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | — | SA630 → QST18 → QST19 → SA571 |
+| 1 | — | — | SA571 → SA630 → QST18 → QST19 |
 | 2 | — | — | SA631 → SA617 → SA618 → SA554 → SA576 → SA627 → SA628 |
 | 3 | — | — | SA523 → SA525 → SA524 → SA445 → SA457 → SA446 → SA447 |
 | 4 | — | — | SA557 → SA574 → SA616 → SA629 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► — ► SA630 → QST18 … SA571
+Track 1: — ► — ► SA571 → SA630 … QST19
 Track 2: — ► — ► SA631 → SA617 … SA628
 Track 3: — ► — ► SA523 → SA525 … SA447
 Track 4: — ► — ► SA557 → SA574 … SA629
-Next ready work: none ready
+Next ready work: SA557 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA630 | in progress in `quickscale-wt-track1` (dirty tree) | yes: no open dependency | task tier | into `v91` after review, serialized queue | SA571 |
-| 2 | SA631 | in progress in `quickscale-wt-track2` (2 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 1 | SA571 | in progress in `quickscale-wt-track1` (dirty tree) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
+| 2 | SA631 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA523 | in progress in `quickscale-wt-track3` (1 commits ahead) | yes: resume note 28ae8e6f575799eb0b19324209f0030f7eab201b | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
-| 4 | SA557 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA557 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 ### Audit integration and sizing
 
@@ -350,11 +350,6 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   Define the proof from the declared version bounds, effective resolved lock entries, and
   installed distribution metadata for core and UI. Test a mismatch in each source and a missing
   distribution. An unsupported or incomplete install must leave current adoption proof unsatisfied.
-  **Progress** Implementation and fixes are committed on `wt-track1` through `be90a6932` and the
-  full task-tier gate shows only proven pre-existing base failures. Independent review stopped
-  clean at cycle 2 round 5; the step-9 lock-present scoping and its QS_SKIP_POETRY_LOCK-only
-  refinement (`be90a6932`) still need independent review as the closure criterion before
-  merge-back to `v91`.
 
 - [ ] **SA630 — Record a newly added module's adoption step at install. Tier 2-full, Track 1.**
   After release. **Problem** (measured 2026-12-15 on carau-web, a 0.90 project with no modules):
@@ -1006,9 +1001,6 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - A lock-free `DatabaseCache` lookup can still trigger Django's read-side cleanup of an expired legacy cache row after upgrade and delete a fresh replacement written under that key, costing one cache hit (never withdrawn data); user triage 2026-12-15 accepted this outside SA540's closure criteria. (found in SA540)
 - The missing-table cache fallbacks in `list_published_social_links` and `list_published_social_embeds` classify a genuinely missing relation inside the partition-lock transaction without rolling back to a savepoint first, so a public builder called inside an outer `org_scope()` transaction raises `InternalError` on savepoint release instead of returning an empty payload; this predates SA540. (found in SA540)
 - The restore claim conflict message can report "currently being restored" for a retryable state change; add a validation-between-read-and-update control if this path is revisited. (found in SA523)
-- The shipped contract declaration's header prose still describes package proof by the declared
-  pin floor; the version-keyed declaration rewrite should restate it as the effective lockstep
-  pin state (declared bounds, resolved lock, installed distributions). (found in SA571)
 
 **Additional activation watches.** Promote automated restore fencing only through the writer
 authority fencing watch, with successful archive, migration and replay drills and separate
