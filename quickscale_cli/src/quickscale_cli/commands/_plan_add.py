@@ -10,6 +10,7 @@ from typing import Any
 
 
 from quickscale_core.contracts.module_catalog import ModuleCatalogEntry
+from quickscale_core.contracts.resolvers import load_module_manifest_with_fallback
 from quickscale_core.schema.config_schema import QuickScaleConfig
 from quickscale_core.schema.state_schema import QuickScaleState
 
@@ -173,6 +174,33 @@ def _select_modules_to_add(
             click.secho(f"Invalid selection: {e}. Please try again.", fg="red")
 
 
+def _required_module_reasons(
+    candidates: list[str],
+    required_modules: list[str],
+) -> dict[str, str]:
+    """Map each pulled-in module to the first candidate that requires it.
+
+    Candidates are tried in order (user selection, pulled-in modules,
+    already-present modules).  The reason is explanatory output only:
+    the materializer already resolved the requirement, so a manifest
+    that cannot be reloaded here only loses its reason line.
+    """
+    reasons: dict[str, str] = {}
+    unresolved = list(required_modules)
+    for candidate in candidates:
+        if not unresolved:
+            break
+        try:
+            manifest = load_module_manifest_with_fallback(candidate)
+        except Exception:  # noqa: S112 - display-only lookup; see docstring
+            continue
+        for dependency in manifest.required_modules:
+            if dependency in unresolved:
+                reasons[dependency] = candidate
+                unresolved.remove(dependency)
+    return reasons
+
+
 def _prepare_added_module_data(
     project_path: Path,
     all_existing: list[str],
@@ -181,7 +209,7 @@ def _prepare_added_module_data(
     *,
     configure_modules: bool,
     non_interactive: bool = False,
-) -> tuple[list[str], dict[str, dict[str, Any]], list[str]]:
+) -> tuple[list[str], dict[str, dict[str, Any]], list[str], dict[str, str]]:
     """Prepare module options and required modules for add mode."""
     existing_options = _plan_shared._get_existing_module_options(
         project_path, existing_config
@@ -207,6 +235,10 @@ def _prepare_added_module_data(
             existing_options,
         )
     )
+    required_reasons = _required_module_reasons(
+        _plan_shared._merge_module_names(new_modules, required_modules, all_existing),
+        required_modules,
+    )
     if required_modules:
         new_modules = _plan_shared._merge_module_names(new_modules, required_modules)
         # Run required modules through registry-backed configurators so that
@@ -222,7 +254,7 @@ def _prepare_added_module_data(
                 )
             )
 
-    return all_modules, existing_options, new_modules
+    return all_modules, existing_options, new_modules, required_reasons
 
 
 def _build_add_config(
@@ -264,6 +296,7 @@ def _preview_and_save_added_config(
     expected_identity: tuple[int, int] | None = None,
     expected_link: _config_write._LinkBinding | None = None,
     expect_absent: bool = False,
+    required_module_reasons: dict[str, str] | None = None,
 ) -> None:
     """Preview and save the updated configuration for add mode."""
     click.echo("\n" + "=" * 50)
@@ -274,7 +307,9 @@ def _preview_and_save_added_config(
 
     click.echo("\n🆕 New modules to add:")
     for module in new_modules:
-        click.secho(f"   + {module}", fg="green")
+        requirer = (required_module_reasons or {}).get(module)
+        suffix = f" (added because {requirer} requires {module})" if requirer else ""
+        click.secho(f"   + {module}{suffix}", fg="green")
 
     _interaction.confirm_or_cancel(
         "\n💾 Save updated configuration?",
@@ -369,13 +404,15 @@ def _handle_add_modules(
         )
         raise click.Abort()
 
-    all_modules, existing_options, new_modules = _prepare_added_module_data(
-        project_path,
-        all_existing,
-        new_modules,
-        existing_config,
-        configure_modules=configure_modules,
-        non_interactive=non_interactive,
+    all_modules, existing_options, new_modules, required_reasons = (
+        _prepare_added_module_data(
+            project_path,
+            all_existing,
+            new_modules,
+            existing_config,
+            configure_modules=configure_modules,
+            non_interactive=non_interactive,
+        )
     )
     config = _build_add_config(
         existing_config,
@@ -389,6 +426,7 @@ def _handle_add_modules(
         project_path,
         yaml_content,
         new_modules,
+        required_module_reasons=required_reasons,
         non_interactive=non_interactive,
         expected_source=expected_source,
         expected_identity=expected_identity,

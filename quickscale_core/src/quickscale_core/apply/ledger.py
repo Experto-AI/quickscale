@@ -338,6 +338,11 @@ class RecoveryLedger:
             fresh bind under a tracking CLI stamps ``1`` -- replay writes
             never upgrade a legacy ledger, or they would erase exactly
             that ambiguity.
+        operation_token: Per-operation identity minted at bind time and
+            carried across every rewrite of this ledger.  Embed
+            checkpoints record it so a retry can prove the pending
+            operation itself embedded a module, across separate
+            operations that happen to share an intent digest.
     """
 
     git_index_checkpoint: str
@@ -350,6 +355,7 @@ class RecoveryLedger:
     docker_namespace: str | None = field(default=None)
     railway_deploy_submitted_at: str | None = field(default=None)
     railway_deploy_tracking_format: int = field(default=0)
+    operation_token: str | None = field(default=None)
 
     def to_dict(self) -> dict[str, Any]:
         """Serialise to a YAML-friendly mapping suitable for atomic write."""
@@ -377,6 +383,9 @@ class RecoveryLedger:
             data["railway_deploy_submitted_at"] = self.railway_deploy_submitted_at
         if self.railway_deploy_tracking_format:
             data["railway_deploy_tracking_format"] = self.railway_deploy_tracking_format
+
+        if self.operation_token is not None:
+            data["operation_token"] = self.operation_token
 
         if self.step_progress:
             data["step_progress"] = [
@@ -608,6 +617,12 @@ def _parse_ledger(raw: Any) -> RecoveryLedger:
     ):
         raise LedgerError("Invalid docker_namespace marker")
 
+    operation_token = raw.get("operation_token")
+    if operation_token is not None and (
+        not isinstance(operation_token, str) or not operation_token
+    ):
+        raise LedgerError("Invalid operation_token marker")
+
     railway_deploy_submitted_at, tracking_format = _parse_railway_deploy_marker(raw)
     if (
         docker_namespace is not None
@@ -630,6 +645,7 @@ def _parse_ledger(raw: Any) -> RecoveryLedger:
         docker_namespace=docker_namespace,
         railway_deploy_submitted_at=railway_deploy_submitted_at,
         railway_deploy_tracking_format=tracking_format,
+        operation_token=operation_token,
         git_index_checkpoint=raw_gic,
     )
 

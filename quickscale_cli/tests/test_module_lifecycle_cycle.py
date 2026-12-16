@@ -485,9 +485,11 @@ def _embed_modules_into_project(
     modules_to_embed: list[str],
     no_modules: bool,
     existing_state: Any,
+    split_ref_overrides: Any = None,
+    operation_token: str | None = None,
 ) -> EmbedModulesResult:
     """Create valid embedded modules without touching git subtrees."""
-    del no_modules, existing_state
+    del no_modules, existing_state, split_ref_overrides, operation_token
     _write_source_derived_module_manifest_inventory(output_path, modules_to_embed)
     if "backups" in modules_to_embed:
         # The apply contract adoption checks read the module's shipped source
@@ -556,7 +558,10 @@ def test_lifecycle_create_apply_remove_readd_apply_e2e_expected_state(
         modules_to_embed: list[str],
         no_modules: bool,
         existing_state: Any,
+        split_ref_overrides: Any = None,
+        operation_token: str | None = None,
     ) -> EmbedModulesResult:
+        del operation_token
         for module_name in modules_to_embed:
             module_dir = output_path / "modules" / module_name
             module_dir.mkdir(parents=True, exist_ok=True)

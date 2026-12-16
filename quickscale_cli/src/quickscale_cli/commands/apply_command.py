@@ -156,6 +156,7 @@ from quickscale_cli.commands._types import ApplyContext as ApplyContext
 from quickscale_cli.commands._types import EmbedModulesResult as EmbedModulesResult
 import quickscale_cli.commands.apply_support as _apply_support
 from quickscale_cli.commands._context_contract import (
+    apply_enforcement_state,
     apply_pending_dependencies,
     package_install_pending,
 )
@@ -335,17 +336,23 @@ def apply(
     apply_modules = set(ctx.qs_config.modules) | set(
         ctx.existing_state.modules if ctx.existing_state else ()
     )
+    shipped_manifests = _contract_vintage.load_shipped_contract_manifests(apply_modules)
     pending_dependencies = apply_pending_dependencies(
         ctx.output_path,
-        shipped_manifests=_contract_vintage.load_shipped_contract_manifests(
-            apply_modules
-        ),
+        shipped_manifests=shipped_manifests,
         delta_has_changes=ctx.delta.has_changes,
         has_pending_recovery=ctx.has_pending_post_embed_recovery,
         discard_recovery=discard_recovery,
     )
-    _contract_vintage.enforce_shipped_contract_vintage(
+    enforcement_state = apply_enforcement_state(
         ctx.existing_state,
+        ctx.output_path,
+        ctx.has_pending_post_embed_recovery,
+        apply_modules,
+        shipped_manifests,
+    )
+    _contract_vintage.enforce_shipped_contract_vintage(
+        enforcement_state,
         apply_modules,
         operation="'quickscale apply'",
         acknowledged=acknowledge_contract_vintage or confirm_contract_adoption,

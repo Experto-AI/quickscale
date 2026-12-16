@@ -226,12 +226,7 @@ def enforce_contract_vintage(
         )
         return
 
-    _print_behind_steps(
-        steps_behind,
-        consumers_behind,
-        state.project.project_contract or "unknown (legacy project)",
-        operation,
-    )
+    _print_behind_steps(steps_behind, consumers_behind, operation)
     raise click.Abort()
 
 
