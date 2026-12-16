@@ -28,6 +28,7 @@ from click.testing import CliRunner
 import quickscale_cli.commands._module_update as _module_update
 import quickscale_cli.commands._plan_new_project as _plan_new_project
 import quickscale_cli.commands.plan_selection as _plan_selection
+import quickscale_cli.commands._remove_plan as _remove_plan
 import quickscale_cli.commands.remove_command as _remove_command
 from quickscale_cli.commands._module_push import push
 from quickscale_cli.commands._module_update import update
@@ -530,7 +531,7 @@ def test_remove_terminal_decline_exits_aborted(cli_runner: CliRunner) -> None:
             return_value=SimpleNamespace(state=None),
         ),
         patch.object(
-            _remove_command,
+            _remove_plan,
             "_check_module_exists",
             return_value=(True, True, None),
         ),

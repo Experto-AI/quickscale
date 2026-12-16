@@ -196,7 +196,6 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA457 | Let orgs declare its purge tombstone lookup through the registrar | 3 | — | Optional |
 | SA446 | Pass the backup connection through the backups DR policy | 3 | — | Optional |
 | SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 2 | — | Optional |
-| SA631 | Clear the pre-existing failures of the full local gates | 2 | — | Optional |
 | SA557 | Apply direct typed snapshot reads where rule 42 governs | 4 | — | Optional |
 | SA571 | Validate adopted package proof against the effective pin | 1 | — | Optional |
 | SA630 | Record a newly added module's adoption step at install | 1 | SA571 | Optional |
@@ -228,25 +227,25 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | — | — | SA571 → SA630 → QST18 → QST19 |
-| 2 | — | — | SA631 → SA617 → SA618 → SA554 → SA576 → SA627 → SA628 |
+| 2 | — | — | SA617 → SA618 → SA554 → SA576 → SA627 → SA628 |
 | 3 | — | — | SA523 → SA525 → SA524 → SA445 → SA457 → SA446 → SA447 |
 | 4 | — | — | SA557 → SA574 → SA616 → SA629 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA571 → SA630 … QST19
-Track 2: — ► — ► SA631 → SA617 … SA628
+Track 2: — ► — ► SA617 → SA618 … SA628
 Track 3: — ► — ► SA523 → SA525 … SA447
 Track 4: — ► — ► SA557 → SA574 … SA629
-Next ready work: SA631 (Track 2)
+Next ready work: SA557 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA571 | in progress in `quickscale-wt-track1` (7 commits ahead) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
-| 2 | SA631 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 1 | SA571 | in progress in `quickscale-wt-track1` (9 commits ahead) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
+| 2 | SA617 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA523 | in progress in `quickscale-wt-track3` (1 commits ahead) | yes: resume note 28ae8e6f575799eb0b19324209f0030f7eab201b | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
-| 4 | SA557 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA557 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 ### Audit integration and sizing
 
@@ -502,27 +501,7 @@ release file.
 
 - [x] **SA564 — Check post-redirect-get at its shared behavior boundary. Tier 2-full, Track 2.**
 
-- [ ] **SA631 — Clear the pre-existing failures of the full local gates. Tier 2-full, Track 2.**
-  After release. **Progress** Fixed at their owners: the `TestExactManifestParity` fixture
-  hashes for the 0.91.0 version stamps (pyproject pins, kit stylesheet stamp), Bandit B506 by
-  loading the strict SafeLoader through its instance API, the provision-script fake-`ps` race
-  (synchronized on child exit), the Compose-namespace port-8000 fixture (free port), the
-  serial-signal death wait (process-identity start times, bounded poll), the two module-update
-  command tests whose mocks lacked the project package, the
-  website-migration source window (`0.89.0`–`0.91.0`) with its smoke-matrix expectation, and
-  `_unreproduced_journal_wheels` complexity (split helpers). Matching Deferred leads retired;
-  the IPv6 Docker Hub pull stays environmental. **Files** (queued remainder)
-  `quickscale_cli/src/quickscale_cli/commands/_remove_recovery.py`,
-  `quickscale_cli/src/quickscale_cli/commands/remove_command.py`,
-  `quickscale_cli/src/quickscale_cli/commands/_module_update_journal.py`,
-  `quickscale_cli/src/quickscale_cli/commands/development_commands.py`. **Closure criteria**
-  - The quality gate passes: `load_record` complexity is below the fail threshold and no scanned
-    file reaches 800 lines (`_remove_recovery.py`, `remove_command.py`,
-    `_module_update_journal.py`, `development_commands.py` split or shrunk below it).
-  - `make check` and `make ci-e2e` pass twice in a row on the delivered tree with no failure
-    left unexplained.
-  **Dependencies** none. **Gate** Release tier locally (`make check`, `make ci-e2e`); the hosted
-  `verify.yml` run stays with the release ticket. why → no task owns the shared red baseline
+- [x] **SA631 — Clear the pre-existing failures of the full local gates. Tier 2-full, Track 2.**
 
 - [ ] **SA617 — Ship the whole frontend build output in the production image. Tier 2-full, Track 2.**
   After release. **Problem** (measured 2026-12-09 on bap-web develop): the generated
@@ -917,7 +896,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The non-merge status readers split the human-readable ` -> ` rename separator; no QuickScale-produced path uses that spelling. (found in SA508)
 - An absent module paired with a nested `pyproject.toml` target can lose the pin path; the combination is not established as produced by current compensation. (found in SA508)
 - The secret-scanning gate reports a stale `generic-api-key` suppression for `quickscale_cli/tests/commands/test_publication_boundary_regressions.py`; the suppression is already stale on `v91` before this delivery. (found in SA595)
-- The quality gate reports five fail-column findings: `load_record` at CC 66, `_remove_recovery.py` at 1980 lines, `remove_command.py` at 1098 lines, `_module_update_journal.py` at 905 lines, and `development_commands.py` at 801 lines; the same findings are present on `v91` before this delivery. (found in QST7, SA631)
+- Moved recovery and journal helpers are still called through their hub modules' re-exports in untouched caller files outside the removal, admission and update-resume paths; route them through their defining modules when those files are next owned. (found in SA631)
 - The coverage policy reports `_purge_authority_events.py`, `_purge_authority_files.py` and `_purge_authority_journal.py` below the per-file floor; the same percentages are present on `v91`. (found in QST7)
 - The module-seal check reports backups, billing, crm, forms and orgs stale against the `0.90.0` tags; the module trees and split inputs are identical on `v91`. (found in QST7)
 - Rerun one migrated-site fixture update against the published 0.91 seals on the canonical remote once the v0.91 publication pushes them; SA573 proves delivery from a locally sealed candidate only. (found in SA573)

@@ -8,17 +8,17 @@ owner.  A completed update clears the journal after its set commit, a resumed
 complete proof clears a lost receipt, and a ``committed`` record whose proof
 fails refuses recovery and keeps the record.  A commit or an unrecorded change
 to a path the resume would restore refuses the resume instead of overwriting it.
+
+The schema lives in ``_module_update_journal_model`` and staging cleanup
+in ``_module_update_journal_staging``; this module keeps the journal
+writers and loader and re-exports the sibling surfaces.
 """
 
 from __future__ import annotations
 
-import hashlib
 import os
-import re
-import shutil
 import stat
-import subprocess
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Mapping
@@ -26,115 +26,41 @@ from uuid import uuid4
 
 import yaml
 
-
-UPDATE_JOURNAL_RELATIVE_PATH = Path(".quickscale") / "update-journal.yml"
-UPDATE_JOURNAL_TEMP_RELATIVE_PATH = UPDATE_JOURNAL_RELATIVE_PATH.with_suffix(".tmp")
-UPDATE_STAGING_RELATIVE_PATH = Path(".quickscale") / "update-staging"
-_UNSTAGE_ARGV = ("git", "rm", "-r", "--cached", "--ignore-unmatch", "-f", "-q", "--")
-
-_JOURNAL_VERSION = "4"
-_LEGACY_JOURNAL_VERSIONS = frozenset({"1", "2", "3"})
-_TOP_LEVEL_KEYS = frozenset(
-    {
-        "version",
-        "id",
-        "pre_update_head",
-        "started_at",
-        "modules",
-        "outputs",
-        "phase",
-        "intents",
-        "state_intent",
-        "publications",
-        "publications_recorded",
-    }
+import quickscale_cli.commands._module_update_journal_model as _journal_model
+from quickscale_cli.commands._module_update_journal_model import (
+    _DIGEST_PATTERN,
+    _JOURNAL_PHASES,
+    _JOURNAL_VERSION,
+    _LEGACY_JOURNAL_VERSIONS,
+    _MODULE_KEYS,
+    _TOP_LEVEL_KEYS,
+    _TRANSACTION_ID_PATTERN,
+    UPDATE_JOURNAL_TEMP_RELATIVE_PATH,
+    UPDATE_JOURNAL_RELATIVE_PATH as UPDATE_JOURNAL_RELATIVE_PATH,
+    UPDATE_STAGING_RELATIVE_PATH as UPDATE_STAGING_RELATIVE_PATH,
+    PHASE_COMMITTED as PHASE_COMMITTED,
+    PHASE_FINISHING as PHASE_FINISHING,
+    PHASE_MUTATING as PHASE_MUTATING,
+    PHASE_PREPARED,
+    _ModuleUpdateTarget,
+    _UpdateJournal,
+    _UpdateJournalError,
+    _clear_update_journal as _clear_update_journal,
+    _digest_bytes as _digest_bytes,
+    _update_journal_path as _update_journal_path,
+    _update_journal_present as _update_journal_present,
 )
-_MODULE_KEYS = frozenset({"name", "version", "branch", "commit_sha"})
-
-PHASE_PREPARED = "prepared"
-PHASE_MUTATING = "mutating"
-PHASE_FINISHING = "finishing"
-PHASE_COMMITTED = "committed"
-_JOURNAL_PHASES = frozenset(
-    {PHASE_PREPARED, PHASE_MUTATING, PHASE_FINISHING, PHASE_COMMITTED}
+from quickscale_cli.commands._module_update_journal_staging import (
+    _assert_journal_staging_owned as _assert_journal_staging_owned,
+    _clear_update_journal_when_proven as _clear_update_journal_when_proven,
+    _discard_journal_state_stages as _discard_journal_state_stages,
+    _discard_journal_staging_root as _discard_journal_staging_root,
+    _journal_staging_relative_prefix as _journal_staging_relative_prefix,
+    _journal_staging_root as _journal_staging_root,
+    _journal_state_stage_entries as _journal_state_stage_entries,
+    _journal_state_stage_prefix as _journal_state_stage_prefix,
+    _unstage_journal_path as _unstage_journal_path,
 )
-_TRANSACTION_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\Z")
-_DIGEST_PATTERN = re.compile(r"(?:blob256|tree256):[0-9a-f]{64}\Z")
-
-
-class _UpdateJournalError(RuntimeError):
-    """The update journal is malformed or could not be written."""
-
-
-@dataclass(frozen=True)
-class _ModuleUpdateTarget:
-    """One module's verified target in a journaled update set."""
-
-    name: str
-    version: str
-    branch: str
-    commit_sha: str
-
-
-@dataclass(frozen=True)
-class _UpdateJournal:
-    """The recorded intent of one interrupted update transaction.
-
-    ``outputs`` maps a project-relative tracking path to every content digest
-    the transaction wrote there.  A resume accepts a changed tracking path only
-    when its current digest matches the pre-update baseline, one of these
-    recorded outputs, or its recorded intended image.  ``intents`` maps a
-    project-relative path to the image the transaction planned to publish
-    before it published; ``phase`` names the transaction's durable progress.
-    ``publications`` maps a path to the digests a publish callback recorded
-    after its rename landed, kept separate from outputs ownership history
-    (which also carries superseded intents).  ``publications_recorded`` is
-    false for journals written before that separation, whose outputs order
-    cannot prove whether a publication landed.  Legacy journals carry no
-    phase or intents and gain no new authority.
-    """
-
-    transaction_id: str
-    pre_update_head: str
-    targets: tuple[_ModuleUpdateTarget, ...]
-    started_at: str
-    outputs: dict[str, tuple[str, ...]] = field(default_factory=dict)
-    phase: str = PHASE_PREPARED
-    intents: dict[str, str] = field(default_factory=dict)
-    state_intent: str | None = None
-    publications: dict[str, tuple[str, ...]] = field(default_factory=dict)
-    publications_recorded: bool = False
-
-
-def _digest_bytes(data: bytes) -> str:
-    """Return the journal's stable ``blob256:`` image token for *data*."""
-    return "blob256:" + hashlib.sha256(data).hexdigest()
-
-
-def _update_journal_path(project_path: Path) -> Path:
-    """Return the journal path inside *project_path*."""
-    return Path(project_path) / UPDATE_JOURNAL_RELATIVE_PATH
-
-
-def _update_journal_present(project_path: Path) -> bool:
-    """Return whether a journal is present, including a dangling link.
-
-    Inspects the path with ``lstat`` so an uninspectable journal raises a
-    path-specific refusal instead of being mistaken for absence.  The update
-    preflight uses this instead of ``Path.exists`` so a present but invalid
-    journal still reaches the loader's refusal.
-    """
-    path = _update_journal_path(project_path)
-    try:
-        os.lstat(path)
-    except FileNotFoundError:
-        return False
-    except OSError as error:
-        raise _UpdateJournalError(
-            f"Failed to inspect the update journal {path}: {error}. "
-            "Fix or remove it before updating modules."
-        ) from error
-    return True
 
 
 def _journal_payload(journal: _UpdateJournal) -> dict[str, object]:
@@ -174,7 +100,7 @@ def _save_update_journal(project_path: Path, journal: _UpdateJournal) -> None:
     Raises:
         _UpdateJournalError: When the journal cannot be written.
     """
-    path = _update_journal_path(project_path)
+    path = _journal_model._update_journal_path(project_path)
     temp_path = Path(project_path) / UPDATE_JOURNAL_TEMP_RELATIVE_PATH
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -347,228 +273,6 @@ def _set_update_journal_phase(project_path: Path, phase: str) -> _UpdateJournal 
     updated = replace(journal, phase=phase)
     _save_update_journal(project_path, updated)
     return updated
-
-
-def _journal_staging_root(project_path: Path, journal: _UpdateJournal) -> Path:
-    """Return the transaction-owned staging root for *journal*."""
-    return Path(project_path) / UPDATE_STAGING_RELATIVE_PATH / journal.transaction_id
-
-
-def _journal_staging_relative_prefix(journal: _UpdateJournal) -> str:
-    """Return the transaction-owned staging prefix as a POSIX relative path."""
-    transaction_id = getattr(journal, "transaction_id", "")
-    if not transaction_id:
-        return UPDATE_STAGING_RELATIVE_PATH.as_posix()
-    return (UPDATE_STAGING_RELATIVE_PATH / transaction_id).as_posix()
-
-
-def _journal_state_stage_prefix(journal: _UpdateJournal) -> str:
-    """Return the transaction-owned state-writer stage prefix."""
-    transaction_id = getattr(journal, "transaction_id", "")
-    return f".quickscale/.state.yml.{transaction_id}." if transaction_id else ""
-
-
-def _journal_state_stage_entries(
-    project_path: Path, journal: _UpdateJournal
-) -> list[Path]:
-    """Return this transaction's leftover state-writer stages."""
-    state_dir = Path(project_path) / ".quickscale"
-    prefix = f"state.yml.{journal.transaction_id}."
-    try:
-        entries = sorted(state_dir.iterdir(), key=lambda entry: entry.name)
-    except FileNotFoundError:
-        return []
-    except OSError as error:
-        raise _UpdateJournalError(
-            f"Failed to inspect the state staging directory {state_dir}: {error}. "
-            "Reconcile the module set manually."
-        ) from error
-    return [
-        entry
-        for entry in entries
-        if entry.name.startswith(f".{prefix}") and entry.name.endswith(".tmp")
-    ]
-
-
-def _unstage_journal_path(project_path: Path, relative: str) -> None:
-    """Remove a transaction path's index entries without touching its bytes.
-
-    The removal is forced so a modified worktree copy cannot keep the entry,
-    and the index is re-read so cleanup refuses rather than leaving an entry
-    for a later rollback commit.  A non-Git project has no index to clean.
-    """
-    removed = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-        [*_UNSTAGE_ARGV, relative],  # noqa: S607
-        cwd=project_path,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if removed.returncode != 0:
-        if "not a git repository" in removed.stderr:
-            return
-        raise _UpdateJournalError(  # noqa: S608 - operator diagnostic text, not SQL
-            f"Failed to unstage the transaction path {relative}: "  # noqa: S608
-            f"{removed.stderr.strip() or 'git rm failed'}. Reconcile the module "
-            "set manually."
-        )
-    remaining = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-        ["git", "ls-files", "-z", "--", relative],  # noqa: S607
-        cwd=project_path,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if remaining.returncode != 0 or remaining.stdout.strip():
-        raise _UpdateJournalError(  # noqa: S608 - operator diagnostic text, not SQL
-            f"The transaction path {relative} still has index entries after "  # noqa: S608
-            "cleanup. Reconcile the module set manually."
-        )
-
-
-def _discard_journal_state_stages(project_path: Path, journal: _UpdateJournal) -> None:
-    """Remove only this transaction's leftover state-writer stages."""
-    _unstage_journal_path(
-        project_path,
-        f".quickscale/.state.yml.{journal.transaction_id}.*.tmp",
-    )
-    for entry in _journal_state_stage_entries(project_path, journal):
-        try:
-            mode = os.lstat(entry).st_mode
-        except FileNotFoundError:
-            continue
-        except OSError as error:
-            raise _UpdateJournalError(
-                f"Failed to inspect the state stage {entry}: {error}. "
-                "Reconcile the module set manually."
-            ) from error
-        if not stat.S_ISREG(mode):
-            raise _UpdateJournalError(
-                f"The state stage {entry} is not a regular file. "
-                "Reconcile the module set manually."
-            )
-        _unstage_journal_path(project_path, entry.relative_to(project_path).as_posix())
-        try:
-            entry.unlink(missing_ok=True)
-        except OSError as error:
-            raise _UpdateJournalError(
-                f"Failed to remove the state stage {entry}: {error}. "
-                "Fix the filesystem state and retry."
-            ) from error
-
-
-def _assert_journal_staging_owned(project_path: Path, journal: _UpdateJournal) -> None:
-    """Refuse a staging area that names another transaction or a special entry."""
-    parent = Path(project_path) / UPDATE_STAGING_RELATIVE_PATH
-    try:
-        entries = sorted(parent.iterdir(), key=lambda entry: entry.name)
-    except FileNotFoundError:
-        entries = []
-    except OSError as error:
-        raise _UpdateJournalError(
-            f"Failed to inspect the update staging area {parent}: {error}. "  # noqa: S608
-            "Reconcile the module set manually."
-        ) from error
-    foreign = [entry.name for entry in entries if entry.name != journal.transaction_id]
-    if foreign:
-        raise _UpdateJournalError(  # noqa: S608 - operator diagnostic text, not SQL
-            "The update staging area holds entries from another transaction or "  # noqa: S608
-            f"operator work: {', '.join(foreign)}. Resuming would treat them as "
-            "its own, so reconcile the module set manually."
-        )
-    staging_relative = UPDATE_STAGING_RELATIVE_PATH.as_posix()
-    listing = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-        ["git", "ls-files", "-z", "--", staging_relative],  # noqa: S607
-        cwd=project_path,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if listing.returncode == 0:
-        allowed_prefix = f"{staging_relative}/{journal.transaction_id}"
-        foreign_index = [
-            path
-            for path in listing.stdout.split("\0")
-            if path
-            and path != allowed_prefix
-            and not path.startswith(allowed_prefix + "/")
-        ]
-        if foreign_index:
-            raise _UpdateJournalError(
-                "The update staging area holds index entries from another "  # noqa: S608
-                f"transaction or operator work: {', '.join(foreign_index[:5])}. "
-                "Resuming would commit them, so reconcile the module set manually."
-            )
-    elif "not a git repository" not in listing.stderr:
-        raise _UpdateJournalError(
-            "The update staging area's index entries could not be inspected. "
-            "Reconcile the module set manually."
-        )
-    root = parent / journal.transaction_id
-    try:
-        mode = os.lstat(root).st_mode
-    except FileNotFoundError:
-        return
-    except OSError as error:
-        raise _UpdateJournalError(  # noqa: S608 - operator diagnostic text, not SQL
-            f"Failed to inspect the update staging root {root}: {error}. "  # noqa: S608
-            "Reconcile the module set manually."
-        ) from error
-    if not stat.S_ISDIR(mode):
-        raise _UpdateJournalError(  # noqa: S608 - operator diagnostic text, not SQL
-            f"The update staging root {root} is not a directory. "  # noqa: S608
-            "Reconcile the module set manually."
-        )
-
-
-def _discard_journal_staging_root(project_path: Path, journal: _UpdateJournal) -> None:
-    """Remove only this transaction's staging root, after proving its name."""
-    _assert_journal_staging_owned(project_path, journal)
-    parent = Path(project_path) / UPDATE_STAGING_RELATIVE_PATH
-    root = parent / journal.transaction_id
-    _unstage_journal_path(project_path, _journal_staging_relative_prefix(journal))
-    if root.exists():
-        try:
-            shutil.rmtree(root)
-        except OSError as error:
-            raise _UpdateJournalError(  # noqa: S608 - operator diagnostic text, not SQL
-                f"Failed to remove the update staging root {root}: {error}. "
-                "Fix the filesystem state and retry."
-            ) from error
-    if parent.exists():
-        try:
-            parent.rmdir()
-        except FileNotFoundError:
-            pass
-        except OSError:
-            # A concurrent writer or a non-empty parent is handled by the next
-            # resume's ownership check; do not hide a foreign entry by force.
-            pass
-
-
-def _clear_update_journal_when_proven(
-    project_path: Path,
-    journal: _UpdateJournal,
-    *,
-    just_committed: bool = False,
-    no_op: bool = False,
-    complete: bool = False,
-) -> bool:
-    """Clear only through a just-finished set or the resumed complete proof.
-
-    ``just_committed`` is passed immediately after this process's set commit
-    moved ``HEAD``; ``no_op`` after a successful finalize that staged nothing;
-    ``complete`` when the resumed proof shows every target, state and tree
-    already matches.  ``prepared``, ``mutating`` and ``finishing`` phases never
-    clear without one of those signals, and an unknown phase is refused by the
-    loader before this gate runs.
-    """
-    if not (just_committed or no_op or complete):
-        return False
-    _discard_journal_state_stages(project_path, journal)
-    _discard_journal_staging_root(project_path, journal)
-    _clear_update_journal(project_path)
-    return True
 
 
 def _journal_version_supported(version: object) -> bool:
@@ -855,7 +559,7 @@ def _load_update_journal(project_path: Path) -> _UpdateJournal | None:
         _UpdateJournalError: When the journal exists but cannot be read,
             is not a regular file, or does not match the closed schema.
     """
-    path = _update_journal_path(project_path)
+    path = _journal_model._update_journal_path(project_path)
     try:
         data = _read_journal_mapping(path)
     except FileNotFoundError:
@@ -888,18 +592,3 @@ def _load_update_journal(project_path: Path) -> _UpdateJournal | None:
         publications=publications,
         publications_recorded=publications_recorded,
     )
-
-
-def _clear_update_journal(project_path: Path) -> None:
-    """Remove the journal after its transaction completed or rolled back.
-
-    Raises:
-        _UpdateJournalError: When the journal file cannot be removed.
-    """
-    path = _update_journal_path(project_path)
-    try:
-        path.unlink(missing_ok=True)
-    except OSError as error:
-        raise _UpdateJournalError(
-            f"Failed to clear the update journal {path}: {error}"
-        ) from error

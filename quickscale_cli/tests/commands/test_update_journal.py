@@ -36,6 +36,8 @@ import quickscale_cli.commands.contract_vintage as contract_vintage
 from quickscale_cli.commands import _module_update_guard
 import quickscale_cli.commands._module_update_seal as _module_update_seal
 from quickscale_cli.commands import _module_update_journal as journal
+import quickscale_cli.commands._module_update_journal_model as journal_model
+import quickscale_cli.commands._module_update_journal_staging as journal_staging
 from quickscale_cli.commands._module_shared import _validate_update_environment
 from quickscale_cli.commands._module_update import (
     _run_update_under_lock,
@@ -2427,6 +2429,33 @@ def test_settlement_refuses_a_staged_bytecode_entry(tmp_path: Path) -> None:
     assert _git(project, "status", "--porcelain") == worktree_before
 
 
+def test_settlement_owner_staging_refusal_leaves_the_merge_intact(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An owner staging refusal stops settlement before the merge is touched."""
+    from quickscale_cli.commands import _module_update_conflict
+
+    project, recorded, target, head = _pending_transaction_merge(tmp_path)
+    journal_bytes = journal._update_journal_path(project).read_bytes()
+    index_before = _git(project, "ls-files", "-s")
+    worktree_before = _git(project, "status", "--porcelain")
+    raw_index_before = (project / ".git" / "index").read_bytes()
+
+    def _refuse(*_args: object) -> None:
+        raise journal._UpdateJournalError("foreign staging entry")
+
+    monkeypatch.setattr(journal_staging, "_assert_journal_staging_owned", _refuse)
+    with pytest.raises(journal._UpdateJournalError, match="foreign staging entry"):
+        _module_update_conflict._settle_transaction_merge(project, recorded)
+
+    assert (project / ".git" / "MERGE_HEAD").read_text().strip() == target
+    assert _git(project, "rev-parse", "HEAD") == head
+    assert _git(project, "ls-files", "-s") == index_before
+    assert (project / ".git" / "index").read_bytes() == raw_index_before
+    assert _git(project, "status", "--porcelain") == worktree_before
+    assert journal._update_journal_path(project).read_bytes() == journal_bytes
+
+
 def test_foreign_staging_index_entry_refuses(tmp_path: Path) -> None:
     """An index-only foreign staging entry is refused before any commit."""
     project = _write_project(tmp_path)
@@ -3125,6 +3154,35 @@ def test_finalize_records_the_lockfile_intent_before_publication(
     assert lock_path.read_text() == "baseline lock\n"
 
 
+def test_owner_journal_path_is_used_by_writer_loader_admission_and_clear(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The model owner's journal path governs write, load, admission and clear."""
+    from quickscale_cli.commands import _operation_admission
+
+    project = _write_project(tmp_path)
+    custom_path = project / ".quickscale" / "custom-journal.yml"
+    monkeypatch.setattr(
+        journal_model, "_update_journal_path", lambda _path: custom_path
+    )
+
+    recorded = journal._write_update_journal(
+        project,
+        pre_update_head=_git(project, "rev-parse", "HEAD"),
+        targets=(
+            _ModuleUpdateTarget(
+                "backups", CORE_VERSION, "splits/backups-module", "a" * 40
+            ),
+        ),
+    )
+
+    assert custom_path.exists()
+    assert journal._load_update_journal(project) == recorded
+    assert _operation_admission.pending_update_journal(project) == recorded
+    journal._clear_update_journal(project)
+    assert not custom_path.exists()
+
+
 def test_noop_finalize_crash_before_clear_reruns(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -3169,7 +3227,9 @@ def test_noop_finalize_crash_before_clear_reruns(
         commit_calls.append(result)
         return result
 
-    monkeypatch.setattr(journal, "_clear_update_journal_when_proven", _clear_once)
+    monkeypatch.setattr(
+        journal_staging, "_clear_update_journal_when_proven", _clear_once
+    )
     monkeypatch.setattr(_module_update_io, "_commit_module_update_set", _commit)
     with (
         patch(

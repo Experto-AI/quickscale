@@ -39,6 +39,8 @@ from quickscale_cli.commands.contract_vintage import (
 import quickscale_cli.commands._module_embed as _module_embed
 import quickscale_cli.commands._module_update_io as _module_update_io
 import quickscale_cli.commands._module_update_journal as _module_update_journal
+import quickscale_cli.commands._module_update_journal_model as _journal_model
+import quickscale_cli.commands._module_update_journal_staging as _module_update_journal_staging
 import quickscale_core.project_state_manager as _project_state_manager
 
 
@@ -88,7 +90,7 @@ def _record_dependency_published(
     _module_update_journal._record_update_journal_publication(
         project_path,
         path.relative_to(project_path).as_posix(),
-        _module_update_journal._digest_bytes(content),
+        _journal_model._digest_bytes(content),
     )
 
 
@@ -148,7 +150,7 @@ def _finalize_state(project_path: Path, state: Any, journal: _UpdateJournal) -> 
 
     def _record_state_intent(published: bytes) -> None:
         _record_update_journal_state_intent(
-            project_path, _module_update_journal._digest_bytes(published)
+            project_path, _journal_model._digest_bytes(published)
         )
 
     _project_state_manager.ProjectStateManager(project_path).save_state(
@@ -180,11 +182,11 @@ def _finalize_commit_and_clear(
         report_contract_adoption(adoption)
     if committed:
         _module_update_journal._set_update_journal_phase(project_path, PHASE_COMMITTED)
-        _module_update_journal._clear_update_journal_when_proven(
+        _module_update_journal_staging._clear_update_journal_when_proven(
             project_path, journal, just_committed=True
         )
     else:
-        _module_update_journal._clear_update_journal_when_proven(
+        _module_update_journal_staging._clear_update_journal_when_proven(
             project_path, journal, no_op=True
         )
 
@@ -206,7 +208,9 @@ def _finalize_update_set(
         )
     transaction_id = transaction_id or journal.transaction_id
     _module_update_journal._set_update_journal_phase(project_path, PHASE_FINISHING)
-    staging_root = _module_update_journal._journal_staging_root(project_path, journal)
+    staging_root = _module_update_journal_staging._journal_staging_root(
+        project_path, journal
+    )
     staging_root.mkdir(parents=True, exist_ok=True)
     for target in targets:
         _apply_state_module_version(
