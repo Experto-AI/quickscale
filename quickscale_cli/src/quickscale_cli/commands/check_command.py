@@ -14,8 +14,6 @@ Seams).
 
 from __future__ import annotations
 
-import os
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -36,67 +34,11 @@ from quickscale_core.url_prefixes import (
     declared_url_includes,
     find_url_prefix_overlaps,
 )
+from quickscale_core.utils.poetry_env import (
+    isolated_project_env as _isolated_project_env,
+    project_python as _project_python,
+)
 import quickscale_cli.commands._check_context as _check_context
-
-
-def _isolated_project_env() -> dict[str, str]:
-    """Return an environment that cannot leak the CLI's active virtualenv.
-
-    Poetry gives an active ``VIRTUAL_ENV`` precedence over the project's own
-    environment, and ``POETRY_ACTIVE`` marks the caller's Poetry shell.  Both
-    are scrubbed for the lookup; ``PYTHONPATH`` is scrubbed for the version
-    query so the caller's import path cannot shadow the project's packages.
-    """
-    env = os.environ.copy()
-    ambient = env.pop("VIRTUAL_ENV", None)
-    env.pop("POETRY_ACTIVE", None)
-    env.pop("PYTHONPATH", None)
-    if ambient:
-        ambient_bin = str(Path(ambient) / "bin")
-        env["PATH"] = os.pathsep.join(
-            entry
-            for entry in env.get("PATH", "").split(os.pathsep)
-            if entry != ambient_bin
-        )
-    return env
-
-
-def _project_python(project_path: Path) -> Path | None:
-    """Return the project environment's interpreter, or ``None`` when absent.
-
-    A project-local ``.venv`` wins.  Otherwise Poetry is asked for the
-    project's environment path, so the check reads the environment the project
-    actually runs, never the CLI's own interpreter.
-    """
-    for relative in (".venv/bin/python", ".venv/Scripts/python.exe"):
-        candidate = project_path / relative
-        if candidate.is_file():
-            return candidate
-    poetry = shutil.which("poetry")
-    if poetry is None:
-        return None
-    try:
-        result = subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-            [poetry, "env", "info", "--path"],
-            cwd=project_path,
-            capture_output=True,
-            text=True,
-            timeout=30,
-            check=False,
-            env=_isolated_project_env(),
-        )
-    except OSError, subprocess.TimeoutExpired:
-        return None
-    if result.returncode != 0:
-        return None
-    environment = Path(result.stdout.strip())
-    if not environment.is_dir():
-        return None
-    for relative in ("bin/python", "Scripts/python.exe"):
-        candidate = environment / relative
-        if candidate.is_file():
-            return candidate
-    return None
 
 
 def _installed_kit_version(project_path: Path) -> str | None:

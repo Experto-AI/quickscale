@@ -8,7 +8,7 @@ shipped package step at the direct-upgrade floor
 
 * a baseline fixture (recorded ``project_contract`` 0.90.0) updates with
   no ``--confirm-contract-adoption`` flag and records the step from its
-  installed ``quickscale-core`` lockstep pin; separately, as a runtime
+  effective lockstep pin state; separately, as a runtime
   regression control, the project's managed URLconf serves ``/social/``
   and ``/social/embeds/`` through a request-only view, because the
   patterns come from the installed package and no project file changed
@@ -71,7 +71,10 @@ from quickscale_core.manifest.loader_sections import _parse_project_contract_vin
 from quickscale_core.utils import git_tags as _git_tags
 from quickscale_core.utils.git_subtree import run_git_subtree_add
 
-from test_contract_vintage_enforcement import _write_declared_content_checks
+from test_contract_vintage_enforcement import (
+    _write_declared_content_checks,
+    _write_effective_pin_state,
+)
 from quickscale_core.schema.state_schema import StateManager
 
 # Captured at import time, before suite fixtures stub the seal seams; the
@@ -212,7 +215,11 @@ def _write_existing_project(
         "[tool.poetry.dependencies]\n"
         'python = "^3.14"\n'
         f'quickscale-core = "{core_pin}"\n'
+        f'quickscale-ui = "{core_pin}"\n'
     )
+    # The resolved lock and installed distributions the effective-pin
+    # proof adjudicates, at the declared pin floor.
+    _write_effective_pin_state(project)
     (project / ".gitignore").write_text(".quickscale/*.lock\n")
     (project / "quickscale.yml").write_text(
         "\n".join(
@@ -818,7 +825,7 @@ def test_pre_floor_project_is_refused_then_passes_candidate_preflight_at_baselin
         )
     err = capsys.readouterr().err
     assert "below the direct-upgrade floor" not in err
-    assert "requires quickscale-core >= 0.91.0" in err
+    assert "requires quickscale-core and quickscale-ui >= 0.91.0" in err
 
     # Satisfy the candidate gaps (core pin at the candidate release and
     # every running-declaration manual target materialized), commit the

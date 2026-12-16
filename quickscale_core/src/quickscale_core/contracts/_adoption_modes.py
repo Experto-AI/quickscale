@@ -32,6 +32,12 @@ class _VersionRange:
     ceiling: tuple[int, ...] | None = None
     floor_inclusive: bool = True
     ceiling_inclusive: bool = True
+    exclusions: frozenset[tuple[int, ...]] = frozenset()
+
+
+# Public seam for sibling contract modules adjudicating effective
+# versions against the declared ranges this module parses.
+VersionRange = _VersionRange
 
 
 def _import_aliases_match(
@@ -299,10 +305,17 @@ def _parse_version_spec(spec: str) -> tuple[_VersionRange | None, str | None]:
     if not spec.strip():
         return None, "declares an empty version specification"
     bounds = _VersionBounds()
+    exclusions: set[tuple[int, ...]] = set()
     for raw_clause in spec.split(","):
         clause = raw_clause.strip()
         if not clause:
             return None, f"declares a malformed version specification {spec!r}"
+        if clause.startswith("!="):
+            excluded = _version_tuple(clause[2:].strip())
+            if excluded is None:
+                return None, f"declares an invalid version in {spec!r}"
+            exclusions.add(excluded)
+            continue
         floor, ceiling, problem = _clause_bounds(clause, spec)
         if problem is not None:
             return None, problem
@@ -327,6 +340,7 @@ def _parse_version_spec(spec: str) -> tuple[_VersionRange | None, str | None]:
         bounds.ceiling,
         bounds.floor_inclusive,
         bounds.ceiling_inclusive,
+        frozenset(exclusions),
     ), None
 
 
@@ -356,37 +370,154 @@ def _dependency_range(
     return None, "declares a dependency without a usable version specification"
 
 
-def _ranges_overlap(first: _VersionRange, second: _VersionRange) -> bool:
-    """Return whether two declared version ranges share a version."""
-    if first.floor is None:
-        floor, floor_inclusive = second.floor, second.floor_inclusive
-    elif second.floor is None:
-        floor, floor_inclusive = first.floor, first.floor_inclusive
-    elif first.floor > second.floor:
-        floor, floor_inclusive = first.floor, first.floor_inclusive
-    elif second.floor > first.floor:
-        floor, floor_inclusive = second.floor, second.floor_inclusive
-    else:
-        floor = first.floor
-        floor_inclusive = first.floor_inclusive and second.floor_inclusive
-    if first.ceiling is None:
-        ceiling, ceiling_inclusive = second.ceiling, second.ceiling_inclusive
-    elif second.ceiling is None:
-        ceiling, ceiling_inclusive = first.ceiling, first.ceiling_inclusive
-    elif first.ceiling < second.ceiling:
-        ceiling, ceiling_inclusive = first.ceiling, first.ceiling_inclusive
-    elif second.ceiling < first.ceiling:
-        ceiling, ceiling_inclusive = second.ceiling, second.ceiling_inclusive
-    else:
-        ceiling = first.ceiling
-        ceiling_inclusive = first.ceiling_inclusive and second.ceiling_inclusive
-    if floor is None or ceiling is None:
+def _shared_candidate(
+    first: _VersionRange,
+    second: _VersionRange,
+    minimum: tuple[int, ...] | None,
+) -> tuple[tuple[int, ...], int]:
+    """Return the lowest padded candidate version in both ranges' floors."""
+    width = max(
+        len(first.floor or ()),
+        len(second.floor or ()),
+        len(first.ceiling or ()),
+        len(second.ceiling or ()),
+        len(minimum or ()),
+        3,
+    )
+
+    def _pad(value: tuple[int, ...]) -> tuple[int, ...]:
+        return value + (0,) * (width - len(value))
+
+    candidate = _pad(minimum) if minimum is not None else (0,) * width
+    exclusive_floor = False
+    for item in (first, second):
+        if item.floor is None:
+            continue
+        floor = _pad(item.floor)
+        if candidate < floor:
+            candidate = floor
+            exclusive_floor = not item.floor_inclusive
+        elif candidate == floor and not item.floor_inclusive:
+            exclusive_floor = True
+    if exclusive_floor:
+        candidate = candidate[:-1] + (candidate[-1] + 1,)
+    excluded = {_pad(value) for value in first.exclusions} | {
+        _pad(value) for value in second.exclusions
+    }
+    while candidate in excluded:
+        candidate = candidate[:-1] + (candidate[-1] + 1,)
+    return candidate, width
+
+
+def _shared_range_has_version(
+    first: _VersionRange,
+    second: _VersionRange,
+    minimum: tuple[int, ...] | None = None,
+) -> bool:
+    """Return whether a version in both ranges (honoring exclusions) qualifies.
+
+    With *minimum*, the version must also be at or after it.  Excluded
+    versions are skipped by bumping the candidate patch component, so a
+    shared range whose only candidate versions are excluded does not
+    count as overlapping or admitting.
+    """
+    candidate, width = _shared_candidate(first, second, minimum)
+
+    def _pad(value: tuple[int, ...]) -> tuple[int, ...]:
+        return value + (0,) * (width - len(value))
+
+    for item in (first, second):
+        if item.ceiling is None:
+            continue
+        ceiling = _pad(item.ceiling)
+        if candidate > ceiling or (candidate == ceiling and not item.ceiling_inclusive):
+            return False
+    return True
+
+
+def dependency_range(
+    value: object,
+) -> tuple[_VersionRange | None, str | None]:
+    """Return the declared version range for one dependency entry.
+
+    This is the public seam over :func:`_dependency_range` for sibling
+    contract modules that adjudicate effective versions against the same
+    declared bounds instead of re-parsing version specifications.
+    """
+    return _dependency_range(value)
+
+
+def exact_version_range(version: str) -> _VersionRange | None:
+    """Return the single-version range for *version*, or ``None``."""
+    parsed = _version_tuple(version)
+    if parsed is None:
+        return None
+    return _VersionRange(parsed, parsed, True, True)
+
+
+def parsed_version_tuple(version: str) -> tuple[int, ...] | None:
+    """Return *version* as a padded numeric tuple, or ``None``."""
+    return _version_tuple(version)
+
+
+def _padded_pair(
+    first: tuple[int, ...], second: tuple[int, ...]
+) -> tuple[tuple[int, ...], tuple[int, ...]]:
+    width = max(len(first), len(second), 3)
+    return (
+        first + (0,) * (width - len(first)),
+        second + (0,) * (width - len(second)),
+    )
+
+
+def range_contains(version_range: _VersionRange, version: tuple[int, ...]) -> bool:
+    """Return whether *version* lies inside *version_range*, bounds included."""
+    for excluded in version_range.exclusions:
+        expected, candidate = _padded_pair(excluded, version)
+        if candidate == expected:
+            return False
+    if version_range.floor is not None:
+        floor, candidate = _padded_pair(version_range.floor, version)
+        if candidate < floor or (
+            candidate == floor and not version_range.floor_inclusive
+        ):
+            return False
+    if version_range.ceiling is not None:
+        ceiling, candidate = _padded_pair(version_range.ceiling, version)
+        if candidate > ceiling or (
+            candidate == ceiling and not version_range.ceiling_inclusive
+        ):
+            return False
+    return True
+
+
+def range_admits_at_least(
+    version_range: _VersionRange, minimum: tuple[int, ...]
+) -> bool:
+    """Return whether *version_range* contains a version at or after *minimum*."""
+    width = max(len(version_range.floor or ()), len(minimum), 3)
+
+    def _pad(value: tuple[int, ...]) -> tuple[int, ...]:
+        return value + (0,) * (width - len(value))
+
+    candidate = _pad(minimum)
+    if version_range.floor is not None:
+        floor = _pad(version_range.floor)
+        if candidate < floor:
+            candidate = floor
+            if not version_range.floor_inclusive:
+                candidate = candidate[:-1] + (candidate[-1] + 1,)
+    excluded = {_pad(value) for value in version_range.exclusions}
+    while candidate in excluded:
+        candidate = candidate[:-1] + (candidate[-1] + 1,)
+    if version_range.ceiling is None:
         return True
-    if floor < ceiling:
+    ceiling = _pad(version_range.ceiling)
+    if candidate < ceiling:
         return True
-    if floor > ceiling:
+    if candidate > ceiling:
         return False
-    return floor_inclusive and ceiling_inclusive
+    return version_range.ceiling_inclusive
 
 
 def toml_dependency_problem(source: str, dependency: str) -> str | None:
@@ -404,34 +535,6 @@ def toml_dependency_problem(source: str, dependency: str) -> str | None:
     if not _dependency_value_is_declared(dependencies[dependency]):
         return f"dependency {dependency!r} declares no usable specification"
     return None
-
-
-def _shared_range_admits_release(
-    first: _VersionRange,
-    second: _VersionRange,
-    release: tuple[int, ...],
-) -> bool:
-    """Return whether the shared range contains a version at or after *release*."""
-    if not _ranges_overlap(first, second):
-        return False
-    if first.ceiling is None:
-        ceiling, inclusive = second.ceiling, second.ceiling_inclusive
-    elif second.ceiling is None:
-        ceiling, inclusive = first.ceiling, first.ceiling_inclusive
-    elif first.ceiling < second.ceiling:
-        ceiling, inclusive = first.ceiling, first.ceiling_inclusive
-    elif second.ceiling < first.ceiling:
-        ceiling, inclusive = second.ceiling, second.ceiling_inclusive
-    else:
-        ceiling, inclusive = (
-            first.ceiling,
-            first.ceiling_inclusive and second.ceiling_inclusive,
-        )
-    if ceiling is None or ceiling > release:
-        return True
-    if ceiling < release:
-        return False
-    return inclusive
 
 
 def toml_lockstep_dependency_problem(
@@ -467,7 +570,7 @@ def toml_lockstep_dependency_problem(
         return f"{dependency!r} {dependency_problem}"
     if dependency_range is None:
         return f"{dependency!r} declares no usable version specification"
-    if not _ranges_overlap(core_range, dependency_range):
+    if not _shared_range_has_version(core_range, dependency_range):
         return (
             f"{dependency!r} declared pin does not overlap the project's "
             "'quickscale-core' pin"
@@ -476,7 +579,7 @@ def toml_lockstep_dependency_problem(
         release = _version_tuple(required_release)
         if release is None:
             return f"required release {required_release!r} is not a version"
-        if not _shared_range_admits_release(core_range, dependency_range, release):
+        if not _shared_range_has_version(core_range, dependency_range, release):
             return (
                 f"declared {dependency!r} and 'quickscale-core' pins do not "
                 f"admit the required release {required_release!r}"

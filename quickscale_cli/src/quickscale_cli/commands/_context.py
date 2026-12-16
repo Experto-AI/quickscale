@@ -16,7 +16,7 @@ from typing import Any
 import click
 
 
-from quickscale_core.manifest import ModuleManifest
+from quickscale_core.manifest import ModuleManifest, parse_version_tuple
 
 # Core step bodies shared with the apply executor.
 from quickscale_cli.commands._types import ApplyContext, _APPLY_RECOVERY_FILENAME
@@ -673,6 +673,34 @@ def _context_has_stale_kit_styles(ctx: Any) -> bool:
     return _kit_styles.kit_styles_are_stale(output_path)
 
 
+def _context_has_pending_vintage_completion(ctx: Any) -> bool:
+    """Return whether every active id is recorded but the vintage lags behind.
+
+    A repaired package proof after an earlier refusal leaves nothing
+    pending to record, yet the declared vintage is still unadvanced:
+    only the automatic adoption pass can advance it, so a plain no-delta
+    retry must take the adoption path to complete it.
+    """
+    existing_state = getattr(ctx, "existing_state", None)
+    if not isinstance(existing_state, _state_schema.QuickScaleState):
+        return False
+    steps = _contract_vintage_support.active_contract_steps(
+        _contract_vintage_support.load_declared_project_steps(),
+        existing_state.project.project_contract,
+        _contract_vintage_support.load_direct_upgrade_floor(),
+    )
+    if not steps:
+        return False
+    adopted = set(existing_state.project.adopted_contract_steps or ())
+    if any(step.id not in adopted for step in steps):
+        return False
+    declared = _contract_vintage_support.declared_project_vintage(steps)
+    current = existing_state.project.project_contract
+    return current is None or parse_version_tuple(declared) > parse_version_tuple(
+        current
+    )
+
+
 def _context_needs_adoption_refresh(ctx: Any) -> bool:
     """Return whether a no-delta apply has contract or region work to do.
 
@@ -687,6 +715,7 @@ def _context_needs_adoption_refresh(ctx: Any) -> bool:
         or _context_has_pending_mechanical_adoption(ctx)
         or _context_has_pending_package_adoption(ctx)
         or _context_has_pending_automatic_adoption(ctx)
+        or _context_has_pending_vintage_completion(ctx)
         or _context_has_region_refresh(ctx)
         or _context_has_stale_kit_styles(ctx)
     )

@@ -135,6 +135,10 @@ def _validate_update_preconditions(
         writes_managed_files=True,
         records_verified_steps=True,
         pending_dependencies=declared_manifest_dependencies(shipped_manifests),
+        # Finalize syncs dependency entries and refreshes the lock, then
+        # re-proves package steps from the effective state and reports
+        # any installed-version mismatch the lock refresh cannot fix.
+        package_sync_pending=True,
     )
 
     # Surface module version drift between state and legacy config.

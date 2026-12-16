@@ -24,6 +24,7 @@ import quickscale_cli.commands.apply_support as _apply_support
 
 import json
 import os
+import re
 import stat
 import subprocess
 import tomllib
@@ -151,6 +152,71 @@ def _ensure_toml_dependency(target: Path, dependency: str) -> None:
     target.write_text(f"{prefix}{header}\n{line}", encoding="utf-8")
 
 
+def _declared_pin_floor(spec: object) -> str:
+    """Return the floor version of a test pin written as a range string."""
+    if isinstance(spec, dict):
+        path_value = spec.get("path")
+        if isinstance(path_value, str):
+            parts = Path(path_value).name.split("-")
+            if len(parts) >= 2:
+                return parts[1]
+        return "0.91.0"
+    match = re.search(r"(\d+(?:\.\d+)*)", str(spec))
+    if match is None:
+        return "0.91.0"
+    parts = [int(part) for part in match.group(1).split(".")]
+    while len(parts) < 3:
+        parts.append(0)
+    return ".".join(str(part) for part in parts[:3])
+
+
+def _write_effective_pin_state(project: Path) -> None:
+    """Write the lock and fake project interpreter the package proof reads.
+
+    Versions come from the declared core/UI pin floors in the project's
+    ``pyproject.toml``; a missing UI pin is added at the declaration
+    release first, matching a generated project's lockstep declaration.
+    """
+    pyproject_path = project / "pyproject.toml"
+    _ensure_toml_dependency(pyproject_path, "quickscale-ui")
+    try:
+        data = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
+    except OSError, tomllib.TOMLDecodeError:
+        data = {}
+    tool = data.get("tool") if isinstance(data, dict) else None
+    poetry = tool.get("poetry") if isinstance(tool, dict) else None
+    dependencies = poetry.get("dependencies") if isinstance(poetry, dict) else None
+    if not isinstance(dependencies, dict):
+        dependencies = {}
+    versions = {
+        name: _declared_pin_floor(dependencies.get(name, ">=0.91.0,<0.92.0"))
+        for name in ("quickscale-core", "quickscale-ui")
+    }
+    (project / "poetry.lock").write_text(
+        "".join(
+            f'[[package]]\nname = "{name}"\nversion = "{version}"\n'
+            for name, version in versions.items()
+        ),
+        encoding="utf-8",
+    )
+    bin_dir = project / ".venv" / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    script = bin_dir / "python"
+    payload = json.dumps(versions)
+    script.write_text(f"#!/bin/sh\nprintf \"%s\\n\" '{payload}'\n", encoding="utf-8")
+    script.chmod(0o755)
+
+
+def _set_installed_versions(project: Path, core: str | None, ui: str | None) -> None:
+    """Rewrite the fake project interpreter's installed lockstep versions."""
+    bin_dir = project / ".venv" / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    script = bin_dir / "python"
+    payload = json.dumps({"quickscale-core": core, "quickscale-ui": ui})
+    script.write_text(f"#!/bin/sh\nprintf \"%s\\n\" '{payload}'\n", encoding="utf-8")
+    script.chmod(0o755)
+
+
 def _write_declared_content_checks(
     project: Path,
     *,
@@ -167,6 +233,12 @@ def _write_declared_content_checks(
     release so a package-only step is provable; a test that exercises an
     older pin replaces the file.  A future sha256 check cannot be preimaged
     here, so it fails loudly instead of silently skipping the check.
+
+    The fixture also writes the effective pin state the package proof
+    adjudicates — a resolved ``poetry.lock`` and a fake project
+    interpreter reporting the installed lockstep versions — matching the
+    declared floors, so only a test that deliberately varies a source
+    sees a proof failure.
     """
     pyproject_path = project / "pyproject.toml"
     if not pyproject_path.exists():
@@ -299,6 +371,7 @@ def _write_declared_content_checks(
             else:
                 line = declared
             target.write_text(f"{prefix}{line}\n", encoding="utf-8")
+    _write_effective_pin_state(project)
 
 
 def _state(
@@ -1418,6 +1491,136 @@ def test_deploy_confirm_contract_adoption_records(
     assert reloaded.project.project_contract == "0.90.0"
 
 
+def _run_deploy_with_lock_repair(
+    monkeypatch: pytest.MonkeyPatch,
+    project: Path,
+    *,
+    repaired_version: str,
+    extra_args: tuple[str, ...] = (),
+    comment: str = "",
+) -> tuple[object, Mock]:
+    """Invoke deploy with every Railway step stubbed except the vintage gates."""
+
+    def _repair(**_kwargs: object) -> bytes:
+        content = (
+            comment
+            + f'[[package]]\nname = "quickscale-core"\nversion = "{repaired_version}"\n'
+            f'[[package]]\nname = "quickscale-ui"\nversion = "{repaired_version}"\n'
+        ).encode()
+        (project / "poetry.lock").write_bytes(content)
+        return content
+
+    cli_step = Mock()
+    monkeypatch.chdir(project)
+    monkeypatch.setattr(_deploy_steps, "_check_uncommitted_changes_step", Mock())
+    monkeypatch.setattr(_deploy_steps, "_verify_railway_files_step", Mock())
+    monkeypatch.setattr(_deploy_steps, "_verify_dependencies_step", Mock())
+    monkeypatch.setattr(
+        _deploy_steps, "_check_poetry_lock_step", Mock(side_effect=_repair)
+    )
+    monkeypatch.setattr(_deploy_steps, "_ensure_railway_cli_step", cli_step)
+    monkeypatch.setattr(_deploy_steps, "_ensure_railway_auth_step", Mock())
+    monkeypatch.setattr(_deploy_steps, "_init_railway_project_step", Mock())
+    monkeypatch.setattr(
+        _deploy_steps, "_app_service_exists_step", Mock(return_value=False)
+    )
+    monkeypatch.setattr(
+        _deploy_steps, "_setup_postgres_step", Mock(return_value="Postgres")
+    )
+    monkeypatch.setattr(_deploy_steps, "_create_app_service_step", Mock())
+    monkeypatch.setattr(
+        _deploy_service_config, "_existing_service_variables", Mock(return_value={})
+    )
+    monkeypatch.setattr(_deploy_steps, "_link_database_step", Mock(return_value=True))
+    monkeypatch.setattr(
+        _deploy_steps, "_generate_domain_step", Mock(return_value="example.test")
+    )
+    monkeypatch.setattr(_deploy_service_config, "_configure_env_vars_step", Mock())
+    monkeypatch.setattr(
+        _deploy_service_config, "_refuse_unbootable_service_configuration", Mock()
+    )
+    monkeypatch.setattr(
+        _deploy_service_config,
+        "_apply_service_settings_step",
+        Mock(return_value=Mock()),
+    )
+    monkeypatch.setattr(_deploy_service_config, "_deploy_app_step", Mock())
+    monkeypatch.setattr(
+        _deploy_service_config, "_verify_deployment_step", Mock(return_value=True)
+    )
+    monkeypatch.setattr(_deploy_service_config, "_display_summary", Mock())
+    result = CliRunner().invoke(
+        deployment_commands.railway,
+        ["--project-name", "example", *extra_args],
+    )
+    return result, cli_step
+
+
+def test_deploy_refuses_a_lock_repair_that_breaks_package_proof(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """An approved repair to an uninstalled version refuses before Railway setup."""
+    project = tmp_path / "example"
+    project.mkdir()
+    _write_lockstep_pins(project)
+    state = _state("0.90.0", modules=(), adopted_steps=_ACTIVE_STEP_IDS)
+    StateManager(project).save(state)
+    state_bytes = (project / ".quickscale" / "state.yml").read_bytes()
+
+    result, cli_step = _run_deploy_with_lock_repair(
+        monkeypatch, project, repaired_version="0.91.1"
+    )
+
+    assert result.exit_code != 0, result.output
+    assert cli_step.call_count == 0
+    assert "does not match locked version" in result.output
+    assert (project / ".quickscale" / "state.yml").read_bytes() == state_bytes
+
+
+def test_deploy_confirm_refuses_before_recording_a_broken_repair(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Confirmation never records against the pre-repair lock."""
+    project = tmp_path / "example"
+    project.mkdir()
+    _write_lockstep_pins(project)
+    state = _state("0.90.0", modules=(), adopted_steps=_ACTIVE_STEP_IDS)
+    StateManager(project).save(state)
+    state_bytes = (project / ".quickscale" / "state.yml").read_bytes()
+
+    result, cli_step = _run_deploy_with_lock_repair(
+        monkeypatch,
+        project,
+        repaired_version="0.91.1",
+        extra_args=("--confirm-contract-adoption",),
+    )
+
+    assert result.exit_code != 0, result.output
+    assert cli_step.call_count == 0
+    assert (project / ".quickscale" / "state.yml").read_bytes() == state_bytes
+
+
+def test_deploy_admits_a_lock_repair_that_preserves_package_proof(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A repair that preserves the effective proof reaches Railway setup."""
+    project = tmp_path / "example"
+    project.mkdir()
+    _write_lockstep_pins(project)
+    state = _state("0.90.0", modules=(), adopted_steps=_ACTIVE_STEP_IDS)
+    StateManager(project).save(state)
+
+    result, cli_step = _run_deploy_with_lock_repair(
+        monkeypatch, project, repaired_version="0.91.0", comment="# repaired lock\n"
+    )
+
+    assert result.exit_code == 0, result.output
+    assert cli_step.call_count == 1
+
+
 def test_retired_sa321_recording_is_inert() -> None:
     """A project that recorded the retired step sees no drift or refusal for it."""
     result = check_contract_vintage(
@@ -1868,6 +2071,7 @@ def test_apply_mechanical_retry_does_not_add_the_confirmation_flag(
     )
     state = _state("0.90.0", modules=(), adopted_steps=non_mechanical)
     StateManager(tmp_path).save(state)
+    _write_lockstep_pins(tmp_path)
     context = SimpleNamespace(
         existing_state=state,
         qs_config=SimpleNamespace(
@@ -2222,6 +2426,7 @@ def test_deploy_enforces_vintage_before_preflight(
     first_step = Mock()
 
     monkeypatch.chdir(tmp_path)
+    _write_lockstep_pins(tmp_path)
     monkeypatch.setattr(
         _project_state_manager, "ProjectStateManager", Mock(return_value=manager)
     )
@@ -2376,13 +2581,20 @@ def _seed_finalize_journal(project: Path) -> None:
 
 
 def _write_core_pin(project: Path, pin: str) -> None:
-    """Write a project lockstep pin the package-step tests can vary."""
+    """Write a project lockstep pin the package-step tests can vary.
+
+    The UI pin, resolved lock entries, and fake project interpreter are
+    written at the same pin floor, so the effective state agrees with
+    the declared bounds unless a test varies a source itself.
+    """
     (project / "pyproject.toml").write_text(
         "[tool.poetry.dependencies]\n"
         'python = ">=3.14,<3.15"\n'
-        f'quickscale-core = "{pin}"\n',
+        f'quickscale-core = "{pin}"\n'
+        f'quickscale-ui = "{pin}"\n',
         encoding="utf-8",
     )
+    _write_effective_pin_state(project)
 
 
 def _write_lockstep_pins(project: Path, version: str = "0.91.0") -> None:
@@ -2396,6 +2608,7 @@ def _write_lockstep_pins(project: Path, version: str = "0.91.0") -> None:
         f'quickscale-ui = "{pin}"\n',
         encoding="utf-8",
     )
+    _write_effective_pin_state(project)
 
 
 def _package_step(step_id: str = "fixture-package") -> ProjectContractStep:
@@ -2506,7 +2719,10 @@ def test_package_step_stays_behind_on_an_older_pin(
             allow_mechanical_steps=True,
             project_path=tmp_path,
         )
-    assert "requires quickscale-core >= 0.90.0" in capsys.readouterr().err
+    assert (
+        "requires quickscale-core and quickscale-ui >= 0.90.0"
+        in capsys.readouterr().err
+    )
 
     adoption = _contract_vintage.apply_contract_adoption(
         state,
@@ -2546,6 +2762,301 @@ def test_informational_step_records_without_the_pin(
     # regardless because it changes no runtime behavior.
     assert adoption.recorded_steps == ("fixture-informational",)
     assert state.project.adopted_contract_steps == ["fixture-informational"]
+
+
+def test_plain_enforce_refuses_a_package_step_it_cannot_establish(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A non-syncing preflight (deploy/no-delta shape) names the proof gap."""
+    steps = (_package_step(),)
+    monkeypatch.setattr(_contract_vintage, "load_declared_project_steps", lambda: steps)
+    _write_lockstep_pins(tmp_path, version="0.90.0")
+    _set_installed_versions(tmp_path, core="0.90.0", ui=None)
+    state = _state("0.89.0", modules=())
+
+    # The same run with a pending sync defers to the sync that installs.
+    enforce_contract_vintage(
+        state,
+        {},
+        operation="'quickscale apply'",
+        acknowledged=False,
+        project_steps=steps,
+        allow_mechanical_steps=True,
+        project_path=tmp_path,
+        package_sync_pending=True,
+    )
+    with pytest.raises(click.Abort):
+        enforce_contract_vintage(
+            state,
+            {},
+            operation="'quickscale deploy railway'",
+            acknowledged=False,
+            project_steps=steps,
+            project_path=tmp_path,
+        )
+    err = capsys.readouterr().err
+    assert "fixture-package" in err
+    assert "quickscale-ui is not installed" in err
+
+
+def test_no_delta_apply_refuses_a_package_step_missing_its_install(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A plain no-delta apply cannot establish the installed pair, so it refuses."""
+    steps = (replace(_package_step(), minimum="0.90.0"),)
+    monkeypatch.setattr(_contract_vintage, "load_declared_project_steps", lambda: steps)
+    project = tmp_path / "example"
+    project.mkdir()
+    _write_lockstep_pins(project, version="0.90.0")
+    _set_installed_versions(project, core="0.90.0", ui=None)
+    state = _state("0.90.0", modules=())
+    StateManager(project).save(state)
+
+    result, execute = _run_no_delta_apply(monkeypatch, tmp_path, project, state)
+
+    assert result.exit_code != 0, result.output
+    assert execute.call_count == 0
+    assert "fixture-package" in result.output
+    assert "quickscale-ui is not installed" in result.output
+    reloaded = ProjectStateManager(project).load_state()
+    assert reloaded is not None
+    assert "fixture-package" not in (reloaded.project.adopted_contract_steps or ())
+
+
+def test_package_recording_waits_for_the_installed_versions(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Lock-only progress records nothing; the install then records the step."""
+    steps = (_package_step(),)
+    monkeypatch.setattr(_contract_vintage, "load_declared_project_steps", lambda: steps)
+    _write_lockstep_pins(tmp_path, version="0.91.0")
+    _set_installed_versions(tmp_path, core="0.90.0", ui="0.90.0")
+    state = _state("0.89.0", modules=())
+
+    adoption = _contract_vintage.apply_contract_adoption(
+        state,
+        step_classes=MECHANICAL_CONTRACT_STEP_CLASSES,
+        project_path=tmp_path,
+    )
+
+    assert adoption is not None
+    assert "fixture-package" not in (state.project.adopted_contract_steps or ())
+    assert "does not match locked version" in adoption.failed_checks[0].reason
+
+    _set_installed_versions(tmp_path, core="0.91.0", ui="0.91.0")
+    adoption = _contract_vintage.apply_contract_adoption(
+        state,
+        step_classes=MECHANICAL_CONTRACT_STEP_CLASSES,
+        project_path=tmp_path,
+    )
+
+    assert adoption is not None
+    assert "fixture-package" in (state.project.adopted_contract_steps or ())
+
+
+def test_recorded_package_proof_is_rechecked_at_the_same_vintage(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A recorded package step downgraded in place is not current satisfaction."""
+    step = replace(_package_step(), minimum="0.90.0")
+    monkeypatch.setattr(
+        _contract_vintage, "load_declared_project_steps", lambda: (step,)
+    )
+    _write_lockstep_pins(tmp_path, version="0.91.0")
+    _set_installed_versions(tmp_path, core="0.91.0", ui=None)
+    state = _state("0.91.0", modules=("orgs",), adopted_steps=("fixture-package",))
+
+    adoption = _contract_vintage.apply_contract_adoption(
+        state,
+        step_classes=frozenset(),
+        project_path=tmp_path,
+    )
+
+    assert adoption is not None
+    assert not adoption.complete
+    assert adoption.outstanding_steps == ("fixture-package",)
+    assert {failure.step_id for failure in adoption.failed_checks} == {
+        "fixture-package"
+    }
+    assert state.project.adopted_contract_steps == ["fixture-package"]
+
+    confirmed = _contract_vintage.apply_contract_adoption(state, project_path=tmp_path)
+    assert confirmed is not None
+    assert not confirmed.complete
+    assert confirmed.outstanding_steps == ("fixture-package",)
+    assert {failure.step_id for failure in confirmed.failed_checks} == {
+        "fixture-package"
+    }
+    assert state.project.adopted_contract_steps == ["fixture-package"]
+    # Completion was provisional only: the orgs module vintage id is not
+    # minted while the recorded package proof is broken.
+    assert "sa221-orgs-check-id" not in (state.project.adopted_contract_steps or ())
+
+    _set_installed_versions(tmp_path, core="0.91.0", ui="0.91.0")
+    adoption = _contract_vintage.apply_contract_adoption(
+        state,
+        step_classes=frozenset(),
+        project_path=tmp_path,
+    )
+
+    assert adoption is not None
+    assert adoption.complete
+    assert state.project.adopted_contract_steps == ["fixture-package"]
+
+    confirmed = _contract_vintage.apply_contract_adoption(state, project_path=tmp_path)
+    assert confirmed is not None
+    assert confirmed.complete
+    assert "sa221-orgs-check-id" in (state.project.adopted_contract_steps or ())
+
+
+def test_package_install_pending_covers_the_install_checkpoint(tmp_path: Path) -> None:
+    """A resume at the lock/install step can still establish package proof."""
+    from quickscale_core.apply import LedgerManager, RecoveryLedger, ResumeCheckpoint
+
+    from quickscale_cli.commands._context_contract import package_install_pending
+
+    project = tmp_path / "example"
+    project.mkdir()
+    assert not package_install_pending(
+        project, delta_has_changes=False, has_pending_recovery=False
+    )
+    assert package_install_pending(
+        project, delta_has_changes=True, has_pending_recovery=False
+    )
+
+    def _seed(resume_step_id: str) -> None:
+        LedgerManager(project).save(
+            RecoveryLedger(
+                git_index_checkpoint="a" * 40,
+                resume_checkpoint=ResumeCheckpoint(
+                    resume_step_id=resume_step_id,
+                    checkpoint_tree_id="a" * 40,
+                ),
+                first_provision=False,
+            )
+        )
+
+    _seed("post-generation dependency and migration setup")
+    assert package_install_pending(
+        project, delta_has_changes=False, has_pending_recovery=True
+    )
+    _seed("docker startup")
+    assert not package_install_pending(
+        project, delta_has_changes=False, has_pending_recovery=True
+    )
+
+
+def test_update_finalize_reports_an_installed_version_mismatch(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Lock-only update progress reports the mismatch instead of recording."""
+    project = tmp_path / "example"
+    project.mkdir()
+    _write_lockstep_pins(project)
+    _set_installed_versions(project, core="0.90.0", ui="0.90.0")
+    package_ids = {
+        "sa334a-request-only-shell-routes",
+        "sa334b-read-only-admin-union",
+    }
+    adopted = tuple(
+        step_id for step_id in _DECLARED_STEP_IDS if step_id not in package_ids
+    )
+    state = _state("0.89.0", modules=(), adopted_steps=adopted)
+
+    monkeypatch.setattr(
+        _module_embed, "_sync_module_dependencies", lambda *args, **kwargs: True
+    )
+    monkeypatch.setattr(
+        _module_update_io, "_refresh_update_lockfile", lambda *args, **kwargs: True
+    )
+    monkeypatch.setattr(
+        _module_update, "_regenerate_update_wiring", lambda *args, **kwargs: True
+    )
+    monkeypatch.setattr(
+        _module_update_io, "_commit_module_update_set", lambda *args, **kwargs: None
+    )
+
+    _seed_finalize_journal(project)
+    outcome = _module_update._finalize_update_set(
+        project, state, [], confirm_contract_adoption=False
+    )
+
+    assert outcome.failed_modules == []
+    err = capsys.readouterr().err
+    assert "does not match locked version" in err
+    reloaded = ProjectStateManager(project).load_state()
+    assert reloaded is not None
+    assert not package_ids & set(reloaded.project.adopted_contract_steps or ())
+
+    _set_installed_versions(project, core="0.91.0", ui="0.91.0")
+    adoption = _contract_vintage.apply_automatic_contract_adoption(reloaded, project)
+    assert adoption is not None
+    assert package_ids <= set(reloaded.project.adopted_contract_steps or ())
+
+
+def test_post_write_gate_refuses_a_deferred_package_proof(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A plain delta apply stops before the destructive phase on proof failure."""
+    step = replace(_package_step(), minimum="0.90.0", package_minimum="0.91.0")
+    monkeypatch.setattr(
+        _contract_vintage, "load_declared_project_steps", lambda: (step,)
+    )
+    (tmp_path / "pyproject.toml").write_text(
+        "[tool.poetry.dependencies]\n"
+        'python = ">=3.14,<3.15"\n'
+        'quickscale-core = ">=0.90.0,<0.92.0"\n'
+        'quickscale-ui = ">=0.90.0,<0.92.0"\n',
+        encoding="utf-8",
+    )
+    _write_effective_pin_state(tmp_path)
+    _set_installed_versions(tmp_path, core="0.90.0", ui="0.90.0")
+    state = _state("0.90.0", modules=())
+
+    with pytest.raises(click.ClickException, match="below package_minimum"):
+        _contract_vintage.enforce_adoption_content(state, tmp_path)
+
+    _set_installed_versions(tmp_path, core="0.91.0", ui="0.91.0")
+    (tmp_path / "poetry.lock").write_text(
+        '[[package]]\nname = "quickscale-core"\nversion = "0.91.0"\n'
+        '[[package]]\nname = "quickscale-ui"\nversion = "0.91.0"\n',
+        encoding="utf-8",
+    )
+    _contract_vintage.enforce_adoption_content(state, tmp_path)
+
+    recorded_state = _state("0.90.0", modules=(), adopted_steps=("fixture-package",))
+    _set_installed_versions(tmp_path, core="0.91.0", ui=None)
+    with pytest.raises(click.ClickException, match="not installed"):
+        _contract_vintage.enforce_adoption_content(recorded_state, tmp_path)
+    assert recorded_state.project.adopted_contract_steps == ["fixture-package"]
+
+
+def test_no_delta_apply_completes_the_vintage_after_proof_repair(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A plain no-delta retry advances the vintage once every proof holds."""
+    project = tmp_path / "example"
+    project.mkdir()
+    _write_declared_content_checks(project, package="example", modules=())
+    state = _state("0.90.0", modules=(), adopted_steps=_ACTIVE_STEP_IDS)
+    StateManager(project).save(state)
+
+    result, execute = _run_no_delta_apply(monkeypatch, tmp_path, project, state)
+
+    assert result.exit_code == 0, result.output
+    assert execute.call_count == 0
+    reloaded = ProjectStateManager(project).load_state()
+    assert reloaded is not None
+    assert reloaded.project.project_contract == "0.91.0"
 
 
 def _run_no_delta_apply(
@@ -2952,6 +3463,9 @@ def test_apply_adopts_managed_steps_without_a_confirmation_flag(
     ProjectGenerator(theme="showcase_react", selected_modules=[]).generate(
         "example", project
     )
+    # Generation skipped the lock for speed; write the effective lock and
+    # installed state a locked generation would have produced.
+    _write_effective_pin_state(project)
 
     managed_ids = {
         step.id
@@ -3264,6 +3778,7 @@ def test_status_missing_marker_repair_sequence(
     ProjectGenerator(theme="showcase_react", selected_modules=[]).generate(
         "example", project
     )
+    _write_effective_pin_state(project)
     state = _state("0.90.0", modules=(), adopted_steps=_DECLARED_STEP_IDS)
     StateManager(project).save(state)
 

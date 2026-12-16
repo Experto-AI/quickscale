@@ -201,8 +201,7 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA567 | Classify Social public pages in both runtime modes | 4 | — | Optional |
 | SA569 | Retain provider configuration through module disable | 4 | — | Optional |
 | SA557 | Apply direct typed snapshot reads where rule 42 governs | 4 | SA569 | Optional |
-| SA571 | Validate adopted package proof against the effective pin | 1 | — | Optional |
-| SA630 | Record a newly added module's adoption step at install | 1 | SA571 | Optional |
+| SA630 | Record a newly added module's adoption step at install | 1 | — | Optional |
 | SA574 | Verify a backend’s zero-send result is a delivery failure | 4 | SA569 | Optional |
 | SA576 | Apply Forms public metadata through the packaged hook | 2 | — | Optional |
 | SA616 | Derive the PostHog CSP origins from the configured host, with no fallback | 4 | — | Optional |
@@ -230,24 +229,24 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | — | SA571 → SA630 → QST18 → QST19 |
+| 1 | — | — | SA630 → QST18 → QST19 |
 | 2 | — | — | SA564 → SA631 → SA617 → SA618 → SA554 → SA576 → SA627 → SA628 |
 | 3 | — | — | SA523 → SA525 → SA524 → SA445 → SA457 → SA446 → SA447 |
 | 4 | — | — | SA567 → SA569 → SA557 → SA574 → SA616 → SA629 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► — ► SA571 → SA630 … QST19
+Track 1: — ► — ► SA630 → QST18 … QST19
 Track 2: — ► — ► SA564 → SA631 … SA628
 Track 3: — ► — ► SA523 → SA525 … SA447
 Track 4: — ► — ► SA567 → SA569 … SA629
-Next ready work: SA571 (Track 1), SA567 (Track 4)
+Next ready work: SA564 (Track 2), SA567 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA571 | yes: no open dependency | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
-| 2 | SA564 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 1 | SA630 | in progress in `quickscale-wt-track1` (dirty tree) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
+| 2 | SA564 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA523 | in progress in `quickscale-wt-track3` (dirty tree) | yes: resume note 28ae8e6f575799eb0b19324209f0030f7eab201b | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
 | 4 | SA567 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
@@ -344,15 +343,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 - [x] **QST27 — Bound contract steps to declared ownership zones. Tier 2-fast, Track 1.**
 
-- [ ] **SA571 — Validate adopted package proof against the effective pin. Tier 2-full, Track 1.**
-  After release. **Ownership** package adoption classifier and status view. **Scope and acceptance**
-  Re-adjudicate active package proof from the authoritative installed support and lock state. Test a
-  supported upgrade, a downgraded package and a partial project install. Preserve recorded history.
-  **Audit** A `package-proof-reads-core-pin-only`,`package-step-pin-not-self-satisfying`.
-  **Dependencies** none.
-  Define the proof from the declared version bounds, effective resolved lock entries, and
-  installed distribution metadata for core and UI. Test a mismatch in each source and a missing
-  distribution. An unsupported or incomplete install must leave current adoption proof unsatisfied.
+- [x] **SA571 — Validate adopted package proof against the effective pin. Tier 2-full, Track 1.**
 
 - [ ] **SA630 — Record a newly added module's adoption step at install. Tier 2-full, Track 1.**
   After release. **Problem** (measured 2026-12-15 on carau-web, a 0.90 project with no modules):
@@ -383,7 +374,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   still blocks `apply`. Accepting control: adding orgs fresh to a 0.90 project applies without a flag
   and records the id in `.quickscale/state.yml`. The refusal text and the `plan --add` reason line are
   covered by CLI tests. **Files** `quickscale_cli/src/quickscale_cli/commands/_state.py`, `quickscale_cli/src/quickscale_cli/commands/_context_contract.py`, `quickscale_cli/src/quickscale_cli/commands/apply_command.py`, `quickscale_cli/src/quickscale_cli/commands/_contract_vintage_support.py`, `quickscale_cli/src/quickscale_cli/commands/_plan_add.py`.
-  **Dependencies** SA571 (same `_contract_vintage_support.py`; the ownership-zones decision has landed). **Gate** Task tier and the vintage gate. why → measured defect on carau-web
+  **Dependencies** none — SA571 landed the effective-pin proof in the same `_contract_vintage_support.py`; the ownership-zones decision has landed. **Gate** Task tier and the vintage gate. why → measured defect on carau-web
 
 #### Version-keyed contract steps
 
@@ -1038,6 +1029,9 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - A lock-free `DatabaseCache` lookup can still trigger Django's read-side cleanup of an expired legacy cache row after upgrade and delete a fresh replacement written under that key, costing one cache hit (never withdrawn data); user triage 2026-12-15 accepted this outside SA540's closure criteria. (found in SA540)
 - The missing-table cache fallbacks in `list_published_social_links` and `list_published_social_embeds` classify a genuinely missing relation inside the partition-lock transaction without rolling back to a savepoint first, so a public builder called inside an outer `org_scope()` transaction raises `InternalError` on savepoint release instead of returning an empty payload; this predates SA540. (found in SA540)
 - The restore claim conflict message can report "currently being restored" for a retryable state change; add a validation-between-read-and-update control if this path is revisited. (found in SA523)
+- The shipped contract declaration's header prose still describes package proof by the declared
+  pin floor; the version-keyed declaration rewrite should restate it as the effective lockstep
+  pin state (declared bounds, resolved lock, installed distributions). (found in SA571)
 
 **Additional activation watches.** Promote automated restore fencing only through the writer
 authority fencing watch, with successful archive, migration and replay drills and separate

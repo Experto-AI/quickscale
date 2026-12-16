@@ -242,10 +242,23 @@ instruction below instead. Fresh projects
 without state keep the normal generation flow. A step classified `managed` or `region` does not
 stop `quickscale apply` or `quickscale update`: the command rewrites that managed file or
 marker-paired region and records the step itself. A `package` step does not stop a command whose
-project carries it: its change ships entirely inside `quickscale-core`, so the project's declared
-lockstep pin is its proof. `quickscale apply` or `quickscale update` records it with no flag once
-the pin's floor reaches the step's `package_minimum` release; an older or unreadable pin leaves it
-outstanding and the refusal names the required `quickscale-core` version. An `informational` step
+declared lockstep bounds admit it **on a run that will reach dependency installation** — a delta
+`quickscale apply` or a resume at or before its install step (`quickscale update` does not
+install, but rechecks after refreshing the lock and reports any remaining mismatch): its change
+ships inside the lockstep packages, so the
+command records it with no flag once the declared `quickscale-core` and `quickscale-ui` bounds,
+the versions resolved in `poetry.lock`, and the versions installed in the project's environment
+all agree at or above the step's `package_minimum` release. A downgraded, mismatched, or partly
+installed lockstep pair leaves it outstanding, and the refusal names the required versions and
+the failing source. On a run that will not install — a no-delta `apply` whose desired state
+already matches applied state, or a deploy — admissible declared bounds alone do **not** defer
+the step: the run refuses naming the missing or mismatched distribution. Recovery for that
+case is explicit: refresh `poetry.lock` with Poetry if it is stale, run `poetry install` in the
+project environment, then retry `apply`/`update`. `quickscale update` refreshes dependency
+entries and `poetry.lock` but does not install them, and a plain no-delta `apply` retry does not
+repair a partial install either; only a run that reaches dependency installation (for example a
+delta `apply`) refreshes lock and installed versions together in one command.
+An `informational` step
 changes no generated-project runtime behavior and records with no flag, and a `manual` step records
 with no flag when every applicable target of its declared content/hash check verifies. An
 unsatisfied `package` step, or a manual check that still fails and that the command cannot write,
@@ -295,11 +308,12 @@ active, and a missing one still rejects the run. Module `contract_vintage` steps
 id-based enforcement, and the website-migration donor window keeps its existing policy.
 
 `quickscale apply` and `quickscale update` record the steps they can prove in the same run: the
-verified manual steps, the informational steps, any package step the installed pin proves, and the
-managed/region steps the command wrote. The plain run advances `project_contract` when every
-active project step is recorded (at or after the floor, the retired pre-floor steps are not
-required for advancement). `quickscale deploy railway --confirm-contract-adoption` records
-the verified manual steps, the informational steps, and any package step the pin proves; deploy
+verified manual steps, the informational steps, any package step the effective lockstep pin
+state proves, and the managed/region steps the command wrote. The plain run advances
+`project_contract` when every active project step is recorded (at or after the floor, the
+retired pre-floor steps are not required for advancement). `quickscale deploy railway
+--confirm-contract-adoption` records the verified manual steps, the informational steps, and
+any package step the effective pin state proves; deploy
 writes no managed file or region, so those steps stay outstanding for the next apply or update.
 
 `--confirm-contract-adoption` lets a command proceed for that invocation while a manual check still
@@ -322,7 +336,12 @@ pulls the module, so the update can install the implementation and records the s
 the new source is in place. `quickscale status` lists any recorded active step whose declared
 targets no longer verify under `Recorded steps failing their content check` (a retired
 pre-floor step or a superseded step is skipped at or after the floor), so a target edited after
-adoption stays visible. A step that changes a project-owned file (CI,
+adoption stays visible. It likewise re-adjudicates recorded `package` steps against the
+current declared bounds, `poetry.lock` entries, and installed `quickscale-core` /
+`quickscale-ui` versions, listing failures under `Recorded package steps failing their
+effective pin proof`; the recorded step id is kept either way, and a later apply or update
+that restores the effective state satisfies the proof again. A step that changes a
+project-owned file (CI,
 tests, docs, or a lockfile) can never be classified `package`: the pin proves a version, not those
 files, so it is `informational` when it changes no runtime behavior or `manual` with a check when
 it does. Every new `manual` step also states its reason — which user-owned target must change
