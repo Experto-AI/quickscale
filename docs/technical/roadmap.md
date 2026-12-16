@@ -198,7 +198,8 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 2 | — | Optional |
 | SA631 | Clear the pre-existing failures of the full local gates | 2 | — | Optional |
 | SA557 | Apply direct typed snapshot reads where rule 42 governs | 4 | — | Optional |
-| SA630 | Record a newly added module's adoption step at install | 1 | — | Optional |
+| SA571 | Validate adopted package proof against the effective pin | 1 | — | Optional |
+| SA630 | Record a newly added module's adoption step at install | 1 | SA571 | Optional |
 | SA574 | Verify a backend’s zero-send result is a delivery failure | 4 | — | Optional |
 | SA576 | Apply Forms public metadata through the packaged hook | 2 | — | Optional |
 | SA616 | Derive the PostHog CSP origins from the configured host, with no fallback | 4 | — | Optional |
@@ -226,26 +227,26 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | — | SA630 → QST18 → QST19 |
+| 1 | — | — | SA630 → QST18 → QST19 → SA571 |
 | 2 | — | — | SA631 → SA617 → SA618 → SA554 → SA576 → SA627 → SA628 |
 | 3 | — | — | SA523 → SA525 → SA524 → SA445 → SA457 → SA446 → SA447 |
 | 4 | — | — | SA557 → SA574 → SA616 → SA629 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► — ► SA630 → QST18 … QST19
+Track 1: — ► — ► SA630 → QST18 … SA571
 Track 2: — ► — ► SA631 → SA617 … SA628
 Track 3: — ► — ► SA523 → SA525 … SA447
 Track 4: — ► — ► SA557 → SA574 … SA629
-Next ready work: SA557 (Track 4)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA630 | in progress in `quickscale-wt-track1` (dirty tree) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
+| 1 | SA630 | in progress in `quickscale-wt-track1` (dirty tree) | yes: no open dependency | task tier | into `v91` after review, serialized queue | SA571 |
 | 2 | SA631 | in progress in `quickscale-wt-track2` (2 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA523 | in progress in `quickscale-wt-track3` (1 commits ahead) | yes: resume note 28ae8e6f575799eb0b19324209f0030f7eab201b | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
-| 4 | SA557 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA557 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 ### Audit integration and sizing
 
@@ -340,7 +341,20 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 - [x] **QST27 — Bound contract steps to declared ownership zones. Tier 2-fast, Track 1.**
 
-- [x] **SA571 — Validate adopted package proof against the effective pin. Tier 2-full, Track 1.**
+- [ ] **SA571 — Validate adopted package proof against the effective pin. Tier 2-full, Track 1.**
+  After release. **Ownership** package adoption classifier and status view. **Scope and acceptance**
+  Re-adjudicate active package proof from the authoritative installed support and lock state. Test a
+  supported upgrade, a downgraded package and a partial project install. Preserve recorded history.
+  **Audit** A `package-proof-reads-core-pin-only`,`package-step-pin-not-self-satisfying`.
+  **Dependencies** none.
+  Define the proof from the declared version bounds, effective resolved lock entries, and
+  installed distribution metadata for core and UI. Test a mismatch in each source and a missing
+  distribution. An unsupported or incomplete install must leave current adoption proof unsatisfied.
+  **Progress** Implementation and fixes are committed on `wt-track1` through `be90a6932` and the
+  full task-tier gate shows only proven pre-existing base failures. Independent review stopped
+  clean at cycle 2 round 5; the step-9 lock-present scoping and its QS_SKIP_POETRY_LOCK-only
+  refinement (`be90a6932`) still need independent review as the closure criterion before
+  merge-back to `v91`.
 
 - [ ] **SA630 — Record a newly added module's adoption step at install. Tier 2-full, Track 1.**
   After release. **Problem** (measured 2026-12-15 on carau-web, a 0.90 project with no modules):
@@ -371,7 +385,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   still blocks `apply`. Accepting control: adding orgs fresh to a 0.90 project applies without a flag
   and records the id in `.quickscale/state.yml`. The refusal text and the `plan --add` reason line are
   covered by CLI tests. **Files** `quickscale_cli/src/quickscale_cli/commands/_state.py`, `quickscale_cli/src/quickscale_cli/commands/_context_contract.py`, `quickscale_cli/src/quickscale_cli/commands/apply_command.py`, `quickscale_cli/src/quickscale_cli/commands/_contract_vintage_support.py`, `quickscale_cli/src/quickscale_cli/commands/_plan_add.py`.
-  **Dependencies** none — SA571 landed the effective-pin proof in the same `_contract_vintage_support.py`; the ownership-zones decision has landed. **Gate** Task tier and the vintage gate. why → measured defect on carau-web
+  **Dependencies** SA571 (same `_contract_vintage_support.py`; the ownership-zones decision has landed). **Gate** Task tier and the vintage gate. why → measured defect on carau-web
 
 #### Version-keyed contract steps
 
