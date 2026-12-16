@@ -351,7 +351,12 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   distribution. An unsupported or incomplete install must leave current adoption proof unsatisfied.
   **Progress** Checkpoint `b85c3597689a0cc8223bb318a6f7abe772bc6db4` on `wt-track1`, not merged,
   green (focused controls pass; full gate shows only proven pre-existing base failures).
-  **Closure criteria** Independently review `be90a6932` (lock-absent-by-skip scoping at both
+  **Closure criteria** (2026-12-16 triage: keep the round-6 finding, an ordinary missing lock
+  bypassing the package-proof refusal, and allow one more cycle; an unclean end stops for triage
+  again; only findings inside the threat model or regressions at the apply preflight/post-write
+  gate and deploy recorded check block, the rest are pending leads; the review also confirms the
+  wheelhouse generation path, which restores `QS_SKIP_POETRY_LOCK` after `generate()`, holds a lock
+  before the post-write gate.) Independently review `be90a6932` (lock-absent-by-skip scoping at both
   refusal boundaries, with the ordinary-missing-lock controls) on top of the clean-reviewed
   `4610549fe568fb12eece4a08d6eab911a88e0ae3` delta; on a clean round, close this task
   (collapsed body, schedule row out, SA630 dependency none, CHANGELOG line) and merge back.
