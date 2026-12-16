@@ -226,7 +226,7 @@ QS_CRM_COMPANIES_PER_PAGE = 50
 QS_CRM_STAGES_PER_PAGE = 50
 QS_CRM_CONTACT_NOTES_PER_PAGE = 50
 QS_CRM_DEAL_NOTES_PER_PAGE = 50
-# analytics — the debug-banner discovery test renders its org-scoped page.
+# analytics — mounted as a site-wide page the banner discovery walk skips.
 QS_ANALYTICS_ENABLED = True
 QS_ANALYTICS_PROVIDER = "posthog"
 QS_ANALYTICS_POSTHOG_API_KEY_ENV_VAR = "POSTHOG_API_KEY"

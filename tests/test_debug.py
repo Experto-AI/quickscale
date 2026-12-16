@@ -994,8 +994,8 @@ class TestDebugBanner:
 
         The walk replaces the old hard-coded CRM/blog/listings list: the
         module bases no longer include the partial, so a page that renders
-        without the shell banner (analytics, billing, a theme page) is a
-        failure, and a page that kept a module-local include shows two.
+        without the shell banner (billing, a theme page) is a failure, and a
+        page that kept a module-local include shows two.
         """
         settings.QS_ORGS_MODE = "saas"
         user = get_user_model().objects.create_superuser(
@@ -1016,8 +1016,9 @@ class TestDebugBanner:
 
         pages = _org_scoped_pages()
         discovered = {view_class.__name__ for _, view_class in pages}
+        # AnalyticsDashboardView is a site-wide staff-only page, not an
+        # org-scoped page, so it carries no banner inventory expectation.
         assert {
-            "AnalyticsDashboardView",
             "BillingDashboardView",
             "CRMDashboardView",
             "MemberListView",

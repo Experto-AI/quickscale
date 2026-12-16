@@ -136,6 +136,59 @@ def test_saas_mode_redirects_to_org_index_without_active_session_org(
 
 
 @pytest.mark.django_db
+def test_saas_declared_non_tenant_path_passes_without_session_org(
+    settings, monkeypatch
+) -> None:
+    """Saas declared site-wide paths pass without a session org."""
+    settings.QS_ORGS_MODE = "saas"
+    user = get_user_model().objects.create_user(
+        username="site-wide-no-session",
+        email="site-wide-no-session@example.com",
+        password="secret123",
+    )
+    monkeypatch.setattr(
+        "quickscale_modules_orgs.middleware.collect_capabilities",
+        lambda capability: ("/",),
+    )
+
+    request = RequestFactory().get("/")
+    request.user = user
+    request.session = {}
+
+    response = TenantMiddleware(home_view)(request)
+
+    assert response.status_code == 200
+
+
+@pytest.mark.django_db
+def test_solo_declared_non_tenant_path_creates_no_personal_org(
+    settings, monkeypatch
+) -> None:
+    """Solo declared site-wide paths never resolve or create a personal org."""
+    from django.http import HttpResponse
+
+    settings.QS_ORGS_MODE = "solo"
+    user = get_user_model().objects.create_user(
+        username="site-wide-solo",
+        email="site-wide-solo@example.com",
+        password="secret123",
+    )
+    monkeypatch.setattr(
+        "quickscale_modules_orgs.middleware.collect_capabilities",
+        lambda capability: ("/",),
+    )
+
+    request = RequestFactory().get("/")
+    request.user = user
+    request.session = {}
+
+    response = TenantMiddleware(lambda req: HttpResponse("ok"))(request)
+
+    assert response.status_code == 200
+    assert not OrganizationMembership.objects.filter(user=user).exists()
+
+
+@pytest.mark.django_db
 def test_saas_mode_allows_org_api_bootstrap_without_membership(
     client, settings
 ) -> None:
