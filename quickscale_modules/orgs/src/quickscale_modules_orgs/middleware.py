@@ -13,6 +13,9 @@ Single-URL session-based middleware contract without slug fallback.
   ``tenant_context()``.
 * **No session org** — the request is redirected to ``/orgs/``. Unknown org
   subpaths fail closed (go through org resolution) rather than bypassing.
+  Paths a module declares through the ``non_tenant_paths`` capability are
+  site-wide surface reading no tenant-scoped row: they pass without tenant
+  resolution in either mode and their views own their guard.
 
 Org-management paths (owned by the orgs module) pass through without
 org resolution — the views own access control for those routes.
@@ -40,6 +43,8 @@ from django.http import (
 )
 from django.shortcuts import redirect
 from django.urls import NoReverseMatch, get_script_prefix, reverse
+
+from quickscale_core.runtime import collect_capabilities
 
 from ._constants import ACTIVE_ORG_SESSION_KEY
 
@@ -222,7 +227,8 @@ class TenantMiddleware:
 
     **Saas mode** — org is resolved from ``request.session[ACTIVE_ORG_SESSION_KEY]``:
 
-    * **No active org** — redirect to ``/orgs/``.
+    * **No active org** — redirect to ``/orgs/`` (declared ``non_tenant_paths``
+      pass through without resolution).
     * **Valid member org** — ``request.org`` and the ContextVar are set.
     * **Non-member org in session** — the session key is cleared and a 403
       is returned.
@@ -239,6 +245,7 @@ class TenantMiddleware:
 
     def __init__(self, get_response: GetResponse) -> None:
         self.get_response = get_response
+        self._site_wide_prefixes: tuple[str, ...] | None = None
 
     def __call__(self, request: HttpRequest) -> HttpResponse:
         org_request = cast(OrganizationRequest, request)
@@ -257,6 +264,13 @@ class TenantMiddleware:
         debug_org = self._resolve_debug_org(org_request)
         if debug_org is not None:
             return self._call_with_org(org_request, debug_org)
+
+        # Site-wide paths declared through the ``non_tenant_paths``
+        # capability pass without tenant resolution in either mode: their
+        # views own their guard and read no tenant-scoped row, so a refused
+        # request must not resolve or create a tenant first.
+        if self._is_non_tenant_path(org_request.path_info):
+            return self.get_response(org_request)
 
         if self._is_saas_mode():
             return self._handle_saas_request(org_request)
@@ -298,6 +312,23 @@ class TenantMiddleware:
         if index is None:
             return self.get_response(request)
         return redirect(index)
+
+    def _is_non_tenant_path(self, path: str) -> bool:
+        """Return whether *path* is declared site-wide surface."""
+        return any(path.startswith(prefix) for prefix in self._non_tenant_prefixes())
+
+    def _non_tenant_prefixes(self) -> tuple[str, ...]:
+        """Return the declared site-wide prefixes in ``path_info`` terms."""
+        if self._site_wide_prefixes is None:
+            prefixes: list[str] = []
+            for entry in collect_capabilities("non_tenant_paths"):
+                if not isinstance(entry, str):
+                    raise ValueError(
+                        "Capability 'non_tenant_paths' entries must be path strings."
+                    )
+                prefixes.append(_path_info(entry))
+            self._site_wide_prefixes = tuple(prefixes)
+        return self._site_wide_prefixes
 
     @staticmethod
     def _resolve_session_org(org_id: object) -> Organization | None:

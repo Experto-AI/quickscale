@@ -134,7 +134,7 @@ Each interaction uses the mechanism that fits it:
 - ❌ Reading another module's settings.
 - ✅ Capability names are a closed set: core's `CAPABILITIES` lists every name with its
   declaration shape, and `collect_capabilities` accepts only a listed name and is the only
-  collector of them.
+  collector of them. `non_tenant_paths` is the middleware-facing name: a module declares its site-wide page prefixes there and orgs' tenant middleware passes them without org resolution.
 - ❌ A capability collector other than `collect_capabilities`, or a `collect_capabilities`
   call naming a capability outside `CAPABILITIES`.
 - ✅ Every cross-app hook lookup goes through `collect_capabilities`: a module that needs a hook
@@ -510,8 +510,7 @@ public surface is `services.py` (rule 4).
   the empty lists rule 26 requires for a signature-verified webhook — or with a
   `get_permissions()` override that returns a static permission list (an override the harness
   cannot classify is refused), or with `min_org_role` beside its enforcing
-  base (`OrgApiBaseView` for an API view); a page declares it with `LoginRequiredMixin`, orgs'
-  `OrgRoleMixin` (which reads `min_org_role`), or a named public-read mixin
+  base (`OrgApiBaseView` for an API view); a page declares it with `LoginRequiredMixin` (the analytics dashboard, a site-wide non-tenant page, adds a staff test, below), orgs' `OrgRoleMixin` (which reads `min_org_role`), or a named public-read mixin
   (`PublicSystemOrgReadMixin`, or a module-owned `*PublicReadMixin` that inherits it or declares `PublicReadPresentationMixin` for a page that reads no tenant-scoped row).
 - ✅ A module public page that is cache-safe carries the kit's public-cache marker
   (`quickscale_ui.cache.public_cache` or `PublicCacheMixin`) beside its public-read declaration;
@@ -524,9 +523,7 @@ public surface is `services.py` (rule 4).
   Public surface (rule 38). This extends the [organizations.md](organizations.md) rule that no tenant ever has
   `is_staff` (org administration happens through org roles) to module back offices.
 - ✅ "Logged in" is `LoginRequiredMixin`, `login_required`, or DRF `IsAuthenticated`.
-- ✅ `is_staff` / `is_superuser` gate only Django admin and `operator_access` paths; forms' "every
-  organization" branch moves under `operator_access`. analytics' `EXCLUDE_STAFF` reads `is_staff`
-  to filter traffic, not to authorize, and is a listed exception.
+- ✅ `is_staff` / `is_superuser` gate only Django admin and `operator_access` paths; forms' "every organization" branch moves under `operator_access`. analytics' `EXCLUDE_STAFF` reads `is_staff` to filter traffic, not to authorize, and is a listed exception, as is its dashboard view: a site-wide page reading no tenant row, `LoginRequiredMixin` beside an `is_staff` test, so staff reach it with or without orgs installed.
 - ❌ `AllowAny` on a view whose code (inherited handlers included), or a module-owned helper
   its methods call, reads `request.user.is_authenticated` by hand.
 - ❌ A module page with no guard and no public-read declaration, or a `*PublicReadMixin` that neither inherits `PublicSystemOrgReadMixin` nor declares `PublicReadPresentationMixin`.
@@ -878,7 +875,7 @@ each foundation's published extension bases, and every listed exception live in 
   the theme's host templates, served through its `pre_home_url_includes` mount while installed and
   enabled; the inactive fallback keeps the flat `social-link-tree`/`social-embeds` names, and the
   manifest also declares the `_quickscale/social/` transport. `TenantMiddleware`'s exempt prefixes
-  (`/accounts/`, `/admin/`, `/healthcheck/`, `/ready/`), the 404 hint's path tests and the generated
+  (`/accounts/`, `/admin/`, `/healthcheck/`, `/ready/`, plus module-declared `non_tenant_paths`), the 404 hint's path tests and the generated
   performance-budget/Lighthouse step-5 requests are diagnostics or test targets, not route declarations.
 **42. Settings snapshots.**
 - ✅ A module that needs one consistent view of several of its own settings builds it in its private

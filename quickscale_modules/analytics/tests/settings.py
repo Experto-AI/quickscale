@@ -24,7 +24,6 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "rest_framework",
-    "quickscale_modules_orgs",
     "quickscale_modules_analytics",
 ]
 
@@ -34,7 +33,6 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
-    "quickscale_modules_orgs.middleware.TenantMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -55,8 +53,8 @@ TEMPLATES = [
     }
 ]
 
-# The NOBYPASSRLS role orgs' boot guard requires, shared with the
-# other module suites; provisioned by scripts/provision_test_roles.sh.
+# The shared NOBYPASSRLS suite role every module suite defaults to
+# (rule 11); provisioned by scripts/provision_test_roles.sh.
 DATABASES = {
     "default": suite_database("analytics", user="quickscale_test_role"),
 }
@@ -67,11 +65,6 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 STATIC_URL = "/static/"
 
 LOGIN_URL = "/accounts/login/"
-QS_ORGS_ENABLED = True
-QS_ORGS_INVITE_RATE_LIMIT = "20/day"
-QS_ORGS_PENDING_INVITATION_LIMIT = 50
-QS_ORGS_ORGANIZATIONS_PER_PAGE = 50
-QS_ORGS_MODE = "saas"
 
 QS_ANALYTICS_ENABLED = True
 QS_ANALYTICS_PROVIDER = "posthog"
@@ -91,4 +84,4 @@ QS_ANALYTICS_POSTHOG_HOST_OVERRIDE = ""
 # Rule 3: the compiled option schema the generic startup check reads, derived
 # from the module's own manifest so it can never drift from the declarations.
 MODULES_ROOT = Path(__file__).resolve().parents[3] / "quickscale_modules"
-MODULE_SETTINGS_SCHEMA = module_settings_schema(MODULES_ROOT, "analytics", "orgs")
+MODULE_SETTINGS_SCHEMA = module_settings_schema(MODULES_ROOT, "analytics")

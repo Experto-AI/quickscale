@@ -201,7 +201,6 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA616 | Derive the PostHog CSP origins from the configured host, with no fallback | 4 | — | Optional |
 | SA627 | Add an optional signed time token to Forms submissions | 2 | — | Optional |
 | SA628 | Add an optional proof-of-work check to Forms submissions | 2 | SA627 | Optional |
-| SA629 | Remove analytics' dependency on orgs | 4 | — | Optional |
 | SA617 | Ship the whole frontend build output in the production image | 2 | — | Optional |
 | SA618 | Keep a project app's applied migrations through the website migration | 2 | — | Optional |
 | QST18 | Key contract steps by release version | 1 | — | Optional |
@@ -226,23 +225,23 @@ a join and reads the merged files.
 | 2 | — | — | SA617 → SA618 → SA554 → SA576 → SA627 → SA628 |
 | 1 | — | — | SA630 → QST18 → QST19 |
 | 3 | — | — | SA523 → SA525 → SA524 → SA445 → SA457 → SA446 → SA447 |
-| 4 | — | — | SA629 → SA616 |
+| 4 | — | — | SA616 |
 
 ```text
          Before migration                Before publication     After release
 Track 2: — ► — ► SA617 → SA618 … SA628
 Track 1: — ► — ► SA630 → QST18 … QST19
 Track 3: — ► — ► SA523 → SA525 … SA447
-Track 4: — ► — ► SA629 → SA616
-Next ready work: SA629 (Track 4)
+Track 4: — ► — ► SA616
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 2 | SA617 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 1 | SA630 | in progress in `quickscale-wt-track1` (dirty tree) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
-| 3 | SA523 | in progress in `quickscale-wt-track3` (dirty tree) | yes: resume note 28ae8e6f575799eb0b19324209f0030f7eab201b | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
-| 4 | SA629 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 3 | SA523 | in progress in `quickscale-wt-track3` (1 commits ahead) | yes: resume note 28ae8e6f575799eb0b19324209f0030f7eab201b | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
+| 4 | SA616 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 ### Audit integration and sizing
 
@@ -799,23 +798,7 @@ against its integration branch and by inspecting its working tree.
   **Dependencies** none. **Gate** Task tier with the analytics module suite and a
   generated-project lane. why → measured defect on experto-ai-web and bap-web
 
-- [ ] **SA629 — Remove analytics' dependency on orgs. Tier 2-full, Track 4.**
-  After release. **Decision** (user, 2026-12-15): analytics is a site-wide tool and does not depend on
-  organizations. **Problem** (measured 2026-12-15 on carau-web): choosing analytics in
-  `quickscale plan --add` also adds orgs, auth and notifications, because
-  `quickscale_modules/analytics/module.yml` lists `required_modules: [orgs]` and orgs requires the
-  other two. The only consumer is the dashboard: `views.py` guards `AnalyticsDashboardView` with
-  `OrgRoleMixin` and `min_org_role = OrgRole.VIEWER`. Capture helpers and the template tag do not use
-  orgs. A public site that only wants PostHog gets accounts, multi-tenant tables and transactional
-  email. **Scope** Remove orgs from analytics' `required_modules` and every orgs import and by-name
-  reference from the analytics package. Guard the dashboard as a site-wide page: logged-in staff
-  only, whether or not orgs is installed, with no orgs fallback. On a project with orgs, non-staff
-  org viewers lose dashboard access; assess that against the vintage gate under the global
-  constraints. Update the module README's dashboard paragraph and route table. **Acceptance** Staff
-  reach the dashboard; non-staff and anonymous users are refused, with and without orgs installed;
-  `plan --add analytics` on a project without modules adds only analytics; module conventions pass.
-  **Files** `quickscale_modules/analytics/module.yml`, `quickscale_modules/analytics/src/quickscale_modules_analytics/views.py`, `quickscale_modules/analytics/README.md`.
-  **Dependencies** none. **Gate** Task tier with the analytics module suite and the vintage gate. why → user decision 2026-12-15
+- [x] **SA629 — Remove analytics' dependency on orgs. Tier 2-full, Track 4.**
 
 ## Out of scope
 

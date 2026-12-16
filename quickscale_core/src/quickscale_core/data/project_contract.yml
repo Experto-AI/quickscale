@@ -3173,3 +3173,32 @@ steps:
     title: "Adopt notifications zero-send delivery failure"
     adoption_steps:
       - "Update the embedded notifications module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: when the configured email backend reports zero sent messages, each affected delivery is marked failed with the zero-send reason (the message status follows all of its deliveries) instead of sent, while a successful send without a provider message id still marks sent and a disabled notifications service still refuses dispatch. The check reads the shipped notifications delivery module, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
+  - id: analytics-dashboard-staff-only-access
+    class: manual
+    content_check:
+      requires_modules: [analytics]
+      targets:
+        - path: "modules/analytics/src/quickscale_modules_analytics/views.py"
+          contains: "getattr(self.request.user, \"is_staff\", False)"
+    minimum: "0.91.0"
+    title: "Adopt the analytics dashboard staff-only guard"
+    adoption_steps:
+      - "Update the embedded analytics module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the module-owned overview page at `analytics/` is site-wide surface reading no tenant-scoped row, so it requires a logged-in staff user directly instead of an organization viewer role; anonymous visitors are redirected to the admin sign-in and authenticated non-staff users are refused, and a project no longer needs the organizations module for analytics alone. The check reads the shipped analytics dashboard view, so a stale embedded copy leaves the step outstanding and a core pin alone does not record it. No data migration runs."
+  - id: orgs-site-wide-paths-skip-tenant-resolution
+    class: manual
+    content_check:
+      requires_modules: [orgs]
+      targets:
+        - path: "modules/orgs/src/quickscale_modules_orgs/middleware.py"
+          contains: "collect_capabilities(\"non_tenant_paths\")"
+    minimum: "0.91.0"
+    title: "Adopt orgs site-wide path pass-through in tenant resolution"
+    adoption_steps:
+      - "Update the embedded orgs module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: tenant middleware passes paths a module declares through the `non_tenant_paths` capability without tenant resolution in either mode, because those site-wide pages read no tenant-scoped row and their views own their guard (the analytics dashboard is the first declaration), so even a refused request creates no personal org in solo mode; every other route keeps session-org resolution and the org-selection redirect for a user with no active org. The check reads the shipped tenant middleware, so a stale embedded copy leaves the step outstanding and a core pin alone does not record it. No data migration runs."
+  - id: non-tenant-paths-capability
+    class: package
+    package_minimum: "0.91.0"
+    minimum: "0.91.0"
+    title: "Adopt the non-tenant paths capability"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release: `quickscale_core.runtime.CAPABILITIES` lists the iterable `non_tenant_paths` capability, so a module can declare its site-wide page prefixes on its app config and orgs' tenant middleware collects them through the one collector. This is a package-only step: once the project's `quickscale-core` lockstep pin's floor is `>=0.91.0`, `quickscale apply`/`update` records it with no confirmation flag and no project-side file edit."

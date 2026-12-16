@@ -187,7 +187,8 @@ urlpatterns = [
     path("blog/", include("quickscale_modules_blog.urls")),
     path("listings/", include("quickscale_modules_listings.urls")),
     path("crm/", include("quickscale_modules_crm.urls")),
-    # The debug-banner discovery test renders the analytics page too; the
+    # The debug-banner discovery walk traverses this mount and correctly
+    # skips it: the dashboard is site-wide staff-only, not org-scoped. The
     # module has no models and excludes DEBUG by default, so it needs no
     # service configuration beyond its own settings.
     path("analytics/", include("quickscale_modules_analytics.urls")),
