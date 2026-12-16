@@ -241,7 +241,7 @@ Track 1: — ► — ► SA571 → SA630 … QST19
 Track 2: — ► — ► SA564 → SA631 … SA628
 Track 3: — ► — ► SA523 → SA525 … SA447
 Track 4: — ► — ► SA567 → SA569 … SA629
-Next ready work: SA571 (Track 1)
+Next ready work: SA571 (Track 1), SA567 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
@@ -249,7 +249,7 @@ Next ready work: SA571 (Track 1)
 | 1 | SA571 | yes: no open dependency | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
 | 2 | SA564 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA523 | in progress in `quickscale-wt-track3` (dirty tree) | yes: resume note 28ae8e6f575799eb0b19324209f0030f7eab201b | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
-| 4 | SA567 | in progress in `quickscale-wt-track4` (2 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA567 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 ### Audit integration and sizing
 
