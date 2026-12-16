@@ -201,6 +201,7 @@ def enforce_contract_vintage(
             check_recorded_package_proof
             and project_path is not None
             and not package_sync_pending
+            and (project_path / "poetry.lock").is_file()
         ):
             # A path that cannot install cannot repair a recorded package
             # step, so its broken effective proof refuses here (flag policy

@@ -438,13 +438,7 @@ def _confirmed_adoption(
     project_path: Path,
     mechanical_classes: frozenset[str] | None,
 ) -> _ContractAdoption:
-    """Verify each manual target, then record only the steps that pass.
-
-    An unadopted manual step whose check fails stays unrecorded and is
-    reported; the confirmation proceeds for this invocation but never records
-    an unverified claim.  An adopted module-scoped safety check is still
-    re-verified and refuses the confirmation.
-    """
+    """Verify each manual target, then record only the steps that pass."""
     full_steps = tuple(steps)
     steps = active_contract_steps(
         full_steps, state.project.project_contract, load_direct_upgrade_floor()
@@ -567,17 +561,28 @@ def enforce_adoption_content(
         include_adopted_module_checks=True,
     )
     adopted_steps = set(state.project.adopted_contract_steps or ())
+    # The recheck adjudicates the lock/install this run established; a
+    # project generated on the offline-skip-lock path has no lock to
+    # adjudicate and keeps the pre-existing proceed behavior (status and
+    # recording still report its proof as unsatisfied).
+    has_lock = (project_path / "poetry.lock").is_file()
     adopted_failures = tuple(
         failure for failure in failures if failure.step_id in adopted_steps
-    ) + _recorded_package_proof_failures(
-        steps, project_path, adopted_steps=adopted_steps
+    ) + (
+        _recorded_package_proof_failures(
+            steps, project_path, adopted_steps=adopted_steps
+        )
+        if has_lock
+        else ()
     )
     if adopted_failures:
         raise click.ClickException(_format_adopted_check_failures(adopted_failures))
     if failures:
         raise click.ClickException(_format_content_check_failures(failures))
-    unrecorded_package_failures = _unrecorded_package_failures(
-        steps, project_path, adopted_steps
+    unrecorded_package_failures = (
+        _unrecorded_package_failures(steps, project_path, adopted_steps)
+        if has_lock
+        else ()
     )
     if unrecorded_package_failures:
         raise click.ClickException(
@@ -681,13 +686,9 @@ def record_confirmed_adoption(
 ) -> ConfirmedAdoptionResult:
     """Reload current state under the advisory lock, then record adoption.
 
-    Re-reading under the lock prevents overwriting a concurrent locked
-    change.  A supplied *lock* stays caller-owned; without one this
-    function acquires its own.  With *verify_state_bytes* the admitted
-    bytes bind the load and the save, and the result reports the bytes
-    this invocation wrote.  With *admitted*, state is parsed from the
-    caller's admitted bytes.  The save boundary re-proves lock ownership,
-    and *verify_project* runs last, just before state.yml is replaced.
+    A supplied *lock* stays caller-owned.  *verify_state_bytes* binds the
+    admitted bytes to the load and save; *verify_project* runs last, just
+    before state.yml is replaced.
     """
     held = lock
     expected_lock_path = Path(project_path) / ".quickscale" / "state.lock"
