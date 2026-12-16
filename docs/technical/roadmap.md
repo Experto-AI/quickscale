@@ -199,7 +199,6 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA631 | Clear the pre-existing failures of the full local gates | 2 | — | Optional |
 | SA571 | Validate adopted package proof against the effective pin | 1 | — | Optional |
 | SA630 | Record a newly added module's adoption step at install | 1 | SA571 | Optional |
-| SA574 | Verify a backend’s zero-send result is a delivery failure | 4 | — | Optional |
 | SA576 | Apply Forms public metadata through the packaged hook | 2 | — | Optional |
 | SA616 | Derive the PostHog CSP origins from the configured host, with no fallback | 4 | — | Optional |
 | SA627 | Add an optional signed time token to Forms submissions | 2 | — | Optional |
@@ -229,23 +228,23 @@ a join and reads the merged files.
 | 1 | — | — | SA571 → SA630 → QST18 → QST19 |
 | 2 | — | — | SA631 → SA617 → SA618 → SA554 → SA576 → SA627 → SA628 |
 | 3 | — | — | SA523 → SA525 → SA524 → SA445 → SA457 → SA446 → SA447 |
-| 4 | — | — | SA574 → SA616 → SA629 |
+| 4 | — | — | SA616 → SA629 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA571 → SA630 … QST19
 Track 2: — ► — ► SA631 → SA617 … SA628
 Track 3: — ► — ► SA523 → SA525 … SA447
-Track 4: — ► — ► SA574 → SA616 … SA629
-Next ready work: SA574 (Track 4)
+Track 4: — ► — ► SA616 → SA629
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA571 | in progress in `quickscale-wt-track1` (9 commits ahead) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
 | 2 | SA631 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 3 | SA523 | in progress in `quickscale-wt-track3` (1 commits ahead) | yes: resume note 28ae8e6f575799eb0b19324209f0030f7eab201b | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
-| 4 | SA574 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 3 | SA523 | in progress in `quickscale-wt-track3` (dirty tree) | yes: resume note 28ae8e6f575799eb0b19324209f0030f7eab201b | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
+| 4 | SA616 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 ### Audit integration and sizing
 
@@ -738,11 +737,7 @@ against its integration branch and by inspecting its working tree.
 
 - [x] **SA557 — Apply direct typed snapshot reads where rule 42 governs. Tier 2-full, Track 4.**
 
-- [ ] **SA574 — Verify a backend’s zero-send result is a delivery failure. Tier 2-full, Track 4.**
-  After release. **Ownership** Notifications Django delivery adapter and dispatch tests. **Scope and
-  acceptance** Propagate failure through the existing state owner. Test zero, positive without a
-  provider identifier and disabled service.
-  **Audit** T `notifications-zero-send-marked-sent`. **Dependencies** none. **Files** `quickscale_modules/notifications/src/quickscale_modules_notifications/_delivery.py`, `quickscale_modules/notifications/src/quickscale_modules_notifications/services.py`.
+- [x] **SA574 — Verify a backend’s zero-send result is a delivery failure. Tier 2-full, Track 4.**
 
 - [ ] **SA616 — Derive the PostHog CSP origins from the configured host, with no fallback. Tier 2-full, Track 4. Plan first.**
   After release. **Problem** (measured 2026-12-08, when experto-ai-web moved to the PostHog EU
