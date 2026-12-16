@@ -6,6 +6,7 @@ import inspect
 import json
 import time
 from typing import Any, cast
+from unittest.mock import Mock
 
 import pytest
 from django.conf import settings
@@ -46,6 +47,25 @@ from quickscale_modules_notifications.services import (
     sanitize_provider_tags,
     send_notification,
 )
+
+
+@pytest.fixture
+def configured_resend(settings):
+    # Keep the effective backend live even while off: console fallback must
+    # not be what makes the service refuse. Never resolve real credentials.
+    settings.EMAIL_BACKEND = "anymail.backends.resend.EmailBackend"
+    settings.QS_NOTIFICATIONS_PROVIDER = "resend"
+    settings.QS_NOTIFICATIONS_SENDER_NAME = "Ops Alerts"
+    settings.QS_NOTIFICATIONS_SENDER_EMAIL = "ops@example.com"
+    settings.QS_NOTIFICATIONS_REPLY_TO_EMAIL = "replies@example.com"
+    settings.QS_NOTIFICATIONS_RESEND_DOMAIN = "mg.example.com"
+    settings.QS_NOTIFICATIONS_RESEND_API_KEY_ENV_VAR = "OPS_RESEND_API_KEY"
+    settings.QS_NOTIFICATIONS_WEBHOOK_SECRET_ENV_VAR = "OPS_RESEND_WEBHOOK"
+    settings.QS_NOTIFICATIONS_DEFAULT_TAGS = ["ops", "alerts"]
+    settings.QS_NOTIFICATIONS_ALLOWED_TAGS = ["ops", "alerts", "auth"]
+    settings.QS_NOTIFICATIONS_WEBHOOK_TTL_SECONDS = 600
+    settings.QS_NOTIFICATIONS_RESEND_API_KEY = "synthetic-test-value"
+    return settings
 
 
 def _create_contact_form(*, slug: str, notify_emails: str) -> Form:
@@ -383,6 +403,40 @@ def test_send_notification_rejects_tracking_when_runtime_disabled(
 
 
 @pytest.mark.django_db
+def test_configured_resend_creation_obeys_switch(
+    configured_resend, django_capture_on_commit_callbacks
+) -> None:
+    mailer = Mock(return_value="fake-provider-id")
+
+    def create_notification() -> NotificationMessage:
+        return send_notification(
+            template_key="quickscale_notifications.generic",
+            recipients=["recipient@example.com"],
+            context={"headline": "Configured profile", "body": "Test delivery."},
+            about_users=[],
+            mailer=mailer,
+        )
+
+    configured_resend.QS_NOTIFICATIONS_ENABLED = False
+    with django_capture_on_commit_callbacks(execute=True) as callbacks:
+        with pytest.raises(NotificationDisabledError, match="disabled"):
+            create_notification()
+    assert callbacks == []
+    mailer.assert_not_called()
+    assert not NotificationMessage.objects.exists()
+    assert not NotificationDelivery.objects.exists()
+
+    configured_resend.QS_NOTIFICATIONS_ENABLED = True
+    with django_capture_on_commit_callbacks(execute=True):
+        message = create_notification()
+        mailer.assert_not_called()
+    mailer.assert_called_once()
+    message.refresh_from_db()
+    assert message.status == NotificationMessage.Status.SENT
+    assert message.deliveries.get().provider_message_id == "fake-provider-id"
+
+
+@pytest.mark.django_db
 def test_send_notification_bounds_an_overlong_rendered_subject(
     notification_settings_row,
     django_capture_on_commit_callbacks,
@@ -692,6 +746,33 @@ def test_dispatch_notification_message_rejects_when_runtime_disabled(
         ).count()
         == 2
     )
+
+
+@pytest.mark.django_db
+def test_configured_resend_queued_dispatch_obeys_switch(
+    configured_resend, queued_message
+) -> None:
+    mailer = Mock(return_value="fake-provider-id")
+
+    configured_resend.QS_NOTIFICATIONS_ENABLED = False
+    with pytest.raises(NotificationDisabledError, match="disabled"):
+        dispatch_notification_message(queued_message.pk, mailer=mailer)
+    mailer.assert_not_called()
+    queued_message.refresh_from_db()
+    assert queued_message.status == NotificationMessage.Status.QUEUED
+    assert list(queued_message.deliveries.values_list("status", flat=True)) == [
+        NotificationDelivery.Status.QUEUED,
+        NotificationDelivery.Status.QUEUED,
+    ]
+
+    configured_resend.QS_NOTIFICATIONS_ENABLED = True
+    dispatch_notification_message(queued_message.pk, mailer=mailer)
+    assert [call.args[0].to for call in mailer.call_args_list] == [
+        ["alpha@example.com"],
+        ["beta@example.com"],
+    ]
+    queued_message.refresh_from_db()
+    assert queued_message.status == NotificationMessage.Status.SENT
 
 
 def _resend_event_payload(

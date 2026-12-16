@@ -195,11 +195,10 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA445 | Let storage declare its media-handle capability to the DR engine | 3 | — | Optional |
 | SA457 | Let orgs declare its purge tombstone lookup through the registrar | 3 | — | Optional |
 | SA446 | Pass the backup connection through the backups DR policy | 3 | — | Optional |
-| SA541 | Prove disabled provider projections on a configured profile | 4 | — | Optional |
 | SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 2 | — | Optional |
 | SA564 | Check post-redirect-get at its shared behavior boundary | 2 | — | Optional |
 | SA567 | Classify Social public pages in both runtime modes | 4 | — | Optional |
-| SA569 | Retain provider configuration through module disable | 4 | SA541 | Optional |
+| SA569 | Retain provider configuration through module disable | 4 | — | Optional |
 | SA557 | Apply direct typed snapshot reads where rule 42 governs | 4 | SA569 | Optional |
 | SA571 | Validate adopted package proof against the effective pin | 1 | — | Optional |
 | QST27 | Bound contract steps to declared ownership zones | 1 | — | Optional |
@@ -234,23 +233,23 @@ a join and reads the merged files.
 | 1 | — | — | QST27 → SA571 → SA630 → QST18 → QST19 |
 | 2 | — | — | SA564 → SA617 → SA618 → SA554 → SA576 → SA627 → SA628 |
 | 3 | — | — | SA523 → SA525 → SA524 → SA445 → SA457 → SA446 → SA447 |
-| 4 | — | — | SA541 → SA567 → SA569 → SA557 → SA574 → SA616 → SA629 |
+| 4 | — | — | SA567 → SA569 → SA557 → SA574 → SA616 → SA629 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► QST27 → SA571 … QST19
 Track 2: — ► — ► SA564 → SA617 … SA628
 Track 3: — ► — ► SA523 → SA525 … SA447
-Track 4: — ► — ► SA541 → SA567 … SA629
-Next ready work: QST27 (Track 1), SA564 (Track 2), SA541 (Track 4)
+Track 4: — ► — ► SA567 → SA569 … SA629
+Next ready work: QST27 (Track 1), SA564 (Track 2)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | QST27 | yes: no open dependency | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
 | 2 | SA564 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 3 | SA523 | in progress in `quickscale-wt-track3` (4 commits ahead) | yes: resume note 28ae8e6f575799eb0b19324209f0030f7eab201b | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
-| 4 | SA541 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 3 | SA523 | in progress in `quickscale-wt-track3` (dirty tree) | yes: resume note 28ae8e6f575799eb0b19324209f0030f7eab201b | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
+| 4 | SA567 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 ### Audit integration and sizing
 
@@ -739,14 +738,7 @@ against its integration branch and by inspecting its working tree.
 
 #### Post-release audit work
 
-- [ ] **SA541 — Prove disabled provider projections on a configured profile. Tier 2-full, Track 4.**
-  After release. **Ownership** Notifications fixture and off-switch profile controls. **Scope and
-  acceptance** Add a non-default valid profile and establish which setting keys and runtime delivery
-  behavior belong to the switch contract before changing the provider adapter. **Decision** D11.
-  **Audit** `module-enabled-switch` D11. **Dependencies** none. **Files** `quickscale_modules/notifications/src/quickscale_modules_notifications/_settings.py`, `quickscale_modules/notifications/src/quickscale_modules_notifications/checks.py`.
-  Close with a passing characterization and an evidence matrix of configured
-  on/off keys, including `ANYMAIL`, and delivery behavior. Record the current mismatch and
-  hand the rejecting regression for the corrected invariant to SA569.
+- [x] **SA541 — Prove disabled provider projections on a configured profile. Tier 2-full, Track 4.**
 
 - [ ] **SA567 — Classify Social public pages in both runtime modes. Tier 2-full, Track 4.**
   After release. **Ownership** Social active and inactive public views. **Scope and acceptance** Use
@@ -762,7 +754,19 @@ against its integration branch and by inspecting its working tree.
   acceptance** Preserve configured provider settings when the module is disabled. Verify the
   live-provider configuration survives the switch and prove the disabled module refuses sending.
   **Decision** D11.
-  **Audit** `module-enabled-switch` D11. **Dependencies** SA541. **Files** `quickscale_modules/notifications/src/quickscale_modules_notifications/_settings.py`, `quickscale_modules/notifications/src/quickscale_modules_notifications/adapter.py`, `quickscale_modules/notifications/src/quickscale_modules_notifications/checks.py`.
+  **Audit** `module-enabled-switch` D11. **Dependencies** none. **Files** `quickscale_modules/notifications/src/quickscale_modules_notifications/_settings.py`, `quickscale_modules/notifications/src/quickscale_modules_notifications/adapter.py`, `quickscale_modules/notifications/src/quickscale_modules_notifications/checks.py`.
+  **Handoff from SA541.** The [configured Resend matrix](../others/coherence-audit.md#module-enabled-switch)
+  pins the complete adapter projection in both states: the switch is `True`/`False`,
+  `EMAIL_BACKEND` is live Resend on and console off, and `ANYMAIL` is present on but absent off.
+  In `test_configured_live_profile_off_surface_is_characterized`, add `ANYMAIL` to the off-state
+  expected dictionary with exactly the on-state map. In
+  `test_configured_notifications_profile_drops_only_anymail_while_off`, expect `[]` instead of
+  `["off drops settings: ['ANYMAIL']"]`. Preserve the console-off `EMAIL_BACKEND` distinction
+  unless SA569 explicitly decides otherwise. Keep the service controls
+  `test_configured_resend_creation_obeys_switch` and `test_configured_resend_queued_dispatch_obeys_switch`:
+  both override `EMAIL_BACKEND` to live Resend even while off and prove that on reaches a fake
+  mailer and off refuses without calling it. Close `module-enabled-switch` and gap 67 only
+  after provider-map retention is verified.
 
 - [ ] **SA557 — Apply direct typed snapshot reads where rule 42 governs. Tier 2-full, Track 4.**
   After release. **Ownership** owned module snapshot producers and rule 42 scanner. **Scope and
