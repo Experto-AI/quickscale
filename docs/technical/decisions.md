@@ -869,7 +869,17 @@ Implementation detail: [organizations.md §Operator Debug Mode](./organizations.
 
 ### Generated-File Ownership (Website-Migration Taxonomy) {#generated-file-ownership-taxonomy}
 
-Rules and inventory: [generated_file_ownership.md](generated_file_ownership.md#rules).
+Rules and inventory: [generated_file_ownership.md](generated_file_ownership.md#rules). That taxonomy classifies emitted files by website-migration path, not upgrade ownership; ownership zones and contract seams: [§ Ownership Zones and Contract Seams](#ownership-zones-and-contract-seams).
+
+### Ownership Zones and Contract Seams {#ownership-zones-and-contract-seams}
+
+**Rule:** A contract step checks that a contract seam exists, never the policy behind it. A contract seam — distinct from a test seam (§[Split-Facade Seams](#split-facade-seams)) — has one check: an installed package API call, a schema-validated `quickscale.yml` key, a hash-tracked managed file, or a marker-paired managed region; §[Runtime Settings Facade](#runtime-settings-facade) is the package-API-call form.
+
+- ✅ QuickScale-owned behavior lives in an installed package: a `package` step records its pin proof and checks no project text.
+- ❌ `quickscale apply`, `quickscale update` and `quickscale remove` never rewrite project-owned code; they check that code only where it wires a contract seam. The website-migration tool's recognized pre-facade rewrite in §[Runtime Settings Facade](#runtime-settings-facade) is a one-time migration rule, not an apply-time rewrite.
+- ❌ No new `manual` step carries QuickScale policy in a project-owned file, and none text-checks embedded module source; existing manual steps stay declared until a successor recasts them at their seam, and `scripts/contract_step_zones.py` lists each active step's zone and, for policy targets, the seam that would retire the check.
+- ✅ Embedded module trees are QuickScale-owned copies that reach a project through `quickscale update`; a real local edit is upstreamed with `quickscale push --module` or re-expressed in project-owned code, never kept divergent ([project_migration_procedure.md §1. Binding rules](project_migration_procedure.md#1-binding-rules)).
+- ✅ Theme scaffolding is project-owned (§[Module & Theme Architecture](#module-theme-architecture), Themes — generator templates); anything QuickScale needs from it ships as a hash-tracked managed seam file (for example `frontend/src/quickscaleRoutes.ts`), and a manual theme adoption step checks only the seam it wires.
 
 ---
 

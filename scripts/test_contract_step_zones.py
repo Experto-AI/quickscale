@@ -1,0 +1,481 @@
+"""Tests for the contract-step ownership-zone classification report."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import contract_step_zones as zones
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parent.parent
+SCRIPT = ROOT / "scripts" / "contract_step_zones.py"
+REAL_CONTRACT = (
+    ROOT / "quickscale_core" / "src" / "quickscale_core" / "data" / "project_contract.yml"
+)
+
+
+def _step(
+    step_id: str,
+    step_class: str,
+    check: dict[str, Any] | None = None,
+    *,
+    minimum: str = "0.90.0",
+    **extra: Any,
+) -> dict[str, Any]:
+    """Return one synthetic contract step."""
+    step: dict[str, Any] = {
+        "id": step_id,
+        "class": step_class,
+        "minimum": minimum,
+        "title": step_id,
+        "adoption_steps": ["Adopt the step."],
+    }
+    if step_class == "package":
+        step["package_minimum"] = "0.90.0"
+    if check is not None:
+        step["content_check"] = check
+    step.update(extra)
+    return step
+
+
+def _declaration(steps: list[dict[str, Any]], floor: str = "0.90.0") -> dict[str, Any]:
+    """Return a synthetic contract declaration around the given steps."""
+    return {"direct_upgrade_floor": floor, "steps": steps}
+
+
+def _by_id(report: zones.ZoneReport) -> dict[str, zones.StepZone]:
+    """Index a report's step zones by step id."""
+    return {step.step_id: step for step in report.steps}
+
+
+def _policy_by_step(report: zones.ZoneReport) -> dict[str, tuple[zones.PolicyTarget, ...]]:
+    """Group a report's policy targets by step id."""
+    grouped: dict[str, list[zones.PolicyTarget]] = {}
+    for entry in report.policy_targets:
+        grouped.setdefault(entry.step_id, []).append(entry)
+    return {step_id: tuple(entries) for step_id, entries in grouped.items()}
+
+
+@pytest.mark.parametrize(
+    ("step_class", "check", "expected_zone"),
+    [
+        ("package", None, zones.ZONE_PACKAGE),
+        ("informational", None, zones.ZONE_INFORMATIONAL),
+        ("managed", None, zones.ZONE_MANAGED),
+        ("region", None, zones.ZONE_MANAGED),
+        (
+            "manual",
+            {"path": "{package}/settings/modules.py", "contains": "INSTALLED_APPS"},
+            zones.ZONE_MANAGED,
+        ),
+        (
+            "manual",
+            {
+                "path": "Makefile",
+                "contains": "# QuickScale module make targets (managed)",
+            },
+            zones.ZONE_MANAGED,
+        ),
+        (
+            "manual",
+            {"path": "templates/base.html", "contains": "{% qs_shell_banner %}"},
+            zones.ZONE_CONTRACT_SEAM,
+        ),
+        (
+            "manual",
+            {"path": "templates/base.html", "contains": "{% qs_field_help %}"},
+            zones.ZONE_CONTRACT_SEAM,
+        ),
+        (
+            "manual",
+            {
+                "path": "{package}/settings/base.py",
+                "contains": "from quickscale_core.runtime.settings import JsonFormatter",
+            },
+            zones.ZONE_CONTRACT_SEAM,
+        ),
+        (
+            "manual",
+            {
+                "path": "quickscale.yml",
+                "yaml_path": "project.slug",
+                "yaml_equals": "example",
+            },
+            zones.ZONE_CONTRACT_SEAM,
+        ),
+        (
+            "manual",
+            {
+                "path": "modules/orgs/module.yml",
+                "manifest_enabled_setting": "QS_EXAMPLE_ENABLED",
+            },
+            zones.ZONE_CONTRACT_SEAM,
+        ),
+        (
+            "manual",
+            {"path": "pyproject.toml", "toml_lockstep_dependency": "quickscale-core"},
+            zones.ZONE_CONTRACT_SEAM,
+        ),
+    ],
+)
+def test_step_classes_and_seam_targets_land_in_their_zones(
+    step_class: str, check: dict[str, Any] | None, expected_zone: str
+) -> None:
+    """Each declared class and seam-shaped manual target keeps its zone."""
+    report = zones.classify_steps(_declaration([_step("only-step", step_class, check)]))
+
+    assert _by_id(report)["only-step"].zone == expected_zone
+    assert report.policy_targets == ()
+
+
+@pytest.mark.parametrize(
+    ("path", "check_value", "expected_seam_fragment"),
+    [
+        (
+            "{package}/settings/base.py",
+            "SECURE_PROXY_SSL_HEADER = True",
+            "package API call",
+        ),
+        (
+            "templates/base.html",
+            "{% block content %}",
+            "managed seam file",
+        ),
+        (
+            "frontend/src/index.css",
+            "@import './design/tokens.css';",
+            "managed seam file",
+        ),
+        (
+            "start.sh",
+            "exec gunicorn example.wsgi",
+            "package API call invoked by the launcher",
+        ),
+        (
+            "modules/orgs/src/example_orgs/views.py",
+            "def example_view(request):",
+            "embedded module update",
+        ),
+        (
+            "Dockerfile",
+            "FROM python:3.14-slim",
+            "managed file, managed region, or package API seam",
+        ),
+        (
+            "Makefile",
+            "prod-local: ## Production-image rehearsal",
+            "marker-paired managed region",
+        ),
+        (
+            "Makefile",
+            "# QuickScale module environment (managed)",
+            "marker-paired managed region",
+        ),
+        (
+            "templates/base.html",
+            "{{ qs_shell_banner }}",
+            "managed seam file",
+        ),
+        (
+            "templates/base.html",
+            "{% qs_shell_banner-other %}",
+            "managed seam file",
+        ),
+    ],
+)
+def test_policy_targets_are_project_owned_with_a_retiring_seam(
+    path: str, check_value: str, expected_seam_fragment: str
+) -> None:
+    """Policy text in a project file is listed with its retiring seam."""
+    check = {"path": path, "contains": check_value}
+    report = zones.classify_steps(_declaration([_step("policy-step", "manual", check)]))
+
+    assert _by_id(report)["policy-step"].zone == zones.ZONE_PROJECT_OWNED
+    policy = _policy_by_step(report)["policy-step"]
+    assert [(entry.path, entry.retiring_seam) for entry in policy] == [
+        (path, policy[0].retiring_seam)
+    ]
+    assert expected_seam_fragment in policy[0].retiring_seam
+
+
+def test_mixed_seam_and_policy_step_is_project_owned_and_dedupes_targets() -> None:
+    """One policy target makes the step project-owned; repeats collapse."""
+    check = {
+        "targets": [
+            {
+                "path": "{package}/settings/base.py",
+                "contains": "from quickscale_core.runtime.settings import JsonFormatter",
+            },
+            {"path": "{package}/settings/base.py", "contains": "CUSTOM_POLICY = True"},
+            {"path": "{package}/settings/base.py", "contains": "CUSTOM_POLICY = True"},
+        ]
+    }
+    report = zones.classify_steps(_declaration([_step("mixed-step", "manual", check)]))
+
+    assert _by_id(report)["mixed-step"].zone == zones.ZONE_PROJECT_OWNED
+    assert [entry.path for entry in report.policy_targets] == ["{package}/settings/base.py"]
+
+
+def test_below_floor_and_superseded_steps_are_not_active() -> None:
+    """Only steps at or after the floor, un-superseded, are classified."""
+    steps = [
+        _step("old-step", "manual", {"path": "README.md", "contains": "x"}, minimum="0.89.0"),
+        _step("replaced-step", "package", minimum="0.90.0"),
+        _step(
+            "replacement-step",
+            "package",
+            minimum="0.91.0",
+            supersedes=["replaced-step"],
+        ),
+    ]
+    report = zones.classify_steps(_declaration(steps))
+
+    assert report.declared_count == 3
+    assert report.superseded_count == 1
+    assert [step.step_id for step in report.steps] == ["replacement-step"]
+
+
+def test_informational_steps_are_reported_apart_from_zone_counts() -> None:
+    """Informational steps leave the zone counts but stay in the report."""
+    steps = [
+        _step("package-step", "package"),
+        _step("info-step", "informational"),
+    ]
+    report = zones.classify_steps(_declaration(steps))
+
+    assert report.zone_counts() == {
+        zones.ZONE_PACKAGE: 1,
+        zones.ZONE_CONTRACT_SEAM: 0,
+        zones.ZONE_MANAGED: 0,
+        zones.ZONE_PROJECT_OWNED: 0,
+    }
+    assert report.informational_ids() == ("info-step",)
+    text = zones.format_report(report)
+    assert "informational (reported apart): 1" in text
+    assert "Informational steps: info-step" in text
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        [],
+        {"steps": []},
+        {"direct_upgrade_floor": "0.90.0", "steps": []},
+        {"direct_upgrade_floor": "0.90.0", "steps": [None]},
+        {"direct_upgrade_floor": "0.90", "steps": {}},
+        _declaration([_step("bad-step", "unknown-class")]),
+        _declaration([_step("bad-step", "manual")]),
+        _declaration([_step("bad-step", "manual", {"contains": "x"})]),
+        _declaration([_step("bad-step", "manual", {"targets": []})]),
+        _declaration([_step("dup-step", "package"), _step("dup-step", "package")]),
+        _declaration([_step("bad-step", "package", minimum="not-a-version")]),
+        _declaration([_step("self-step", "package", supersedes="self-step")]),
+        _declaration([_step("self-step", "package", supersedes=["self-step"])]),
+        _declaration([_step("step-a", "package", supersedes=["missing-step"])]),
+        {
+            "direct_upgrade_floor": "0.90.0",
+            "steps": [
+                {
+                    "id": "list-class-step",
+                    "class": ["package"],
+                    "minimum": "0.90.0",
+                    "title": "list-class-step",
+                    "adoption_steps": ["Adopt the step."],
+                }
+            ],
+        },
+    ],
+)
+def test_malformed_declarations_fail_closed(data: Any) -> None:
+    """Malformed declarations raise instead of guessing a zone."""
+    with pytest.raises(ValueError):
+        zones.classify_steps(data)
+
+
+def test_main_prints_text_and_json_reports(tmp_path: Path, capsys: Any) -> None:
+    """The CLI prints the same classification as text or JSON."""
+    contract = tmp_path / "project_contract.yml"
+    contract.write_text(
+        yaml.safe_dump(
+            _declaration(
+                [
+                    _step("package-step", "package"),
+                    _step(
+                        "policy-step",
+                        "manual",
+                        {"path": "templates/base.html", "contains": "policy"},
+                    ),
+                ]
+            )
+        ),
+        encoding="utf-8",
+    )
+
+    assert zones.main(["--contract", str(contract)]) == 0
+    text = capsys.readouterr().out
+    assert "package: 1" in text
+    assert "project-owned: 1" in text
+    assert "templates/base.html -> hash-tracked managed seam file" in text
+
+    assert zones.main(["--contract", str(contract), "--json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["zones"]["package"] == 1
+    assert payload["policy_targets"][0]["path"] == "templates/base.html"
+
+
+def test_main_missing_contract_exits_two_without_traceback(tmp_path: Path, capsys: Any) -> None:
+    """An unreadable declaration is a one-line ERROR with exit 2."""
+    exit_code = zones.main(["--contract", str(tmp_path / "missing.yml")])
+
+    captured = capsys.readouterr()
+    assert exit_code == 2
+    assert captured.out == ""
+    assert captured.err.startswith("ERROR:")
+    assert "Traceback" not in captured.err
+
+
+def test_cli_subprocess_reports_and_refuses_malformed_input(tmp_path: Path) -> None:
+    """The script entry point classifies a file and refuses a bad one."""
+    contract = tmp_path / "project_contract.yml"
+    contract.write_text(
+        yaml.safe_dump(_declaration([_step("package-step", "package")])),
+        encoding="utf-8",
+    )
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT), "--contract", str(contract)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0
+    assert "Active steps: 1" in result.stdout
+
+    contract.write_text("steps: [unclosed\n", encoding="utf-8")
+    refused = subprocess.run(
+        [sys.executable, str(SCRIPT), "--contract", str(contract)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert refused.returncode == 2
+    assert refused.stdout == ""
+    assert refused.stderr.startswith("ERROR:")
+    assert refused.stderr.count("\n") == 1
+    assert "Traceback" not in refused.stderr
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'direct_upgrade_floor: "0.90.0"\nsteps: [null]\n',
+        'direct_upgrade_floor: "0.90.0"\nsteps: []\n',
+        "steps: [unclosed\n",
+        (
+            'direct_upgrade_floor: "0.90.0"\nsteps:\n'
+            "  - id: self-step\n"
+            "    class: package\n"
+            '    minimum: "0.90.0"\n'
+            '    package_minimum: "0.90.0"\n'
+            "    title: self-step\n"
+            '    adoption_steps: ["Adopt."]\n'
+            "    supersedes: [self-step]\n"
+        ),
+        (
+            'direct_upgrade_floor: "0.90.0"\nsteps:\n'
+            "  - id: self-step\n"
+            "    class: package\n"
+            '    minimum: "0.90.0"\n'
+            '    package_minimum: "0.90.0"\n'
+            "    title: self-step\n"
+            '    adoption_steps: ["Adopt."]\n'
+            "    supersedes: self-step\n"
+        ),
+        (
+            'direct_upgrade_floor: "0.90.0"\nsteps:\n'
+            "  - id: extra-key-step\n"
+            "    class: manual\n"
+            '    minimum: "0.90.0"\n'
+            "    title: extra-key-step\n"
+            '    adoption_steps: ["Adopt."]\n'
+            "    content_check:\n"
+            "      path: README.md\n"
+            "      contains: policy\n"
+            "      1: extra\n"
+        ),
+        (
+            'direct_upgrade_floor: "0.90.0"\nsteps:\n'
+            "  - id: list-class-step\n"
+            "    class: [package]\n"
+            '    minimum: "0.90.0"\n'
+            "    title: list-class-step\n"
+            '    adoption_steps: ["Adopt."]\n'
+        ),
+    ],
+)
+def test_main_malformed_declarations_exit_two_with_one_error_line(
+    tmp_path: Path, capsys: Any, text: str
+) -> None:
+    """Malformed declarations refuse as one ERROR line, never a traceback."""
+    contract = tmp_path / "project_contract.yml"
+    contract.write_text(text, encoding="utf-8")
+
+    assert zones.main(["--contract", str(contract)]) == 2
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith("ERROR:")
+    assert captured.err.count("\n") == 1
+    assert "Traceback" not in captured.err
+
+
+def test_shipped_declaration_classifies_with_consistent_totals() -> None:
+    """The shipped declaration classifies every active step exactly once."""
+    report = zones.classify_steps(yaml.safe_load(REAL_CONTRACT.read_text(encoding="utf-8")))
+
+    zoned = sum(report.zone_counts().values())
+    assert zoned + len(report.informational_ids()) == len(report.steps)
+    assert report.declared_count > len(report.steps)
+    assert report.policy_targets
+    by_id = _by_id(report)
+    assert all(
+        by_id[entry.step_id].zone == zones.ZONE_PROJECT_OWNED for entry in report.policy_targets
+    )
+    assert {step.zone for step in report.steps} <= {
+        zones.ZONE_PACKAGE,
+        zones.ZONE_CONTRACT_SEAM,
+        zones.ZONE_MANAGED,
+        zones.ZONE_PROJECT_OWNED,
+        zones.ZONE_INFORMATIONAL,
+    }
+    # Shipped controls, located by their checks rather than by naming the
+    # steps: a kit tag invocation is a package API seam, while checks
+    # outside a region's markers stay in the policy inventory.
+    declared = yaml.safe_load(REAL_CONTRACT.read_text(encoding="utf-8"))
+
+    def shipped_step_with(fragment: str) -> str:
+        """Return the shipped step id whose check targets carry a fragment."""
+        for step in declared["steps"]:
+            check = step.get("content_check") or {}
+            targets = check.get("targets", [check]) if check else []
+            if any(fragment in str(value) for target in targets for value in target.values()):
+                return str(step["id"])
+        raise AssertionError(f"no shipped step checks {fragment!r}")
+
+    policy_paths = {(entry.step_id, entry.path) for entry in report.policy_targets}
+    banner_step = shipped_step_with("{% qs_shell_banner %}")
+    assert by_id[banner_step].zone == zones.ZONE_CONTRACT_SEAM
+    assert banner_step not in _policy_by_step(report)
+    prod_local_step = shipped_step_with("prod-local: ##")
+    assert (prod_local_step, "Makefile") in policy_paths
+    compose_step = shipped_step_with("services.backend.build.args.DOCKER_UID")
+    assert (compose_step, "docker-compose.yml") in policy_paths
+    lockstep_step = shipped_step_with("from quickscale_ui.settings import KIT_APPS")
+    assert by_id[lockstep_step].zone == zones.ZONE_CONTRACT_SEAM
+    assert lockstep_step not in _policy_by_step(report)
