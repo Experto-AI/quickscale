@@ -227,23 +227,23 @@ a join and reads the merged files.
 | 1 | — | — | SA630 → QST18 → QST19 |
 | 2 | — | — | SA631 → SA617 → SA618 → SA554 → SA576 → SA627 → SA628 |
 | 3 | — | — | SA523 → SA525 → SA524 → SA445 → SA457 → SA446 → SA447 |
-| 4 | — | — | SA616 → SA629 |
+| 4 | — | — | SA629 → SA616 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA630 → QST18 … QST19
 Track 2: — ► — ► SA631 → SA617 … SA628
 Track 3: — ► — ► SA523 → SA525 … SA447
-Track 4: — ► — ► SA616 → SA629
-Next ready work: SA616 (Track 4)
+Track 4: — ► — ► SA629 → SA616
+Next ready work: SA630 (Track 1), SA629 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA630 | in progress in `quickscale-wt-track1` (dirty tree) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
+| 1 | SA630 | yes: no open dependency | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
 | 2 | SA631 | in progress in `quickscale-wt-track2` (2 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA523 | in progress in `quickscale-wt-track3` (dirty tree) | yes: resume note 28ae8e6f575799eb0b19324209f0030f7eab201b | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
-| 4 | SA616 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA629 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 ### Audit integration and sizing
 
