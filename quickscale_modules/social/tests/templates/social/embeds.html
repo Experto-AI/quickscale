@@ -1,4 +1,8 @@
+{% extends "base.html" %}
+{% block title %}Social Embeds{% endblock %}
+{% block content %}
 <ul>
 {% for embed in social.embeds %}<li>{{ embed.title }}|{{ embed.url }}|{{ embed.embed_url }}</li>{% endfor %}
 </ul>
 <p data-status="{{ social.status }}">{{ social.status }}</p>
+{% endblock %}

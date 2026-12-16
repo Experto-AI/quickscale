@@ -6,6 +6,13 @@ tenant context and passes the managed payload those templates render.  The
 manifest mounts :mod:`quickscale_modules_social.urls` at ``social/`` ahead of
 the theme's inactive fallback routes, so an installed and enabled module wins
 the public paths and a switched-off or absent module keeps the fallback.
+
+Each page view also classifies its page for the kit's metadata policy from
+the payload's ``enabled`` flag: an enabled surface is public and supplies the
+shared ``seo`` object, while a paused or errored surface is explicitly
+noindex.  The inactive fallback pages belong to the theme runtime URLconf;
+they supply no ``seo`` object, so the shell renders the same explicit
+noindex for them.
 """
 
 from __future__ import annotations
@@ -15,8 +22,10 @@ from typing import Any
 from django.http import HttpRequest
 from django.views.generic import TemplateView
 
+from quickscale_core.runtime import build_seo
 from quickscale_modules_orgs.public_context import PublicSystemOrgReadMixin
 from quickscale_ui.cache import PublicCacheMixin  # type: ignore[import-untyped]
+from quickscale_ui.pages import NOINDEX_PAGE, PUBLIC_PAGE
 
 from quickscale_modules_social.services import (
     build_social_embeds_payload,
@@ -43,6 +52,33 @@ class SocialPublicReadMixin(PublicSystemOrgReadMixin):
         return super().get_public_org()
 
 
+def _page_metadata_context(
+    request: HttpRequest,
+    payload: dict[str, object],
+    *,
+    title: str,
+    description: str,
+) -> dict[str, Any]:
+    """Classify one public social page from its payload's enabled flag.
+
+    An enabled surface (published content or the empty state) is a public
+    page and must supply the shared ``seo`` object; a paused or errored
+    surface is deliberately excluded from indexing and carries the explicit
+    noindex classification with no ``seo`` object, so the shell keeps the
+    template's block title and emits the robots tag.
+    """
+    if payload["enabled"]:
+        return {
+            "page_classification": PUBLIC_PAGE,
+            "seo": build_seo(
+                title,
+                description=description,
+                canonical=request.build_absolute_uri(request.path),
+            ),
+        }
+    return {"page_classification": NOINDEX_PAGE}
+
+
 class SocialLinkTreePageView(PublicCacheMixin, SocialPublicReadMixin, TemplateView):
     """Render the public link tree from the module's server-side payload."""
 
@@ -51,7 +87,16 @@ class SocialLinkTreePageView(PublicCacheMixin, SocialPublicReadMixin, TemplateVi
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         """Return the theme context carrying the managed link-tree payload."""
         context = super().get_context_data(**kwargs)
-        context["social"] = build_social_link_tree_payload()
+        payload = build_social_link_tree_payload()
+        context["social"] = payload
+        context.update(
+            _page_metadata_context(
+                self.request,
+                payload,
+                title="Social",
+                description="Follow the project across the places it publishes.",
+            )
+        )
         return context
 
 
@@ -63,5 +108,16 @@ class SocialEmbedsPageView(PublicCacheMixin, SocialPublicReadMixin, TemplateView
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         """Return the theme context carrying the managed embeds payload."""
         context = super().get_context_data(**kwargs)
-        context["social"] = build_social_embeds_payload()
+        payload = build_social_embeds_payload()
+        context["social"] = payload
+        context.update(
+            _page_metadata_context(
+                self.request,
+                payload,
+                title="Social Embeds",
+                description=(
+                    "Preview the curated clips and open each one on its provider."
+                ),
+            )
+        )
         return context
