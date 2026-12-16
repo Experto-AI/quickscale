@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import importlib
+from typing import Any
 
 import pytest
 
@@ -87,6 +88,74 @@ def test_disabled_notifications_retain_email_settings() -> None:
     assert spec.settings["DEFAULT_FROM_EMAIL"] == "noreply@example.com"
     assert spec.settings["SERVER_EMAIL"] == "noreply@example.com"
     assert "ANYMAIL" not in spec.settings
+
+
+_CONFIGURED_LIVE_PROFILE: dict[str, Any] = {
+    "provider": "resend",
+    "sender_name": "Ops Alerts",
+    "sender_email": "ops@example.com",
+    "reply_to_email": "replies@example.com",
+    "resend_domain": "mg.example.com",
+    "resend_api_key_env_var": "OPS_RESEND_API_KEY",
+    "webhook_secret_env_var": "OPS_RESEND_WEBHOOK",
+    "default_tags": ["ops", "alerts"],
+    "allowed_tags": ["ops", "alerts", "auth"],
+    "webhook_ttl_seconds": 600,
+}
+
+
+def test_configured_live_profile_off_surface_is_characterized() -> None:
+    """Pin the configured live profile's off surface, key by key and value by value.
+
+    The complete projection must be present in both states. The switch and
+    backend values differ; the missing off-state ``ANYMAIL`` map is the
+    retention gap, separate from the console backend selection.
+    """
+    on = _notifications_manifest_adapter({**_CONFIGURED_LIVE_PROFILE, "enabled": True})
+    off = _notifications_manifest_adapter(
+        {**_CONFIGURED_LIVE_PROFILE, "enabled": False}
+    )
+
+    assert off.apps == on.apps
+    assert off.middleware == on.middleware
+    assert off.url_includes == on.url_includes
+    retained = {
+        "QS_NOTIFICATIONS_PROVIDER": "resend",
+        "QS_NOTIFICATIONS_SENDER_NAME": "Ops Alerts",
+        "QS_NOTIFICATIONS_SENDER_EMAIL": "ops@example.com",
+        "QS_NOTIFICATIONS_REPLY_TO_EMAIL": "replies@example.com",
+        "QS_NOTIFICATIONS_RESEND_DOMAIN": "mg.example.com",
+        "QS_NOTIFICATIONS_RESEND_API_KEY_ENV_VAR": "OPS_RESEND_API_KEY",
+        "QS_NOTIFICATIONS_WEBHOOK_SECRET_ENV_VAR": "OPS_RESEND_WEBHOOK",
+        "QS_NOTIFICATIONS_RESEND_API_KEY": "__QS_ENV__:OPS_RESEND_API_KEY",
+        "QS_NOTIFICATIONS_WEBHOOK_SECRET": "__QS_ENV__:OPS_RESEND_WEBHOOK",
+        "QS_NOTIFICATIONS_DEFAULT_TAGS": ["ops", "alerts"],
+        "QS_NOTIFICATIONS_ALLOWED_TAGS": ["ops", "alerts", "auth"],
+        "QS_NOTIFICATIONS_WEBHOOK_TTL_SECONDS": 600,
+        "QS_NOTIFICATIONS_EXTENSION": (
+            "quickscale_modules_notifications.extension.NotificationsExtension"
+        ),
+        "DEFAULT_FROM_EMAIL": "ops@example.com",
+        "SERVER_EMAIL": "ops@example.com",
+    }
+    assert on.settings["QS_NOTIFICATIONS_ENABLED"] is True
+    assert off.settings["QS_NOTIFICATIONS_ENABLED"] is False
+    assert on.settings == {
+        **retained,
+        "QS_NOTIFICATIONS_ENABLED": True,
+        "EMAIL_BACKEND": "anymail.backends.resend.EmailBackend",
+        "ANYMAIL": {
+            "RESEND_API_KEY": "__QS_ENV__:OPS_RESEND_API_KEY",
+            "WEBHOOK_SECRET": "__QS_ENV__:OPS_RESEND_WEBHOOK",
+            "RESEND_SENDER_DOMAIN": "mg.example.com",
+        },
+    }
+    assert off.settings == {
+        **retained,
+        "QS_NOTIFICATIONS_ENABLED": False,
+        "EMAIL_BACKEND": "django.core.mail.backends.console.EmailBackend",
+        # No ANYMAIL: this pins the current loss, not the desired retention.
+    }
 
 
 def test_adapter_projects_secret_settings_from_env_var_names() -> None:
