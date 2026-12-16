@@ -264,6 +264,15 @@ with no flag when every applicable target of its declared content/hash check ver
 unsatisfied `package` step, or a manual check that still fails and that the command cannot write,
 blocks a plain run and names the step and each failing file.
 
+**First module installs.** A module absent from the modules recorded in `.quickscale/state.yml`
+is current by construction when `quickscale apply` installs it: apply records its module
+`contract_vintage` step id in state at install, with no adoption flag — including when a
+completed embed checkpoint from an interrupted first install proves the pending operation
+embedded it. A module already recorded in state whose step id is unrecorded still blocks a
+plain run, and the refusal names the missing step id and the release that introduced it.
+Adding a module with `quickscale plan --add` lists each pulled-in required module with the
+module that requires it.
+
 **Direct-upgrade floor.** Direct upgrades are supported only from the migrated `0.90.0`
 baseline: a recorded `project_contract` of `0.90.0` with the migrated site's module pins at
 that release, the baseline the two migrated v0.90 site shapes proved for post-release update

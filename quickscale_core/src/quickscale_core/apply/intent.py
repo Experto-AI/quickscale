@@ -21,6 +21,10 @@ Design invariants
 * **Distinct from applied state.**  Intent is recovery metadata, not a second
   applied-state owner.  It is persisted only in ``apply-recovery.yml`` and
   removed with that ledger on completion; ``state.yml`` never carries it.
+  The per-operation token minted beside it (see ``RecoveryLedger``) is a
+  separate durable witness: embed checkpoints record it in Git history,
+  where it stays after the ledger is cleaned up, while the intent digest
+  itself never leaves the transient ledger.
 * **Format-versioned.**  A reader refuses an intent written by a newer format
   instead of silently ignoring identity it cannot check.
 

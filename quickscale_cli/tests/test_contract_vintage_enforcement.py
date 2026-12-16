@@ -589,7 +589,12 @@ def test_mid_cycle_generation_is_refused_despite_current_version(
 
     captured = capsys.readouterr()
     assert "generated project (sa486-tenant-isolation-lane-v3)" in captured.err
-    assert "billing requires project_contract >= 0.89.0" in captured.err
+    assert (
+        "billing adoption step sa209-stripe-webhook-version "
+        "(introduced in 0.89.0) is not recorded" in captured.err
+    )
+    assert "unadopted contract requirements remain" in captured.err
+    assert "is behind" not in captured.err
 
 
 def test_adopted_step_ids_satisfy_the_declaration() -> None:
@@ -630,7 +635,12 @@ def test_provider_id_step_refuses_an_unadopted_project(
         )
 
     captured = capsys.readouterr()
-    assert "orgs requires project_contract >= 0.89.0" in captured.err
+    assert (
+        "orgs adoption step sa208-provider-id-classification "
+        "(introduced in 0.89.0) is not recorded" in captured.err
+    )
+    assert "unadopted contract requirements remain" in captured.err
+    assert "is behind" not in captured.err
     assert "Classify every *_id field" in captured.err
 
 
@@ -647,6 +657,248 @@ def test_provider_id_step_is_satisfied_when_the_id_is_recorded() -> None:
         operation="'quickscale update'",
         acknowledged=False,
     )
+
+
+def test_first_install_copy_records_absent_module_only() -> None:
+    """A first install is judged current; an installed module is not."""
+    absent_state = _state("0.90.0", modules=(), adopted_steps=_DECLARED_STEP_IDS)
+    copied = _context_contract.state_with_first_install_adoption(
+        absent_state, ["orgs"], {"orgs": _orgs_manifest()}
+    )
+    assert "sa221-orgs-check-id" in (copied.project.adopted_contract_steps or ())
+    # The caller's state is untouched: nothing is recorded before install.
+    assert "sa221-orgs-check-id" not in (
+        absent_state.project.adopted_contract_steps or ()
+    )
+    enforce_contract_vintage(
+        copied,
+        {"orgs": _orgs_manifest()},
+        operation="'quickscale apply'",
+        acknowledged=False,
+    )
+
+    installed_state = _state(
+        "0.90.0", modules=("orgs",), adopted_steps=_DECLARED_STEP_IDS
+    )
+    copied_installed = _context_contract.state_with_first_install_adoption(
+        installed_state, ["orgs"], {"orgs": _orgs_manifest()}
+    )
+    assert "sa221-orgs-check-id" not in (
+        copied_installed.project.adopted_contract_steps or ()
+    )
+    # Verified first-embed evidence (a completed checkpoint) does stamp.
+    verified = _context_contract.state_with_first_install_adoption(
+        installed_state,
+        ["orgs"],
+        {"orgs": _orgs_manifest()},
+        verified_first_installs={"orgs"},
+    )
+    assert "sa221-orgs-check-id" in (verified.project.adopted_contract_steps or ())
+    with pytest.raises(click.Abort):
+        enforce_contract_vintage(
+            copied_installed,
+            {"orgs": _orgs_manifest()},
+            operation="'quickscale apply'",
+            acknowledged=False,
+        )
+
+
+def _snapshot_config() -> Mock:
+    config = Mock()
+    config.project.slug = "example"
+    config.project.package = "example"
+    config.project.theme = "showcase_react"
+    config.modules = {"orgs": Mock(options={})}
+    return config
+
+
+def test_install_snapshot_stamps_first_install_vintage_id(tmp_path: Path) -> None:
+    """The post-embed snapshot records the id when the module first lands."""
+    delta = Mock()
+    delta.config_deltas = {}
+    snapshot = _state_2._build_project_state_snapshot(
+        tmp_path,
+        _snapshot_config(),
+        _state("0.90.0", modules=(), adopted_steps=_ACTIVE_STEP_IDS),
+        ["orgs"],
+        delta,
+    )
+    assert "orgs" in snapshot.modules
+    assert "sa221-orgs-check-id" in (snapshot.project.adopted_contract_steps or ())
+
+
+def test_install_snapshot_does_not_stamp_unverified_carry(tmp_path: Path) -> None:
+    """A carried module without this operation's checkpoint proof keeps blocking."""
+    delta = Mock()
+    delta.config_deltas = {}
+    snapshot = _state_2._build_project_state_snapshot(
+        tmp_path,
+        _snapshot_config(),
+        _state("0.90.0", modules=(), adopted_steps=_ACTIVE_STEP_IDS),
+        ["orgs"],
+        delta,
+        verified_commit_shas={"orgs": "a" * 40},
+    )
+    assert "sa221-orgs-check-id" not in (snapshot.project.adopted_contract_steps or ())
+
+
+def test_install_snapshot_never_stamps_installed_module(tmp_path: Path) -> None:
+    """An already-installed module keeps the blocking rule in the snapshot."""
+    delta = Mock()
+    delta.config_deltas = {}
+    snapshot = _state_2._build_project_state_snapshot(
+        tmp_path,
+        _snapshot_config(),
+        _state("0.90.0", modules=("orgs",), adopted_steps=_ACTIVE_STEP_IDS),
+        ["orgs"],
+        delta,
+    )
+    assert "sa221-orgs-check-id" not in (snapshot.project.adopted_contract_steps or ())
+
+
+def _first_install_preflight_project(
+    tmp_path: Path, *, installed: bool
+) -> tuple[Path, Path]:
+    project = tmp_path / "example"
+    project.mkdir()
+    _write_declared_content_checks(
+        project,
+        package="example",
+        modules=("orgs",) if installed else (),
+    )
+    StateManager(project).save(
+        _state(
+            "0.90.0",
+            modules=("orgs",) if installed else (),
+            adopted_steps=_ACTIVE_STEP_IDS,
+        )
+    )
+    config_path = tmp_path / "quickscale.yml"
+    config_path.write_text(
+        'version: "1"\n'
+        "project:\n"
+        "  slug: example\n"
+        "  package: example\n"
+        "  theme: showcase_react\n"
+        "modules:\n"
+        "  orgs: {}\n"
+        "docker:\n"
+        "  start: false\n",
+        encoding="utf-8",
+    )
+    return project, config_path
+
+
+def test_apply_preflight_admits_first_install_without_flag(tmp_path: Path) -> None:
+    """Adding orgs to a module-less project passes the vintage preflight."""
+    project, config_path = _first_install_preflight_project(tmp_path, installed=False)
+    _context_contract._enforce_apply_contract_vintage_preflight(
+        config_path, project, acknowledged=False
+    )
+
+
+def test_apply_preflight_still_refuses_installed_unrecorded(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Installed orgs without the recorded id still blocks, naming the id."""
+    project, config_path = _first_install_preflight_project(tmp_path, installed=True)
+    with pytest.raises(click.Abort):
+        _context_contract._enforce_apply_contract_vintage_preflight(
+            config_path, project, acknowledged=False
+        )
+    captured = capsys.readouterr()
+    assert "sa221-orgs-check-id" in captured.err
+    assert "(introduced in 0.89.0) is not recorded" in captured.err
+
+
+def _legacy_first_install_project(
+    tmp_path: Path, *, interrupted: bool
+) -> tuple[Path, Path]:
+    """Unconsolidated project whose legacy tracking gained orgs mid-embed."""
+    from quickscale_core.apply import LedgerManager, RecoveryLedger
+    from quickscale_core.config import add_module
+
+    project, config_path = _first_install_preflight_project(tmp_path, installed=False)
+    # Read-through makes orgs installed, so orgs-requiring checks apply.
+    _write_declared_content_checks(project, package="example", modules=("auth", "orgs"))
+    (project / ".quickscale" / "state.yml").write_text(
+        yaml.dump(
+            {
+                "version": "1",
+                "project": {
+                    "slug": "example",
+                    "package": "example",
+                    "theme": "showcase_react",
+                    "project_contract": "0.90.0",
+                    "adopted_contract_steps": list(_ACTIVE_STEP_IDS),
+                    "created_at": "2026-09-16T00:00:00",
+                    "last_applied": "2026-09-16T00:00:00",
+                },
+                "modules": {"auth": {"name": "auth", "version": "0.90.0"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    add_module(
+        "auth",
+        prefix="modules/auth",
+        branch="splits/auth-module",
+        version="0.90.0",
+        project_path=project,
+    )
+    add_module(
+        "orgs",
+        prefix="modules/orgs",
+        branch="splits/orgs-module",
+        version="0.90.0",
+        project_path=project,
+    )
+    if interrupted:
+        LedgerManager(project).save(RecoveryLedger(git_index_checkpoint="pending"))
+    return project, config_path
+
+
+def test_read_through_without_embed_evidence_still_refuses(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A pending ledger alone is not first-install evidence for orgs."""
+    project, config_path = _legacy_first_install_project(tmp_path, interrupted=True)
+    with pytest.raises(click.Abort):
+        _context_contract._enforce_apply_contract_vintage_preflight(
+            config_path, project, acknowledged=False
+        )
+    captured = capsys.readouterr()
+    assert "sa221-orgs-check-id" in captured.err
+    merged = _project_state_manager.ProjectStateManager(project).load_state()
+    assert merged is not None
+    assert "orgs" in merged.modules  # supplied only by legacy read-through
+    delta = Mock()
+    delta.config_deltas = {}
+    snapshot = _state_2._build_project_state_snapshot(
+        project, _snapshot_config(), merged, ["orgs"], delta
+    )
+    assert "sa221-orgs-check-id" not in (snapshot.project.adopted_contract_steps or ())
+
+
+def test_genuine_legacy_install_still_refuses(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The same read-through orgs without an interruption still blocks."""
+    project, config_path = _legacy_first_install_project(tmp_path, interrupted=False)
+    with pytest.raises(click.Abort):
+        _context_contract._enforce_apply_contract_vintage_preflight(
+            config_path, project, acknowledged=False
+        )
+    captured = capsys.readouterr()
+    assert "sa221-orgs-check-id" in captured.err
+    merged = _project_state_manager.ProjectStateManager(project).load_state()
+    assert merged is not None
+    delta = Mock()
+    delta.config_deltas = {}
+    snapshot = _state_2._build_project_state_snapshot(
+        project, _snapshot_config(), merged, ["orgs"], delta
+    )
+    assert "sa221-orgs-check-id" not in (snapshot.project.adopted_contract_steps or ())
 
 
 def test_update_records_adoption_after_module_mutations(
@@ -1830,7 +2082,7 @@ docker:
 
     assert result.exit_code == 1
     # An unknown legacy contract keeps the named-step refusal.
-    assert "unknown (legacy project) is behind" in result.output
+    assert "unadopted contract requirements remain" in result.output
     assert config_path.read_text() == original_config
     assert "Added required module config" not in result.output
 
@@ -2479,7 +2731,7 @@ def test_deploy_enforces_vintage_before_preflight(
             f"Cannot run 'quickscale deploy railway': project contract"
             f" {expected_contract} is below the direct-upgrade floor 0.90.0."
             in result.output
-            or f"project contract {expected_contract} is behind." in result.output
+            or "unadopted contract requirements remain." in result.output
         )
 
 

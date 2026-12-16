@@ -327,6 +327,7 @@ class ApplyExecutor:
             railway_deploy_tracking_format=(
                 existing.railway_deploy_tracking_format if existing is not None else 0
             ),
+            operation_token=existing.operation_token if existing is not None else None,
             git_index_checkpoint=gic,
         )
 
@@ -361,6 +362,7 @@ class ApplyExecutor:
             docker_namespace=docker_namespace or existing.docker_namespace,
             railway_deploy_submitted_at=existing.railway_deploy_submitted_at,
             railway_deploy_tracking_format=existing.railway_deploy_tracking_format,
+            operation_token=existing.operation_token,
             git_index_checkpoint=existing.git_index_checkpoint,
         )
         self._ledger_manager.save(ledger)

@@ -347,6 +347,10 @@ def _embed_modules_for_apply(
     if ctx.existing_state is not None and scheduled_modules:
         _git_ops._commit_pending_config_changes(ctx.output_path)
 
+    operation_token = getattr(ctx, "apply_operation_token", None)
+    digest_kwargs: dict[str, Any] = (
+        {"operation_token": operation_token} if isinstance(operation_token, str) else {}
+    )
     if split_ref_overrides:
         embed_result = _embedding._embed_modules_step(
             ctx.output_path,
@@ -354,6 +358,7 @@ def _embed_modules_for_apply(
             no_modules,
             ctx.existing_state,
             split_ref_overrides,
+            **digest_kwargs,
         )
     else:
         embed_result = _embedding._embed_modules_step(
@@ -361,6 +366,7 @@ def _embed_modules_for_apply(
             pending_modules,
             no_modules,
             ctx.existing_state,
+            **digest_kwargs,
         )
     embed_result = _with_verified_embeds(embed_result, completed_commit_shas)
 

@@ -197,7 +197,6 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA446 | Pass the backup connection through the backups DR policy | 3 | — | Optional |
 | SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 2 | — | Optional |
 | SA631 | Clear the pre-existing failures of the full local gates | 2 | — | Optional |
-| SA630 | Record a newly added module's adoption step at install | 1 | — | Optional |
 | SA576 | Apply Forms public metadata through the packaged hook | 2 | — | Optional |
 | SA616 | Derive the PostHog CSP origins from the configured host, with no fallback | 4 | — | Optional |
 | SA627 | Add an optional signed time token to Forms submissions | 2 | — | Optional |
@@ -224,24 +223,24 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 1 | — | — | SA630 → QST18 → QST19 |
+| 1 | — | — | QST18 → QST19 |
 | 2 | — | — | SA631 → SA617 → SA618 → SA554 → SA576 → SA627 → SA628 |
 | 3 | — | — | SA523 → SA525 → SA524 → SA445 → SA457 → SA446 → SA447 |
 | 4 | — | — | SA629 → SA616 |
 
 ```text
          Before migration                Before publication     After release
-Track 1: — ► — ► SA630 → QST18 … QST19
+Track 1: — ► — ► QST18 → QST19
 Track 2: — ► — ► SA631 → SA617 … SA628
 Track 3: — ► — ► SA523 → SA525 … SA447
 Track 4: — ► — ► SA629 → SA616
-Next ready work: SA630 (Track 1), SA629 (Track 4)
+Next ready work: SA629 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA630 | yes: no open dependency | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
-| 2 | SA631 | in progress in `quickscale-wt-track2` (2 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 1 | QST18 | in progress in `quickscale-wt-track1` (dirty tree) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
+| 2 | SA631 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA523 | in progress in `quickscale-wt-track3` (dirty tree) | yes: resume note 28ae8e6f575799eb0b19324209f0030f7eab201b | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
 | 4 | SA629 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
@@ -340,36 +339,7 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
 
 - [x] **SA571 — Validate adopted package proof against the effective pin. Tier 2-full, Track 1.**
 
-- [ ] **SA630 — Record a newly added module's adoption step at install. Tier 2-full, Track 1.**
-  After release. **Problem** (measured 2026-12-15 on carau-web, a 0.90 project with no modules):
-  `quickscale plan --add` with orgs, then `quickscale apply`, refuses with "project contract 0.90.0
-  is behind … orgs requires project_contract >= 0.89.0". A fresh generation stamps every shipped
-  module's vintage id because its code is current (`_state.py` → `active_adoption_step_ids`), but
-  adding a module to an existing project does not, while the apply gate checks configured modules
-  that are not yet installed (`_context_contract.py` preflight, `apply_command.py`). A module's first
-  install is therefore judged behind on its own adoption step: `sa221-orgs-check-id` asks for
-  `provider_id_classification` on org-scoped models that cannot exist before orgs is installed.
-  `plan` with orgs passes; `plan --add orgs` blocks. The message (`_print_behind_steps` in
-  `_contract_vintage_support.py`) also contradicts itself, printing "0.90.0 is behind" beside
-  "requires >= 0.89.0", when the real gap is an unrecorded adoption id. Separately, `plan --add`
-  (`_plan_add.py`) lists required modules it pulled in under "New modules to add" with no reason.
-  **Scope** (1) When a module is absent from the existing state's modules, `apply` records its
-  vintage id at install, reusing the `active_adoption_step_ids` reasoning; an installed module with
-  the id unrecorded still blocks. (2) The refusal names the missing adoption id and the version that
-  introduced it instead of "contract X is behind". (3) `plan --add` prints "added because <module>
-  requires <dependency>" for each module `_materialize_required_module_configs` pulled in.
-  **Ownership-zones fit** The ownership-zones decision in
-  [decisions.md](decisions.md#ownership-zones-and-contract-seams) changes how contract steps and
-  updates work (ownership zones, seam checks, fewer manual steps). Follow that decision and add no
-  manual-step machinery: the rule here is generic and independent of step class (a first install is
-  current by construction, as fresh generation already assumes), so it holds for whatever steps are
-  in force when that work starts. The zones report is inventory only: it lists each active step's
-  zone and policy targets with their retiring seams and changes no witness, so if a successor
-  recasts `sa221-orgs-check-id` at its seam, record that here rather than special-casing it. **Acceptance** Rejecting control: an installed orgs without the id recorded
-  still blocks `apply`. Accepting control: adding orgs fresh to a 0.90 project applies without a flag
-  and records the id in `.quickscale/state.yml`. The refusal text and the `plan --add` reason line are
-  covered by CLI tests. **Files** `quickscale_cli/src/quickscale_cli/commands/_state.py`, `quickscale_cli/src/quickscale_cli/commands/_context_contract.py`, `quickscale_cli/src/quickscale_cli/commands/apply_command.py`, `quickscale_cli/src/quickscale_cli/commands/_contract_vintage_support.py`, `quickscale_cli/src/quickscale_cli/commands/_plan_add.py`.
-  **Dependencies** none — SA571 landed the effective-pin proof in the same `_contract_vintage_support.py`; the ownership-zones decision has landed. **Gate** Task tier and the vintage gate. why → measured defect on carau-web
+- [x] **SA630 — Record a newly added module's adoption step at install. Tier 2-full, Track 1.**
 
 #### Version-keyed contract steps
 

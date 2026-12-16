@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import copy
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 import click
 
+import quickscale_cli.commands._apply_evidence as _apply_evidence
 import quickscale_cli.commands._config as _config
 import quickscale_cli.commands._operation_admission as _operation_admission
 import quickscale_cli.commands._state as _state
@@ -114,6 +116,77 @@ def apply_pending_dependencies(
     return declared_manifest_dependencies(shipped_manifests)
 
 
+def verified_first_install_modules(
+    output_path: Path,
+    present: Iterable[str],
+    raw_module_names: Iterable[str],
+    module_names: Iterable[str],
+) -> set[str]:
+    """Return read-through-only modules this operation's embed installed."""
+    return _apply_evidence.verified_first_install_modules(
+        output_path, present, raw_module_names, module_names
+    )
+
+
+def apply_enforcement_state(
+    existing_state: _state_schema.QuickScaleState | None,
+    output_path: Path,
+    has_pending_recovery: bool,
+    apply_modules: Iterable[str],
+    manifests: Mapping[str, ModuleManifest] | None,
+) -> _state_schema.QuickScaleState | None:
+    """Return the state copy the second apply vintage gate should judge."""
+    if existing_state is None:
+        return None
+    try:
+        raw_state = _state_schema.StateManager(output_path).load()
+        raw_module_names = set(raw_state.modules) if raw_state is not None else set()
+    except _state_schema.StateError:
+        # Fail closed: without the raw persisted set, no read-through
+        # module counts as a first install.
+        raw_module_names = set(existing_state.modules)
+    verified: set[str] = set()
+    if has_pending_recovery is True:
+        verified = verified_first_install_modules(
+            output_path,
+            set(existing_state.modules),
+            raw_module_names,
+            apply_modules,
+        )
+    return state_with_first_install_adoption(
+        existing_state,
+        apply_modules,
+        manifests,
+        verified_first_installs=verified,
+    )
+
+
+def state_with_first_install_adoption(
+    state: _state_schema.QuickScaleState,
+    module_names: Iterable[str],
+    manifests: Mapping[str, ModuleManifest] | None = None,
+    *,
+    verified_first_installs: Iterable[str] | None = None,
+) -> _state_schema.QuickScaleState:
+    """Copy *state* with first-install vintage ids recorded for a gate.
+
+    Carries the ids the install snapshot will persist, without mutating
+    the caller's state before the module is embedded.
+    """
+    copied = copy.deepcopy(state)
+    adopted = list(copied.project.adopted_contract_steps or ())
+    for step_id in _apply_evidence.first_install_adoption_step_ids(
+        state,
+        module_names,
+        manifests,
+        verified_first_installs=verified_first_installs,
+    ):
+        if step_id not in adopted:
+            adopted.append(step_id)
+    copied.project.adopted_contract_steps = adopted
+    return copied
+
+
 def _enforce_apply_contract_vintage_preflight(
     config_path: Path,
     output_path: Path,
@@ -145,6 +218,7 @@ def _enforce_apply_contract_vintage_preflight(
         existing_state = _project_state_manager.ProjectStateManager(
             output_path
         ).load_state()
+        raw_state = _state_schema.StateManager(output_path).load()
         # Validate the ledger too: a malformed resume pointer must fail before
         # any mutation even though it owns no applied state.
         recovery_ledger = _state._load_apply_recovery_ledger(output_path)
@@ -166,6 +240,7 @@ def _enforce_apply_contract_vintage_preflight(
     if existing_state is None:
         return
 
+    raw_module_names = set(raw_state.modules) if raw_state is not None else set()
     module_names = set(existing_state.modules)
     preflight_config = _config._read_normalized_desired_config(config_path)
     if preflight_config is None:
@@ -183,8 +258,21 @@ def _enforce_apply_contract_vintage_preflight(
         discard_recovery=discard_recovery,
     )
 
+    verified_first_installs: set[str] = set()
+    if recovery_ledger is not None:
+        verified_first_installs = verified_first_install_modules(
+            output_path,
+            set(existing_state.modules),
+            raw_module_names,
+            module_names,
+        )
     enforce_shipped_contract_vintage(
-        existing_state,
+        state_with_first_install_adoption(
+            existing_state,
+            module_names,
+            shipped_manifests,
+            verified_first_installs=verified_first_installs,
+        ),
         module_names,
         operation="'quickscale apply'",
         acknowledged=acknowledged or confirmed,

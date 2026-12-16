@@ -36,6 +36,7 @@ Design invariants
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Mapping
 from pathlib import Path
 from typing import NoReturn
@@ -110,11 +111,17 @@ def enforce_apply_intent(
 
     match = _apply.classify_intent(ledger.intent, intent)
     if match is _apply.IntentMatch.SAME and not _discards_recovery(ctx):
+        ctx.apply_operation_token = ledger.operation_token
         return
 
     if _discards_recovery(ctx):
         _refuse_changed_intent_carry(ctx, match)
-        _discard_and_rebind(ctx, intent, previous=ledger)
+        _discard_and_rebind(
+            ctx,
+            intent,
+            previous=ledger,
+            preserve_operation_token=match is _apply.IntentMatch.SAME,
+        )
         return
 
     _refuse(match)
@@ -192,6 +199,7 @@ def enforce_recorded_apply_intent(
         return
     match = _apply.classify_intent(ledger.intent, intent)
     if match is _apply.IntentMatch.SAME:
+        ctx.apply_operation_token = ledger.operation_token
         return
     if _discards_recovery(ctx):
         # Refuse before the delta gate or provenance repair can write state.
@@ -361,6 +369,7 @@ def _bind_fresh_intent(
     first_provision: bool | None = None,
     railway_deploy_submitted_at: str | None = None,
     railway_deploy_tracking_format: int | None = None,
+    operation_token: str | None = None,
 ) -> None:
     """Write a fresh recovery ledger bound to *intent* before step 1.
 
@@ -377,6 +386,11 @@ def _bind_fresh_intent(
     """
     if first_provision is None:
         first_provision = getattr(ctx, "had_existing_state", False) is not True
+    # A same-intent discard preserves the previous operation token until
+    # the verified first-install stamp it proves is durable; a fresh
+    # operation mints its own.
+    operation_token = operation_token or uuid.uuid4().hex
+    ctx.apply_operation_token = operation_token
     if not _state._bind_apply_intent(
         ctx.output_path,
         intent.to_record(),
@@ -387,6 +401,7 @@ def _bind_fresh_intent(
             if railway_deploy_tracking_format is None
             else railway_deploy_tracking_format
         ),
+        operation_token=operation_token,
     ):
         _abort(
             "Failed to record the apply intent",
@@ -401,6 +416,7 @@ def _discard_and_rebind(
     intent: _apply.ApplyIntent,
     *,
     previous: _apply.RecoveryLedger | None = None,
+    preserve_operation_token: bool = False,
 ) -> None:
     """Replace the recovery pointer and force a fresh apply from step 1.
 
@@ -416,6 +432,11 @@ def _discard_and_rebind(
     _bind_fresh_intent(
         ctx,
         intent,
+        operation_token=(
+            previous.operation_token
+            if preserve_operation_token and previous is not None
+            else None
+        ),
         first_provision=(previous.first_provision is not False)
         if previous is not None
         else None,
