@@ -23,7 +23,10 @@ from quickscale_modules_notifications._settings import (
     NotificationSettingsSnapshot,
     _PLACEHOLDER_SENDER_EMAIL,
 )
-from quickscale_modules_notifications.exceptions import NotificationValidationError
+from quickscale_modules_notifications.exceptions import (
+    NotificationValidationError,
+    NotificationsError,
+)
 from quickscale_modules_notifications.models import (
     NotificationDelivery,
     NotificationMessage,
@@ -105,7 +108,17 @@ def _dispatch_single_delivery(
 
 
 def _send_email_message(message: EmailMultiAlternatives) -> str:
-    message.send(fail_silently=False)
+    """Send through Django's mail backend and return the provider message id.
+
+    Django's ``send()`` returns the number of messages sent.  An explicit
+    zero means the configured backend accepted the message and sent nothing,
+    so it is a delivery failure the caller records through the existing
+    failed-state path.  A positive count succeeds whether or not the backend
+    exposes a provider message id.
+    """
+    sent_count = message.send(fail_silently=False)
+    if sent_count == 0:
+        raise NotificationsError("Email backend sent zero messages for this delivery.")
     return _extract_provider_message_id(message)
 
 

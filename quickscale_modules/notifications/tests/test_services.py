@@ -5,12 +5,13 @@ from __future__ import annotations
 import inspect
 import json
 import time
-from typing import Any, cast
+from typing import Any, ClassVar, cast
 from unittest.mock import Mock
 
 import pytest
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core.mail.backends.base import BaseEmailBackend
 from django.test import override_settings
 from django.urls import reverse
 from rest_framework.test import APIClient
@@ -773,6 +774,85 @@ def test_configured_resend_queued_dispatch_obeys_switch(
     ]
     queued_message.refresh_from_db()
     assert queued_message.status == NotificationMessage.Status.SENT
+
+
+class _ZeroSendBackend(BaseEmailBackend):
+    """Configured backend that reports zero sent messages without throwing."""
+
+    attempted: ClassVar[int] = 0
+
+    def send_messages(self, email_messages) -> int:
+        type(self).attempted += len(list(email_messages))
+        return 0
+
+
+@pytest.mark.django_db
+def test_dispatch_marks_zero_send_backend_result_failed(queued_message) -> None:
+    _ZeroSendBackend.attempted = 0
+
+    with override_settings(EMAIL_BACKEND=f"{__name__}._ZeroSendBackend"):
+        dispatch_notification_message(queued_message.pk)
+
+    queued_message.refresh_from_db()
+    deliveries = list(queued_message.deliveries.order_by("recipient_email"))
+
+    assert _ZeroSendBackend.attempted == 2
+    assert queued_message.status == NotificationMessage.Status.FAILED
+    assert "zero" in queued_message.last_error
+    assert [delivery.status for delivery in deliveries] == [
+        NotificationDelivery.Status.FAILED,
+        NotificationDelivery.Status.FAILED,
+    ]
+    assert all(delivery.retry_count == 1 for delivery in deliveries)
+    assert all("zero" in delivery.failure_reason for delivery in deliveries)
+    assert all(delivery.provider_message_id == "" for delivery in deliveries)
+
+
+@pytest.mark.django_db
+def test_dispatch_marks_positive_send_without_provider_id_sent(
+    queued_message,
+) -> None:
+    with override_settings(
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"
+    ):
+        dispatch_notification_message(queued_message.pk)
+
+    queued_message.refresh_from_db()
+    deliveries = list(queued_message.deliveries.order_by("recipient_email"))
+
+    assert queued_message.status == NotificationMessage.Status.SENT
+    assert [delivery.status for delivery in deliveries] == [
+        NotificationDelivery.Status.SENT,
+        NotificationDelivery.Status.SENT,
+    ]
+    assert all(delivery.provider_message_id == "" for delivery in deliveries)
+    assert all(delivery.failure_reason == "" for delivery in deliveries)
+    assert all(delivery.retry_count == 0 for delivery in deliveries)
+
+
+@pytest.mark.django_db
+def test_dispatch_does_not_attempt_zero_send_backend_when_disabled(
+    queued_message,
+) -> None:
+    _ZeroSendBackend.attempted = 0
+
+    with (
+        override_settings(
+            EMAIL_BACKEND=f"{__name__}._ZeroSendBackend",
+            QS_NOTIFICATIONS_ENABLED=False,
+        ),
+        pytest.raises(NotificationDisabledError, match="disabled"),
+    ):
+        dispatch_notification_message(queued_message.pk)
+
+    queued_message.refresh_from_db()
+
+    assert _ZeroSendBackend.attempted == 0
+    assert queued_message.status == NotificationMessage.Status.QUEUED
+    assert list(queued_message.deliveries.values_list("status", flat=True)) == [
+        NotificationDelivery.Status.QUEUED,
+        NotificationDelivery.Status.QUEUED,
+    ]
 
 
 def _resend_event_payload(
