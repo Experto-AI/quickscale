@@ -111,6 +111,38 @@ def test_missing_setting_fails_check_migrate_and_runserver(settings) -> None:
         runserver.Command().check()
 
 
+def test_snapshot_from_settings_reads_declared_settings_directly(settings) -> None:
+    """Rule 42: annotated snapshot fields carry the validated values as-is."""
+    from quickscale_modules_billing._settings import BillingSettingsSnapshot
+
+    settings.QS_BILLING_ENABLED = True
+    settings.QS_BILLING_PUBLISHABLE_KEY_ENV_VAR = "STRIPE_PUBLISHABLE_KEY"
+    settings.QS_BILLING_SECRET_KEY_ENV_VAR = "STRIPE_SECRET_KEY"
+    settings.QS_BILLING_WEBHOOK_SECRET_ENV_VAR = "STRIPE_WEBHOOK_SECRET"
+    settings.QS_BILLING_CURRENCY = "EUR"
+
+    snapshot = BillingSettingsSnapshot.from_settings()
+
+    assert snapshot.enabled is True
+    assert snapshot.publishable_key_env_var == "STRIPE_PUBLISHABLE_KEY"
+    assert snapshot.secret_key_env_var == "STRIPE_SECRET_KEY"
+    assert snapshot.webhook_secret_env_var == "STRIPE_WEBHOOK_SECRET"
+    assert snapshot.billing_currency == "EUR"
+
+
+def test_snapshot_from_settings_does_not_coerce_wrong_typed_values(settings) -> None:
+    """Rule 42: startup validation refuses wrong types; the snapshot never coerces."""
+    from quickscale_modules_billing._settings import BillingSettingsSnapshot
+
+    settings.QS_BILLING_ENABLED = "false"
+    settings.QS_BILLING_CURRENCY = 123
+
+    snapshot = BillingSettingsSnapshot.from_settings()
+
+    assert snapshot.enabled == "false"
+    assert snapshot.billing_currency == 123
+
+
 @pytest.mark.parametrize(
     ("provider_status", "expected_checkout_id"),
     [("expired", "cs_expired"), ("open", "")],
