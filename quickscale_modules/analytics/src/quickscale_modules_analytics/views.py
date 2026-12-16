@@ -4,31 +4,39 @@ from __future__ import annotations
 
 from typing import Any, cast
 
-from django.contrib.auth.mixins import LoginRequiredMixin
+from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.http import HttpRequest, HttpResponse
+from django.urls import reverse_lazy
 from django.views.generic import TemplateView
 
 from quickscale_modules_analytics._settings import (
     get_analytics_runtime_settings,
 )
 from quickscale_modules_analytics.services import is_analytics_active
-from quickscale_modules_orgs.models import OrgRole
-from quickscale_modules_orgs.permissions import OrgRoleMixin
 
 
-class AnalyticsDashboardView(LoginRequiredMixin, OrgRoleMixin, TemplateView):
+class AnalyticsDashboardView(LoginRequiredMixin, UserPassesTestMixin, TemplateView):
     """Module-owned analytics overview page.
 
-    Anonymous visitors are redirected to login; an authenticated user below
-    the active organization's viewer role is refused.  Rule 19 keeps the
-    minimum role fixed in code here and listed in the module README.
+    This is a site-wide page with no tenant-scoped data, so it requires a
+    logged-in staff user: anonymous visitors are redirected to login, an
+    authenticated non-staff user is refused, and staff reach the page
+    whether or not any other module is installed.
     """
 
     template_name = "quickscale_analytics/dashboard.html"
-    min_org_role = OrgRole.VIEWER
+
+    # The admin sign-in is the one login surface every generated project
+    # mounts, including a project with analytics alone and no accounts
+    # module; only staff accounts can proceed past it to this page.
+    login_url = reverse_lazy("admin:login")
+
+    def test_func(self) -> bool:
+        """Allow only logged-in staff users (login itself runs first)."""
+        return bool(getattr(self.request.user, "is_staff", False))
 
     def dispatch(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
-        """Require login first, then the viewer org role."""
+        """Require login first, then staff access."""
         return cast(HttpResponse, super().dispatch(request, *args, **kwargs))
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:

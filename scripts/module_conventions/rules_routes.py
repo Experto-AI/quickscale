@@ -285,15 +285,18 @@ RULE_7_ALLOWED_TEMPLATE_MOUNTS: dict[tuple[str, str], str] = {
     ),
 }
 
-# Rule 19's listed operator path where a superuser check is sanctioned
-# (audited cross-tenant operator access): orgs' permissions file defines
-# ``is_platform_operator``, the one helper every module calls (rule 44), so no
-# other file keeps an ``is_superuser`` allowance; the listed traffic filter
-# stays separate.  The tables stay defined here because rule 37's allowlist
-# exempts only this module; ``_routes_authorization`` scans with them, and a
-# token is sanctioned only by an explicit mapping entry.
+# Rule 19's listed operator paths: orgs' permissions file defines
+# ``is_platform_operator``, the one helper every module calls for audited
+# cross-tenant operator access (rule 44), so no other file keeps an
+# ``is_superuser`` allowance; analytics' dashboard view reads ``is_staff``
+# because that page is site-wide operator surface reading no tenant-scoped
+# row, guarded staff-only with no organization role.  The listed traffic
+# filter stays separate.  The tables stay defined here because rule 37's
+# allowlist exempts only this module; ``_routes_authorization`` scans with
+# them, and a token is sanctioned only by an explicit mapping entry.
 OPERATOR_TOKENS: dict[tuple[str, str], frozenset[str]] = {
     ("orgs", "permissions.py"): frozenset({"is_superuser"}),
+    ("analytics", "views.py"): frozenset({"is_staff"}),
 }
 
 # Rule 19's listed exception for analytics' EXCLUDE_STAFF: the filter reads

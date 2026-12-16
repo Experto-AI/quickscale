@@ -1958,6 +1958,37 @@ def test_new_manual_step_with_a_multi_target_check_passes(
     assert result.returncode == 0, result.stderr
 
 
+def test_new_manual_step_with_a_contains_any_check_passes(
+    classed_repository: tuple[Path, str],
+) -> None:
+    """Alternatives are a well-shaped check for an equivalent hand-written form."""
+    repo, base = classed_repository
+    _commit(
+        repo,
+        "declare an alternatives manual step",
+        {
+            DOCKERFILE_TEMPLATE: "dockerfile v2\n",
+            DECLARATION: _CLASSIFIED_DECLARATION
+            + "steps:\n"
+            + _classed_step(
+                step_id="example-new-manual",
+                step_class="manual",
+                content_check=(
+                    "    content_check:\n"
+                    '      path: "Dockerfile"\n'
+                    "      contains_any:\n"
+                    '        - "whole-output copy"\n'
+                    '        - "hand-added copy"\n'
+                ),
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
 def test_new_manual_step_with_a_logging_handler_check_passes(
     classed_repository: tuple[Path, str],
 ) -> None:
@@ -2017,7 +2048,7 @@ def test_new_manual_step_with_a_mixed_logging_handler_check_fails(
     result = _run(repo, "--base-ref", base)
 
     assert result.returncode == 1
-    assert "exactly one of contains/sha256" in result.stderr
+    assert "exactly one of contains/contains_any/sha256" in result.stderr
 
 
 def test_new_manual_step_with_a_mixed_check_fails(
@@ -2841,7 +2872,7 @@ def test_mixed_behavior_check_mode_fails_the_gate(
     result = _run(repo, "--base-ref", base)
 
     assert result.returncode == 1
-    assert "exactly one of contains/sha256" in result.stderr
+    assert "exactly one of contains/contains_any/sha256" in result.stderr
 
 
 def test_malformed_python_ast_declaration_fails_the_gate(
@@ -4293,6 +4324,7 @@ SPLIT_SIBLINGS = {
     "_vintage_merge": "check_project_contract_vintage",
     "_vintage_staged": "check_project_contract_vintage",
     "_vintage_classes": "check_project_contract_vintage",
+    "_vintage_check_modes": "check_project_contract_vintage",
 }
 
 

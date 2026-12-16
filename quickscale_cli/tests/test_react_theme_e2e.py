@@ -11,6 +11,7 @@ Run with: pytest -m e2e
 Note: Some tests require pnpm to be installed
 """
 
+import http.client
 import json
 import os
 import re
@@ -116,6 +117,285 @@ def _assert_postgresql_18_clients(image_ref: str) -> None:
         assert "(PostgreSQL) 18" in version_result.stdout, (
             f"Unexpected {command} version output: {version_result.stdout}"
         )
+
+
+def _owned_resource_id(
+    resource_scope: str, args_prefix: list[str], name: str, labels_path: str
+) -> str | None:
+    """Return the inspected ID only for a fully labelled probe resource.
+
+    Ownership is the whole tuple the runner's cleanup verifies
+    (owner, lifecycle, exact scope); anything less — including a
+    foreign container that merely holds our requested name — is
+    never removed by this teardown.
+    """
+    inspected = subprocess.run(
+        [
+            "docker",
+            *args_prefix,
+            "--format",
+            "{{.Id}}|{{json " + labels_path + "}}",
+            name,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    if inspected.returncode != 0:
+        return None
+    resource_id, separator, labels_text = inspected.stdout.strip().partition("|")
+    if not separator or not resource_id:
+        return None
+    try:
+        labels = json.loads(labels_text)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(labels, dict):
+        return None
+    if (
+        labels.get("com.quickscale.owner") == "quickscale"
+        and labels.get("com.quickscale.lifecycle") == "e2e"
+        and labels.get("com.quickscale.scope") == resource_scope
+    ):
+        return resource_id
+    return None
+
+
+def _remove_owned_probe_resources(
+    resource_scope: str, app_container: str, db_container: str, network: str
+) -> None:
+    """Remove only the probe resources its exact-scope labels prove owned.
+
+    Removal is by inspected ID, never by name: a foreign resource that
+    merely holds a requested name survives teardown untouched.
+    """
+    for container in (app_container, db_container):
+        resource_id = _owned_resource_id(
+            resource_scope, ["inspect"], container, ".Config.Labels"
+        )
+        if resource_id is not None:
+            subprocess.run(
+                ["docker", "rm", "-f", resource_id],
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+    network_id = _owned_resource_id(
+        resource_scope, ["network", "inspect"], network, ".Labels"
+    )
+    if network_id is not None:
+        subprocess.run(
+            ["docker", "network", "rm", network_id],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+
+
+def _assert_production_image_serves_public_probe(
+    image_ref: str, resource_scope: str, project_name: str
+) -> None:
+    """Boot the image as prod-local does and request the public probe file.
+
+    An isolated PostgreSQL container backs the deployment: the image's
+    ``predeploy.sh`` provisions the runtime role and runs migrations, then
+    the launcher serves production settings.  The collected
+    ``frontend/public/images/probe.txt`` must answer HTTP 200 with its
+    content while that serving container runs.
+    """
+    from quickscale_core.generator.runtime_pins import POSTGRES_DOCKER_TAG
+
+    network = f"qs-{resource_scope}-net"
+    db_container = f"qs-{resource_scope}-db"
+    app_container = f"qs-{resource_scope}-app"
+    runtime_password = "probe-runtime-password-0123456789"
+    database_url = (
+        f"postgresql://postgres:probe-db-password@{db_container}:5432/{project_name}"
+    )
+    runtime_url = (
+        f"postgresql://quickscale_runtime:{runtime_password}"
+        f"@{db_container}:5432/{project_name}"
+    )
+    # Exact-scope ownership labels: the e2e runner's interruption cleanup
+    # discovers only labelled resources, so every persistent probe
+    # resource carries the same labels as the image build.
+    probe_labels = [
+        "--label",
+        "com.quickscale.owner=quickscale",
+        "--label",
+        "com.quickscale.lifecycle=e2e",
+        "--label",
+        f"com.quickscale.scope={resource_scope}",
+    ]
+
+    def _run_docker(args: list[str], timeout: int = 60) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            ["docker", *args], capture_output=True, text=True, timeout=timeout
+        )
+
+    def _cleanup() -> None:
+        _remove_owned_probe_resources(
+            resource_scope, app_container, db_container, network
+        )
+
+    try:
+        created = _run_docker(["network", "create", *probe_labels, network])
+        assert created.returncode == 0, created.stdout + created.stderr
+
+        started_db = _run_docker(
+            [
+                "run",
+                "-d",
+                "--name",
+                db_container,
+                "--network",
+                network,
+                *probe_labels,
+                # Disposable storage: tmpfs on the image's volume path, so
+                # removing the container cannot strand an anonymous volume.
+                "--mount",
+                "type=tmpfs,destination=/var/lib/postgresql",
+                "-e",
+                "POSTGRES_PASSWORD=probe-db-password",
+                "-e",
+                f"POSTGRES_DB={project_name}",
+                f"postgres:{POSTGRES_DOCKER_TAG}",
+            ]
+        )
+        assert started_db.returncode == 0, started_db.stdout + started_db.stderr
+
+        ready_deadline = time.monotonic() + 60
+        while True:
+            # TCP readiness, not the Unix socket: during first-init the
+            # image runs a temporary socket-only server, and predeploy
+            # connects over TCP from its own container without retrying.
+            probe = _run_docker(
+                [
+                    "exec",
+                    db_container,
+                    "pg_isready",
+                    "-h",
+                    "127.0.0.1",
+                    "-p",
+                    "5432",
+                    "-U",
+                    "postgres",
+                    "-d",
+                    project_name,
+                ]
+            )
+            if probe.returncode == 0:
+                break
+            assert time.monotonic() < ready_deadline, (
+                f"PostgreSQL probe container never became ready: {probe.stdout}{probe.stderr}"
+            )
+            time.sleep(1)
+
+        predeploy = _run_docker(
+            [
+                "run",
+                "--rm",
+                "--network",
+                network,
+                "-e",
+                f"DATABASE_URL={database_url}",
+                "-e",
+                f"QS_RUNTIME_DB_PASSWORD={runtime_password}",
+                "-e",
+                "QS_RUNTIME_DB_ROLE=quickscale_runtime",
+                "-e",
+                f"QS_RUNTIME_DB_URL={runtime_url}",
+                "-e",
+                "ALLOWED_HOSTS=localhost,127.0.0.1",
+                "-e",
+                "QS_ALLOW_LOCAL_MEDIA=1",
+                "-e",
+                "SECRET_KEY=probe-secret-0123456789abcdefghijklmnopqrstuvwxyz",
+                image_ref,
+                "./predeploy.sh",
+            ],
+            timeout=300,
+        )
+        assert predeploy.returncode == 0, (
+            "predeploy.sh failed in the production image:\n"
+            f"{predeploy.stdout}\n{predeploy.stderr}"
+        )
+
+        serving = _run_docker(
+            [
+                "run",
+                "-d",
+                "--name",
+                app_container,
+                "--network",
+                network,
+                *probe_labels,
+                # Docker assigns the loopback port at publication; a port
+                # chosen before startup could be taken during predeploy.
+                "-p",
+                "127.0.0.1::8000",
+                "-e",
+                "ALLOWED_HOSTS=localhost,127.0.0.1",
+                "-e",
+                f"DATABASE_URL={database_url}",
+                "-e",
+                f"QS_RUNTIME_DB_URL={runtime_url}",
+                "-e",
+                f"QS_RUNTIME_DB_PASSWORD={runtime_password}",
+                "-e",
+                "QS_RUNTIME_DB_ROLE=quickscale_runtime",
+                "-e",
+                "QS_ALLOW_LOCAL_MEDIA=1",
+                # The loopback rehearsal serves plain HTTP; production
+                # serving keeps its HTTPS redirect outside this probe.
+                "-e",
+                "SECURE_SSL_REDIRECT=False",
+                "-e",
+                "SECRET_KEY=probe-secret-0123456789abcdefghijklmnopqrstuvwxyz",
+                image_ref,
+            ]
+        )
+        assert serving.returncode == 0, serving.stdout + serving.stderr
+        binding = _run_docker(["port", app_container, "8000"])
+        assert binding.returncode == 0, binding.stdout + binding.stderr
+        host_port = int(binding.stdout.strip().rsplit(":", 1)[1])
+
+        # A direct connection, not urllib: ambient proxy environment must
+        # not route the loopback probe away from the serving container.
+        def _get(path: str) -> tuple[int, bytes]:
+            connection = http.client.HTTPConnection("127.0.0.1", host_port, timeout=5)
+            try:
+                connection.request("GET", path, headers={"Host": "localhost"})
+                response = connection.getresponse()
+                return response.status, response.read()
+            finally:
+                connection.close()
+
+        ready_deadline = time.monotonic() + 120
+        while True:
+            try:
+                if _get("/ready/")[0] == 200:
+                    break
+            except OSError:
+                pass
+            running = _run_docker(
+                ["inspect", "--format", "{{.State.Running}}", app_container]
+            )
+            assert running.stdout.strip() == "true", (
+                "serving container exited before readiness:\n"
+                + _run_docker(["logs", app_container]).stdout
+            )
+            assert time.monotonic() < ready_deadline, (
+                "serving container never answered /ready/:\n"
+                + _run_docker(["logs", app_container]).stdout
+            )
+            time.sleep(1)
+
+        status, body = _get("/static/frontend/images/probe.txt")
+        assert status == 200, f"public probe answered HTTP {status}"
+        assert body == b"frontend public probe\n"
+    finally:
+        _cleanup()
 
 
 @contextmanager
@@ -717,6 +997,12 @@ class TestReactThemeDockerIntegration:
 
         generator.generate(project_name, project_path)
 
+        # A project-owned public file the old per-folder COPY list never
+        # named: the whole-output copy must carry it into the image.
+        public_image = project_path / "frontend" / "public" / "images" / "probe.txt"
+        public_image.parent.mkdir(parents=True)
+        public_image.write_text("frontend public probe\n", encoding="utf-8")
+
         # The development checkout's core version is unpublished, so the
         # generated lockstep pin must resolve from the local wheel before the
         # Docker build can install project dependencies.
@@ -754,6 +1040,33 @@ class TestReactThemeDockerIntegration:
             assert label_result.stdout.strip() == f"quickscale|e2e|{resource_scope}"
 
             _assert_postgresql_18_clients(image_ref)
+
+            # collectstatic ran at build time, so the public file the
+            # frontend build copied into the output root is collected
+            # under staticfiles/frontend/images/ in the production image.
+            collected = subprocess.run(
+                [
+                    "docker",
+                    "run",
+                    "--rm",
+                    image_ref,
+                    "test",
+                    "-f",
+                    "/app/staticfiles/frontend/images/probe.txt",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            assert collected.returncode == 0, (
+                "frontend/public/images/probe.txt missing from the image's "
+                f"staticfiles (rc={collected.returncode}): "
+                f"{collected.stdout}{collected.stderr}"
+            )
+
+            _assert_production_image_serves_public_probe(
+                image_ref, resource_scope, project_name
+            )
 
     @pytest.mark.parametrize(
         ("scope", "expected"),
@@ -884,3 +1197,132 @@ class TestReactThemeVerboseDockerOption:
             )
             # Should not fail due to unknown option
             assert result.exit_code == 0
+
+
+def test_probe_teardown_leaves_foreign_name_holder_untouched(monkeypatch):
+    """Teardown removes owned resources by ID and never a foreign holder.
+
+    A container that merely holds the probe's requested name with the same
+    owner and scope but a different lifecycle is foreign: startup refusal
+    cleanup must leave it untouched while still removing the owned
+    database and network by their inspected IDs.
+    """
+    scope = "react-e2e-collision"
+    app_container = f"qs-{scope}-app"
+    db_container = f"qs-{scope}-db"
+    network = f"qs-{scope}-net"
+    owned_labels = {
+        "com.quickscale.owner": "quickscale",
+        "com.quickscale.lifecycle": "e2e",
+        "com.quickscale.scope": scope,
+    }
+    foreign_labels = {**owned_labels, "com.quickscale.lifecycle": "development"}
+    inspected = {
+        app_container: ("foreign-app-id", foreign_labels),
+        db_container: ("owned-db-id", owned_labels),
+        network: ("owned-net-id", owned_labels),
+    }
+    calls: list[list[str]] = []
+
+    def fake_run(command, **_kwargs):
+        calls.append(command)
+        if command[1] == "inspect" or command[1:3] == ["network", "inspect"]:
+            resource_id, labels = inspected[command[-1]]
+            return subprocess.CompletedProcess(
+                command, 0, stdout=f"{resource_id}|{json.dumps(labels)}", stderr=""
+            )
+        return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    _remove_owned_probe_resources(scope, app_container, db_container, network)
+
+    removals = [
+        call for call in calls if call[1] in {"rm", "network"} and "inspect" not in call
+    ]
+    assert removals == [
+        ["docker", "rm", "-f", "owned-db-id"],
+        ["docker", "network", "rm", "owned-net-id"],
+    ]
+    assert all("foreign-app-id" not in call for call in removals)
+
+    # A null label payload proves nothing and removes nothing.
+    def null_run(command, **_kwargs):
+        calls.append(command)
+        return subprocess.CompletedProcess(command, 0, stdout="some-id|null", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", null_run)
+    assert (
+        _owned_resource_id(scope, ["inspect"], app_container, ".Config.Labels") is None
+    )
+
+
+def test_probe_startup_refusal_leaves_foreign_name_holder_untouched(monkeypatch):
+    """A refused database startup surfaces and teardown spares the holder.
+
+    Drives the probe entry point with a mocked Docker whose database
+    ``run`` is refused because a foreign container (same owner and scope,
+    ``lifecycle=development``) already holds the requested name.  The
+    refusal must surface to the caller, the foreign holder must receive
+    no removal call, and the probe-owned network must be removed by its
+    inspected ID.
+    """
+    scope = "react-e2e-startup-refusal"
+    db_container = f"qs-{scope}-db"
+    network = f"qs-{scope}-net"
+    owned_labels = {
+        "com.quickscale.owner": "quickscale",
+        "com.quickscale.lifecycle": "e2e",
+        "com.quickscale.scope": scope,
+    }
+    foreign_labels = {**owned_labels, "com.quickscale.lifecycle": "development"}
+    calls: list[list[str]] = []
+
+    def fake_run(command, **_kwargs):
+        calls.append(command)
+        verb = command[1]
+        if command[1:3] == ["network", "create"]:
+            return subprocess.CompletedProcess(
+                command, 0, stdout="owned-net-id\n", stderr=""
+            )
+        if verb == "run" and db_container in command:
+            return subprocess.CompletedProcess(
+                command,
+                1,
+                stdout="",
+                stderr=f'Conflict. The container name "{db_container}" is already in use',
+            )
+        if verb == "inspect" and command[-1] == db_container:
+            return subprocess.CompletedProcess(
+                command,
+                0,
+                stdout=f"foreign-db-id|{json.dumps(foreign_labels)}",
+                stderr="",
+            )
+        if verb == "inspect":
+            return subprocess.CompletedProcess(
+                command, 1, stdout="", stderr="No such object"
+            )
+        if command[1:3] == ["network", "inspect"] and command[-1] == network:
+            return subprocess.CompletedProcess(
+                command,
+                0,
+                stdout=f"owned-net-id|{json.dumps(owned_labels)}",
+                stderr="",
+            )
+        return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    with pytest.raises(AssertionError, match="already in use"):
+        _assert_production_image_serves_public_probe(
+            "quickscale-react-e2e:probe", scope, "docker_build_test"
+        )
+
+    removals = [
+        call for call in calls if call[1] == "rm" or call[1:3] == ["network", "rm"]
+    ]
+    assert removals == [["docker", "network", "rm", "owned-net-id"]]
+    assert all(
+        "foreign-db-id" not in call and db_container not in call for call in removals
+    )

@@ -459,6 +459,32 @@ docker:
             assert "orgs" in modules
             assert modules["notifications"] in (None, {})
 
+    def test_plan_add_analytics_adds_no_other_modules(self) -> None:
+        """Selecting analytics on a module-free project adds only analytics."""
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            with open("quickscale.yml", "w") as f:
+                f.write(
+                    """
+version: "1"
+project:
+  slug: testapp
+  package: testapp
+  theme: showcase_react
+docker:
+  start: false
+"""
+                )
+
+            result = runner.invoke(plan, ["--add"], input="analytics\ny\n")
+
+            assert result.exit_code == 0
+            with open("quickscale.yml") as f:
+                config = yaml.safe_load(f)
+
+            modules = (config or {}).get("modules") or {}
+            assert set(modules) == {"analytics"}
+
     def test_plan_add_refuses_legacy_storage_custom_domain(self) -> None:
         """A retired storage key is refused by name instead of silently dropped."""
         runner = CliRunner()

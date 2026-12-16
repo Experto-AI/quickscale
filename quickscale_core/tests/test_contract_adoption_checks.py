@@ -140,6 +140,7 @@ def _check(
     path: str,
     *,
     contains: str | None = None,
+    contains_any: tuple[str, ...] | None = None,
     sha256: str | None = None,
     logging_handlers_require_filter: str | None = None,
     manifest_dependency: str | None = None,
@@ -154,6 +155,7 @@ def _check(
             ContentCheckTarget(
                 path=path,
                 contains=contains,
+                contains_any=contains_any,
                 sha256=sha256,
                 logging_handlers_require_filter=logging_handlers_require_filter,
                 manifest_dependency=manifest_dependency,
@@ -214,6 +216,85 @@ def test_contains_check_fails_on_an_unchanged_target(tmp_path: Path) -> None:
     assert result.outcome == CHECK_FAILED
     assert not result.passed
     assert "does not contain" in result.reason
+
+
+def test_contains_any_passes_on_any_declared_alternative(tmp_path: Path) -> None:
+    """A hand-written equivalent form satisfies an alternatives check."""
+    (tmp_path / "Dockerfile").write_text(
+        "COPY --from=frontend-builder /app/static/frontend/images "
+        "/app/static/frontend/images\n"
+    )
+    step = _step(
+        check=_check(
+            "Dockerfile",
+            contains_any=(
+                "COPY --from=frontend-builder /app/static/frontend /app/static/frontend",
+                "COPY --from=frontend-builder /app/static/frontend/images "
+                "/app/static/frontend/images",
+            ),
+        )
+    )
+
+    result = _result(step, tmp_path, package="example")
+
+    assert result.outcome == CHECK_PASSED
+    assert result.passed
+
+
+def test_contains_any_failure_carries_every_alternative_to_preflight() -> None:
+    """A pending region sync rendering any alternative defers the failure."""
+    from quickscale_core.contracts.adoption_verification import _repairable_by_region
+    from quickscale_core.generator.project_blocks import REGIONS
+
+    region = next(region for region in REGIONS if region.relative_path == "Makefile")
+    key = (region.relative_path, region.title)
+    failure = ContentCheckResult(
+        step_id="fixture-manual",
+        path="Makefile",
+        outcome=CHECK_FAILED,
+        reason="target does not contain any of the declared texts",
+        contains="first alternative",
+        contains_any=("first alternative", "second alternative"),
+    )
+
+    assert _repairable_by_region(
+        failure,
+        rendered_regions={key: "rendered second alternative\n"},
+        present_regions=frozenset({key}),
+    )
+    assert not _repairable_by_region(
+        failure,
+        rendered_regions={key: "rendered neither alternative\n"},
+        present_regions=frozenset({key}),
+    )
+
+
+def test_contains_any_fails_when_no_alternative_is_present(tmp_path: Path) -> None:
+    """The old per-folder list carries none of the accepted whole-output forms."""
+    (tmp_path / "Dockerfile").write_text(
+        "COPY --from=frontend-builder /app/static/frontend/assets "
+        "/app/static/frontend/assets\n"
+        "COPY --from=frontend-builder /app/static/frontend/favicon.svg "
+        "/app/static/frontend/favicon.svg\n"
+        "COPY --from=frontend-builder /app/static/frontend/.vite "
+        "/app/static/frontend/.vite\n"
+    )
+    step = _step(
+        check=_check(
+            "Dockerfile",
+            contains_any=(
+                "COPY --from=frontend-builder /app/static/frontend /app/static/frontend",
+                "COPY --from=frontend-builder /app/static/frontend/images "
+                "/app/static/frontend/images",
+            ),
+        )
+    )
+
+    result = _result(step, tmp_path, package="example")
+
+    assert result.outcome == CHECK_FAILED
+    assert not result.passed
+    assert "does not contain any of the declared texts" in result.reason
 
 
 def test_missing_target_fails_closed(tmp_path: Path) -> None:
@@ -280,6 +361,32 @@ def test_sha256_check_matches_the_target_bytes(tmp_path: Path) -> None:
     assert passing.outcome == CHECK_PASSED
     assert failing.outcome == CHECK_FAILED
     assert "digest does not match" in failing.reason
+
+
+def test_positional_digest_slot_still_verifies_the_digest(tmp_path: Path) -> None:
+    """The exported target constructor keeps its established positional slots.
+
+    ``ContentCheckTarget(path, contains, sha256)`` constructed positionally
+    meant a digest before the alternatives mode existed; the new field is
+    declared last so the third argument can never become alternatives a
+    one-character file satisfies.
+    """
+    content = b"exact bytes\n"
+    (tmp_path / "file.txt").write_bytes(content)
+    digest = hashlib.sha256(content).hexdigest()
+    step = _step(
+        check=ContractContentCheck(
+            targets=(ContentCheckTarget("file.txt", None, digest),)
+        )
+    )
+
+    passing = _result(step, tmp_path, package="example")
+    (tmp_path / "file.txt").write_bytes(b"0\n")
+    failing = _result(step, tmp_path, package="example")
+
+    assert passing.outcome == CHECK_PASSED
+    assert failing.outcome == CHECK_FAILED
+    assert failing.contains_any == ()
 
 
 _REDACTED_LOGGING = (
@@ -2431,6 +2538,55 @@ def test_adoption_requires_the_prod_local_rehearsal(tmp_path: Path) -> None:
         result.outcome
         for result in check_contract_content(step, tmp_path, package="example")
     ] == [CHECK_PASSED, CHECK_PASSED, CHECK_FAILED]
+
+
+def test_frontend_whole_output_copy_accepts_both_carried_forms(
+    tmp_path: Path,
+) -> None:
+    """The shipped whole-output copy and a hand-added images copy both record.
+
+    A project whose Dockerfile still carries only the old per-folder list
+    (assets, favicon.svg, .vite) has neither form and stays outstanding, so
+    its other frontend/public files keep 404ing until it adopts.
+    """
+    declaration = load_project_contract_vintage()
+    step = next(
+        step for step in declaration.steps if step.id == "frontend-whole-output-copy"
+    )
+
+    shipped = (
+        "COPY --from=frontend-builder --chown=django:django "
+        "/app/static/frontend /app/static/frontend\n"
+    )
+    hand_added = (
+        "COPY --from=frontend-builder --chown=django:django "
+        "/app/static/frontend/assets /app/static/frontend/assets\n"
+        "COPY --from=frontend-builder --chown=django:django "
+        "/app/static/frontend/images /app/static/frontend/images\n"
+        "COPY --from=frontend-builder --chown=django:django "
+        "/app/static/frontend/favicon.svg /app/static/frontend/favicon.svg\n"
+        "COPY --from=frontend-builder --chown=django:django "
+        "/app/static/frontend/.vite /app/static/frontend/.vite\n"
+    )
+    old_list = (
+        "COPY --from=frontend-builder --chown=django:django "
+        "/app/static/frontend/assets /app/static/frontend/assets\n"
+        "COPY --from=frontend-builder --chown=django:django "
+        "/app/static/frontend/favicon.svg /app/static/frontend/favicon.svg\n"
+        "COPY --from=frontend-builder --chown=django:django "
+        "/app/static/frontend/.vite /app/static/frontend/.vite\n"
+    )
+
+    for dockerfile, expected in (
+        (shipped, CHECK_PASSED),
+        (hand_added, CHECK_PASSED),
+        (old_list, CHECK_FAILED),
+    ):
+        (tmp_path / "Dockerfile").write_text(dockerfile, encoding="utf-8")
+        assert [
+            result.outcome
+            for result in check_contract_content(step, tmp_path, package="example")
+        ] == [expected]
 
 
 def test_adoption_requires_the_threaded_gunicorn_launcher(tmp_path: Path) -> None:

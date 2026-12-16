@@ -315,7 +315,12 @@ class TestReactThemeBuildCompatibility:
 
         # Should have --chown for frontend assets
         assert "--chown=django:django" in dockerfile
-        assert "/app/static/frontend/assets" in dockerfile
+        # The whole build output (assets, .vite manifest, and every
+        # frontend/public file) rides one copy owned by django.
+        assert (
+            "COPY --from=frontend-builder --chown=django:django "
+            "/app/static/frontend /app/static/frontend" in dockerfile
+        )
         assert "/app/static/frontend/.vite" in dockerfile
 
         # Should NOT copy index.html to templates (we generate Django template)
