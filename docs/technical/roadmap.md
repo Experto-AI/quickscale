@@ -746,20 +746,24 @@ against its integration branch and by inspecting its working tree.
   **Decisions** (user, 2026-12-16, checked against experto-ai-web `d3fef19` and bap-web `4dc1e59`,
   the two sites that hand-fixed this; where this record and the Plan differ, this record wins):
   (i) A: analytics-owned helper composed in `base.py.j2`, on the storage `media_csp_img_sources`
-  precedent both sites already use. (ii) B: env var only (`POSTHOG_HOST`, name still set by
-  `posthog_host_env_var`); neither site sets `posthog_host` in `quickscale.yml`, so the option is
-  removed, not kept as a `''` sentinel (a project still setting it fails loudly as an unknown
-  option); blank or missing on a live, enabled project refuses startup. (iii) A, derived assets
+  precedent both sites already use. (ii) C, revised the same day from env-only: `quickscale.yml` only, the module convention
+  (non-secret settings in `quickscale.yml`, as storage `bucket_name`/`endpoint_url`/`region_name`
+  and notifications `sender_email`/`resend_domain`, which both sites already set; secrets only in
+  env). `posthog_host` keeps its key with a `''` default (storage `endpoint_url` precedent) and
+  loses the US default; the `posthog_host_env_var` option and the env override go (a project still
+  setting it fails loudly as an unknown option); `quickscale plan`/`apply` refuses an enabled
+  analytics block with a blank host, and live startup keeps E004 as the backstop. A region switch
+  is a `quickscale.yml` edit, apply and deploy. (iii) A, derived assets
   origin, but both origins go in both `script-src` and `connect-src`, the shape both sites run in
   production; the stricter split is unproven. (iv) Delete `POSTHOG_DEFAULT_HOST` and the `||`
-  fallback; no extra browser error path (startup refusal covers it). (v) One manual adoption step,
+  fallback; no extra browser error path (the plan and startup refusals cover it). (v) One manual adoption step,
   simplified: check the helper composition in `settings/base.py` and the JSON block in
   `templates/base.html`; no witness string; the text tells operators to delete hand-written
-  origins and the `analytics.ts` fallback. (vi) A, exact origins. (vii) A, server JSON block;
+  origins and the `analytics.ts` fallback and to move `POSTHOG_HOST` into `posthog_host`. (vi) A, exact origins. (vii) A, server JSON block;
   no removal-safety seam: the removal text says to delete the block before
-  `quickscale remove analytics`. (viii) A, split into a queued task after this one. **Before
-  shipping (b):** confirm bap-web's Railway `POSTHOG_HOST` is set (its settings fall back to US
-  when unset, which (ii) turns into a startup refusal); experto-ai-web already sets EU.
+  `quickscale remove analytics`. (viii) A, split into a queued task after this one. **Site
+  state:** both sites set Railway `POSTHOG_HOST=https://eu.i.posthog.com` (bap-web confirmed by the
+  user 2026-12-16); adoption moves it into each site's `quickscale.yml`.
   **Slices** (dispatch one at a time):
   (a) **Plan and decide**: a read-only Adaptive-mini cycle that writes a **Plan** block into this
   ticket and stops for the user's decision; no code. Present each option plainly with its
