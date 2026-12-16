@@ -197,11 +197,10 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA446 | Pass the backup connection through the backups DR policy | 3 | — | Optional |
 | SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 2 | — | Optional |
 | SA631 | Clear the pre-existing failures of the full local gates | 2 | — | Optional |
-| SA569 | Retain provider configuration through module disable | 4 | — | Optional |
-| SA557 | Apply direct typed snapshot reads where rule 42 governs | 4 | SA569 | Optional |
+| SA557 | Apply direct typed snapshot reads where rule 42 governs | 4 | — | Optional |
 | SA571 | Validate adopted package proof against the effective pin | 1 | — | Optional |
 | SA630 | Record a newly added module's adoption step at install | 1 | SA571 | Optional |
-| SA574 | Verify a backend’s zero-send result is a delivery failure | 4 | SA569 | Optional |
+| SA574 | Verify a backend’s zero-send result is a delivery failure | 4 | — | Optional |
 | SA576 | Apply Forms public metadata through the packaged hook | 2 | — | Optional |
 | SA616 | Derive the PostHog CSP origins from the configured host, with no fallback | 4 | — | Optional |
 | SA627 | Add an optional signed time token to Forms submissions | 2 | — | Optional |
@@ -231,15 +230,15 @@ a join and reads the merged files.
 | 1 | — | — | SA571 → SA630 → QST18 → QST19 |
 | 2 | — | — | SA631 → SA617 → SA618 → SA554 → SA576 → SA627 → SA628 |
 | 3 | — | — | SA523 → SA525 → SA524 → SA445 → SA457 → SA446 → SA447 |
-| 4 | — | — | SA569 → SA557 → SA574 → SA616 → SA629 |
+| 4 | — | — | SA557 → SA574 → SA616 → SA629 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA571 → SA630 … QST19
 Track 2: — ► — ► SA631 → SA617 … SA628
 Track 3: — ► — ► SA523 → SA525 … SA447
-Track 4: — ► — ► SA569 → SA557 … SA629
-Next ready work: SA569 (Track 4)
+Track 4: — ► — ► SA557 → SA574 … SA629
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
@@ -247,7 +246,7 @@ Next ready work: SA569 (Track 4)
 | 1 | SA571 | in progress in `quickscale-wt-track1` (dirty tree) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
 | 2 | SA631 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA523 | in progress in `quickscale-wt-track3` (dirty tree) | yes: resume note 28ae8e6f575799eb0b19324209f0030f7eab201b | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
-| 4 | SA569 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA557 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 ### Audit integration and sizing
 
@@ -729,30 +728,13 @@ against its integration branch and by inspecting its working tree.
 
 - [x] **SA567 — Classify Social public pages in both runtime modes. Tier 2-full, Track 4.**
 
-- [ ] **SA569 — Retain provider configuration through module disable. Tier 2-full, Track 4.**
-  After release. **Ownership** Notifications adapter and enabled-state profile controls. **Scope and
-  acceptance** Preserve configured provider settings when the module is disabled. Verify the
-  live-provider configuration survives the switch and prove the disabled module refuses sending.
-  **Decision** D11.
-  **Audit** `module-enabled-switch` D11. **Dependencies** none. **Files** `quickscale_modules/notifications/src/quickscale_modules_notifications/_settings.py`, `quickscale_modules/notifications/src/quickscale_modules_notifications/adapter.py`, `quickscale_modules/notifications/src/quickscale_modules_notifications/checks.py`.
-  **Handoff from SA541.** The [configured Resend matrix](../others/coherence-audit.md#module-enabled-switch)
-  pins the complete adapter projection in both states: the switch is `True`/`False`,
-  `EMAIL_BACKEND` is live Resend on and console off, and `ANYMAIL` is present on but absent off.
-  In `test_configured_live_profile_off_surface_is_characterized`, add `ANYMAIL` to the off-state
-  expected dictionary with exactly the on-state map. In
-  `test_configured_notifications_profile_drops_only_anymail_while_off`, expect `[]` instead of
-  `["off drops settings: ['ANYMAIL']"]`. Preserve the console-off `EMAIL_BACKEND` distinction
-  unless SA569 explicitly decides otherwise. Keep the service controls
-  `test_configured_resend_creation_obeys_switch` and `test_configured_resend_queued_dispatch_obeys_switch`:
-  both override `EMAIL_BACKEND` to live Resend even while off and prove that on reaches a fake
-  mailer and off refuses without calling it. Close `module-enabled-switch` and gap 67 only
-  after provider-map retention is verified.
+- [x] **SA569 — Retain provider configuration through module disable. Tier 2-full, Track 4.**
 
 - [ ] **SA557 — Apply direct typed snapshot reads where rule 42 governs. Tier 2-full, Track 4.**
   After release. **Ownership** owned module snapshot producers and rule 42 scanner. **Scope and
   acceptance** Verify typed accessors already guarantee values before removing redundant casts. Test
   annotated reads, invalid inputs and a rejecting wrapped-read control.
-  **Audit** `module-snapshot-scalar-coercion`. **Dependencies** SA569. **Files** `quickscale_modules/analytics/src/quickscale_modules_analytics/_settings.py`, `quickscale_modules/backups/src/quickscale_modules_backups/_settings.py`, `quickscale_modules/billing/src/quickscale_modules_billing/_settings.py`, `quickscale_modules/notifications/src/quickscale_modules_notifications/_settings.py`, `scripts/module_conventions/_settings_snapshots.py`.
+  **Audit** `module-snapshot-scalar-coercion`. **Dependencies** none. **Files** `quickscale_modules/analytics/src/quickscale_modules_analytics/_settings.py`, `quickscale_modules/backups/src/quickscale_modules_backups/_settings.py`, `quickscale_modules/billing/src/quickscale_modules_billing/_settings.py`, `quickscale_modules/notifications/src/quickscale_modules_notifications/_settings.py`, `scripts/module_conventions/_settings_snapshots.py`.
   Inventory the affected Rule 42 producers and existing typed accessor guarantees.
   Exercise accepted direct reads, rejected wrapped reads and unchanged invalid-input behavior.
 
@@ -760,7 +742,7 @@ against its integration branch and by inspecting its working tree.
   After release. **Ownership** Notifications Django delivery adapter and dispatch tests. **Scope and
   acceptance** Propagate failure through the existing state owner. Test zero, positive without a
   provider identifier and disabled service.
-  **Audit** T `notifications-zero-send-marked-sent`. **Dependencies** SA569. **Files** `quickscale_modules/notifications/src/quickscale_modules_notifications/_delivery.py`, `quickscale_modules/notifications/src/quickscale_modules_notifications/services.py`.
+  **Audit** T `notifications-zero-send-marked-sent`. **Dependencies** none. **Files** `quickscale_modules/notifications/src/quickscale_modules_notifications/_delivery.py`, `quickscale_modules/notifications/src/quickscale_modules_notifications/services.py`.
 
 - [ ] **SA616 — Derive the PostHog CSP origins from the configured host, with no fallback. Tier 2-full, Track 4. Plan first.**
   After release. **Problem** (measured 2026-12-08, when experto-ai-web moved to the PostHog EU
@@ -820,7 +802,7 @@ against its integration branch and by inspecting its working tree.
   `decisions.md`); (v) the adoption path for existing projects: a `project_contract.yml` step that
   removes hand-written PostHog origins (experto-ai-web `settings/base.py:331-340`, bap-web's
   `POSTHOG_CSP_ORIGINS` in `settings/base.py`), recognises both sites' server JSON block and
-  `analytics.ts`, and drops the retired option, plus the CLI finalize text; (vi) shared files with SA569 and SA557 (both touch
+  `analytics.ts`, and drops the retired option, plus the CLI finalize text; (vi) shared files with SA557 (both touch
   module settings) and the dependency edges they need; (vii) the documented wildcard against
   exact derived origins (the wildcard covers both clouds but not self-hosting or a proxy); (viii)
   one browser config source, server JSON or build-time `VITE_*`; (ix) whether the remaining SDK conformance
