@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -16,6 +17,11 @@ from click.testing import CliRunner
 import quickscale_cli.commands._module_update_io as _module_update_io
 import quickscale_cli.commands._remove_dependency as _remove_dependency
 import quickscale_cli.commands._remove_recovery as _remove_recovery
+import quickscale_cli.commands._remove_recovery_publish as _remove_recovery_publish
+import quickscale_cli.commands._remove_plan as _remove_plan
+import quickscale_cli.commands._remove_recovery_record as _remove_recovery_record
+import quickscale_cli.commands._remove_recovery_rollback as _remove_recovery_rollback
+import quickscale_cli.commands._remove_recovery_store as _remove_recovery_store
 from quickscale_cli.commands import (
     _generation_files,
     _generation_target,
@@ -260,7 +266,7 @@ def test_rollback_failure_is_reported_separately(
             side_effect=KeyboardInterrupt,
         ),
         patch.object(
-            _remove_recovery,
+            _remove_recovery_rollback,
             "compensate",
             side_effect=_remove_recovery.RemovalRecoveryError("rollback broke"),
         ),
@@ -366,7 +372,7 @@ def test_resume_after_prune_still_refreshes_the_lock(
     ("patcher", "message"),
     [
         (
-            "quickscale_cli.commands.remove_command._record_regenerated_managed_hashes",
+            "quickscale_cli.commands._remove_plan._record_regenerated_managed_hashes",
             "hash",
         ),
         (
@@ -390,7 +396,7 @@ def test_keyboard_interrupt_at_each_remaining_step_rolls_back(
 
     if message == "hash":
         target = (
-            "quickscale_cli.commands.remove_command._record_regenerated_managed_hashes"
+            "quickscale_cli.commands._remove_plan._record_regenerated_managed_hashes"
         )
     else:
         target = (
@@ -467,7 +473,7 @@ def test_precomputed_regeneration_outputs_are_recorded_before_the_live_write(
             assert record.outputs.get(relative)
         return original(live_project, record, relative, source)
 
-    monkeypatch.setattr(_remove_recovery, "publish_file", _checked_publish)
+    monkeypatch.setattr(_remove_recovery_publish, "publish_file", _checked_publish)
     monkeypatch.chdir(project_path)
 
     result = _invoke_remove(project_path, monkeypatch)
@@ -515,9 +521,9 @@ def test_post_rename_absence_resumes_from_the_staged_tree(
     record = _begin_record(project_path)
     record = _remove_recovery.move_module_tree(project_path, record, "modules/auth")
     # Simulate the kill before the ``absent`` receipt was published.
-    record = _remove_recovery._save(
+    record = _remove_recovery_record._save(
         project_path,
-        _remove_recovery.replace(record, outputs={}),
+        replace(record, outputs={}),
     )
     _remove_recovery.set_phase(project_path, record, "mutating")
 
@@ -540,7 +546,7 @@ def test_keyboard_interrupt_while_staging_clears_the_store(
     monkeypatch.chdir(project_path)
 
     with patch.object(
-        _remove_recovery,
+        _remove_recovery_store,
         "_stage_preimages",
         side_effect=KeyboardInterrupt,
     ):
@@ -564,14 +570,14 @@ def test_keyboard_interrupt_during_committed_cleanup_does_not_roll_back(
     _write_project(project_path)
     _patch_lock_refresh(monkeypatch)
     monkeypatch.chdir(project_path)
-    original = _remove_recovery._clear_store
+    original = _remove_recovery_store._clear_store
 
     def _interrupt_cleanup(path: Path) -> None:
         if (path / ".quickscale" / "remove-recovery" / "record.yml").exists():
             raise KeyboardInterrupt
         original(path)
 
-    with patch.object(_remove_recovery, "_clear_store", _interrupt_cleanup):
+    with patch.object(_remove_recovery_store, "_clear_store", _interrupt_cleanup):
         result = CliRunner().invoke(
             remove,
             ["auth", "--force"],
@@ -726,7 +732,7 @@ def test_move_restore_resumes_after_the_first_rename(
     os.replace = _fail_at_live
     try:
         with pytest.raises(_remove_recovery.RemovalRecoveryError):
-            _remove_recovery._restore_move(
+            _remove_recovery_rollback._restore_move(
                 project_path, preimage, strict=False, record=record
             )
     finally:
@@ -837,9 +843,9 @@ def test_late_linked_preimage_is_restaged_on_resume(tmp_path: Path) -> None:
         is_dir=False,
         digest=_remove_recovery.digest_path(local),
     )
-    record = _remove_recovery._save(
+    record = _remove_recovery_record._save(
         project_path,
-        _remove_recovery.replace(record, preimages=(*record.preimages, preimage)),
+        replace(record, preimages=(*record.preimages, preimage)),
     )
     _remove_recovery.set_phase(project_path, record, "mutating")
 
@@ -909,14 +915,12 @@ def test_interrupt_at_the_under_lock_admission_compensates(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An interrupt after the retry classifier still settles the transaction."""
-    from quickscale_cli.commands import remove_command as _remove_command_module
-
     project_path = tmp_path / "myproject"
     _write_project(project_path)
     _patch_lock_refresh(monkeypatch)
     record = _begin_record(project_path)
     _remove_recovery.move_module_tree(project_path, record, "modules/auth")
-    original = _remove_command_module._enforce_remove_admission
+    original = _remove_plan._enforce_remove_admission
     calls = []
 
     def _interrupt_under_lock(project: Path, module: str) -> None:
@@ -926,7 +930,7 @@ def test_interrupt_at_the_under_lock_admission_compensates(
         original(project, module)
 
     monkeypatch.setattr(
-        _remove_command_module, "_enforce_remove_admission", _interrupt_under_lock
+        _remove_plan, "_enforce_remove_admission", _interrupt_under_lock
     )
     monkeypatch.chdir(project_path)
 
@@ -1795,23 +1799,23 @@ def test_staging_copy_failure_and_mismatch(
 ) -> None:
     project_path = tmp_path / "myproject"
     _write_project(project_path)
-    original = _remove_recovery._copy_preimage
+    original = _remove_recovery_store._copy_preimage
 
     def _raise(source: Path, destination: Path) -> None:
         raise OSError("boom")
 
-    monkeypatch.setattr(_remove_recovery, "_copy_preimage", _raise)
+    monkeypatch.setattr(_remove_recovery_store, "_copy_preimage", _raise)
     with pytest.raises(_remove_recovery.RemovalRecoveryError):
         _begin_record(project_path)
 
     monkeypatch.setattr(
-        _remove_recovery,
+        _remove_recovery_store,
         "_copy_preimage",
         lambda source, destination: Path(destination).write_bytes(b"wrong"),
     )
     with pytest.raises(_remove_recovery.RemovalRecoveryError):
         _begin_record(project_path)
-    monkeypatch.setattr(_remove_recovery, "_copy_preimage", original)
+    monkeypatch.setattr(_remove_recovery_store, "_copy_preimage", original)
 
 
 def test_publish_directory_replace_failure(
@@ -1856,16 +1860,14 @@ def test_complete_publication_refusals(tmp_path: Path) -> None:
     publication = project_path / ".quickscale" / "remove-recovery" / "publication"
     publication.mkdir()
 
-    incomplete = _remove_recovery.replace(
-        record, publication_path="myproject/quickscale_managed"
-    )
+    incomplete = replace(record, publication_path="myproject/quickscale_managed")
     with pytest.raises(_remove_recovery.RemovalRecoveryError):
         _remove_recovery.complete_pending_publication(project_path, incomplete)
 
     staged = publication / "staged"
     staged.mkdir()
     (staged / "file").write_text("x")
-    lost = _remove_recovery.replace(
+    lost = replace(
         record,
         publication_path="myproject/quickscale_managed",
         staged_directory=staged.relative_to(project_path).as_posix(),
@@ -1893,12 +1895,12 @@ def test_add_preimage_failures(
     def _raise(source: Path, destination: Path) -> None:
         raise OSError("boom")
 
-    monkeypatch.setattr(_remove_recovery, "_copy_preimage", _raise)
+    monkeypatch.setattr(_remove_recovery_store, "_copy_preimage", _raise)
     with pytest.raises(_remove_recovery.RemovalRecoveryError):
         _remove_recovery.add_preimage(project_path, record, ".env.local")
 
     monkeypatch.setattr(
-        _remove_recovery,
+        _remove_recovery_store,
         "_copy_preimage",
         lambda source, destination: Path(destination).write_bytes(b"wrong"),
     )
@@ -1925,16 +1927,18 @@ def test_restore_refusals(tmp_path: Path) -> None:
     _write_project(project_path)
     record = _begin_record(project_path)
     preimage = next(p for p in record.preimages if p.path == ".env")
-    _remove_recovery._remove_owned_entry(
+    _remove_recovery_store._remove_owned_entry(
         project_path / ".quickscale" / "remove-recovery" / "preimages" / preimage.label
     )
     with pytest.raises(_remove_recovery.RemovalRecoveryError):
-        _remove_recovery._restore_copy(project_path, preimage, record)
+        _remove_recovery_rollback._restore_copy(project_path, preimage, record)
 
     move = next(p for p in record.preimages if p.path == "modules/auth")
     (project_path / "modules" / "auth" / "operator.txt").write_text("edit")
     with pytest.raises(_remove_recovery.RemovalRecoveryError):
-        _remove_recovery._restore_move(project_path, move, strict=True, record=record)
+        _remove_recovery_rollback._restore_move(
+            project_path, move, strict=True, record=record
+        )
 
 
 def test_finish_rolled_back_refusals(tmp_path: Path) -> None:
@@ -1944,7 +1948,7 @@ def test_finish_rolled_back_refusals(tmp_path: Path) -> None:
     with pytest.raises(_remove_recovery.RemovalRecoveryError):
         _remove_recovery.finish_rolled_back(project_path, record)
 
-    rolled = _remove_recovery.replace(record, phase="rolled_back")
+    rolled = replace(record, phase="rolled_back")
     (project_path / "myproject" / "settings" / "modules.py").write_text("changed")
     with pytest.raises(_remove_recovery.RemovalRecoveryError):
         _remove_recovery.finish_rolled_back(project_path, rolled)
@@ -1961,11 +1965,11 @@ def test_clear_store_failure_and_reclaim(
     def _raise(path: Path) -> None:
         raise _remove_recovery.RemovalRecoveryError("boom")
 
-    monkeypatch.setattr(_remove_recovery, "_remove_owned_entry", _raise)
+    monkeypatch.setattr(_remove_recovery_store, "_remove_owned_entry", _raise)
     with pytest.raises(_remove_recovery.RemovalCleanupError):
         _remove_recovery.clear_committed(
             project_path,
-            _remove_recovery.replace(record, phase="committed"),
+            replace(record, phase="committed"),
         )
 
     assert _remove_recovery.reclaim_orphaned_store(project_path) is False
@@ -1988,7 +1992,7 @@ def test_resume_cleanup_error_is_reported(
     def _raise(path: Path) -> None:
         raise _remove_recovery.RemovalCleanupError("boom")
 
-    monkeypatch.setattr(_remove_recovery, "_clear_store", _raise)
+    monkeypatch.setattr(_remove_recovery_store, "_clear_store", _raise)
     outcome = _remove_recovery.resume(project_path, module="auth")
 
     assert outcome.completed is True
@@ -2028,7 +2032,7 @@ def test_publication_and_output_argument_refusals(tmp_path: Path) -> None:
     with pytest.raises(_remove_recovery.RemovalRecoveryError):
         _remove_recovery.record_output(project_path, record, "other.txt", "absent")
     with pytest.raises(_remove_recovery.RemovalRecoveryError):
-        _remove_recovery._preimage_for(record, "other.txt")
+        _remove_recovery_record._preimage_for(record, "other.txt")
 
 
 def test_precompute_copy_and_external_target_refusals(
@@ -2196,7 +2200,7 @@ def test_remove_owned_entry_failures(
 
     monkeypatch.setattr(Path, "unlink", _fail_unlink)
     with pytest.raises(_remove_recovery.RemovalRecoveryError):
-        _remove_recovery._remove_owned_entry(file_path)
+        _remove_recovery_store._remove_owned_entry(file_path)
     monkeypatch.setattr(Path, "unlink", original_unlink)
 
     directory = tmp_path / "directory"
@@ -2208,7 +2212,7 @@ def test_remove_owned_entry_failures(
         lambda *_args, **_kwargs: (_ for _ in ()).throw(PermissionError("boom")),
     )
     with pytest.raises(_remove_recovery.RemovalRecoveryError):
-        _remove_recovery._remove_owned_entry(directory)
+        _remove_recovery_store._remove_owned_entry(directory)
     monkeypatch.setattr(shutil, "rmtree", original_rmtree)
 
 
@@ -2248,7 +2252,7 @@ def test_abandoned_store_inspection_failure(
         lambda *_args, **_kwargs: (_ for _ in ()).throw(PermissionError("boom")),
     )
     with pytest.raises(_remove_recovery.RemovalRecoveryError):
-        _remove_recovery._abandoned_store_entries(store)
+        _remove_recovery_store._abandoned_store_entries(store)
 
 
 def test_prepare_store_refusals(
@@ -2259,18 +2263,18 @@ def test_prepare_store_refusals(
     store.parent.mkdir(parents=True)
     store.write_text("x")
     with pytest.raises(_remove_recovery.RemovalRecoveryError):
-        _remove_recovery._prepare_store(tmp_path)
+        _remove_recovery_store._prepare_store(tmp_path)
     store.unlink()
     target = tmp_path / "target"
     target.mkdir()
     store.symlink_to(target)
     with pytest.raises(_remove_recovery.RemovalRecoveryError):
-        _remove_recovery._prepare_store(tmp_path)
+        _remove_recovery_store._prepare_store(tmp_path)
     store.unlink()
     store.mkdir()
     (store / "record.yml").write_text("x")
     with pytest.raises(_remove_recovery.RemovalRecoveryError):
-        _remove_recovery._prepare_store(tmp_path)
+        _remove_recovery_store._prepare_store(tmp_path)
 
 
 def test_prepare_store_creation_failures(
@@ -2284,7 +2288,7 @@ def test_prepare_store_creation_failures(
         lambda self, *args, **kwargs: (_ for _ in ()).throw(PermissionError("boom")),
     )
     with pytest.raises(_remove_recovery.RemovalRecoveryError):
-        _remove_recovery._prepare_store(tmp_path)
+        _remove_recovery_store._prepare_store(tmp_path)
     monkeypatch.setattr(Path, "mkdir", original_mkdir)
     original_open = os.open
 
@@ -2295,7 +2299,7 @@ def test_prepare_store_creation_failures(
 
     monkeypatch.setattr(os, "open", _fail)
     with pytest.raises(_remove_recovery.RemovalRecoveryError):
-        _remove_recovery._prepare_store(tmp_path)
+        _remove_recovery_store._prepare_store(tmp_path)
 
 
 def test_complete_publication_expected_absent_and_mismatch(tmp_path: Path) -> None:
@@ -2307,7 +2311,7 @@ def test_complete_publication_expected_absent_and_mismatch(tmp_path: Path) -> No
     staged = publication / "staged"
     staged.mkdir()
     discarded = publication / "old"
-    base = _remove_recovery.replace(
+    base = replace(
         record,
         publication_path="myproject/quickscale_managed",
         staged_directory=staged.relative_to(project_path).as_posix(),
@@ -2345,7 +2349,7 @@ def test_move_module_tree_late_failures(tmp_path: Path) -> None:
     module_preimage = next(
         preimage for preimage in record.preimages if preimage.path == "modules/auth"
     )
-    _remove_recovery._remove_owned_entry(project_path / "modules" / "auth")
+    _remove_recovery_store._remove_owned_entry(project_path / "modules" / "auth")
     with pytest.raises(_remove_recovery.RemovalRecoveryError):
         _remove_recovery.move_module_tree(project_path, record, "modules/auth")
 
@@ -2373,19 +2377,23 @@ def test_restore_move_leftover_and_compensate_refusals(tmp_path: Path) -> None:
     shutil.copytree(project_path / "modules" / "auth", staged)
     (staged / "extra.txt").write_text("x")
     with pytest.raises(_remove_recovery.RemovalRecoveryError):
-        _remove_recovery._restore_move(project_path, move, strict=False, record=record)
+        _remove_recovery_rollback._restore_move(
+            project_path, move, strict=False, record=record
+        )
 
-    _remove_recovery._remove_owned_entry(staged)
+    _remove_recovery_store._remove_owned_entry(staged)
     assert (
-        _remove_recovery._restore_move(project_path, move, strict=False, record=record)
+        _remove_recovery_rollback._restore_move(
+            project_path, move, strict=False, record=record
+        )
         is record
     )
 
-    missing = _remove_recovery.replace(
+    missing = replace(
         record,
         phase="rolling_back",
     )
-    _remove_recovery._remove_owned_entry(
+    _remove_recovery_store._remove_owned_entry(
         project_path / ".quickscale" / "remove-recovery" / "preimages" / "dotenv"
     )
     with pytest.raises(_remove_recovery.RemovalRecoveryError):
@@ -2407,7 +2415,7 @@ def test_handle_recovery_interrupt_branches(
     record = _begin_record(project_path)
 
     monkeypatch.setattr(
-        _remove_recovery,
+        _remove_recovery_record,
         "load_record",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(
             _remove_recovery.RemovalRecoveryError("boom")
@@ -2418,7 +2426,7 @@ def test_handle_recovery_interrupt_branches(
 
     _remove_recovery.set_phase(project_path, record, "prepared")
     monkeypatch.setattr(
-        _remove_recovery,
+        _remove_recovery_store,
         "discard_prepared",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(
             _remove_recovery.RemovalRecoveryError("boom")
@@ -2435,7 +2443,7 @@ def test_handle_recovery_interrupt_branches(
 
     _remove_recovery.set_phase(project_path, record, "rolled_back")
     monkeypatch.setattr(
-        _remove_recovery,
+        _remove_recovery_rollback,
         "finish_rolled_back",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(
             _remove_recovery.RemovalRecoveryError("boom")
@@ -2446,7 +2454,7 @@ def test_handle_recovery_interrupt_branches(
 
     _remove_recovery.set_phase(project_path, record, "mutating")
     monkeypatch.setattr(
-        _remove_recovery,
+        _remove_recovery_rollback,
         "ambiguous_paths",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(
             _remove_recovery.RemovalRecoveryError("boom")
@@ -2465,6 +2473,49 @@ def test_handle_recovery_interrupt_branches(
     _remove_command_module._handle_recovery_interrupt(project_path, None, "auth")
 
 
+def test_owner_loader_refusal_refuses_admission_and_stops_interrupt(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An owner-injected record-read refusal stops admission and interrupt handling."""
+    from quickscale_cli.commands import _operation_admission
+
+    project_path = tmp_path / "myproject"
+    _write_project(project_path)
+    _begin_record(project_path)
+    record_path = project_path / ".quickscale" / "remove-recovery" / "record.yml"
+    record_bytes = record_path.read_bytes()
+    snapshot = _snapshot(project_path)
+    downstream: list[str] = []
+
+    def _refuse_load(*_args: object) -> None:
+        raise _remove_recovery.RemovalRecoveryError("boom")
+
+    monkeypatch.setattr(_remove_recovery_record, "load_record", _refuse_load)
+    with pytest.raises(click.exceptions.ClickException, match="could not be read"):
+        _operation_admission.enforce_project_admission(
+            project_path, operation="remove", module="auth"
+        )
+
+    monkeypatch.setattr(
+        _remove_recovery_rollback,
+        "ambiguous_paths",
+        lambda *_args, **_kwargs: downstream.append("classified"),
+    )
+    monkeypatch.setattr(
+        _remove_command_module,
+        "_compensate_after_failure",
+        lambda *_args, **_kwargs: downstream.append("compensated"),
+    )
+    _remove_command_module._handle_recovery_interrupt(project_path, None, "auth")
+
+    assert "could not be read" in capsys.readouterr().err
+    assert downstream == []
+    assert record_path.read_bytes() == record_bytes
+    assert _snapshot(project_path) == snapshot
+
+
 def test_latest_record_falls_back(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2473,7 +2524,7 @@ def test_latest_record_falls_back(
     _write_project(project_path)
     record = _begin_record(project_path)
     monkeypatch.setattr(
-        _remove_recovery,
+        _remove_recovery_record,
         "load_record",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(
             _remove_recovery.RemovalRecoveryError("boom")
@@ -2506,13 +2557,13 @@ def test_perform_steps_terminal_and_cleanup_paths(
     )
     assert returned.phase == "committed"
 
-    rolled = _remove_recovery.replace(committed, phase="rolled_back")
+    rolled = replace(committed, phase="rolled_back")
     monkeypatch.setattr(
         _remove_command_module,
         "_run_removal_steps",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(KeyboardInterrupt),
     )
-    _remove_recovery._save(project_path, rolled)
+    _remove_recovery_record._save(project_path, rolled)
     with pytest.raises(click.exceptions.Exit):
         _remove_command_module._perform_removal_steps(
             project_path,
@@ -2553,7 +2604,7 @@ def test_perform_steps_cleanup_failures(
         lambda project, module, plan_arg, manager, current: current,
     )
     monkeypatch.setattr(
-        _remove_recovery,
+        _remove_recovery_store,
         "clear_committed",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(
             _remove_recovery.RemovalCleanupError("boom")
@@ -2569,7 +2620,7 @@ def test_perform_steps_cleanup_failures(
     assert returned.phase == "committed"
 
     monkeypatch.setattr(
-        _remove_recovery,
+        _remove_recovery_store,
         "clear_committed",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(KeyboardInterrupt),
     )
@@ -2579,7 +2630,7 @@ def test_perform_steps_cleanup_failures(
             "auth",
             plan,
             StateManager(project_path),
-            _remove_recovery.replace(record, phase="mutating"),
+            replace(record, phase="mutating"),
         )
 
 
@@ -2661,7 +2712,7 @@ def test_rollback_cleanup_error_stops_the_retry(
     _remove_recovery.move_module_tree(project_path, record, "modules/auth")
     _remove_recovery.set_phase(project_path, record, "rolling_back")
     monkeypatch.setattr(
-        _remove_recovery,
+        _remove_recovery_store,
         "_clear_store",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(
             _remove_recovery.RemovalCleanupError("boom")

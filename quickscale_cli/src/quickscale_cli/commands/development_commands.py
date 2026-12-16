@@ -346,6 +346,26 @@ def _report_uncertain_volume_removal(
     )
 
 
+def _run_compose_down(
+    cmd: list[str], environment: dict[str, str], config_json: str
+) -> None:
+    """Run the resolved Compose ``down`` with the inspected model on stdin."""
+    subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
+        cmd,
+        check=True,
+        text=True,
+        env=environment,
+        input=config_json,
+    )  # noqa: S603 - fixed argv list, shell disabled
+
+
+def _exit_teardown_refusal(message: str, tip: str) -> NoReturn:
+    """Report a teardown refusal with its recovery tip and exit."""
+    click.secho(f"❌ Error: {message}", fg="red", err=True)
+    click.echo(tip, err=True)
+    sys.exit(1)
+
+
 def _run_teardown(
     identity: ComposeIdentity | None,
     *,
@@ -364,30 +384,18 @@ def _run_teardown(
         if identity is None or not identity.config_json:
             _refuse_name_only_teardown()
         click.echo("🛑 Stopping Docker services...")
-        subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-            cmd,
-            check=True,
-            text=True,
-            env=down_environment,
-            input=identity.config_json,
-        )  # noqa: S603 - fixed argv list, shell disabled
+        _run_compose_down(cmd, down_environment, identity.config_json)
         return
     assert identity is not None  # noqa: S101 - the caller refused absence
     with _development_identity.volume_teardown_admission(identity.project_name):
         inspected = find_stale_project_volumes(Path.cwd(), identity=identity)
         if inspected is None:
-            click.secho(
-                "❌ Error: Could not inspect this project's Docker volumes; "
+            _exit_teardown_refusal(
+                "Could not inspect this project's Docker volumes; "
                 "refusing to remove volumes.",
-                fg="red",
-                err=True,
-            )
-            click.echo(
                 "💡 Make sure Docker is running, then re-run "
                 "'quickscale down --volumes'.",
-                err=True,
             )
-            sys.exit(1)
         if not identity.config_json:
             _refuse_name_only_teardown()
         recorded_target = _development_identity.owner_retirement_snapshot(
@@ -402,27 +410,15 @@ def _run_teardown(
             or fingerprint is None
             or current.config_digest != fingerprint
         ):
-            click.secho(
-                "❌ Error: Compose inputs changed before volume teardown.",
-                fg="red",
-                err=True,
-            )
-            click.echo(
+            _exit_teardown_refusal(
+                "Compose inputs changed before volume teardown.",
                 "💡 Re-run 'quickscale down --volumes' so the inspected "
                 "model is the one removed.",
-                err=True,
             )
-            sys.exit(1)
         try:
             with _development_identity.volume_teardown_mutation(identity.project_name):
                 click.echo("🛑 Stopping Docker services...")
-                subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
-                    cmd,
-                    check=True,
-                    text=True,
-                    env=down_environment,
-                    input=identity.config_json,
-                )  # noqa: S603 - fixed argv list, shell disabled
+                _run_compose_down(cmd, down_environment, identity.config_json)
                 removed, failed = remove_volumes(identity.project_name, inspected)
                 for volume in removed:
                     click.secho(f"🗑️  Removed volume: {volume}", fg="green")
@@ -670,6 +666,35 @@ def manage(args: tuple) -> None:
         sys.exit(130)
 
 
+def _compose_inspect_prelude() -> tuple[
+    list[str], dict[str, str], ComposeIdentity | None
+]:
+    """Resolve the proven Compose identity for an inspect command."""
+    compose_cmd = _require_docker_compose_command()
+    environment = _backend_compose_environment(require_image_inputs=False)
+    identity = resolve_compose_identity(Path.cwd(), environment=environment)
+    _prove_compose_identity(
+        identity,
+        Path.cwd(),
+        environment,
+        resolver=resolve_compose_identity,
+    )
+    return compose_cmd, environment, identity
+
+
+def _append_compose_project_name(
+    cmd: list[str], identity: ComposeIdentity | None
+) -> None:
+    """Append the resolved Compose project name to *cmd* when one applies."""
+    compose_project = (
+        identity.project_name
+        if identity is not None
+        else _validated_verifier_compose_project()
+    )
+    if compose_project:
+        cmd.extend(["--project-name", compose_project])
+
+
 @click.command(cls=QuickScaleCommand)
 @click.argument("service", required=False)
 @click.option("-f", "--follow", is_flag=True, help="Follow log output")
@@ -685,18 +710,7 @@ def logs(service: str | None, follow: bool, tail: str | None, timestamps: bool) 
     _validate_project_and_docker()
 
     try:
-        compose_cmd = _require_docker_compose_command()
-        environment = _backend_compose_environment(require_image_inputs=False)
-        identity = resolve_compose_identity(
-            Path.cwd(),
-            environment=environment,
-        )
-        _prove_compose_identity(
-            identity,
-            Path.cwd(),
-            environment,
-            resolver=resolve_compose_identity,
-        )
+        compose_cmd, environment, identity = _compose_inspect_prelude()
         if service is not None:
             raw_file = Path("docker-compose.yml").exists()
             try:
@@ -720,13 +734,7 @@ def logs(service: str | None, follow: bool, tail: str | None, timestamps: bool) 
                     param_hint="SERVICE",
                 )
         cmd = list(compose_cmd)
-        compose_project = (
-            identity.project_name
-            if identity is not None
-            else _validated_verifier_compose_project()
-        )
-        if compose_project:
-            cmd.extend(["--project-name", compose_project])
+        _append_compose_project_name(cmd, identity)
         cmd.append("logs")
 
         if follow:
@@ -765,26 +773,9 @@ def ps() -> None:
     _validate_project_and_docker()
 
     try:
-        compose_cmd = _require_docker_compose_command()
-        environment = _backend_compose_environment(require_image_inputs=False)
-        identity = resolve_compose_identity(
-            Path.cwd(),
-            environment=environment,
-        )
-        _prove_compose_identity(
-            identity,
-            Path.cwd(),
-            environment,
-            resolver=resolve_compose_identity,
-        )
+        compose_cmd, environment, identity = _compose_inspect_prelude()
         cmd = list(compose_cmd)
-        compose_project = (
-            identity.project_name
-            if identity is not None
-            else _validated_verifier_compose_project()
-        )
-        if compose_project:
-            cmd.extend(["--project-name", compose_project])
+        _append_compose_project_name(cmd, identity)
         cmd.append("ps")
         subprocess.run(  # noqa: S603 - fixed argv list, shell disabled
             cmd,

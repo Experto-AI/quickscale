@@ -36,6 +36,8 @@ import quickscale_cli.commands.contract_vintage as contract_vintage
 from quickscale_cli.commands import _module_update_guard
 import quickscale_cli.commands._module_update_seal as _module_update_seal
 from quickscale_cli.commands import _module_update_journal as journal
+import quickscale_cli.commands._module_update_journal_model as journal_model
+import quickscale_cli.commands._module_update_journal_staging as journal_staging
 from quickscale_cli.commands._module_shared import _validate_update_environment
 from quickscale_cli.commands._module_update import (
     _run_update_under_lock,
@@ -2427,6 +2429,33 @@ def test_settlement_refuses_a_staged_bytecode_entry(tmp_path: Path) -> None:
     assert _git(project, "status", "--porcelain") == worktree_before
 
 
+def test_settlement_owner_staging_refusal_leaves_the_merge_intact(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An owner staging refusal stops settlement before the merge is touched."""
+    from quickscale_cli.commands import _module_update_conflict
+
+    project, recorded, target, head = _pending_transaction_merge(tmp_path)
+    journal_bytes = journal._update_journal_path(project).read_bytes()
+    index_before = _git(project, "ls-files", "-s")
+    worktree_before = _git(project, "status", "--porcelain")
+    raw_index_before = (project / ".git" / "index").read_bytes()
+
+    def _refuse(*_args: object) -> None:
+        raise journal._UpdateJournalError("foreign staging entry")
+
+    monkeypatch.setattr(journal_staging, "_assert_journal_staging_owned", _refuse)
+    with pytest.raises(journal._UpdateJournalError, match="foreign staging entry"):
+        _module_update_conflict._settle_transaction_merge(project, recorded)
+
+    assert (project / ".git" / "MERGE_HEAD").read_text().strip() == target
+    assert _git(project, "rev-parse", "HEAD") == head
+    assert _git(project, "ls-files", "-s") == index_before
+    assert (project / ".git" / "index").read_bytes() == raw_index_before
+    assert _git(project, "status", "--porcelain") == worktree_before
+    assert journal._update_journal_path(project).read_bytes() == journal_bytes
+
+
 def test_foreign_staging_index_entry_refuses(tmp_path: Path) -> None:
     """An index-only foreign staging entry is refused before any commit."""
     project = _write_project(tmp_path)
@@ -2451,6 +2480,79 @@ def test_foreign_staging_index_entry_refuses(tmp_path: Path) -> None:
 
     assert journal._update_journal_path(project).exists()
     assert foreign in _git(project, "diff", "--cached", "--name-only")
+
+
+def test_staging_prefix_helpers_cover_an_empty_transaction_id() -> None:
+    """A journal without an id prefixes the whole staging and state-stage areas."""
+    blank = SimpleNamespace(transaction_id="")
+    assert (
+        journal_staging._journal_staging_relative_prefix(blank)
+        == ".quickscale/update-staging"
+    )
+    assert journal_staging._journal_state_stage_prefix(blank) == ""
+
+
+def test_staging_inspection_failures_refuse(tmp_path: Path) -> None:
+    """Uninspectable staging areas refuse instead of being treated as absent."""
+    project = _write_project(tmp_path)
+    recorded = journal._write_update_journal(
+        project,
+        pre_update_head=_git(project, "rev-parse", "HEAD"),
+        targets=(
+            _ModuleUpdateTarget(
+                "backups", CORE_VERSION, "splits/backups-module", "a" * 40
+            ),
+        ),
+    )
+    state_dir_file = tmp_path / "state-dir-file"
+    state_dir_file.mkdir()
+    (state_dir_file / ".quickscale").write_text("not a directory\n")
+    with pytest.raises(journal._UpdateJournalError, match="state staging directory"):
+        journal_staging._journal_state_stage_entries(state_dir_file, recorded)
+
+    staging_parent = project / ".quickscale" / "update-staging"
+    staging_parent.write_text("not a directory\n")
+    with pytest.raises(journal._UpdateJournalError, match="update staging area"):
+        journal_staging._assert_journal_staging_owned(project, recorded)
+    staging_parent.unlink()
+
+    staging_parent.mkdir()
+    (staging_parent / recorded.transaction_id).write_text("not a directory\n")
+    with pytest.raises(journal._UpdateJournalError, match="not a directory"):
+        journal_staging._assert_journal_staging_owned(project, recorded)
+
+
+def test_staging_root_discard_failure_modes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed staging-root removal refuses; a failed parent rmdir is tolerated."""
+    project = _write_project(tmp_path)
+    recorded = journal._write_update_journal(
+        project,
+        pre_update_head=_git(project, "rev-parse", "HEAD"),
+        targets=(
+            _ModuleUpdateTarget(
+                "backups", CORE_VERSION, "splits/backups-module", "a" * 40
+            ),
+        ),
+    )
+    root = journal_staging._journal_staging_root(project, recorded)
+    root.mkdir(parents=True)
+    (root / "stage.txt").write_text("stage\n")
+
+    def _raise_oserror(*_args: object) -> None:
+        raise OSError("boom")
+
+    monkeypatch.setattr(journal_staging.shutil, "rmtree", _raise_oserror)
+    with pytest.raises(journal._UpdateJournalError, match="Failed to remove"):
+        journal_staging._discard_journal_staging_root(project, recorded)
+    assert journal._update_journal_path(project).exists()
+
+    monkeypatch.undo()
+    shutil.rmtree(root)
+    monkeypatch.setattr(Path, "rmdir", _raise_oserror)
+    journal_staging._discard_journal_staging_root(project, recorded)
+    assert journal._update_journal_path(project).exists()
 
 
 def test_state_intent_records_the_exact_staged_bytes(tmp_path: Path) -> None:
@@ -3125,6 +3227,35 @@ def test_finalize_records_the_lockfile_intent_before_publication(
     assert lock_path.read_text() == "baseline lock\n"
 
 
+def test_owner_journal_path_is_used_by_writer_loader_admission_and_clear(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The model owner's journal path governs write, load, admission and clear."""
+    from quickscale_cli.commands import _operation_admission
+
+    project = _write_project(tmp_path)
+    custom_path = project / ".quickscale" / "custom-journal.yml"
+    monkeypatch.setattr(
+        journal_model, "_update_journal_path", lambda _path: custom_path
+    )
+
+    recorded = journal._write_update_journal(
+        project,
+        pre_update_head=_git(project, "rev-parse", "HEAD"),
+        targets=(
+            _ModuleUpdateTarget(
+                "backups", CORE_VERSION, "splits/backups-module", "a" * 40
+            ),
+        ),
+    )
+
+    assert custom_path.exists()
+    assert journal._load_update_journal(project) == recorded
+    assert _operation_admission.pending_update_journal(project) == recorded
+    journal._clear_update_journal(project)
+    assert not custom_path.exists()
+
+
 def test_noop_finalize_crash_before_clear_reruns(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -3169,7 +3300,9 @@ def test_noop_finalize_crash_before_clear_reruns(
         commit_calls.append(result)
         return result
 
-    monkeypatch.setattr(journal, "_clear_update_journal_when_proven", _clear_once)
+    monkeypatch.setattr(
+        journal_staging, "_clear_update_journal_when_proven", _clear_once
+    )
     monkeypatch.setattr(_module_update_io, "_commit_module_update_set", _commit)
     with (
         patch(

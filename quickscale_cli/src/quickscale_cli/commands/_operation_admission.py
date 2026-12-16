@@ -30,7 +30,9 @@ from pathlib import Path
 import click
 
 import quickscale_cli.commands._module_update_journal as _module_update_journal
+import quickscale_cli.commands._module_update_journal_model as _journal_model
 import quickscale_cli.commands._remove_recovery as _remove_recovery
+import quickscale_cli.commands._remove_recovery_record as _record
 import quickscale_cli.commands._state as _state
 import quickscale_core.apply as _apply
 
@@ -72,7 +74,7 @@ def pending_update_journal(
         AdmissionError: When the journal exists but cannot be read or does not
             match the supported schema.
     """
-    path = _module_update_journal._update_journal_path(project_path)
+    path = _journal_model._update_journal_path(project_path)
     if _record_state(path) == "absent":
         return None
     try:
@@ -129,8 +131,8 @@ def pending_remove_recovery(
         AdmissionError: When the store or record exists but cannot be read.
     """
     try:
-        return _remove_recovery.load_record(project_path)
-    except _remove_recovery.RemovalRecoveryError as error:
+        return _record.load_record(project_path)
+    except _record.RemovalRecoveryError as error:
         raise AdmissionError(
             "Failed to load .quickscale/remove-recovery/record.yml: "
             f"{error} Reconcile the removal before another project operation."
