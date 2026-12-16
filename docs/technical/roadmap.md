@@ -197,7 +197,6 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA446 | Pass the backup connection through the backups DR policy | 3 | — | Optional |
 | SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 2 | — | Optional |
 | SA631 | Clear the pre-existing failures of the full local gates | 2 | — | Optional |
-| SA557 | Apply direct typed snapshot reads where rule 42 governs | 4 | — | Optional |
 | SA571 | Validate adopted package proof against the effective pin | 1 | — | Optional |
 | SA630 | Record a newly added module's adoption step at install | 1 | SA571 | Optional |
 | SA574 | Verify a backend’s zero-send result is a delivery failure | 4 | — | Optional |
@@ -230,23 +229,23 @@ a join and reads the merged files.
 | 1 | — | — | SA571 → SA630 → QST18 → QST19 |
 | 2 | — | — | SA631 → SA617 → SA618 → SA554 → SA576 → SA627 → SA628 |
 | 3 | — | — | SA523 → SA525 → SA524 → SA445 → SA457 → SA446 → SA447 |
-| 4 | — | — | SA557 → SA574 → SA616 → SA629 |
+| 4 | — | — | SA574 → SA616 → SA629 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA571 → SA630 … QST19
 Track 2: — ► — ► SA631 → SA617 … SA628
 Track 3: — ► — ► SA523 → SA525 … SA447
-Track 4: — ► — ► SA557 → SA574 … SA629
-Next ready work: SA557 (Track 4)
+Track 4: — ► — ► SA574 → SA616 … SA629
+Next ready work: SA574 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | SA571 | in progress in `quickscale-wt-track1` (dirty tree) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
+| 1 | SA571 | in progress in `quickscale-wt-track1` (9 commits ahead) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
 | 2 | SA631 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA523 | in progress in `quickscale-wt-track3` (1 commits ahead) | yes: resume note 28ae8e6f575799eb0b19324209f0030f7eab201b | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
-| 4 | SA557 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA574 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 ### Audit integration and sizing
 
@@ -350,6 +349,19 @@ Close a task with `[x]`, collapse it to its title; a finding closes after its la
   Define the proof from the declared version bounds, effective resolved lock entries, and
   installed distribution metadata for core and UI. Test a mismatch in each source and a missing
   distribution. An unsupported or incomplete install must leave current adoption proof unsatisfied.
+  **Progress** Checkpoint `b85c3597689a0cc8223bb318a6f7abe772bc6db4` on `wt-track1`, not merged,
+  green (focused controls pass; full gate shows only proven pre-existing base failures).
+  **Closure criteria** (2026-12-16 triage: keep the round-6 finding, an ordinary missing lock
+  bypassing the package-proof refusal, and allow one more cycle; an unclean end stops for triage
+  again; only findings inside the threat model or regressions at the apply preflight/post-write
+  gate and deploy recorded check block, the rest are pending leads; the review also confirms the
+  wheelhouse generation path, which restores `QS_SKIP_POETRY_LOCK` after `generate()`, holds a lock
+  before the post-write gate.) Independently review `be90a6932` (lock-absent-by-skip scoping at both
+  refusal boundaries, with the ordinary-missing-lock controls) on top of the clean-reviewed
+  `4610549fe568fb12eece4a08d6eab911a88e0ae3` delta; on a clean round, close this task
+  (collapsed body, schedule row out, SA630 dependency none, CHANGELOG line) and merge back.
+  **Resume** Read `git log -1 b85c3597689a0cc8223bb318a6f7abe772bc6db4` first. The next delivery
+  reviews `4610549fe568fb12eece4a08d6eab911a88e0ae3..HEAD` as one delta, checkpoint included.
 
 - [ ] **SA630 — Record a newly added module's adoption step at install. Tier 2-full, Track 1.**
   After release. **Problem** (measured 2026-12-15 on carau-web, a 0.90 project with no modules):
@@ -503,22 +515,24 @@ release file.
 - [x] **SA564 — Check post-redirect-get at its shared behavior boundary. Tier 2-full, Track 2.**
 
 - [ ] **SA631 — Clear the pre-existing failures of the full local gates. Tier 2-full, Track 2.**
-  After release. **Problem** Deliveries close against "pre-existing base failures" that no task
-  owns, so every track re-reads the same red and the release gate cannot tell new breakage from
-  old. Known on `v91` (SA523 checkpoint, 2026-12): 3 `TestExactManifestParity` failures in
-  `quickscale_core/tests/test_generator/test_generator.py` and Bandit B506 at
-  `_remove_recovery.py:129`; load-sensitive tests recorded under Deferred and monitored (SA597
-  `test_provision_ci_postgres.py` process-group race, SA615a port-8000 fixture and
-  `test_ci_local_parallel.py` SIGTERM wait). **Scope** On a fresh `v91` merge, run `make check`,
-  `make ci-e2e` (which ends with `test-bypassrls`) and the local-only quality/vintage lanes, and
-  list every failure with its log. Fix each one at its owner (product defect, stale expectation or
-  test race), never by skip, xfail, a widened tolerance or a Bandit `nosec` without a written
-  reason. Retire the matching Deferred and monitored leads. A failure whose fix belongs to another
-  track's open task, or that is environmental (the IPv6 Docker Hub pull, SA597), is recorded as a
-  named dependency or lead instead. Record the concrete write paths in the task before editing,
-  since they cross track ownership. **Files** found by the gate runs; the starting set is above.
-  **Acceptance** `make check` and `make ci-e2e` pass twice in a row on the delivered tree with no
-  failure left unexplained, and the list of fixed and handed-off failures is in the task.
+  After release. **Progress** Fixed at their owners: the `TestExactManifestParity` fixture
+  hashes for the 0.91.0 version stamps (pyproject pins, kit stylesheet stamp), Bandit B506 by
+  loading the strict SafeLoader through its instance API, the provision-script fake-`ps` race
+  (synchronized on child exit), the Compose-namespace port-8000 fixture (free port), the
+  serial-signal death wait (process-identity start times, bounded poll), the two module-update
+  command tests whose mocks lacked the project package, the
+  website-migration source window (`0.89.0`–`0.91.0`) with its smoke-matrix expectation, and
+  `_unreproduced_journal_wheels` complexity (split helpers). Matching Deferred leads retired;
+  the IPv6 Docker Hub pull stays environmental. **Files** (queued remainder)
+  `quickscale_cli/src/quickscale_cli/commands/_remove_recovery.py`,
+  `quickscale_cli/src/quickscale_cli/commands/remove_command.py`,
+  `quickscale_cli/src/quickscale_cli/commands/_module_update_journal.py`,
+  `quickscale_cli/src/quickscale_cli/commands/development_commands.py`. **Closure criteria**
+  - The quality gate passes: `load_record` complexity is below the fail threshold and no scanned
+    file reaches 800 lines (`_remove_recovery.py`, `remove_command.py`,
+    `_module_update_journal.py`, `development_commands.py` split or shrunk below it).
+  - `make check` and `make ci-e2e` pass twice in a row on the delivered tree with no failure
+    left unexplained.
   **Dependencies** none. **Gate** Release tier locally (`make check`, `make ci-e2e`); the hosted
   `verify.yml` run stays with the release ticket. why → no task owns the shared red baseline
 
@@ -663,8 +677,8 @@ against its integration branch and by inspecting its working tree.
   **Threat model:** interruption at any step then a re-run, including a prune interrupted after a partial remote deletion; overlapping prune, pin/unpin and restore-source commands in separate processes against one backup catalog or store, including a restore to another destination using the same source backup and a cross-target restore that shares the catalog. Out of scope: concurrent per-artifact claims (D5 does not adopt them), and processes that address a different catalog/store and cannot prove the same boundary (they refuse with a recorded outcome rather than coordinating).
   **Plan status:** Steps 1–6 implemented in checkpoint `28ae8e6f575799eb0b19324209f0030f7eab201b` (built on `651c143c92ea3f2e55b7b7969a402d848de75d33`); **Step 7 — delivery reconciliation (next):** admin admission ordering and foreign-owner admin preflight (see Closure criteria), then clean review of `65994de2a..HEAD`, task-tier gate, CHANGELOG and closeout, commit and merge.
   **Plan** (steps 1–6 implemented in checkpoint; step 7 pending; original plan retained). **Files** `quickscale_core/src/quickscale_core/dr_engine/_lock.py`, `quickscale_core/src/quickscale_core/dr_engine/_prune.py`, `quickscale_core/src/quickscale_core/dr_engine/_report.py`, `quickscale_core/src/quickscale_core/dr_engine/_restore.py`, `quickscale_core/tests/test_dr_engine_lock.py`, `quickscale_core/tests/test_dr_engine_orchestration.py`, `quickscale_core/tests/test_dr_engine_orchestration_a2b.py`, `quickscale_core/tests/test_dr_engine_orchestration_a3.py`, `quickscale_modules/backups/tests/test_maintenance_rehearsal.py` (new scratch harness), `quickscale_modules/backups/tests/test_services.py`, `docs/deployment/railway-operations.md`, `quickscale_modules/backups/README.md`, `docs/technical/module_architecture.md`, `docs/technical/roadmap.md`, `docs/others/tech-audit.md`, `CHANGELOG.md`. **Step 1 — shared boundary and canonical identity.** Reuse the existing lifecycle admission rather than adding a second lock: the shared maintenance boundary for one backup catalog/store is the single session-level PostgreSQL advisory lock in the catalog database under the existing `quickscale.lifecycle` namespace/keyed by database name (existing file-lease fallback and live legacy-lease refusal for non-PostgreSQL), so prune, pin/unpin, restore, purge and media sync all contend on it. Add a catalog-maintenance lease constructor in `_lock.py` that resolves the canonical catalog identity from the default connection settings using the existing normalized non-secret identity (`engine`, lowercased `host`, defaulted `port`, `name`, matching the artifact `source_database_identity` rules), refuses with a fixed `BackupConfigurationError` when that identity is missing or ambiguous, opens the direct session from the default catalog connection settings (not a privileged maintenance credential, keeping prune allowed in the serving admin dispatch), and preserves the busy refusal outcome (extend its wording to name backup maintenance and update bounded tests). The canonical source identity of an artifact remains its recorded `source_database_identity`, verified by the existing identity/declared-source rules; the catalog identity is the boundary key. **Step 2 — prune.** In `_prune.py`, `prune_expired_backups` acquires the boundary before its retained-recovery and pin/eligibility reads and holds it through every deletion and catalog status write for both real and dry-run runs (dry-run still writes nothing), so a pin or restore that completed first is observed and a losing prune is refused before any read-dependent change; split direct `delete_artifact_files` (admin/service deletion) to take the boundary while the prune loop uses an internal already-held helper so no nested lease is taken. **Step 3 — pin/unpin.** In `_report.py`, `set_backup_snapshot_rollback_pin` and `clear_backup_snapshot_rollback_pin` acquire the boundary around the snapshot read, validation and save; a pin that wins before prune is visible inside prune's boundary and survives cleanup, a pin that loses to a held boundary is refused with no row, pin-field or file change, and pinning after deletion keeps the existing deleted refusal. **Step 4 — restore source use.** In `_restore.py`, a non-dry-run `restore_backup_source` acquires the boundary before resolving or materializing the source and holds it through execution and artifact metadata persistence, threading the held lease into `_execute_restore_for_resolved_source` (keeping inner acquisition for callers that enter there directly, such as admin uploads, and moving it ahead of source validation and the stable-archive copy); dry-run keeps its documented no-lease path and the existing `BackupLockReleaseError` warning contract is preserved. Recorded `source_database_identity` plus catalog identity and the existing `QS_BACKUPS_SOURCE_DB_URL` or source-lost proof remain the source boundary proof: a cross-target restore sharing the catalog holds the same catalog boundary and a loser is refused busy with no changes, while a path whose source or catalog identity cannot be proven (missing/malformed recorded identity, mismatched declaration, missing canonical catalog identity) refuses before any destructive step with that refusal outcome recorded. **Step 5 — scratch rehearsal harness.** Add `quickscale_modules/backups/tests/test_maintenance_rehearsal.py` as a PostgreSQL integration harness that creates scratch databases (reusing the drill-environment/`_run_django` helpers from `test_restore_drill.py` or a shared scratch helper) and runs real `quickscale_backups_prune`, `quickscale_backups_pin` and `quickscale_backups_restore` commands in separate child processes with deterministic marker/DB synchronization (no sleeps) and a fake remote deleter injected in the prune child (patching the S3 delete key path to record attempted keys and fail a chosen key): (a) a prune paused inside fake remote deletion while holding the boundary overlaps a pin command in another process — pin exits with the busy refusal and leaves snapshot rows, pin fields, local files and remote objects unchanged, then the released prune completes; (b) an expired pinned snapshot plus an expired unpinned snapshot — a successful pin command runs before prune, prune deletes only the unpinned point and keeps the pinned snapshot, dump, files and checksum; (c) a failed remote deletion after earlier keys/progress — prune exits nonzero without marking the affected snapshot deleted, keeps the newest complete snapshot and its dump bytes/checksum readable, and a retry under the boundary deletes the expired point while preserving that last recoverable copy; (d) overlapping restore-source commands and a cross-target restore sharing the catalog — an overlapping command is refused with no target or catalog change, a cross-target restore using the same source backup contends on the same catalog boundary, and an unprovable source/catalog path refuses before mutation with the unchanged target recorded as the refusal outcome. **Step 6 — written handoff.** In `docs/deployment/railway-operations.md`, add the maintenance-boundary handoff naming the canonical source identity (artifact `source_database_identity` and normalized catalog database identity), the shared boundary and its lock/lease semantics, every prune, pin/unpin and restore-source entry point with its eligibility checks and boundary ownership (management commands, admin views/actions/background dispatch, CLI DR capture/execute/media/pin path, adapter functions, post-capture prune, scheduled retention, direct admin/service artifact deletion, and cross-target copy/saved-report/source-lost restores), the refusal outcomes for paths that cannot prove the same boundary including cross-target restores that share the catalog, the D5 exclusive-maintenance model (no per-artifact claims), and the rehearsal command `make test-integration MODULE=backups K=maintenance_rehearsal`; add a behavior pointer in `quickscale_modules/backups/README.md` and one invariant bullet in `docs/technical/module_architecture.md` without duplicating the operator sequence. **Step 7 — delivery reconciliation.** Keep audit `backup-prune-races-rollback-pin` open for the enforcement slice and add a **Progress** reconciliation-log entry without changing open counts; add one v0.91 `CHANGELOG.md` bullet (no ticket id, observable behavior, at most two sentences); close SA523 `[x]`, collapse it to its title, delete its body, remove its schedule row and SA524's dependency edge on it, run the declared sync and roadmap checks, and run the task-tier gate. **Tests** core unit controls for canonical catalog identity normalization and missing/ambiguous refusal, catalog lease contention with `lifecycle_lease` and across host spellings, prune/pin/restore boundary acquisition and busy refusal (adjusting bounded pure-mock orchestration tests to inject the boundary), no nested lease on orphan deletion, dry-run preservation and the restore release-warning contract; the new scratch harness scenarios above prove loser-no-change, pin-survives-cleanup, failed-remote-delete retry preserving the last recoverable copy and cross-target refusal outcomes through real commands; keep `test_dr_engine_lock`, the orchestration suites, `test_lifecycle_advisory_lock`, `test_maintenance_boundary`, `test_services`, `test_persistence`, `test_restore_command`, `test_restore_drill`, the backups integration suite (`make test-integration MODULE=backups`), core unit tests (`make test-unit -- --core` or the focused owning suite), `make check QUIET=1`, and the declared roadmap commands/tests green. **Stop** if the boundary needs a schema migration, new dependency or new public CLI/API contract; if an existing supported restore path (saved-report, source-lost or cross-database copy) would become a refusal beyond the recorded boundary/identity refusals instead of keeping its current contract; if the rehearsal needs Docker/e2e or a non-PostgreSQL server rather than the backups PostgreSQL integration profile; if the harness can pass only through a boundary stub instead of the real command entry points; or if the work exceeds the slice size or adds an actor beyond the threat model above.
-  **Progress** checkpoint `839465b0a` on `wt-track3`, not merged, red: `make check-change QUIET=1` fails only on pre-existing base failures (3 `TestExactManifestParity` sha mismatches, Bandit B506 untouched `_remove_recovery.py:129`; 5670 passed, 25 skipped); focused controls green (core prune/admission suites, backups maintenance_boundary + prune suites, rehearsal 13); two delivery cycles without a clean round since the 2026-12-15 triage (post-triage cycle plus one auto-continued cycle, both unclean) — ready for handoff is no until user triage of the open criteria below.
-  **Closure criteria**
+  **Progress** checkpoint `839465b0a` on `wt-track3`, not merged, red: `make check-change QUIET=1` fails only on pre-existing base failures (3 `TestExactManifestParity` sha mismatches, Bandit B506 untouched `_remove_recovery.py:129`; 5670 passed, 25 skipped); focused controls green (core prune/admission suites, backups maintenance_boundary + prune suites, rehearsal 13); two delivery cycles without a clean round after the 2026-12-15 triage; the 2026-12-16 triage kept all three criteria below and allows one more cycle (an unclean end stops for triage again).
+  **Closure criteria** (2026-12-16 triage: keep all three; approach change for the first two — record the tombstone and run the foreign-owner preflight inside `delete_model`/`delete_queryset`, which Django calls only after its own admission, written through the ORM in the admin's own transaction (status `deleted` plus `storage_cleanup_pending`) with storage removal and row deletion in `transaction.on_commit` under the held boundary, so a crash leaves the marker for prune retry and no new direct connection is opened (Database Access decision), and drop the pre-`atomic` mirror of Django checks in `_owned_delete_boundary`; the two direct `psycopg2` sessions this delta adds in `dr_engine` (`_prune._committed_tombstone_exists`, `_catalog_boundary._lease_reaches_same_catalog`) are named with why and how under the Database Access exception in `decisions.md`, or removed; for the review, only findings inside the threat model or regressions in the two admin delete routes block, the rest are pending leads)
   - Admin single and bulk deletion commit a tombstone only after Django admits the exact request (target-field validity, object permission, protected-object and confirmation checks; CSRF by middleware on real requests); refused or unconfirmed requests leave rows, storage and deletion audit unchanged, with controls for each refusal kind.
   - Admin routes apply the foreign-owner deletion refusal to every selected artifact before any tombstone, audit entry or storage effect, including mixed batches with the owner lease available; operator docs state the owner-only deletion rule.
   - Independent review of `65994de2a..HEAD` as one delta stops clean; the task-tier gate passes apart from proved pre-existing base failures; CHANGELOG/sync closeout lands with commit and merge.
@@ -727,13 +741,7 @@ against its integration branch and by inspecting its working tree.
 
 - [x] **SA569 — Retain provider configuration through module disable. Tier 2-full, Track 4.**
 
-- [ ] **SA557 — Apply direct typed snapshot reads where rule 42 governs. Tier 2-full, Track 4.**
-  After release. **Ownership** owned module snapshot producers and rule 42 scanner. **Scope and
-  acceptance** Verify typed accessors already guarantee values before removing redundant casts. Test
-  annotated reads, invalid inputs and a rejecting wrapped-read control.
-  **Audit** `module-snapshot-scalar-coercion`. **Dependencies** none. **Files** `quickscale_modules/analytics/src/quickscale_modules_analytics/_settings.py`, `quickscale_modules/backups/src/quickscale_modules_backups/_settings.py`, `quickscale_modules/billing/src/quickscale_modules_billing/_settings.py`, `quickscale_modules/notifications/src/quickscale_modules_notifications/_settings.py`, `scripts/module_conventions/_settings_snapshots.py`.
-  Inventory the affected Rule 42 producers and existing typed accessor guarantees.
-  Exercise accepted direct reads, rejected wrapped reads and unchanged invalid-input behavior.
+- [x] **SA557 — Apply direct typed snapshot reads where rule 42 governs. Tier 2-full, Track 4.**
 
 - [ ] **SA574 — Verify a backend’s zero-send result is a delivery failure. Tier 2-full, Track 4.**
   After release. **Ownership** Notifications Django delivery adapter and dispatch tests. **Scope and
@@ -799,10 +807,9 @@ against its integration branch and by inspecting its working tree.
   `decisions.md`); (v) the adoption path for existing projects: a `project_contract.yml` step that
   removes hand-written PostHog origins (experto-ai-web `settings/base.py:331-340`, bap-web's
   `POSTHOG_CSP_ORIGINS` in `settings/base.py`), recognises both sites' server JSON block and
-  `analytics.ts`, and drops the retired option, plus the CLI finalize text; (vi) shared files with SA557 (both touch
-  module settings) and the dependency edges they need; (vii) the documented wildcard against
-  exact derived origins (the wildcard covers both clouds but not self-hosting or a proxy); (viii)
-  one browser config source, server JSON or build-time `VITE_*`; (ix) whether the remaining SDK conformance
+  `analytics.ts`, and drops the retired option, plus the CLI finalize text; (vi) the documented wildcard against
+  exact derived origins (the wildcard covers both clouds but not self-hosting or a proxy); (vii)
+  one browser config source, server JSON or build-time `VITE_*`; (viii) whether the remaining SDK conformance
   gaps above stay in this ticket or become their own, within the slice size. A choice the user
   makes is recorded in the ticket with its date.
   (b) **Implement** the decided plan.
@@ -903,7 +910,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 | Production local media (arch `production-local-media-flag`) | 1 | D10 confirms both sites serve public assets only. Revisit the local-media exception when a site plans uploads that change its deployment assumptions. A private upload triggers the signed-link or separate-storage decision before it ships. |
 | Saved-report restore source (arch `restore-source-evidence-unbound`) | 3 | A replacement restore from a saved report/archive pair that was not exported together from one catalog capture. M5 drills use catalog-backed artifacts or a pair exported together. On promotion: pass the report fingerprint through both adapters to the archive materializer and refuse a mismatch before target effects (option 1, Tier 2-full). |
 | Multi-language support in core and kit | 1 | Decided 2026-12-14: a browser-language suggestion banner, no geolocation or automatic redirect. Trigger: carau-web has one tool working in two languages. On promotion: confirm the proposed ownership and scope, then move `hreflang` alternates, the language switcher, the banner and `<html lang>` here, and settle the `Vary: Accept-Language` and kit-text gaps; adopt in experto-ai-web and bap-web after their 0.90 cutovers. Translating listings and blog posts is a separate, undesigned question. Plan: [shared-design-system.md](../planning/shared-design-system.md#multi-language-plan). |
-| Coherence policy questions and companion leads | 1–3 | Escalate the blog missing-org fallback and orgs confirmation policy before changing those user-visible behaviors (Track 2). Use SA557 for the scoped snapshot casts. Revisit contract `minimum` semantics before any historical pin sweep that would change compatibility (Track 1), and template translation scope when a localization consumer exists (Track 1). Validate remaining hand-offs at their owning seam before promotion, including first observed stuck backup dispatch or lost delivery (Tracks 3 and 2), a measured SDK latency breach (Track 2), and a site-owned override preventing the Billing and Forms fixes from reaching the site (the site ports; the procedure's [port and configuration](project_migration_procedure.md#port-and-configuration) edge cases name the masking surfaces). The `http-api-shape` coverage watch stays. |
+| Coherence policy questions and companion leads | 1–3 | Escalate the blog missing-org fallback and orgs confirmation policy before changing those user-visible behaviors (Track 2). Revisit contract `minimum` semantics before any historical pin sweep that would change compatibility (Track 1), and template translation scope when a localization consumer exists (Track 1). Validate remaining hand-offs at their owning seam before promotion, including first observed stuck backup dispatch or lost delivery (Tracks 3 and 2), a measured SDK latency breach (Track 2), and a site-owned override preventing the Billing and Forms fixes from reaching the site (the site ports; the procedure's [port and configuration](project_migration_procedure.md#port-and-configuration) edge cases name the masking surfaces). The `http-api-shape` coverage watch stays. |
 | Release artifacts (arch `independently-rebuilt-release-candidates`) | 2 | Every planned slice landed (SA544–SA548, SA577, SA580), but the 0.90.0 TestPyPI upload failed because three projects did not exist there (`5faf619aa` added `make release-tag-check` for it), so the full build-once, TestPyPI-confirmed promotion has not yet run end to end. Close the finding when the v0.91 publication's Phase 7 closeout matches every release file on both indexes; promote to a task if it does not. |
 | Unresolved restore attempts block recovery entries (tech `restore-retry-cannot-clear-after-unresolved-attempt`) | 3 | A real recovery needs to clear an attempt after the writer is proved stopped, or the writer authority fencing watch below is promoted and its isolated proofs land. Until then the M5 runbook keeps deployment blocked and escalates. |
 
@@ -914,9 +921,8 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - A no-op clear control that reruns the finalizer directly leaves a public retry regression unobserved. (found in SA508)
 - The non-merge status readers split the human-readable ` -> ` rename separator; no QuickScale-produced path uses that spelling. (found in SA508)
 - An absent module paired with a nested `pyproject.toml` target can lose the pin path; the combination is not established as produced by current compensation. (found in SA508)
-- The security static-analysis gate reports an unsuppressed Bandit B506 on the strict YAML loader in `quickscale_cli/src/quickscale_cli/commands/_remove_recovery.py`; the same finding is present on `v91` before this delivery. (found in SA595)
 - The secret-scanning gate reports a stale `generic-api-key` suppression for `quickscale_cli/tests/commands/test_publication_boundary_regressions.py`; the suppression is already stale on `v91` before this delivery. (found in SA595)
-- The quality gate reports four fail-column findings: `_remove_recovery.py` at CC 66 and 1976 lines, `remove_command.py` at 1098 lines, and `development_commands.py` at 801 lines; the same counts are present on `v91`. (found in QST7)
+- The quality gate reports five fail-column findings: `load_record` at CC 66, `_remove_recovery.py` at 1980 lines, `remove_command.py` at 1098 lines, `_module_update_journal.py` at 905 lines, and `development_commands.py` at 801 lines; the same findings are present on `v91` before this delivery. (found in QST7, SA631)
 - The coverage policy reports `_purge_authority_events.py`, `_purge_authority_files.py` and `_purge_authority_journal.py` below the per-file floor; the same percentages are present on `v91`. (found in QST7)
 - The module-seal check reports backups, billing, crm, forms and orgs stale against the `0.90.0` tags; the module trees and split inputs are identical on `v91`. (found in QST7)
 - Rerun one migrated-site fixture update against the published 0.91 seals on the canonical remote once the v0.91 publication pushes them; SA573 proves delivery from a locally sealed candidate only. (found in SA573)
@@ -939,15 +945,12 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The backups adapter reads its retained-report catalog before the engine's empty-target preflight, so a genuinely schema-empty replacement target fails closed; successful schema-empty support is a Track 3 follow-up deferred to the v91 owner. (found in SA448)
 - The hashed media owner is not bound to the exact backend image reference through Apply's census handoff and dispatch; the child recomputes the owner and can differ after `QS_RESOURCE_PREFIX` injection. A CLI package fix, so D1 places it after release; deferred to v91 by the 2026-11-30 triage. (found in SA448)
 - The media-volume adoption guidance does not prove the recreation selects the inspected physical volume before removal; the step tells the operator to use the inspected volume and forbids `down -v`. Once released, a prose-only edit to that step carries the reviewed marker (Contract step identity); deferred to v91 by the 2026-11-30 triage. (found in SA448)
-- `test_immediate_children_preserve_status_and_cleanup[success]` in `scripts/test_provision_ci_postgres.py` can fail under the aggregate's load (`cannot verify the process group of a live child`, `~/qs-evidence/sa597/ci-e2e-4.log`) and passes alone; the fake `ps` window races `/bin/true`'s exit. (found in SA597)
 - On a host without an IPv6 default route, Docker Hub pulls of `docker/dockerfile:1` can pick an IPv6 address and fail `network is unreachable`, reddening the CLI E2E lane (`ci-e2e-6.log`). (found in SA597)
 - A first `quickscale apply` whose Docker startup fails (here while the frontend container was still installing npm packages) leaves a stale `.quickscale/state.lock` and Compose `.pending` marker, and the retry then refuses re-attachment for lack of saved target evidence; the startup failure reason was also not kept in the captured log. (found in SA448)
 - The orgs admin add form refuses an unselected Organization (`---------`) with a 403 "You cannot add records for the selected organization." instead of a field error; `_explicit_org_selection` treats an empty POST value as a malformed selection, contrary to `_explicit_org_from_request`'s docstring ("empty sources are skipped"). (found in SA448)
 - `quickscale_backups_restore --snapshot-id` cannot restore into a different database whose catalog lacks the snapshot row, and `--file` is always refused; a cross-database restore today runs only through the DR adapter (`quickscale dr execute --database`). A fresh target also needs `QS_RUNTIME_DB_PASSWORD` for `predeploy.sh` to grant the runtime role. Document both in the restore runbook. (found in SA448)
 - `quickscale manage <command>` reported "Container not running" against a healthy local stack, while `docker compose exec backend python manage.py …` worked. (found in SA448)
 - Orgs' four-worker integration run can leave a worker database behind when a threaded test still holds a session at teardown; pytest-django reports the failed `DROP DATABASE` as a warning and the run passes. (found in SA614)
-- `quickscale_cli/tests/utils/test_compose_namespace_recovery.py::test_startup_binding_survives_parent_exit_under_a_changed_namespace` assumes port 8000 is free and fails while another project publishes it; make the fixture pick a free port or document the requirement. (found in SA615a)
-- `scripts/test_ci_local_parallel.py::test_signals_in_serial_foreground_mode_do_not_use_worker_trap[TERM]` is flaky under load: it reported the lint worker alive after SIGTERM in the aggregate run and passed alone on retry; harden the death wait or mark it load-sensitive. (found in SA615a)
 - The Apply `.railway` auto-deploy path still keys on a `.railway` directory the Railway CLI no longer writes; align it with the deploy's link and recovery flow as a v0.91 task. (found in SA596)
 - The `quickscale apply --split-ref` override resolves remote branches only: a sealed `splits/<module>-module/<version>` tag passed to it is refused before embedding, so sealed tags must use the default version-tag path. Document the distinction between pre-seal branch overrides and sealed tags. (found in SA395)
 - experto-ai-web's host make targets source `.env` with `set -a` after inheriting the shell, while Docker Compose gives the shell precedence, so a shell-exported `QS_DB_HOST_PORT` that differs from `.env` can publish one port while the fixture phases use another; the site's `.env` sets no port today. Deferred by the 2026-12-04 triage. (found in SA395)
@@ -994,13 +997,15 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - Admin and model-form Blog image uploads (`Post.featured_image`, `AuthorProfile.avatar`) write their file before the row insert with no compensation when the insert fails; the same orphan class as the API upload service, for its own scoped task. (found in SA539)
 - The release wheel long-description check renders with readme_renderer but inspects wheels only, not sdists; extend it to sdists. (found in QST22)
 - The long-description check misjudges footnote edge cases: authored HTML fragment links in footnote continuations (incl. id= lookalikes in code text), and CommonMark-declared bodies parsed with GFM footnotes. (found in QST22)
-- The website-migration supported source-version declaration still ends at 0.90.0 while the running release is 0.91.0, so its three window tests fail identically on `v91`. (found in QST25)
 - The split-ref refusal fixture seeds older branch heads in a local bare remote, but the CLI source-resolution path is not bound to that remote; bind the fixture remote if revisited. (found in SA570)
 - The kit adoption check verifies both a module's present outer and nested `pyproject.toml` targets while dependency sync selects the nested one when both exist; align them on one precedence rule if a shipped split carries both. (found in SA570)
 - Plain `quickscale update` does not recheck recorded module-target drift at finalization; exercise a sealed fixture and check recorded module targets before publishing update success if that path is supported. (found in SA570)
 - A lock-free `DatabaseCache` lookup can still trigger Django's read-side cleanup of an expired legacy cache row after upgrade and delete a fresh replacement written under that key, costing one cache hit (never withdrawn data); user triage 2026-12-15 accepted this outside SA540's closure criteria. (found in SA540)
 - The missing-table cache fallbacks in `list_published_social_links` and `list_published_social_embeds` classify a genuinely missing relation inside the partition-lock transaction without rolling back to a savepoint first, so a public builder called inside an outer `org_scope()` transaction raises `InternalError` on savepoint release instead of returning an empty payload; this predates SA540. (found in SA540)
 - The restore claim conflict message can report "currently being restored" for a retryable state change; add a validation-between-read-and-update control if this path is revisited. (found in SA523)
+- The shipped contract declaration's header prose still describes package proof by the declared
+  pin floor; the version-keyed declaration rewrite should restate it as the effective lockstep
+  pin state (declared bounds, resolved lock, installed distributions). (found in SA571)
 
 **Additional activation watches.** Promote automated restore fencing only through the writer
 authority fencing watch, with successful archive, migration and replay drills and separate

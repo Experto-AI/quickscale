@@ -126,7 +126,11 @@ _StrictLoader.add_constructor(
 
 def _load_yaml(text: str) -> object:
     """Load *text* with duplicate mapping keys refused."""
-    return yaml.load(text, Loader=_StrictLoader)  # noqa: S506 - SafeLoader subclass
+    loader = _StrictLoader(text)
+    try:
+        return loader.get_single_data()
+    finally:
+        loader.dispose()
 
 
 class RemovalRecoveryError(RuntimeError):

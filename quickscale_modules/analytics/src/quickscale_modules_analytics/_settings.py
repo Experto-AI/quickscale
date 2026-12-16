@@ -36,14 +36,14 @@ class AnalyticsRuntimeSettingsSnapshot:
         snapshot neither defaults nor coerces.
         """
         return cls(
-            enabled=bool(settings.QS_ANALYTICS_ENABLED),
-            provider=str(settings.QS_ANALYTICS_PROVIDER),
-            posthog_api_key_env_var=str(settings.QS_ANALYTICS_POSTHOG_API_KEY_ENV_VAR),
-            posthog_host_env_var=str(settings.QS_ANALYTICS_POSTHOG_HOST_ENV_VAR),
-            posthog_host=str(settings.QS_ANALYTICS_POSTHOG_HOST),
-            exclude_debug=bool(settings.QS_ANALYTICS_EXCLUDE_DEBUG),
-            exclude_staff=bool(settings.QS_ANALYTICS_EXCLUDE_STAFF),
-            anonymous_by_default=bool(settings.QS_ANALYTICS_ANONYMOUS_BY_DEFAULT),
+            enabled=settings.QS_ANALYTICS_ENABLED,
+            provider=settings.QS_ANALYTICS_PROVIDER,
+            posthog_api_key_env_var=settings.QS_ANALYTICS_POSTHOG_API_KEY_ENV_VAR,
+            posthog_host_env_var=settings.QS_ANALYTICS_POSTHOG_HOST_ENV_VAR,
+            posthog_host=settings.QS_ANALYTICS_POSTHOG_HOST,
+            exclude_debug=settings.QS_ANALYTICS_EXCLUDE_DEBUG,
+            exclude_staff=settings.QS_ANALYTICS_EXCLUDE_STAFF,
+            anonymous_by_default=settings.QS_ANALYTICS_ANONYMOUS_BY_DEFAULT,
         )
 
     def resolve_posthog_api_key(self) -> str:
