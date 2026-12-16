@@ -8,6 +8,7 @@ file-size limit without changing its import surface.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -361,6 +362,18 @@ class _ContractAdoption:
     def complete(self) -> bool:
         """Return whether every declared project step is now recorded."""
         return not self.outstanding_steps
+
+
+def lock_absent_by_skip(project_path: Path) -> bool:
+    """Return whether *project_path* has no lock by intentional offline skipping.
+
+    Generation on the ``QS_SKIP_POETRY_LOCK=1`` offline path legitimately
+    has no lockfile to adjudicate; an ordinary project whose lockfile
+    merely went missing is an incomplete install, not a skipped one.
+    """
+    return not (project_path / "poetry.lock").is_file() and (
+        os.environ.get("QS_SKIP_POETRY_LOCK") == "1"
+    )
 
 
 def applied_mechanical_step_classes(project_path: object) -> frozenset[str]:

@@ -36,6 +36,7 @@ from quickscale_cli.commands._contract_vintage_support import (
     _raise_adopted_check_failures,
     active_contract_steps,
     check_contract_vintage,
+    lock_absent_by_skip,
     direct_upgrade_floor_below,
     load_declared_project_steps,
     load_direct_upgrade_floor,
@@ -201,7 +202,7 @@ def enforce_contract_vintage(
             check_recorded_package_proof
             and project_path is not None
             and not package_sync_pending
-            and (project_path / "poetry.lock").is_file()
+            and not lock_absent_by_skip(project_path)
         ):
             # A path that cannot install cannot repair a recorded package
             # step, so its broken effective proof refuses here (flag policy

@@ -72,6 +72,7 @@ from quickscale_cli.commands._contract_vintage_support import (
     _unadopted_manual_failures as _unadopted_manual_failures,
     active_adoption_step_ids as active_adoption_step_ids,
     active_contract_steps as active_contract_steps,
+    lock_absent_by_skip as lock_absent_by_skip,
     applied_mechanical_step_classes as applied_mechanical_step_classes,
     check_contract_vintage as check_contract_vintage,
     declared_adoption_step_ids as _declared_adoption_step_ids,
@@ -565,7 +566,7 @@ def enforce_adoption_content(
     # project generated on the offline-skip-lock path has no lock to
     # adjudicate and keeps the pre-existing proceed behavior (status and
     # recording still report its proof as unsatisfied).
-    has_lock = (project_path / "poetry.lock").is_file()
+    has_lock = not lock_absent_by_skip(project_path)
     adopted_failures = tuple(
         failure for failure in failures if failure.step_id in adopted_steps
     ) + (
