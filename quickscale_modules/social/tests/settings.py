@@ -36,6 +36,9 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "quickscale_modules_orgs",
     "quickscale_modules_social",
+    # The page templates render through the kit's ``qs_ui`` tags, so the
+    # metadata shell fixture can load them.
+    "quickscale_ui",
 ]
 
 QS_ORGS_ENABLED = True

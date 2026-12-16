@@ -73,12 +73,12 @@ def test_off_keeps_apps_and_middleware(module_name: str) -> None:
     assert parity_violations(_shipped_adapter(module_name)) == []
 
 
-def test_configured_notifications_profile_drops_only_anymail_while_off() -> None:
-    """Characterize the one key a configured live profile drops while off.
+def test_configured_notifications_profile_retains_anymail_while_off() -> None:
+    """A configured live profile retains its provider map while off.
 
     The profile is a valid non-default live Resend configuration, identical
-    in both branches except for the switch.  A correction to the switch
-    contract flips this expectation to no violations.
+    in both branches except for the switch: no apps, middleware, or
+    settings keys may be dropped when the module is switched off.
     """
     profile = {
         "sender_name": "Ops",
@@ -87,9 +87,7 @@ def test_configured_notifications_profile_drops_only_anymail_while_off() -> None
         "resend_api_key_env_var": "OPS_RESEND_API_KEY",
     }
 
-    assert parity_violations(_shipped_adapter("notifications"), profile) == [
-        "off drops settings: ['ANYMAIL']"
-    ]
+    assert parity_violations(_shipped_adapter("notifications"), profile) == []
 
 
 def test_parity_comparison_detects_a_dropping_adapter() -> None:

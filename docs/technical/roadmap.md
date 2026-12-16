@@ -197,12 +197,10 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA446 | Pass the backup connection through the backups DR policy | 3 | — | Optional |
 | SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 2 | — | Optional |
 | SA631 | Clear the pre-existing failures of the full local gates | 2 | — | Optional |
-| SA567 | Classify Social public pages in both runtime modes | 4 | — | Optional |
-| SA569 | Retain provider configuration through module disable | 4 | — | Optional |
-| SA557 | Apply direct typed snapshot reads where rule 42 governs | 4 | SA569 | Optional |
+| SA557 | Apply direct typed snapshot reads where rule 42 governs | 4 | — | Optional |
 | SA571 | Validate adopted package proof against the effective pin | 1 | — | Optional |
 | SA630 | Record a newly added module's adoption step at install | 1 | SA571 | Optional |
-| SA574 | Verify a backend’s zero-send result is a delivery failure | 4 | SA569 | Optional |
+| SA574 | Verify a backend’s zero-send result is a delivery failure | 4 | — | Optional |
 | SA576 | Apply Forms public metadata through the packaged hook | 2 | — | Optional |
 | SA616 | Derive the PostHog CSP origins from the configured host, with no fallback | 4 | — | Optional |
 | SA627 | Add an optional signed time token to Forms submissions | 2 | — | Optional |
@@ -232,15 +230,15 @@ a join and reads the merged files.
 | 1 | — | — | SA571 → SA630 → QST18 → QST19 |
 | 2 | — | — | SA631 → SA617 → SA618 → SA554 → SA576 → SA627 → SA628 |
 | 3 | — | — | SA523 → SA525 → SA524 → SA445 → SA457 → SA446 → SA447 |
-| 4 | — | — | SA567 → SA569 → SA557 → SA574 → SA616 → SA629 |
+| 4 | — | — | SA557 → SA574 → SA616 → SA629 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA571 → SA630 … QST19
 Track 2: — ► — ► SA631 → SA617 … SA628
 Track 3: — ► — ► SA523 → SA525 … SA447
-Track 4: — ► — ► SA567 → SA569 … SA629
-Next ready work: SA567 (Track 4)
+Track 4: — ► — ► SA557 → SA574 … SA629
+Next ready work: SA557 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
@@ -248,7 +246,7 @@ Next ready work: SA567 (Track 4)
 | 1 | SA571 | in progress in `quickscale-wt-track1` (3 commits ahead) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
 | 2 | SA631 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA523 | in progress in `quickscale-wt-track3` (1 commits ahead) | yes: resume note 28ae8e6f575799eb0b19324209f0030f7eab201b | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
-| 4 | SA567 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA557 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 ### Audit integration and sizing
 
@@ -665,17 +663,14 @@ against its integration branch and by inspecting its working tree.
   and the command entry points. Record a refusal outcome for paths that cannot prove the
   same boundary, including cross-target restores that share the catalog.
   **Threat model:** interruption at any step then a re-run, including a prune interrupted after a partial remote deletion; overlapping prune, pin/unpin and restore-source commands in separate processes against one backup catalog or store, including a restore to another destination using the same source backup and a cross-target restore that shares the catalog. Out of scope: concurrent per-artifact claims (D5 does not adopt them), and processes that address a different catalog/store and cannot prove the same boundary (they refuse with a recorded outcome rather than coordinating).
-  **Plan status:** Steps 1–6 implemented in checkpoint `28ae8e6f575799eb0b19324209f0030f7eab201b` (built on `651c143c92ea3f2e55b7b7969a402d848de75d33`); **Step 7 — delivery reconciliation (next):** fix the delta's typecheck error and the `project-contract-vintage` hook failure, independently review `65994de2a..HEAD`, run the task-tier gate, finalize the CHANGELOG and roadmap closeout, commit and merge.
+  **Plan status:** Steps 1–6 implemented in checkpoint `28ae8e6f575799eb0b19324209f0030f7eab201b` (built on `651c143c92ea3f2e55b7b7969a402d848de75d33`); **Step 7 — delivery reconciliation (next):** admin admission ordering and foreign-owner admin preflight (see Closure criteria), then clean review of `65994de2a..HEAD`, task-tier gate, CHANGELOG and closeout, commit and merge.
   **Plan** (steps 1–6 implemented in checkpoint; step 7 pending; original plan retained). **Files** `quickscale_core/src/quickscale_core/dr_engine/_lock.py`, `quickscale_core/src/quickscale_core/dr_engine/_prune.py`, `quickscale_core/src/quickscale_core/dr_engine/_report.py`, `quickscale_core/src/quickscale_core/dr_engine/_restore.py`, `quickscale_core/tests/test_dr_engine_lock.py`, `quickscale_core/tests/test_dr_engine_orchestration.py`, `quickscale_core/tests/test_dr_engine_orchestration_a2b.py`, `quickscale_core/tests/test_dr_engine_orchestration_a3.py`, `quickscale_modules/backups/tests/test_maintenance_rehearsal.py` (new scratch harness), `quickscale_modules/backups/tests/test_services.py`, `docs/deployment/railway-operations.md`, `quickscale_modules/backups/README.md`, `docs/technical/module_architecture.md`, `docs/technical/roadmap.md`, `docs/others/tech-audit.md`, `CHANGELOG.md`. **Step 1 — shared boundary and canonical identity.** Reuse the existing lifecycle admission rather than adding a second lock: the shared maintenance boundary for one backup catalog/store is the single session-level PostgreSQL advisory lock in the catalog database under the existing `quickscale.lifecycle` namespace/keyed by database name (existing file-lease fallback and live legacy-lease refusal for non-PostgreSQL), so prune, pin/unpin, restore, purge and media sync all contend on it. Add a catalog-maintenance lease constructor in `_lock.py` that resolves the canonical catalog identity from the default connection settings using the existing normalized non-secret identity (`engine`, lowercased `host`, defaulted `port`, `name`, matching the artifact `source_database_identity` rules), refuses with a fixed `BackupConfigurationError` when that identity is missing or ambiguous, opens the direct session from the default catalog connection settings (not a privileged maintenance credential, keeping prune allowed in the serving admin dispatch), and preserves the busy refusal outcome (extend its wording to name backup maintenance and update bounded tests). The canonical source identity of an artifact remains its recorded `source_database_identity`, verified by the existing identity/declared-source rules; the catalog identity is the boundary key. **Step 2 — prune.** In `_prune.py`, `prune_expired_backups` acquires the boundary before its retained-recovery and pin/eligibility reads and holds it through every deletion and catalog status write for both real and dry-run runs (dry-run still writes nothing), so a pin or restore that completed first is observed and a losing prune is refused before any read-dependent change; split direct `delete_artifact_files` (admin/service deletion) to take the boundary while the prune loop uses an internal already-held helper so no nested lease is taken. **Step 3 — pin/unpin.** In `_report.py`, `set_backup_snapshot_rollback_pin` and `clear_backup_snapshot_rollback_pin` acquire the boundary around the snapshot read, validation and save; a pin that wins before prune is visible inside prune's boundary and survives cleanup, a pin that loses to a held boundary is refused with no row, pin-field or file change, and pinning after deletion keeps the existing deleted refusal. **Step 4 — restore source use.** In `_restore.py`, a non-dry-run `restore_backup_source` acquires the boundary before resolving or materializing the source and holds it through execution and artifact metadata persistence, threading the held lease into `_execute_restore_for_resolved_source` (keeping inner acquisition for callers that enter there directly, such as admin uploads, and moving it ahead of source validation and the stable-archive copy); dry-run keeps its documented no-lease path and the existing `BackupLockReleaseError` warning contract is preserved. Recorded `source_database_identity` plus catalog identity and the existing `QS_BACKUPS_SOURCE_DB_URL` or source-lost proof remain the source boundary proof: a cross-target restore sharing the catalog holds the same catalog boundary and a loser is refused busy with no changes, while a path whose source or catalog identity cannot be proven (missing/malformed recorded identity, mismatched declaration, missing canonical catalog identity) refuses before any destructive step with that refusal outcome recorded. **Step 5 — scratch rehearsal harness.** Add `quickscale_modules/backups/tests/test_maintenance_rehearsal.py` as a PostgreSQL integration harness that creates scratch databases (reusing the drill-environment/`_run_django` helpers from `test_restore_drill.py` or a shared scratch helper) and runs real `quickscale_backups_prune`, `quickscale_backups_pin` and `quickscale_backups_restore` commands in separate child processes with deterministic marker/DB synchronization (no sleeps) and a fake remote deleter injected in the prune child (patching the S3 delete key path to record attempted keys and fail a chosen key): (a) a prune paused inside fake remote deletion while holding the boundary overlaps a pin command in another process — pin exits with the busy refusal and leaves snapshot rows, pin fields, local files and remote objects unchanged, then the released prune completes; (b) an expired pinned snapshot plus an expired unpinned snapshot — a successful pin command runs before prune, prune deletes only the unpinned point and keeps the pinned snapshot, dump, files and checksum; (c) a failed remote deletion after earlier keys/progress — prune exits nonzero without marking the affected snapshot deleted, keeps the newest complete snapshot and its dump bytes/checksum readable, and a retry under the boundary deletes the expired point while preserving that last recoverable copy; (d) overlapping restore-source commands and a cross-target restore sharing the catalog — an overlapping command is refused with no target or catalog change, a cross-target restore using the same source backup contends on the same catalog boundary, and an unprovable source/catalog path refuses before mutation with the unchanged target recorded as the refusal outcome. **Step 6 — written handoff.** In `docs/deployment/railway-operations.md`, add the maintenance-boundary handoff naming the canonical source identity (artifact `source_database_identity` and normalized catalog database identity), the shared boundary and its lock/lease semantics, every prune, pin/unpin and restore-source entry point with its eligibility checks and boundary ownership (management commands, admin views/actions/background dispatch, CLI DR capture/execute/media/pin path, adapter functions, post-capture prune, scheduled retention, direct admin/service artifact deletion, and cross-target copy/saved-report/source-lost restores), the refusal outcomes for paths that cannot prove the same boundary including cross-target restores that share the catalog, the D5 exclusive-maintenance model (no per-artifact claims), and the rehearsal command `make test-integration MODULE=backups K=maintenance_rehearsal`; add a behavior pointer in `quickscale_modules/backups/README.md` and one invariant bullet in `docs/technical/module_architecture.md` without duplicating the operator sequence. **Step 7 — delivery reconciliation.** Keep audit `backup-prune-races-rollback-pin` open for the enforcement slice and add a **Progress** reconciliation-log entry without changing open counts; add one v0.91 `CHANGELOG.md` bullet (no ticket id, observable behavior, at most two sentences); close SA523 `[x]`, collapse it to its title, delete its body, remove its schedule row and SA524's dependency edge on it, run the declared sync and roadmap checks, and run the task-tier gate. **Tests** core unit controls for canonical catalog identity normalization and missing/ambiguous refusal, catalog lease contention with `lifecycle_lease` and across host spellings, prune/pin/restore boundary acquisition and busy refusal (adjusting bounded pure-mock orchestration tests to inject the boundary), no nested lease on orphan deletion, dry-run preservation and the restore release-warning contract; the new scratch harness scenarios above prove loser-no-change, pin-survives-cleanup, failed-remote-delete retry preserving the last recoverable copy and cross-target refusal outcomes through real commands; keep `test_dr_engine_lock`, the orchestration suites, `test_lifecycle_advisory_lock`, `test_maintenance_boundary`, `test_services`, `test_persistence`, `test_restore_command`, `test_restore_drill`, the backups integration suite (`make test-integration MODULE=backups`), core unit tests (`make test-unit -- --core` or the focused owning suite), `make check QUIET=1`, and the declared roadmap commands/tests green. **Stop** if the boundary needs a schema migration, new dependency or new public CLI/API contract; if an existing supported restore path (saved-report, source-lost or cross-database copy) would become a refusal beyond the recorded boundary/identity refusals instead of keeping its current contract; if the rehearsal needs Docker/e2e or a non-PostgreSQL server rather than the backups PostgreSQL integration profile; if the harness can pass only through a boundary stub instead of the real command entry points; or if the work exceeds the slice size or adds an actor beyond the threat model above.
-  **Progress** checkpoint `28ae8e6f575799eb0b19324209f0030f7eab201b` on `wt-track3`, not merged, red: `make check-change QUIET=1` fails on the delta's mypy error `_admin_artifact.py:227` `"None" object is not iterable`, pre-existing base failures (3 `TestExactManifestParity`, Bandit B506 untouched `_remove_recovery.py:129`; 5634 passed, 26 skipped, coverage 91.33%), and unresolved `project-contract-vintage` hook on 7 changed runtime/module files; focused tests green at checkpoint (core 369, backups 40 + 1 skipped independent server, rehearsal 13); two delivery cycles without a clean review round.
-  **Triage (2026-12-15, user):** kept both open findings. F-023 (blocking): foreign-source upload trust must be revalidated after source-boundary ownership on the direct admin and background upload paths; the fix (`artifact_revalidator` in `_restore_boundary.py`, callers `_restore_admin.py` and `_restore_dispatch.py`, controls in `test_admin_maintenance_boundary.py`) is in the checkpoint but independently unreviewed. F-024 (formerly advisory, now kept): a restore-claim CAS conflict can report "currently being restored" for a retryable state change, and no control covers validation between the claim read and update. The `project-contract-vintage` hook failure is a gate, not a triaged finding.
+  **Progress** checkpoint `839465b0a` on `wt-track3`, not merged, red: `make check-change QUIET=1` fails only on pre-existing base failures (3 `TestExactManifestParity` sha mismatches, Bandit B506 untouched `_remove_recovery.py:129`; 5670 passed, 25 skipped); focused controls green (core prune/admission suites, backups maintenance_boundary + prune suites, rehearsal 13); two delivery cycles without a clean round since the 2026-12-15 triage (post-triage cycle plus one auto-continued cycle, both unclean) — ready for handoff is no until user triage of the open criteria below.
   **Closure criteria**
-  - Independent review confirms foreign-source upload trust is resolved and revalidated after source-boundary ownership for direct admin and background upload paths, and both controls fail if that revalidation is removed.
-  - A restore-claim CAS conflict caused by a retryable state change between the claim read and update reports a retryable conflict, not "currently being restored", with a control that fails on the old message.
-  - The delta's `change`-tier typecheck passes: `_admin_artifact.py:227` no longer fails with `"None" object is not iterable`.
-  - The `project-contract-vintage` pre-commit hook passes for the changed runtime/module files by declaring the required adoption step or embedded-module evidence, or by proving the hook does not apply.
-  - Independent review of `65994de2a..HEAD` as one delta stops clean; the task-tier gate passes with only pre-existing base failures; the final v0.91 CHANGELOG bullet and task closeout land with sync/check commands green, commit and merge.
-  **Resume** Read `git log -1 28ae8e6f575799eb0b19324209f0030f7eab201b` first. The next delivery reviews `65994de2a636118a045b7510939e5daddd75a6b1..HEAD` as one delta, checkpoint included. User triage recorded 2026-12-15 (both F-023 and F-024 kept); this is the one post-triage cycle: if it also ends unclean, stop for triage again. Merge `v91` (now `f6ddd7d8b`) into `wt-track3` first (step 3), fix F-024, the delta's typecheck error and the `project-contract-vintage` hook. **Sizing** Tier 2-full; no split (checkpoint 36 files, 6,456 insertions/528 deletions; literal `65994de2a..HEAD` 82 files/10,115 insertions/1,069 deletions includes the base-sync merges `768a4c5cc` (v91 `a4142cc34`) and `6fd814b24` (v91 `e7675f1ca`; its message names `db2b9c81f`) which stay in `wt-track3`; review base stays `65994de2a`, remaining fixes and review fit one fresh context).
+  - Admin single and bulk deletion commit a tombstone only after Django admits the exact request (target-field validity, object permission, protected-object and confirmation checks; CSRF by middleware on real requests); refused or unconfirmed requests leave rows, storage and deletion audit unchanged, with controls for each refusal kind.
+  - Admin routes apply the foreign-owner deletion refusal to every selected artifact before any tombstone, audit entry or storage effect, including mixed batches with the owner lease available; operator docs state the owner-only deletion rule.
+  - Independent review of `65994de2a..HEAD` as one delta stops clean; the task-tier gate passes apart from proved pre-existing base failures; CHANGELOG/sync closeout lands with commit and merge.
+  **Resume** Read `git log -1 839465b0a` first. The next delivery reviews `65994de2a636118a045b7510939e5daddd75a6b1..HEAD` as one delta, checkpoint included. Merge `v91` into `wt-track3` at delivery step 3 (the checkpoint folds there); fix the admin admission ordering first (exact next step in the resume note). **Sizing** Tier 2-full remainder; no split (remaining edits are two admin surfaces plus controls; re-reviewing the delta is the bulk and fits one fresh Tier 2 context).
 
 - [ ] **SA524 — Enforce exclusive maintenance for prune, pins and restore sources. Tier 2-full, Track 3.**
   After release. **Ownership** shared lifecycle admission, DR prune, and backup catalog entry
@@ -730,39 +725,15 @@ against its integration branch and by inspecting its working tree.
 
 - [x] **SA541 — Prove disabled provider projections on a configured profile. Tier 2-full, Track 4.**
 
-- [ ] **SA567 — Classify Social public pages in both runtime modes. Tier 2-full, Track 4.**
-  After release. **Ownership** Social active and inactive public views. **Scope and acceptance** Use
-  the shared metadata contract for preview and runtime public surfaces. Compare active and inactive
-  views against direct serving.
-  **Audit** T `public-page-seo-head`. **Dependencies** none. **Files** `quickscale_modules/social/src/quickscale_modules_social/views.py`, `quickscale_modules/social/src/quickscale_modules_social/urls.py`.
-  Enumerate the inactive views, previews and enabled runtime routes from the actual
-  URLconfs. Record each as public or explicitly noindex under the kit policy and verify
-  rendered results in both modes.
+- [x] **SA567 — Classify Social public pages in both runtime modes. Tier 2-full, Track 4.**
 
-- [ ] **SA569 — Retain provider configuration through module disable. Tier 2-full, Track 4.**
-  After release. **Ownership** Notifications adapter and enabled-state profile controls. **Scope and
-  acceptance** Preserve configured provider settings when the module is disabled. Verify the
-  live-provider configuration survives the switch and prove the disabled module refuses sending.
-  **Decision** D11.
-  **Audit** `module-enabled-switch` D11. **Dependencies** none. **Files** `quickscale_modules/notifications/src/quickscale_modules_notifications/_settings.py`, `quickscale_modules/notifications/src/quickscale_modules_notifications/adapter.py`, `quickscale_modules/notifications/src/quickscale_modules_notifications/checks.py`.
-  **Handoff from SA541.** The [configured Resend matrix](../others/coherence-audit.md#module-enabled-switch)
-  pins the complete adapter projection in both states: the switch is `True`/`False`,
-  `EMAIL_BACKEND` is live Resend on and console off, and `ANYMAIL` is present on but absent off.
-  In `test_configured_live_profile_off_surface_is_characterized`, add `ANYMAIL` to the off-state
-  expected dictionary with exactly the on-state map. In
-  `test_configured_notifications_profile_drops_only_anymail_while_off`, expect `[]` instead of
-  `["off drops settings: ['ANYMAIL']"]`. Preserve the console-off `EMAIL_BACKEND` distinction
-  unless SA569 explicitly decides otherwise. Keep the service controls
-  `test_configured_resend_creation_obeys_switch` and `test_configured_resend_queued_dispatch_obeys_switch`:
-  both override `EMAIL_BACKEND` to live Resend even while off and prove that on reaches a fake
-  mailer and off refuses without calling it. Close `module-enabled-switch` and gap 67 only
-  after provider-map retention is verified.
+- [x] **SA569 — Retain provider configuration through module disable. Tier 2-full, Track 4.**
 
 - [ ] **SA557 — Apply direct typed snapshot reads where rule 42 governs. Tier 2-full, Track 4.**
   After release. **Ownership** owned module snapshot producers and rule 42 scanner. **Scope and
   acceptance** Verify typed accessors already guarantee values before removing redundant casts. Test
   annotated reads, invalid inputs and a rejecting wrapped-read control.
-  **Audit** `module-snapshot-scalar-coercion`. **Dependencies** SA569. **Files** `quickscale_modules/analytics/src/quickscale_modules_analytics/_settings.py`, `quickscale_modules/backups/src/quickscale_modules_backups/_settings.py`, `quickscale_modules/billing/src/quickscale_modules_billing/_settings.py`, `quickscale_modules/notifications/src/quickscale_modules_notifications/_settings.py`, `scripts/module_conventions/_settings_snapshots.py`.
+  **Audit** `module-snapshot-scalar-coercion`. **Dependencies** none. **Files** `quickscale_modules/analytics/src/quickscale_modules_analytics/_settings.py`, `quickscale_modules/backups/src/quickscale_modules_backups/_settings.py`, `quickscale_modules/billing/src/quickscale_modules_billing/_settings.py`, `quickscale_modules/notifications/src/quickscale_modules_notifications/_settings.py`, `scripts/module_conventions/_settings_snapshots.py`.
   Inventory the affected Rule 42 producers and existing typed accessor guarantees.
   Exercise accepted direct reads, rejected wrapped reads and unchanged invalid-input behavior.
 
@@ -770,7 +741,7 @@ against its integration branch and by inspecting its working tree.
   After release. **Ownership** Notifications Django delivery adapter and dispatch tests. **Scope and
   acceptance** Propagate failure through the existing state owner. Test zero, positive without a
   provider identifier and disabled service.
-  **Audit** T `notifications-zero-send-marked-sent`. **Dependencies** SA569. **Files** `quickscale_modules/notifications/src/quickscale_modules_notifications/_delivery.py`, `quickscale_modules/notifications/src/quickscale_modules_notifications/services.py`.
+  **Audit** T `notifications-zero-send-marked-sent`. **Dependencies** none. **Files** `quickscale_modules/notifications/src/quickscale_modules_notifications/_delivery.py`, `quickscale_modules/notifications/src/quickscale_modules_notifications/services.py`.
 
 - [ ] **SA616 — Derive the PostHog CSP origins from the configured host, with no fallback. Tier 2-full, Track 4. Plan first.**
   After release. **Problem** (measured 2026-12-08, when experto-ai-web moved to the PostHog EU
@@ -830,7 +801,7 @@ against its integration branch and by inspecting its working tree.
   `decisions.md`); (v) the adoption path for existing projects: a `project_contract.yml` step that
   removes hand-written PostHog origins (experto-ai-web `settings/base.py:331-340`, bap-web's
   `POSTHOG_CSP_ORIGINS` in `settings/base.py`), recognises both sites' server JSON block and
-  `analytics.ts`, and drops the retired option, plus the CLI finalize text; (vi) shared files with SA569 and SA557 (both touch
+  `analytics.ts`, and drops the retired option, plus the CLI finalize text; (vi) shared files with SA557 (both touch
   module settings) and the dependency edges they need; (vii) the documented wildcard against
   exact derived origins (the wildcard covers both clouds but not self-hosting or a proxy); (viii)
   one browser config source, server JSON or build-time `VITE_*`; (ix) whether the remaining SDK conformance
