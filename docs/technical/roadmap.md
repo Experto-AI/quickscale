@@ -198,6 +198,7 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA541 | Prove disabled provider projections on a configured profile | 4 | — | Optional |
 | SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 2 | — | Optional |
 | SA564 | Check post-redirect-get at its shared behavior boundary | 2 | — | Optional |
+| SA631 | Clear the pre-existing failures of the full local gates | 2 | — | Optional |
 | SA567 | Classify Social public pages in both runtime modes | 4 | — | Optional |
 | SA569 | Retain provider configuration through module disable | 4 | SA541 | Optional |
 | SA557 | Apply direct typed snapshot reads where rule 42 governs | 4 | SA569 | Optional |
@@ -231,14 +232,14 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 1 | — | — | SA571 → SA630 → QST18 → QST19 |
-| 2 | — | — | SA564 → SA617 → SA618 → SA554 → SA576 → SA627 → SA628 |
+| 2 | — | — | SA564 → SA631 → SA617 → SA618 → SA554 → SA576 → SA627 → SA628 |
 | 3 | — | — | SA523 → SA525 → SA524 → SA445 → SA457 → SA446 → SA447 |
 | 4 | — | — | SA541 → SA567 → SA569 → SA557 → SA574 → SA616 → SA629 |
 
 ```text
          Before migration                Before publication     After release
 Track 1: — ► — ► SA571 → SA630 … QST19
-Track 2: — ► — ► SA564 → SA617 … SA628
+Track 2: — ► — ► SA564 → SA631 … SA628
 Track 3: — ► — ► SA523 → SA525 … SA447
 Track 4: — ► — ► SA541 → SA567 … SA629
 Next ready work: none ready
@@ -511,6 +512,26 @@ release file.
   List eligible HTML command paths, how each indicates successful persistence, and
   intentional direct-response exceptions. Include an accepted redirect, an intended error,
   and a rejecting direct render after confirmed success.
+
+- [ ] **SA631 — Clear the pre-existing failures of the full local gates. Tier 2-full, Track 2.**
+  After release. **Problem** Deliveries close against "pre-existing base failures" that no task
+  owns, so every track re-reads the same red and the release gate cannot tell new breakage from
+  old. Known on `v91` (SA523 checkpoint, 2026-12): 3 `TestExactManifestParity` failures in
+  `quickscale_core/tests/test_generator/test_generator.py` and Bandit B506 at
+  `_remove_recovery.py:129`; load-sensitive tests recorded under Deferred and monitored (SA597
+  `test_provision_ci_postgres.py` process-group race, SA615a port-8000 fixture and
+  `test_ci_local_parallel.py` SIGTERM wait). **Scope** On a fresh `v91` merge, run `make check`,
+  `make ci-e2e` (which ends with `test-bypassrls`) and the local-only quality/vintage lanes, and
+  list every failure with its log. Fix each one at its owner (product defect, stale expectation or
+  test race), never by skip, xfail, a widened tolerance or a Bandit `nosec` without a written
+  reason. Retire the matching Deferred and monitored leads. A failure whose fix belongs to another
+  track's open task, or that is environmental (the IPv6 Docker Hub pull, SA597), is recorded as a
+  named dependency or lead instead. Record the concrete write paths in the task before editing,
+  since they cross track ownership. **Files** found by the gate runs; the starting set is above.
+  **Acceptance** `make check` and `make ci-e2e` pass twice in a row on the delivered tree with no
+  failure left unexplained, and the list of fixed and handed-off failures is in the task.
+  **Dependencies** none. **Gate** Release tier locally (`make check`, `make ci-e2e`); the hosted
+  `verify.yml` run stays with the release ticket. why → no task owns the shared red baseline
 
 - [ ] **SA617 — Ship the whole frontend build output in the production image. Tier 2-full, Track 2.**
   After release. **Problem** (measured 2026-12-09 on bap-web develop): the generated
