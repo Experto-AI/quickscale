@@ -198,8 +198,7 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 2 | — | Optional |
 | SA631 | Clear the pre-existing failures of the full local gates | 2 | — | Optional |
 | SA557 | Apply direct typed snapshot reads where rule 42 governs | 4 | — | Optional |
-| SA571 | Validate adopted package proof against the effective pin | 1 | — | Optional |
-| SA630 | Record a newly added module's adoption step at install | 1 | SA571 | Optional |
+| SA630 | Record a newly added module's adoption step at install | 1 | — | Optional |
 | SA574 | Verify a backend’s zero-send result is a delivery failure | 4 | — | Optional |
 | SA576 | Apply Forms public metadata through the packaged hook | 2 | — | Optional |
 | SA616 | Derive the PostHog CSP origins from the configured host, with no fallback | 4 | — | Optional |
@@ -244,7 +243,7 @@ Next ready work: SA557 (Track 4)
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 1 | SA630 | in progress in `quickscale-wt-track1` (dirty tree) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
-| 2 | SA631 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 2 | SA631 | in progress in `quickscale-wt-track2` (2 commits ahead) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA523 | in progress in `quickscale-wt-track3` (1 commits ahead) | yes: resume note 28ae8e6f575799eb0b19324209f0030f7eab201b | task tier | after a clean review of `65994de2a..HEAD`, serialized queue | — |
 | 4 | SA557 | yes: no open dependency | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
