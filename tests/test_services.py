@@ -217,6 +217,42 @@ def test_configure_analytics_client_missing_enabled_setting_raises_attribute_err
 
 
 @override_settings(
+    QS_ANALYTICS_ENABLED=True,
+    QS_ANALYTICS_PROVIDER="posthog",
+    QS_ANALYTICS_POSTHOG_API_KEY_ENV_VAR="POSTHOG_API_KEY",
+    QS_ANALYTICS_POSTHOG_HOST_ENV_VAR="POSTHOG_HOST",
+    QS_ANALYTICS_POSTHOG_HOST="https://eu.i.posthog.com",
+    QS_ANALYTICS_EXCLUDE_DEBUG=True,
+    QS_ANALYTICS_EXCLUDE_STAFF=False,
+    QS_ANALYTICS_ANONYMOUS_BY_DEFAULT=False,
+)
+def test_snapshot_from_settings_reads_declared_settings_directly() -> None:
+    """Rule 42: annotated snapshot fields carry the validated values as-is."""
+    snapshot = services.get_analytics_runtime_settings()
+
+    assert snapshot.enabled is True
+    assert snapshot.provider == "posthog"
+    assert snapshot.posthog_api_key_env_var == "POSTHOG_API_KEY"
+    assert snapshot.posthog_host_env_var == "POSTHOG_HOST"
+    assert snapshot.posthog_host == "https://eu.i.posthog.com"
+    assert snapshot.exclude_debug is True
+    assert snapshot.exclude_staff is False
+    assert snapshot.anonymous_by_default is False
+
+
+@override_settings(
+    QS_ANALYTICS_ENABLED="false",
+    QS_ANALYTICS_PROVIDER=123,
+)
+def test_snapshot_from_settings_does_not_coerce_wrong_typed_values() -> None:
+    """Rule 42: startup validation refuses wrong types; the snapshot never coerces."""
+    snapshot = services.get_analytics_runtime_settings()
+
+    assert snapshot.enabled == "false"
+    assert snapshot.provider == 123
+
+
+@override_settings(
     DEBUG=False,
     QS_ANALYTICS_EXCLUDE_DEBUG=False,
     QS_ANALYTICS_PROVIDER="plausible",
