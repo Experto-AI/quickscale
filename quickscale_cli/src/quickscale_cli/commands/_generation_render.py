@@ -16,6 +16,10 @@ from quickscale_core.schema.config_schema import (
     QuickScaleConfig,
 )
 
+from quickscale_cli.commands._contract_vintage_support import (
+    record_poetry_lock_skipped,
+)
+
 import quickscale_cli.utils._dependency_io as _dependency_io
 import quickscale_cli.utils._dependency_sync_ops as _dependency_sync_ops
 import quickscale_core.generator as _generator
@@ -81,6 +85,7 @@ def _generate_project(
         previous_skip = os.environ.get("QS_SKIP_POETRY_LOCK")
         if wheelhouse is not None:
             os.environ["QS_SKIP_POETRY_LOCK"] = "1"
+        generation_skipped_lock = os.environ.get("QS_SKIP_POETRY_LOCK") == "1"
         try:
             # mypy can resolve an older installed quickscale-core signature here.
             generate_project = cast(Any, generator.generate)
@@ -95,6 +100,8 @@ def _generate_project(
                     os.environ.pop("QS_SKIP_POETRY_LOCK", None)
                 else:
                     os.environ["QS_SKIP_POETRY_LOCK"] = previous_skip
+        if generation_skipped_lock and not (output_path / "poetry.lock").is_file():
+            record_poetry_lock_skipped(output_path)
 
         click.secho(f"✅ Project generated: {output_path}", fg="green")
         return True

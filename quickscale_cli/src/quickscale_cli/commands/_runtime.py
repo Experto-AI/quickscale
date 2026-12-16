@@ -47,6 +47,9 @@ import quickscale_cli.utils._dependency_sync_ops as _dependency_sync_ops
 import quickscale_core.manifest.loader_errors as _loader_errors
 import quickscale_core.utils.poetry_env as _poetry_env
 import quickscale_cli.commands.apply_support as _apply_support
+from quickscale_cli.commands._contract_vintage_support import (
+    clear_poetry_lock_skipped,
+)
 
 
 def _run_poetry_install(project_path: Path) -> bool:
@@ -61,12 +64,15 @@ def _run_poetry_install(project_path: Path) -> bool:
 
 def _run_poetry_lock(project_path: Path) -> bool:
     """Refresh the generated project's Poetry lockfile."""
-    return _git_ops._run_command(
+    success = _git_ops._run_command(
         ["poetry", "lock"],
         project_path,
         "Refreshing dependencies (poetry lock)",
         env=_poetry_env.build_isolated_poetry_env(),
     )[0]
+    if success:
+        clear_poetry_lock_skipped(project_path)
+    return success
 
 
 def _run_migrations(project_path: Path) -> bool:

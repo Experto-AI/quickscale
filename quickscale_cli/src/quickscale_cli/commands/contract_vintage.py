@@ -563,7 +563,7 @@ def enforce_adoption_content(
     )
     adopted_steps = set(state.project.adopted_contract_steps or ())
     # The recheck adjudicates the lock/install this run established; a
-    # project generated on the offline-skip-lock path has no lock to
+    # project whose generation recorded a skipped lock has no lock to
     # adjudicate and keeps the pre-existing proceed behavior (status and
     # recording still report its proof as unsatisfied).
     has_lock = not lock_absent_by_skip(project_path)

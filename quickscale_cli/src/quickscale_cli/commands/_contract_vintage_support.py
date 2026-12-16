@@ -8,7 +8,6 @@ file-size limit without changing its import surface.
 
 from __future__ import annotations
 
-import os
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -364,16 +363,33 @@ class _ContractAdoption:
         return not self.outstanding_steps
 
 
-def lock_absent_by_skip(project_path: Path) -> bool:
-    """Return whether *project_path* has no lock by intentional offline skipping.
+POETRY_LOCK_SKIPPED_MARKER = Path(".quickscale") / "poetry-lock-skipped.lock"
 
-    Generation on the ``QS_SKIP_POETRY_LOCK=1`` offline path legitimately
-    has no lockfile to adjudicate; an ordinary project whose lockfile
-    merely went missing is an incomplete install, not a skipped one.
+
+def record_poetry_lock_skipped(project_path: Path) -> None:
+    """Record a lock-skipped generation for *project_path* (see below)."""
+    marker = project_path / POETRY_LOCK_SKIPPED_MARKER
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text("", encoding="utf-8")
+
+
+def clear_poetry_lock_skipped(project_path: Path) -> None:
+    """Remove the generation-skip marker once a lockfile exists."""
+    (project_path / POETRY_LOCK_SKIPPED_MARKER).unlink(missing_ok=True)
+
+
+def lock_absent_by_skip(project_path: Path) -> bool:
+    """Return whether generation skipped *project_path*'s lockfile.
+
+    Only a marker-recorded skipped generation proceeds lockless; an
+    ordinary missing lock refuses whatever flag the shell carries.
+    The ``.lock`` name matches generated ignores (out of Git
+    history); lock steps clear it. Limit: an externally
+    made-and-deleted lock after a skipped generation keeps it.
     """
-    return not (project_path / "poetry.lock").is_file() and (
-        os.environ.get("QS_SKIP_POETRY_LOCK") == "1"
-    )
+    lock = project_path / "poetry.lock"
+    marker = project_path / POETRY_LOCK_SKIPPED_MARKER
+    return not lock.is_file() and marker.is_file()
 
 
 def applied_mechanical_step_classes(project_path: object) -> frozenset[str]:

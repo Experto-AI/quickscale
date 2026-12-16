@@ -3038,13 +3038,17 @@ def test_post_write_gate_refuses_a_deferred_package_proof(
         _contract_vintage.enforce_adoption_content(recorded_state, tmp_path)
     assert recorded_state.project.adopted_contract_steps == ["fixture-package"]
 
-    # An ordinary missing lock (not the intentional offline-skip path) still
-    # refuses; only QS_SKIP_POETRY_LOCK=1 generation may proceed lockless.
+    # An ordinary missing lock refuses even when the shell still carries
+    # QS_SKIP_POETRY_LOCK=1; only a generation-recorded skip marker may
+    # proceed lockless.
     (tmp_path / "poetry.lock").unlink()
-    monkeypatch.delenv("QS_SKIP_POETRY_LOCK", raising=False)
+    monkeypatch.setenv("QS_SKIP_POETRY_LOCK", "1")
     with pytest.raises(click.ClickException, match="poetry.lock is missing"):
         _contract_vintage.enforce_adoption_content(recorded_state, tmp_path)
-    monkeypatch.setenv("QS_SKIP_POETRY_LOCK", "1")
+    monkeypatch.delenv("QS_SKIP_POETRY_LOCK", raising=False)
+    marker = tmp_path / ".quickscale" / "poetry-lock-skipped.lock"
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text("", encoding="utf-8")
     _contract_vintage.enforce_adoption_content(recorded_state, tmp_path)
 
 
@@ -3059,7 +3063,9 @@ def test_recorded_check_refuses_an_ordinary_missing_lock(
     (tmp_path / "poetry.lock").unlink()
     state = _state("0.89.0", modules=(), adopted_steps=("fixture-package",))
 
-    monkeypatch.delenv("QS_SKIP_POETRY_LOCK", raising=False)
+    # An inherited QS_SKIP_POETRY_LOCK=1 alone does not bind the exception:
+    # only the generation-recorded skip marker may proceed lockless.
+    monkeypatch.setenv("QS_SKIP_POETRY_LOCK", "1")
     with pytest.raises(click.ClickException, match="poetry.lock is missing"):
         enforce_contract_vintage(
             state,
@@ -3070,7 +3076,10 @@ def test_recorded_check_refuses_an_ordinary_missing_lock(
             project_path=tmp_path,
             check_recorded_package_proof=True,
         )
-    monkeypatch.setenv("QS_SKIP_POETRY_LOCK", "1")
+    monkeypatch.delenv("QS_SKIP_POETRY_LOCK", raising=False)
+    marker = tmp_path / ".quickscale" / "poetry-lock-skipped.lock"
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text("", encoding="utf-8")
     enforce_contract_vintage(
         state,
         {},
