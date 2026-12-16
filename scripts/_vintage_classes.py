@@ -36,11 +36,12 @@ import re
 from collections.abc import Callable, Iterable, Mapping
 
 from _vintage_check_modes import _content_check_target_problem
+from _vintage_declaration import DECLARATION_PATH
 from _vintage_emission import (
     _destinations_for_template_paths,
     _mapping_changed_destinations,
 )
-from _vintage_manifest import DECLARATION_PATH, DeclaredStep, Violation
+from _vintage_manifest import DeclaredStep, Violation
 from _vintage_module_runtime import (
     _content_check_target_entries,
     _module_runtime_modules,

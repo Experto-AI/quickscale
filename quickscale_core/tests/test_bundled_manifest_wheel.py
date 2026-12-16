@@ -5,7 +5,9 @@ tracked sources; the wheel build materializes them from
 ``quickscale_modules/*/module.yml``.  This test builds a real wheel from the
 repository tree and inspects its members, so a build that stops materializing
 them (or ships a stale set) fails here instead of at a generated project's
-startup retired-setting refusal.
+startup retired-setting refusal.  The same wheel must carry the
+project-contract declaration index and its ``contract_steps/*.yml`` release
+files byte for byte, or the installed loader cannot read the shipped steps.
 
 The build deliberately runs inside the repository's Git work tree: Poetry
 applies the repository's VCS ignore rules to wheel contents, so a source copy
@@ -27,6 +29,18 @@ _MATERIALIZER = _REPO_ROOT / "scripts" / "sync_module_manifests.py"
 
 #: Wheel member prefix for the bundled package data.
 _MEMBER_PREFIX = "quickscale_core/data/manifests/"
+
+#: Wheel members of the project-contract declaration index and release files.
+_CONTRACT_INDEX_MEMBER = "quickscale_core/data/project_contract.yml"
+_CONTRACT_STEPS_PREFIX = "quickscale_core/data/contract_steps/"
+_CONTRACT_STEPS_DIR = (
+    _REPO_ROOT
+    / "quickscale_core"
+    / "src"
+    / "quickscale_core"
+    / "data"
+    / "contract_steps"
+)
 
 
 def _materialize_bundled_manifests() -> None:
@@ -78,6 +92,11 @@ def test_built_wheel_carries_the_materialized_manifests(tmp_path: Path) -> None:
             for name in archive.namelist()
             if name.startswith(_MEMBER_PREFIX) and name.endswith("/module.yml")
         }
+        contract_members = {
+            name: archive.read(name)
+            for name in archive.namelist()
+            if name == _CONTRACT_INDEX_MEMBER or name.startswith(_CONTRACT_STEPS_PREFIX)
+        }
 
     source_manifests = {
         f"{entry.name}/module.yml": (entry / "module.yml").read_bytes()
@@ -86,3 +105,15 @@ def test_built_wheel_carries_the_materialized_manifests(tmp_path: Path) -> None:
     }
     assert source_manifests, "no module manifests discovered in the repository"
     assert members == source_manifests
+
+    source_contract = {
+        _CONTRACT_INDEX_MEMBER: (
+            _CONTRACT_STEPS_DIR.parent / "project_contract.yml"
+        ).read_bytes(),
+        **{
+            f"{_CONTRACT_STEPS_PREFIX}{entry.name}": entry.read_bytes()
+            for entry in sorted(_CONTRACT_STEPS_DIR.glob("*.yml"))
+        },
+    }
+    assert len(source_contract) > 1, "no contract_steps release files discovered"
+    assert contract_members == source_contract

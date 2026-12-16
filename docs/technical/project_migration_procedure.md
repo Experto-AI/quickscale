@@ -656,7 +656,8 @@ evidence lives in git history.
 ## 7. Count to watch
 
 The adoption steps a project must take per release — top-level `steps` and their nested
-`adoption_steps` in `quickscale_core/src/quickscale_core/data/project_contract.yml` — are the work
+`adoption_steps` in the `data/contract_steps/<release>.yml` release files beside
+`quickscale_core/src/quickscale_core/data/project_contract.yml` — are the work
 the tool has not absorbed. Target: zero. Each release replaces the value below with its count,
 date and counting method.
 

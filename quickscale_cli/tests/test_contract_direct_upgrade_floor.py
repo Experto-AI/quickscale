@@ -498,35 +498,39 @@ def test_shipped_superseded_ids_are_retired_in_the_active_window() -> None:
 def test_split_shipped_declaration_matches_inline_cli_diagnostics(tmp_path) -> None:
     """Regrouped shipped steps give the CLI reader identical pending output.
 
-    The split layout is derived from the unchanged shipped declaration:
-    steps grouped by ``minimum`` into release files with their shipped
-    order, the remaining declaration keys as the index.  Under identical
+    The shipped split declaration is compared against an inline twin
+    built from its aggregated steps (shipped order kept, ``order`` keys
+    dropped) in a directory with no release files.  Under identical
     recorded states the legacy CLI diagnostics must match exactly,
     including a recorded at-floor step reducing the behind list.
     """
     shipped_raw = yaml.safe_load(
         PROJECT_CONTRACT_DECLARATION_PATH.read_text(encoding="utf-8")
     )
+    if "steps" in shipped_raw:
+        shipped_steps = shipped_raw["steps"]
+    else:
+        shipped_steps = []
+        releases_dir = PROJECT_CONTRACT_DECLARATION_PATH.parent / "contract_steps"
+        for release_file in sorted(releases_dir.glob("*.yml")):
+            shipped_steps.extend(
+                yaml.safe_load(release_file.read_text(encoding="utf-8"))["steps"]
+            )
+        shipped_steps.sort(key=lambda step: step["order"])
     index = {key: value for key, value in shipped_raw.items() if key != "steps"}
-    by_release: dict[str, list[dict]] = {}
-    for position, step in enumerate(shipped_raw["steps"]):
-        by_release.setdefault(str(step["minimum"]), []).append(
-            {**step, "order": position}
-        )
+    inline_steps = [
+        {key: value for key, value in step.items() if key != "order"}
+        for step in shipped_steps
+    ]
     declaration_path = tmp_path / "project_contract.yml"
     declaration_path.write_text(
-        yaml.safe_dump(index, sort_keys=False), encoding="utf-8"
+        yaml.safe_dump({**index, "steps": inline_steps}, sort_keys=False),
+        encoding="utf-8",
     )
-    steps_dir = tmp_path / "contract_steps"
-    steps_dir.mkdir()
-    for release, entries in by_release.items():
-        (steps_dir / f"{release}.yml").write_text(
-            yaml.safe_dump({"steps": entries}, sort_keys=False), encoding="utf-8"
-        )
 
-    inline = load_project_contract_vintage()
-    split = load_project_contract_vintage(declaration_path)
-    assert split.steps == inline.steps
+    split = load_project_contract_vintage()
+    inline = load_project_contract_vintage(declaration_path)
+    assert inline.steps == split.steps
 
     floor = inline.direct_upgrade_floor
     assert floor is not None

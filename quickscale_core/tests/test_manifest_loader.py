@@ -1,3 +1,5 @@
+import hashlib
+import json
 from pathlib import Path
 from unittest.mock import patch
 
@@ -4637,12 +4639,13 @@ def test_project_contract_malformed_supersession_fails_closed(
 
 
 class TestLoadProjectContractVintageSplitLayout:
-    """A0 dual-path controls: split release files load as today's steps.
+    """Dual-path controls: split release files load as today's steps.
 
-    The shipped declaration still loads through the inline legacy path;
-    a synthetic split layout (index plus ``contract_steps/<release>.yml``
-    files) must produce the identical ordered step list, with module
-    entries exposed additively after the project steps.
+    The shipped declaration loads through the split path (index plus
+    ``contract_steps/<release>.yml`` files); a synthetic split layout
+    regrouped from it must produce the identical ordered step list, and
+    an inline twin must load identically too, with module entries exposed
+    additively after the project steps.
     """
 
     def _write_split(
@@ -4674,7 +4677,7 @@ class TestLoadProjectContractVintageSplitLayout:
         )
 
     def test_shipped_declaration_carries_order_and_version_keys(self) -> None:
-        """The legacy path synthesizes order and derives version keys."""
+        """The shipped split declaration carries order and derives version keys."""
         declaration = load_project_contract_vintage()
 
         assert [step.order for step in declaration.steps] == list(
@@ -4691,17 +4694,105 @@ class TestLoadProjectContractVintageSplitLayout:
         )
         assert declaration.module_vintages == ()
 
+    def test_shipped_release_files_carry_the_loaded_order(self) -> None:
+        """Each shipped step sits in its minimum's file at its loaded position."""
+        declaration = load_project_contract_vintage()
+        releases_dir = PROJECT_CONTRACT_DECLARATION_PATH.parent / "contract_steps"
+        raw_steps: list[dict] = []
+        for release_file in sorted(releases_dir.glob("*.yml")):
+            payload = yaml.safe_load(release_file.read_text(encoding="utf-8"))
+            for step in payload["steps"]:
+                assert step["minimum"] == release_file.stem
+            raw_steps.extend(payload["steps"])
+
+        raw_steps.sort(key=lambda step: step["order"])
+        assert [step["order"] for step in raw_steps] == list(range(len(raw_steps)))
+        assert [step["id"] for step in raw_steps] == [
+            step.id for step in declaration.steps
+        ]
+
+    def test_shipped_steps_match_the_pre_move_digest(self) -> None:
+        """The split shipped steps are the pre-move inline steps, in order.
+
+        The digest was captured from the single-file declaration before the
+        release-file move (ordered step bodies, ``order`` excluded); any
+        body edit, addition, removal, or reorder of a shipped step breaks
+        it and must be a deliberate, recorded change.
+        """
+        releases_dir = PROJECT_CONTRACT_DECLARATION_PATH.parent / "contract_steps"
+        raw_steps: list[dict] = []
+        for release_file in sorted(releases_dir.glob("*.yml")):
+            raw_steps.extend(
+                yaml.safe_load(release_file.read_text(encoding="utf-8"))["steps"]
+            )
+        raw_steps.sort(key=lambda step: step["order"])
+        for step in raw_steps:
+            del step["order"]
+
+        canonical = json.dumps(raw_steps, sort_keys=True, ensure_ascii=False)
+        assert hashlib.sha256(canonical.encode()).hexdigest() == (
+            "ff23cf895fa805c4506cf65972a7ccca150ab9e8f41106312df9553c5aa1a143"
+        )
+
+    def test_shipped_index_and_module_vintages_match_the_pre_move_digest(self) -> None:
+        """Index metadata and manifest vintages are the pre-move baseline too.
+
+        The pin covers the index (floor, ``railway``, the four ``*_since``
+        boundaries) and the four module ``contract_vintage`` tuples exactly
+        as they stood before the release-file move; an index-only mutation
+        changes the digest and fails this control.
+        """
+        repo_root = Path(__file__).resolve().parents[2]
+        index = yaml.safe_load(
+            PROJECT_CONTRACT_DECLARATION_PATH.read_text(encoding="utf-8")
+        )
+        modules: dict[str, dict] = {}
+        for name in ("backups", "social", "billing", "orgs"):
+            vintage = yaml.safe_load(
+                (repo_root / "quickscale_modules" / name / "module.yml").read_text(
+                    encoding="utf-8"
+                )
+            )["contract_vintage"]
+            modules[name] = {
+                "id": vintage.get("id"),
+                "minimum": vintage.get("minimum"),
+                "manual_adoption_steps": vintage.get("manual_adoption_steps"),
+            }
+
+        def digest(payload: dict) -> str:
+            canonical = json.dumps(payload, sort_keys=True, ensure_ascii=False)
+            return hashlib.sha256(canonical.encode()).hexdigest()
+
+        pinned = "8e8ac460b0cf6fa4c537f2289cf208bd2808d4ff5be1bee7e49872f8dc4dd92e"
+        assert digest({"index": index, "modules": modules}) == pinned
+        mutated = yaml.safe_load(yaml.safe_dump(index))
+        mutated["direct_upgrade_floor"] = "0.91.0"
+        assert digest({"index": mutated, "modules": modules}) != pinned
+
     def _write_shipped_split(
-        self, tmp_path: Path, *, tamper_title: bool = False
+        self, tmp_path: Path, *, tamper_title: bool = False, swap_orders: bool = False
     ) -> Path:
         """Regroup the shipped declaration into synthetic release files."""
         shipped = yaml.safe_load(
             PROJECT_CONTRACT_DECLARATION_PATH.read_text(encoding="utf-8")
         )
+        if "steps" in shipped:
+            shipped_steps = shipped["steps"]
+        else:
+            shipped_steps = []
+            releases_dir = PROJECT_CONTRACT_DECLARATION_PATH.parent / "contract_steps"
+            for release_file in sorted(releases_dir.glob("*.yml")):
+                shipped_steps.extend(
+                    yaml.safe_load(release_file.read_text(encoding="utf-8"))["steps"]
+                )
+            shipped_steps.sort(key=lambda step: step["order"])
         index = {key: value for key, value in shipped.items() if key != "steps"}
         by_release: dict[str, list[dict]] = {}
-        for position, step in enumerate(shipped["steps"]):
-            entry = {**step, "order": position}
+        for position, step in enumerate(shipped_steps):
+            order = (
+                {85: 86, 86: 85}.get(position, position) if swap_orders else position
+            )
+            entry = {**step, "order": order}
             if tamper_title and position == 0:
                 entry["title"] = f"{entry['title']} tampered"
             by_release.setdefault(str(step["minimum"]), []).append(entry)
@@ -4733,6 +4824,19 @@ class TestLoadProjectContractVintageSplitLayout:
 
         assert split.steps != shipped.steps
         assert [step.id for step in split.steps] == [step.id for step in shipped.steps]
+
+    def test_split_layout_detects_swapped_shipped_orders(self, tmp_path: Path) -> None:
+        """Swapping two order values reorders the loaded list (the reorder control)."""
+        shipped = load_project_contract_vintage()
+        split = load_project_contract_vintage(
+            self._write_shipped_split(tmp_path, swap_orders=True)
+        )
+
+        assert split.steps != shipped.steps
+        assert [step.id for step in split.steps[85:87]] == [
+            shipped.steps[86].id,
+            shipped.steps[85].id,
+        ]
 
     def test_split_layout_matches_its_inline_twin(self, tmp_path: Path) -> None:
         """Release-grouped storage loads in the inline layout's exact order."""

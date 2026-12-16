@@ -278,8 +278,10 @@ Engine boundary: §[DR Engine Boundary Contract](decisions.md#disaster-recovery-
   `start.sh` removes before any Django import; it is a generation-time declaration, so `apply`
   does not rewrite an existing launcher. Core renders each managed region and the launcher strip
   block generically and names no module (Module Conventions rule 37)
-- ✅ Every `contract_vintage` carries an `sa<NNN>-<slug>` `id`, its identity in the one
-  adopted-step namespace: the loader refuses a vintage without one, and the CLI satisfies a
+- ✅ Every `contract_vintage` carries an `sa<NNN>-<slug>` `id`, its identity in the adopted
+  legacy-id namespace (module vintages keep their manifest ids until their folding slice;
+  project steps are release-keyed under [§ Contract Step Identity](decisions.md#contract-step-identity)):
+  the loader refuses a vintage without one, and the CLI satisfies a
   declared vintage only while the project records its id — adoption is the one mechanism
 - ✅ A generated project's embedded manifest is a historical copy: it is read through an explicit
   opt-out of the id requirement so a project installed before the requirement stays upgradable,

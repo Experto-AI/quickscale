@@ -1,23 +1,32 @@
 """
 Manifest vintages, declaration ids, and identity rules for the gate-script split.
 
-A module manifest's ``contract_vintage`` block and the project contract
-declaration share one adopted-id namespace; this sibling parses both, keeps the
-historical id sets, and decides when an edit lacks a fresh identity.  The facade
-imports these names from this defining sibling, never through the facade
-(decisions.md, Split-Facade Seams).  Behavior is unchanged from the pre-split
-module apart from the step-identity rule, which parses each step's
+A module manifest's ``contract_vintage`` block and the project contract declaration share one
+adopted legacy-id namespace in this layout: project steps moved to append-only
+``contract_steps/<release>.yml`` files beside the ``project_contract.yml`` index, and this
+sibling aggregates the sources ``_vintage_declaration`` enumerates (inline ``steps:`` for legacy
+revisions, else the release files) at every revision. It parses both, keeps the historical id
+sets, and decides when an edit lacks a fresh identity. The facade imports these names from this
+defining sibling, never through the facade (decisions.md, Split-Facade Seams). Behavior is
+unchanged from the pre-split module apart from the step-identity rule, which parses each step's
 body and semantic digest so a changed evidence body cannot keep its id.
 """
 
 from __future__ import annotations
 
-import subprocess
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
+from _vintage_declaration import (
+    DECLARATION_PATH,
+    DECLARATION_RELEASES_PATH,
+    _any_declaration_path,
+    _declaration_contents_at,
+    _declaration_contents_in_index,
+    _is_declaration_path,
+    _safe_load,
+)
 from _vintage_git import (
     VintageError,
     _file_at_commit,
@@ -33,7 +42,6 @@ MODULE_MANIFEST_ROOTS = (
     "quickscale_core/src/quickscale_core/data/manifests/",
 )
 MODULE_MANIFEST_FILENAME = "module.yml"
-DECLARATION_PATH = "quickscale_core/src/quickscale_core/data/project_contract.yml"
 #: Declaration key that activates the runtime watch.
 RUNTIME_WATCH_FIELD = "runtime_watch_since"
 #: Declaration key that activates the step-class rule.
@@ -52,15 +60,6 @@ _DECLARATION_STEPS_AT: dict[str, dict[str, DeclaredStep]] = {}
 # the whole declaration history per commit and ran for hours on 0.89..0.90.
 _DECLARED_STEP_IDS_AT: dict[str, frozenset[str]] = {}
 _HISTORICAL_STEP_IDS: dict[str, frozenset[str]] = {}
-
-# libyaml parses the declaration an order of magnitude faster than the pure
-# Python loader and builds the same safe data; fall back when it is absent.
-_SAFE_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
-
-
-def _safe_load(content: str) -> object:
-    return yaml.load(content, Loader=_SAFE_LOADER)  # noqa: S506 - safe loader
-
 
 _MODULE_DECLARED_IDS_AT: dict[tuple[str, str], frozenset[str]] = {}
 
@@ -90,9 +89,11 @@ class DeclaredStep:
     The values stay raw: the class rule reports an invalid or missing class
     as a violation instead of raising, and the content check is validated by
     the defining sibling so the runtime loader and the gate agree.  ``body``
-    is the whole parsed declaration step without ``prose_only``, so the
-    identity rule can tell a prose edit from an unchanged step; ``prose_only``
-    is the explicit reviewed marker that lets a prose edit keep its id.
+    is the whole parsed declaration step without ``prose_only`` and without
+    ``order``, so the identity rule can tell a prose edit from an unchanged
+    step and a layout-only move into a release file (which adds ``order``)
+    is not an edit; ``prose_only`` is the explicit reviewed marker that lets
+    a prose edit keep its id.
     """
 
     id: str
@@ -264,11 +265,11 @@ def _foreign_declared_step_ids(commit: str, path: str) -> frozenset[str]:
     """
     Every step id another source has declared at or before ``commit``.
 
-    Applied state records adopted ids in one namespace, so an id another
-    declaration ever used cannot name a new step: a project that adopted the
-    other step would pass the new one without doing it.
+    Applied state records adopted legacy ids in one namespace, so an id
+    another declaration ever used cannot name a new step: a project that
+    adopted the other step would pass the new one without doing it.
     """
-    if path == DECLARATION_PATH:
+    if _is_declaration_path(path):
         ids: set[str] = set()
         for module_name in {
             _manifest_module_name(manifest_path) for manifest_path in _manifest_paths_at(commit)
@@ -437,24 +438,53 @@ def _declared_step_bodies(content: str, label: str) -> dict[str, DeclaredStep]:
             package_minimum=step.get("package_minimum"),
             supersedes=step.get("supersedes"),
             prose_only=prose_only,
-            body={key: value for key, value in step.items() if key != "prose_only"},
+            body={key: value for key, value in step.items() if key not in {"prose_only", "order"}},
         )
     return declared
+
+
+def _aggregate_step_bodies(
+    contents: list[tuple[str, str]], label_suffix: str
+) -> dict[str, DeclaredStep]:
+    """Merge step bodies across declaration sources, failing on a duplicate id."""
+    declared: dict[str, DeclaredStep] = {}
+    for path, content in contents:
+        for step_id, step in _declared_step_bodies(content, f"{path} {label_suffix}").items():
+            if step_id in declared:
+                raise VintageError(
+                    f"step id {step_id!r} is declared twice in the {DECLARATION_PATH} "
+                    f"declaration {label_suffix} (again in {path})"
+                )
+            declared[step_id] = step
+    return declared
+
+
+def _aggregate_step_ids(contents: list[tuple[str, str]], label_suffix: str) -> set[str]:
+    """Merge step ids across declaration sources, failing on a duplicate id."""
+    step_ids: set[str] = set()
+    for path, content in contents:
+        ids = _declared_step_ids(content, f"{path} {label_suffix}")
+        overlap = step_ids & ids
+        if overlap:
+            duplicate = sorted(overlap)[0]
+            raise VintageError(
+                f"step id {duplicate!r} is declared twice in the {DECLARATION_PATH} "
+                f"declaration {label_suffix} (again in {path})"
+            )
+        step_ids |= ids
+    return step_ids
 
 
 def _declared_step_bodies_at(commit: str) -> dict[str, DeclaredStep]:
     cached = _DECLARATION_STEPS_AT.get(commit)
     if cached is None:
-        cached = _declared_step_bodies(
-            _file_at_commit(commit, DECLARATION_PATH),
-            f"at {commit[:12]}",
-        )
+        cached = _aggregate_step_bodies(_declaration_contents_at(commit), f"at {commit[:12]}")
         _DECLARATION_STEPS_AT[commit] = cached
     return cached
 
 
 def _index_declared_step_bodies() -> dict[str, DeclaredStep]:
-    return _declared_step_bodies(_file_in_index(DECLARATION_PATH), "in the index")
+    return _aggregate_step_bodies(_declaration_contents_in_index(), "in the index")
 
 
 def _new_declaration_step_ids(commit: str) -> set[str]:
@@ -485,31 +515,21 @@ def _declared_step_ids_at(commit: str) -> set[str]:
     cached = _DECLARED_STEP_IDS_AT.get(commit)
     if cached is None:
         cached = frozenset(
-            _declared_step_ids(
-                _file_at_commit(commit, DECLARATION_PATH),
-                f"at {commit[:12]}",
-            )
+            _aggregate_step_ids(_declaration_contents_at(commit), f"at {commit[:12]}")
         )
         _DECLARED_STEP_IDS_AT[commit] = cached
     return set(cached)
 
 
 def _index_declared_step_ids() -> set[str]:
-    result = subprocess.run(
-        ["git", "show", f":{DECLARATION_PATH}"],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
-    if result.returncode != 0:
-        return set()
-    return _declared_step_ids(result.stdout, "in the index")
+    return _aggregate_step_ids(_declaration_contents_in_index(), "in the index")
 
 
 def _declares_vintage(commit: str, paths: tuple[str, ...]) -> bool:
     """Return True when the commit edits the declaration without deleting it."""
-    return DECLARATION_PATH in paths and _path_exists_at(commit, DECLARATION_PATH)
+    if not _any_declaration_path(paths):
+        return False
+    return _path_exists_at(commit, DECLARATION_PATH)
 
 
 def _historical_step_ids(commit: str) -> set[str]:
@@ -530,6 +550,7 @@ def _historical_step_ids(commit: str) -> set[str]:
             commit,
             "--",
             DECLARATION_PATH,
+            DECLARATION_RELEASES_PATH,
         )
         step_ids: set[str] = set()
         for sha in output.splitlines():
@@ -732,27 +753,3 @@ def _merge_declaration_id_collision(commit: str, parents: tuple[str, ...]) -> se
         historical |= _historical_step_ids(parent)
         foreign |= set(_foreign_declared_step_ids(parent, DECLARATION_PATH))
     return (_declared_step_ids_at(commit) - historical) & foreign
-
-
-def _report(violations: tuple[Violation, ...]) -> None:
-    print(
-        "ERROR: [PROJECT_CONTRACT_VINTAGE] generated-project contract changes "
-        "without a new adoption step id:",
-        file=sys.stderr,
-    )
-    for violation in violations:
-        reason = f" ({violation.reason})" if violation.reason else ""
-        print(
-            f"  {violation.commit[:12]} {violation.subject}{reason}",
-            file=sys.stderr,
-        )
-        for path in violation.paths:
-            print(f"    {path}", file=sys.stderr)
-    print(
-        f"\nDeclare the change in {DECLARATION_PATH} under a new adoption step id "
-        "in the same commit, give the changed module manifest step a new id, or "
-        "bind a shipped-module runtime change to its embedded module evidence "
-        "(see an existing manual step with a content-check target under "
-        "modules/<module>/ for an example).",
-        file=sys.stderr,
-    )

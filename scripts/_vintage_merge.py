@@ -15,6 +15,7 @@ from _vintage_classes import (
     _step_class_violations,
     region_changes_confined,
 )
+from _vintage_declaration import DECLARATION_PATH, _any_declaration_path
 from _vintage_emission import (
     TEMPLATE_ROOT,
     _generator_paths,
@@ -32,7 +33,6 @@ from _vintage_git import (
 )
 from _vintage_identity import _merge_commit_identity_violations
 from _vintage_manifest import (
-    DECLARATION_PATH,
     Violation,
     _declared_step_bodies_at,
     _is_module_manifest_path,
@@ -107,7 +107,7 @@ def _merge_collision_violation(
     pre_baseline: bool,
 ) -> Violation | None:
     """Return the id-collision violation for one merge resolution."""
-    if pre_baseline or DECLARATION_PATH not in resolution_paths:
+    if pre_baseline or not _any_declaration_path(resolution_paths):
         return None
     if not _merge_declaration_id_collision(commit, parents):
         return None
@@ -150,7 +150,7 @@ def _merge_step_class_violations(
     runtime_adoption_checked: bool,
 ) -> list[Violation]:
     """Return step-class violations for one merge resolution."""
-    if not step_classes_checked or DECLARATION_PATH not in resolution_paths:
+    if not step_classes_checked or not _any_declaration_path(resolution_paths):
         return []
     return _step_class_violations(
         commit=commit,

@@ -17,6 +17,38 @@ from quickscale_core.manifest.schema import ContentCheckTarget, ContractContentC
 
 _SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
+#: Keys one content-check target may declare (`requires_modules` is read at
+#: check level; a per-target spelling is tolerated and ignored, as before).
+_TARGET_KEYS = frozenset(
+    {
+        "contains",
+        "contains_any",
+        "logging_handlers_require_filter",
+        "manifest_dependency",
+        "manifest_enabled_setting",
+        "optional",
+        "path",
+        "python_ast_contains",
+        "requires_modules",
+        "sha256",
+        "toml_dependency",
+        "toml_lockstep_dependency",
+        "yaml_equals",
+        "yaml_path",
+    }
+)
+#: Keys one whole content check may declare.
+_CHECK_KEYS = _TARGET_KEYS | {"targets"}
+
+
+def _refuse_unknown_keys(
+    raw: dict[str, Any], allowed: frozenset[str], label: str
+) -> None:
+    """Refuse keys outside the check vocabulary instead of dropping them."""
+    unknown = sorted(str(key) for key in raw if key not in allowed)
+    if unknown:
+        raise ManifestError(f"'{label}' declares unknown keys: {', '.join(unknown)}")
+
 
 def _declared_mode_problem(raw_target: dict[str, Any], label: str) -> str | None:
     """Return why the target does not declare exactly one check mode."""
@@ -145,6 +177,7 @@ def _parse_contract_content_target(raw_target: Any, label: str) -> ContentCheckT
     """Parse one content/hash check target, refusing an ambiguous shape."""
     if not isinstance(raw_target, dict):
         raise ManifestError(f"'{label}' must be a mapping")
+    _refuse_unknown_keys(raw_target, _TARGET_KEYS, label)
 
     path = raw_target.get("path")
     if not isinstance(path, str) or not path:
@@ -200,6 +233,7 @@ def _parse_contract_content_check(
         return None
     if not isinstance(raw_check, dict):
         raise ManifestError(f"'{label}.content_check' must be a mapping")
+    _refuse_unknown_keys(raw_check, _CHECK_KEYS, f"{label}.content_check")
 
     requires_modules = raw_check.get("requires_modules", [])
     if not isinstance(requires_modules, list) or any(

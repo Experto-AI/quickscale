@@ -34,10 +34,10 @@ is the import, call or tag invocation the check asserts, so the
 report is an inventory for retiring steps, not a gate. Paired
 import/use is per-target name evidence: a check that also asserts
 unrelated policy text beside an imported name counts as a seam, a
-known heuristic limit no shipped target hits. The CLI first
-validates the declaration through ``load_project_contract_vintage``,
-the loader that owns the declaration schema, then classifies the
-parsed steps.
+known heuristic limit no shipped target hits. The CLI classifies the
+loader's ordered steps from ``load_project_contract_vintage`` — the
+loader that owns the declaration schema and the resolved supersession
+version keys — without reparsing the declaration files itself.
 
 Exit codes: 0 — the report was printed; 2 — the declaration was
 unreadable or malformed.
@@ -432,7 +432,10 @@ def _validate_supersedes_list(step_id: str, raw_step: dict[str, Any]) -> None:
     Validate one step's ``supersedes`` list shape.
 
     A present ``supersedes`` is a non-empty list of distinct non-empty
-    ids, none naming the step itself (the loader's list rule).
+    entries (the loader's list rule).  Whether an entry names the step
+    itself is decided only after resolution in the graph validator: an
+    authored spelling may match the step's own bare id while resolving
+    by exact version key to a different step.
     """
     if "supersedes" not in raw_step:
         return
@@ -443,9 +446,39 @@ def _validate_supersedes_list(step_id: str, raw_step: dict[str, Any]) -> None:
     for entry in replaced:
         if not isinstance(entry, str) or not entry or entry in seen_replaced:
             raise ValueError(f"contract step {step_id} declares malformed supersedes")
-        if entry == step_id:
-            raise ValueError(f"contract step {step_id} cannot supersede itself")
         seen_replaced.add(entry)
+
+
+def _authored_version_keys(steps: list[dict[str, Any]]) -> dict[str, str]:
+    """
+    Return the authored ``<minimum>/<id>`` version key of each step by key.
+
+    Keys keep the authored minimum spelling (a leading-zero component such
+    as ``0.090.0`` stays ``0.090.0``); reconstructing them from parsed
+    version tuples would invent spellings the loader never resolved.
+    """
+    keys: dict[str, str] = {}
+    for step in steps:
+        step_id, _step_class = _step_identity(step)
+        keys[f"{step.get('minimum')}/{step_id}"] = step_id
+    return keys
+
+
+def _resolve_superseded_entry(
+    entry: str,
+    minimums: dict[str, tuple[int, ...]],
+    version_keys: dict[str, str],
+) -> str | None:
+    """
+    Return the bare step id one ``supersedes`` entry names, or None.
+
+    An entry resolves first by exact version key ``<release>/<name>``,
+    then by a bare legacy id, mirroring the loader's authored-spelling
+    resolution for the split layout.
+    """
+    if entry in version_keys:
+        return version_keys[entry]
+    return entry if entry in minimums else None
 
 
 def _validate_supersession_graph(
@@ -459,12 +492,18 @@ def _validate_supersession_graph(
     (the loader's graph rule).
     """
     superseded_by: dict[str, str] = {}
+    version_keys = _authored_version_keys(raw_steps)
     for raw_step in raw_steps:
         step_id, _step_class = _step_identity(raw_step)
-        for target_id in raw_step.get("supersedes") or ():
-            if target_id not in minimums:
-                raise ValueError(f"contract step {step_id} supersedes unknown step {target_id}")
+        for entry in raw_step.get("supersedes") or ():
+            target_id = _resolve_superseded_entry(str(entry), minimums, version_keys)
+            if target_id is None:
+                raise ValueError(f"contract step {step_id} supersedes unknown step {entry}")
+            if target_id == step_id:
+                raise ValueError(f"contract step {step_id} cannot supersede itself")
             if target_id in superseded_by:
+                if superseded_by[target_id] == step_id:
+                    raise ValueError(f"contract step {step_id} declares malformed supersedes")
                 raise ValueError(f"contract step {target_id} is superseded by two steps")
             if minimums[step_id] < minimums[target_id]:
                 raise ValueError(f"contract step {step_id} supersedes {target_id} too early")
@@ -502,15 +541,61 @@ def _validate_step_entries(raw_steps: list[Any]) -> None:
 
 def _superseded_ids(steps: list[dict[str, Any]], floor: tuple[int, ...]) -> set[str]:
     """Return ids superseded by an active step at or after the floor."""
+    minimums: dict[str, tuple[int, ...]] = {}
+    for step in steps:
+        step_id, _step_class = _step_identity(step)
+        minimums[step_id] = _version_tuple(step.get("minimum"), "minimum")
     superseded: set[str] = set()
+    version_keys = _authored_version_keys(steps)
     for step in steps:
         if _version_tuple(step.get("minimum"), "minimum") < floor:
             continue
         replaced = step.get("supersedes") or ()
         if isinstance(replaced, str):
             replaced = (replaced,)
-        superseded.update(str(step_id) for step_id in replaced)
+        for entry in replaced:
+            resolved = _resolve_superseded_entry(str(entry), minimums, version_keys)
+            if resolved is not None:
+                superseded.add(resolved)
     return superseded
+
+
+def _zone_report(
+    entries: list[dict[str, Any]],
+    floor: str,
+    excluded_keys: set[str],
+    entry_keys: list[str],
+) -> ZoneReport:
+    """
+    Return the zone report for already-resolved step entries.
+
+    ``excluded_keys`` and ``entry_keys`` are version keys in the caller's
+    own resolution space (authored keys for raw dicts, loaded keys for
+    loader steps); this builder performs no supersession resolution.
+    """
+    floor_tuple = _version_tuple(floor, "direct_upgrade_floor")
+    classifier = _Classifier()
+    zones: list[StepZone] = []
+    policy: list[PolicyTarget] = []
+    seen_policy: set[tuple[str, str, str]] = set()
+    seen_ids: set[str] = set()
+    for step, entry_key in zip(entries, entry_keys, strict=True):
+        step_id, _step_class = _step_identity(step)
+        if step_id in seen_ids:
+            raise ValueError(f"contract declaration duplicates step id: {step_id}")
+        seen_ids.add(step_id)
+        if _version_tuple(step.get("minimum"), "minimum") < floor_tuple:
+            continue
+        if entry_key in excluded_keys:
+            continue
+        zone, step_policy = classifier.classify_step(step)
+        zones.append(zone)
+        for entry in step_policy:
+            key = (entry.step_id, entry.path, entry.retiring_seam)
+            if key not in seen_policy:
+                seen_policy.add(key)
+                policy.append(entry)
+    return ZoneReport(floor, len(entries), len(excluded_keys), tuple(zones), tuple(policy))
 
 
 def classify_steps(data: Any) -> ZoneReport:
@@ -524,30 +609,10 @@ def classify_steps(data: Any) -> ZoneReport:
         raise ValueError("'steps' must be a non-empty list in the contract declaration")
     _validate_step_entries(raw_steps)
     superseded = _superseded_ids(raw_steps, floor_tuple)
-    classifier = _Classifier()
-    zones: list[StepZone] = []
-    policy: list[PolicyTarget] = []
-    seen_policy: set[tuple[str, str, str]] = set()
-    seen_ids: set[str] = set()
-    for step in raw_steps:
-        if not isinstance(step, dict):
-            raise ValueError(f"contract step is not a mapping: {step!r}")
-        step_id, _step_class = _step_identity(step)
-        if step_id in seen_ids:
-            raise ValueError(f"contract declaration duplicates step id: {step_id}")
-        seen_ids.add(step_id)
-        if _version_tuple(step.get("minimum"), "minimum") < floor_tuple:
-            continue
-        if step_id in superseded:
-            continue
-        zone, step_policy = classifier.classify_step(step)
-        zones.append(zone)
-        for entry in step_policy:
-            key = (entry.step_id, entry.path, entry.retiring_seam)
-            if key not in seen_policy:
-                seen_policy.add(key)
-                policy.append(entry)
-    return ZoneReport(floor, len(raw_steps), len(superseded), tuple(zones), tuple(policy))
+    minimum_by_id = {_step_identity(step)[0]: str(step.get("minimum")) for step in raw_steps}
+    excluded_keys = {f"{minimum_by_id[step_id]}/{step_id}" for step_id in superseded}
+    entry_keys = [f"{step.get('minimum')}/{_step_identity(step)[0]}" for step in raw_steps]
+    return _zone_report(raw_steps, floor, excluded_keys, entry_keys)
 
 
 def format_report(report: ZoneReport) -> str:
@@ -622,6 +687,96 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+_TARGET_SCALAR_FIELDS = (
+    "contains",
+    "sha256",
+    "logging_handlers_require_filter",
+    "manifest_enabled_setting",
+    "manifest_dependency",
+    "python_ast_contains",
+    "toml_dependency",
+    "toml_lockstep_dependency",
+    "yaml_path",
+    "yaml_equals",
+)
+
+
+def _loader_content_check(check: Any) -> dict[str, Any] | None:
+    """Return one loader content check as the raw target mapping classification reads."""
+    if check is None:
+        return None
+    targets: list[dict[str, Any]] = []
+    for target in check.targets:
+        entry: dict[str, Any] = {"path": target.path}
+        if target.contains_any is not None:
+            entry["contains_any"] = list(target.contains_any)
+        for field in _TARGET_SCALAR_FIELDS:
+            value = getattr(target, field, None)
+            if value is not None:
+                entry[field] = value
+        if target.optional:
+            entry["optional"] = True
+        targets.append(entry)
+    result: dict[str, Any] = {}
+    if targets:
+        result["targets"] = targets
+    if check.requires_modules:
+        result["requires_modules"] = list(check.requires_modules)
+    return result
+
+
+def _loader_step_dict(step: Any) -> dict[str, Any]:
+    """
+    Return one loader step as a raw step mapping for classification.
+
+    Supersession travels as the loader's resolved ``supersedes_version_keys``
+    so classification never re-resolves authored spellings itself.
+    """
+    entry: dict[str, Any] = {
+        "id": step.id,
+        "class": step.step_class,
+        "minimum": step.minimum,
+        "title": step.title,
+        "adoption_steps": list(step.manual_adoption_steps),
+    }
+    check = _loader_content_check(step.content_check)
+    if check is not None:
+        entry["content_check"] = check
+    if step.package_minimum:
+        entry["package_minimum"] = step.package_minimum
+    supersedes = step.supersedes_version_keys or step.supersedes
+    if supersedes:
+        entry["supersedes"] = list(supersedes)
+    return entry
+
+
+def classify_vintage(vintage: Any) -> ZoneReport:
+    """
+    Classify every active step of one loader-parsed declaration.
+
+    Retirement derives directly from the loader's resolved data — each
+    step's ``version_key`` against the active steps'
+    ``supersedes_version_keys`` — with no re-resolution and no key
+    reconstruction on this path; raw-dict validation stays separate in
+    :func:`classify_steps`.
+    """
+    floor = str(vintage.direct_upgrade_floor)
+    floor_tuple = _version_tuple(floor, "direct_upgrade_floor")
+    entries = [_loader_step_dict(step) for step in vintage.steps]
+    entry_keys: list[str] = []
+    for step in vintage.steps:
+        if not step.version_key:
+            raise ValueError(f"loader step {step.id!r} carries no version_key")
+        entry_keys.append(step.version_key)
+    excluded_keys = {
+        key
+        for step in vintage.steps
+        if _version_tuple(step.minimum, "minimum") >= floor_tuple
+        for key in step.supersedes_version_keys
+    }
+    return _zone_report(entries, floor, excluded_keys, entry_keys)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Print the ownership-zone classification for one declaration."""
     args = _parse_args(argv)
@@ -629,9 +784,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         from quickscale_core.manifest.loader import load_project_contract_vintage
 
-        load_project_contract_vintage(contract_path)
-        data = yaml.safe_load(contract_path.read_text(encoding="utf-8"))
-        report = classify_steps(data)
+        vintage = load_project_contract_vintage(contract_path)
+        report = classify_vintage(vintage)
     except (OSError, ValueError, yaml.YAMLError, ManifestError) as error:
         lines = [line.strip() for line in str(error).splitlines() if line.strip()]
         message = lines[0] if lines else type(error).__name__

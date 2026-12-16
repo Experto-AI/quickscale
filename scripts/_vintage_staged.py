@@ -21,6 +21,11 @@ from _vintage_classes import (
     _step_class_violations,
     region_changes_confined,
 )
+from _vintage_declaration import (
+    DECLARATION_PATH,
+    _any_declaration_path,
+    _declaration_exists_in_index,
+)
 from _vintage_emission import (
     TEMPLATE_ROOT,
     _emitted_in_revisions,
@@ -42,7 +47,6 @@ from _vintage_identity import (
     _staged_identity_violations,
 )
 from _vintage_manifest import (
-    DECLARATION_PATH,
     Violation,
     _foreign_declared_step_ids,
     _historical_manifest_ids,
@@ -102,7 +106,7 @@ def _staged_merge_contract_violations(
     """Return the missing-step violations for a staged merge's contract paths."""
     if not contract_paths:
         return []
-    if not _path_exists_in_index(DECLARATION_PATH):
+    if not _declaration_exists_in_index():
         return [
             Violation(
                 "index",
@@ -128,7 +132,7 @@ def _staged_collision_violation(
     resolution_paths: tuple[str, ...], revisions: tuple[str, ...]
 ) -> Violation | None:
     """Return a staged declaration id collision, or ``None``."""
-    if DECLARATION_PATH not in resolution_paths or not _path_exists_in_index(DECLARATION_PATH):
+    if not _any_declaration_path(resolution_paths) or not _declaration_exists_in_index():
         return None
     historical = set()
     foreign = set(_index_declared_module_ids())
@@ -244,8 +248,8 @@ def _staged_contract_path_violations(
     """Return the staged contract-path violations for an ordinary change."""
     if not contract_paths:
         return []
-    if DECLARATION_PATH in paths:
-        if not _path_exists_in_index(DECLARATION_PATH):
+    if _any_declaration_path(paths):
+        if not _declaration_exists_in_index():
             return [
                 Violation(
                     "index",
@@ -302,7 +306,7 @@ def _staged_merge_violations(
     violations.extend(_staged_manifest_resolution_violations(resolution_paths, revisions))
     violations.extend(
         _staged_class_violations(
-            declaration_changed=DECLARATION_PATH in resolution_paths,
+            declaration_changed=_any_declaration_path(resolution_paths),
             step_classes_checked=step_classes_checked,
             template_paths=template_paths,
             runtime_paths=runtime_paths,
@@ -338,7 +342,7 @@ def _staged_ordinary_violations(
     violations.extend(_staged_manifest_resolution_violations(paths, revisions))
     violations.extend(
         _staged_class_violations(
-            declaration_changed=DECLARATION_PATH in paths,
+            declaration_changed=_any_declaration_path(paths),
             step_classes_checked=step_classes_checked,
             template_paths=template_paths,
             runtime_paths=runtime_paths,

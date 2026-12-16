@@ -23,8 +23,9 @@ onward, so a release pull request carrying historical runtime changes still
 passes under the rule those commits were reviewed against.
 
 Every non-merge commit in the selected range that changes a watched template or
-public runtime module must also change the project contract declaration
-``quickscale_core/src/quickscale_core/data/project_contract.yml`` and declare a
+public runtime module must also change the project contract declaration — the
+``quickscale_core/src/quickscale_core/data/project_contract.yml`` index or one
+of its append-only ``data/contract_steps/<release>.yml`` files — and declare a
 step id the parent did not declare, so a contract change can never ship without
 a fresh adoption step (editing existing prose, or the declaration alone, would
 leave already-adopted projects passing enforcement).  A commit that changes the
@@ -37,10 +38,10 @@ the changed step a new id: the same id with changed text (or a removed id) is a
 violation, while a fresh id is a new identity.  Module manifests are the
 authoritative source manifests, ``quickscale_modules/<name>/module.yml``, and
 their bundled snapshots under ``quickscale_core/src/.../data/manifests/``.  A
-new id must also be unused by every other declaration: adopted ids share one
-namespace in applied state, so a colliding id would let a project that adopted
-the other step pass the new text.  Merge resolutions are compared against
-every parent.
+new legacy id must also be unused by every other declaration while legacy ids
+stay readable aliases in applied state, so a colliding legacy id would let a
+project that adopted the other step pass the new text.  Merge resolutions are
+compared against every parent.
 
 The step-class rule also classifies each new step.  A changed emitted template is mapped to
 the generated destination it produces, and the destination decides the
@@ -102,11 +103,12 @@ Exit codes:
 """
 
 # The implementation lives in private ``_vintage_*`` siblings:
+# ``_vintage_declaration`` (declaration paths, split-layout sources, and the failure report),
 # ``_vintage_git`` (git plumbing, ref selection, and ancestry),
 # ``_vintage_emission`` (the emission mapping, watched-template, and runtime
 # derivations), ``_vintage_identity`` (the per-step identity digests, boundary,
 # and violations), ``_vintage_manifest`` (manifest vintages, declaration ids,
-# the manifest identity rules, and the report), ``_vintage_merge`` (the
+# the manifest identity rules), ``_vintage_merge`` (the
 # merge-resolution walkers), and ``_vintage_staged`` (the staged-index
 # walkers).  This module owns the CLI and the ordinary-commit walker, and
 # re-exports the pre-split surface for unchanged import paths, so a test's
@@ -149,6 +151,24 @@ from _vintage_classes import (
 )
 from _vintage_classes import (
     region_changes_confined as region_changes_confined,
+)
+from _vintage_declaration import (
+    DECLARATION_PATH as DECLARATION_PATH,
+)
+from _vintage_declaration import (
+    DECLARATION_RELEASES_PATH as DECLARATION_RELEASES_PATH,
+)
+from _vintage_declaration import (
+    _any_declaration_path as _any_declaration_path,
+)
+from _vintage_declaration import (
+    _declaration_exists_in_index as _declaration_exists_in_index,
+)
+from _vintage_declaration import (
+    _is_declaration_path as _is_declaration_path,
+)
+from _vintage_declaration import (
+    _report as _report,
 )
 from _vintage_emission import (
     _EMIT_SOURCES_SNIPPET as _EMIT_SOURCES_SNIPPET,
@@ -304,9 +324,6 @@ from _vintage_manifest import (
     _MODULE_DECLARED_IDS_AT as _MODULE_DECLARED_IDS_AT,
 )
 from _vintage_manifest import (
-    DECLARATION_PATH as DECLARATION_PATH,
-)
-from _vintage_manifest import (
     MODULE_MANIFEST_FILENAME as MODULE_MANIFEST_FILENAME,
 )
 from _vintage_manifest import (
@@ -394,9 +411,6 @@ from _vintage_manifest import (
     _new_declaration_step_ids as _new_declaration_step_ids,
 )
 from _vintage_manifest import (
-    _report as _report,
-)
-from _vintage_manifest import (
     _runtime_watch_introduction as _runtime_watch_introduction,
 )
 from _vintage_manifest import (
@@ -436,6 +450,7 @@ from _vintage_staged import (
 #: deliberately not part of the wildcard surface.
 __all__ = [
     "DECLARATION_PATH",
+    "DECLARATION_RELEASES_PATH",
     "GENERATOR_PACKAGE_ROOT",
     "MODULE_MANIFEST_FILENAME",
     "MODULE_MANIFEST_ROOTS",
@@ -484,7 +499,7 @@ def _declaration_collision_violation(
     commit: str, paths: tuple[str, ...], pre_baseline: bool
 ) -> Violation | None:
     """Return the id-collision violation for a commit that edits the declaration."""
-    if pre_baseline or DECLARATION_PATH not in paths:
+    if pre_baseline or not _any_declaration_path(paths):
         return None
     if not _declaration_id_collision(commit):
         return None
@@ -586,7 +601,7 @@ def _ordinary_commit_violations(
     if collision_violation is not None:
         violations.append(collision_violation)
     violations.extend(_manifest_path_violations(commit, paths, pre_baseline))
-    if step_classes_checked and DECLARATION_PATH in paths:
+    if step_classes_checked and _any_declaration_path(paths):
         violations.extend(
             _step_class_violations(
                 commit=commit,

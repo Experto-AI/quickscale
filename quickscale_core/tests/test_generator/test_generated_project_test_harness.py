@@ -7,10 +7,10 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 from jinja2 import Environment, FileSystemLoader
-import yaml
 
 import quickscale_core
 from quickscale_core.generator.runtime_database import runtime_db_template_context
+from quickscale_core.manifest.loader import load_project_contract_vintage
 from quickscale_core.generator.runtime_pins import (
     DJANGO_CI_MATRIX_VERSION,
     DJANGO_CONSTRAINT,
@@ -234,12 +234,11 @@ def test_generated_lighthouse_lane_uses_median_public_page_budgets() -> None:
 
 def test_lighthouse_adoption_step_names_every_generated_lane_file() -> None:
     """An existing project's adoption instructions list every lane file it copies."""
-    core_dir = Path(quickscale_core.__file__).resolve().parent
-    contract = yaml.safe_load(
-        (core_dir / "data" / "project_contract.yml").read_text(encoding="utf-8")
+    declaration = load_project_contract_vintage()
+    steps = {step.id: step for step in declaration.steps}
+    adoption = "\n".join(
+        steps["sa401b-generated-lighthouse-budgets"].manual_adoption_steps
     )
-    steps = {step["id"]: step for step in contract["steps"]}
-    adoption = "\n".join(steps["sa401b-generated-lighthouse-budgets"]["adoption_steps"])
 
     for path in (
         ".github/workflows/ci.yml",

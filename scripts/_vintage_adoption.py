@@ -13,6 +13,7 @@ defining sibling, never through the facade (decisions.md, Split-Facade Seams).
 from __future__ import annotations
 
 import yaml
+from _vintage_declaration import DECLARATION_PATH
 from _vintage_git import (
     VintageError,
     _file_at_commit,
@@ -20,7 +21,6 @@ from _vintage_git import (
     _git,
     _is_ancestor,
 )
-from _vintage_manifest import DECLARATION_PATH
 
 #: Declaration key that activates the runtime-adoption clause.
 RUNTIME_ADOPTION_FIELD = "runtime_adoption_since"
