@@ -90,6 +90,42 @@ def test_disabled_notifications_retain_email_settings() -> None:
     assert "ANYMAIL" not in spec.settings
 
 
+def test_disabled_placeholder_sender_profile_emits_no_anymail() -> None:
+    """The placeholder sender the manifest excludes for live delivery gates retention."""
+    spec = _notifications_manifest_adapter(
+        {
+            "enabled": False,
+            "sender_name": "Ops Alerts",
+            "sender_email": "noreply@example.com",
+            "resend_domain": "mg.example.com",
+            "resend_api_key_env_var": "OPS_RESEND_API_KEY",
+        }
+    )
+
+    assert spec.settings["EMAIL_BACKEND"] == (
+        "django.core.mail.backends.console.EmailBackend"
+    )
+    assert "ANYMAIL" not in spec.settings
+
+
+def test_disabled_blank_api_key_reference_emits_no_anymail() -> None:
+    """A blank API-key reference the manifest requires for live delivery gates retention."""
+    spec = _notifications_manifest_adapter(
+        {
+            "enabled": False,
+            "sender_name": "Ops Alerts",
+            "sender_email": "ops@example.com",
+            "resend_domain": "mg.example.com",
+            "resend_api_key_env_var": "",
+        }
+    )
+
+    assert spec.settings["EMAIL_BACKEND"] == (
+        "django.core.mail.backends.console.EmailBackend"
+    )
+    assert "ANYMAIL" not in spec.settings
+
+
 _CONFIGURED_LIVE_PROFILE: dict[str, Any] = {
     "provider": "resend",
     "sender_name": "Ops Alerts",
@@ -108,8 +144,8 @@ def test_configured_live_profile_off_surface_is_characterized() -> None:
     """Pin the configured live profile's off surface, key by key and value by value.
 
     The complete projection must be present in both states. The switch and
-    backend values differ; the missing off-state ``ANYMAIL`` map is the
-    retention gap, separate from the console backend selection.
+    backend values differ; the configured ``ANYMAIL`` map is retained in
+    both states, separate from the console backend selection.
     """
     on = _notifications_manifest_adapter({**_CONFIGURED_LIVE_PROFILE, "enabled": True})
     off = _notifications_manifest_adapter(
@@ -154,7 +190,11 @@ def test_configured_live_profile_off_surface_is_characterized() -> None:
         **retained,
         "QS_NOTIFICATIONS_ENABLED": False,
         "EMAIL_BACKEND": "django.core.mail.backends.console.EmailBackend",
-        # No ANYMAIL: this pins the current loss, not the desired retention.
+        "ANYMAIL": {
+            "RESEND_API_KEY": "__QS_ENV__:OPS_RESEND_API_KEY",
+            "WEBHOOK_SECRET": "__QS_ENV__:OPS_RESEND_WEBHOOK",
+            "RESEND_SENDER_DOMAIN": "mg.example.com",
+        },
     }
 
 
