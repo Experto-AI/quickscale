@@ -516,6 +516,407 @@ def test_prune_retry_reconciles_snapshot_tombstone_split_from_its_artifact(
 
 
 @pytest.mark.django_db(transaction=True)
+def test_prune_attempt_failed_sole_usable_dump_survives_retention(
+    superuser: Any,
+    tmp_path: Path,
+) -> None:
+    """A gate-closed restore attempt never makes an intact dump prunable."""
+    base_now = datetime.now(timezone.utc)
+    usable_path = tmp_path / "attempt-failed-usable.dump"
+    usable_path.write_bytes(b"attempt failed usable dump")
+    usable = BackupArtifact.objects.create(
+        filename=usable_path.name,
+        local_path=str(usable_path),
+        checksum_sha256=hashlib.sha256(usable_path.read_bytes()).hexdigest(),
+        size_bytes=usable_path.stat().st_size,
+        backup_format="pg_dump_custom",
+        database_engine="django.db.backends.postgresql",
+        database_name="quickscale_test",
+        metadata_json={},
+        initiated_by=superuser,
+        status=BackupArtifact.Status.VALIDATED,
+    )
+    BackupArtifact.objects.filter(pk=usable.pk).update(
+        created_at=base_now - timedelta(days=40),
+        validated_at=base_now - timedelta(days=39),
+        updated_at=base_now - timedelta(days=35),
+        status=BackupArtifact.Status.FAILED,
+        restore_error="Restore gate is closed for production.",
+    )
+    usable_bytes = usable_path.read_bytes()
+    policy = build_policy_snapshot_from_settings()
+
+    deleted_count = prune_expired_backups(policy=policy, now=base_now)
+
+    assert deleted_count == 0
+    usable.refresh_from_db()
+    assert usable.status == BackupArtifact.Status.FAILED
+    assert usable.deleted_at is None
+    assert usable_path.read_bytes() == usable_bytes
+    assert (
+        hashlib.sha256(usable_path.read_bytes()).hexdigest() == usable.checksum_sha256
+    )
+
+
+@pytest.mark.django_db(transaction=True)
+def test_prune_failed_dump_with_matching_checksum_survives_retention(
+    superuser: Any,
+    tmp_path: Path,
+) -> None:
+    """Validation metadata recorded without winning the status write is not proof."""
+    base_now = datetime.now(timezone.utc)
+    usable_path = tmp_path / "lost-cas-usable.dump"
+    usable_path.write_bytes(b"lost cas usable dump")
+    usable = BackupArtifact.objects.create(
+        filename=usable_path.name,
+        local_path=str(usable_path),
+        checksum_sha256=hashlib.sha256(usable_path.read_bytes()).hexdigest(),
+        size_bytes=usable_path.stat().st_size,
+        backup_format="pg_dump_custom",
+        database_engine="django.db.backends.postgresql",
+        database_name="quickscale_test",
+        metadata_json={},
+        initiated_by=superuser,
+        status=BackupArtifact.Status.VALIDATED,
+    )
+    BackupArtifact.objects.filter(pk=usable.pk).update(
+        created_at=base_now - timedelta(days=40),
+        validated_at=base_now - timedelta(days=35),
+        updated_at=base_now - timedelta(days=35),
+        status=BackupArtifact.Status.FAILED,
+        restore_error="Restore gate is closed for production.",
+        validation_notes="validated",
+    )
+    usable_bytes = usable_path.read_bytes()
+    policy = build_policy_snapshot_from_settings()
+
+    deleted_count = prune_expired_backups(policy=policy, now=base_now)
+
+    assert deleted_count == 0
+    usable.refresh_from_db()
+    assert usable.status == BackupArtifact.Status.FAILED
+    assert usable.deleted_at is None
+    assert usable_path.read_bytes() == usable_bytes
+    assert (
+        hashlib.sha256(usable_path.read_bytes()).hexdigest() == usable.checksum_sha256
+    )
+
+
+@pytest.mark.django_db(transaction=True)
+def test_prune_failed_remote_only_dump_survives_retention_without_remote_delete(
+    superuser: Any,
+) -> None:
+    """A local-only validation outcome never condemns the last remote copy."""
+    base_now = datetime.now(timezone.utc)
+    remote_only = BackupArtifact.objects.create(
+        filename="sole-remote.dump",
+        local_path="",
+        remote_key="sole-remote-key",
+        checksum_sha256=hashlib.sha256(b"remote bytes").hexdigest(),
+        size_bytes=12,
+        backup_format="pg_dump_custom",
+        database_engine="django.db.backends.postgresql",
+        database_name="quickscale_test",
+        metadata_json={},
+        initiated_by=superuser,
+        status=BackupArtifact.Status.FAILED,
+    )
+    BackupArtifact.objects.filter(pk=remote_only.pk).update(
+        created_at=base_now - timedelta(days=40),
+        validated_at=base_now - timedelta(days=35),
+        updated_at=base_now - timedelta(days=35),
+        validation_notes="local dump is missing",
+    )
+    deleted_keys: list[str] = []
+
+    def recording_deleter(remote_key: str, _policy: Any) -> None:
+        deleted_keys.append(remote_key)
+
+    policy = build_policy_snapshot_from_settings()
+
+    deleted_count = prune_expired_backups(
+        policy=policy, now=base_now, remote_deleter=recording_deleter
+    )
+
+    assert deleted_count == 0
+    assert deleted_keys == []
+    remote_only.refresh_from_db()
+    assert remote_only.status == BackupArtifact.Status.FAILED
+    assert remote_only.deleted_at is None
+    assert remote_only.remote_key == "sole-remote-key"
+
+
+@pytest.mark.django_db(transaction=True)
+def test_prune_corrupt_local_copy_does_not_condemn_remote_copy(
+    superuser: Any,
+    tmp_path: Path,
+) -> None:
+    """A corrupt local copy never condemns the intact remote copy of the sole dump."""
+    base_now = datetime.now(timezone.utc)
+    local_path = tmp_path / "dual-copy.dump"
+    local_path.write_bytes(b"corrupt local bytes")
+    artifact = BackupArtifact.objects.create(
+        filename=local_path.name,
+        local_path=str(local_path),
+        remote_key="dual-copy-key",
+        checksum_sha256=hashlib.sha256(b"intact remote bytes").hexdigest(),
+        size_bytes=local_path.stat().st_size,
+        backup_format="pg_dump_custom",
+        database_engine="django.db.backends.postgresql",
+        database_name="quickscale_test",
+        metadata_json={},
+        initiated_by=superuser,
+        status=BackupArtifact.Status.FAILED,
+    )
+    BackupArtifact.objects.filter(pk=artifact.pk).update(
+        created_at=base_now - timedelta(days=40)
+    )
+    deleted_keys: list[str] = []
+
+    def recording_deleter(remote_key: str, _policy: Any) -> None:
+        deleted_keys.append(remote_key)
+
+    policy = build_policy_snapshot_from_settings()
+    deleted_count = prune_expired_backups(
+        policy=policy, now=base_now, remote_deleter=recording_deleter
+    )
+
+    assert deleted_count == 0
+    assert deleted_keys == []
+    artifact.refresh_from_db()
+    assert artifact.deleted_at is None
+    assert artifact.remote_key == "dual-copy-key"
+
+
+@pytest.mark.django_db(transaction=True)
+def test_prune_unverified_newer_dump_cannot_displace_verified_older_dump(
+    superuser: Any,
+    tmp_path: Path,
+) -> None:
+    """An unverified newer failed dump never displaces a verified older dump."""
+    base_now = datetime.now(timezone.utc)
+    usable_path = tmp_path / "verified-older.dump"
+    usable_path.write_bytes(b"verified older dump")
+    usable = BackupArtifact.objects.create(
+        filename=usable_path.name,
+        local_path=str(usable_path),
+        checksum_sha256=hashlib.sha256(usable_path.read_bytes()).hexdigest(),
+        size_bytes=usable_path.stat().st_size,
+        backup_format="pg_dump_custom",
+        database_engine="django.db.backends.postgresql",
+        database_name="quickscale_test",
+        metadata_json={},
+        initiated_by=superuser,
+        status=BackupArtifact.Status.VALIDATED,
+    )
+    BackupArtifact.objects.filter(pk=usable.pk).update(
+        created_at=base_now - timedelta(days=40)
+    )
+    newer_path = tmp_path / "unverified-newer.dump"
+    newer_path.write_bytes(b"unverified newer dump")
+    newer = BackupArtifact.objects.create(
+        filename=newer_path.name,
+        local_path=str(newer_path),
+        checksum_sha256=hashlib.sha256(b"different bytes").hexdigest(),
+        size_bytes=newer_path.stat().st_size,
+        backup_format="pg_dump_custom",
+        database_engine="django.db.backends.postgresql",
+        database_name="quickscale_test",
+        metadata_json={},
+        initiated_by=superuser,
+        status=BackupArtifact.Status.FAILED,
+    )
+    BackupArtifact.objects.filter(pk=newer.pk).update(
+        created_at=base_now - timedelta(days=35)
+    )
+    usable_bytes = usable_path.read_bytes()
+    newer_path.chmod(0o000)
+    policy = build_policy_snapshot_from_settings()
+    try:
+        deleted_count = prune_expired_backups(policy=policy, now=base_now)
+    finally:
+        if newer_path.exists():
+            newer_path.chmod(0o644)
+
+    assert deleted_count == 1
+    usable.refresh_from_db()
+    assert usable.status == BackupArtifact.Status.VALIDATED
+    assert usable.deleted_at is None
+    assert usable_path.read_bytes() == usable_bytes
+    newer.refresh_from_db()
+    assert newer.status == BackupArtifact.Status.DELETED
+    assert newer.deleted_at is not None
+
+
+@pytest.mark.django_db(transaction=True)
+def test_stale_reset_refuses_while_catalog_boundary_is_held(
+    superuser: Any,
+    tmp_path: Path,
+) -> None:
+    """The stale-reset writer contends on the same boundary as prune."""
+    import threading
+
+    from quickscale_core.dr_engine._lock import BackupLockError
+    from quickscale_core.runtime import catalog_maintenance_lease
+    from quickscale_modules_backups.services import reset_stale_restore
+
+    base_now = datetime.now(timezone.utc)
+    claimed_path = tmp_path / "claimed-sole.dump"
+    claimed_path.write_bytes(b"claimed sole dump")
+    artifact = BackupArtifact.objects.create(
+        filename=claimed_path.name,
+        local_path=str(claimed_path),
+        checksum_sha256=hashlib.sha256(claimed_path.read_bytes()).hexdigest(),
+        size_bytes=claimed_path.stat().st_size,
+        backup_format="pg_dump_custom",
+        database_engine="django.db.backends.postgresql",
+        database_name="quickscale_test",
+        metadata_json={},
+        initiated_by=superuser,
+        status=BackupArtifact.Status.RESTORING,
+        restore_started_at=base_now - timedelta(minutes=31),
+    )
+    failures: list[str] = []
+
+    def attempt_reset() -> None:
+        try:
+            reset_stale_restore(artifact)
+        except Exception as exc:  # noqa: BLE001 - recorded for assertion below
+            failures.append(type(exc).__name__)
+
+    with catalog_maintenance_lease():
+        worker = threading.Thread(target=attempt_reset)
+        worker.start()
+        worker.join(timeout=60)
+
+    assert failures == [BackupLockError.__name__]
+    artifact.refresh_from_db()
+    assert artifact.status == BackupArtifact.Status.RESTORING
+    assert claimed_path.read_bytes() == b"claimed sole dump"
+
+
+@pytest.mark.django_db(transaction=True)
+def test_prune_compensation_during_reads_cannot_delete_claimed_dump(
+    superuser: Any,
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    """Claim compensation between prune's reads can only exclude, never admit."""
+    from quickscale_core.dr_engine import _prune as engine_prune
+
+    base_now = datetime.now(timezone.utc)
+    claimed_path = tmp_path / "compensation-claimed.dump"
+    claimed_path.write_bytes(b"compensation claimed dump")
+    started_at = base_now - timedelta(minutes=5)
+    artifact = BackupArtifact.objects.create(
+        filename=claimed_path.name,
+        local_path=str(claimed_path),
+        checksum_sha256=hashlib.sha256(claimed_path.read_bytes()).hexdigest(),
+        size_bytes=claimed_path.stat().st_size,
+        backup_format="pg_dump_custom",
+        database_engine="django.db.backends.postgresql",
+        database_name="quickscale_test",
+        metadata_json={},
+        initiated_by=superuser,
+        status=BackupArtifact.Status.RESTORING,
+        restore_started_at=started_at,
+    )
+    BackupArtifact.objects.filter(pk=artifact.pk).update(
+        created_at=base_now - timedelta(days=40)
+    )
+    original_eligible = engine_prune._eligible_expired_artifacts
+
+    def eligible_after_compensation(*args: Any, **kwargs: Any) -> Any:
+        # A busy child's exact-claim rollback lands after retention was
+        # computed in the old read order; in prune's candidate-first
+        # order it lands before the candidate read, so the later
+        # retention computation still protects the now-validated dump.
+        BackupArtifact.objects.filter(
+            pk=artifact.pk,
+            status=BackupArtifact.Status.RESTORING,
+            restore_started_at=started_at,
+        ).update(status=BackupArtifact.Status.VALIDATED, restore_started_at=None)
+        return original_eligible(*args, **kwargs)
+
+    monkeypatch.setattr(
+        engine_prune, "_eligible_expired_artifacts", eligible_after_compensation
+    )
+    policy = build_policy_snapshot_from_settings()
+
+    deleted_count = prune_expired_backups(policy=policy, now=base_now)
+
+    assert deleted_count == 0
+    artifact.refresh_from_db()
+    assert artifact.status == BackupArtifact.Status.VALIDATED
+    assert artifact.deleted_at is None
+    assert claimed_path.read_bytes() == b"compensation claimed dump"
+
+
+@pytest.mark.django_db(transaction=True)
+def test_prune_failed_newer_unlinked_dump_cannot_displace_last_usable_dump(
+    superuser: Any,
+    tmp_path: Path,
+) -> None:
+    """A newer dump with a proved checksum mismatch never occupies retention."""
+    base_now = datetime.now(timezone.utc)
+    usable_path = tmp_path / "older-usable.dump"
+    usable_path.write_bytes(b"older usable dump")
+    usable = BackupArtifact.objects.create(
+        filename=usable_path.name,
+        local_path=str(usable_path),
+        checksum_sha256=hashlib.sha256(usable_path.read_bytes()).hexdigest(),
+        size_bytes=usable_path.stat().st_size,
+        backup_format="pg_dump_custom",
+        database_engine="django.db.backends.postgresql",
+        database_name="quickscale_test",
+        metadata_json={},
+        initiated_by=superuser,
+        status=BackupArtifact.Status.VALIDATED,
+    )
+    BackupArtifact.objects.filter(pk=usable.pk).update(
+        created_at=base_now - timedelta(days=40)
+    )
+    failed_path = tmp_path / "newer-failed.dump"
+    failed_path.write_bytes(b"newer failed dump")
+    failed = BackupArtifact.objects.create(
+        filename=failed_path.name,
+        local_path=str(failed_path),
+        checksum_sha256="0" * 64,
+        size_bytes=failed_path.stat().st_size,
+        backup_format="pg_dump_custom",
+        database_engine="django.db.backends.postgresql",
+        database_name="quickscale_test",
+        metadata_json={"remote_upload_error": "historical upload failure"},
+        initiated_by=superuser,
+        status=BackupArtifact.Status.FAILED,
+    )
+    BackupArtifact.objects.filter(pk=failed.pk).update(
+        created_at=base_now - timedelta(days=35),
+        validated_at=base_now - timedelta(days=35),
+        updated_at=base_now - timedelta(days=35),
+        validation_notes="checksum mismatch",
+        restore_error="Restore gate is closed for production.",
+    )
+    usable_bytes = usable_path.read_bytes()
+    policy = build_policy_snapshot_from_settings()
+
+    deleted_count = prune_expired_backups(policy=policy, now=base_now)
+
+    assert deleted_count == 1
+    usable.refresh_from_db()
+    assert usable.status == BackupArtifact.Status.VALIDATED
+    assert usable.deleted_at is None
+    assert usable_path.read_bytes() == usable_bytes
+    assert (
+        hashlib.sha256(usable_path.read_bytes()).hexdigest() == usable.checksum_sha256
+    )
+    failed.refresh_from_db()
+    assert failed.status == BackupArtifact.Status.DELETED
+    assert failed.deleted_at is not None
+    assert not failed_path.exists()
+
+
+@pytest.mark.django_db(transaction=True)
 def test_prune_retry_after_newer_removal_tombstones_split_and_keeps_surviving_dump(
     postgresql_backup_artifact: BackupArtifact,
     superuser: Any,

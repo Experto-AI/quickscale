@@ -696,11 +696,12 @@ steps:
   - id: backups-catalog-maintenance-runtime
     order: 243
     class: package
+    prose_only: true
     package_minimum: "0.91.0"
     minimum: "0.91.0"
     title: "Adopt the catalog-maintenance runtime boundary"
     adoption_steps:
-      - "Update the QuickScale dependency to this release: `quickscale_core.runtime` exports `catalog_maintenance_lease`, `restore_admission`, `storage_owner_boundary_lease`, `artifact_storage_owner_is_foreign` and `refuse_unprovable_storage_owner`, so prune, pin/unpin, restore-source use and artifact deletion share the one PostgreSQL advisory-lock boundary in the catalog database instead of per-operation leases. This is a package step: once the project's `quickscale-core` lockstep pin's floor is `>=0.91.0`, `quickscale apply`/`update` records it with no confirmation flag. The embedded backups module update is the manual step `backups-catalog-maintenance-boundary`."
+      - "Update the QuickScale dependency to this release: `quickscale_core.runtime` exports `catalog_maintenance_lease`, `restore_admission`, `storage_owner_boundary_lease`, `artifact_storage_owner_is_foreign` and `refuse_unprovable_storage_owner`, so prune, pin/unpin, restore-source use and artifact deletion share the one PostgreSQL advisory-lock boundary in the catalog database instead of per-operation leases. This is a package step: once the declared `quickscale-core` and `quickscale-ui` bounds, the resolved lock and the installed distributions all prove the effective lockstep pin at or above `0.91.0`, `quickscale apply`/`update` records it with no confirmation flag. The embedded backups module update is the manual step `backups-catalog-maintenance-boundary`."
 
   - id: backups-catalog-maintenance-boundary
     order: 241
@@ -773,8 +774,25 @@ steps:
       - "In `templates/base.html`, replace any hand-written analytics config block and its load line with the single kit shell tag line `{% qs_public_config %}` next to the `frontend/assets/analytics.js` script tag, exactly as a fresh generation emits it: while analytics is installed the tag renders the `quickscale-analytics` JSON block, and it renders nothing once analytics is removed, so no pre-removal deletion is needed. Replace the `frontend/src/analytics.ts` reader with the shipped one that parses that block, deleting `POSTHOG_DEFAULT_HOST`, the `VITE_POSTHOG_*` reads and the `||` fallback, together with the `VITE_POSTHOG_*` declarations in `frontend/src/vite-env.d.ts`. Adopt the companion `frontend/src/posthog-js.d.ts` declaration with the reader (see the `posthog-personless-anonymous-captures` step): the shipped reader's init options fail type-checking against the earlier declaration, so the bundle rebuild waits for both files. The check reads the shell tag in `templates/base.html`, so a missing tag leaves the step outstanding."
       - "Adopt in this order, from a clean tree: first make the `quickscale.yml`, settings, shell-tag and reader edits above together with the SDK refresh (`posthog-frontend-sdk-refresh-2026-12`: raised `posthog-js` floor with the updated lockfile committed) and every other applicable non-deferable prerequisite (the `.dockerignore` removal-recovery exclusion of `merged-ignore-and-redaction-resolution` included), rebuild the frontend bundle, and commit them, keeping any deployment `POSTHOG_HOST` variable in place until the last step. Then run `quickscale update`: the pre-pull guard permits this cutover drift (removing the retired option and supplying the now-required host), the pull installs the updated analytics module, wiring regeneration projects `POSTHOG_CSP_ORIGINS` from the configured host, and the step records once every check verifies. Then delete the stale `POSTHOG_HOST=` line and fallback comment from the managed `.env.example` analytics block if they are still present (the next full apply regenerates the whole block) and commit. Then redeploy, delete the `POSTHOG_HOST` environment variable from the deployment, and confirm the served `Content-Security-Policy` allows the configured ingestion origin and, for a US/EU cloud host, its `-assets` origin in both `script-src` and `connect-src`, and that changing only `posthog_host` in `quickscale.yml` followed by apply changes the header with no settings edit. Confirm a served page's `quickscale-analytics` block carries the configured host and a capture appears in the project's live events, and that the block is gone after any future `quickscale remove analytics`. When analytics is disabled, verification is instead that no PostHog origins are projected and the served block reports disabled; the settings and shell checks still apply while the module is installed."
 
-  - id: posthog-personless-anonymous-captures
+  - id: backups-catalog-maintenance-retention
     order: 245
+    class: manual
+    content_check:
+      requires_modules: [backups]
+      targets:
+        - path: "modules/backups/src/quickscale_modules_backups/_persistence_snapshots.py"
+          contains: "def _artifact_retention_tier"
+        - path: "modules/backups/src/quickscale_modules_backups/persistence.py"
+          contains: "_artifact_retention_tier(candidate)"
+        - path: "modules/backups/src/quickscale_modules_backups/services.py"
+          contains: "The reset runs under the catalog-maintenance boundary"
+    minimum: "0.91.0"
+    title: "Adopt the backups catalog-maintenance retention tiers"
+    adoption_steps:
+      - "Update the embedded backups module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: prune retention now searches verified recovery points before unverified failed dumps, so a corrupt or unverified newer dump cannot displace the last usable older dump, a corrupt local copy does not condemn an intact remote copy, and stale-restore resets run under the catalog boundary. The check reads the shipped retention tier and reset boundary markers, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
+
+  - id: posthog-personless-anonymous-captures
+    order: 246
     class: manual
     content_check:
       requires_modules: [analytics]

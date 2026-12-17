@@ -930,6 +930,18 @@ class TestCatalogMaintenanceLease:
         overridden = lock_module._canonical_catalog_identity(settings)
         assert overridden["port"] == "5544"
 
+        monkeypatch.setenv("PGHOST", "catalog-a.example,catalog-b.example")
+        with pytest.raises(BackupConfigurationError, match="missing or ambiguous"):
+            lock_module._canonical_catalog_identity({**settings, "HOST": ""})
+        sqlite_identity = lock_module._canonical_catalog_identity(
+            {
+                "ENGINE": "django.db.backends.sqlite3",
+                "HOST": "",
+                "NAME": "db.sqlite3",
+            }
+        )
+        assert sqlite_identity["host"] == ""
+
     @pytest.mark.parametrize(
         "settings",
         [
@@ -1040,6 +1052,23 @@ class TestCatalogMaintenanceLease:
 
         with lock_module.catalog_maintenance_lease(tmp_path, _SQLITE_SETTINGS):
             assert lock_path.exists()
+
+        assert not lock_path.exists()
+
+    def test_nested_non_postgresql_catalog_lease_reuses_the_held_file_lease(
+        self, tmp_path: Path
+    ) -> None:
+        lock_path = (
+            lifecycle_lease_directory(tmp_path, _SQLITE_SETTINGS)
+            / _LIFECYCLE_LOCK_FILENAME
+        )
+
+        with lock_module.catalog_maintenance_lease(tmp_path, _SQLITE_SETTINGS) as outer:
+            with lock_module.catalog_maintenance_lease(
+                tmp_path, _SQLITE_SETTINGS
+            ) as inner:
+                assert inner is outer
+                assert lock_path.exists()
 
         assert not lock_path.exists()
 

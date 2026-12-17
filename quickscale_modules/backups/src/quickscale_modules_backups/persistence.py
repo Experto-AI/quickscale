@@ -41,6 +41,7 @@ from quickscale_modules_backups._persistence_policy import (
 )
 from quickscale_modules_backups._persistence_snapshots import (
     _artifact_is_recoverable,
+    _artifact_retention_tier,
     _SnapshotPersistenceMixin,
 )
 
@@ -577,24 +578,40 @@ class _BackupArtifactPersistenceProvider(_SnapshotPersistenceMixin):
         gone (an interruption before the first tombstone) likewise cannot
         count: retention falls through to the newest recoverable artifact
         so a retry never deletes the last intact point behind a damaged
-        newer row.
+        newer row. A pending or actively restoring dump likewise never
+        occupies the slot. Verified tier-1 dumps (ready, validated,
+        restored, or failed with a checksum-matching local copy) are
+        searched before unverified tier-2 failed dumps, so a corrupt or
+        unverified newer dump cannot displace the last verified older
+        dump, while a dump whose failure was a restore attempt still
+        counts when nothing verified exists.
         """
         from quickscale_modules_backups.models import BackupArtifact, BackupSnapshot
 
         candidates = (
             BackupArtifact.objects.filter(deleted_at__isnull=True)
-            .exclude(status=BackupArtifact.Status.DELETED)
+            .filter(
+                status__in=[
+                    BackupArtifact.Status.READY,
+                    BackupArtifact.Status.VALIDATED,
+                    BackupArtifact.Status.RESTORED,
+                    BackupArtifact.Status.FAILED,
+                ]
+            )
             .filter(
                 Q(authoritative_snapshot__isnull=True)
                 | ~Q(authoritative_snapshot__status=BackupSnapshot.Status.DELETED)
             )
             .order_by("-created_at", "-pk")
         )
-        for candidate in candidates:
-            if artifact_predicate is not None and artifact_predicate(candidate):
-                continue
-            if _artifact_is_recoverable(candidate):
-                return candidate
+        for tier in (1, 2):
+            for candidate in candidates:
+                if artifact_predicate is not None and artifact_predicate(candidate):
+                    continue
+                if _artifact_retention_tier(candidate) != tier:
+                    continue
+                if _artifact_is_recoverable(candidate):
+                    return candidate
         return None
 
     # ------------------------------------------------------------------

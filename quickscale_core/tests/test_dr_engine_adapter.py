@@ -66,14 +66,20 @@ def _mock_orch_and_backups() -> MagicMock:
     mock_orch = MagicMock()
     mock_persistence = MagicMock()
     mock_backups = MagicMock()
-    with patch.dict(
-        "sys.modules",
-        {
-            "quickscale_core.dr_engine.orchestration": mock_orch,
-            "quickscale_core.dr_engine.persistence": mock_persistence,
-            "quickscale_modules_backups": MagicMock(),
-            "quickscale_modules_backups.models": mock_backups,
-        },
+    with (
+        patch.dict(
+            "sys.modules",
+            {
+                "quickscale_core.dr_engine.orchestration": mock_orch,
+                "quickscale_core.dr_engine.persistence": mock_persistence,
+                "quickscale_modules_backups": MagicMock(),
+                "quickscale_modules_backups.models": mock_backups,
+            },
+        ),
+        patch(
+            "quickscale_core.dr_engine.adapter._target_snapshot_is_tombstoned",
+            return_value=False,
+        ),
     ):
         # Provide a real exception type for DoesNotExist so except
         # clauses that catch BackupArtifact.DoesNotExist work (legacy).
@@ -817,6 +823,33 @@ class TestExecuteDatabaseRestore:
         mock_orch.restore_backup_source.assert_called_once()
         fallback_admission_kwargs = mock_orch.restore_admission.call_args_list[1].kwargs
         assert fallback_admission_kwargs["owner_snapshot_id"] == "snap-001"
+
+    def test_pending_snapshot_tombstoned_in_fallback_gap_refuses_before_restore(
+        self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
+    ) -> None:
+        from contextlib import nullcontext
+
+        from quickscale_core.dr_engine._restore import _SnapshotDumpNotLinkedError
+
+        mock_orch, _, _ = _mock_orch_and_backups
+        mock_orch.restore_admission.side_effect = [
+            _SnapshotDumpNotLinkedError(
+                "Restore blocked because the requested snapshot does not "
+                "have an authoritative database dump artifact."
+            ),
+            nullcontext((None, None)),
+        ]
+
+        with (
+            patch(
+                "quickscale_core.dr_engine.adapter._target_snapshot_is_tombstoned",
+                return_value=True,
+            ),
+            pytest.raises(BackupRestoreBlocked, match="has been deleted or pruned"),
+        ):
+            execute_database_restore(dict(self._SNAPSHOT_REPORT))
+
+        mock_orch.restore_backup_source.assert_not_called()
 
     def test_outer_admission_release_failure_keeps_completed_warning(
         self, _mock_orch_and_backups: tuple[MagicMock, MagicMock, MagicMock]
