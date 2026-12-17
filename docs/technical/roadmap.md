@@ -231,15 +231,15 @@ Track 2: — ► — ► SA618 → SA554 … SA628
 Track 1: — ► — ► QST18 → QST19
 Track 3: — ► — ► SA525 → SA524 … QST28
 Track 4: — ► — ► SA632
-Next ready work: QST18 (Track 1)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 2 | SA618 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 1 | QST18 | yes: no open dependency | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
+| 1 | QST18 | in progress in `quickscale-wt-track1` (dirty tree) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA525 | in progress in `quickscale-wt-track3` (dirty tree) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
-| 4 | SA632 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA632 | in progress in `quickscale-wt-track4` (1 commits ahead) | no: user triage of the open findings | task tier | after a clean review of `7f9430466..HEAD`, serialized queue | — |
 
 ### Audit integration and sizing
 
@@ -683,6 +683,16 @@ against its integration branch and by inspecting its working tree.
 
 - [ ] **SA632 — Close the PostHog SDK conformance gaps. Tier 2-full, Track 4.**
   After release. **Problem** (from SA616's PostHog docs review, split out by decision (viii) A, 2026-12-16): server-side anonymous IDs (`anonymous:<hex>`) create person profiles although the docs mark such events personless (`process_person_profile: False`); the browser `posthog.init` omits the recommended `defaults` snapshot, and `capture_pageview: true` records only the first load, not client-side route changes (`'history_change'`). **Scope** Pass the personless marker on anonymous server captures in `services.py` so anonymous events create no person profile; in the browser bundle set the `defaults` snapshot and `history_change` pageviews. **Files** `quickscale_modules/analytics/src/quickscale_modules_analytics/services.py`, `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/src/analytics.ts`, `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/src/posthog-js.d.ts`, their tests and the analytics README. **Acceptance** An anonymous server capture carries the personless marker and creates no PostHog person; an identified capture is unchanged. The browser initializes with the defaults snapshot and captures a pageview on client-side route change as well as first load. **Dependencies** none. **Gate** Task tier with the analytics module suite.
+  **Progress** checkpoint `933964a897936219093caa99275fb556b612cdc2` on `wt-track4`,
+  not merged, green (focused checks on the checkpoint tree; full task-tier gate not run).
+  **Closure criteria** The changelog personless bullet must name the shipped
+  server-rendered config reader (or equivalent server-block parsing in a customized
+  reader) with its companion declaration before the rebuild/commit step, and a fresh
+  full review must pass. **Sizing** Tier 2-full remainder: one wording fix, re-review
+  of `7f9430466..HEAD`, task gate — fits one fresh context, no split.
+  **Resume** Read `git log -1 933964a897936219093caa99275fb556b612cdc2` first. The next
+  delivery reviews `7f94304665a2f77f0903207437db182f272cdaa2..HEAD` as one delta,
+  checkpoint included.
 
 - [x] **SA629 — Remove analytics' dependency on orgs. Tier 2-full, Track 4.**
 
