@@ -4692,14 +4692,14 @@ def test_release_file_step_in_wrong_release_file_fails(
         "change a template and add a step to the wrong release file",
         {
             SETTINGS_TEMPLATE: "changed\n",
-            _WRONG_RELEASE: "steps:\n" + _split_step(_IDENTITY_NEW_STEP),
+            _WRONG_RELEASE: "steps:\n" + _split_step(_IDENTITY_NEW_STEP, order=1),
         },
     )
 
     result = _run(repo, "--base-ref", base)
 
     assert result.returncode == 2
-    assert "declares minimum" in result.stderr
+    assert "must equal its release file" in result.stderr
     assert "0.91.0" in result.stderr
 
 
@@ -4708,12 +4708,12 @@ def test_staged_release_file_step_in_wrong_release_file_fails(
 ) -> None:
     """The staged path refuses a step filed under the wrong release."""
     repo, _ = split_identity_repository
-    _stage(repo, {_WRONG_RELEASE: "steps:\n" + _split_step(_IDENTITY_NEW_STEP)})
+    _stage(repo, {_WRONG_RELEASE: "steps:\n" + _split_step(_IDENTITY_NEW_STEP, order=1)})
 
     result = _run(repo, "--staged")
 
     assert result.returncode == 2
-    assert "declares minimum" in result.stderr
+    assert "must equal its release file" in result.stderr
     assert "0.91.0" in result.stderr
 
 
@@ -4759,7 +4759,7 @@ def test_merge_resolution_release_file_step_in_wrong_release_file_fails(
     (repo / DECLARATION_RELEASE).write_text("steps:\n" + _split_step(main_prose), encoding="utf-8")
     (repo / _WRONG_RELEASE).parent.mkdir(parents=True, exist_ok=True)
     (repo / _WRONG_RELEASE).write_text(
-        "steps:\n" + _split_step(_IDENTITY_NEW_STEP), encoding="utf-8"
+        "steps:\n" + _split_step(_IDENTITY_NEW_STEP, order=1), encoding="utf-8"
     )
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "merge with a step in the wrong release file")
@@ -4767,7 +4767,7 @@ def test_merge_resolution_release_file_step_in_wrong_release_file_fails(
     result = _run(repo, "--base-ref", base)
 
     assert result.returncode == 2
-    assert "declares minimum" in result.stderr
+    assert "must equal its release file" in result.stderr
     assert "0.91.0" in result.stderr
 
 
@@ -4788,7 +4788,7 @@ def test_staged_release_file_duplicate_order_fails(
     result = _run(repo, "--staged")
 
     assert result.returncode == 2
-    assert "duplicates order" in result.stderr
+    assert "duplicates" in result.stderr
 
 
 def test_release_file_duplicate_order_fails(
@@ -4810,7 +4810,7 @@ def test_release_file_duplicate_order_fails(
     result = _run(repo, "--base-ref", base)
 
     assert result.returncode == 2
-    assert "duplicates order" in result.stderr
+    assert "duplicates" in result.stderr
 
 
 def test_staged_release_file_missing_order_fails(
@@ -4830,7 +4830,7 @@ def test_staged_release_file_missing_order_fails(
     result = _run(repo, "--staged")
 
     assert result.returncode == 2
-    assert "non-negative integer order" in result.stderr
+    assert "is required in a split contract declaration" in result.stderr
 
 
 def _duplicate_id_hiding_invalid_order() -> str:
@@ -4855,7 +4855,7 @@ def test_staged_release_file_duplicate_id_fails(
     result = _run(repo, "--staged")
 
     assert result.returncode == 2
-    assert "declared twice" in result.stderr
+    assert "duplicates" in result.stderr
 
 
 def test_release_file_duplicate_id_fails(
@@ -4875,7 +4875,98 @@ def test_release_file_duplicate_id_fails(
     result = _run(repo, "--base-ref", base)
 
     assert result.returncode == 2
-    assert "declared twice" in result.stderr
+    assert "duplicates" in result.stderr
+
+
+def test_staged_clean_merge_with_colliding_orders_fails(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """A clean merge combining two next orders fails staged validation."""
+    repo, _base = split_identity_repository
+    _git(repo, "checkout", "-q", "-b", "feature")
+    _commit(
+        repo,
+        "feature appends a release-file step",
+        {
+            DECLARATION_RELEASE: (
+                "steps:\n"
+                + _split_step(_IDENTITY_STEP)
+                + "\n"
+                + _split_step(_IDENTITY_NEW_STEP, order=1)
+            )
+        },
+    )
+    _git(repo, "checkout", "-q", "-")
+    _commit(
+        repo,
+        "main appends a lockstep step",
+        {
+            "quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml": (
+                "steps:\n" + _split_step(_IDENTITY_LOCKSTEP_STEP, order=1)
+            )
+        },
+    )
+    _git(repo, "merge", "-q", "--no-commit", "feature")
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 2
+    assert "duplicates" in result.stderr
+
+
+def test_release_file_noncanonical_stem_fails(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """A step filed under a non-canonical release stem is not credited."""
+    repo, base = split_identity_repository
+    noncanonical = _IDENTITY_NEW_STEP.replace("minimum: '0.90.0'", "minimum: '0.090.0'")
+    _commit(
+        repo,
+        "change a template and add a step under a noncanonical stem",
+        {
+            SETTINGS_TEMPLATE: "changed\n",
+            "quickscale_core/src/quickscale_core/data/contract_steps/0.090.0.yml": (
+                "steps:\n" + _split_step(noncanonical)
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 2
+    assert "canonical" in result.stderr
+
+
+def test_release_file_module_entry_with_order_fails(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """A new project step is not credited beside an unloadable module entry."""
+    repo, base = split_identity_repository
+    _commit(
+        repo,
+        "change a template, add a step and an ordered module entry",
+        {
+            SETTINGS_TEMPLATE: "changed\n",
+            DECLARATION_RELEASE: (
+                "steps:\n"
+                + _split_step(_IDENTITY_STEP)
+                + "\n"
+                + _split_step(_IDENTITY_NEW_STEP, order=1)
+                + "\nmodule_steps:\n"
+                "  - module: billing\n"
+                "    id: example-module-step\n"
+                "    minimum: '0.90.0'\n"
+                "    order: 2\n"
+                "    manual_adoption_steps:\n"
+                "      - Follow the module adoption step.\n"
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 2
+    assert "unknown key 'order'" in result.stderr
 
 
 def test_configured_pre_commit_runner_rejects_release_file_rewrite(

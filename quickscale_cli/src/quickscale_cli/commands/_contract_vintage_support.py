@@ -112,7 +112,10 @@ def active_contract_steps(
     at_floor = tuple(
         step for step in steps if parse_version_tuple(step.minimum) >= floor
     )
-    superseded = {old_id for step in at_floor for old_id in step.supersedes}
+    superseded_keys = {key for step in at_floor for key in step.supersedes_version_keys}
+    superseded = {old_id for step in at_floor for old_id in step.supersedes} | {
+        step.id for step in at_floor if step.version_key in superseded_keys
+    }
     return tuple(step for step in at_floor if step.id not in superseded)
 
 

@@ -289,6 +289,13 @@ def _staged_merge_violations(
         _git("diff", "--cached", "--name-only", "--no-renames", merge_head_sha).splitlines()
     )
     resolution_paths = tuple(path for path in paths if path in changed_vs_merge)
+    if _any_declaration_path(paths):
+        # A clean merge can combine individually valid parents into an
+        # invalid whole (e.g. the same next order appended in disjoint
+        # release files); validate the combined staged declaration
+        # directly instead of only the resolution paths.
+        _index_declared_step_bodies()
+        _index_declared_step_ids()
     violations.extend(
         _staged_identity_violations(revisions, resolution_paths, step_identity_checked)
     )

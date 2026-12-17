@@ -104,6 +104,30 @@ _ACTIVE_STEP_IDS = tuple(
 )
 
 
+def test_active_steps_resolve_version_keyed_supersedes() -> None:
+    """A version-keyed supersedes retires its target like the loader resolves it."""
+    old = ProjectContractStep(
+        id="old-step",
+        minimum="0.90.0",
+        title="Old",
+        step_class="manual",
+        version_key="0.90.0/old-step",
+    )
+    new = ProjectContractStep(
+        id="new-step",
+        minimum="0.90.0",
+        title="New",
+        step_class="manual",
+        supersedes=("0.90.0/old-step",),
+        supersedes_version_keys=("0.90.0/old-step",),
+        version_key="0.90.0/new-step",
+    )
+
+    active = active_contract_steps((old, new), "0.90.0", "0.90.0")
+
+    assert [step.id for step in active] == ["new-step"]
+
+
 @pytest.fixture(autouse=True)
 def _stub_module_content_drift(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep contract-vintage tests independent of adoption provenance.

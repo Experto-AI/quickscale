@@ -118,7 +118,9 @@ def _declaration_contents_at(commit: str) -> list[tuple[str, str]]:
             f"{DECLARATION_PATH} at {commit[:12]} declares no steps: "
             f"no inline steps and no files under {DECLARATION_RELEASES_PATH}/"
         )
-    return [(path, _file_at_commit(commit, path)) for path in paths]
+    contents = [(path, _file_at_commit(commit, path)) for path in paths]
+    _validate_split_contents(index_content, contents, f"at {commit[:12]}")
+    return contents
 
 
 def _declaration_contents_in_index() -> list[tuple[str, str]]:
@@ -137,7 +139,9 @@ def _declaration_contents_in_index() -> list[tuple[str, str]]:
             f"{DECLARATION_PATH} in the index declares no steps: "
             f"no inline steps and no files under {DECLARATION_RELEASES_PATH}/"
         )
-    return [(path, _file_in_index(path)) for path in paths]
+    contents = [(path, _file_in_index(path)) for path in paths]
+    _validate_split_contents(index_content, contents, "in the index")
+    return contents
 
 
 def _declaration_layout_at(commit: str) -> str:
@@ -162,57 +166,48 @@ def _declaration_layout_in_index() -> str:
     return "inline" if contents[0][0] == DECLARATION_PATH else "split"
 
 
-def _validate_release_file_minimums(
-    path: str, minimums: dict[str, object], label_suffix: str
+def _validate_split_contents(
+    index_content: str,
+    contents: list[tuple[str, str]],
+    label: str,
 ) -> None:
     """
-    Fail a split-layout step whose minimum names a different release file.
+    Refuse split contents the packaged loader would not load.
 
-    The packaged loader refuses the whole declaration when a step's
-    ``minimum`` differs from its release file, so the gate must not credit
-    such a step as a declaration change's new step. The inline index
-    carries no release filename and is exempt. ``minimums`` maps each
-    step id to its declared minimum.
+    The gate credits steps from the same enumerated sources, so a split
+    declaration the loader refuses (non-canonical release stem, a minimum
+    naming another release, duplicate or missing ``order``, duplicate
+    ids, ``order`` on a module entry, malformed rows) must fail closed
+    here through the loader's own validation instead of being credited
+    through the gate's separate parsing. Legacy inline contents are
+    never validated this way.
     """
-    if path == DECLARATION_PATH:
+    if not contents:
         return
-    release = Path(path).stem
-    for step_id, minimum in minimums.items():
-        if minimum != release:
-            raise VintageError(
-                f"step {step_id!r} in {path} {label_suffix} declares minimum "
-                f"{minimum!r}, not its release file {release!r}"
-            )
+    from quickscale_core.manifest.loader_contract_steps import (  # noqa: PLC0415
+        _parse_split_project_contract_vintage,
+    )
+    from quickscale_core.manifest.loader_errors import ManifestError
 
+    def load_mapping(content: str, source_label: str) -> dict[str, Any]:
+        try:
+            data = _safe_load(content)
+        except yaml.YAMLError as error:
+            raise VintageError(f"cannot parse {source_label} {label}: {error}") from None
+        if not isinstance(data, dict):
+            raise VintageError(f"{source_label} {label} must be a mapping")
+        return data
 
-def _validate_split_orders(
-    orders_by_path: list[tuple[str, dict[str, object]]], label_suffix: str
-) -> None:
-    """
-    Fail split steps whose declared order the packaged loader would refuse.
-
-    Every project step in a release file declares a non-negative integer
-    ``order``, unique across the whole declaration; the loader refuses
-    the entire declaration otherwise, so the gate must not credit such a
-    step. Legacy inline steps carry no order and are exempt. Each mapping
-    keys a step id to its declared order.
-    """
-    seen: dict[int, str] = {}
-    for path, orders in orders_by_path:
-        if path == DECLARATION_PATH:
-            continue
-        for step_id, order in orders.items():
-            if isinstance(order, bool) or not isinstance(order, int) or order < 0:
-                raise VintageError(
-                    f"step {step_id!r} in {path} {label_suffix} must declare "
-                    "a non-negative integer order"
-                )
-            if order in seen:
-                raise VintageError(
-                    f"step {step_id!r} in {path} {label_suffix} duplicates "
-                    f"order {order} already declared by step {seen[order]!r}"
-                )
-            seen[order] = step_id
+    index_data = load_mapping(index_content, DECLARATION_PATH)
+    payloads: list[tuple[str, Any]] = [
+        (Path(path).stem, load_mapping(content, path)) for path, content in contents
+    ]
+    try:
+        _parse_split_project_contract_vintage(index_data, payloads)
+    except ManifestError as error:
+        raise VintageError(
+            f"split declaration {label} is refused by the packaged loader: {error}"
+        ) from None
 
 
 def _report(violations: tuple[Any, ...]) -> None:
