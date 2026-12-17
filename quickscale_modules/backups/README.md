@@ -73,9 +73,26 @@ existing file journal once with `quickscale_orgs_import_journal_history --direct
 and the retired
 `QS_PURGE_AUTHORITY_DIRECTORY` and `QS_ALLOW_LOCAL_PURGE_AUTHORITY` names fail the generated
 settings at startup. A snapshot captured after the latest completed purge passes this preflight.
-Restore execution holds a lease keyed to the target database's connection identity in the runtime's
-temporary directory, so artifact- and file-backed entrypoints contend for the same database and two
-operators cannot replace it concurrently. Backup directories are created owner-only
+Restore execution and backup maintenance share the catalog-maintenance boundary: a PostgreSQL
+session advisory lock in the default catalog database under the existing `quickscale.lifecycle`
+namespace, keyed by the catalog database name and opened from the default catalog connection
+settings. Prune, pin/unpin, restore-source use, direct artifact deletion and restore execution all
+take it; a cross-target restore with a reachable declared source also takes the source catalog's
+boundary, an unprovable source proof or bad lost-source acknowledgement refuses before source bytes
+or claim metadata, and direct deletion is owner-only — a copied row whose recorded source catalog differs from the current catalog refuses before any tombstone or storage effect, even when that source boundary is available, and must be deleted from the owning catalog — and an unlinked snapshot with backing storage refuses. Prune leaves a copied expired point to its
+owning catalog, where its pin and retention state decide. Admin restore writes only a private temporary
+staging copy before admission; trusted artifact/snapshot resolution, publication, `local_path` save
+and claiming happen under the shared admission (the direct upload restore entry resolves under its
+non-dry-run admission and keeps dry runs lease-free). The parent releases its lease before launching
+the child, a busy child restores only the parent's exact pre-claim fields by claim match, a
+release-only failure rolls the exact claim back to the before-image captured atomically with the
+claim, and validation committed before the claim is preserved. Bulk admin delete freezes the
+admitted primary-key set without the original change-list predicates and preflights all selected
+storage owners before deleting any file, while retention keeps the newest independently eligible
+complete snapshot and separately
+protects a snapshot whose own dump is mid-restore. A non-PostgreSQL process keeps the legacy
+file-lease fallback. The authoritative entry-point handoff is the repository's
+`docs/deployment/railway-operations.md`. Backup directories are created owner-only
 (0700), dump, media and sidecar files owner-only (0600), and filenames carry a short random token so
 two captures in the same second never collide.
 
@@ -237,7 +254,9 @@ This module ships no URLs.
   target's and every retained report's captured history, and warns which capture starts the
   unrecoverable window: the newest readable retained capture of that source when it is strictly
   newer than the restored capture, otherwise the restored capture. It is never implied by another
-  flag. `--claim-started-at` is the internal background-dispatch claim identity; validation,
+  flag. `--claim-started-at` is the internal background-dispatch claim identity and
+  `--dispatch-pre-claim` carries the launcher's serialized pre-claim state for claim
+  rollback after an admission refusal; validation,
   `--dry-run` and ordinary CLI invocations perform no restore lifecycle writes, while only a
   child whose exact persisted claim still matches the row records start and failure transitions.
 - `quickscale_backups_sync_media` — dry-run or execute media sync for a stored backup
@@ -336,9 +355,11 @@ Guardrails:
   row-backed eligible artifact already present on disk or a staff-uploaded PostgreSQL custom
   dump that first resolves through quarantined trusted-match validation; it never materializes
   remote-only artifacts and requires exact filename confirmation plus the existing environment
-  gate. The background launch is bound to the caller's database commit: a rolled-back request
-  starts no restore child, the outermost commit launches exactly one, and a spawn failure is
-  logged and rolls the claim back to its prior recoverable state.
+  gate. The background dispatch runs in autocommit only: it refuses inside an enclosing
+  transaction, so the claim commits before the catalog boundary releases (the
+  [backup catalog maintenance boundary](../../docs/deployment/railway-operations.md#backup-catalog-maintenance-boundary)
+  contract), and a spawn failure is logged and rolls the claim back to its prior recoverable
+  state.
 - A PostgreSQL restore runs as one `pg_restore --single-transaction`; stop application writes
   for the maintenance window before executing it. A successful restore re-records the restored
   backup's artifact and snapshot rows in the restored database, and a metadata failure fails the
@@ -347,6 +368,24 @@ Guardrails:
   the restore completed and only the lock release failed, the command reports success with its
   existing warnings plus a `lifecycle_lock_release_failed` warning, and the restore must not be
   re-run.
+- Prune, rollback pin/unpin, restore-source use and direct artifact deletion share the
+  catalog-maintenance boundary with purge and media sync: the existing PostgreSQL session advisory
+  lock in the catalog database, keyed by the catalog database name under the `quickscale.lifecycle`
+  namespace and taken from the default catalog connection settings. A pinned recovery point that
+  wins the boundary survives cleanup and a losing operation is refused with no change; a
+  cross-target restore with a reachable declared source also holds that source catalog's boundary.
+  A missing or ambiguous catalog identity, a malformed or partial recorded source identity, or a
+  source declaration or lost-source acknowledgement that does not match refuses before destructive
+  work, before source archive bytes are read and before claim metadata is written. Direct deletion is owner-only: it refuses an artifact whose recorded source catalog differs from this catalog before any tombstone or storage effect, even when the foreign source lease is available, and the artifact must be deleted from the owning catalog; prune leaves foreign-owned expired points
+  to the owning catalog instead of expiring shared storage from local retention state. An
+  unlinked snapshot with storage refuses, and
+  prune/bulk deletion preflight every owner before the first deletion. Admin upload staging writes
+  only a private temporary copy before admission; trusted resolution, publication and claim happen
+  under the shared admission, with the parent lease released before child launch, a busy child
+  restoring the exact parent pre-claim state by claim match, and a release-only failure rolling the
+  claim back to the atomic before-image. The repository's `docs/deployment/railway-operations.md`
+  carries the entry-point handoff and the rehearsal command
+  (`make test-integration MODULE=backups K=maintenance_rehearsal`).
 - The QuickScale repository's `docs/deployment/railway-operations.md` carries the M5
   exclusive-maintenance procedure — target and rollback-point verification, writer drain,
   suspended retention, retry refusal and resume. Use the module commands and guards it names;

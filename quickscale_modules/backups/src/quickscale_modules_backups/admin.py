@@ -372,12 +372,8 @@ class BackupPolicyAdmin(RestoreWorkflowAdminMixin):
             )
             return
 
-        trusted_artifact = _services.prepare_admin_uploaded_restore_artifact(
+        _services._dispatch_admin_uploaded_restore(
             form.cleaned_data["uploaded_file"],
-            confirmation=form.cleaned_data["confirmation"],
-        )
-        _services.dispatch_background_restore(
-            trusted_artifact,
             confirmation=form.cleaned_data["confirmation"],
         )
 

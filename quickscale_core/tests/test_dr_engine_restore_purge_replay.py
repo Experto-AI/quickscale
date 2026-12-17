@@ -37,6 +37,7 @@ from quickscale_core.purge_authority import (
 from quickscale_core.runtime import BackupLockError, lifecycle_lease
 
 NOW = datetime(2026, 11, 17, 12, 0, tzinfo=timezone.utc)
+_CATALOG_SETTINGS = {"ENGINE": "pg", "NAME": "test"}
 
 
 def _record(
@@ -211,6 +212,14 @@ def _patched_restore(
                 "quickscale_core.dr_engine._restore._purge_barrier"
                 "._require_restore_purge_barrier",
                 side_effect=decisions,
+            )
+        )
+        stack.enter_context(
+            patch(
+                "quickscale_core.dr_engine._restore._lock.catalog_maintenance_lease",
+                side_effect=lambda *_args, **_kwargs: lifecycle_lease(
+                    tmp_path, _CATALOG_SETTINGS
+                ),
             )
         )
         stack.enter_context(
@@ -1045,7 +1054,7 @@ def test_source_refresh_failure_reapplies_known_history_before_raising(
 def _record_inside_lease(tmp_path: Path, order: list[str], name: str) -> None:
     """Prove the restore's lifecycle lease is held, then record the step."""
     with pytest.raises(BackupLockError):
-        with lifecycle_lease(tmp_path, {}):
+        with lifecycle_lease(tmp_path, _CATALOG_SETTINGS):
             pass
     order.append(name)
 
@@ -1124,7 +1133,7 @@ def test_restore_steps_run_in_order_inside_the_lease(tmp_path: Path) -> None:
         "clear",
     ]
     # The successful restore released the lease.
-    with lifecycle_lease(tmp_path, {}):
+    with lifecycle_lease(tmp_path, _CATALOG_SETTINGS):
         pass
 
 

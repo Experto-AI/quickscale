@@ -210,7 +210,7 @@ def test_restore_is_refused_while_another_session_holds_the_lock(
             ):
                 with pytest.raises(
                     _lock.BackupLockError,
-                    match="purge, restore or media sync is already",
+                    match="backup maintenance operation is already",
                 ):
                     restore_backup_artifact(
                         artifact,

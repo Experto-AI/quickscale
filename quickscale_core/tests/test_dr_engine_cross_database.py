@@ -19,7 +19,9 @@ from quickscale_core.dr_engine import (
     _cross_database,
     _primitives,
     _restore,
+    _restore_guard,
     _restore_preflight,
+    _source_history,
 )
 from quickscale_core.dr_engine._purge_replay import merge_purge_history
 from quickscale_core.dr_engine.purge_barrier import (
@@ -467,13 +469,13 @@ def test_source_reader_reads_the_registered_table_over_a_read_only_session(
         ]
     )
     monkeypatch.setattr(
-        _cross_database,
+        _source_history,
         "registered_purge_history_tables",
         lambda: ("history_table",),
     )
 
     with patch.object(
-        _cross_database,
+        _source_history,
         "_read_only_source_cursor",
         lambda _connection: _fake_source_cursor(cursor),
     ):
@@ -491,13 +493,13 @@ def test_source_reader_refuses_a_writable_session(
 ) -> None:
     cursor = _FakeCursor(transaction_read_only="off")
     monkeypatch.setattr(
-        _cross_database,
+        _source_history,
         "registered_purge_history_tables",
         lambda: (),
     )
 
     with patch.object(
-        _cross_database,
+        _source_history,
         "_read_only_source_cursor",
         lambda _connection: _fake_source_cursor(cursor),
     ):
@@ -510,13 +512,13 @@ def test_source_reader_refuses_a_table_absent_on_the_source(
 ) -> None:
     cursor = _FakeCursor(undefined_table=True)
     monkeypatch.setattr(
-        _cross_database,
+        _source_history,
         "registered_purge_history_tables",
         lambda: ("history_table",),
     )
 
     with patch.object(
-        _cross_database,
+        _source_history,
         "_read_only_source_cursor",
         lambda _connection: _fake_source_cursor(cursor),
     ):
@@ -533,7 +535,7 @@ def test_source_connection_failure_refuses_without_the_url(
     monkeypatch.setattr(psycopg2, "connect", refuse)
 
     with pytest.raises(BackupRestoreBlocked, match="unreachable") as raised:
-        with _cross_database._read_only_source_cursor(_source_connection()):
+        with _source_history._read_only_source_cursor(_source_connection()):
             pass  # pragma: no cover - the connection must fail first
 
     assert "super-secret" not in str(raised.value)
@@ -583,7 +585,13 @@ def test_restore_passes_the_external_history_to_both_preflights(
     with (
         patch(
             "django.db",
-            SimpleNamespace(connections={"default": SimpleNamespace(settings_dict={})}),
+            SimpleNamespace(
+                connections={
+                    "default": SimpleNamespace(
+                        settings_dict={"ENGINE": "pg", "NAME": "test"}
+                    )
+                }
+            ),
         ),
         patch(
             "django.conf.settings",
@@ -703,7 +711,13 @@ def test_restore_warns_when_the_source_is_acknowledged_lost(
     with (
         patch(
             "django.db",
-            SimpleNamespace(connections={"default": SimpleNamespace(settings_dict={})}),
+            SimpleNamespace(
+                connections={
+                    "default": SimpleNamespace(
+                        settings_dict={"ENGINE": "pg", "NAME": "test"}
+                    )
+                }
+            ),
         ),
         patch(
             "django.conf.settings",
@@ -737,6 +751,11 @@ def test_restore_warns_when_the_source_is_acknowledged_lost(
         ),
         patch.object(
             _restore,
+            "_persistence",
+            SimpleNamespace(get_authoritative_snapshot_for_artifact=lambda _: None),
+        ),
+        patch.object(
+            _restore_guard,
             "_persistence",
             SimpleNamespace(get_authoritative_snapshot_for_artifact=lambda _: None),
         ),
@@ -1371,7 +1390,7 @@ def test_source_read_ignores_the_restore_level_marker_row() -> None:
                 (real_organization_id, uuid.uuid4(), NOW, None),
             ]
 
-    records = _cross_database._read_source_table(Cursor(), "history_table")
+    records = _source_history._read_source_table(Cursor(), "history_table")
 
     assert [record.organization_id for record in records] == [real_organization_id]
 
@@ -2020,7 +2039,7 @@ def test_unregistered_history_table_name_is_withheld_from_the_read_refusal() -> 
     cursor.execute.side_effect = psycopg2.errors.UndefinedTable("relation missing")
 
     with pytest.raises(BackupRestoreBlocked) as caught:
-        _cross_database._read_source_table(cursor, "rowan_account")
+        _source_history._read_source_table(cursor, "rowan_account")
 
     message = str(caught.value)
     assert "an unverified purge-history table" in message
@@ -2030,7 +2049,7 @@ def test_unregistered_history_table_name_is_withheld_from_the_read_refusal() -> 
 def test_unregistered_history_table_name_is_withheld_from_the_row_refusal() -> None:
     """An unregistered table name is not echoed into a malformed-row refusal."""
     with pytest.raises(BackupRestoreBlocked) as caught:
-        _cross_database._record_from_row("rowan_account", (1, 2))
+        _source_history._record_from_row("rowan_account", (1, 2))
 
     message = str(caught.value)
     assert "an unverified purge-history table" in message

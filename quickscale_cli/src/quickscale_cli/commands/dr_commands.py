@@ -289,10 +289,11 @@ def _execute_selected_surfaces(
             continue
 
         if resume and latest_surface_statuses.get(surface_name) == "completed":
-            execute_payload[surface_name] = {
-                "status": "skipped",
-                "reason": "already completed in the latest execute record",
-            }
+            # Keep the carried-forward completed payload (seeded into
+            # execute_payload from the latest record) untouched: it is
+            # durable do-not-rerun evidence a later resume must still
+            # recognize, warnings included.  Overwriting it with a
+            # skipped marker would lose that evidence on re-record.
             continue
 
         if abort_remaining:
@@ -314,6 +315,15 @@ def _execute_selected_surfaces(
             execute_payload[surface_name] = surface_payload
             if _dr_report._surface_result_failed(surface_payload):
                 surface_failure = True
+            elif surface_name == "database" and _dr_report._surface_result_check_failed(
+                surface_payload
+            ):
+                # The database was already replaced and finalized, so
+                # the saved completed surface must stand (resume skips
+                # it); the run still fails nonzero and stops the
+                # remaining surfaces for this invocation.
+                surface_failure = True
+                abort_remaining = True
         except click.ClickException as exc:
             # The bridge already classified its child output; the redaction is
             # a defence-in-depth pass for a CLI-authored message.
@@ -339,6 +349,7 @@ def _execute_selected_surfaces(
 
 def _mark_partial_execute_payload(execute_payload: dict[str, Any]) -> None:
     """Mark the execute payload partial when a surface needs follow-up."""
+    database_payload = execute_payload["database"]
     if any(
         _dr_report._surface_result_requires_follow_up(surface)
         for surface in (
@@ -347,6 +358,9 @@ def _mark_partial_execute_payload(execute_payload: dict[str, Any]) -> None:
             execute_payload["media"],
         )
         if isinstance(surface, dict)
+    ) or (
+        isinstance(database_payload, dict)
+        and _dr_report._surface_result_check_failed(database_payload)
     ):
         execute_payload["status"] = "partial"
 

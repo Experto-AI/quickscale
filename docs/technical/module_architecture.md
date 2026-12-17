@@ -195,6 +195,12 @@ files.
   it cannot cover: the newest readable same-source retained capture when that
   capture is strictly later than the restored recovery point, otherwise the
   restored capture; it MUST NOT be implied by another flag
+- ✅ Prune, pin/unpin, restore-source use and direct artifact deletion MUST acquire the same
+  catalog-database lifecycle advisory lock as purge and media sync; the canonical non-secret
+  catalog identity (default connection engine, lowercased host, defaulted port and database name)
+  is the boundary key, a cross-target restore with a reachable declared source also holds that
+  source catalog's boundary, and a missing or ambiguous identity, a malformed or partial recorded
+  source identity, or a mismatched declaration or lost-source acknowledgement MUST refuse before destructive work, and direct artifact deletion MUST refuse a foreign-owned artifact (recorded source catalog differs) before any tombstone, audit entry or storage effect
 - ✅ Private-remote credentials are referenced by environment-variable **name**
   only
 - ✅ When `modules.backups.local_directory` is repo-relative, `quickscale apply`

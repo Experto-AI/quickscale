@@ -15,6 +15,7 @@ import django.utils.timezone as _django_timezone
 import quickscale_core.dr_engine._lock as _lock
 import quickscale_core.dr_engine.persistence as _persistence
 import quickscale_core.dr_engine._primitives as _primitives
+import quickscale_core.dr_engine._restore_boundary as _restore_boundary
 from quickscale_core.dr_engine._lock import StagedAdminRestoreUpload
 from quickscale_core.dr_engine._primitives import ShellCommandRunner
 from quickscale_core.dr_engine._recovery_compatibility import (
@@ -124,6 +125,68 @@ def _resolve_admin_uploaded_restore_artifact(
     )
 
 
+def _guard_restoring_artifact(
+    trusted_artifact: Any,
+    stale_threshold_minutes: int,
+) -> None:
+    """Apply the stale-aware RESTORING guard to a trusted upload match."""
+    if trusted_artifact.status != "restoring":
+        return
+    stale_threshold = _django_timezone.now() - timedelta(
+        minutes=stale_threshold_minutes
+    )
+    if (
+        trusted_artifact.restore_started_at is not None
+        and trusted_artifact.restore_started_at < stale_threshold
+    ):
+        raise BackupRestoreBlocked(
+            "This backup artifact's restore appears stale "
+            f"(started at {trusted_artifact.restore_started_at:%Y-%m-%d %H:%M:%S} UTC) — "
+            "the child process likely died. Reset the artifact status "
+            "from the BackupArtifact admin list to retry."
+        )
+    raise BackupRestoreBlocked(
+        "This backup artifact is currently being "
+        "restored. Wait for the restore to "
+        "complete before retrying."
+    )
+
+
+def _execute_admin_uploaded_restore(
+    *,
+    trusted_artifact: Any,
+    staged_upload: StagedAdminRestoreUpload,
+    confirmation: str,
+    dry_run: bool,
+    allow_production: bool,
+    allow_restore: bool,
+    shell_runner: ShellCommandRunner | None,
+    maintenance_lease: _lock._PostgreSQLLease | _lock._FileLifecycleLease | None = None,
+) -> RestoreResult:
+    """Call the guarded restore pipeline for a resolved uploaded artifact."""
+    from quickscale_core.dr_engine._restore import (
+        _execute_restore_for_resolved_source,
+    )
+
+    restore_kwargs: dict[str, Any] = {}
+    if maintenance_lease is not None:
+        restore_kwargs["maintenance_lease"] = maintenance_lease
+    return _execute_restore_for_resolved_source(
+        ResolvedRestoreSource(
+            confirmation_value=trusted_artifact.filename,
+            local_path=staged_upload.local_path,
+            backup_format=trusted_artifact.backup_format,
+            artifact=trusted_artifact,
+        ),
+        confirmation=confirmation,
+        dry_run=dry_run,
+        allow_production=allow_production,
+        allow_restore=allow_restore,
+        shell_runner=shell_runner,
+        **restore_kwargs,
+    )
+
+
 def restore_admin_uploaded_backup(
     uploaded_file: Any,
     *,
@@ -135,12 +198,6 @@ def restore_admin_uploaded_backup(
     stale_threshold_minutes: int = 30,
 ) -> RestoreResult:
     """Restore one admin-uploaded backup after trusted snapshot-backed matching."""
-    # Imported here so the restore pipeline can re-export this entry without a
-    # module-level cycle, and so its test patch target stays on the pipeline.
-    from quickscale_core.dr_engine._restore import (
-        _execute_restore_for_resolved_source,
-    )
-
     staging_directory = Path(
         _tempfile.mkdtemp(prefix="quickscale-backups-admin-upload-")
     )
@@ -151,48 +208,49 @@ def restore_admin_uploaded_backup(
             uploaded_file,
             staging_directory=staging_directory,
         )
-        trusted_artifact = _resolve_admin_uploaded_restore_artifact(
-            checksum_sha256=staged_upload.checksum_sha256,
-            size_bytes=staged_upload.size_bytes,
-        )
-
-        # Stale-aware RESTORING guard — parity with
-        # prepare_admin_uploaded_restore_artifact (services.py) so the
-        # uploaded-file dry-run path applies the same eligibility guard
-        # and recovery guidance as the recorded-artifact branch.
-        if trusted_artifact.status == "restoring":
-            stale_threshold = _django_timezone.now() - timedelta(
-                minutes=stale_threshold_minutes
+        if dry_run:
+            trusted_artifact = _resolve_admin_uploaded_restore_artifact(
+                checksum_sha256=staged_upload.checksum_sha256,
+                size_bytes=staged_upload.size_bytes,
             )
-            if (
-                trusted_artifact.restore_started_at is not None
-                and trusted_artifact.restore_started_at < stale_threshold
-            ):
-                raise BackupRestoreBlocked(
-                    "This backup artifact's restore appears stale "
-                    f"(started at {trusted_artifact.restore_started_at:%Y-%m-%d %H:%M:%S} UTC) — "
-                    "the child process likely died. Reset the artifact status "
-                    "from the BackupArtifact admin list to retry."
+            _guard_restoring_artifact(trusted_artifact, stale_threshold_minutes)
+            result = _execute_admin_uploaded_restore(
+                trusted_artifact=trusted_artifact,
+                staged_upload=staged_upload,
+                confirmation=confirmation,
+                dry_run=True,
+                allow_production=allow_production,
+                allow_restore=allow_restore,
+                shell_runner=shell_runner,
+            )
+        else:
+
+            def resolve_uploaded_artifact() -> Any:
+                return _resolve_admin_uploaded_restore_artifact(
+                    checksum_sha256=staged_upload.checksum_sha256,
+                    size_bytes=staged_upload.size_bytes,
                 )
-            raise BackupRestoreBlocked(
-                "This backup artifact is currently being "
-                "restored. Wait for the restore to "
-                "complete before retrying."
-            )
 
-        result = _execute_restore_for_resolved_source(
-            ResolvedRestoreSource(
-                confirmation_value=trusted_artifact.filename,
-                local_path=staged_upload.local_path,
-                backup_format=trusted_artifact.backup_format,
-                artifact=trusted_artifact,
-            ),
-            confirmation=confirmation,
-            dry_run=dry_run,
-            allow_production=allow_production,
-            allow_restore=allow_restore,
-            shell_runner=shell_runner,
-        )
+            try:
+                with _restore_boundary.restore_admission(
+                    artifact_resolver=resolve_uploaded_artifact,
+                    artifact_revalidator=resolve_uploaded_artifact,
+                    dry_run=False,
+                ) as (lease, trusted_artifact):
+                    _guard_restoring_artifact(trusted_artifact, stale_threshold_minutes)
+                    result = _execute_admin_uploaded_restore(
+                        trusted_artifact=trusted_artifact,
+                        staged_upload=staged_upload,
+                        confirmation=confirmation,
+                        dry_run=False,
+                        allow_production=allow_production,
+                        allow_restore=allow_restore,
+                        shell_runner=shell_runner,
+                        maintenance_lease=lease,
+                    )
+            except _lock.BackupLockReleaseError as exc:
+                assert result is not None  # noqa: S101 - raised only after the body
+                result = _restore_boundary._with_release_warning(result, exc)
     except Exception as exc:
         cleanup_error = _cleanup_admin_restore_upload_directory(staging_directory)
         if cleanup_error is not None:

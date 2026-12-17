@@ -90,3 +90,7 @@ from quickscale_core.dr_engine._restore import (  # noqa: F401
     restore_backup_artifact as restore_backup_artifact,
     restore_admin_uploaded_backup as restore_admin_uploaded_backup,
 )
+
+from quickscale_core.dr_engine._restore_boundary import (  # noqa: F401
+    restore_admission as restore_admission,
+)

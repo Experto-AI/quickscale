@@ -630,3 +630,37 @@ class TestProviderEdgeCases(TestSharedFixture):
         artifact_prov.update_artifact_after_restore.return_value = ()
         result_empty = update_artifact_after_restore(mock_art, restored_at=restored_at)
         assert result_empty == ()
+
+    def test_predicate_refuses_an_older_provider_without_filtering(
+        self,
+    ) -> None:
+        """A core-first upgrade refuses instead of crashing or ignoring the filter."""
+
+        class _OlderProvider:
+            def get_newest_live_snapshot(self) -> str:
+                return "oldest-snapshot"
+
+            def get_newest_live_artifact(self) -> str:
+                return "oldest-artifact"
+
+        register_backup_persistence(_OlderProvider(), MagicMock())  # type: ignore[arg-type]
+        assert get_newest_live_snapshot() == "oldest-snapshot"
+        assert get_newest_live_artifact() == "oldest-artifact"
+        with pytest.raises(BackupConfigurationError, match="predates predicate"):
+            get_newest_live_snapshot(lambda snapshot: True)
+        with pytest.raises(BackupConfigurationError, match="predates predicate"):
+            get_newest_live_artifact(lambda artifact: True)
+
+    def test_predicate_reaches_a_filtering_provider(self) -> None:
+        """A provider accepting a predicate receives it unchanged."""
+        seen: list[object] = []
+
+        class _FilteringProvider:
+            def get_newest_live_snapshot(self, snapshot_predicate=None) -> str:
+                seen.append(snapshot_predicate)
+                return "filtered-snapshot"
+
+        register_backup_persistence(_FilteringProvider(), MagicMock())  # type: ignore[arg-type]
+        predicate = lambda snapshot: True  # noqa: E731 - identity is the assertion
+        assert get_newest_live_snapshot(predicate) == "filtered-snapshot"
+        assert seen == [predicate]

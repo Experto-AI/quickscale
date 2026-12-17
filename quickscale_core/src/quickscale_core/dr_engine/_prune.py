@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 
+from collections.abc import Mapping
+from contextlib import ExitStack, contextmanager
 from datetime import datetime
 from datetime import timedelta
 from datetime import timezone
@@ -18,8 +20,22 @@ import quickscale_core.dr_engine.persistence as _persistence
 import quickscale_core.dr_engine._primitives as _primitives
 import quickscale_core.dr_engine._policy as _policy
 import quickscale_core.dr_engine._remote as _remote
+import quickscale_core.dr_engine._lock as _lock
+import quickscale_core.dr_engine._restore_boundary as _restore_boundary
+from quickscale_core.dr_engine.recovery import BackupRestoreBlocked
 import django.utils.timezone as _django_timezone
 import quickscale_core.dr_engine._paths as _paths
+
+
+def _in_enclosing_transaction() -> bool:
+    """Return whether the default connection cannot commit independently."""
+    try:
+        from django.db import connections
+
+        connection = connections["default"]
+        return bool(connection.in_atomic_block) or not connection.get_autocommit()
+    except Exception:
+        return False
 
 
 def delete_artifact_files(
@@ -28,15 +44,219 @@ def delete_artifact_files(
     policy: BackupPolicySnapshot | None = None,
     remote_deleter: _RemoteDeleter | None = None,
 ) -> None:
-    """Delete local and remote artifact files without deleting the database row."""
+    """Delete local and remote artifact files under the catalog boundary.
+
+    The storage-owner boundary is held before any tombstone is written, so
+    a busy owner refusal leaves rows and storage unchanged.  An unlinked
+    artifact is tombstoned with the durable ``storage_cleanup_pending``
+    marker before any storage is removed (the marker clears only after
+    deletion succeeds), so an interruption cannot leave a live-looking row
+    whose bytes are gone.  A linked artifact's snapshot tombstone is
+    recorded first inside the under-lease helper.  Storage deletion
+    refuses inside a caller-owned transaction because storage removal
+    cannot roll back with the caller's transaction; callers defer
+    deletion to ``transaction.on_commit`` (the admin delete hooks) or
+    run outside a transaction so the tombstone commits first.
+    """
+    with _lock.catalog_maintenance_lease():
+        refresh = getattr(artifact, "refresh_from_db", None)
+        if callable(refresh):
+            try:
+                refresh()
+            except Exception:  # noqa: S110 - stale in-memory copy keeps prior state
+                pass
+        snapshot = _state._get_authoritative_snapshot_for_artifact(artifact)
+        if _in_enclosing_transaction():
+            raise BackupRestoreBlocked(
+                "Backup deletion refused because it would remove storage "
+                "inside an enclosing transaction; run deletion outside a "
+                "transaction so its tombstone commits before storage removal."
+            )
+        if _restore_boundary.artifact_storage_owner_is_foreign(artifact):
+            raise BackupRestoreBlocked(
+                "Backup deletion refused because the artifact's storage "
+                "is owned by another catalog; delete it from the "
+                "owning catalog."
+            )
+        with _restore_boundary.storage_owner_boundary_lease(artifact):
+            if snapshot is None:
+                base_metadata = (
+                    dict(artifact.metadata_json)
+                    if isinstance(getattr(artifact, "metadata_json", None), dict)
+                    else {}
+                )
+                base_metadata.pop("storage_cleanup_pending", None)
+                artifact.metadata_json = {
+                    **base_metadata,
+                    "storage_cleanup_pending": True,
+                }
+                artifact.status = "deleted"
+                artifact.deleted_at = datetime.now(timezone.utc)
+                _persistence.save_artifact(
+                    artifact,
+                    update_fields=[
+                        "status",
+                        "deleted_at",
+                        "metadata_json",
+                        "updated_at",
+                    ],
+                )
+                _delete_artifact_files_under_lease(
+                    artifact,
+                    policy=policy,
+                    remote_deleter=remote_deleter,
+                )
+                artifact.metadata_json = base_metadata
+                _persistence.save_artifact(
+                    artifact,
+                    update_fields=["metadata_json", "updated_at"],
+                )
+                return
+            _delete_artifact_files_under_lease(
+                artifact,
+                policy=policy,
+                remote_deleter=remote_deleter,
+            )
+            if getattr(artifact, "deleted_at", None) is None:
+                artifact.status = "deleted"
+                artifact.deleted_at = datetime.now(timezone.utc)
+                _persistence.save_artifact(
+                    artifact, update_fields=["status", "deleted_at", "updated_at"]
+                )
+
+
+def _descriptors_have_storage(value: Any) -> bool:
+    """Return whether one descriptor value still names any stored bytes.
+
+    Empty containers and blank strings name nothing: a capture that
+    failed before linking a dump records empty sidecar descriptors for
+    storage it already removed, which must not count as backing storage.
+    A tombstone-marked descriptor keeps its keys, so a deletion retry
+    still counts it.
+    """
+    if isinstance(value, Mapping):
+        return any(_descriptors_have_storage(item) for item in value.values())
+    if isinstance(value, (list, tuple)):
+        return any(_descriptors_have_storage(item) for item in value)
+    if isinstance(value, str):
+        return bool(value.strip())
+    return value is not None
+
+
+def _local_path_still_exists(path_text: Any) -> bool:
+    """Return whether one recorded local path is proven present on disk.
+
+    Only a proven absence (``FileNotFoundError`` inside the strict
+    check) counts as gone; an inaccessible path raises instead of
+    masquerading as missing storage, so cleanup refuses before any
+    tombstone while its bytes may still exist.
+    """
+    text = str(path_text or "").strip()
+    return bool(text) and _remote._path_exists(Path(text))
+
+
+def _snapshot_has_backing_storage(snapshot: Any) -> bool:
+    """Return whether one snapshot descriptor still points at storage.
+
+    A recorded local root counts only while the directory exists: a
+    failed local capture removes its staging tree, leaving a
+    metadata-only row that must not veto every later prune.  A recorded
+    remote root or descriptor key still counts, because its absence
+    cannot be proved locally — except a reserved private-remote prefix
+    left by a preparation-stage failure with no descriptor, artifact or
+    local bytes behind it, which is metadata-only like a removed local
+    root (its absence is proved by the recorded preparation stage).
+    """
+    descriptors = getattr(snapshot, "child_descriptors_json", None)
+    artifact = getattr(snapshot, "authoritative_dump", None)
+    artifact_storage = artifact is not None and bool(
+        _local_path_still_exists(getattr(artifact, "local_path", ""))
+        or str(getattr(artifact, "remote_key", "") or "").strip()
+    )
+    # One usable-root rule for classification and deletion: the working
+    # directory, its parents and the filesystem root (``"."``, ``".."``,
+    # ``"/"``) are never snapshot storage, matching the deleter.
+    local_storage = _remote._snapshot_root(snapshot) is not None and bool(
+        _local_path_still_exists(getattr(snapshot, "local_root_path", ""))
+    )
+    descriptor_storage = _descriptors_have_storage(descriptors)
+    # A reserved private-remote prefix alone proves nothing was uploaded:
+    # preparation assigns it before the dump exists, and a preparation
+    # failure (its recorded stage, staging tree removed) with no
+    # descriptor, artifact or local bytes behind it is metadata-only
+    # like a removed local root.  Any later failure stage keeps the
+    # prefix counted as storage.
+    # ``deleted`` counts too: the delete path tombstones the row before
+    # classification, and a preparation-failed retry stays metadata-only.
+    preparation_failed = str(getattr(snapshot, "status", "") or "") in {
+        "failed",
+        "deleted",
+    } and str(getattr(snapshot, "failure_note", "") or "").startswith(
+        "snapshot preparation failed"
+    )
+    remote_storage = bool(
+        str(getattr(snapshot, "remote_root_key", "") or "").strip()
+    ) and not (
+        preparation_failed
+        and not descriptor_storage
+        and not artifact_storage
+        and not local_storage
+    )
+    return bool(
+        local_storage or remote_storage or descriptor_storage or artifact_storage
+    )
+
+
+@contextmanager
+def _snapshot_storage_owner_boundary(
+    snapshot: Any,
+    owner_artifact: Any = None,
+) -> Any:
+    """Hold storage-owner proof, refusing an unlinked snapshot with storage."""
+    resolved_owner = (
+        owner_artifact
+        if owner_artifact is not None
+        else getattr(snapshot, "authoritative_dump", None)
+    )
+    if resolved_owner is None and _snapshot_has_backing_storage(snapshot):
+        raise BackupRestoreBlocked(
+            "Backup maintenance refused because snapshot "
+            f"'{getattr(snapshot, 'snapshot_id', '')}' has backing storage but no "
+            "linked authoritative artifact to prove catalog ownership; relink it "
+            "or remove it after verifying ownership."
+        )
+    with _restore_boundary.storage_owner_boundary_lease(resolved_owner):
+        yield
+
+
+def _delete_snapshot_storage_under_lease(
+    snapshot: Any,
+    *,
+    owner_artifact: Any = None,
+    policy: BackupPolicySnapshot,
+    remote_deleter: _RemoteDeleter | None = None,
+) -> None:
+    """Delete snapshot storage while the owning catalog boundary is held."""
+    if not _snapshot_has_backing_storage(snapshot):
+        return
+    with _snapshot_storage_owner_boundary(snapshot, owner_artifact):
+        _remote._delete_snapshot_storage(
+            snapshot,
+            policy=policy,
+            remote_deleter=remote_deleter,
+        )
+
+
+def _delete_artifact_files_under_lease(
+    artifact: Any,
+    *,
+    policy: BackupPolicySnapshot | None = None,
+    remote_deleter: _RemoteDeleter | None = None,
+) -> None:
+    """Delete artifact files while the caller holds the catalog boundary."""
     resolved_policy = policy or _policy._load_active_policy_snapshot()
     snapshot = _state._get_authoritative_snapshot_for_artifact(artifact)
     if snapshot is not None:
-        _remote._delete_snapshot_storage(
-            snapshot,
-            policy=resolved_policy,
-            remote_deleter=remote_deleter,
-        )
         snapshot.status = "deleted"
         snapshot.child_descriptors_json = _state._mark_snapshot_descriptors_deleted(
             snapshot.child_descriptors_json
@@ -46,18 +266,25 @@ def delete_artifact_files(
         _persistence.save_snapshot(
             snapshot, update_fields=["status", "child_descriptors_json", "updated_at"]
         )
+        _delete_snapshot_storage_under_lease(
+            snapshot,
+            owner_artifact=snapshot.authoritative_dump or artifact,
+            policy=resolved_policy,
+            remote_deleter=remote_deleter,
+        )
         return
 
-    local_path = Path(artifact.local_path) if artifact.local_path else None
-    if local_path and local_path.exists():
-        local_path.unlink()
+    with _restore_boundary.storage_owner_boundary_lease(artifact):
+        local_path = Path(artifact.local_path) if artifact.local_path else None
+        if local_path and _remote._path_exists(local_path):
+            local_path.unlink()
 
-    if artifact.remote_key:
-        deleter = remote_deleter or _remote._delete_private_remote_key
-        deleter(
-            artifact.remote_key,
-            _state._resolve_artifact_remote_policy(artifact, resolved_policy),
-        )
+        if artifact.remote_key:
+            deleter = remote_deleter or _remote._delete_private_remote_key
+            deleter(
+                artifact.remote_key,
+                _state._resolve_artifact_remote_policy(artifact, resolved_policy),
+            )
 
 
 def _get_retained_recovery_point_ids() -> tuple[set[int], set[int]]:
@@ -72,20 +299,38 @@ def _get_retained_recovery_point_ids() -> tuple[set[int], set[int]]:
     retained_snapshot_ids: set[int] = set()
     retained_artifact_ids: set[int] = set()
 
-    newest_snapshot = _persistence.get_newest_live_snapshot()
-    if newest_snapshot is not None:
+    newest_snapshot = _persistence.get_newest_live_snapshot(
+        lambda snapshot: _restore_boundary.artifact_storage_owner_is_foreign(
+            getattr(snapshot, "authoritative_dump", None)
+        )
+    )
+    if (
+        newest_snapshot is not None
+        and str(getattr(newest_snapshot, "status", "")) != "deleted"
+    ):
         retained_snapshot_ids.add(newest_snapshot.pk)
         if newest_snapshot.authoritative_dump_id is not None:
             retained_artifact_ids.add(newest_snapshot.authoritative_dump_id)
 
-    newest_artifact = _persistence.get_newest_live_artifact()
+    newest_artifact = _persistence.get_newest_live_artifact(
+        _restore_boundary.artifact_storage_owner_is_foreign
+    )
     if newest_artifact is not None:
-        retained_artifact_ids.add(newest_artifact.pk)
         linked_snapshot = _state._get_authoritative_snapshot_for_artifact(
             newest_artifact
         )
-        if linked_snapshot is not None:
-            retained_snapshot_ids.add(linked_snapshot.pk)
+        # A live artifact linked to a deleted snapshot is a split pair
+        # excluded from retention (storage cleanup may still be pending):
+        # neither row is a recovery point, so neither is retained and the
+        # retry can complete cleanup and tombstone the artifact instead of
+        # shielding it over a surviving older point.
+        if (
+            linked_snapshot is None
+            or str(getattr(linked_snapshot, "status", "")) != "deleted"
+        ):
+            retained_artifact_ids.add(newest_artifact.pk)
+            if linked_snapshot is not None:
+                retained_snapshot_ids.add(linked_snapshot.pk)
 
     return retained_snapshot_ids, retained_artifact_ids
 
@@ -100,6 +345,156 @@ def _is_retained_artifact(artifact: Any, retained_artifact_ids: set[int]) -> boo
     return artifact.pk in retained_artifact_ids
 
 
+def _is_actively_restoring_snapshot(snapshot: Any) -> bool:
+    """Return whether a snapshot's authoritative dump is under restore claim."""
+    artifact = getattr(snapshot, "authoritative_dump", None)
+    return artifact is not None and str(getattr(artifact, "status", "")) == "restoring"
+
+
+def _eligible_expired_snapshots(
+    cutoff: datetime,
+    prune_started_at: datetime,
+    retained_snapshot_ids: set[int],
+) -> list[Any]:
+    """Return every expired snapshot eligible for this prune pass.
+
+    A snapshot already recorded deleted is admitted cleanup, not a new
+    retention decision: its pin or restore-claim state must not suppress
+    the retry that completes an already-committed deletion (the pin can
+    no longer be cleared once the snapshot is deleted).
+    """
+    return [
+        snapshot
+        for snapshot in _persistence.iter_expired_snapshots(cutoff)
+        if not _is_retained_snapshot(snapshot, retained_snapshot_ids)
+        and not _restore_boundary.artifact_storage_owner_is_foreign(
+            getattr(snapshot, "authoritative_dump", None)
+        )
+        and (
+            str(getattr(snapshot, "status", "")) == "deleted"
+            or (
+                not snapshot.has_active_rollback_pin(now=prune_started_at)
+                and not _is_actively_restoring_snapshot(snapshot)
+            )
+        )
+    ]
+
+
+def _eligible_expired_artifacts(
+    cutoff: datetime,
+    retained_artifact_ids: set[int],
+) -> list[Any]:
+    """Return every expired unlinked artifact eligible for this prune pass."""
+    return [
+        artifact
+        for artifact in _persistence.iter_expired_unlinked_artifacts(cutoff)
+        if not _is_retained_artifact(artifact, retained_artifact_ids)
+        and not _restore_boundary.artifact_storage_owner_is_foreign(artifact)
+    ]
+
+
+@contextmanager
+def _held_storage_owner_boundaries(
+    expired_snapshots: list[Any],
+    expired_artifacts: list[Any],
+) -> Any:
+    """Preflight and hold every candidate storage owner before any delete."""
+    with ExitStack() as owner_boundaries:
+        for snapshot in expired_snapshots:
+            owner_boundaries.enter_context(_snapshot_storage_owner_boundary(snapshot))
+        for artifact in expired_artifacts:
+            owner_boundaries.enter_context(
+                _restore_boundary.storage_owner_boundary_lease(artifact)
+            )
+        yield
+
+
+def _delete_expired_snapshot(
+    snapshot: Any,
+    *,
+    policy: BackupPolicySnapshot,
+    remote_deleter: _RemoteDeleter | None,
+    deleted_at: datetime,
+    retained_artifact_ids: set[int],
+) -> None:
+    """Delete one expired snapshot's storage and catalog state.
+
+    The snapshot tombstone is recorded before any irreversible storage
+    deletion, so an interruption at any later step leaves a split pair
+    (deleted snapshot, live artifact) that retention already excludes and
+    that a retry reconciles by completing storage deletion and then the
+    artifact tombstone.  Descriptor remote keys survive the tombstone, so a
+    retry after a partial remote deletion still deletes every key.
+    """
+    snapshot.status = "deleted"
+    snapshot.child_descriptors_json = _state._mark_snapshot_descriptors_deleted(
+        snapshot.child_descriptors_json
+        if isinstance(snapshot.child_descriptors_json, dict)
+        else {}
+    )
+    _persistence.save_snapshot(
+        snapshot,
+        update_fields=["status", "child_descriptors_json", "updated_at"],
+    )
+    _delete_snapshot_storage_under_lease(
+        snapshot,
+        policy=policy,
+        remote_deleter=remote_deleter,
+    )
+    artifact = snapshot.authoritative_dump
+    if (
+        artifact is not None
+        and artifact.deleted_at is None
+        and not _is_retained_artifact(artifact, retained_artifact_ids)
+    ):
+        artifact.status = "deleted"
+        artifact.deleted_at = deleted_at
+        _persistence.save_artifact(
+            artifact, update_fields=["status", "deleted_at", "updated_at"]
+        )
+
+
+def _delete_expired_artifact(
+    artifact: Any,
+    *,
+    policy: BackupPolicySnapshot,
+    remote_deleter: _RemoteDeleter | None,
+    deleted_at: datetime,
+) -> None:
+    """Delete one expired unlinked artifact's storage and catalog state.
+
+    The artifact tombstone is recorded before storage deletion, together
+    with a durable ``storage_cleanup_pending`` marker, so an interrupted
+    pass cannot leave a live-looking row whose bytes are gone winning
+    retention over a surviving older point.  The marker is cleared only
+    after storage deletion succeeds; until then a retry yields the
+    tombstoned artifact again and completes the (idempotent) deletion,
+    including a remote object whose first delete failed.
+    """
+    base_metadata = (
+        dict(artifact.metadata_json) if isinstance(artifact.metadata_json, dict) else {}
+    )
+    base_metadata.pop("storage_cleanup_pending", None)
+    pending_metadata = {**base_metadata, "storage_cleanup_pending": True}
+    artifact.metadata_json = pending_metadata
+    artifact.status = "deleted"
+    artifact.deleted_at = deleted_at
+    _persistence.save_artifact(
+        artifact,
+        update_fields=["status", "deleted_at", "metadata_json", "updated_at"],
+    )
+    _delete_artifact_files_under_lease(
+        artifact,
+        policy=policy,
+        remote_deleter=remote_deleter,
+    )
+    artifact.metadata_json = base_metadata
+    _persistence.save_artifact(
+        artifact,
+        update_fields=["metadata_json", "updated_at"],
+    )
+
+
 def prune_expired_backups(
     *,
     policy: BackupPolicySnapshot | None = None,
@@ -111,86 +506,58 @@ def prune_expired_backups(
 
     With ``dry_run=True``, report how many records would be deleted and write
     nothing.  The newest complete snapshot and the newest live artifact are
-    never deleted, so retention cannot erase the last recovery point.
+    never deleted, so retention cannot erase the last recovery point.  Both
+    modes hold the catalog-maintenance boundary from before the eligibility
+    reads through every deletion and catalog status write.
     """
-    resolved_policy = policy or _policy._load_active_policy_snapshot(
-        ensure_default=not dry_run
-    )
-    prune_started_at = now or datetime.now(timezone.utc)
-    cutoff = prune_started_at - timedelta(days=resolved_policy.retention_days)
-    retained_snapshot_ids, retained_artifact_ids = _get_retained_recovery_point_ids()
-
-    if dry_run:
-        expired_snapshot_count = sum(
-            1
-            for snapshot in _persistence.iter_expired_snapshots(cutoff)
-            if not snapshot.has_active_rollback_pin(now=prune_started_at)
-            and not _is_retained_snapshot(snapshot, retained_snapshot_ids)
+    if not dry_run and _in_enclosing_transaction():
+        raise BackupRestoreBlocked(
+            "Prune refused because it must run outside an enclosing "
+            "transaction so its tombstones commit before storage deletion."
         )
-        expired_orphan_count = sum(
-            1
-            for artifact in _persistence.iter_expired_unlinked_artifacts(cutoff)
-            if not _is_retained_artifact(artifact, retained_artifact_ids)
+    with _lock.catalog_maintenance_lease():
+        resolved_policy = policy or _policy._load_active_policy_snapshot(
+            ensure_default=not dry_run
         )
-        return expired_snapshot_count + expired_orphan_count
-
-    deleted_count = 0
-    deleted_at = _django_timezone.now()
-
-    expired_snapshots = _persistence.iter_expired_snapshots(cutoff)
-    for snapshot in expired_snapshots:
-        if snapshot.has_active_rollback_pin(now=prune_started_at):
-            continue
-        if _is_retained_snapshot(snapshot, retained_snapshot_ids):
-            continue
-
-        _remote._delete_snapshot_storage(
-            snapshot,
-            policy=resolved_policy,
-            remote_deleter=remote_deleter,
+        prune_started_at = now or datetime.now(timezone.utc)
+        cutoff = prune_started_at - timedelta(days=resolved_policy.retention_days)
+        retained_snapshot_ids, retained_artifact_ids = (
+            _get_retained_recovery_point_ids()
         )
-        snapshot.status = "deleted"
-        snapshot.child_descriptors_json = _state._mark_snapshot_descriptors_deleted(
-            snapshot.child_descriptors_json
-            if isinstance(snapshot.child_descriptors_json, dict)
-            else {}
+        expired_snapshots = _eligible_expired_snapshots(
+            cutoff,
+            prune_started_at,
+            retained_snapshot_ids,
         )
-        _persistence.save_snapshot(
-            snapshot, update_fields=["status", "child_descriptors_json", "updated_at"]
+        expired_artifacts = _eligible_expired_artifacts(
+            cutoff,
+            retained_artifact_ids,
         )
+        if dry_run:
+            # Dry-run parity: run the same deterministic ownership
+            # preflight the real prune holds before deleting, without
+            # writes, so a candidate that will refuse is never counted.
+            with _held_storage_owner_boundaries(expired_snapshots, expired_artifacts):
+                return len(expired_snapshots) + len(expired_artifacts)
 
-        artifact = snapshot.authoritative_dump
-        if (
-            artifact is not None
-            and artifact.deleted_at is None
-            and not _is_retained_artifact(artifact, retained_artifact_ids)
-        ):
-            artifact.status = "deleted"
-            artifact.deleted_at = deleted_at
-            _persistence.save_artifact(
-                artifact, update_fields=["status", "deleted_at", "updated_at"]
-            )
-
-        deleted_count += 1
-
-    expired = _persistence.iter_expired_unlinked_artifacts(cutoff)
-
-    for artifact in expired:
-        if _is_retained_artifact(artifact, retained_artifact_ids):
-            continue
-        delete_artifact_files(
-            artifact,
-            policy=resolved_policy,
-            remote_deleter=remote_deleter,
-        )
-        artifact.status = "deleted"
-        artifact.deleted_at = deleted_at
-        _persistence.save_artifact(
-            artifact, update_fields=["status", "deleted_at", "updated_at"]
-        )
-        deleted_count += 1
-
-    return deleted_count
+        deleted_at = _django_timezone.now()
+        with _held_storage_owner_boundaries(expired_snapshots, expired_artifacts):
+            for snapshot in expired_snapshots:
+                _delete_expired_snapshot(
+                    snapshot,
+                    policy=resolved_policy,
+                    remote_deleter=remote_deleter,
+                    deleted_at=deleted_at,
+                    retained_artifact_ids=retained_artifact_ids,
+                )
+            for artifact in expired_artifacts:
+                _delete_expired_artifact(
+                    artifact,
+                    policy=resolved_policy,
+                    remote_deleter=remote_deleter,
+                    deleted_at=deleted_at,
+                )
+        return len(expired_snapshots) + len(expired_artifacts)
 
 
 def _is_path_within_root(candidate_path: Path, root_path: Path) -> bool:

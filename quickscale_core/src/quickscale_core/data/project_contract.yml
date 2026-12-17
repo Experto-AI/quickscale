@@ -3217,3 +3217,55 @@ steps:
     adoption_steps:
       - "Compare and manually adopt the current Dockerfile frontend copy block: replace the per-folder COPY lines (assets, favicon.svg, .vite, and any hand-added folder such as images) with the single whole-output copy `COPY --from=frontend-builder --chown=django:django /app/static/frontend /app/static/frontend`, keeping the comment that names `/app/static/frontend/.vite/manifest.json`, so every file under `frontend/public/` reaches collectstatic instead of serving 404 for any folder the old list did not name. A Dockerfile that already carries the hand-added `images` COPY line satisfies this step unchanged. The check reads the named COPY text literally, so the named line must be an active instruction, not a comment. Rebuild the image after adopting and confirm a file under `frontend/public/images/` is served."
       - "Run `quickscale update` (or `quickscale apply` when no module is embedded) from a clean tree to record the step once the copy verifies, then rebuild the production image and confirm a file under `frontend/public/images/` is served."
+
+  - id: backups-catalog-maintenance-runtime
+    class: package
+    package_minimum: "0.91.0"
+    minimum: "0.91.0"
+    title: "Adopt the catalog-maintenance runtime boundary"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release: `quickscale_core.runtime` exports `catalog_maintenance_lease`, `restore_admission`, `storage_owner_boundary_lease`, `artifact_storage_owner_is_foreign` and `refuse_unprovable_storage_owner`, so prune, pin/unpin, restore-source use and artifact deletion share the one PostgreSQL advisory-lock boundary in the catalog database instead of per-operation leases. This is a package step: once the project's `quickscale-core` lockstep pin's floor is `>=0.91.0`, `quickscale apply`/`update` records it with no confirmation flag. The embedded backups module update is the manual step `backups-catalog-maintenance-boundary`."
+
+  - id: backups-catalog-maintenance-boundary
+    class: manual
+    content_check:
+      requires_modules: [backups]
+      targets:
+        - path: "modules/backups/src/quickscale_modules_backups/admin.py"
+          contains: "_services._dispatch_admin_uploaded_restore("
+        - path: "modules/backups/src/quickscale_modules_backups/_admin_artifact.py"
+          contains: "def delete_selected_with_boundary("
+        - path: "modules/backups/src/quickscale_modules_backups/_restore_dispatch.py"
+          contains: "def dispatch_uploaded_restore_admitted("
+        - path: "modules/backups/src/quickscale_modules_backups/_restore_dispatch.py"
+          contains: "retry the restore"
+        - path: "modules/backups/src/quickscale_modules_backups/services.py"
+          contains: "artifact_revalidator=lambda: _resolve_admin_uploaded_restore_artifact("
+        - path: "modules/backups/src/quickscale_modules_backups/persistence.py"
+          contains: "storage_cleanup_pending"
+        - path: "modules/backups/src/quickscale_modules_backups/persistence.py"
+          contains: "def owner_point_is_live("
+        - path: "modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_restore.py"
+          contains: "def _restore_parent_claim_after_refusal("
+    minimum: "0.91.0"
+    title: "Adopt the backups catalog-maintenance boundary"
+    adoption_steps:
+      - "Update the embedded backups module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: prune, pin/unpin, restore-source use and direct artifact deletion now hold the shared catalog-maintenance boundary from before their eligibility reads through every deletion, claim and status write, so a pin that completes first survives cleanup and an overlapping command is refused busy with no changes; uploaded admin restores revalidate their trusted artifact after the foreign source catalog's boundary is taken, and a restore claim that loses its compare-and-swap to a retryable state change reports a retryable conflict instead of an in-progress restore. The check reads the shipped admin dispatch, delete boundary and restore services, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
+
+  - id: backups-restore-claim-ownership-v2
+    class: manual
+    minimum: "0.91.0"
+    supersedes:
+      - backups-restore-claim-ownership
+    content_check:
+      requires_modules: [backups]
+      targets:
+        - path: "modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_restore.py"
+          contains: "--claim-started-at"
+        - path: "modules/backups/src/quickscale_modules_backups/persistence.py"
+          contains: "def record_artifact_validation("
+        - path: "modules/backups/src/quickscale_modules_backups/_restore_dispatch.py"
+          contains: "--claim-started-at"
+    title: "Adopt backup restore claim ownership and checked validation"
+    adoption_steps:
+      - "Update the embedded backups module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: artifact validation now records its status through the catalog owner's checked conditional write, which transitions `status` to validated or failed only while the row still matches the pre-validation status and restore claim identity observed before validation, preserves an active restoring claim's `status`, `restore_started_at` and `restore_error`, records only `validated_at` and `validation_notes` when that claim changed, and refuses the stale status write. The restore command's `--dry-run` and ordinary CLI calls perform no restore lifecycle writes; the admin background dispatch passes the persisted `restore_started_at` claim as `--claim-started-at`, and only a child whose exact claim still matches the row records conditional start and failure transitions, so a concurrent or changed claim is never overwritten. The check reads the shipped restore command, catalog persistence provider and restore dispatch module, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
