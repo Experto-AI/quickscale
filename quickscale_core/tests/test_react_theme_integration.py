@@ -444,7 +444,8 @@ class TestStarterThemeGeneration:
         assert "your-posthog-key" not in analytics_source
         assert "#quickscale-analytics" in analytics_source
         assert "JSON.parse" in analytics_source
-        assert "capture_pageview: true" in analytics_source
+        assert "defaults: '2026-08-30'" in analytics_source
+        assert "capture_pageview: { path: true, search: true }" in analytics_source
         assert "initializeAnalytics()" in analytics_source
         assert "VITE_POSTHOG_KEY" not in vite_env
         assert "VITE_POSTHOG_HOST" not in vite_env

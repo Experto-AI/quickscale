@@ -49,7 +49,8 @@ describe('analytics browser initialization', () => {
       'phc_test_key',
       expect.objectContaining({
         api_host: 'https://eu.i.posthog.com',
-        capture_pageview: true,
+        defaults: '2026-08-30',
+        capture_pageview: { path: true, search: true },
         person_profiles: 'identified_only',
       }),
     )

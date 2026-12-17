@@ -495,15 +495,26 @@ Deploy:
 
 On a branch of the project:
 
-0. Reconcile the analytics configuration first if the project has analytics: remove
-   any `posthog_host_env_var` option from `quickscale.yml` wherever present (the
-   retired key refuses validation even when analytics is disabled), set
-   `modules.analytics.posthog_host` when analytics is enabled, and adopt the
-   `posthog-csp-from-configured-host` contract step's settings composition and browser
-   reader (the `{% qs_public_config %}` shell line in `templates/base.html`, the shipped
-   `frontend/src/analytics.ts` and `vite-env.d.ts`), rebuild the frontend bundle, then
-   commit — `quickscale update` refuses a hostless enabled block before it pulls, and
-   its guard permits the required-host cutover drift this edit creates. The contract
+0. Adopt every applicable PostHog frontend prerequisite and commit them before
+   updating. The `posthog-js` SDK refresh applies to every project: raise the floor
+   in `frontend/package.json` to `^1.458.9`, run `pnpm update posthog-js` in
+   `frontend/`, leaving `frontend/pnpm-lock.yaml` for the same clean-tree commit
+   below. If the project has analytics,
+   also reconcile its configuration first: remove any `posthog_host_env_var` option
+   from `quickscale.yml` wherever present (the retired key refuses validation even
+   when analytics is disabled), set `modules.analytics.posthog_host` when analytics
+   is enabled, and adopt the `posthog-csp-from-configured-host` contract step's
+   settings composition and browser reader (the `{% qs_public_config %}` shell line
+   in `templates/base.html`, the shipped `frontend/src/analytics.ts` and
+   `vite-env.d.ts`, and the companion `frontend/src/posthog-js.d.ts` declaration the
+   shipped reader's init options require). Satisfy every other applicable
+   non-deferable prerequisite in the same clean tree before rebuilding — for the
+   two migrated v0.90 sites that includes the `.dockerignore` removal-recovery
+   exclusion (`merged-ignore-and-redaction-resolution`); embedded-module witnesses
+   verify after the pull, user-owned witnesses block before it. Rebuild the
+   frontend bundle and commit — `quickscale update` refuses before it pulls while
+   any applicable prerequisite fails (a hostless enabled block included), and its
+   guard permits the required-host cutover drift this edit creates. The contract
    check proves the shell line, not that the bundle consumes it, so verify a served
    page's block and a capture after deploy. When analytics is disabled, remove an
    obsolete host the current manifest refuses (for example a path-bearing proxy URL) or
@@ -511,7 +522,9 @@ On a branch of the project:
    while the module is installed (the step follows installation, not enablement), and
    verification is instead no projected PostHog origins plus a served block reporting
    disabled.
-1. `quickscale update` (module code), or add the module to `quickscale.yml` and run
+1. `quickscale update` (module code). With no embedded modules, plain
+   `quickscale apply` records module-independent steps such as the SDK refresh —
+   no module needs adding for that. Or add the module to `quickscale.yml` and run
    `quickscale apply` (new module).
 2. `quickscale manage migrate`.
 3. Run the project's tests; check the modules' pages and routes resolve through Django templates
@@ -762,9 +775,15 @@ Phase 7 — Close
 
 ```
 [ ] Branch created
+[ ] `posthog-js` SDK refresh adopted (raised floor and updated lockfile)
 [ ] Analytics cutover adopted where present (`posthog_host` required when enabled,
-    settings composition, browser reader) and the frontend bundle rebuilt
-[ ] quickscale update (module code) / quickscale apply (new module)
+    settings composition, browser reader and companion declaration)
+[ ] Every other applicable non-deferable prerequisite satisfied (for the migrated
+    sites: the `.dockerignore` removal-recovery exclusion); embedded-module
+    targets verify after the pull
+[ ] Frontend bundle rebuilt and every edit above committed from a clean tree
+[ ] quickscale update (module code) / plain quickscale apply (new module, or no
+    embedded modules — records the SDK refresh without adding one)
 [ ] quickscale manage migrate
 [ ] Module pages and routes resolve through Django templates
 [ ] pytest and pnpm test pass

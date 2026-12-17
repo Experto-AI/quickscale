@@ -425,7 +425,13 @@ env COMPOSE_PROJECT_NAME=bap-sa573 QS_RESOURCE_PREFIX=bapsa573 \
 - Railway is out of scope (operator gate); redeploy proof is the local
   Compose production path.
 - Both sites still owe manual adoption of the outstanding contract steps
-  named under Update runs plus `posthog-csp-from-configured-host` (the
-  current list is in the roadmap's Deferred leads), and their superseded
-  0.90.0 wheel files remain tracked after the repin; neither blocks module
-  delivery.
+  named under Update runs plus `posthog-csp-from-configured-host` and
+  `posthog-personless-anonymous-captures` (the current list is in the
+  roadmap's Deferred leads), and their superseded 0.90.0 wheel files remain
+  tracked after the repin. Only `merged-ignore-and-redaction-resolution`
+  and the SDK refresh were outstanding on the flagged run and did not block
+  that delivery; `posthog-csp-from-configured-host` joined this list later
+  and `posthog-personless-anonymous-captures` is newer still. A plain update
+  now refuses before pulling while any applicable user-owned witness fails
+  (embedded-module witnesses verify after the pull), so each site completes
+  every applicable prerequisite before one plain update.

@@ -27,6 +27,8 @@ ANALYTICS_PROVIDER_POSTHOG = "posthog"
 # The live session credential is never read to build an outbound value.
 _ANONYMOUS_SESSION_KEY = "quickscale_analytics:anonymous_id"
 
+_ANONYMOUS_DISTINCT_ID_PREFIX = "anonymous:"
+
 
 class AnalyticsClient(Protocol):
     """Minimal PostHog client protocol used by the runtime helpers."""
@@ -243,13 +245,13 @@ def _anonymous_distinct_id(request: HttpRequest) -> str:
             if not anonymous_id:
                 anonymous_id = uuid4().hex
                 session[_ANONYMOUS_SESSION_KEY] = anonymous_id
-            return f"anonymous:{anonymous_id}"
+            return f"{_ANONYMOUS_DISTINCT_ID_PREFIX}{anonymous_id}"
         except Exception:
             logger.debug(
                 "QuickScale analytics could not persist an anonymous ID.",
                 exc_info=True,
             )
-    return f"anonymous:{uuid4().hex}"
+    return f"{_ANONYMOUS_DISTINCT_ID_PREFIX}{uuid4().hex}"
 
 
 def get_distinct_id(request: HttpRequest) -> str:
@@ -303,8 +305,19 @@ def capture_event(
         return
 
     payload = dict(properties or {})
+    capture_options: dict[str, Any] = {}
+    if distinct_id.startswith(_ANONYMOUS_DISTINCT_ID_PREFIX):
+        # An anonymous distinct ID supplied without this option creates a
+        # PostHog person profile; the option marks the event personless.
+        # Identified captures keep the SDK default person handling.
+        capture_options["options"] = {"process_person_profile": False}
     try:
-        capture(distinct_id=distinct_id, event=event, properties=payload)
+        capture(
+            distinct_id=distinct_id,
+            event=event,
+            properties=payload,
+            **capture_options,
+        )
     except Exception:
         logger.warning(
             "QuickScale analytics failed to capture event '%s'.",

@@ -1,5 +1,6 @@
 {
   "_provenance": {
+    "posthog-personless-and-browser-defaults": "Regenerated 2026-12-17 — frontend/src/analytics.ts initializes PostHog with the 2026-08-30 defaults snapshot and capture_pageview { path: true, search: true } so pathname and query-string route changes capture pageviews, frontend/src/posthog-js.d.ts declares the defaults and capture-pageview options, and frontend/src/test/analytics.test.ts asserts the new init options. 3 fixture hashes updated per variant: frontend/src/analytics.ts, frontend/src/posthog-js.d.ts, frontend/src/test/analytics.test.ts. All unrelated paths, hashes, and modes remain authoritative.",
     "posthog-browser-config": "Regenerated 2026-12-17 — generated templates/base.html calls the kit shell public-config tag rendering the analytics JSON block while analytics is installed, frontend/src/analytics.ts parses that block with no build-time PostHog variables and no fallback host, frontend/src/vite-env.d.ts drops the VITE_POSTHOG_* declarations, frontend/src/test/analytics.test.ts (new) covers the reader. 4 fixture hashes updated and 1 path added per variant: frontend/src/analytics.ts, frontend/src/vite-env.d.ts, frontend/vite.config.ts, templates/base.html, frontend/src/test/analytics.test.ts. All unrelated paths, hashes, and modes remain authoritative.",
     "posthog-csp-from-configured-host": "Regenerated 2026-12-16 \u2014 the generated settings/base.py spreads the exact PostHog CSP origins projected by the analytics adapter for the configured posthog_host into script-src and connect-src. 1 fixture hash updated per variant: settings/base.py. All unrelated paths, hashes, and modes remain authoritative.",
     "frontend-whole-output-copy": "Regenerated 2026-12-16 — the generated Dockerfile copies the whole frontend build output directory in one step instead of naming assets, favicon.svg and .vite, so every file under frontend/public/ reaches collectstatic. 1 fixture hash updated per variant: Dockerfile. All unrelated paths, hashes, and modes remain authoritative.",
@@ -318,7 +319,7 @@
     },
     "frontend/src/analytics.ts": {
       "mode": "644",
-      "sha256": "ec8d1ab63e8a51c3e51c0d99da6b568bff83173de8b7696604c987a4e923e45b"
+      "sha256": "38d19f7664f2240f2269fded060e18d385d28efb7db25d4b72aa9138f42eaece"
     },
     "frontend/src/components/kit/alert.tsx": {
       "mode": "644",
@@ -350,7 +351,7 @@
     },
     "frontend/src/posthog-js.d.ts": {
       "mode": "644",
-      "sha256": "6cd1a256be9f15d8ee20a7e9e3c3fe6328d2bd86caa1e8f479f32b3052e42837"
+      "sha256": "830c83813fc24689e1b1acd7dc8e638689ab3cbe9f2457c3bc912ff278cbd18b"
     },
     "frontend/src/quickscaleIslands.ts": {
       "mode": "644",
@@ -370,7 +371,7 @@
     },
     "frontend/src/test/analytics.test.ts": {
       "mode": "644",
-      "sha256": "28ea8d30aefacf4ee4fa0e9da264263f19c128bc7b1812a4975e333cf12cd20f"
+      "sha256": "f4381f76a4ffca7b05411f7760d62d2040d4eba8c373ea0c8bc19cb61ecd089c"
     },
     "frontend/src/test/islands.test.tsx": {
       "mode": "644",
@@ -680,7 +681,7 @@
     },
     "frontend/src/analytics.ts": {
       "mode": "644",
-      "sha256": "ec8d1ab63e8a51c3e51c0d99da6b568bff83173de8b7696604c987a4e923e45b"
+      "sha256": "38d19f7664f2240f2269fded060e18d385d28efb7db25d4b72aa9138f42eaece"
     },
     "frontend/src/components/kit/alert.tsx": {
       "mode": "644",
@@ -712,7 +713,7 @@
     },
     "frontend/src/posthog-js.d.ts": {
       "mode": "644",
-      "sha256": "6cd1a256be9f15d8ee20a7e9e3c3fe6328d2bd86caa1e8f479f32b3052e42837"
+      "sha256": "830c83813fc24689e1b1acd7dc8e638689ab3cbe9f2457c3bc912ff278cbd18b"
     },
     "frontend/src/quickscaleIslands.ts": {
       "mode": "644",
@@ -732,7 +733,7 @@
     },
     "frontend/src/test/analytics.test.ts": {
       "mode": "644",
-      "sha256": "28ea8d30aefacf4ee4fa0e9da264263f19c128bc7b1812a4975e333cf12cd20f"
+      "sha256": "f4381f76a4ffca7b05411f7760d62d2040d4eba8c373ea0c8bc19cb61ecd089c"
     },
     "frontend/src/test/islands.test.tsx": {
       "mode": "644",
@@ -1042,7 +1043,7 @@
     },
     "frontend/src/analytics.ts": {
       "mode": "644",
-      "sha256": "ec8d1ab63e8a51c3e51c0d99da6b568bff83173de8b7696604c987a4e923e45b"
+      "sha256": "38d19f7664f2240f2269fded060e18d385d28efb7db25d4b72aa9138f42eaece"
     },
     "frontend/src/components/kit/alert.tsx": {
       "mode": "644",
@@ -1078,7 +1079,7 @@
     },
     "frontend/src/posthog-js.d.ts": {
       "mode": "644",
-      "sha256": "6cd1a256be9f15d8ee20a7e9e3c3fe6328d2bd86caa1e8f479f32b3052e42837"
+      "sha256": "830c83813fc24689e1b1acd7dc8e638689ab3cbe9f2457c3bc912ff278cbd18b"
     },
     "frontend/src/quickscaleIslands.ts": {
       "mode": "644",
@@ -1098,7 +1099,7 @@
     },
     "frontend/src/test/analytics.test.ts": {
       "mode": "644",
-      "sha256": "28ea8d30aefacf4ee4fa0e9da264263f19c128bc7b1812a4975e333cf12cd20f"
+      "sha256": "f4381f76a4ffca7b05411f7760d62d2040d4eba8c373ea0c8bc19cb61ecd089c"
     },
     "frontend/src/test/islands.test.tsx": {
       "mode": "644",

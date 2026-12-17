@@ -46,7 +46,8 @@ export function initializeAnalytics(): void {
 
   posthog.init(apiKey, {
     api_host: host,
-    capture_pageview: true,
+    defaults: '2026-08-30',
+    capture_pageview: { path: true, search: true },
     person_profiles: 'identified_only',
   })
   analyticsInitialized = true
