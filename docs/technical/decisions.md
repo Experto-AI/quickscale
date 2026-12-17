@@ -965,18 +965,13 @@ template overriding, a project-owned nav template, and island `data-qs-props`
 **Rule:** `frontend/src` must be project-agnostic and byte-identical across all projects on
 the same theme version. Project- and module-specific facts reach a page through Django's
 server-rendered context and templates — never baked into frontend source at generation time.
-There is no client-side configuration object.
-
-**Revision (2026-12-17):** per-module server-rendered data is not a client-side configuration
-object baked at generation time: the kit shell renders installed modules' declared public
-JSON config blocks at request time (analytics' PostHog block while installed), and the
-shipped bundle parses it. A literal block/load tag in the generated shell was rejected (rule
-37; a fresh pre-apply generation cannot compile it); a follow-up folds this into fragment
-registration.
+Per-module server-rendered data is not a client-side configuration object (revision
+2026-12-17): the kit shell renders declared public JSON blocks at request time (analytics'
+PostHog block while installed) and the shipped bundle parses it; a literal shell block/load
+tag was rejected (rule 37; pre-apply compile), and a follow-up folds this into fragments.
 
 **Module availability:** the generator emits the build-time stylesheet, Alpine runtime and
-analytics module unconditionally; the bundle initializes only from the server-rendered block
-while analytics is installed. A module page is a Django template.
+analytics module unconditionally; the bundle initializes only from the server-rendered block while analytics is installed. A module page is a Django template.
 
 **Project identity** (name, etc.) is rendered by Django templates, not frontend source literals.
 Jinja specialization is confined to Django-side templates and at most `package.json`.

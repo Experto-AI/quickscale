@@ -176,9 +176,7 @@ carry their renamed forms (`QS_ORGS_MODE`, `quickscale_backups_create`,
 `quickscale_<module>` app labels).
 - ❌ Aliases, `LegacyKeyAlias` entries, or fallback reads for a renamed option or setting.
 - ✅ `apply` refuses a retired option key — in `quickscale.yml` and in `.quickscale/state.yml` — and
-  the startup check refuses a retired setting, each naming its replacement. The one recorded
-  exception is the analytics host env-var key, dropped at state load so the required-host
-  cutover can reconcile; desired-state refusal is unchanged.
+  the startup check refuses a retired setting, each naming its replacement (one recorded exception: the analytics host env-var key, dropped at state load for the required-host cutover; desired-state refusal is unchanged).
 - ✅ A retired setting name lives in the module's `module.yml` as `retired_settings`, beside
   `retired_options`, and the generic startup check reads it from the shipped manifest: a project
   setting that still carries the name is refused before the project is re-applied, naming its
@@ -353,8 +351,8 @@ carry their renamed forms (`QS_ORGS_MODE`, `quickscale_backups_create`,
   - Condition grammar, shared by `required_when`, `excludes.when`, and `intersects.when`: a mapping
     whose entries must **all** hold; each entry's value is a literal, a list of literals (the
     condition holds on any of them), or `{not_empty: true}` (the option is set). A condition may
-    also name `debug` (Django `DEBUG` at startup, false where unknown), so a requirement can stay
-    strict at plan time yet not bind a DEBUG-excluded runtime. Existing conditions keep their meaning.
+    also name `debug` (Django `DEBUG` at startup, false where unknown), keeping plan-time
+    strictness without binding a DEBUG-excluded runtime. Existing conditions keep their meaning.
 - ✅ A validation key applies only to the option types it can check: `pattern` to a `string`,
   `min`/`max` to an `integer`, `not_empty` to a `string` or `list`, `subset_of`/`intersects` to a
   `list`, and `excludes` to a scalar; `choices`, `required_when`, and `any_of` apply to every type.

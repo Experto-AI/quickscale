@@ -130,12 +130,12 @@ def test_public_config_block_provider_returns_the_shell_block(
     rf: RequestFactory,
 ) -> None:
     """The declared capability provider returns the block the shell renders."""
-    from quickscale_modules_analytics.apps import QuickscaleAnalyticsConfig
+    from django.apps import apps
 
     services._ANALYTICS_LAST_SETTINGS = None
     request = _request_with_session(rf)
 
-    config = QuickscaleAnalyticsConfig("quickscale_modules_analytics", None)
+    config = apps.get_app_config("quickscale_analytics")
     assert config.public_config_blocks() == (services.analytics_public_config_block,)
 
     block_id, payload = services.analytics_public_config_block(request)
