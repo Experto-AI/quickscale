@@ -24,6 +24,7 @@ class DummyClient:
     def __init__(self, **kwargs: Any) -> None:
         self.kwargs = kwargs
         self.captures: list[tuple[str, str, dict[str, Any] | None]] = []
+        self.capture_kwargs: list[dict[str, Any]] = []
         self.disabled = kwargs.get("disabled", False)
         self.shutdown_called = False
 
@@ -34,7 +35,7 @@ class DummyClient:
         properties: dict[str, Any] | None = None,
         **kwargs: Any,
     ) -> None:
-        del kwargs
+        self.capture_kwargs.append(dict(kwargs))
         self.captures.append((distinct_id, event, properties))
 
     def shutdown(self) -> None:
@@ -395,6 +396,66 @@ def test_capture_event_uses_active_client() -> None:
     assert fake_posthog.clients[0].captures == [
         ("session:abc", "custom_event", {"source": "test"})
     ]
+    assert fake_posthog.clients[0].capture_kwargs == [{}]
+
+
+@override_settings(
+    DEBUG=False,
+    QS_ANALYTICS_EXCLUDE_DEBUG=False,
+    QS_ANALYTICS_POSTHOG_API_KEY="test-posthog-key",
+)
+def test_capture_event_marks_anonymous_captures_personless(
+    rf: RequestFactory,
+) -> None:
+    """An anonymous distinct ID captures personless, creating no PostHog person."""
+    fake_posthog = DummyPosthogModule()
+
+    with patch(
+        "quickscale_modules_analytics.services.posthog",
+        fake_posthog,
+    ):
+        assert services.configure_analytics_client() is True
+
+    request = rf.get("/")
+    request.user = SimpleNamespace(is_authenticated=False, is_staff=False)
+    distinct_id = services.get_distinct_id(request)
+    assert distinct_id.startswith("anonymous:")
+
+    services.capture_event(
+        distinct_id=distinct_id,
+        event="custom_event",
+        properties={"source": "test"},
+    )
+
+    client = fake_posthog.clients[0]
+    assert client.captures == [(distinct_id, "custom_event", {"source": "test"})]
+    assert client.capture_kwargs == [{"options": {"process_person_profile": False}}]
+
+
+@override_settings(
+    DEBUG=False,
+    QS_ANALYTICS_EXCLUDE_DEBUG=False,
+    QS_ANALYTICS_POSTHOG_API_KEY="test-posthog-key",
+)
+def test_capture_event_leaves_identified_captures_unchanged() -> None:
+    """An identified distinct ID captures with the SDK default person handling."""
+    fake_posthog = DummyPosthogModule()
+
+    with patch(
+        "quickscale_modules_analytics.services.posthog",
+        fake_posthog,
+    ):
+        assert services.configure_analytics_client() is True
+
+    services.capture_event(
+        distinct_id="42",
+        event="custom_event",
+        properties={"source": "test"},
+    )
+
+    client = fake_posthog.clients[0]
+    assert client.captures == [("42", "custom_event", {"source": "test"})]
+    assert client.capture_kwargs == [{}]
 
 
 def test_is_analytics_active_reconfigures_when_settings_change() -> None:
@@ -730,6 +791,10 @@ def test_installed_posthog_sdk_matches_the_pinned_capture_surface() -> None:
         parameter.kind is inspect.Parameter.VAR_KEYWORD
         for parameter in capture_parameters.values()
     )
+
+    from posthog.args import OptionalCaptureArgs
+
+    assert "options" in OptionalCaptureArgs.__annotations__
 
 
 def test_capture_event_logs_generic_client_errors(caplog) -> None:

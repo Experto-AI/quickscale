@@ -62,7 +62,8 @@ modules:
   shell renders that payload as the `quickscale-analytics` JSON block while analytics is
   installed (declared through the `public_config_blocks` capability), and the shipped
   `frontend/src/analytics.ts` initializes PostHog from that block with no build-time
-  variables.
+  variables, with the recommended defaults snapshot and pageviews on client-side route
+  changes (pathname or query-string) as well as first load.
 - The module-owned dashboard page at `analytics/` is site-wide: it requires login and staff
   access (rule 19 lists this staff guard as an exception); anonymous visitors are redirected
   to the admin sign-in, and an authenticated non-staff caller is refused (`403`). No
@@ -107,7 +108,9 @@ This module ships no management commands.
 - `exclude_debug` and `exclude_staff` keep non-production and staff traffic out of capture.
   `anonymous_by_default` gives visitors a random session-stored ID — signed-in users included;
   enabling authenticated identity linkage instead names signed-in users by their stable non-secret
-  primary key. Neither path reads the session key: a deployment upgrading from a release that did
+  primary key. A capture made with an anonymous distinct ID is sent personless
+  (`process_person_profile: False`), so it creates no PostHog person profile; an identified
+  capture keeps the SDK default person handling. Neither path reads the session key: a deployment upgrading from a release that did
   must invalidate sessions after upgrading and purge or re-key the PostHog persons created with
   session-key-derived IDs (see the release note).
 - Existing React and HTML theme files remain user-owned: fresh generations carry the config
