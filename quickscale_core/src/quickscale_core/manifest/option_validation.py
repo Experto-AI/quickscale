@@ -23,7 +23,11 @@ The complete vocabulary, as Module Conventions rule 12 records it:
 * the condition grammar shared by ``required_when``, ``excludes.when``, and
   ``intersects.when``: a mapping whose entries must all hold; each entry's
   value is a literal, a list of literals, or ``{not_empty: true}``.  Existing
-  single-entry literal/list conditions keep their meaning;
+  single-entry literal/list conditions keep their meaning.  A condition may
+  also name the pseudo-entry ``debug``: it is evaluated against Django
+  ``DEBUG`` where the caller supplies it (the startup check) and as false
+  where DEBUG is unknown (``plan``/``apply``), so a requirement can stay
+  strict at plan time yet not bind a DEBUG-excluded runtime;
 * declared normalization kinds, applied to supplied values before the
   value-level checks — ``identity``, ``strip``, ``lowercase``, ``url``,
   ``path_or_absolute_url``, ``choice_map``, ``coerce_int``, ``coerce_bool``,
@@ -279,15 +283,25 @@ def _condition_entry_matches(expected: Any, actual: Any) -> bool:
 
 
 def _condition_matches(
-    condition: Mapping[str, Any] | None, resolved: Mapping[str, Any]
+    condition: Mapping[str, Any] | None,
+    resolved: Mapping[str, Any],
+    *,
+    debug: bool | None = None,
 ) -> bool:
     """Return whether every entry of a condition mapping holds.
 
     An entry over an option the resolved mapping does not carry never holds.
+    The pseudo-entry ``debug`` reads the supplied DEBUG value, or false
+    where DEBUG is unknown, instead of a resolved option.
     """
     if not isinstance(condition, Mapping) or not condition:
         return False
     for condition_option, expected in condition.items():
+        if condition_option == "debug":
+            actual = debug if debug is not None else False
+            if not _condition_entry_matches(expected, actual):
+                return False
+            continue
         if not isinstance(condition_option, str) or condition_option not in resolved:
             return False
         if not _condition_entry_matches(expected, resolved[condition_option]):
@@ -299,6 +313,8 @@ def _render_condition_entry(
     manifest: ModuleManifest, condition_option: str, expected: Any
 ) -> str:
     """Render one condition entry for a failure message."""
+    if condition_option == "debug":
+        return f"DEBUG is {_render_condition_value(expected)}"
     label = _option_label(manifest, condition_option)
     if _is_not_empty_condition(expected):
         return f"{label} is set"
@@ -523,6 +539,7 @@ def _excludes_issues(
     validation: Mapping[str, Any],
     *,
     label: str,
+    debug: bool | None = None,
 ) -> list[str]:
     """Return the excludes issue for one option, if any."""
     excludes = validation.get("excludes")
@@ -530,7 +547,9 @@ def _excludes_issues(
         return []
     when = excludes.get("when")
     when_condition = when if isinstance(when, Mapping) else None
-    if when_condition is not None and not _condition_matches(when_condition, resolved):
+    if when_condition is not None and not _condition_matches(
+        when_condition, resolved, debug=debug
+    ):
         return []
     forbidden = excludes.get("values", [])
     value = str(resolved.get(option.name))
@@ -554,6 +573,7 @@ def _intersects_issues(
     validation: Mapping[str, Any],
     *,
     label: str,
+    debug: bool | None = None,
 ) -> list[str]:
     """Return the intersects issue for one option, if any."""
     intersects = validation.get("intersects")
@@ -561,7 +581,9 @@ def _intersects_issues(
         return []
     when = intersects.get("when")
     when_condition = when if isinstance(when, Mapping) else None
-    if when_condition is not None and not _condition_matches(when_condition, resolved):
+    if when_condition is not None and not _condition_matches(
+        when_condition, resolved, debug=debug
+    ):
         return []
     expected_values = intersects.get("values", [])
     value = resolved.get(option.name)
@@ -581,6 +603,8 @@ def _cross_option_issues(
     manifest: ModuleManifest,
     option: ConfigOption,
     resolved: Mapping[str, Any],
+    *,
+    debug: bool | None = None,
 ) -> list[str]:
     """Check every cross-option constraint of *option*."""
     validation = option.validation or {}
@@ -588,7 +612,9 @@ def _cross_option_issues(
     issues: list[str] = []
 
     condition = _required_when_condition(validation)
-    condition_met = condition is not None and _condition_matches(condition, resolved)
+    condition_met = condition is not None and _condition_matches(
+        condition, resolved, debug=debug
+    )
     any_of = validation.get("any_of")
 
     if condition is not None and not condition_met:
@@ -617,8 +643,12 @@ def _cross_option_issues(
         )
 
     issues += _subset_of_issues(manifest, option, resolved, validation, label=label)
-    issues += _excludes_issues(manifest, option, resolved, validation, label=label)
-    issues += _intersects_issues(manifest, option, resolved, validation, label=label)
+    issues += _excludes_issues(
+        manifest, option, resolved, validation, label=label, debug=debug
+    )
+    issues += _intersects_issues(
+        manifest, option, resolved, validation, label=label, debug=debug
+    )
     return issues
 
 
@@ -627,6 +657,7 @@ def collect_option_validation_issues(
     overrides: Mapping[str, Any] | None = None,
     *,
     supplied: Mapping[str, Any] | None = None,
+    debug: bool | None = None,
 ) -> list[OptionValidationIssue]:
     """Validate every declared option against the manifest's own rules.
 
@@ -641,6 +672,9 @@ def collect_option_validation_issues(
             value the caller would stringify is still refused as the wrong
             type; a value the manifest's own normalization rules turn into the
             declared type is an accepted spelling.  Defaults to *overrides*.
+        debug: The caller's Django ``DEBUG`` value for ``debug`` condition
+            entries, or ``None`` where DEBUG is unknown (``plan``/``apply``),
+            which counts as false.
 
     Returns:
         Every failed constraint, in option-name order, each carrying the
@@ -666,7 +700,9 @@ def collect_option_validation_issues(
             issues.append(_type_issue(manifest, option, option_name))
             issues.extend(
                 OptionValidationIssue(option_name, message)
-                for message in _cross_option_issues(manifest, option, resolved)
+                for message in _cross_option_issues(
+                    manifest, option, resolved, debug=debug
+                )
             )
             continue
         resolved_value = resolved.get(option_name)
@@ -676,12 +712,14 @@ def collect_option_validation_issues(
             issues.append(_type_issue(manifest, option, option_name))
             issues.extend(
                 OptionValidationIssue(option_name, message)
-                for message in _cross_option_issues(manifest, option, resolved)
+                for message in _cross_option_issues(
+                    manifest, option, resolved, debug=debug
+                )
             )
             continue
         for message in _single_value_issues(manifest, option, resolved_value):
             issues.append(OptionValidationIssue(option_name, message))
-        for message in _cross_option_issues(manifest, option, resolved):
+        for message in _cross_option_issues(manifest, option, resolved, debug=debug):
             issues.append(OptionValidationIssue(option_name, message))
 
     return issues

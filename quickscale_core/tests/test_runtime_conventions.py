@@ -345,6 +345,7 @@ class TestCollectCapabilities:
             "personal_data_declarations",
             "post_login_redirect_hooks",
             "post_signup_redirect_hooks",
+            "public_config_blocks",
             "removal_boundary_implementations",
             "removal_label_prefix",
             "removal_obligations",

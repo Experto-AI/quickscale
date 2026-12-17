@@ -8,7 +8,7 @@ The Django application renders every page: the theme's `templates/` carry the sh
 dashboard, profile, settings and public social pages, and the installed modules render their
 own pages on the same QuickScale UI kit. There is no client-side router and no single-page
 application. This directory builds only the shared stylesheet, the Alpine widget runtime and
-the dormant analytics module those pages load.
+the analytics module those pages load.
 
 `showcase_react` is the sole QuickScale starter theme. The former `showcase_html`
 (server-rendered HTML + CSS) option was removed.
@@ -22,7 +22,7 @@ the dormant analytics module those pages load.
 - **React 19 and QuickScale UI React components** for islands only (step 12 adds islands)
 - **Vitest** for island and kit component tests
 - **Playwright** for browser checks
-- **PostHog** for dormant analytics
+- **PostHog** for page analytics
 
 ## Getting started
 
@@ -51,8 +51,11 @@ http://localhost:8000.
 
 The development server proxies Django-owned prefixes to the backend at http://localhost:8000.
 
-The dormant analytics module only initializes when `VITE_POSTHOG_KEY` contains a real PostHog
-project key. Leave it unset for the default no-op starter behavior.
+The analytics module initializes from the server-rendered `quickscale-analytics` config
+block in `templates/base.html`: the PostHog host is `modules.analytics.posthog_host` in
+`quickscale.yml` and the project key is the runtime PostHog API key variable. There are no
+build-time PostHog variables; when analytics is disabled or excluded for the request, the
+block says so and the module stays off.
 
 ```bash
 # Run island and kit component tests
@@ -112,7 +115,7 @@ frontend/
 │   │   └── kit/         # Kit React components (qs- component classes)
 │   ├── islands/         # Project islands + the island mount helper
 │   │   └── quickscale/  # Managed Vite shims for module islands
-│   ├── analytics.ts     # Dormant PostHog page-view module loaded by base.html
+│   ├── analytics.ts     # PostHog page-view module reading the config block in base.html
 │   ├── alpine.ts        # Alpine CSP runtime loaded by base.html
 │   ├── index.css        # Imports the design layer and generated stylesheets
 │   ├── quickscaleIslands.ts   # Managed island tag → Vite shim registry

@@ -1983,6 +1983,214 @@ def test_guard_refusal_for_option_drift_never_creates_a_journal(
     mock_pull.assert_not_called()
 
 
+def test_guard_allows_required_host_cutover_drift(tmp_path: Path) -> None:
+    """Supplying a newly required host (and dropping a retired key) passes."""
+    from quickscale_cli.commands._module_update_guard import (
+        _check_local_pre_pull_guard,
+    )
+    from quickscale_core.schema.state_schema import parse_state_document
+
+    project = tmp_path / "myapp"
+    project.mkdir()
+    # The pre-upgrade embedded manifest carries no required_when: the host
+    # only became required in the current release.
+    embedded = project / "modules" / "analytics"
+    embedded.mkdir(parents=True)
+    current_manifest = (
+        Path(__file__).resolve().parents[3]
+        / "quickscale_modules"
+        / "analytics"
+        / "module.yml"
+    ).read_text()
+    old_manifest = current_manifest.replace(
+        "        required_when:\n          enabled: true\n          debug: false\n", ""
+    ).replace('version: "0.91.0"', 'version: "0.90.0"')
+    assert "required_when" not in old_manifest
+    (embedded / "module.yml").write_text(old_manifest)
+    (project / "quickscale.yml").write_text(
+        'version: "1"\n'
+        "project:\n"
+        "  slug: myapp\n"
+        "  package: myapp\n"
+        "  theme: showcase_react\n"
+        "modules:\n"
+        "  analytics:\n"
+        "    posthog_host: https://eu.i.posthog.com\n"
+        "docker:\n"
+        "  start: false\n"
+    )
+    state = parse_state_document(
+        {
+            "version": "1",
+            "project": {
+                "slug": "myapp",
+                "package": "myapp",
+                "theme": "showcase_react",
+            },
+            "modules": {
+                "analytics": {
+                    "version": "0.90.0",
+                    "options": {"posthog_host_env_var": "POSTHOG_HOST"},
+                }
+            },
+        }
+    )
+
+    # The retired key is dropped at state load; the only remaining drift is
+    # the newly required host, which the guard lets the update reconcile.
+    assert (
+        _check_local_pre_pull_guard(project, "analytics", state.modules["analytics"])
+        is True
+    )
+
+    # Finalize persists the reconciled host into applied state.
+    from quickscale_cli.commands._module_update_finalize import (
+        _reconcile_required_cutover_options,
+    )
+
+    _reconcile_required_cutover_options(project, state)
+    assert state.modules["analytics"].options["posthog_host"] == (
+        "https://eu.i.posthog.com"
+    )
+
+    # Moving an already-configured host (the env-override cutover) also passes.
+    us_state = parse_state_document(
+        {
+            "version": "1",
+            "project": {
+                "slug": "myapp",
+                "package": "myapp",
+                "theme": "showcase_react",
+            },
+            "modules": {
+                "analytics": {
+                    "version": "0.90.0",
+                    "options": {
+                        "posthog_host": "https://us.i.posthog.com",
+                        "posthog_host_env_var": "POSTHOG_HOST",
+                    },
+                }
+            },
+        }
+    )
+    assert (
+        _check_local_pre_pull_guard(project, "analytics", us_state.modules["analytics"])
+        is True
+    )
+
+    # Clearing an obsolete host while analytics ends disabled also passes,
+    # and finalize drops the obsolete value from applied state.
+    (project / "quickscale.yml").write_text(
+        'version: "1"\n'
+        "project:\n"
+        "  slug: myapp\n"
+        "  package: myapp\n"
+        "  theme: showcase_react\n"
+        "modules:\n"
+        "  analytics:\n"
+        "    enabled: false\n"
+        "docker:\n"
+        "  start: false\n"
+    )
+    disabled_state = parse_state_document(
+        {
+            "version": "1",
+            "project": {
+                "slug": "myapp",
+                "package": "myapp",
+                "theme": "showcase_react",
+            },
+            "modules": {
+                "analytics": {
+                    "version": "0.90.0",
+                    "options": {
+                        "enabled": False,
+                        "posthog_host": "https://posthog.example.com/ingest",
+                    },
+                }
+            },
+        }
+    )
+    assert (
+        _check_local_pre_pull_guard(
+            project, "analytics", disabled_state.modules["analytics"]
+        )
+        is True
+    )
+    _reconcile_required_cutover_options(project, disabled_state)
+    assert "posthog_host" not in disabled_state.modules["analytics"].options
+
+    # A host still present in desired state is retained while disabled, so
+    # the following update still compares equal instead of refusing drift.
+    retained_state = parse_state_document(
+        {
+            "version": "1",
+            "project": {
+                "slug": "myapp",
+                "package": "myapp",
+                "theme": "showcase_react",
+            },
+            "modules": {
+                "analytics": {
+                    "version": "0.90.0",
+                    "options": {
+                        "enabled": False,
+                        "posthog_host": "https://eu.i.posthog.com",
+                    },
+                }
+            },
+        }
+    )
+    (project / "quickscale.yml").write_text(
+        'version: "1"\n'
+        "project:\n"
+        "  slug: myapp\n"
+        "  package: myapp\n"
+        "  theme: showcase_react\n"
+        "modules:\n"
+        "  analytics:\n"
+        "    enabled: false\n"
+        "    posthog_host: https://eu.i.posthog.com\n"
+        "docker:\n"
+        "  start: false\n"
+    )
+    assert (
+        _check_local_pre_pull_guard(
+            project, "analytics", retained_state.modules["analytics"]
+        )
+        is True
+    )
+    _reconcile_required_cutover_options(project, retained_state)
+    assert retained_state.modules["analytics"].options["posthog_host"] == (
+        "https://eu.i.posthog.com"
+    )
+    assert (
+        _check_local_pre_pull_guard(
+            project, "analytics", retained_state.modules["analytics"]
+        )
+        is True
+    )
+
+    # Ordinary option drift still refuses.
+    (project / "quickscale.yml").write_text(
+        'version: "1"\n'
+        "project:\n"
+        "  slug: myapp\n"
+        "  package: myapp\n"
+        "  theme: showcase_react\n"
+        "modules:\n"
+        "  analytics:\n"
+        "    posthog_host: https://eu.i.posthog.com\n"
+        "    exclude_staff: true\n"
+        "docker:\n"
+        "  start: false\n"
+    )
+    assert (
+        _check_local_pre_pull_guard(project, "analytics", state.modules["analytics"])
+        is False
+    )
+
+
 def test_apply_refuses_while_an_update_journal_is_pending(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],

@@ -68,10 +68,12 @@
 
     {% block extra_js %}{% endblock %}
     {% comment %}
-    Analytics is a static, self-disabling module: it initializes only when the
-    project built it with a real VITE_POSTHOG_KEY. It emits no inline script, so
-    the CSP needs no extra hash.
+    Installed modules render their public JSON config blocks through the kit
+    shell tag (the analytics `quickscale-analytics` block while analytics is
+    installed). The blocks are data, not executable script, so the CSP needs
+    no extra hash, and nothing renders once a module is removed.
     {% endcomment %}
+    {% qs_public_config %}
     <script type="module" src="{% static 'frontend/assets/analytics.js' %}"></script>
     <script type="module" src="{% static 'frontend/assets/alpine.js' %}"></script>
     <script src="{% static 'django_htmx/htmx-2.min.js' %}" defer></script>

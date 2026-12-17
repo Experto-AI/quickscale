@@ -1,8 +1,8 @@
 """Integration tests for the generated starter theme (``showcase_react``).
 
 retired the React SPA. The theme now emits Django templates on the
-QuickScale UI kit plus a build-time stylesheet, Alpine runtime and dormant
-analytics module; the installed modules own their own server-rendered pages.
+QuickScale UI kit plus a build-time stylesheet, Alpine runtime and analytics
+module; the installed modules own their own server-rendered pages.
 These tests pin the generated surface and keep the SPA from returning.
 """
 
@@ -424,10 +424,10 @@ class TestStarterThemeGeneration:
         assert "_shell_urlpatterns(" not in runtime_urls
         assert 're_path(r"^(?:profile|settings)/?$"' not in runtime_urls
 
-    def test_react_theme_analytics_support_stays_dormant_and_frontend_only(
+    def test_react_theme_analytics_reads_the_server_rendered_config_block(
         self, tmp_path
     ):
-        """Analytics is a static build-time module loaded by the Django shell."""
+        """Analytics initializes from the JSON block the shell emits."""
         generator = ProjectGenerator(theme="showcase_react")
         output_path = tmp_path / "react_analytics_starter_test"
         generator.generate("react_analytics_starter_test", output_path)
@@ -436,14 +436,36 @@ class TestStarterThemeGeneration:
             output_path / "frontend" / "src" / "analytics.ts"
         ).read_text()
         base_html = (output_path / "templates" / "base.html").read_text()
+        vite_env = (output_path / "frontend" / "src" / "vite-env.d.ts").read_text()
 
-        assert "VITE_POSTHOG_KEY" in analytics_source
-        assert "VITE_POSTHOG_HOST" in analytics_source
-        assert "your-posthog-key" in analytics_source
+        assert "VITE_POSTHOG_KEY" not in analytics_source
+        assert "VITE_POSTHOG_HOST" not in analytics_source
+        assert "POSTHOG_DEFAULT_HOST" not in analytics_source
+        assert "your-posthog-key" not in analytics_source
+        assert "#quickscale-analytics" in analytics_source
+        assert "JSON.parse" in analytics_source
         assert "capture_pageview: true" in analytics_source
         assert "initializeAnalytics()" in analytics_source
+        assert "VITE_POSTHOG_KEY" not in vite_env
+        assert "VITE_POSTHOG_HOST" not in vite_env
+        assert "{% qs_public_config %}" in base_html
+        assert "load quickscale_analytics" not in base_html
+        assert "analytics_public_config_json" not in base_html
         assert "frontend/assets/analytics.js" in base_html
         assert "posthog.init" not in base_html
+        assert base_html.count("frontend/assets/analytics.js") == 1
+
+    def test_react_theme_shell_tag_is_unconditional_without_analytics(self, tmp_path):
+        """The shell tag line is generation-invariant and names no module."""
+        generator = ProjectGenerator(theme="showcase_react", selected_modules=[])
+        output_path = tmp_path / "react_no_analytics_starter_test"
+        generator.generate("react_no_analytics_starter_test", output_path)
+
+        base_html = (output_path / "templates" / "base.html").read_text()
+
+        assert "{% qs_public_config %}" in base_html
+        assert "load quickscale_analytics" not in base_html
+        assert "frontend/assets/analytics.js" in base_html
         assert base_html.count("frontend/assets/analytics.js") == 1
 
     def test_react_theme_no_stale_spa_source_imports(self, tmp_path):
@@ -1756,6 +1778,7 @@ class TestStarterThemeModuleSurfaces:
         static_module = types.ModuleType("_quickscale_test_static_tags")
         static_module.register = static_tags
         monkeypatch.setitem(sys.modules, static_module.__name__, static_module)
+        _patch_kit_partial_rendering(monkeypatch)
 
         engine = Engine(
             dirs=[str(output_path / "templates"), str(_kit_template_dir())],
@@ -1765,7 +1788,6 @@ class TestStarterThemeModuleSurfaces:
                 "qs_ui": "quickscale_ui.templatetags.qs_ui",
             },
         )
-        _patch_kit_partial_rendering(monkeypatch)
 
         rendered = engine.get_template("social/embeds.html").render(
             Context(
@@ -1835,6 +1857,7 @@ class TestStarterThemeModuleSurfaces:
         static_module = types.ModuleType("_quickscale_test_static_tags_disabled")
         static_module.register = static_tags
         monkeypatch.setitem(sys.modules, static_module.__name__, static_module)
+        _patch_kit_partial_rendering(monkeypatch)
 
         engine = Engine(
             dirs=[str(output_path / "templates"), str(_kit_template_dir())],
@@ -1844,7 +1867,6 @@ class TestStarterThemeModuleSurfaces:
                 "qs_ui": "quickscale_ui.templatetags.qs_ui",
             },
         )
-        _patch_kit_partial_rendering(monkeypatch)
 
         payloads = {
             "social/link_tree.html": {

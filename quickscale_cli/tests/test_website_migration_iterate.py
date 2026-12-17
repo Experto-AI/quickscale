@@ -623,7 +623,16 @@ def test_iterate_existing_recipient_accepts_plan_resolved_required_modules(
         "  slug: iterate-donor\n"
         "  package: iterate_donor\n"
         "  theme: showcase_react\n"
-        "modules:\n" + "".join(f"  {name}: null\n" for name in planned) + "docker: {}\n"
+        "modules:\n"
+        + "".join(
+            (
+                f"  {name}:\n    posthog_host: https://eu.i.posthog.com\n"
+                if name == "analytics"
+                else f"  {name}: null\n"
+            )
+            for name in planned
+        )
+        + "docker: {}\n"
     )
 
     report = run_website_migration(

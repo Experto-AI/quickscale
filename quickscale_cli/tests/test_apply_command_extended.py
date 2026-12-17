@@ -1299,6 +1299,30 @@ class TestUpdateModuleConfigInState:
         _update_module_config_in_state(state, config, delta)
         assert state.modules["auth"].options["key"] == "new"
 
+    def test_removed_option_persists_absence_not_null(self):
+        """A removed host drops the key; a null marker would poison updates."""
+        state = Mock()
+        state.modules = {
+            "analytics": Mock(
+                options={
+                    "enabled": False,
+                    "posthog_host": "https://eu.i.posthog.com",
+                }
+            )
+        }
+        delta = Mock()
+        module_delta = Mock()
+        module_delta.has_mutable_changes = True
+        change = Mock()
+        change.option_name = "posthog_host"
+        change.new_value = None
+        module_delta.mutable_changes = [change]
+        delta.config_deltas = {"analytics": module_delta}
+
+        _update_module_config_in_state(state, Mock(), delta)
+
+        assert "posthog_host" not in state.modules["analytics"].options
+
     def test_no_mutable_changes(self):
         """Test no-op when no mutable changes"""
         state = Mock()
@@ -1765,7 +1789,6 @@ class TestLoadAndValidateConfig:
             "  analytics:\n"
             "    provider: PostHog\n"
             "    posthog_api_key_env_var: ' OPS_POSTHOG_API_KEY '\n"
-            "    posthog_host_env_var: ' OPS_POSTHOG_HOST '\n"
             "    posthog_host: eu.i.posthog.com/\n"
             "docker:\n"
             "  start: false\n"
@@ -1778,10 +1801,6 @@ class TestLoadAndValidateConfig:
         assert (
             result.modules["analytics"].options["posthog_api_key_env_var"]
             == "OPS_POSTHOG_API_KEY"
-        )
-        assert (
-            result.modules["analytics"].options["posthog_host_env_var"]
-            == "OPS_POSTHOG_HOST"
         )
         assert (
             result.modules["analytics"].options["posthog_host"]
@@ -3786,7 +3805,7 @@ class TestDisplayNextSteps:
         assert "OPS_RESEND_API_KEY" in output
         assert "OPS_NOTIFICATIONS_WEBHOOK_SECRET" in output
 
-    def test_analytics_mentions_posthog_env_vars_and_manual_frontend_adoption(
+    def test_analytics_mentions_posthog_env_vars_and_server_rendered_browser_config(
         self,
         tmp_path,
         capsys,
@@ -3800,7 +3819,6 @@ class TestDisplayNextSteps:
                 options={
                     "enabled": True,
                     "posthog_api_key_env_var": "OPS_POSTHOG_API_KEY",
-                    "posthog_host_env_var": "OPS_POSTHOG_HOST",
                     "posthog_host": "https://eu.i.posthog.com",
                 }
             )
@@ -3809,12 +3827,37 @@ class TestDisplayNextSteps:
         _display_next_steps(tmp_path, config, False)
         output = capsys.readouterr().out
 
-        assert "PostHog dashboard" in output
+        assert "PostHog dashboard: https://eu.posthog.com" in output
+        assert "https://app.posthog.com" not in output
         assert "OPS_POSTHOG_API_KEY" in output
-        assert "OPS_POSTHOG_HOST" in output
-        assert "VITE_POSTHOG_KEY" in output
+        assert "PostHog host from quickscale.yml: https://eu.i.posthog.com" in output
+        assert "OPS_POSTHOG_HOST" not in output
+        assert "VITE_POSTHOG_KEY" not in output
+        assert "server-rendered analytics config" in output
         assert "Existing React and HTML theme files remain user-owned" in output
-        assert "CSP or referrer-policy restrictions" in output
+        assert "delete any hand-written PostHog origins" in output
+
+    def test_analytics_self_hosted_dashboard_link_keeps_the_port(
+        self, tmp_path, capsys
+    ):
+        """A self-hosted endpoint's port survives into its dashboard link."""
+        config = Mock()
+        config.project.slug = "myapp"
+        config.docker.start = False
+        config.modules = {
+            "analytics": Mock(
+                options={
+                    "enabled": True,
+                    "posthog_api_key_env_var": "OPS_POSTHOG_API_KEY",
+                    "posthog_host": "https://posthog.example.com:8443",
+                }
+            )
+        }
+
+        _display_next_steps(tmp_path, config, False)
+        output = capsys.readouterr().out
+
+        assert "PostHog dashboard: https://posthog.example.com:8443" in output
 
     def test_analytics_disabled_mentions_reenable_instruction(
         self,
@@ -3903,21 +3946,20 @@ class TestAnalyticsEnvExampleSync:
     """Tests for analytics `.env.example` synchronization."""
 
     def test_render_analytics_env_example_block_uses_custom_env_vars(self):
-        """The rendered analytics block should expose runtime and Vite env vars."""
+        """The rendered analytics block should expose only runtime env vars."""
         block = render_env_example_block(
             "analytics",
             {
                 "posthog_api_key_env_var": "OPS_POSTHOG_API_KEY",
-                "posthog_host_env_var": "OPS_POSTHOG_HOST",
                 "posthog_host": "https://eu.i.posthog.com",
             },
         )
 
         assert "# QuickScale Analytics (managed)" in block
         assert "OPS_POSTHOG_API_KEY=" in block
-        assert "OPS_POSTHOG_HOST=" in block
-        assert "VITE_POSTHOG_KEY=" in block
-        assert "VITE_POSTHOG_HOST=" in block
+        assert "OPS_POSTHOG_HOST=" not in block
+        assert "VITE_POSTHOG_KEY=" not in block
+        assert "VITE_POSTHOG_HOST=" not in block
         assert "https://eu.i.posthog.com" in block
 
     def test_sync_analytics_env_example_replaces_managed_block(self, tmp_path):
@@ -3935,7 +3977,6 @@ class TestAnalyticsEnvExampleSync:
                 options={
                     "enabled": True,
                     "posthog_api_key_env_var": "OPS_POSTHOG_API_KEY",
-                    "posthog_host_env_var": "OPS_POSTHOG_HOST",
                     "posthog_host": "https://eu.i.posthog.com",
                 }
             )
@@ -3948,9 +3989,9 @@ class TestAnalyticsEnvExampleSync:
         assert "OLD_POSTHOG_KEY" not in updated
         assert "OLD_POSTHOG_HOST" not in updated
         assert "OPS_POSTHOG_API_KEY=" in updated
-        assert "OPS_POSTHOG_HOST=" in updated
-        assert "VITE_POSTHOG_KEY=" in updated
-        assert "VITE_POSTHOG_HOST=" in updated
+        assert "OPS_POSTHOG_HOST=" not in updated
+        assert "VITE_POSTHOG_KEY=" not in updated
+        assert "VITE_POSTHOG_HOST=" not in updated
 
     def test_sync_analytics_env_example_keeps_managed_block_when_disabled(
         self,
@@ -7442,7 +7483,6 @@ class TestManagedAnalyticsApplyRegression:
                 options={
                     "enabled": True,
                     "posthog_api_key_env_var": "POSTHOG_API_KEY",
-                    "posthog_host_env_var": "POSTHOG_HOST",
                     "posthog_host": "https://eu.i.posthog.com",
                     "exclude_debug": True,
                     "exclude_staff": False,

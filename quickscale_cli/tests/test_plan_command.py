@@ -285,35 +285,51 @@ class TestPlanModuleSelection:
         """Test selecting a single module by number"""
         runner = CliRunner()
         with runner.isolated_filesystem():
-            # Select theme 1, module 1 (analytics — alpha-sorted), docker defaults, save
+            # Select theme 1, module 2 (auth — alpha-sorted), docker defaults, save
+            result = runner.invoke(
+                plan,
+                ["myapp"],
+                input="\n1\n2\ny\ny\nn\ny\n",
+            )
+
+            assert result.exit_code == 0
+
+            with open("myapp/quickscale.yml") as f:
+                content = f.read()
+            assert "auth:" in content
+
+    def test_plan_analytics_without_host_is_refused(self):
+        """Selecting analytics without a host refuses instead of writing defaults"""
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            # Theme 1, module 1 (analytics), docker defaults, save: enabled
+            # analytics with no configured host is refused at plan time.
             result = runner.invoke(
                 plan,
                 ["myapp"],
                 input="\n1\n1\ny\ny\nn\ny\n",
             )
 
-            assert result.exit_code == 0
-
-            with open("myapp/quickscale.yml") as f:
-                content = f.read()
-            assert "analytics:" in content
+            assert result.exit_code == 1
+            assert "posthog_host" in result.output
+            assert not Path("myapp/quickscale.yml").exists()
 
     def test_plan_multiple_modules_by_numbers(self):
         """Test selecting multiple modules by comma-separated numbers"""
         runner = CliRunner()
         with runner.isolated_filesystem():
-            # Select theme 1, modules 1,3 (analytics, backups — alpha-sorted), save
+            # Select theme 1, modules 2,3 (auth, backups — alpha-sorted), save
             result = runner.invoke(
                 plan,
                 ["myapp"],
-                input="\n1\n1,3\ny\ny\nn\ny\n",
+                input="\n1\n2,3\ny\ny\nn\ny\n",
             )
 
             assert result.exit_code == 0
 
             with open("myapp/quickscale.yml") as f:
                 content = f.read()
-            assert "analytics:" in content
+            assert "auth:" in content
             assert "backups:" in content
 
     def test_deleted_teams_is_hidden_by_default(self):
@@ -485,11 +501,11 @@ class TestPlanYamlValidation:
 
         runner = CliRunner()
         with runner.isolated_filesystem():
-            # Theme 1 is showcase_react (default), module 1 is analytics (alpha-sorted)
+            # Theme 1 is showcase_react (default), module 2 is auth (alpha-sorted)
             result = runner.invoke(
                 plan,
                 ["myapp"],
-                input="\n1\n1\ny\ny\nn\ny\n",
+                input="\n1\n2\ny\ny\nn\ny\n",
             )
 
             assert result.exit_code == 0
@@ -501,7 +517,7 @@ class TestPlanYamlValidation:
             config = validate_config(content)
             assert config.project.slug == "myapp"
             assert config.project.theme == "showcase_react"
-            assert "analytics" in config.modules
+            assert "auth" in config.modules
 
 
 class TestFacadePatchTargets:

@@ -145,6 +145,68 @@ def _finalize_contract_adoption(
     return apply_automatic_contract_adoption(state, project_path)
 
 
+def _reconcile_required_cutover_options(project_path: Path, state: Any) -> None:
+    """Persist guard-admitted required-cutover options into applied state.
+
+    The pre-pull guard lets an update proceed when desired/applied drift is
+    only retiring options and supplying newly required ones. Wiring already
+    renders from desired options; without this step the saved applied
+    state would keep the pre-cutover values and drift would persist after
+    the update. Only ``required_when`` options present in desired state are
+    copied, mirroring the guard's allowance exactly.
+    """
+    config_path = project_path / "quickscale.yml"
+    if not config_path.is_file():
+        return
+    try:
+        from quickscale_core.contracts.resolvers import (
+            load_module_manifest_with_fallback,
+        )
+        from quickscale_core.schema.config_schema import validate_config
+
+        desired = validate_config(config_path.read_text())
+    except Exception:  # noqa: BLE001 - guard already validated; keep prior state
+        return
+    for module_name, module_state in (state.modules or {}).items():
+        desired_module = desired.modules.get(module_name)
+        if desired_module is None:
+            continue
+        manifest = None
+        try:
+            manifest = load_module_manifest_with_fallback(module_name)
+        except Exception:  # noqa: BLE001 - unknown modules keep prior options
+            manifest = None
+        if manifest is None:
+            continue
+        required = {
+            name
+            for name, option in manifest.get_all_options().items()
+            if option.validation.get("required_when")
+        }
+        if not required:
+            continue
+        options = dict(module_state.options or {})
+        desired_options = desired_module.options or {}
+        changed = False
+        for name in required:
+            if name in desired_options and options.get(name) != desired_options[name]:
+                options[name] = desired_options[name]
+                changed = True
+            elif (
+                desired_options.get("enabled") is False
+                and name not in desired_options
+                and name in options
+            ):
+                # Disabled cutover: the obsolete required value is cleared
+                # from applied state along with its desired removal.  A
+                # host still present in desired state is retained, matching
+                # what the pre-pull guard compared it against.
+                options.pop(name)
+                changed = True
+        if changed:
+            module_state.options = options
+
+
 def _finalize_state(project_path: Path, state: Any, journal: _UpdateJournal) -> None:
     """Save the set's single state write with its exact intended image."""
 
@@ -241,6 +303,7 @@ def _finalize_update_set(
     adoption = _finalize_contract_adoption(
         project_path, state, confirm_contract_adoption
     )
+    _reconcile_required_cutover_options(project_path, state)
     _finalize_state(project_path, state, journal)
     _record_update_outputs(project_path, state, targets)
     _finalize_commit_and_clear(

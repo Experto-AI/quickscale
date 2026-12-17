@@ -52,7 +52,13 @@ class TestSourceDiscoveredManifestAdapterParity:
         refresh_managed_adapters()
         specs = {
             module_name: build_manifest_wiring_spec(
-                module_name, {}, project_package="myproject"
+                module_name,
+                (
+                    {"posthog_host": "https://eu.i.posthog.com"}
+                    if module_name == "analytics"
+                    else {}
+                ),
+                project_package="myproject",
             )
             for module_name in module_names
         }
@@ -74,7 +80,13 @@ class TestSourceDiscoveredManifestAdapterParity:
         refresh_managed_adapters()
         specs = {
             module_name: build_manifest_wiring_spec(
-                module_name, {}, project_package="myproject"
+                module_name,
+                (
+                    {"posthog_host": "https://eu.i.posthog.com"}
+                    if module_name == "analytics"
+                    else {}
+                ),
+                project_package="myproject",
             )
             for module_name in module_names
         }
@@ -100,7 +112,6 @@ class TestAnalyticsManifestEntryPoint:
         "provider": "posthog",
         "posthog_host": "https://us.i.posthog.com",
         "posthog_api_key_env_var": "POSTHOG_API_KEY",
-        "posthog_host_env_var": "POSTHOG_HOST",
         "enabled": True,
         "exclude_debug": True,
         "exclude_staff": False,
@@ -138,12 +149,13 @@ class TestAnalyticsManifestEntryPoint:
         assert spec.settings.get("QS_ANALYTICS_ENABLED") is True
 
     def test_none_options_uses_defaults(self) -> None:
-        """options=None falls back to manifest defaults.
+        """Disabled defaults build without a configured host.
 
         The parity adapter uses the underscore form ``quickscale_modules_analytics``
         to match the legacy ``_analytics_wiring`` builder (PR-4 migration, C2).
+        Enabled defaults now refuse at this boundary until posthog_host is set.
         """
-        spec = build_manifest_wiring_spec("analytics", None)
+        spec = build_manifest_wiring_spec("analytics", {"enabled": False})
         assert isinstance(spec, ModuleWiringSpec)
         assert "quickscale_modules_analytics" in spec.apps
 
@@ -192,7 +204,6 @@ class TestAnalyticsManifestEntryPoint:
             "QS_ANALYTICS_PROVIDER",
             "QS_ANALYTICS_ENABLED",
             "QS_ANALYTICS_POSTHOG_API_KEY_ENV_VAR",
-            "QS_ANALYTICS_POSTHOG_HOST_ENV_VAR",
             "QS_ANALYTICS_POSTHOG_HOST",
         }
         for key in expected_keys:

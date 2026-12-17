@@ -278,6 +278,49 @@ def _parse_state_project(project_data: Any) -> ProjectState:
     )
 
 
+#: The one retired key state loading tolerates: the analytics host env-var
+#: option whose removal is the required-host cutover the update guard and
+#: finalizer reconcile.  Rule 6 refusal in applied state stays in force for
+#: every other retired key in every module.
+_AUTHORIZED_STATE_DROP_KEYS = frozenset({("analytics", "posthog_host_env_var")})
+
+
+def _drop_retired_state_options(
+    module_name: str, options: dict[str, Any]
+) -> dict[str, Any]:
+    """Drop the authorized cutover key from historical applied state.
+
+    Applied state is a historical record written by an older release: the
+    analytics retired ``posthog_host_env_var`` key it may carry must not
+    make the file unreadable before the update guard can reconcile the
+    required-host cutover.  That single key is the exception; every other
+    retired key still refuses state loading through sanitize, as rule 6
+    requires, and desired-state files keep the strict refusal throughout.
+    """
+    manifest = _manifest_for_state(module_name)
+    retired = getattr(manifest, "retired_options", None)
+    if manifest is None or not retired:
+        return options
+    droppable = {
+        key for key in retired if (module_name, key) in _AUTHORIZED_STATE_DROP_KEYS
+    }
+    if not droppable:
+        return options
+    return {key: value for key, value in options.items() if key not in droppable}
+
+
+def _manifest_for_state(module_name: str) -> Any | None:
+    """Return the module manifest when loadable, else ``None``."""
+    try:
+        from quickscale_core.contracts.resolvers import (
+            load_module_manifest_with_fallback,
+        )
+
+        return load_module_manifest_with_fallback(module_name)
+    except Exception:  # noqa: BLE001 - unknown modules keep supplied options
+        return None
+
+
 def _parse_state_modules(data: dict[str, Any]) -> dict[str, ModuleState]:
     """Validate and build the modules section of a state file."""
     modules_data = data.get("modules", {})
@@ -296,7 +339,9 @@ def _parse_state_modules(data: dict[str, Any]) -> dict[str, ModuleState]:
             embedded_at=module_info.get("embedded_at", datetime.now().isoformat()),
             options=sanitize_module_options(
                 module_name,
-                module_info.get("options") or {},
+                _drop_retired_state_options(
+                    module_name, module_info.get("options") or {}
+                ),
             ),
             # Consolidated tracking fields (optional).
             prefix=module_info.get("prefix"),

@@ -197,7 +197,7 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA446 | Pass the backup connection through the backups DR policy | 3 | — | Optional |
 | SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 2 | — | Optional |
 | SA576 | Apply Forms public metadata through the packaged hook | 2 | — | Optional |
-| SA616 | Derive the PostHog CSP origins from the configured host, with no fallback | 4 | — | Optional |
+| SA632 | Close the PostHog SDK conformance gaps (personless events, browser defaults and pageviews) | 4 | — | Optional |
 | SA627 | Add an optional signed time token to Forms submissions | 2 | — | Optional |
 | SA628 | Add an optional proof-of-work check to Forms submissions | 2 | SA627 | Optional |
 | SA618 | Keep a project app's applied migrations through the website migration | 2 | — | Optional |
@@ -223,23 +223,23 @@ a join and reads the merged files.
 | 2 | — | — | SA618 → SA554 → SA576 → SA627 → SA628 |
 | 1 | — | — | QST18 → QST19 |
 | 3 | — | — | SA523 → SA525 → SA524 → SA445 → SA457 → SA446 → SA447 |
-| 4 | — | — | SA616 |
+| 4 | — | — | SA632 |
 
 ```text
          Before migration                Before publication     After release
 Track 2: — ► — ► SA618 → SA554 … SA628
 Track 1: — ► — ► QST18 → QST19
 Track 3: — ► — ► SA523 → SA525 … SA447
-Track 4: — ► — ► SA616
-Next ready work: none ready
+Track 4: — ► — ► SA632
+Next ready work: QST18 (Track 1), SA523 (Track 3)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 2 | SA618 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 1 | QST18 | in progress in `quickscale-wt-track1` (dirty tree) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
-| 3 | SA523 | in progress in `quickscale-wt-track3` (3 commits ahead) | yes: triage recorded 2026-12-16 | task tier | after a clean review of `1c904a78f..HEAD`, serialized queue | — |
-| 4 | SA616 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
+| 1 | QST18 | yes: no open dependency | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
+| 3 | SA523 | yes: no open dependency | yes: triage recorded 2026-12-16 | task tier | after a clean review of `1c904a78f..HEAD`, serialized queue | — |
+| 4 | SA632 | in progress in `quickscale-wt-track4` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 
 ### Audit integration and sizing
 
@@ -647,8 +647,10 @@ against its integration branch and by inspecting its working tree.
 - [ ] **SA447 — Let modules register shell fragments with the kit. Tier 2-full, Track 3.**
   After release. **Scope and acceptance** Coherence option (a) remainder: modules register shell
   fragments with the kit; orgs registers the VIEW-AS banner and `_shell.py` stops naming orgs; drop
-  that rule 37 exception. The banner renders once with orgs and nothing without; the detector passes
-  without the `_shell.py` entry. **Files** `quickscale_ui/src/quickscale_ui/templatetags/_shell.py`,
+  that rule 37 exception. It also folds the `qs_public_config` shell tag (SA616's
+  capability-collected config blocks) into the same fragment registration, retiring its bespoke
+  provider loop; serialize `_shell.py` merges with the SA616 delivery. The banner renders once
+  with orgs and nothing without; the detector passes without the `_shell.py` entry. **Files** `quickscale_ui/src/quickscale_ui/templatetags/_shell.py`,
   `quickscale_modules/orgs/src/quickscale_modules_orgs/apps.py`, `scripts/module_conventions/rules_identity.py`,
   `quickscale_ui/tests/test_shell.py`. **Dependencies** SA457 (same orgs `apps.py`); the
   `rules_identity.py` exception edits merge serialized with SA445 and SA446. why → coherence `core-module-name-references`
@@ -667,103 +669,10 @@ against its integration branch and by inspecting its working tree.
 
 - [x] **SA574 — Verify a backend’s zero-send result is a delivery failure. Tier 2-full, Track 4.**
 
-- [ ] **SA616 — Derive the PostHog CSP origins from the configured host, with no fallback. Tier 2-full, Track 4. Plan first.**
-  After release. **Problem** (measured 2026-12-08, when experto-ai-web moved to the PostHog EU
-  cloud): (1) The generated Content Security Policy blocks browser analytics in every region.
-  `settings/base.py.j2:310-326` allows only `'self'` plus the kit hash in `script-src` and only
-  `'self'` in `connect-src`. The analytics module adds no origins, yet the generated
-  `base.html.j2:75` loads `analytics.js` on every page. In production, where the policy is
-  enforced, the browser blocks posthog-js calls to the ingestion host and the scripts it loads
-  lazily from the `*-assets` host. Only server-side `capture_event` arrives. The template comment
-  (`base.py.j2:304`) leaves the origins as a manual edit, so experto-ai-web hand-wrote the US hosts,
-  and switching to EU needed a code change and a deploy (experto-ai-web `d3fef19`), not just
-  `POSTHOG_HOST`. (2) The host resolution falls back silently, against the
-  [fail-hard principle](decisions.md#fail-hard-principle). The `posthog_host` option in
-  `quickscale_modules/analytics/module.yml` defaults to `https://us.i.posthog.com` as the "fallback
-  … when the host env var is blank". `_settings.py` `resolve_posthog_host()` returns the override,
-  else that fallback. The generated `themes/showcase_react/src/analytics.ts:3` hard-codes
-  `POSTHOG_DEFAULT_HOST`. `quickscale_cli/.../commands/_finalize.py:220-229` prints
-  `app.posthog.com` links and "leave blank to fall back". A blank host with an EU key silently sends
-  events to the US host, which rejects them. (3) Two sources for the browser key and host: the
-  generated `analytics.ts` reads the build-time `VITE_POSTHOG_KEY` and `VITE_POSTHOG_HOST`, apart
-  from the server's `POSTHOG_*` values, and so ignores the server's `exclude_debug` and
-  `exclude_staff` policy. experto-ai-web replaced it with the server-rendered
-  `quickscale-analytics` JSON block that `analytics_public_config_json` fills.
-  (4) The production image is built without `VITE_POSTHOG_KEY`, so every migrated showcase_react
-  site ships browser analytics dead until hand-fixed (bap-web production, 2026-12-09); bap-web
-  `4dc1e59` carries experto-ai-web's server JSON block and derives the CSP origins from `POSTHOG_HOST`.
-  The migration procedure (Phase 4 item 4, Phase 5 item 13, module environment variables) checks
-  the browser path as the interim step.
-  **PostHog docs** (read 2026-12-08: `posthog.com/docs/advanced/content-security-policy`,
-  `/advanced/proxy`, `/libraries/js`, `/libraries/js/config`, `/libraries/python`,
-  `/libraries/django`): the CSP page recommends `https://*.posthog.com` in `script-src` and
-  `connect-src`, plus `worker-src 'self' blob: data:` for session replay. It advises against
-  stricter lists because "the exact subdomains may change". Behind a reverse proxy, only the
-  proxy's own domain is needed, with `ui_host` set to the PostHog app host. SDK conformance gaps
-  found in the same review (the QST17 upgrade removed `capture_event`'s `TypeError` retry, which
-  could not work on the `capture(event, **kwargs)` signature of SDK 6 and later, and moved the
-  module to the Python SDK 8.x): server-side anonymous IDs (`anonymous:<hex>`) create person profiles; the docs
-  mark such events personless (`process_person_profile: False`). The browser `posthog.init` omits
-  the recommended `defaults` snapshot, and `capture_pageview: true` records only the first load, not
-  client-side React route changes (`'history_change'`). The docs now cover the Python SDK 8.x, which the
-  module now pins. Verified fine: the client is built in `ready()` (gunicorn does not preload), and
-  the SDK registers its own exit flush (verified on 8.x).
-  **Plan** (planning cycle 2026-12-16, no product code; slice (b) implements only after the user records decisions (i)–(viii) below with a date, and this block records no decision for the user). **Measured corrections to the starting points above:** the server fallback today is env override (`POSTHOG_HOST`, blank falls through) > the `quickscale.yml` `posthog_host` option > the manifest US default (`_settings.py:53-58`, `module.yml:42-48`), so an explicitly blank option is already refused at the manifest boundary while a blank env value silently uses the option/default; a live empty key already fails startup (`checks.py` E003, malformed host E004, both skipped when disabled or DEBUG-excluded); and `quickscale_core/src/quickscale_core/apply/steps/env_sync.py:139-151` plus the analytics README repeat the fallback the ticket's file list did not name. **Threat model (for slice (b)):** interruption at any apply/update step then a re-run the project-operation lock serializes cooperating QuickScale commands but cannot prevent an editor saving `quickscale.yml`/env during an apply, so independent edits are excluded by the operating procedure, not by the lock (no new actor is admitted); out of scope: PostHog server-side availability (vendor behaviour, not configuration). **Decisions needed from the user** — each option below is open until recorded here: (i) **Who owns the CSP origins.** (A, recommended) An analytics-owned derived-origins helper (new, beside `_settings.py`) that the generated `settings/base.py.j2` composes into `script-src`/`connect-src`, reading the projected `QS_ANALYTICS_*` settings lazily at settings-import time so an env-only host change needs no re-apply, and returning no origins when analytics is disabled (disabled analytics keeps its settings, so the helper must check `QS_ANALYTICS_ENABLED` itself); the helper is total at settings-import time — a blank or unmappable host yields no origins there and never raises, because the credential-free production image build imports settings during `collectstatic` (the Dockerfile runs it with `QS_SKIP_MODULE_CHECKS=all`, which exempts app checks, not settings import), so the refusal lives only at the live startup boundary in (ii); trade-off: the generated settings import an embedded module helper, a placement slice (b) must prove with a generated-settings control before anything else lands. (B) A generic module CSP-source surface in `settings/modules.py`: generation-time rendering cannot compute origins from a runtime env host, so this still needs a runtime helper reading a generic mapping — more machinery (manifest derivation, wiring, loader rules) for a second consumer that does not exist yet; name it only if a second CSP-needing module is queued now. (C) Analytics middleware extending the header: module middleware is appended after Django's CSP middleware (`base.py.j2:120,140`), so its response phase runs before that middleware writes the header; reject unless slice (b) proves Django 6.0.11 behaviour otherwise with a focused control. The storage `PUBLIC_MEDIA_URL` → `img-src` projection (`_media_csp.py`) is the precedent for composing a module-derived exact origin in `base.py.j2`, not for a generic surface. (ii) **One required host source, no default.** (A, recommended) Both existing sources with one precedence and no default: a non-blank `POSTHOG_HOST` env value, else the `quickscale.yml` `posthog_host` value, else startup refusal E004 when analytics is live (the E003 pattern, preserving the disabled/DEBUG-excluded early return); the manifest loader requires every option to declare a non-null default (`loader_options.py:442-457`), so 'no host configured' is represented as `default: ''` with the option pattern explicitly allowing blank-as-unset (deleting the key fails manifest loading before any runtime precedence exists; removing the option outright is a schema change to flag as a prerequisite, not a Step-1 edit); the US default and every "leave blank to fall back" text are removed (`module.yml`, `env_sync.py`, `_finalize.py`, README), and plan/configurator for an enabled analytics without either source refuses or takes an explicit value instead of writing the US default — slice (b) must name which. (B) Env-var only: cleanest single source and matches how both migrated sites already run, but every project carrying only the option must migrate it to env through the adoption step. (C) `quickscale.yml` only: makes the committed desired state authoritative, but a per-deployment region switch (the measured EU move) then needs a code/deploy change again, which is the defect being fixed. (iii) **Assets origin.** (A, recommended) Deterministic derivation: a cloud host `<region>.i.posthog.com` (single-label region) maps to `<region>-assets.i.posthog.com`; any other valid http(s) host (self-hosted, reverse proxy) serves assets from itself; shapes it cannot map (userinfo, non-empty path beyond `/`, query, fragment, invalid port/host) refuse at startup beside E004. `script-src` gains the assets origin and `connect-src` the ingestion origin (once when they coincide). (B) A second required setting `posthog_assets_host`: explicit where derivation is surprising, but two settings can disagree and every cloud user must fill both. (iv) **Missing host in the browser.** Remove `POSTHOG_DEFAULT_HOST`; with the server-JSON source (vii) the bundle initialises only from a present, `enabled` block, stays off when the block says disabled/absent (analytics off is a configuration, not an error), and throws loudly when a block claims enabled with a blank/malformed host (unreachable after the (ii) startup refusal; the `decisions.md` "JS fails loudly" rule, not a silent skip). (v) **Adoption path.** One new manual contract step, fresh ID, `minimum: "0.91.0"`, `requires_modules: [analytics]` with a non-optional `modules/analytics/` target for the changed runtime seam, and positive checks that the derived-origin composition exists in `{package}/settings/base.py`, the server JSON block exists in `templates/base.html`, and `frontend/src/analytics.ts` carries a witness string only the new reader contains (the loud enabled-but-hostless failure message from (iv) — both migrated sites' current bundles already consume the server JSON block yet still fall back with `|| POSTHOG_DEFAULT_HOST`, so a JSON-block witness alone passes on today's defective bundles; the US-default absence itself is proven by shipped-source tests in Step 3, not by this step, the gate having no absence check); Step 5's fixtures therefore include a rejecting control shaped like both sites' current bundles and an accepting control after browser adoption, and until that witness passes on a site its browser adoption stays explicitly pending operator verification, not proven by the step; its adoption text tells the operator to delete hand-written PostHog origins (`POSTHOG_CSP_ORIGINS` and the experto-ai-web block) and to move any fallback-only `posthog_host` value per (ii). The vintage gate has no absence check, so the step proves the new seam present and cannot prove the hand-written origins removed — if proving removal is required, stop (see Stop). The step appends serialized with SA617/QST18 edits to `project_contract.yml` (into QST18's `0.91.0` release file if that lands first), and existing steps `posthog-frontend-sdk-refresh-2026-12` / `analytics-blank-distinct-id-never-captures` keep their checks (the bundle file stays loaded by `base.html`, so `sa390-spa-retirement`'s witness also stays true). (vi) **Wildcard vs exact origins.** (A, recommended) Exact derived origins per (iii): they satisfy the ticket's acceptance tests, keep the strict `'self'` + kit-hash posture the generated-CSP tests pin, and switching region is an env change once derived. (B) `https://*.posthog.com` in `script-src`/`connect-src` per PostHog's docs: covers both clouds with no derivation, but grants every PostHog subdomain, still needs the host origin added for self-hosted/proxy, and loosens the pinned generated policy for projects that never enable analytics-adjacent traffic. (vii) **One browser config source.** (A, recommended) Server JSON: fresh `base.html.j2` emits the `analytics_public_config_json` block (the tag already escapes `<`/`>`/`&` and applies `exclude_debug`/`exclude_staff` per request) only when analytics is among the generated modules, through a seam proved absent-safe when the module is later removed (`quickscale remove analytics` deletes the tag library while the user-owned `base.html` remains; a `{% load %}` left there fails template compilation even inside `{% if %}`, so Step 3 must either land a rendering seam with a generated/adopted-then-removed page-render control proving pages still render with analytics gone, or stop and ship the explicit pre-removal adoption requirement — delete the block lines before removal, in the adoption/removal text — with the same removed-module control proving that documented path), `analytics.ts` parses that block instead of `VITE_POSTHOG_*`, and `VITE_*` leaves `env_sync.py`, `vite-env.d.ts` and the finalize text; this also removes the build-time-key dead-in-production defect because the production image needs no build arg. (B) Build-time `VITE_*` kept: needs new Dockerfile/compose build-arg plumbing to reach production at all, cannot enforce staff/debug exclusion, and cannot satisfy the ticket's acceptance as written (changing only the configured host changes the served CSP header and the browser config) — a bundle built for US still sends to US after a runtime switch to EU — so B is selectable only with a user-approved acceptance change replacing 'configured host' with 'host at build time'; Steps 3 and 5 are written for (A) and conditional on the selected source, and under (A) the control is same-build: build once, flip only the runtime host US→EU, and both the served CSP and the browser config follow with no rebuild. Adding analytics later to an existing project adopts the block through the (v) step's text (user-owned `base.html`). (viii) **SDK conformance gaps.** (A, recommended) Split them into their own queued task depending on this one: personless anonymous events (`process_person_profile: False`), the `defaults` snapshot and `history_change` pageviews then change without growing this slice past its size, though they touch the same files later and so run sequentially. (B) Keep them here: the browser half rides the `analytics.ts` edit, but the server half widens `services.py` controls and mixes vendor-conformance behaviour into a CSP/host delivery. **Files** (slice (b) write paths, rechecked at implementation) `quickscale_core/src/quickscale_core/generator/templates/project_name/settings/base.py.j2`, `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/{src/analytics.ts,src/vite-env.d.ts,src/posthog-js.d.ts,templates/base.html.j2,README.md}`, `quickscale_core/src/quickscale_core/apply/steps/env_sync.py`, `quickscale_modules/analytics/module.yml`, `quickscale_modules/analytics/src/quickscale_modules_analytics/{_settings,checks,services}.py` plus the new CSP helper module, `quickscale_cli/src/quickscale_cli/commands/_finalize.py`, `quickscale_core/src/quickscale_core/data/project_contract.yml`, `quickscale_modules/analytics/README.md`, `docs/technical/{generated_project_structure,frontend,project_migration_procedure}.md`, `CHANGELOG.md`, and the pinning tests/fixtures (`test_generated_csp.py`, analytics `test_{apps,services,adapter,templatetags}.py`, CLI analytics parity/manifest/finalize/env-example tests, `test_react_theme_integration.py`, `tests/fixtures/emission_manifests.json` hashes regenerated for every emitted path the chosen branch changes (`frontend/src/analytics.ts`, `frontend/src/vite-env.d.ts`, `templates/base.html`, `{package}/settings/base.py`, and `frontend/src/posthog-js.d.ts` when the chosen branch changes it, e.g. typing the `defaults` option under (viii)(B), in all variants), `tests/fixtures/adapter_settings/analytics.txt`). **Step 1 — host source and refusals first:** replace the manifest US-host default value with the `''` unset sentinel (the key itself stays, per (ii)), redefine precedence per (ii), extend the startup check to refuse a blank/unmappable live host (naming the source that was actually consulted), delete every fallback text, and prove with controls conditional on the recorded (ii) choice — the hosts each source accepts are passing controls only under (A) dual-source; under a single-source (B) or (C) choice, a project setting only the retired source refusing at live startup is the passing control and the surviving-source-only project passes: a blank env no longer reaches the US host, neither source refuses at live startup but still starts when disabled/DEBUG-excluded. **Step 2 — derived CSP origins:** add the (i)/(iii) helper, compose it in `base.py.j2` (local settings keep report-only inheritance), and prove exact header origins for US, EU, self-hosted and proxy hosts, no origins when disabled, and the unchanged no-analytics policy, plus the paired image controls: an analytics-enabled production build with no runtime host collects static successfully, and real serving startup with that same missing host refuses. **Step 3 — browser source:** emit the JSON block per (vii), rewire `analytics.ts` per (iv) (including the `defaults`/`history_change` choice only if (viii)(B) was chosen), add a frontend unit control for the resolver, and regenerate the emission fixtures. **Step 4 — operator surfaces:** `_finalize.py`, `env_sync.py`, the analytics README, the generated `showcase_react/README.md` (whose development section currently instructs `VITE_POSTHOG_KEY`), and the three docs above say required-host/no-fallback in one voice. **Step 5 — adoption step:** append the (v) step serialized at merge, with vintage fixtures proving both migrated sites' shapes pass once adopted, a missing seam refuses, and the current JSON-reader-plus-fallback bundle shape refuses. **Step 6 — closeout:** task-tier gate with the analytics suite and generated-project lane, the vintage gate, one CHANGELOG line, and this ticket's closeout edits. If Steps 1–5 exceed the slice size (~5 production files / 2 large modules), split after Step 2 only as a standalone first slice that also ships Step 5's adoption step narrowed to the settings/CSP seam and the host-source migration, with its own compatibility controls (a project retaining its user-owned `settings/base.py` gets the manual composition adoption on the `sa496` precedent, and updating the module alone changes nothing there until adopted; a legacy project relying on the old US default — valid key, no env host, no explicit YAML host — must set an explicit host in the source surviving the recorded (ii) choice (both sources only under (ii)(A)) as an adoption step before the cutover takes effect, proven by a legacy-default upgrade control that refuses at live startup naming the missing explicit host until it is set in that source and then passes (under a single-source choice, setting only the retired source still refuses), while a disabled legacy project still starts on the `''` sentinel); the browser source (Step 3), its witness half of Step 5, and Step 4's browser-specific guidance (the generated README's `VITE_POSTHOG_KEY` section and browser docs) are the deferred remainder, stated as such so no dispatch claims browser adoption from the first slice; Step 4's runtime-host guidance is NOT deferred — the `_finalize.py` and `env_sync.py` host lines (including interpolated resolved-host text, which under the `''` sentinel must never advertise a fallback to an empty value) ship in the first slice with Step 1 and its text controls, and count toward that slice's size stop **Tests** exact-origin header assertions per host shape and disabled; E004 controls for blank env+option, unmappable shapes and the consulted-source message; `resolve_posthog_host` precedence controls; template-tag escaping/policy controls reused as-is; finalize/env-example text controls; generated-settings import control for the helper placement; emission-manifest parity; vintage adoption fixtures. **Stop** if any of (i)–(viii) has no dated user decision in this ticket; if the helper placement needs a new public `quickscale_core.runtime` API or a schema/migration change instead of the decided surface; if Django's CSP middleware behaviour contradicts Step 2's composition assumption; if the adoption step must prove hand-written origins absent (no absence check exists); if QST18's file layout lands first and the step cannot be appended serialized; or if the work exceeds the slice size after the Step-2 split.
-  **Decisions** (user, 2026-12-16, checked against experto-ai-web `d3fef19` and bap-web `4dc1e59`,
-  the two sites that hand-fixed this; where this record and the Plan differ, this record wins):
-  (i) A: analytics-owned helper composed in `base.py.j2`, on the storage `media_csp_img_sources`
-  precedent both sites already use. (ii) C, revised the same day from env-only: `quickscale.yml` only, the module convention
-  (non-secret settings in `quickscale.yml`, as storage `bucket_name`/`endpoint_url`/`region_name`
-  and notifications `sender_email`/`resend_domain`, which both sites already set; secrets only in
-  env). `posthog_host` keeps its key with a `''` default (storage `endpoint_url` precedent) and
-  loses the US default; the `posthog_host_env_var` option and the env override go (a project still
-  setting it fails loudly as an unknown option); `quickscale plan`/`apply` refuses an enabled
-  analytics block with a blank host, and live startup keeps E004 as the backstop. A region switch
-  is a `quickscale.yml` edit, apply and deploy. (iii) A, derived assets
-  origin, but both origins go in both `script-src` and `connect-src`, the shape both sites run in
-  production; the stricter split is unproven. (iv) Delete `POSTHOG_DEFAULT_HOST` and the `||`
-  fallback; no extra browser error path (the plan and startup refusals cover it). (v) One manual adoption step,
-  simplified: check the helper composition in `settings/base.py` and the JSON block in
-  `templates/base.html`; no witness string; the text tells operators to delete hand-written
-  origins and the `analytics.ts` fallback and to move `POSTHOG_HOST` into `posthog_host`. (vi) A, exact origins. (vii) A, server JSON block;
-  no removal-safety seam: the removal text says to delete the block before
-  `quickscale remove analytics`. (viii) A, split into a queued task after this one. **Site
-  state:** both sites set Railway `POSTHOG_HOST=https://eu.i.posthog.com` (bap-web confirmed by the
-  user 2026-12-16); adoption moves it into each site's `quickscale.yml`.
-  **Slices** (dispatch one at a time):
-  (a) **Plan and decide**: a read-only Adaptive-mini cycle that writes a **Plan** block into this
-  ticket and stops for the user's decision; no code. Present each option plainly with its
-  trade-offs and a recommendation, and settle: (i) who owns the CSP origins: an analytics-owned
-  source the generated policy composes (a generic module CSP-source surface in
-  `settings/modules.py`), analytics-owned middleware that extends the header, or another owner the
-  evidence shows; (ii) one required source for the host, with no default: the environment
-  variable, the `quickscale.yml` value, or both with a defined precedence. A live runtime with a
-  blank or invalid host fails startup, like the empty key does now (`checks.py`), and the
-  `posthog_host` fallback option is retired or redefined; (iii) the assets origin: a
-  deterministic rule from the host (cloud `<region>.i.posthog.com` → `<region>-assets.i.posthog.com`;
-  self-hosted and reverse proxies serve assets from the host itself) that refuses shapes it cannot
-  map, or a second required setting; (iv) the browser side: remove `POSTHOG_DEFAULT_HOST` and
-  decide how a missing host surfaces (no silent skip, consistent with the frontend rule in
-  `decisions.md`); (v) the adoption path for existing projects: a `project_contract.yml` step that
-  removes hand-written PostHog origins (experto-ai-web `settings/base.py:331-340`, bap-web's
-  `POSTHOG_CSP_ORIGINS` in `settings/base.py`), recognises both sites' server JSON block and
-  `analytics.ts`, and drops the retired option, plus the CLI finalize text; (vi) the documented wildcard against
-  exact derived origins (the wildcard covers both clouds but not self-hosting or a proxy); (vii)
-  one browser config source, server JSON or build-time `VITE_*`; (viii) whether the remaining SDK conformance
-  gaps above stay in this ticket or become their own, within the slice size. A choice the user
-  makes is recorded in the ticket with its date.
-  (b) **Implement** the decided plan.
-  **Files** (starting points) `quickscale_core/src/quickscale_core/generator/templates/project_name/settings/base.py.j2`,
-  `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/src/analytics.ts`,
-  `quickscale_modules/analytics/module.yml`, `quickscale_modules/analytics/src/quickscale_modules_analytics/{_settings,checks,services}.py`,
-  `quickscale_cli/src/quickscale_cli/commands/_finalize.py`, `quickscale_core/src/quickscale_core/data/project_contract.yml`.
-  **Acceptance** Changing only the configured host (US, EU or self-hosted) changes the served CSP
-  header and the browser config, with no code edit. With analytics live, a blank or unmappable host
-  fails startup. No US default remains in the module manifest, runtime, generated frontend or CLI
-  output. A disabled analytics module adds no origins. Tests assert the exact origins in the header
-  for each host shape and the refusals.
-  **Dependencies** none. **Gate** Task tier with the analytics module suite and a
-  generated-project lane. why → measured defect on experto-ai-web and bap-web
+- [x] **SA616 — Derive the PostHog CSP origins from the configured host, with no fallback. Tier 2-full, Track 4.**
+
+- [ ] **SA632 — Close the PostHog SDK conformance gaps. Tier 2-full, Track 4.**
+  After release. **Problem** (from SA616's PostHog docs review, split out by decision (viii) A, 2026-12-16): server-side anonymous IDs (`anonymous:<hex>`) create person profiles although the docs mark such events personless (`process_person_profile: False`); the browser `posthog.init` omits the recommended `defaults` snapshot, and `capture_pageview: true` records only the first load, not client-side route changes (`'history_change'`). **Scope** Pass the personless marker on anonymous server captures in `services.py` so anonymous events create no person profile; in the browser bundle set the `defaults` snapshot and `history_change` pageviews. **Files** `quickscale_modules/analytics/src/quickscale_modules_analytics/services.py`, `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/src/analytics.ts`, `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/src/posthog-js.d.ts`, their tests and the analytics README. **Acceptance** An anonymous server capture carries the personless marker and creates no PostHog person; an identified capture is unchanged. The browser initializes with the defaults snapshot and captures a pageview on client-side route change as well as first load. **Dependencies** none. **Gate** Task tier with the analytics module suite.
 
 - [x] **SA629 — Remove analytics' dependency on orgs. Tier 2-full, Track 4.**
 
@@ -850,7 +759,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The coverage policy reports `_purge_authority_events.py`, `_purge_authority_files.py` and `_purge_authority_journal.py` below the per-file floor; the same percentages are present on `v91`. (found in QST7)
 - The module-seal check reports backups, billing, crm, forms and orgs stale against the `0.90.0` tags; the module trees and split inputs are identical on `v91`. (found in QST7)
 - Rerun one migrated-site fixture update against the published 0.91 seals on the canonical remote once the v0.91 publication pushes them; SA573 proves delivery from a locally sealed candidate only. (found in SA573)
-- Both migrated sites still owe manual adoption of the `merged-ignore-and-redaction-resolution` and `posthog-frontend-sdk-refresh-2026-12` contract steps; a sealed update records the other 0.91 steps and names these two as outstanding. (found in SA573)
+- Both migrated sites still owe manual adoption of the `merged-ignore-and-redaction-resolution`, `posthog-frontend-sdk-refresh-2026-12` and `posthog-csp-from-configured-host` contract steps; a sealed update records the other 0.91 steps and names these as outstanding. (found in SA573)
 - `quickscale status` reports legacy-config version drift (the `.quickscale/config.yml` mirror at the old module version vs `state.yml`) after a sealed update until the legacy mirror is refreshed, and superseded wheels stay tracked in `.quickscale/wheels` after a repin. (found in SA573)
 - The generated core E2E harness failed once on a JavaScript error at `/accounts/login/` and passed alone on retry; the base `v91` core run passed alone. (found in QST7)
 - `quickscale update` records `informational` contract steps (here the 2026-12-09 CI action pins and

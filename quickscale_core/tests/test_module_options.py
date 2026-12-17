@@ -67,6 +67,52 @@ class TestSanitizeDispatcher:
         result = sanitize_module_options("analytics", {"provider": "posthog"})
         assert result["provider"] == "posthog"
 
+    def test_analytics_retired_host_env_var_raises(self) -> None:
+        """The retired host env-var option refuses through sanitize."""
+        with pytest.raises(ConfigValidationError, match="posthog_host_env_var"):
+            sanitize_module_options(
+                "analytics", {"posthog_host_env_var": "POSTHOG_HOST"}
+            )
+
+    def test_analytics_retired_host_env_var_null_still_raises(self) -> None:
+        """Desired-state sanitization stays strict for null retired keys."""
+        with pytest.raises(ConfigValidationError, match="posthog_host_env_var"):
+            sanitize_module_options(
+                "analytics",
+                {
+                    "posthog_host": "https://eu.i.posthog.com",
+                    "posthog_host_env_var": None,
+                },
+            )
+
+    def test_state_load_drops_retired_option_keys(self) -> None:
+        """Applied-state parsing tolerates (and drops) retired keys."""
+        from quickscale_core.schema.state_schema import parse_state_document
+
+        state = parse_state_document(
+            {
+                "version": "1",
+                "project": {
+                    "slug": "myapp",
+                    "package": "myapp",
+                    "theme": "showcase_react",
+                },
+                "modules": {
+                    "analytics": {
+                        "version": "0.90.0",
+                        "options": {
+                            "posthog_host": "https://eu.i.posthog.com",
+                            "posthog_host_env_var": "POSTHOG_HOST",
+                        },
+                    }
+                },
+            }
+        )
+
+        assert state.modules["analytics"].options == {
+            "posthog_host": "https://eu.i.posthog.com"
+        }
+
     def test_auth_dispatch_with_legacy_raises(self) -> None:
         """Legacy auth keys raise through sanitize dispatcher."""
         with pytest.raises(ConfigValidationError, match="allow_registration"):

@@ -70,7 +70,14 @@ def test_shipped_module_set_is_closed_world() -> None:
 @pytest.mark.parametrize("module_name", _module_names())
 def test_off_keeps_apps_and_middleware(module_name: str) -> None:
     """Every shipped adapter keeps its apps and middleware while off."""
-    assert parity_violations(_shipped_adapter(module_name)) == []
+    # Analytics' enabled default requires a configured host; carry it in
+    # both branches so the on spec can build at all.
+    profile = (
+        {"posthog_host": "https://eu.i.posthog.com"}
+        if module_name == "analytics"
+        else None
+    )
+    assert parity_violations(_shipped_adapter(module_name), profile) == []
 
 
 def test_configured_notifications_profile_retains_anymail_while_off() -> None:

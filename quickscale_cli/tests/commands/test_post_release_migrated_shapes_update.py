@@ -182,6 +182,7 @@ def _write_migrated_fixture(
     modules: tuple[str, ...],
     remote: Path,
     initials: dict[str, str],
+    legacy_analytics: bool = False,
 ) -> tuple[Path, dict[str, bytes]]:
     """Create one migrated-baseline project with real subtree module history."""
     project = tmp_path / shape
@@ -205,7 +206,14 @@ def _write_migrated_fixture(
                 f"  package: {package}",
                 "  theme: showcase_react",
                 "modules:",
-                *[f"  {name}: {{}}" for name in modules],
+                *(
+                    (
+                        f"  {name}:\n    posthog_host: https://eu.i.posthog.com"
+                        if name == "analytics"
+                        else f"  {name}: {{}}"
+                    )
+                    for name in modules
+                ),
                 "docker:",
                 "  start: false",
                 "",
@@ -241,7 +249,16 @@ def _write_migrated_fixture(
                         "prefix": f"{_PREFIX}/{name}",
                         "branch": f"splits/{name}-module",
                         "installed_at": "2025-01-01",
-                        "options": {},
+                        "options": (
+                            {
+                                "posthog_host": "https://us.i.posthog.com",
+                                "posthog_host_env_var": "POSTHOG_HOST",
+                            }
+                            if legacy_analytics
+                            else {"posthog_host": "https://eu.i.posthog.com"}
+                        )
+                        if name == "analytics"
+                        else {},
                     }
                     for name in modules
                 },
@@ -277,12 +294,13 @@ def _write_migrated_fixture(
 
 
 @pytest.mark.parametrize(
-    "shape,package,modules",
+    "shape,package,modules,legacy_analytics",
     [
-        ("listings", "bapapp", _LISTINGS_SHAPE),
-        ("blog", "expertoapp", _BLOG_SHAPE),
+        ("listings", "bapapp", _LISTINGS_SHAPE, False),
+        ("blog", "expertoapp", _BLOG_SHAPE, False),
+        ("blog", "expertoapp", _BLOG_SHAPE, True),
     ],
-    ids=["listings-shape", "blog-shape"],
+    ids=["listings-shape", "blog-shape", "blog-shape-legacy-analytics"],
 )
 def test_sealed_update_delivers_candidate_to_each_migrated_shape(
     tmp_path: Path,
@@ -290,8 +308,15 @@ def test_sealed_update_delivers_candidate_to_each_migrated_shape(
     shape: str,
     package: str,
     modules: tuple[str, ...],
+    legacy_analytics: bool,
 ) -> None:
-    """Both shapes take the sealed candidate with user-owned files intact."""
+    """Both shapes take the sealed candidate with user-owned files intact.
+
+    The legacy-analytics case starts from the pre-cutover applied state
+    (US-default host plus the retired env-var option) against an EU
+    desired host, so the sealed update itself must reconcile the
+    required-host cutover.
+    """
     remote, initials, targets = _write_split_remote(tmp_path, modules)
     project, sentinels_before = _write_migrated_fixture(
         tmp_path,
@@ -300,6 +325,7 @@ def test_sealed_update_delivers_candidate_to_each_migrated_shape(
         modules=modules,
         remote=remote,
         initials=initials,
+        legacy_analytics=legacy_analytics,
     )
 
     save_calls: list[object] = []
@@ -369,6 +395,10 @@ def test_sealed_update_delivers_candidate_to_each_migrated_shape(
         assert state.modules[name].version == CORE_VERSION, name
         assert state.modules[name].commit_sha == targets[name], name
         assert state.modules[name].branch == f"splits/{name}-module", name
+    if legacy_analytics:
+        assert state.modules["analytics"].options == {
+            "posthog_host": "https://eu.i.posthog.com"
+        }
 
     for relative, before in sentinels_before.items():
         assert (project / relative).read_bytes() == before, relative

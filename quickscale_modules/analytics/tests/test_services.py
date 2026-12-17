@@ -121,7 +121,6 @@ def _snapshot(**overrides: Any) -> services.AnalyticsRuntimeSettingsSnapshot:
         "enabled": True,
         "provider": services.ANALYTICS_PROVIDER_POSTHOG,
         "posthog_api_key_env_var": "POSTHOG_API_KEY",
-        "posthog_host_env_var": "POSTHOG_HOST",
         "posthog_host": "https://us.i.posthog.com",
         "exclude_debug": False,
         "exclude_staff": False,
@@ -190,6 +189,20 @@ def test_configure_analytics_client_disables_when_api_key_missing() -> None:
     assert services.is_analytics_active() is False
 
 
+@override_settings(
+    DEBUG=False,
+    QS_ANALYTICS_EXCLUDE_DEBUG=False,
+    QS_ANALYTICS_POSTHOG_API_KEY="test-posthog-key",
+    QS_ANALYTICS_POSTHOG_HOST="",
+)
+def test_configure_analytics_client_disables_on_blank_host() -> None:
+    """A blank configured host disables capture; it never falls back to a default cloud."""
+    assert services.configure_analytics_client() is False
+
+    assert services._ANALYTICS_DISABLED_REASON == "invalid-host"
+    assert services.is_analytics_active() is False
+
+
 @override_settings(DEBUG=False, QS_ANALYTICS_ENABLED=False)
 def test_configure_analytics_client_disables_when_runtime_is_off() -> None:
     """Disabled analytics settings should keep the client in an explicit off state."""
@@ -220,7 +233,6 @@ def test_configure_analytics_client_missing_enabled_setting_raises_attribute_err
     QS_ANALYTICS_ENABLED=True,
     QS_ANALYTICS_PROVIDER="posthog",
     QS_ANALYTICS_POSTHOG_API_KEY_ENV_VAR="POSTHOG_API_KEY",
-    QS_ANALYTICS_POSTHOG_HOST_ENV_VAR="POSTHOG_HOST",
     QS_ANALYTICS_POSTHOG_HOST="https://eu.i.posthog.com",
     QS_ANALYTICS_EXCLUDE_DEBUG=True,
     QS_ANALYTICS_EXCLUDE_STAFF=False,
@@ -233,7 +245,6 @@ def test_snapshot_from_settings_reads_declared_settings_directly() -> None:
     assert snapshot.enabled is True
     assert snapshot.provider == "posthog"
     assert snapshot.posthog_api_key_env_var == "POSTHOG_API_KEY"
-    assert snapshot.posthog_host_env_var == "POSTHOG_HOST"
     assert snapshot.posthog_host == "https://eu.i.posthog.com"
     assert snapshot.exclude_debug is True
     assert snapshot.exclude_staff is False
@@ -271,7 +282,7 @@ def test_configure_analytics_client_rejects_unsupported_providers(caplog) -> Non
     DEBUG=False,
     QS_ANALYTICS_EXCLUDE_DEBUG=False,
     QS_ANALYTICS_POSTHOG_API_KEY="test-posthog-key",
-    QS_ANALYTICS_POSTHOG_HOST_OVERRIDE="https://eu.i.posthog.com",
+    QS_ANALYTICS_POSTHOG_HOST="https://eu.i.posthog.com",
 )
 def test_configure_analytics_client_initializes_posthog_client() -> None:
     """Analytics should initialize a PostHog client from the applied settings."""
@@ -316,7 +327,7 @@ def test_configure_analytics_client_reuses_cached_settings() -> None:
     DEBUG=False,
     QS_ANALYTICS_EXCLUDE_DEBUG=False,
     QS_ANALYTICS_POSTHOG_API_KEY="test-posthog-key",
-    QS_ANALYTICS_POSTHOG_HOST_OVERRIDE="https://eu.i.posthog.com",
+    QS_ANALYTICS_POSTHOG_HOST="https://eu.i.posthog.com",
 )
 def test_configure_analytics_client_supports_module_style_posthog_fallback() -> None:
     """Older module-style PostHog SDK shapes should still be configured safely."""
@@ -610,7 +621,7 @@ def test_template_context_disables_tracking_for_staff(rf: RequestFactory) -> Non
     DEBUG=False,
     QS_ANALYTICS_EXCLUDE_DEBUG=False,
     QS_ANALYTICS_POSTHOG_API_KEY="test-posthog-key",
-    QS_ANALYTICS_POSTHOG_HOST_OVERRIDE="https://eu.i.posthog.com",
+    QS_ANALYTICS_POSTHOG_HOST="https://eu.i.posthog.com",
 )
 def test_template_context_reads_applied_secret_settings() -> None:
     """Template context should read the applied secret settings without persisting them."""
@@ -627,7 +638,6 @@ def test_template_context_survives_disabled_wiring_without_projected_secrets(
     """A disabled runtime omits the projected secrets; the context must not resolve them."""
     settings.QS_ANALYTICS_ENABLED = False
     del settings.QS_ANALYTICS_POSTHOG_API_KEY
-    del settings.QS_ANALYTICS_POSTHOG_HOST_OVERRIDE
 
     context = services.get_template_analytics_context()
 

@@ -560,6 +560,7 @@ def test_apply_refuses_when_desired_config_changed_after_preflight(
         "modules:\n"
         "  analytics:\n"
         "    provider: PostHog\n"
+        "    posthog_host: https://eu.i.posthog.com\n"
         "docker:\n"
         "  start: false\n"
     )
@@ -716,6 +717,7 @@ def test_public_apply_refuses_a_late_journal_and_keeps_desired_yaml(
         "modules:\n"
         "  analytics:\n"
         "    provider: PostHog\n"
+        "    posthog_host: https://eu.i.posthog.com\n"
         "docker:\n"
         "  start: false\n"
     )
@@ -988,6 +990,7 @@ def test_public_apply_refuses_an_admission_time_config_edit(
         "modules:\n"
         "  analytics:\n"
         "    provider: PostHog\n"
+        "    posthog_host: https://eu.i.posthog.com\n"
         "docker:\n"
         "  start: false\n"
     )
@@ -1095,6 +1098,7 @@ def test_public_apply_refuses_a_removed_desired_config(
         "modules:\n"
         "  analytics:\n"
         "    provider: PostHog\n"
+        "    posthog_host: https://eu.i.posthog.com\n"
         "docker:\n"
         "  start: false\n"
     )
@@ -1163,6 +1167,7 @@ def test_public_apply_refuses_a_mismatched_recorded_intent_before_rewrite(
         "modules:\n"
         "  analytics:\n"
         "    provider: PostHog\n"
+        "    posthog_host: https://eu.i.posthog.com\n"
         "docker:\n"
         "  start: false\n"
     )
@@ -1224,6 +1229,7 @@ def test_public_first_apply_commits_normalized_config_through_git_guard(
         "modules:\n"
         "  analytics:\n"
         "    provider: PostHog\n"
+        "    posthog_host: https://eu.i.posthog.com\n"
         "docker:\n"
         "  start: false\n"
     )

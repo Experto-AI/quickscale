@@ -27,6 +27,11 @@ allow_local_changes_option = click.option(
 )
 
 
+def _options_without_nulls(options: dict[str, Any]) -> dict[str, Any]:
+    """Drop null-valued entries: absence and null are the same removal."""
+    return {name: value for name, value in options.items() if value is not None}
+
+
 def _load_update_recovery_ledger(project_path: Path) -> Any | None:
     """Load the optional apply recovery ledger through the shared admission query.
 
@@ -119,9 +124,19 @@ def _check_local_pre_pull_guard(
         )
         return False
 
-    desired_options = desired_module.options or {}
-    applied_options = module_state.options or {}
+    desired_options = _options_without_nulls(desired_module.options or {})
+    applied_options = _options_without_nulls(module_state.options or {})
     if desired_options == applied_options:
+        return True
+
+    # A desired/applied diff that only removes retired options and supplies
+    # options the current manifest requires for an enabled module is the
+    # supported cutover shape: apply cannot reconcile it first (its wiring
+    # stage refuses the pre-upgrade embedded manifest), so the update pull
+    # itself is the reconciliation. Any other drift still refuses.
+    if _is_required_cutover_drift(
+        module_name, applied_options, desired_options, project_path, module_state
+    ):
         return True
 
     drift_lines = [
@@ -143,6 +158,74 @@ def _check_local_pre_pull_guard(
     )
     _module_output._report_local_pre_pull_guard_block(module_name, drift_lines)
     return False
+
+
+def _is_required_cutover_drift(
+    module_name: str,
+    applied_options: dict[str, Any],
+    desired_options: dict[str, Any],
+    project_path: Path,
+    module_state: Any,
+) -> bool:
+    """Return whether every desired/applied diff is a required cutover.
+
+    Allowed differences are removals of options the current manifest
+    declares retired, supplying options the current manifest requires
+    (``required_when``) that the pre-upgrade embedded manifest did not
+    require, and clearing a required option's obsolete value while the
+    module is disabled in desired state. An option that was already
+    required before the upgrade (an established CDN rotation, say) keeps
+    the ordinary drift refusal. Desired validation has already passed by
+    the time this runs.
+    """
+    try:
+        from quickscale_core.contracts.resolvers import (
+            load_module_manifest_with_fallback,
+        )
+        from quickscale_core.manifest.loader import load_manifest_from_path
+
+        manifest = load_module_manifest_with_fallback(module_name)
+    except Exception:  # noqa: BLE001 - an unreadable manifest keeps the refusal
+        return False
+    retired = set(manifest.retired_options)
+    required = {
+        name
+        for name, option in manifest.get_all_options().items()
+        if option.validation.get("required_when")
+    }
+    prefix = getattr(module_state, "prefix", None) or f"modules/{module_name}"
+    old_required: set[str] = set()
+    old_manifest_path = project_path / prefix / "module.yml"
+    if old_manifest_path.is_file():
+        try:
+            old_manifest = load_manifest_from_path(old_manifest_path)
+            old_required = {
+                name
+                for name, option in old_manifest.get_all_options().items()
+                if option.validation.get("required_when")
+            }
+        except Exception:  # noqa: BLE001 - an unreadable old manifest refuses
+            return False
+    newly_required = required - old_required
+    differing = {
+        name
+        for name in set(applied_options) | set(desired_options)
+        if applied_options.get(name) != desired_options.get(name)
+    }
+    if not differing:
+        return False
+
+    def _allowed(name: str) -> bool:
+        if name in retired:
+            return True
+        if name not in newly_required:
+            return False
+        if desired_options.get(name):
+            return True
+        # Clearing an obsolete value while disabled is the same cutover.
+        return desired_options.get("enabled") is False
+
+    return all(_allowed(name) for name in differing)
 
 
 def _collect_module_content_drift(

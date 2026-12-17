@@ -405,6 +405,7 @@ core prefixes stay in the user-owned config.
  ``frontend/src/index.css``,
  ``frontend/src/vite-env.d.ts``, ``frontend/src/posthog-js.d.ts``,
  ``frontend/src/alpine.ts``, ``frontend/src/analytics.ts``,
+ ``frontend/src/test/analytics.test.ts``,
  ``frontend/e2e/home.spec.ts``, ``frontend/e2e/public-pages.ts``,
  ``frontend/e2e/public-pages.spec.ts``, ``frontend/e2e/auth-flows.spec.ts``,
  ``frontend/e2e/lighthouse-pages.mjs``, ``frontend/e2e/lighthouserc.cjs``,

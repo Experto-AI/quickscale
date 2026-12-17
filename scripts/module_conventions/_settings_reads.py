@@ -53,9 +53,8 @@ def _manifest_declared_settings(module: Module) -> set[str]:
     An option's ``django_setting``; for an ``_env_var`` option also the
     ``_ENV_VAR`` projection core renders for it (the name minus its
     ``_ENV_VAR`` suffix); and every ``derivation.derived_settings``
-    ``setting_key`` the manifest declares (a computed setting such as
-    analytics' ``QS_ANALYTICS_POSTHOG_HOST_OVERRIDE`` is manifest-owned
-    runtime surface, not an undeclared read).
+    ``setting_key`` the manifest declares (a computed setting the manifest
+    declares is manifest-owned runtime surface, not an undeclared read).
     """
     declared = _option_settings(module)
     config = module.manifest.get("config")

@@ -301,29 +301,37 @@ globals().update(MODULE_SETTINGS)
 # TikTok embeds. ``img-src`` adds the exact origins of the neutral
 # ``PUBLIC_MEDIA_URL`` (storage's projected public media base) and an absolute
 # ``MEDIA_URL``, so cloud-backed media loads while relative local media stays
-# same-origin. Add analytics, CDN or payment origins here when a project uses
-# them.
+# same-origin. When analytics is installed, its adapter projects the exact
+# PostHog origins for the configured host as the neutral
+# ``POSTHOG_CSP_ORIGINS`` setting (empty when analytics is absent or
+# disabled), and ``script-src`` and ``connect-src`` both spread them. Add
+# CDN or payment origins here when a project uses them.
 MEDIA_CSP_ORIGINS = media_csp_img_sources(
     media_url=MEDIA_URL,
     public_media_url=globals().get("PUBLIC_MEDIA_URL", ""),
 )
+POSTHOG_CSP_ORIGINS = globals().get("POSTHOG_CSP_ORIGINS", ())
+_SCRIPT_SRC = [
+    CSP.SELF,
+    # The kit shell's fixed pre-paint bootstrap (quickscale_ui.settings).
+    *kit_csp_script_sources(),
+    # Exact PostHog origins projected by the analytics adapter.
+    *POSTHOG_CSP_ORIGINS,
+]
+_CONNECT_SRC = [CSP.SELF, *POSTHOG_CSP_ORIGINS]
 SECURE_CSP = {
     "default-src": [CSP.SELF],
-    "script-src": [
-        CSP.SELF,
-        # The kit shell's fixed pre-paint bootstrap (quickscale_ui.settings).
-        *kit_csp_script_sources(),
-    ],
     "style-src": [CSP.SELF, CSP.UNSAFE_INLINE],
     "img-src": [CSP.SELF, "data:", *MEDIA_CSP_ORIGINS],
     "font-src": [CSP.SELF],
-    "connect-src": [CSP.SELF],
     "frame-src": [CSP.SELF, "https://www.youtube.com", "https://www.tiktok.com"],
     "object-src": [CSP.NONE],
     "base-uri": [CSP.SELF],
     "form-action": [CSP.SELF],
     "frame-ancestors": [CSP.NONE],
 }
+SECURE_CSP["script-src"] = _SCRIPT_SRC
+SECURE_CSP["connect-src"] = _CONNECT_SRC
 
 # ``local.py`` keeps this policy report-only under DEBUG. The alias lets the
 # development settings capture it before clearing ``SECURE_CSP``.

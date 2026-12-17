@@ -424,6 +424,8 @@ env COMPOSE_PROJECT_NAME=bap-sa573 QS_RESOURCE_PREFIX=bapsa573 \
   published 0.91 seals once they exist.
 - Railway is out of scope (operator gate); redeploy proof is the local
   Compose production path.
-- Both sites still owe manual adoption of the two outstanding contract
-  steps named under Update runs, and their superseded 0.90.0 wheel files
-  remain tracked after the repin; neither blocks module delivery.
+- Both sites still owe manual adoption of the outstanding contract steps
+  named under Update runs plus `posthog-csp-from-configured-host` (the
+  current list is in the roadmap's Deferred leads), and their superseded
+  0.90.0 wheel files remain tracked after the repin; neither blocks module
+  delivery.

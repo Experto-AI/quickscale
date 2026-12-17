@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from threading import Lock
 from typing import Any, Protocol, cast
@@ -11,6 +12,7 @@ import posthog
 from django.conf import settings
 from django.http import HttpRequest
 
+from quickscale_modules_analytics._csp import posthog_host_is_derivable
 from quickscale_modules_analytics._settings import (
     AnalyticsRuntimeSettingsSnapshot as AnalyticsRuntimeSettingsSnapshot,
     get_analytics_runtime_settings as get_analytics_runtime_settings,
@@ -125,6 +127,18 @@ def configure_analytics_client() -> bool:
         if not api_key:
             return _set_disabled_state(snapshot, "missing-api-key")
 
+        host = snapshot.resolve_posthog_host()
+        if not posthog_host_is_derivable(host):
+            # The startup check refuses this host for a live runtime; never
+            # hand a blank or unmappable host to the SDK, whose own default
+            # would silently retarget events to another cloud.
+            logger.warning(
+                "QuickScale analytics capture remains disabled because the "
+                "configured PostHog host is blank or unmappable. Set "
+                "posthog_host in quickscale.yml."
+            )
+            return _set_disabled_state(snapshot, "invalid-host")
+
         posthog_module = posthog
 
         try:
@@ -134,7 +148,7 @@ def configure_analytics_client() -> bool:
                     AnalyticsClient,
                     factory(
                         project_api_key=api_key,
-                        host=snapshot.resolve_posthog_host(),
+                        host=host,
                         sync_mode=False,
                         disabled=False,
                         disable_geoip=True,
@@ -145,7 +159,7 @@ def configure_analytics_client() -> bool:
                 if hasattr(client, "project_api_key"):
                     client.project_api_key = api_key
                 if hasattr(client, "host"):
-                    client.host = snapshot.resolve_posthog_host()
+                    client.host = host
                 if hasattr(client, "disabled"):
                     client.disabled = False
 
@@ -172,6 +186,30 @@ def is_analytics_active() -> bool:
     )
 
 
+#: The browser bundle reads its config from the JSON block with this id.
+ANALYTICS_CONFIG_BLOCK_ID = "quickscale-analytics"
+
+#: JSON text embedded in a script block must not be able to close it.
+_JSON_HTML_ESCAPES = {
+    ord("<"): "\\u003C",
+    ord(">"): "\\u003E",
+    ord("&"): "\\u0026",
+}
+
+
+def get_template_analytics_json(request: HttpRequest | None = None) -> str:
+    """Return the template analytics config as script-safe JSON text."""
+    payload = get_template_analytics_context(request)
+    return json.dumps(payload, sort_keys=True).translate(_JSON_HTML_ESCAPES)
+
+
+def analytics_public_config_block(
+    request: HttpRequest | None,
+) -> tuple[str, str]:
+    """Return this module's shell config block as ``(id, JSON text)``."""
+    return ANALYTICS_CONFIG_BLOCK_ID, get_template_analytics_json(request)
+
+
 def get_template_analytics_context(
     request: HttpRequest | None = None,
 ) -> dict[str, object]:
@@ -184,7 +222,6 @@ def get_template_analytics_context(
         "posthog_api_key": snapshot.resolve_posthog_api_key() if enabled else "",
         "posthog_api_key_env_var": snapshot.posthog_api_key_env_var,
         "posthog_host": snapshot.resolve_posthog_host() if enabled else "",
-        "posthog_host_env_var": snapshot.posthog_host_env_var,
         "exclude_debug": snapshot.exclude_debug,
         "exclude_staff": snapshot.exclude_staff,
         "anonymous_by_default": snapshot.anonymous_by_default,
@@ -286,12 +323,15 @@ def is_enabled() -> bool:
 
 
 __all__ = [
+    "ANALYTICS_CONFIG_BLOCK_ID",
     "ANALYTICS_PROVIDER_POSTHOG",
     "analytics_enabled_for_request",
+    "analytics_public_config_block",
     "capture_event",
     "configure_analytics_client",
     "get_distinct_id",
     "get_template_analytics_context",
+    "get_template_analytics_json",
     "is_analytics_active",
     "is_enabled",
 ]

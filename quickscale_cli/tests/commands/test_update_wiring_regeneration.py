@@ -120,6 +120,14 @@ def _write_project(
     tmp_path: Path, module_names: tuple[str, ...] = _FIXTURE_MODULES
 ) -> Path:
     """Create a minimal generated-project layout whose wiring is pre-rename."""
+    # Enabled analytics requires a configured host in both desired and
+    # applied state, or the update guard refuses before the pull.
+    fixture_options = {
+        name: (
+            {"posthog_host": "https://eu.i.posthog.com"} if name == "analytics" else {}
+        )
+        for name in module_names
+    }
     (tmp_path / "myapp" / "settings").mkdir(parents=True)
     (tmp_path / "myapp" / "__init__.py").write_text("")
     (tmp_path / "myapp" / "settings" / "__init__.py").write_text("")
@@ -133,7 +141,14 @@ def _write_project(
                 "  package: myapp",
                 "  theme: showcase_react",
                 "modules:",
-                *(f"  {name}: {{}}" for name in module_names),
+                *(
+                    (
+                        f"  {name}:\n    posthog_host: https://eu.i.posthog.com"
+                        if name == "analytics"
+                        else f"  {name}: {{}}"
+                    )
+                    for name in module_names
+                ),
                 "docker:",
                 "  start: false",
             ]
@@ -167,7 +182,7 @@ def _write_project(
                         "version": "0.88.0",
                         "prefix": f"modules/{name}",
                         "branch": f"splits/{name}-module",
-                        "options": {},
+                        "options": fixture_options[name],
                     }
                     for name in module_names
                 },

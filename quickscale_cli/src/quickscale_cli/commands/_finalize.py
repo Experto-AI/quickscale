@@ -11,6 +11,7 @@ from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, cast
+from urllib.parse import urlparse
 
 import click
 
@@ -217,30 +218,52 @@ def _display_analytics_next_steps(modules: Mapping[str, Any]) -> None:
         posthog_api_key_env_var = str(
             analytics_options.get("posthog_api_key_env_var") or ""
         )
-        posthog_host_env_var = str(analytics_options.get("posthog_host_env_var") or "")
         posthog_host = str(analytics_options.get("posthog_host") or "")
-        click.echo("  PostHog dashboard: https://app.posthog.com")
         click.echo(
-            "  Live events: https://app.posthog.com/project/<project-id>/activity/explore"
+            f"  Set runtime Railway service variable: `{posthog_api_key_env_var}`."
         )
+        if posthog_host:
+            click.echo(f"  PostHog host from quickscale.yml: {posthog_host}.")
+            parsed_host = urlparse(posthog_host)
+            hostname = parsed_host.hostname or parsed_host.path.split("/")[0]
+            if hostname.endswith(".i.posthog.com") and hostname.count(".") >= 3:
+                dashboard_host = f"{hostname.split('.')[0]}.posthog.com"
+                dashboard_authority = dashboard_host
+            else:
+                dashboard_host = hostname
+                try:
+                    port = parsed_host.port
+                except ValueError:
+                    port = None
+                dashboard_authority = (
+                    f"{hostname}:{port}" if port is not None else hostname
+                )
+            if dashboard_host:
+                dashboard_url = (
+                    f"{parsed_host.scheme or 'https'}://{dashboard_authority}"
+                )
+                click.echo(f"  PostHog dashboard: {dashboard_url}")
+                click.echo(
+                    f"  Live events: {dashboard_url}"
+                    "/project/<project-id>/activity/explore"
+                )
+        else:
+            click.echo(
+                "  Set `modules.analytics.posthog_host` in quickscale.yml; "
+                "there is no host environment variable or fallback."
+            )
         click.echo(
-            "  Set runtime Railway service variables: "
-            f"`{posthog_api_key_env_var}` and optionally `{posthog_host_env_var}`."
-        )
-        click.echo(
-            f"  Leave `{posthog_host_env_var}` blank to fall back to {posthog_host}."
-        )
-        click.echo(
-            "  Set build-time `VITE_POSTHOG_KEY` and `VITE_POSTHOG_HOST` only for "
-            "fresh `showcase_react` generations or manual frontend adoption."
+            "  Browser analytics reads the server-rendered analytics config "
+            "block; no build-time PostHog variables are used."
         )
         click.echo(
             "  Existing React and HTML theme files remain user-owned; quickscale apply "
             "does not rewrite them for analytics."
         )
         click.echo(
-            "  If you enforce CSP or referrer-policy restrictions, allow outbound "
-            "requests to your configured PostHog API host."
+            "  The generated CSP derives its exact PostHog origins from "
+            "`posthog_host`; delete any hand-written PostHog origins when "
+            "adopting them."
         )
         return
     click.echo(

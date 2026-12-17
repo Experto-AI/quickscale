@@ -22,6 +22,7 @@ from django.conf import settings
 from django.core.checks import CheckMessage, Error
 
 from quickscale_core.runtime import module_settings_are_supplied
+from quickscale_modules_analytics._csp import posthog_host_is_derivable
 from quickscale_modules_analytics._settings import (
     AnalyticsRuntimeSettingsSnapshot,
 )
@@ -39,8 +40,10 @@ def check_analytics_settings(
 ) -> list[CheckMessage]:
     """Fail startup on an invalid resolved analytics runtime.
 
-    The resolved host must be an absolute http(s) URL with a hostname and a
-    valid port, and a live runtime must resolve a non-empty PostHog API key.
+    The resolved host must be a non-blank absolute http(s) URL with a
+    hostname and a valid port and no path beyond ``/``, query, fragment or
+    credentials (the shapes the CSP derivation cannot map), and a live
+    runtime must resolve a non-empty PostHog API key.
     A runtime that analytics itself excludes (``DEBUG`` with
     ``QS_ANALYTICS_EXCLUDE_DEBUG``) does not need the key, because the
     configurator disables capture before it resolves one.
@@ -60,24 +63,33 @@ def check_analytics_settings(
         return messages
 
     host = snapshot.resolve_posthog_host()
-    parsed_host = urlparse(host)
     try:
-        parsed_port = parsed_host.port
-        invalid_port = parsed_host.netloc.endswith(":") or (
-            parsed_port is not None and not 1 <= parsed_port <= 65535
-        )
+        hostname = urlparse(host).hostname or ""
     except ValueError:
-        invalid_port = True
-    if (
-        parsed_host.scheme not in {"http", "https"}
-        or not parsed_host.netloc
-        or not parsed_host.hostname
-        or invalid_port
-    ):
+        hostname = ""
+    if hostname in {"app.posthog.com", "eu.posthog.com", "us.posthog.com"}:
+        ingestion_host = (
+            "https://eu.i.posthog.com"
+            if hostname == "eu.posthog.com"
+            else "https://us.i.posthog.com"
+        )
         messages.append(
             Error(
-                "QS_ANALYTICS_POSTHOG_HOST must be an absolute http(s) "
-                f"URL with a hostname and a valid port, got {host!r}.",
+                f"QS_ANALYTICS_POSTHOG_HOST {host!r} is a PostHog dashboard "
+                "host, not an ingestion endpoint. Set posthog_host in "
+                f"quickscale.yml to the ingestion host, for example "
+                f"{ingestion_host}.",
+                id="quickscale_analytics.E004",
+            )
+        )
+    elif not posthog_host_is_derivable(host):
+        messages.append(
+            Error(
+                "QS_ANALYTICS_POSTHOG_HOST must be a non-blank absolute "
+                "http(s) URL with a hostname and a valid port, no path "
+                "beyond '/', query, fragment or credentials, because the "
+                "configured host has no fallback; set posthog_host in "
+                f"quickscale.yml, got {host!r}.",
                 id="quickscale_analytics.E004",
             )
         )

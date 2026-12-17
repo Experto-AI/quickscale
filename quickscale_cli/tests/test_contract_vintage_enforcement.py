@@ -4188,7 +4188,10 @@ def test_every_declared_manual_check_passes_on_a_generated_project(
         "example", project
     )
     success, message = regenerate_managed_wiring(
-        project, module_names=list(modules), project_package="example"
+        project,
+        module_names=list(modules),
+        option_overrides={"analytics": {"posthog_host": "https://eu.i.posthog.com"}},
+        project_package="example",
     )
     assert success, message
 
@@ -4317,6 +4320,7 @@ def test_manual_checks_tolerate_disabled_modules_and_renamed_credentials(
         project,
         module_names=list(modules),
         option_overrides={
+            "analytics": {"posthog_host": "https://eu.i.posthog.com"},
             "billing": {
                 "enabled": False,
                 "secret_key_env_var": "CUSTOM_STRIPE_SECRET",

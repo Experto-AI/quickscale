@@ -3982,9 +3982,16 @@ class TestApplyAllModulesManagedWiringAcceptance:
                     },
                     "docker": {"start": False},
                     "modules": {
-                        mod: {"enabled": True}
-                        if mod in ("analytics", "billing")
-                        else {}
+                        mod: (
+                            {
+                                "enabled": True,
+                                "posthog_host": "https://eu.i.posthog.com",
+                            }
+                            if mod == "analytics"
+                            else {"enabled": True}
+                            if mod == "billing"
+                            else {}
+                        )
                         for mod in self.ALL_MODULES
                     },
                 },

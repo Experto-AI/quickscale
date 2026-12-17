@@ -355,7 +355,7 @@ INTENTIONALLY_UNMANAGED: tuple[str, ...] = (
     # ---- Frontend user-owned source files ----
     # Files under frontend/src/ are user-editable application code.  The
     # retired SPA sources are gone; the build-time stylesheet, Alpine entry
-    # and dormant analytics module remain user-owned.
+    # and analytics module remain user-owned.
     "frontend/src/index.css",
     "frontend/src/vite-env.d.ts",
     "frontend/src/posthog-js.d.ts",
@@ -363,6 +363,7 @@ INTENTIONALLY_UNMANAGED: tuple[str, ...] = (
     "frontend/src/analytics.ts",
     "frontend/src/islands/_defineIsland.tsx",
     "frontend/src/components/kit/",
+    "frontend/src/test/analytics.test.ts",
     "frontend/src/test/islands.test.tsx",
     "frontend/src/test/kitComponents.test.tsx",
     "frontend/e2e/island.spec.ts",

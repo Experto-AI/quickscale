@@ -170,6 +170,15 @@ Commands. `DONOR` and `RECIPIENT` are always explicit absolute paths:
   recipient in place as a reviewable diff.
 - Always pass `REPORT=/abs/path/migration-report.json` (the tool's `--report-path`), outside the
   recipient and the promotion paths. The tool refuses a path inside them.
+- Before either command, reconcile the analytics host the current release requires: the
+  iterate tool validates the donor's `quickscale.yml` before generating, so when analytics
+  is enabled set `modules.analytics.posthog_host` there first (when it is disabled, remove
+  an obsolete host the current manifest refuses or retain a valid one) and remove any
+  `posthog_host_env_var` option (the retired YAML key refuses validation wherever it
+  remains), then follow the `posthog-csp-from-configured-host` adoption step in
+  `project_contract.yml` on the recipient. An enabled donor that relied on the retired
+  `POSTHOG_HOST` environment override or the former US-host default fails that validation
+  until its host is explicit and the retired key is gone.
 
 Before the candidate is published:
 
@@ -313,10 +322,12 @@ retained local volume. Record a command and its result in the ticket for each it
 4. Effective behavior wherever a project override, seeder or setting can mask a module: form
    definitions after seeding, Analytics eligibility with tracking off and on, effective Auth
    routes, rendered metadata.
-   For Analytics, prove the **browser** path, not only the server snapshot: a rendered page
-   carries the PostHog key and host the running server resolved (a key inlined at build time,
-   e.g. `VITE_POSTHOG_KEY`, never reaches a production image built without it), and the enforcing
-   CSP's `script-src` and `connect-src` allow that host and its `-assets` host.
+   For enabled Analytics, prove the **browser** path, not only the server snapshot: a rendered
+   page's server-rendered `quickscale-analytics` block carries the PostHog key and host the
+   running server resolved — there is no build-time PostHog variable, so the production image
+   needs none — and the enforcing CSP's `script-src` and `connect-src` allow that host and, for
+   a US/EU cloud host, its `-assets` host. With analytics disabled, prove instead that no
+   PostHog origins are projected and the block reports disabled.
 5. The launcher shape: `predeploy.sh`, then `start.sh` serving `/ready/` and `/healthcheck/`
    through the restricted runtime database URL.
 6. `make prod-local` where present: builds the production image, rehearses pre-deploy and serving
@@ -455,9 +466,10 @@ Deploy:
 12. On a fresh database, set the `django_site` domain (it starts as `example.com`), then restart
     to clear the per-process Site cache.
 13. Confirm the running revision, migrations in the pre-deploy logs, served pages, login and the
-    agreed journeys. Where Analytics is enabled, a served page's `Content-Security-Policy` names
-    the PostHog host, the browser sends a capture request to it (`…i.posthog.com/e/`), and the
-    event appears in the PostHog project's live events.
+    agreed journeys. Where Analytics is enabled, a served page's `quickscale-analytics` block
+    and `Content-Security-Policy` name the PostHog host, the browser sends a capture request
+    to it (`…i.posthog.com/e/` for a US/EU cloud host; the configured ingestion origin
+    otherwise), and the event appears in the PostHog project's live events.
 14. Record the tested revert and the data recovery point.
 
 **Exit:** the record is in the project's `CUTOVER.md` and the ticket.
@@ -483,6 +495,22 @@ Deploy:
 
 On a branch of the project:
 
+0. Reconcile the analytics configuration first if the project has analytics: remove
+   any `posthog_host_env_var` option from `quickscale.yml` wherever present (the
+   retired key refuses validation even when analytics is disabled), set
+   `modules.analytics.posthog_host` when analytics is enabled, and adopt the
+   `posthog-csp-from-configured-host` contract step's settings composition and browser
+   reader (the `{% qs_public_config %}` shell line in `templates/base.html`, the shipped
+   `frontend/src/analytics.ts` and `vite-env.d.ts`), rebuild the frontend bundle, then
+   commit — `quickscale update` refuses a hostless enabled block before it pulls, and
+   its guard permits the required-host cutover drift this edit creates. The contract
+   check proves the shell line, not that the bundle consumes it, so verify a served
+   page's block and a capture after deploy. When analytics is disabled, remove an
+   obsolete host the current manifest refuses (for example a path-bearing proxy URL) or
+   retain a valid one; the settings composition, shell tag and reader edits still apply
+   while the module is installed (the step follows installation, not enablement), and
+   verification is instead no projected PostHog origins plus a served block reporting
+   disabled.
 1. `quickscale update` (module code), or add the module to `quickscale.yml` and run
    `quickscale apply` (new module).
 2. `quickscale manage migrate`.
@@ -633,9 +661,13 @@ Set before the first migrated deploy, for the selected modules:
   environment); delete old `EMAIL_*` and `DEFAULT_FROM_EMAIL`; remove a rehearsal environment's
   Resend endpoint once production is live.
 - **analytics** — a non-empty `POSTHOG_API_KEY` wherever another enabled module requires
-  Analytics, and `POSTHOG_HOST` matching the PostHog project's region (`https://eu.i.posthog.com`
-  for an EU project; unset means the US cloud). Both are runtime variables: changing them needs a
-  restart, not a rebuild.
+  Analytics, and `modules.analytics.posthog_host` in `quickscale.yml` matching the PostHog
+  project's region (`https://eu.i.posthog.com` for an EU project). Browser analytics reads
+  the server-rendered config block, so no build-time PostHog variable exists. The host is
+  not an environment variable and has no fallback: an enabled blank host refuses
+  plan/apply, live startup refuses a blank or unmappable host, and changing region is a
+  `quickscale.yml` edit, an apply and a deploy. The key is a runtime variable: changing it
+  needs a restart, not a rebuild.
 - **backups** — none for local backups; remote targets through the BackupPolicy admin.
 - **social** — none; configure links and embeds in the admin.
 
@@ -729,10 +761,13 @@ Phase 7 — Close
 
 ```
 [ ] Branch created
+[ ] Analytics cutover adopted where present (`posthog_host` required when enabled,
+    settings composition, browser reader) and the frontend bundle rebuilt
 [ ] quickscale update (module code) / quickscale apply (new module)
 [ ] quickscale manage migrate
 [ ] Module pages and routes resolve through Django templates
 [ ] pytest and pnpm test pass
 [ ] Env vars set in Railway for new modules
-[ ] Merged; Railway deployment confirmed
+[ ] Merged; Railway deployment confirmed; served analytics block and capture verified
+    (enabled analytics only; disabled analytics: no origins and a disabled payload)
 ```

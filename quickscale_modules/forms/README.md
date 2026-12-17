@@ -230,9 +230,18 @@ module's paths are:
 Add the module through QuickScale:
 
 ```bash
-quickscale plan --add forms
+quickscale plan --add --configure-modules
 quickscale apply
 ```
+
+Select `forms` at the picker. Forms requires the analytics module, enabled with a
+configured host. When the configurator prompts for it, supply
+`modules.analytics.posthog_host` (for example `https://eu.i.posthog.com`). If
+`quickscale.yml` already has an analytics block without `posthog_host` (or with
+analytics disabled), enable it and add the host there first: `quickscale plan`
+validates the existing configuration before configuring and refuses a hostless or
+disabled block before any prompt opens. Analytics cannot be disabled while Forms
+is installed.
 
 A manual installation adds `rest_framework`, `django_filters`, `quickscale_modules_analytics`
 and `quickscale_modules_notifications` (forms requires both), `quickscale_ui` (the lockstep

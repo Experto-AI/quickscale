@@ -137,18 +137,19 @@ def _notifications_prose(resolved: Mapping[str, Any]) -> list[str]:
 
 
 def _analytics_prose(resolved: Mapping[str, Any]) -> list[str]:
-    host = str(
-        resolved.get("posthog_host")
-        or _declared_option_default("analytics", "posthog_host")
-    ).strip()
-    host_env_var = str(resolved.get("posthog_host_env_var") or "").strip()
-    if not host_env_var:
-        host_env_var = _declared_option_default("analytics", "posthog_host_env_var")
-    return [
+    host = str(resolved.get("posthog_host") or "").strip()
+    lines = [
         "# Runtime PostHog variables for the backend analytics module.",
-        "# VITE_* variables are for fresh showcase_react generations or manual frontend adoption.",
-        f"# Leave {host_env_var} blank to fall back to {host}.",
+        "# Browser analytics reads the server-rendered config block; no build-time variables are used.",
     ]
+    if host:
+        lines.append(f"# PostHog host from quickscale.yml: {host}")
+    else:
+        lines.append(
+            "# Set modules.analytics.posthog_host in quickscale.yml; "
+            "there is no host environment variable or fallback."
+        )
+    return lines
 
 
 def _billing_prose(resolved: Mapping[str, Any]) -> list[str]:
@@ -191,13 +192,9 @@ ENV_EXAMPLE_MODULE_SPECS: tuple[EnvExampleModuleSpec, ...] = (
     EnvExampleModuleSpec(
         module="analytics",
         title="Analytics",
-        env_var_options=(
-            "posthog_api_key_env_var",
-            "posthog_host_env_var",
-        ),
+        env_var_options=("posthog_api_key_env_var",),
         resolve_options=partial(resolve_manifest_module_options, "analytics"),
         prose=_analytics_prose,
-        tail_lines=("VITE_POSTHOG_KEY=", "VITE_POSTHOG_HOST="),
         remove_when_absent=True,
     ),
     EnvExampleModuleSpec(

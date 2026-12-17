@@ -20,7 +20,10 @@ their required order at the end of the body; the theme's own htmx build,
 Alpine entry and analytics module stay in the user-owned theme.
 ``qs_shell_banner`` renders the orgs VIEW-AS warning once at the top of the
 body; it emits nothing, and imports nothing from orgs, when that module is
-not installed.
+not installed.  ``qs_public_config`` renders the public JSON config blocks
+installed modules declare through the ``public_config_blocks`` capability,
+one ``application/json`` script block per provider; it emits nothing when
+no installed module declares a block.
 """
 
 from __future__ import annotations
@@ -32,6 +35,7 @@ from django.apps import apps
 from django.middleware.csrf import get_token
 from django.template import Context, TemplateSyntaxError
 from django.template.loader import render_to_string
+from django.utils.html import escape
 from django.utils.safestring import SafeString, mark_safe
 
 from quickscale_ui.cache import may_serve_public_cache
@@ -110,6 +114,59 @@ def qs_shell_head(context: Context) -> SafeString:
 def qs_shell_scripts() -> SafeString:
     """Render the kit's module script tags in their required order."""
     return _render("qs_ui/shell_scripts.html")
+
+
+@register.simple_tag(takes_context=True)
+def qs_public_config(context: Context) -> SafeString:
+    """Render installed modules' public JSON config blocks.
+
+    Each provider declared through the ``public_config_blocks`` capability
+    is called with the current request and returns ``(block_id, payload)``
+    or ``None``; every returned pair renders one ``application/json``
+    script block the provider's browser bundle parses.  The payload is
+    the provider's script-safe JSON text.  A project with no declaring
+    module installed renders nothing, so the generated shell compiles and
+    serves before any module is embedded and after one is removed.
+    """
+    if not apps.ready:
+        return mark_safe("")
+    try:
+        from quickscale_core.runtime import collect_capabilities
+    except ImportError:
+        # A kit-only installation has no core capability registry and
+        # therefore no declaring module; the tag is inert there.
+        return mark_safe("")
+
+    request = getattr(context, "request", None) or context.get("request")
+    blocks: list[str] = []
+    seen_ids: set[str] = set()
+    for provider in collect_capabilities("public_config_blocks"):
+        block = provider(request)
+        if block is None:
+            continue
+        if (
+            not isinstance(block, tuple)
+            or len(block) != 2
+            or not isinstance(block[0], str)
+            or not block[0]
+            or not isinstance(block[1], str)
+        ):
+            raise TemplateSyntaxError(
+                "qs_public_config: provider "
+                f"{getattr(provider, '__qualname__', repr(provider))} must return "
+                "None or a (block_id, payload) pair of strings"
+            )
+        block_id, payload = block
+        if block_id in seen_ids:
+            raise TemplateSyntaxError(
+                f"qs_public_config: duplicate block id {block_id!r}"
+            )
+        seen_ids.add(block_id)
+        blocks.append(
+            f'<script type="application/json" id="{escape(block_id)}">'
+            f"{payload}</script>"
+        )
+    return mark_safe("\n".join(blocks))  # noqa: S308 - ids escaped, payloads are providers' script-safe JSON
 
 
 @register.simple_tag(takes_context=True)

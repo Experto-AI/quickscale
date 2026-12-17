@@ -110,6 +110,8 @@ def collect_setting_issues(
     module_name: str,
     module_schema: Mapping[str, Mapping[str, Any]],
     values: Mapping[str, Any],
+    *,
+    debug: bool | None = None,
 ) -> list[OptionValidationIssue]:
     """Validate actual setting *values* against a compiled schema.
 
@@ -162,7 +164,7 @@ def collect_setting_issues(
         version="",
         mutable_options=options,
     )
-    issues = list(collect_option_validation_issues(manifest, dict(values)))
+    issues = list(collect_option_validation_issues(manifest, dict(values), debug=debug))
     for option_name, value in values.items():
         if module_schema[option_name].get("list_items") is not True:
             continue

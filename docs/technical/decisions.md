@@ -961,9 +961,16 @@ the same theme version. Project- and module-specific facts reach a page through 
 server-rendered context and templates — never baked into frontend source at generation time.
 There is no client-side configuration object.
 
+**Revision (2026-12-17):** per-module server-rendered data is not a client-side configuration
+object baked at generation time: the kit shell renders installed modules' declared public
+JSON config blocks at request time (analytics' PostHog block while installed), and the
+shipped bundle parses it. A literal block/load tag in the generated shell was rejected (rule
+37; a fresh pre-apply generation cannot compile it); a follow-up folds this into fragment
+registration.
+
 **Module availability:** the generator emits the build-time stylesheet, Alpine runtime and
-dormant analytics module unconditionally; the server-rendered `enabled_modules` list carries the
-installed-and-enabled module names. A module page is a Django template.
+analytics module unconditionally; the bundle initializes only from the server-rendered block
+while analytics is installed. A module page is a Django template.
 
 **Project identity** (name, etc.) is rendered by Django templates, not frontend source literals.
 Jinja specialization is confined to Django-side templates and at most `package.json`.

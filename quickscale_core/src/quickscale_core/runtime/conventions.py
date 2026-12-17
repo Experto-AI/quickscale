@@ -217,6 +217,7 @@ CAPABILITIES: Mapping[str, CapabilityShape] = MappingProxyType(
         "personal_data_declarations": CapabilityShape.ITERABLE,
         "post_login_redirect_hooks": CapabilityShape.ITERABLE,
         "post_signup_redirect_hooks": CapabilityShape.ITERABLE,
+        "public_config_blocks": CapabilityShape.ITERABLE,
         "removal_boundary_implementations": CapabilityShape.MAPPING,
         "removal_label_prefix": CapabilityShape.STRING,
         "removal_obligations": CapabilityShape.ITERABLE,
@@ -708,7 +709,9 @@ def _module_settings_issues(
             continue
         values[option_name] = getattr(settings, setting_name)
 
-    for issue in collect_setting_issues(module_name, module_schema, values):
+    for issue in collect_setting_issues(
+        module_name, module_schema, values, debug=bool(settings.DEBUG)
+    ):
         issues.append(
             Error(
                 f"{issue.message}. {_SETTINGS_APPLY_HINT}",

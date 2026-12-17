@@ -21,8 +21,7 @@ _EXPECTED_DEFAULTS: dict[str, object] = {
     "enabled": True,
     "provider": "posthog",
     "posthog_api_key_env_var": "POSTHOG_API_KEY",
-    "posthog_host_env_var": "POSTHOG_HOST",
-    "posthog_host": "https://us.i.posthog.com",
+    "posthog_host": "",
     "exclude_debug": True,
     "exclude_staff": False,
     "anonymous_by_default": True,
@@ -32,7 +31,6 @@ _EXPECTED_SETTINGS: dict[str, str] = {
     "enabled": "QS_ANALYTICS_ENABLED",
     "provider": "QS_ANALYTICS_PROVIDER",
     "posthog_api_key_env_var": "QS_ANALYTICS_POSTHOG_API_KEY_ENV_VAR",
-    "posthog_host_env_var": "QS_ANALYTICS_POSTHOG_HOST_ENV_VAR",
     "posthog_host": "QS_ANALYTICS_POSTHOG_HOST",
     "exclude_debug": "QS_ANALYTICS_EXCLUDE_DEBUG",
     "exclude_staff": "QS_ANALYTICS_EXCLUDE_STAFF",
@@ -72,7 +70,6 @@ class TestAnalyticsManifestDeclaration:
         assert manifest.get_option("provider").option_type == "string"
         for option_name in (
             "posthog_api_key_env_var",
-            "posthog_host_env_var",
             "posthog_host",
             "exclude_debug",
             "exclude_staff",
@@ -89,7 +86,7 @@ class TestAnalyticsManifestDeclaration:
 
     def test_manifest_declares_env_var_name_patterns(self) -> None:
         manifest = _load_analytics_manifest()
-        for option_name in ("posthog_api_key_env_var", "posthog_host_env_var"):
+        for option_name in ("posthog_api_key_env_var",):
             option = manifest.get_option(option_name)
             assert option is not None
             pattern = option.validation.get("pattern", "")
@@ -101,15 +98,32 @@ class TestAnalyticsManifestDeclaration:
         option = _load_analytics_manifest().get_option("posthog_host")
         assert option is not None
         assert option.validation.get("pattern") == (
-            "^(?:https?://[^\\s/?#][^\\s]*|"
-            "(?![A-Za-z][A-Za-z0-9+.-]*://)[^\\s/?#][^\\s]*)$"
+            "(?ai)^(?!(?:https?://)?(?:app|us|eu|us-assets|eu-assets)\\.posthog\\.com(?:[:/]|$))"
+            "(?!(?:https?://)?[A-Za-z0-9-]+-assets\\.i\\.posthog\\.com(?:[:/]|$))"
+            "(?!(?:https://|(?<![a-z0-9/.]))(?:us|eu)\\.i\\.posthog\\.com:"
+            "(?!443(?:[:/]|$))[0-9]+(?:[:/]|$))"
+            "(?!(?:https?://)?app\\.i\\.posthog\\.com(?:[:/]|$))"
+            "(?!(?:http://)(?:us|eu)\\.i\\.posthog\\.com(?:[:/]|$))"
+            "(?!(?:https?://)?[A-Za-z0-9-]{57,63}\\.i\\.posthog\\.com(?:[:/]|$))"
+            "(?!(?:https?://)?(?:[A-Za-z0-9-]+\\.){2,}i\\.posthog\\.com(?:[:/]|$))"
+            "(?:|(?:https?://)?(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+            "(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*)"
+            "(?::(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}"
+            "|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?/?)$"
         )
+        # Blank is the unset sentinel; enabled analytics requires a host at
+        # every manifest-validation boundary (plan, apply, wiring), except a
+        # DEBUG runtime the startup check itself exempts.
+        assert option.validation.get("required_when") == {
+            "enabled": True,
+            "debug": False,
+        }
 
     def test_manifest_declares_normalization_rules(self) -> None:
         manifest = _load_analytics_manifest()
         provider_rules = manifest.option_derivations["provider"]["normalization_rules"]
         assert [rule["rule_type"] for rule in provider_rules] == ["strip", "lowercase"]
-        for option_name in ("posthog_api_key_env_var", "posthog_host_env_var"):
+        for option_name in ("posthog_api_key_env_var",):
             rules = manifest.option_derivations[option_name]["normalization_rules"]
             assert [rule["rule_type"] for rule in rules] == ["strip"]
         host_rules = manifest.option_derivations["posthog_host"]["normalization_rules"]
@@ -132,10 +146,9 @@ class TestAnalyticsPublicConstants:
         from quickscale_core.contracts import module_options
 
         assert "ANALYTICS_POSTHOG_DEFAULT_HOST" not in module_options.__all__
-        assert (
-            _load_analytics_manifest().get_defaults()["posthog_host"]
-            == "https://us.i.posthog.com"
-        )
+        # There is no host default: blank means unset, and enabled analytics
+        # is refused until the operator configures posthog_host.
+        assert _load_analytics_manifest().get_defaults()["posthog_host"] == ""
 
     def test_core_contract_names_no_feature_events(self) -> None:
         """Feature event names belong to their sending modules (rule 22)."""

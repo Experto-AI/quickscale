@@ -59,11 +59,11 @@ def _settings_source(project: Path) -> str:
     return (project / "csp_project" / "settings" / "base.py").read_text()
 
 
-def _local_settings_source(project: Path) -> str:
-    return (project / "csp_project" / "settings" / "local.py").read_text()
-
-
-def _enforcing_policy(settings_source: str) -> dict[str, list[str]]:
+def _enforcing_policy(
+    settings_source: str,
+    *,
+    analytics_origins: tuple[str, ...] = (),
+) -> dict[str, list[str]]:
     """Evaluate the generated ``SECURE_CSP`` dict literal."""
     marker = "SECURE_CSP = {"
     assert marker in settings_source
@@ -73,16 +73,25 @@ def _enforcing_policy(settings_source: str) -> dict[str, list[str]]:
         r'^MEDIA_URL = "([^"]*)"$', settings_source, re.MULTILINE
     )
     assert media_url_match is not None
-    return eval(  # noqa: S307 - evaluates the generated settings' own dict literal
+    namespace = {
+        "CSP": CSP,
+        "MEDIA_CSP_ORIGINS": media_csp_img_sources(media_url=media_url_match.group(1)),
+        "POSTHOG_CSP_ORIGINS": analytics_origins,
+        "_SCRIPT_SRC": [CSP.SELF, *kit_csp_script_sources(), *analytics_origins],
+        "_CONNECT_SRC": [CSP.SELF, *analytics_origins],
+        "kit_csp_script_sources": kit_csp_script_sources,
+    }
+    policy = eval(  # noqa: S307 - evaluates the generated settings' own dict literal
         compile(expression, "<generated-csp>", "eval"),
-        {
-            "CSP": CSP,
-            "MEDIA_CSP_ORIGINS": media_csp_img_sources(
-                media_url=media_url_match.group(1)
-            ),
-            "kit_csp_script_sources": kit_csp_script_sources,
-        },
+        namespace,
     )
+    policy["script-src"] = namespace["_SCRIPT_SRC"]
+    policy["connect-src"] = namespace["_CONNECT_SRC"]
+    return policy
+
+
+def _local_settings_source(project: Path) -> str:
+    return (project / "csp_project" / "settings" / "local.py").read_text()
 
 
 def test_generated_settings_enforce_the_policy(generated_project: Path) -> None:
@@ -155,6 +164,57 @@ def _storage_wired_project(
     return project
 
 
+def _analytics_modules_py(*, enabled: bool, host: str) -> str:
+    """Render a real analytics wiring block for the generated project."""
+    adapter = importlib.import_module(
+        "quickscale_modules_analytics.adapter"
+    ).get_manifest_adapter()
+    spec = adapter(
+        {"enabled": enabled, "posthog_host": host},
+        project_package="csp_project",
+    )
+    spec = replace(
+        spec,
+        settings_schema=compile_settings_schema(load_module_manifest("analytics")),
+    )
+    return render_settings_modules_py({"analytics": spec})
+
+
+def _analytics_wired_project(
+    generated_project: Path,
+    destination: Path,
+    *,
+    enabled: bool = True,
+    host: str = "https://eu.i.posthog.com",
+) -> Path:
+    """Copy the generated project and apply the real analytics wiring."""
+    project = destination / "analytics_wired_project"
+    shutil.copytree(generated_project, project)
+    modules_path = project / "csp_project" / "settings" / "modules.py"
+    modules_path.write_text(_analytics_modules_py(enabled=enabled, host=host))
+    return project
+
+
+def _blank_analytics_host_wiring(project: Path) -> None:
+    """Blank the configured host and derived origins in the wired modules.py.
+
+    The adapter refuses to build blank-host wiring under the required-host
+    rule, so a hostless project is represented the way a pre-existing
+    checkout carries it: stale managed wiring with the values blanked.
+    """
+    modules_path = project / "csp_project" / "settings" / "modules.py"
+    rendered = modules_path.read_text()
+    rendered, host_replacements = re.subn(
+        r"('QS_ANALYTICS_POSTHOG_HOST': )[^,\n]+", r"\1''", rendered
+    )
+    rendered, origin_replacements = re.subn(
+        r"'POSTHOG_CSP_ORIGINS': \([^)]*\)", "'POSTHOG_CSP_ORIGINS': ()", rendered
+    )
+    assert host_replacements == 1
+    assert origin_replacements == 1
+    modules_path.write_text(rendered)
+
+
 def _booted_settings(project: Path, *, asset: bool = False) -> dict[str, object]:
     """Boot the generated settings, run URL checks and optionally build an asset."""
     (project / "logs").mkdir(exist_ok=True)
@@ -195,6 +255,272 @@ def _booted_settings(project: Path, *, asset: bool = False) -> dict[str, object]
         timeout=60,
     )
     return json.loads(completed.stdout)
+
+
+def _booted_response_header(project: Path) -> str:
+    """Boot the generated settings and return the served CSP header."""
+    (project / "logs").mkdir(exist_ok=True)
+    env = dict(os.environ)
+    env["DJANGO_SETTINGS_MODULE"] = "csp_project.settings.base"
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import django\n"
+                "django.setup()\n"
+                "from django.conf import settings\n"
+                "settings.ALLOWED_HOSTS = [*settings.ALLOWED_HOSTS, 'testserver']\n"
+                "from django.test import Client\n"
+                "response = Client().get('/healthcheck/')\n"
+                "print(response.status_code)\n"
+                "print(response.headers['Content-Security-Policy'])\n"
+            ),
+        ],
+        cwd=project,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    )
+    lines = completed.stdout.splitlines()
+    assert lines[0] == "200"
+    return lines[1]
+
+
+def _rendered_page(project: Path) -> str:
+    """Render the generated dashboard page in the wired project.
+
+    Rendering the real page (not a synthetic fragment) proves the shell
+    compiles and serves in the project's current wiring state.  A probe
+    settings module swaps the manifest static storage for plain static
+    storage so rendering needs no frontend build.
+    """
+    (project / "logs").mkdir(exist_ok=True)
+    probe_settings = project / "csp_project" / "settings" / "render_probe.py"
+    probe_settings.write_text(
+        "from .base import *  # noqa: F401,F403\n"
+        "STORAGES = {\n"
+        "    **STORAGES,\n"
+        '    "staticfiles": {\n'
+        '        "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"\n'
+        "    },\n"
+        "}\n"
+    )
+    env = dict(os.environ)
+    env["DJANGO_SETTINGS_MODULE"] = "csp_project.settings.render_probe"
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import django\n"
+                "django.setup()\n"
+                "from django.template.loader import get_template\n"
+                "from django.test import RequestFactory\n"
+                "request = RequestFactory().get('/')\n"
+                "print(get_template('dashboard.html').render("
+                "{}, request=request))\n"
+            ),
+        ],
+        cwd=project,
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    return completed.stdout
+
+
+def test_same_bundle_host_switch_updates_header_and_page_block(
+    generated_project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One unchanged bundle follows a YAML-only US→EU host switch.
+
+    The same generated tree serves the US wiring first, then the EU
+    wiring rewritten in place; the frontend bundle bytes never change,
+    while both the enforcing CSP header and the rendered page config
+    block follow the configured host.
+    """
+    monkeypatch.setenv("POSTHOG_API_KEY", "test-posthog-key")
+    project = _analytics_wired_project(
+        generated_project, tmp_path, host="https://us.i.posthog.com"
+    )
+    bundle_before = (project / "frontend" / "src" / "analytics.ts").read_bytes()
+
+    header_us = _booted_response_header(project)
+    page_us = _rendered_page(project)
+
+    assert "https://us.i.posthog.com" in header_us
+    assert "https://us-assets.i.posthog.com" in header_us
+    assert 'id="quickscale-analytics"' in page_us
+    assert '"posthog_host": "https://us.i.posthog.com"' in page_us
+
+    # Switch the configured host through the same adapter wiring seam
+    # apply regenerates settings/modules.py with; the bundle is untouched.
+    modules_path = project / "csp_project" / "settings" / "modules.py"
+    modules_path.write_text(
+        _analytics_modules_py(enabled=True, host="https://eu.i.posthog.com")
+    )
+
+    assert (project / "frontend" / "src" / "analytics.ts").read_bytes() == (
+        bundle_before
+    )
+    header_eu = _booted_response_header(project)
+    page_eu = _rendered_page(project)
+
+    assert "https://eu.i.posthog.com" in header_eu
+    assert "https://eu-assets.i.posthog.com" in header_eu
+    assert "us.i.posthog.com" not in header_eu
+    assert '"posthog_host": "https://eu.i.posthog.com"' in page_eu
+
+
+@pytest.mark.integration
+def test_built_bundle_follows_host_switch_without_rebuild(
+    generated_project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A once-built bundle consumes the EU config after a host switch.
+
+    Provisioned lane: building the frontend needs the pnpm registry, so
+    this control runs with the other generated-frontend integration
+    tests instead of the offline unit lane.
+    """
+    if shutil.which("pnpm") is None:
+        pytest.skip("pnpm is required to build the frontend bundle once")
+    monkeypatch.setenv("POSTHOG_API_KEY", "test-posthog-key")
+    project = _analytics_wired_project(
+        generated_project, tmp_path, host="https://us.i.posthog.com"
+    )
+    frontend = project / "frontend"
+    subprocess.run(
+        ["pnpm", "install", "--frozen-lockfile"],
+        cwd=frontend,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+    subprocess.run(
+        ["pnpm", "build"],
+        cwd=frontend,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+    built_asset = project / "static" / "frontend" / "assets" / "analytics.js"
+    bundle_before = built_asset.read_bytes()
+    assert b"quickscale-analytics" in bundle_before
+
+    def execute_built_against(page_html: str, expected_prefix: str) -> None:
+        """Execute the built asset against one rendered page block."""
+        block_match = re.search(
+            r'<script type="application/json" id="quickscale-analytics">.*?</script>',
+            page_html,
+            re.DOTALL,
+        )
+        assert block_match is not None
+        test_dir = frontend / "src" / "test"
+        (test_dir / "built-block.html").write_text(block_match.group(0))
+        env = dict(os.environ, QS_EXPECTED_ASSETS_PREFIX=expected_prefix)
+        subprocess.run(
+            [
+                "pnpm",
+                "exec",
+                "vitest",
+                "run",
+                "src/test/built-bundle-execution.test.ts",
+            ],
+            cwd=frontend,
+            env=env,
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=600,
+        )
+
+    # The same built artifact first executes against the rendered US page.
+    page_us = _rendered_page(project)
+    assert '"posthog_host": "https://us.i.posthog.com"' in page_us
+
+    # Execute the built asset itself against rendered blocks: a temporary
+    # vitest case in this throwaway copy loads the bundle with fetch/XHR
+    # stubbed to record destinations and never leaves the host.
+    test_dir = frontend / "src" / "test"
+    (test_dir / "built-bundle-execution.test.ts").write_text(
+        "import { readFileSync } from 'node:fs'\n"
+        "import { dirname, join } from 'node:path'\n"
+        "import { fileURLToPath } from 'node:url'\n"
+        "import { describe, expect, it, vi } from 'vitest'\n"
+        "describe('built analytics bundle execution', () => {\n"
+        "  it('initializes against the rendered block', async () => {\n"
+        "    const urls: string[] = []\n"
+        "    vi.stubGlobal('fetch', async (input: unknown) => {\n"
+        "      urls.push(String(input))\n"
+        "      return { ok: true, status: 200, text: async () => '{}', "
+        "json: async () => ({}) }\n"
+        "    })\n"
+        "    class FakeXHR {\n"
+        "      readyState = 0\n"
+        "      status = 0\n"
+        "      responseText = ''\n"
+        "      onload: (() => void) | null = null\n"
+        "      onerror: (() => void) | null = null\n"
+        "      open(_method: string, url: string) { urls.push(url) }\n"
+        "      setRequestHeader() {}\n"
+        "      send() {\n"
+        "        this.readyState = 4\n"
+        "        this.status = 200\n"
+        "        this.responseText = '{}'\n"
+        "        this.onload?.()\n"
+        "      }\n"
+        "      abort() {}\n"
+        "      getResponseHeader() { return null }\n"
+        "      addEventListener() {}\n"
+        "    }\n"
+        "    vi.stubGlobal('XMLHttpRequest', FakeXHR)\n"
+        "    const here = dirname(fileURLToPath(import.meta.url))\n"
+        "    document.body.innerHTML = readFileSync("
+        "join(here, 'built-block.html'), 'utf8')\n"
+        "    await import('../../../static/frontend/assets/analytics.js')\n"
+        "    for (let i = 0; i < 50 && urls.length === 0; i++) {\n"
+        "      await new Promise((resolve) => setTimeout(resolve, 40))\n"
+        "    }\n"
+        "    const expected = process.env.QS_EXPECTED_ASSETS_PREFIX ?? ''\n"
+        "    expect(urls.some((u) => u.startsWith(expected))).toBe(true)\n"
+        "  })\n"
+        "})\n"
+    )
+    execute_built_against(page_us, "https://us-assets.i.posthog.com")
+
+    modules_path = project / "csp_project" / "settings" / "modules.py"
+    modules_path.write_text(
+        _analytics_modules_py(enabled=True, host="https://eu.i.posthog.com")
+    )
+
+    assert built_asset.read_bytes() == bundle_before
+    assert "https://eu.i.posthog.com" in _booted_response_header(project)
+    page_eu = _rendered_page(project)
+    assert '"posthog_host": "https://eu.i.posthog.com"' in page_eu
+    execute_built_against(page_eu, "https://eu-assets.i.posthog.com")
+
+
+def test_removed_analytics_renders_no_block_and_shell_compiles(
+    generated_project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Removing analytics wiring leaves a compiling shell with no block."""
+    monkeypatch.setenv("POSTHOG_API_KEY", "test-posthog-key")
+    project = _analytics_wired_project(generated_project, tmp_path)
+
+    assert 'id="quickscale-analytics"' in _rendered_page(project)
+
+    modules_path = project / "csp_project" / "settings" / "modules.py"
+    modules_path.write_text(render_settings_modules_py({}))
+
+    page_after_removal = _rendered_page(project)
+    assert 'id="quickscale-analytics"' not in page_after_removal
 
 
 def test_generated_local_media_keeps_img_src_same_origin(
@@ -350,6 +676,377 @@ def test_generated_absolute_media_fallback_keeps_query_and_fragment(
         "data:",
         "https://media.example.com",
     ]
+
+
+def test_generated_analytics_origins_reach_script_and_connect(
+    generated_project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The configured EU host derives both exact origins into both directives."""
+    monkeypatch.setenv("POSTHOG_API_KEY", "test-posthog-key")
+    project = _analytics_wired_project(generated_project, tmp_path)
+    settings_source = _settings_source(project)
+    booted = _booted_settings(project)
+
+    assert 'globals().get("POSTHOG_CSP_ORIGINS", ())' in settings_source
+    assert "from quickscale_modules_analytics" not in settings_source
+    origins = [
+        "https://eu.i.posthog.com",
+        "https://eu-assets.i.posthog.com",
+    ]
+    assert booted["policy"]["connect-src"] == [CSP.SELF, *origins]
+    assert booted["policy"]["script-src"][-2:] == origins
+    assert booted["policy"]["script-src"][0] == CSP.SELF
+    assert set(theme_bootstrap_csp_sources()) <= set(booted["policy"]["script-src"])
+    rendered_header = build_policy(booted["policy"])
+    for directive in ("script-src", "connect-src"):
+        rendered_directive = rendered_header.split(f"{directive} ", 1)[1].split(";", 1)[
+            0
+        ]
+        for origin in origins:
+            assert origin in rendered_directive
+
+
+@pytest.mark.parametrize(
+    ("host", "enabled", "expected"),
+    [
+        (
+            "https://us.i.posthog.com",
+            True,
+            ["https://us.i.posthog.com", "https://us-assets.i.posthog.com"],
+        ),
+        (
+            "https://eu.i.posthog.com",
+            True,
+            ["https://eu.i.posthog.com", "https://eu-assets.i.posthog.com"],
+        ),
+        ("https://posthog.example.com", True, ["https://posthog.example.com"]),
+        ("https://portal.example.com", True, ["https://portal.example.com"]),
+        ("https://eu.i.posthog.com", False, []),
+    ],
+)
+def test_served_csp_header_carries_the_derived_origins(
+    generated_project: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    host: str,
+    enabled: bool,
+    expected: list[str],
+) -> None:
+    """The enforcing response header itself carries each shape's origins."""
+    monkeypatch.setenv("POSTHOG_API_KEY", "test-posthog-key")
+    project = _analytics_wired_project(
+        generated_project, tmp_path, enabled=enabled, host=host
+    )
+
+    header = _booted_response_header(project)
+    directives = {
+        part.strip().split(" ", 1)[0]: part.strip()
+        for part in header.split(";")
+        if part.strip()
+    }
+    for directive in ("script-src", "connect-src"):
+        for origin in expected:
+            assert origin in directives[directive]
+        if not expected:
+            assert "posthog" not in directives[directive]
+
+
+def test_served_csp_header_without_analytics_has_no_posthog_origins(
+    generated_project: Path,
+) -> None:
+    """Absent analytics serves the unchanged policy with no PostHog origins."""
+    header = _booted_response_header(generated_project)
+
+    assert "posthog" not in header
+
+
+@pytest.mark.parametrize(
+    ("host", "expected"),
+    [
+        (
+            "https://us.i.posthog.com",
+            ["https://us.i.posthog.com", "https://us-assets.i.posthog.com"],
+        ),
+        ("https://posthog.example.com", ["https://posthog.example.com"]),
+        ("https://portal.example.com", ["https://portal.example.com"]),
+    ],
+)
+def test_generated_analytics_origins_follow_each_host_shape(
+    generated_project: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    host: str,
+    expected: list[str],
+) -> None:
+    """US, self-hosted and proxy hosts derive their exact served origins."""
+    monkeypatch.setenv("POSTHOG_API_KEY", "test-posthog-key")
+    project = _analytics_wired_project(generated_project, tmp_path, host=host)
+    booted = _booted_settings(project)
+
+    assert booted["policy"]["connect-src"] == [CSP.SELF, *expected]
+    assert booted["policy"]["script-src"][-len(expected) :] == expected
+
+
+def test_generated_disabled_analytics_adds_no_origins(
+    generated_project: Path, tmp_path: Path
+) -> None:
+    """Installed-but-disabled analytics permits no PostHog origins."""
+    project = _analytics_wired_project(generated_project, tmp_path, enabled=False)
+    booted = _booted_settings(project)
+
+    assert booted["policy"]["connect-src"] == [CSP.SELF]
+    assert not any("posthog" in source for source in booted["policy"]["script-src"])
+
+
+def test_generated_blank_analytics_host_boots_without_origins(
+    generated_project: Path, tmp_path: Path
+) -> None:
+    """A blank host imports cleanly at settings time and adds no origins.
+
+    Live startup refuses the blank host (the E004 check is unit-tested with
+    the analytics suite); the credential-free image build must still import
+    these settings, so the derivation yields nothing instead of raising.
+    This control imports the generated settings module directly, which is
+    all ``collectstatic`` needs from it before its check-skipping mode runs.
+    """
+    project = _analytics_wired_project(generated_project, tmp_path)
+    _blank_analytics_host_wiring(project)
+
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import json\n"
+            "from csp_project.settings import base\n"
+            "print(json.dumps(base.SECURE_CSP))\n",
+        ],
+        cwd=project,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    )
+    policy = json.loads(completed.stdout)
+
+    assert policy["connect-src"] == [CSP.SELF]
+    assert not any("posthog" in source for source in policy["script-src"])
+
+
+def test_blank_analytics_host_collectstatic_passes_but_serving_refuses(
+    generated_project: Path, tmp_path: Path
+) -> None:
+    """Paired image/serving controls on the same hostless wiring.
+
+    The credential-free build imports settings and collects static under
+    ``QS_SKIP_MODULE_CHECKS=all``; real serving startup then refuses the
+    blank host even when the retired ``POSTHOG_HOST`` env var is set,
+    because the host now comes only from quickscale.yml.
+    """
+    project = _analytics_wired_project(generated_project, tmp_path)
+    _blank_analytics_host_wiring(project)
+    (project / "logs").mkdir(exist_ok=True)
+
+    build_env = {
+        **os.environ,
+        "QS_SKIP_MODULE_CHECKS": "all",
+    }
+    build_env.pop("POSTHOG_API_KEY", None)
+    build_env.pop("POSTHOG_HOST", None)
+    # Ambient pytest-django settings from sibling suites must not leak in.
+    build_env.pop("DJANGO_SETTINGS_MODULE", None)
+    collected = subprocess.run(
+        [sys.executable, "manage.py", "collectstatic", "--noinput"],
+        cwd=project,
+        env=build_env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert collected.returncode == 0, collected.stderr[-2000:]
+
+    serving_env = {
+        **os.environ,
+        "DJANGO_SETTINGS_MODULE": "csp_project.settings.base",
+        "POSTHOG_HOST": "https://eu.i.posthog.com",
+    }
+    serving_env.pop("QS_SKIP_MODULE_CHECKS", None)
+    serving_env.pop("POSTHOG_API_KEY", None)
+    serving = subprocess.run(
+        [sys.executable, "-c", "import django\ndjango.setup()\n"],
+        cwd=project,
+        env=serving_env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert serving.returncode != 0
+    assert "QS_ANALYTICS_POSTHOG_HOST" in serving.stderr
+
+
+def test_generated_absent_analytics_keeps_the_policy_unchanged(
+    generated_project: Path,
+) -> None:
+    """Without analytics wiring the composition is inert and import-free."""
+    settings_source = _settings_source(generated_project)
+    policy = _enforcing_policy(settings_source)
+
+    assert "*POSTHOG_CSP_ORIGINS" in settings_source
+    assert policy["connect-src"] == [CSP.SELF]
+    assert policy["script-src"] == [CSP.SELF, *theme_bootstrap_csp_sources()]
+
+
+def _posthog_csp_step():
+    from quickscale_core.manifest import load_project_contract_vintage
+
+    return next(
+        step
+        for step in load_project_contract_vintage().steps
+        if step.id == "posthog-csp-from-configured-host"
+    )
+
+
+def _adoption_outcomes(
+    tmp_path: Path,
+    base_text: str,
+    *,
+    include_helper: bool = True,
+    include_browser_block: bool = True,
+) -> list[str]:
+    from quickscale_core.contracts.adoption_checks import check_contract_content
+
+    project = tmp_path / "adopt_project"
+    settings_dir = project / "csp_project" / "settings"
+    settings_dir.mkdir(parents=True)
+    (settings_dir / "base.py").write_text(base_text)
+    templates_dir = project / "templates"
+    templates_dir.mkdir(parents=True)
+    (templates_dir / "base.html").write_text(
+        '{% qs_public_config %}\n<script type="module" src="analytics.js"></script>\n'
+        if include_browser_block
+        else '<script type="module" src="analytics.js"></script>\n'
+    )
+    if include_helper:
+        helper_dir = (
+            project / "modules" / "analytics" / "src" / "quickscale_modules_analytics"
+        )
+        helper_dir.mkdir(parents=True)
+        source = (
+            Path(__file__).resolve().parents[2]
+            / "quickscale_modules"
+            / "analytics"
+            / "src"
+            / "quickscale_modules_analytics"
+            / "_csp.py"
+        )
+        (helper_dir / "_csp.py").write_text(source.read_text())
+    results = check_contract_content(
+        _posthog_csp_step(),
+        project,
+        package="csp_project",
+        installed_modules={"analytics"},
+    )
+    return [result.outcome for result in results]
+
+
+def test_posthog_adoption_check_passes_on_the_generated_composition(
+    generated_project: Path, tmp_path: Path
+) -> None:
+    """The declared step verifies binding, both spreads and the helper."""
+    from quickscale_core.contracts.adoption_checks import CHECK_PASSED
+
+    outcomes = _adoption_outcomes(tmp_path, _settings_source(generated_project))
+
+    assert outcomes and set(outcomes) == {CHECK_PASSED}
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda text: text.replace("    *POSTHOG_CSP_ORIGINS,\n", ""),
+        lambda text: text.replace(
+            "_CONNECT_SRC = [CSP.SELF, *POSTHOG_CSP_ORIGINS]",
+            "_CONNECT_SRC = [CSP.SELF]",
+        ),
+        lambda text: text.replace(
+            "_SCRIPT_SRC = [",
+            "# _SCRIPT_SRC = [",
+        ).replace(
+            "_CONNECT_SRC = [CSP.SELF, *POSTHOG_CSP_ORIGINS]",
+            "# _CONNECT_SRC = [CSP.SELF, *POSTHOG_CSP_ORIGINS]",
+        ),
+        lambda text: text.replace("    *POSTHOG_CSP_ORIGINS,\n", "").replace(
+            '"img-src": [CSP.SELF, "data:", *MEDIA_CSP_ORIGINS],',
+            '"img-src": [CSP.SELF, "data:", *MEDIA_CSP_ORIGINS, *POSTHOG_CSP_ORIGINS],',
+        ),
+        lambda text: text.replace(
+            'SECURE_CSP["connect-src"] = _CONNECT_SRC',
+            'SECURE_CSP["connect-src"] = [CSP.SELF]',
+        ).replace(
+            '"img-src": [CSP.SELF, "data:", *MEDIA_CSP_ORIGINS],',
+            '"img-src": [CSP.SELF, "data:", *MEDIA_CSP_ORIGINS, *_CONNECT_SRC],',
+        ),
+    ],
+)
+def test_posthog_adoption_check_fails_when_a_directive_spread_is_missing(
+    generated_project: Path, tmp_path: Path, mutate
+) -> None:
+    """Binding alone does not adopt: each directive spread is required."""
+    from quickscale_core.contracts.adoption_checks import CHECK_FAILED
+
+    outcomes = _adoption_outcomes(tmp_path, mutate(_settings_source(generated_project)))
+
+    assert CHECK_FAILED in outcomes
+
+
+def test_posthog_adoption_check_tolerates_unrelated_csp_customizations(
+    generated_project: Path, tmp_path: Path
+) -> None:
+    """Narrowed frame-src and reordered font/connect still adopt."""
+    from quickscale_core.contracts.adoption_checks import CHECK_PASSED
+
+    text = _settings_source(generated_project)
+    narrowed = text.replace(
+        '"frame-src": [CSP.SELF, "https://www.youtube.com", "https://www.tiktok.com"],',
+        '"frame-src": [CSP.SELF, "https://www.youtube.com"],',
+    )
+    assert narrowed != text
+    reordered = narrowed.replace(
+        '    "img-src": [CSP.SELF, "data:", *MEDIA_CSP_ORIGINS],\n    "font-src": [CSP.SELF],',
+        '    "font-src": [CSP.SELF],\n    "img-src": [CSP.SELF, "data:", *MEDIA_CSP_ORIGINS],',
+    )
+    assert reordered != narrowed
+
+    outcomes = _adoption_outcomes(tmp_path, reordered)
+
+    assert outcomes and set(outcomes) == {CHECK_PASSED}
+
+
+def test_posthog_adoption_check_fails_without_the_browser_block(
+    generated_project: Path, tmp_path: Path
+) -> None:
+    """A settings-complete project without the JSON block stays outstanding."""
+    from quickscale_core.contracts.adoption_checks import CHECK_FAILED
+
+    outcomes = _adoption_outcomes(
+        tmp_path,
+        _settings_source(generated_project),
+        include_browser_block=False,
+    )
+
+    assert CHECK_FAILED in outcomes
+
+
+def test_posthog_adoption_check_fails_without_the_embedded_helper(
+    generated_project: Path, tmp_path: Path
+) -> None:
+    """A stale embedded analytics copy without the helper stays outstanding."""
+    from quickscale_core.contracts.adoption_checks import CHECK_FAILED
+
+    outcomes = _adoption_outcomes(
+        tmp_path, _settings_source(generated_project), include_helper=False
+    )
+
+    assert CHECK_FAILED in outcomes
 
 
 def test_local_development_keeps_the_policy_report_only(

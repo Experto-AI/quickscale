@@ -227,6 +227,7 @@ modules:
   backups:
   billing:
   analytics:
+    posthog_host: https://eu.i.posthog.com
   notifications:
   social:
 """

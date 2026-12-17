@@ -21,7 +21,6 @@ class AnalyticsRuntimeSettingsSnapshot:
     enabled: bool
     provider: str
     posthog_api_key_env_var: str
-    posthog_host_env_var: str
     posthog_host: str
     exclude_debug: bool
     exclude_staff: bool
@@ -39,7 +38,6 @@ class AnalyticsRuntimeSettingsSnapshot:
             enabled=settings.QS_ANALYTICS_ENABLED,
             provider=settings.QS_ANALYTICS_PROVIDER,
             posthog_api_key_env_var=settings.QS_ANALYTICS_POSTHOG_API_KEY_ENV_VAR,
-            posthog_host_env_var=settings.QS_ANALYTICS_POSTHOG_HOST_ENV_VAR,
             posthog_host=settings.QS_ANALYTICS_POSTHOG_HOST,
             exclude_debug=settings.QS_ANALYTICS_EXCLUDE_DEBUG,
             exclude_staff=settings.QS_ANALYTICS_EXCLUDE_STAFF,
@@ -51,11 +49,14 @@ class AnalyticsRuntimeSettingsSnapshot:
         return str(settings.QS_ANALYTICS_POSTHOG_API_KEY).strip()
 
     def resolve_posthog_host(self) -> str:
-        """Resolve the PostHog host override from the applied setting, else the fallback."""
-        return (
-            str(settings.QS_ANALYTICS_POSTHOG_HOST_OVERRIDE).strip()
-            or self.posthog_host.strip()
-        )
+        """Resolve the configured PostHog host from ``quickscale.yml``.
+
+        The manifest projects ``posthog_host`` to
+        ``QS_ANALYTICS_POSTHOG_HOST``; there is no environment override and
+        no fallback host, so an enabled runtime with a blank host is refused
+        by the startup check rather than silently retargeted.
+        """
+        return self.posthog_host.strip()
 
 
 def get_analytics_runtime_settings() -> AnalyticsRuntimeSettingsSnapshot:

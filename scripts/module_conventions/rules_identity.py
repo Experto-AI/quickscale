@@ -201,6 +201,9 @@ RULE_37_ALLOWED_LITERALS: dict[tuple[str, str, str], str] = {
     ("core", "runtime/seam.py", "_NON_SEAM_MODULES"): (
         "the server-rendered module list's documented orgs exclusion"
     ),
+    ("core", "schema/state_schema.py", "_AUTHORIZED_STATE_DROP_KEYS"): (
+        "the one authorized retired-key state-load exception (analytics host env-var cutover)"
+    ),
     ("cli", "utils/auth_migration.py", "_CORE_AUTH_APPS"): (
         "Django contrib app labels, not QuickScale module names"
     ),

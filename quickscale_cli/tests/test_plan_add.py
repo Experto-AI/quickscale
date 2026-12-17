@@ -355,13 +355,13 @@ docker:
 """
                 )
 
-            result = runner.invoke(plan, ["--add"], input="1\ny\n")
+            result = runner.invoke(plan, ["--add"], input="2\ny\n")
 
             assert result.exit_code == 0
             with open("quickscale.yml") as f:
                 content = f.read()
             assert "public_base_url: https://cdn.example.com/media" in content
-            assert "analytics:" in content
+            assert "auth:" in content
 
     def test_plan_add_auto_adds_default_notifications_when_orgs_selected(self) -> None:
         """Selecting orgs should also materialize the required notifications module."""
@@ -476,7 +476,11 @@ docker:
 """
                 )
 
-            result = runner.invoke(plan, ["--add"], input="analytics\ny\n")
+            result = runner.invoke(
+                plan,
+                ["--add", "--configure-modules"],
+                input=("analytics\ny\n\n\nhttps://eu.i.posthog.com\ny\nn\ny\ny\n"),
+            )
 
             assert result.exit_code == 0
             with open("quickscale.yml") as f:
@@ -484,6 +488,7 @@ docker:
 
             modules = (config or {}).get("modules") or {}
             assert set(modules) == {"analytics"}
+            assert modules["analytics"]["posthog_host"] == "https://eu.i.posthog.com"
 
     def test_plan_add_refuses_legacy_storage_custom_domain(self) -> None:
         """A retired storage key is refused by name instead of silently dropped."""
@@ -763,7 +768,12 @@ class TestPlanAddAllModulesInstalled:
 
             with open("quickscale.yml", "w") as f:
                 modules_block = "\n".join(
-                    f"    {module_name}:" for module_name in installed_modules
+                    (
+                        "    analytics:\n        posthog_host: https://eu.i.posthog.com"
+                        if module_name == "analytics"
+                        else f"    {module_name}:"
+                    )
+                    for module_name in installed_modules
                 )
                 f.write(
                     "\n".join(

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 from quickscale_core.runtime import (
@@ -10,30 +11,37 @@ from quickscale_core.runtime import (
     build_generic_manifest_spec,
 )
 
+from quickscale_modules_analytics._csp import posthog_csp_origins
+
 
 def _analytics_post_hook(
     spec: ModuleWiringSpec, resolved: ResolvedOptions
 ) -> ModuleWiringSpec:
-    """Apply analytics' off-switch transformation.
+    """Project the derived PostHog CSP origins; apply the off-switch.
 
-    Rule 1 (D3): off keeps the module installed — app, middleware, and
-    settings — and mounts none of its public URLs.  The template tag library
-    stays registered because the app stays.  The manifest boundary already
-    owns every option default, normalization rule, and check, and projects
-    the complete settings surface (environment-variable references included)
-    before this hook runs, so the settings surface does not change with the
-    switch.
+    The exact origins for the configured host (ingestion plus the assets
+    origin a cloud host serves lazy scripts from) land in the neutral
+    ``POSTHOG_CSP_ORIGINS`` projected setting, which the generated
+    ``settings/base.py`` spreads into ``script-src`` and ``connect-src`` —
+    the storage ``PUBLIC_MEDIA_URL`` precedent, so core templates read no
+    module setting. Disabled analytics projects no origins and, per rule 1
+    (D3), keeps apps, middleware and settings while dropping its public
+    URLs.
     """
+    settings = {
+        **spec.settings,
+        "POSTHOG_CSP_ORIGINS": posthog_csp_origins(
+            enabled=bool(resolved.enabled),
+            host=resolved.posthog_host,
+        ),
+    }
     if resolved.enabled:
-        return spec
-    return ModuleWiringSpec(
-        apps=spec.apps,
-        middleware=spec.middleware,
-        settings=spec.settings,
+        return replace(spec, settings=settings)
+    return replace(
+        spec,
+        settings=settings,
         pre_home_url_includes=(),
         url_includes=(),
-        managed_files=spec.managed_files,
-        throttle_scopes=spec.throttle_scopes,
     )
 
 

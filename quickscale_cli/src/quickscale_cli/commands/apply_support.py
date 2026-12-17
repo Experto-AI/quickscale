@@ -102,7 +102,8 @@ def module_option_issues(
     Every module's values are judged by the checks authored next to the
     option in its ``module.yml`` ``validation`` block, through the same
     engine the generated project's startup check uses, so the CLI holds no
-    per-module validation copy.
+    per-module validation copy and the refusal works in bundled-only
+    installations where no module source exists yet.
     """
     return validate_module_options(
         load_module_manifest_with_fallback(module_name), options or {}

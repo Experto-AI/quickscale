@@ -330,14 +330,14 @@ class TestValidateModules:
         with pytest.raises(ConfigValidationError, match="123"):
             validate_config(
                 'version: "1"\nproject:\n  slug: myapp\n  package: myapp\n'
-                "modules:\n  analytics:\n    123: true\n"
+                "modules:\n  analytics:\n    posthog_host: https://eu.i.posthog.com\n    123: true\n"
             )
 
     def test_empty_module_key_is_refused_by_name(self) -> None:
         with pytest.raises(ConfigValidationError, match="Unknown key"):
             validate_config(
                 'version: "1"\nproject:\n  slug: myapp\n  package: myapp\n'
-                'modules:\n  analytics:\n    "": true\n'
+                'modules:\n  analytics:\n    posthog_host: https://eu.i.posthog.com\n    "": true\n'
             )
 
     def test_storage_retired_custom_domain_is_refused_with_replacement(self) -> None:
@@ -459,7 +459,9 @@ class TestValidateConfigValid:
         assert isinstance(config, QuickScaleConfig)
 
     def test_valid_with_modules(self) -> None:
-        yaml_text = _valid_yaml_with_modules("  analytics:\n    enabled: true\n")
+        yaml_text = _valid_yaml_with_modules(
+            "  analytics:\n    enabled: true\n    posthog_host: https://eu.i.posthog.com\n"
+        )
         config = validate_config(yaml_text)
         assert "analytics" in config.modules
 
@@ -567,7 +569,9 @@ class TestLazyModuleDiscovery:
         _md.discover_shipped_module_names = _tracking
         _mc.discover_shipped_module_names = _tracking
 
-        yaml_text = _valid_yaml_with_modules("  analytics:\n    enabled: true\n")
+        yaml_text = _valid_yaml_with_modules(
+            "  analytics:\n    enabled: true\n    posthog_host: https://eu.i.posthog.com\n"
+        )
         try:
             validate_config(yaml_text)
             assert call_count >= 1, (
@@ -716,7 +720,9 @@ class TestConfigDelta:
             QuickScaleState,
         )
 
-        yaml_text = _valid_yaml_with_modules("  analytics:\n    enabled: true\n")
+        yaml_text = _valid_yaml_with_modules(
+            "  analytics:\n    enabled: true\n    posthog_host: https://eu.i.posthog.com\n"
+        )
         config = validate_config(yaml_text)
         state = QuickScaleState(
             version="1",

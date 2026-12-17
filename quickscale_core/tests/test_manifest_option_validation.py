@@ -739,7 +739,12 @@ class TestShippedManifestConformance:
     def test_shipped_defaults_satisfy_their_own_rules(self) -> None:
         for path in self._manifest_paths():
             manifest = load_manifest_from_path(path)
-            assert validate_module_options(manifest, {}) == [], (
+            # Analytics is the one module whose enabled default requires a
+            # configured host; supply it so pattern/default checks still run.
+            options: dict[str, object] = {}
+            if manifest.name == "analytics":
+                options["posthog_host"] = "https://eu.i.posthog.com"
+            assert validate_module_options(manifest, options) == [], (
                 f"{manifest.name} defaults violate its own manifest rules"
             )
 

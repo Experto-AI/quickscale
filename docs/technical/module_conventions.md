@@ -176,7 +176,9 @@ carry their renamed forms (`QS_ORGS_MODE`, `quickscale_backups_create`,
 `quickscale_<module>` app labels).
 - ❌ Aliases, `LegacyKeyAlias` entries, or fallback reads for a renamed option or setting.
 - ✅ `apply` refuses a retired option key — in `quickscale.yml` and in `.quickscale/state.yml` — and
-  the startup check refuses a retired setting, each naming its replacement.
+  the startup check refuses a retired setting, each naming its replacement. The one recorded
+  exception is the analytics host env-var key, dropped at state load so the required-host
+  cutover can reconcile; desired-state refusal is unchanged.
 - ✅ A retired setting name lives in the module's `module.yml` as `retired_settings`, beside
   `retired_options`, and the generic startup check reads it from the shipped manifest: a project
   setting that still carries the name is refused before the project is re-applied, naming its
@@ -350,8 +352,9 @@ carry their renamed forms (`QS_ORGS_MODE`, `quickscale_backups_create`,
     listed values; `when` optional — social's embed-capable providers).
   - Condition grammar, shared by `required_when`, `excludes.when`, and `intersects.when`: a mapping
     whose entries must **all** hold; each entry's value is a literal, a list of literals (the
-    condition holds on any of them), or `{not_empty: true}` (the option is set). Existing
-    single-entry literal/list conditions keep their meaning.
+    condition holds on any of them), or `{not_empty: true}` (the option is set). A condition may
+    also name `debug` (Django `DEBUG` at startup, false where unknown), so a requirement can stay
+    strict at plan time yet not bind a DEBUG-excluded runtime. Existing conditions keep their meaning.
 - ✅ A validation key applies only to the option types it can check: `pattern` to a `string`,
   `min`/`max` to an `integer`, `not_empty` to a `string` or `list`, `subset_of`/`intersects` to a
   `list`, and `excludes` to a scalar; `choices`, `required_when`, and `any_of` apply to every type.
