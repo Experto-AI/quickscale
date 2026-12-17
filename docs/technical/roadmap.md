@@ -231,15 +231,15 @@ Track 2: — ► — ► SA618 → SA554 … SA628
 Track 1: — ► — ► QST18 → QST19
 Track 3: — ► — ► SA525 → SA524 … QST28
 Track 4: — ► — ► SA632
-Next ready work: SA525 (Track 3)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 2 | SA618 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 1 | QST18 | in progress in `quickscale-wt-track1` (dirty tree) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
-| 3 | SA525 | yes: no open dependency | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
-| 4 | SA632 | in progress in `quickscale-wt-track4` (1 commits ahead) | no: user triage of the open findings | task tier | after a clean review of `7f9430466..HEAD`, serialized queue | — |
+| 1 | QST18 | in progress in `quickscale-wt-track1` (2 commits ahead) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
+| 3 | SA525 | in progress in `quickscale-wt-track3` (dirty tree) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
+| 4 | SA632 | in progress in `quickscale-wt-track4` (dirty tree) | no: user triage of the open findings | task tier | after a clean review of `7f9430466..HEAD`, serialized queue | — |
 
 ### Audit integration and sizing
 
