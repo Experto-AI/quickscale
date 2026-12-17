@@ -15,7 +15,7 @@ import quickscale_core.dr_engine._prune as _prune
 import json
 import os
 import uuid
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -1738,6 +1738,120 @@ class TestReportsAndProvenance:
 
 
 class TestPruneAndDelete:
+    @pytest.fixture(autouse=True)
+    def _inject_catalog_boundary(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Inject the shared catalog boundary into pure-mock prune tests."""
+        from quickscale_core.dr_engine import _lock
+
+        @contextmanager
+        def lease(*_args: object, **_kwargs: object) -> object:
+            yield object()
+
+        monkeypatch.setattr(_lock, "catalog_maintenance_lease", lease)
+
+    def test_prune_refuses_before_reads_when_the_boundary_is_busy(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from quickscale_core.dr_engine import _lock
+        from quickscale_core.dr_engine._lock import BackupLockError
+
+        def busy(*_args: object, **_kwargs: object) -> object:
+            raise BackupLockError("backup maintenance is busy")
+
+        monkeypatch.setattr(_lock, "catalog_maintenance_lease", busy)
+        with (
+            patch(
+                "quickscale_core.dr_engine.persistence.iter_expired_snapshots"
+            ) as snapshots,
+            patch(
+                "quickscale_core.dr_engine.persistence.iter_expired_unlinked_artifacts"
+            ) as artifacts,
+        ):
+            for dry_run in (True, False):
+                with pytest.raises(BackupLockError, match="backup maintenance is busy"):
+                    _prune.prune_expired_backups(
+                        policy=_policy(),
+                        now=_NOW,
+                        dry_run=dry_run,
+                    )
+
+        snapshots.assert_not_called()
+        artifacts.assert_not_called()
+
+    def test_prune_orphan_delete_reuses_the_held_boundary(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from quickscale_core.dr_engine import _lock
+
+        entered: list[str] = []
+
+        @contextmanager
+        def counting(*_args: object, **_kwargs: object) -> object:
+            entered.append("enter")
+            try:
+                yield object()
+            finally:
+                entered.append("exit")
+
+        monkeypatch.setattr(_lock, "catalog_maintenance_lease", counting)
+        orphan = _artifact(deleted_at=None)
+        with (
+            patch(
+                "quickscale_core.dr_engine.persistence.iter_expired_snapshots",
+                return_value=[],
+            ),
+            patch(
+                "quickscale_core.dr_engine.persistence.iter_expired_unlinked_artifacts",
+                return_value=[orphan],
+            ),
+            patch(
+                "quickscale_core.dr_engine.persistence.get_newest_live_snapshot",
+                return_value=None,
+            ),
+            patch(
+                "quickscale_core.dr_engine.persistence.get_newest_live_artifact",
+                return_value=None,
+            ),
+            patch(
+                "quickscale_core.dr_engine._state._get_authoritative_snapshot_for_artifact",
+                return_value=None,
+            ),
+            patch("quickscale_core.dr_engine.persistence.save_artifact"),
+            patch("django.utils.timezone.now", return_value=_NOW),
+        ):
+            assert _prune.prune_expired_backups(policy=_policy(), now=_NOW) == 1
+
+        assert entered == ["enter", "exit"]
+        assert orphan.status == "deleted"
+
+    def test_delete_unlinked_refuses_busy_owner_before_tombstone(
+        self, tmp_path: Path
+    ) -> None:
+        from quickscale_core.dr_engine._lock import BackupLockError
+
+        local_path = tmp_path / "owner-busy.dump"
+        local_path.write_text("dump")
+        artifact = _artifact(local_path=str(local_path), remote_key="busy-key")
+        with (
+            patch(
+                "quickscale_core.dr_engine._state._get_authoritative_snapshot_for_artifact",
+                return_value=None,
+            ),
+            patch(
+                "quickscale_core.dr_engine._restore_boundary.storage_owner_boundary_lease",
+                side_effect=BackupLockError("owner busy"),
+            ),
+            patch(
+                "quickscale_core.dr_engine.persistence.save_artifact"
+            ) as save_artifact,
+        ):
+            with pytest.raises(BackupLockError, match="owner busy"):
+                _prune.delete_artifact_files(artifact, policy=_policy())
+
+        save_artifact.assert_not_called()
+        assert artifact.status == "pending"
+        assert local_path.exists()
+
     def test_delete_linked_snapshot_removes_files_remote_keys_and_marks_children(
         self, tmp_path: Path
     ) -> None:
@@ -1763,6 +1877,9 @@ class TestPruneAndDelete:
             patch(
                 "quickscale_core.dr_engine.persistence.save_snapshot"
             ) as save_snapshot,
+            patch(
+                "quickscale_core.dr_engine.persistence.save_artifact"
+            ) as save_artifact,
         ):
             _prune.delete_artifact_files(
                 artifact, policy=_policy(), remote_deleter=deleter
@@ -1779,6 +1896,11 @@ class TestPruneAndDelete:
         assert snapshot.child_descriptors_json["database"]["status"] == "deleted"
         assert snapshot.child_descriptors_json["sidecars"]["env"]["status"] == "deleted"
         save_snapshot.assert_called_once()
+        save_artifact.assert_called_once_with(
+            artifact, update_fields=["status", "deleted_at", "updated_at"]
+        )
+        assert artifact.status == "deleted"
+        assert artifact.deleted_at is not None
 
     def test_delete_unlinked_artifact_removes_local_and_remote_files(
         self, tmp_path: Path
@@ -1787,9 +1909,12 @@ class TestPruneAndDelete:
         local_path.write_text("dump")
         artifact = _artifact(local_path=str(local_path), remote_key="orphan-key")
         deleter = MagicMock()
-        with patch(
-            "quickscale_core.dr_engine._state._get_authoritative_snapshot_for_artifact",
-            return_value=None,
+        with (
+            patch(
+                "quickscale_core.dr_engine._state._get_authoritative_snapshot_for_artifact",
+                return_value=None,
+            ),
+            patch("quickscale_core.dr_engine.persistence.save_artifact"),
         ):
             _prune.delete_artifact_files(
                 artifact, policy=_policy(), remote_deleter=deleter
@@ -1805,7 +1930,11 @@ class TestPruneAndDelete:
             snapshot_id="pinned", has_active_rollback_pin=lambda now=None: True
         )
         expired = _snapshot(
-            snapshot_id="expired", has_active_rollback_pin=lambda now=None: False
+            snapshot_id="expired",
+            has_active_rollback_pin=lambda now=None: False,
+            child_descriptors_json={
+                "database": {"remote_key": "snapshots/expired/database.dump"}
+            },
         )
         expired.authoritative_dump = _artifact(deleted_at=None)
         orphan = _artifact(deleted_at=None)
@@ -1832,7 +1961,7 @@ class TestPruneAndDelete:
                 side_effect=lambda *_args, **_kwargs: events.append("snapshot"),
             ),
             patch(
-                "quickscale_core.dr_engine._prune.delete_artifact_files",
+                "quickscale_core.dr_engine._prune._delete_artifact_files_under_lease",
                 side_effect=lambda *_args, **_kwargs: events.append("orphan"),
             ),
             patch(
@@ -1849,8 +1978,9 @@ class TestPruneAndDelete:
 
         assert count == 2
         assert events == [
-            "snapshot",
             "save-snapshot",
+            "snapshot",
+            "save-artifact",
             "save-artifact",
             "orphan",
             "save-artifact",
@@ -1889,7 +2019,7 @@ class TestPruneAndDelete:
                 "quickscale_core.dr_engine._remote._delete_snapshot_storage"
             ) as delete_storage,
             patch(
-                "quickscale_core.dr_engine._prune.delete_artifact_files"
+                "quickscale_core.dr_engine._prune._delete_artifact_files_under_lease"
             ) as delete_files,
             patch(
                 "quickscale_core.dr_engine.persistence.save_snapshot"
@@ -1990,6 +2120,9 @@ class TestPruneAndDelete:
             pk=3,
             snapshot_id="expired",
             has_active_rollback_pin=lambda now=None: False,
+            child_descriptors_json={
+                "database": {"remote_key": "snapshots/expired/database.dump"}
+            },
         )
         expired.authoritative_dump = _artifact(pk=30, deleted_at=None)
         with (
@@ -2064,6 +2197,9 @@ class TestPruneAndDelete:
             pk=1,
             snapshot_id="oldest-expired",
             has_active_rollback_pin=lambda now=None: False,
+            child_descriptors_json={
+                "database": {"remote_key": "snapshots/oldest/database.dump"}
+            },
         )
         oldest.authoritative_dump = _artifact(pk=10, deleted_at=None)
         with (

@@ -206,15 +206,46 @@ def _delete_remote_snapshot_keys(
         deleter(remote_key, remote_policy)
 
 
-def _remove_local_snapshot_files(snapshot_root: Path, artifact: Any) -> None:
-    """Remove the snapshot root and the authoritative artifact's local dump."""
-    if snapshot_root.exists():
+def _path_exists(path: Path) -> bool:
+    """Return whether *path* is proven present; access failures propagate.
+
+    ``Path.exists()`` suppresses permission errors into ``False``, which
+    would let a cleanup whose storage is merely inaccessible record
+    completion while the bytes remain.  Only a proven absence
+    (``FileNotFoundError``) counts as gone.
+    """
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def _remove_local_snapshot_files(snapshot_root: Path | None, artifact: Any) -> None:
+    """Remove the snapshot root when present and the artifact's local dump."""
+    if snapshot_root is not None and _path_exists(snapshot_root):
         shutil.rmtree(snapshot_root)
 
     if artifact is not None and artifact.local_path:
         artifact_local_path = Path(artifact.local_path)
-        if artifact_local_path.exists():
+        if _path_exists(artifact_local_path):
             artifact_local_path.unlink()
+
+
+def _snapshot_root(snapshot: Any) -> Path | None:
+    """Return a usable snapshot root, never cwd, an ancestor or filesystem root."""
+    root_text = str(getattr(snapshot, "local_root_path", "") or "").strip()
+    if not root_text:
+        return None
+    candidate = Path(root_text)
+    try:
+        resolved = candidate.resolve()
+    except FileNotFoundError:
+        return None
+    cwd = Path.cwd().resolve()
+    if resolved == cwd or resolved in cwd.parents or resolved.parent == resolved:
+        return None
+    return candidate
 
 
 def _delete_snapshot_storage(
@@ -224,7 +255,7 @@ def _delete_snapshot_storage(
     remote_deleter: _RemoteDeleter | None = None,
 ) -> None:
     """Delete all private files associated with one stored snapshot."""
-    snapshot_root = Path(snapshot.local_root_path)
+    snapshot_root = _snapshot_root(snapshot)
     artifact = snapshot.authoritative_dump
     remote_keys = _snapshot_remote_keys(snapshot)
     _delete_remote_snapshot_keys(remote_keys, artifact, policy, remote_deleter)

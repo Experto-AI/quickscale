@@ -24,7 +24,7 @@ from quickscale_core.dr_engine.primitives import (
     BackupLookupError,
     BackupStageError,
 )
-from quickscale_core.dr_engine import _cross_database, _purge_replay
+from quickscale_core.dr_engine import _cross_database, _purge_replay, _source_history
 from quickscale_core.dr_engine.recovery import BackupRestoreBlocked
 from quickscale_core.runtime import (
     SAFE_DR_ERROR_MARKER,
@@ -653,7 +653,13 @@ def test_real_adapter_report_path_withholds_an_unsafe_identity(
                 stderr=StringIO(),
             )
 
-    failing.assert_called_once()
+    if function_name == "build_database_plan":
+        failing.assert_called_once()
+    else:
+        # execute refuses at saved-report admission (missing source
+        # declaration) before restore_backup_source is reached; the
+        # withheld-identity assertions below still pin the frame.
+        assert failing.call_count == 0
     frame = str(caught.value)
     assert frame.startswith(SAFE_DR_ERROR_MARKER)
     payload = json.loads(frame[len(SAFE_DR_ERROR_MARKER) :])
@@ -723,7 +729,7 @@ def _real_unverified_table_refusal() -> BackupRestoreBlocked:
     cursor = MagicMock()
     cursor.execute.side_effect = psycopg2.errors.UndefinedTable("relation missing")
     with pytest.raises(BackupRestoreBlocked) as caught:
-        _cross_database._read_source_table(cursor, "rowan_account")
+        _source_history._read_source_table(cursor, "rowan_account")
     return caught.value
 
 

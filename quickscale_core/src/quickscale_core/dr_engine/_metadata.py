@@ -446,12 +446,34 @@ def _source_database_identity(
     database, while a documented proxy alias may give the privileged URL a
     different host.  The four components use the engine's connection
     normalization, and a later restore applies its own identity rule to them.
+    A blank port resolves through libpq's ``PGPORT`` environment default
+    (as the connection itself would) before the 5432 default, so the
+    recorded port is the effective endpoint port.  A libpq service
+    definition (inherited ``PGSERVICE``/``PGHOSTADDR`` or a Django
+    ``OPTIONS`` service) can redirect host, host address or port in ways this derivation
+    cannot see — even past explicit settings — so any service
+    configuration refuses rather than recording an unprovable identity.
     Credentials never enter the metadata.
     """
+    configured_port = str(connection_settings.get("PORT") or "").strip()
+    options = connection_settings.get("OPTIONS")
+    service_configured = any(
+        str(os.environ.get(name) or "").strip() for name in ("PGSERVICE", "PGHOSTADDR")
+    ) or (
+        isinstance(options, Mapping) and bool(str(options.get("service") or "").strip())
+    )
+    if service_configured:
+        raise _primitives.BackupConfigurationError(
+            "Backup identity refused because a libpq service configuration "
+            "(PGSERVICE, PGHOSTADDR or OPTIONS service) can redirect the "
+            "endpoint, so the effective endpoint cannot be proved; capture "
+            "without a service configuration or unset "
+            "PGSERVICE/PGHOSTADDR before capturing."
+        )
     return {
         "engine": str(connection_settings.get("ENGINE") or "").strip(),
         "host": str(connection_settings.get("HOST") or "").strip().lower(),
-        "port": str(connection_settings.get("PORT") or "").strip() or "5432",
+        "port": configured_port or os.environ.get("PGPORT", "").strip() or "5432",
         "name": str(connection_settings.get("NAME") or "").strip(),
     }
 

@@ -670,7 +670,7 @@ alias.
 
 **Why:** Django's connection carries the active transaction and the current-organization setting that RLS policies read. A separate connection has neither: under the restricted runtime role its tenant queries lose their organization scope, and under a role that bypasses RLS they reach every tenant's rows.
 
-**Exceptions:** operations tooling that needs its own connection, database or role — currently core's `dr_engine` and the generated `predeploy.sh` — and tests that need a separate role or session.
+**Exceptions:** operations tooling that needs its own connection, database or role — currently core's `dr_engine` and the generated `predeploy.sh` — and tests that need a separate role or session. One named direct session remains in `dr_engine`: `_catalog_boundary._lease_reaches_same_catalog` opens a bounded autocommit, read-only session from the candidate catalog settings only to prove that an alias endpoint reaches the catalog whose maintenance lease is already held — it matches the held backend pid, advisory-lock key and private session marker in `pg_locks`/`pg_stat_activity` and fails closed (no lease reuse) on any error, within an enforced 10-second client-side deadline. the backups persistence provider's `owner_point_is_live` opens a bounded autocommit, read-only session (a 10-second client-side deadline) from the resolved source settings only to prove, under the held source lease, that the matching snapshot and its dump (or artifact and its linked snapshot) are still live in the owning catalog before a cross-catalog restore materializes shared storage; it fails closed on any error.
 
 ---
 

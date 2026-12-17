@@ -1279,6 +1279,7 @@ class TestBackupLifecycle:
         assert not (snapshot_root / "release-metadata.json").exists()
         assert (snapshot_root / "env-var-manifest.json").exists()
 
+    @pytest.mark.django_db(transaction=True)
     def test_create_backup_resume_recaptures_failed_sidecars_on_same_snapshot(
         self,
         superuser: AbstractBaseUser,
@@ -1707,6 +1708,7 @@ class TestBackupLifecycle:
         backup_artifact.refresh_from_db()
         assert backup_artifact.status == BackupArtifact.Status.FAILED
 
+    @pytest.mark.django_db(transaction=True)
     def test_prune_expired_backups_deletes_old_local_files(
         self,
         db: Any,
@@ -1743,6 +1745,7 @@ class TestBackupLifecycle:
         assert artifact.status == BackupArtifact.Status.DELETED
         assert not local_path.exists()
 
+    @pytest.mark.django_db(transaction=True)
     def test_prune_expired_backups_keeps_the_only_recovery_point(
         self,
         superuser: AbstractBaseUser,
@@ -1777,6 +1780,7 @@ class TestBackupLifecycle:
         assert artifact.status == BackupArtifact.Status.READY
         assert local_path.exists()
 
+    @pytest.mark.django_db(transaction=True)
     def test_prune_keeps_the_newest_complete_snapshot_when_a_newer_capture_failed(
         self,
         superuser: AbstractBaseUser,
@@ -1842,6 +1846,7 @@ class TestBackupLifecycle:
         assert Path(complete.local_path).exists()
         assert Path(failed.local_path).exists()
 
+    @pytest.mark.django_db(transaction=True)
     def test_prune_keeps_the_last_complete_snapshot_when_a_newer_dump_fails_validation(
         self,
         superuser: AbstractBaseUser,
@@ -1905,6 +1910,7 @@ class TestBackupLifecycle:
         assert Path(complete_snapshot.local_root_path).exists()
         assert Path(invalid_snapshot.local_root_path).exists()
 
+    @pytest.mark.django_db(transaction=True)
     def test_prune_expired_backups_uses_artifact_location_and_current_credentials(
         self,
         superuser: AbstractBaseUser,
@@ -2027,6 +2033,7 @@ class TestBackupLifecycle:
             for remote_key in expected_remote_keys
         }
 
+    @pytest.mark.django_db(transaction=True)
     def test_prune_expired_backups_skips_snapshot_with_active_rollback_pin(
         self,
         superuser: AbstractBaseUser,
@@ -2142,12 +2149,14 @@ class TestBackupLifecycle:
             report["full_backup"]["provenance"]["release"]["app_version"] == "test-app"
         )
 
+    @pytest.mark.django_db(transaction=True)
     def test_set_and_clear_backup_snapshot_rollback_pin_update_snapshot_report(
         self,
         superuser: AbstractBaseUser,
         backup_policy: BackupPolicy,
         local_backup_settings: Path,
     ) -> None:
+        """Pin writes run in autocommit so each commits inside the boundary."""
         backup_policy.local_directory = str(local_backup_settings)
         backup_policy.save(update_fields=["local_directory", "updated_at"])
 
@@ -4745,12 +4754,16 @@ class TestGetManagePy:
         assert postgresql_backup_artifact.status != BackupArtifact.Status.RESTORING
         assert postgresql_backup_artifact.restore_started_at is None
 
+    @pytest.mark.django_db(transaction=True)
     def test_dispatch_background_restore_translates_spawn_failure(
         self,
         postgresql_backup_artifact: BackupArtifact,
-        django_capture_on_commit_callbacks: Any,
     ) -> None:
-        """A spawn failure rolls the claim back and answers through BackupError."""
+        """A spawn failure rolls the claim back and answers through BackupError.
+
+        Autocommit dispatch runs the launch callback inline, so the
+        translated spawn error surfaces directly from the dispatch call.
+        """
         with (
             patch.object(
                 backup_services,
@@ -4763,14 +4776,11 @@ class TestGetManagePy:
                 side_effect=OSError("spawn failed"),
             ),
         ):
-            with django_capture_on_commit_callbacks() as callbacks:
+            with pytest.raises(BackupError, match="spawn failed"):
                 backup_services.dispatch_background_restore(
                     postgresql_backup_artifact,
                     confirmation=postgresql_backup_artifact.filename,
                 )
-            with pytest.raises(BackupError, match="spawn failed"):
-                for callback in callbacks:
-                    callback()
 
         postgresql_backup_artifact.refresh_from_db()
         assert postgresql_backup_artifact.status != BackupArtifact.Status.RESTORING

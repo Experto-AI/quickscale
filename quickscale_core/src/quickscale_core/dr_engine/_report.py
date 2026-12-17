@@ -31,6 +31,10 @@ from quickscale_core.dr_engine.recovery import (
 import quickscale_core.dr_engine.persistence as _persistence
 import django.utils.timezone as _django_timezone
 import quickscale_core.dr_engine._metadata as _metadata
+from quickscale_core.dr_engine._report_pins import (
+    clear_backup_snapshot_rollback_pin,  # noqa: F401 - re-exported for orchestration/runtime callers
+    set_backup_snapshot_rollback_pin,  # noqa: F401 - re-exported for orchestration/runtime callers
+)
 
 
 def _collect_artifact_module_versions(artifact: Any) -> dict[str, str] | None:
@@ -729,67 +733,3 @@ def validate_backup_artifact(artifact: Any) -> list[str]:
         expected_restore_started_at=expected_restore_started_at,
     )
     return issues
-
-
-def set_backup_snapshot_rollback_pin(
-    snapshot_id: str,
-    *,
-    ttl_hours: int,
-    reason: str,
-    now: datetime | None = None,
-) -> dict[str, Any]:
-    """Set or refresh a time-bounded rollback pin on one stored snapshot."""
-    snapshot = _state.get_backup_snapshot(snapshot_id)
-    if snapshot.status == "deleted":
-        raise _primitives.BackupError(
-            f"Backup snapshot '{snapshot.snapshot_id}' has already been deleted"
-        )
-    if snapshot.authoritative_dump is None:
-        raise _primitives.BackupError(
-            f"Backup snapshot '{snapshot.snapshot_id}' does not have an authoritative dump"
-        )
-
-    pinned_at = now or _django_timezone.now()
-    fields = _verification._compute_rollback_pin_fields(
-        ttl_hours=ttl_hours,
-        reason=reason,
-        now=pinned_at,
-    )
-    snapshot.rollback_pin_expires_at = fields["rollback_pin_expires_at"]
-    snapshot.rollback_pin_reason = fields["rollback_pin_reason"]
-    _persistence.save_snapshot(
-        snapshot,
-        update_fields=[
-            "rollback_pin_expires_at",
-            "rollback_pin_reason",
-            "updated_at",
-        ],
-    )
-    return build_backup_snapshot_report(snapshot, now=pinned_at)
-
-
-def clear_backup_snapshot_rollback_pin(
-    snapshot_id: str,
-    *,
-    now: datetime | None = None,
-) -> dict[str, Any]:
-    """Clear any active rollback pin on one stored snapshot."""
-    snapshot = _state.get_backup_snapshot(snapshot_id)
-    if snapshot.status == "deleted":
-        raise _primitives.BackupError(
-            f"Backup snapshot '{snapshot.snapshot_id}' has already been deleted"
-        )
-
-    cleared_at = now or _django_timezone.now()
-    fields = _verification._build_clear_rollback_pin_fields()
-    snapshot.rollback_pin_expires_at = fields["rollback_pin_expires_at"]
-    snapshot.rollback_pin_reason = fields["rollback_pin_reason"]
-    _persistence.save_snapshot(
-        snapshot,
-        update_fields=[
-            "rollback_pin_expires_at",
-            "rollback_pin_reason",
-            "updated_at",
-        ],
-    )
-    return build_backup_snapshot_report(snapshot, now=cleared_at)

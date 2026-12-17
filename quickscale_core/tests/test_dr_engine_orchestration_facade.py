@@ -18,11 +18,13 @@ import django.utils as _utils
 import quickscale_core.dr_engine._policy as _policy_2
 import quickscale_core.dr_engine._types as _types
 import quickscale_core.dr_engine._prune as _prune
+import quickscale_core.dr_engine._lock as _lock
 import quickscale_core.dr_engine._media as _media
 import quickscale_core.dr_engine._capture as _capture
 import quickscale_core.dr_engine._restore as _restore
 
 import sys
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -175,6 +177,11 @@ class TestFacadePatchTargets:
                 return_value={"status": "ready"},
             ),
             patch.object(_utils.timezone, "now", return_value=_NOW),
+            patch.object(
+                _lock,
+                "catalog_maintenance_lease",
+                return_value=nullcontext(object()),
+            ),
         ):
             result = _report.clear_backup_snapshot_rollback_pin("snap-1")
 
@@ -197,6 +204,11 @@ class TestFacadePatchTargets:
             ) as artifacts,
             patch.object(persistence, "get_newest_live_snapshot", return_value=None),
             patch.object(persistence, "get_newest_live_artifact", return_value=None),
+            patch.object(
+                _lock,
+                "catalog_maintenance_lease",
+                return_value=nullcontext(object()),
+            ),
         ):
             deleted = _prune.prune_expired_backups(dry_run=True, now=_NOW)
 

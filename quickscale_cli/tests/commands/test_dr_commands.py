@@ -743,6 +743,130 @@ def test_execute_records_partial_result_when_surface_fails() -> None:
     }
 
 
+def test_execute_check_failed_completed_database_fails_run_but_resume_skips_it() -> (
+    None
+):
+    """A finalized database with a failed post-check fails the run, not the surface.
+
+    The saved database surface stays ``completed`` (the do-not-rerun
+    evidence), so resume skips the destructive replacement and runs
+    only the remaining media surface; the initial run still exits
+    nonzero and does not attempt media.
+    """
+    from quickscale_cli.commands import dr_commands as _dr_commands
+
+    runner = CliRunner()
+    context = _context()
+    snapshot_report = {"snapshot_id": "snap-123", "sidecar_payloads": {}}
+    database_result = {
+        "status": "completed",
+        "restore_message": "Restore executed.",
+        "check_message": "Post-restore system check failed; see warnings.",
+        "warnings": [
+            {
+                "code": "post_restore_check_failed",
+                "message": "The restore completed and the database was replaced...",
+                "details": None,
+            }
+        ],
+    }
+
+    with (
+        patch(
+            "quickscale_cli.commands._dr_context._build_context",
+            return_value=context,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._fetch_snapshot_report",
+            return_value=snapshot_report,
+        ),
+        patch(
+            "quickscale_cli.commands._dr_env_sync._build_env_sync_plan",
+            return_value={
+                "portable_candidates": ["DEBUG"],
+                "manual_requirements": [],
+                "portable_conflicts": [],
+            },
+        ),
+        patch(
+            "quickscale_cli.commands._dr_adapter._execute_database_restore",
+            return_value=database_result,
+        ) as mocked_db,
+        patch("quickscale_cli.commands._dr_adapter._run_media_sync") as mocked_media,
+        patch(
+            "quickscale_cli.commands._dr_adapter._record_verification"
+        ) as mocked_record,
+    ):
+        result = runner.invoke(
+            dr,
+            [
+                "execute",
+                "--route",
+                "local-to-railway-develop",
+                "--snapshot-id",
+                "snap-123",
+                "--target-service",
+                "myapp-develop",
+                "--database",
+                "--media",
+            ],
+        )
+
+    assert result.exit_code == 1
+    mocked_db.assert_called_once()
+    mocked_media.assert_not_called()
+    payload = mocked_record.call_args.kwargs["payload"]
+    assert payload["status"] == "partial"
+    assert payload["database"]["status"] == "completed"
+    assert payload["database"]["warnings"][0]["code"] == "post_restore_check_failed"
+    assert payload["media"]["status"] == "incomplete"
+
+    resume_payload: dict[str, object] = {
+        "database": payload["database"],
+        "media": payload["media"],
+    }
+    with patch.object(
+        _dr_commands,
+        "_execute_one_surface",
+        return_value={"status": "completed", "copied_count": 1},
+    ) as mocked_surface:
+        failure = _dr_commands._execute_selected_surfaces(
+            context,
+            snapshot_id="snap-123",
+            snapshot_report=snapshot_report,
+            selected_surfaces=("database", "media"),
+            latest_execute_record={"payload": payload},
+            env_sync_plan={},
+            resume=True,
+            execute_payload=resume_payload,
+            source_lost_confirmation=None,
+        )
+
+    assert failure is False
+    mocked_surface.assert_called_once()
+    assert mocked_surface.call_args.args[1] == "media"
+    assert resume_payload["database"] == database_result
+    assert resume_payload["media"] == {"status": "completed", "copied_count": 1}
+
+    second_resume_payload: dict[str, object] = dict(resume_payload)
+    with patch.object(_dr_commands, "_execute_one_surface") as mocked_again:
+        second_failure = _dr_commands._execute_selected_surfaces(
+            context,
+            snapshot_id="snap-123",
+            snapshot_report=snapshot_report,
+            selected_surfaces=("database", "media"),
+            latest_execute_record={"payload": resume_payload},
+            env_sync_plan={},
+            resume=True,
+            execute_payload=second_resume_payload,
+            source_lost_confirmation=None,
+        )
+
+    assert second_failure is False
+    mocked_again.assert_not_called()
+    assert second_resume_payload["database"] == database_result
+
+
 def test_execute_json_failure_returns_nonzero_and_persists_the_printed_payload() -> (
     None
 ):
@@ -1077,8 +1201,8 @@ def test_execute_resume_preserves_a_completed_surface_after_an_earlier_failure()
     payload = mocked_record.call_args.kwargs["payload"]
     assert payload["env_vars"]["status"] == "failed"
     assert payload["database"] == {
-        "status": "skipped",
-        "reason": "already completed in the latest execute record",
+        "status": "completed",
+        "restore_message": "Restore executed.",
     }
     assert payload["media"] == {"status": "completed", "copied_count": 3}
     mocked_db.assert_not_called()
@@ -1238,10 +1362,7 @@ def test_execute_resume_skips_completed_surfaces_and_retries_remaining() -> None
     mocked_record.assert_called_once()
     payload = mocked_record.call_args.kwargs["payload"]
     assert payload["status"] == "completed"
-    assert payload["env_vars"] == {
-        "status": "skipped",
-        "reason": "already completed in the latest execute record",
-    }
+    assert payload["env_vars"] == {"status": "completed", "copied": ["DEBUG"]}
     assert payload["database"]["status"] == "completed"
     assert payload["media"]["status"] == "completed"
 

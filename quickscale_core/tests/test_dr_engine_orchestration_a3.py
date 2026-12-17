@@ -6,6 +6,7 @@ import quickscale_core.dr_engine._primitives as _primitives
 import quickscale_core.dr_engine._state as _state
 import quickscale_core.dr_engine._metadata as _metadata
 
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -54,6 +55,17 @@ def _snapshot(**overrides: object) -> SimpleNamespace:
 
 
 class TestVerificationAndPins:
+    @pytest.fixture(autouse=True)
+    def _inject_catalog_boundary(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Inject the shared catalog boundary into pure-mock pin tests."""
+        from quickscale_core.dr_engine import _lock
+
+        @contextmanager
+        def lease(*_args: object, **_kwargs: object) -> object:
+            yield object()
+
+        monkeypatch.setattr(_lock, "catalog_maintenance_lease", lease)
+
     def test_record_verification_normalizes_inputs_loads_existing_reports_and_persists_in_order(
         self,
     ) -> None:
@@ -384,6 +396,73 @@ class TestVerificationAndPins:
             "updated_at",
         ]
         report.assert_called_once_with(snapshot, now=_NOW)
+
+    def test_set_and_clear_pin_refuse_when_the_catalog_boundary_is_held(
+        self,
+    ) -> None:
+        from quickscale_core.dr_engine import _lock
+        from quickscale_core.dr_engine._lock import BackupLockError
+
+        snapshot = _snapshot()
+        with (
+            patch(
+                "quickscale_core.dr_engine._state.get_backup_snapshot",
+                return_value=snapshot,
+            ) as get_snapshot,
+            patch("quickscale_core.dr_engine.persistence.save_snapshot") as save,
+            patch.object(
+                _lock,
+                "catalog_maintenance_lease",
+                side_effect=BackupLockError("backup maintenance is busy"),
+            ),
+        ):
+            with pytest.raises(BackupLockError, match="backup maintenance is busy"):
+                _report.set_backup_snapshot_rollback_pin(
+                    "snap-b2", ttl_hours=2, reason="window", now=_NOW
+                )
+            with pytest.raises(BackupLockError, match="backup maintenance is busy"):
+                _report.clear_backup_snapshot_rollback_pin("snap-b2", now=_NOW)
+
+        get_snapshot.assert_not_called()
+        save.assert_not_called()
+
+    def test_set_and_clear_pin_refuse_foreign_owned_snapshot(self) -> None:
+        foreign_artifact = _artifact(
+            metadata_json={
+                "source_database_identity": {
+                    "engine": "django.db.backends.postgresql",
+                    "host": "source.example",
+                    "port": "5432",
+                    "name": "other_source_db",
+                },
+                "source_purge_history": [],
+            }
+        )
+        snapshot = _snapshot(authoritative_dump=foreign_artifact)
+        with (
+            patch(
+                "quickscale_core.dr_engine._state.get_backup_snapshot",
+                return_value=snapshot,
+            ),
+            patch(
+                "quickscale_core.dr_engine._restore_boundary."
+                "_default_catalog_connection_settings",
+                return_value={
+                    "ENGINE": "django.db.backends.postgresql",
+                    "HOST": "target.example",
+                    "PORT": "5432",
+                    "NAME": "target_db",
+                },
+            ),
+            patch("quickscale_core.dr_engine.persistence.save_snapshot") as save,
+        ):
+            with pytest.raises(BackupError, match="owned by another catalog; pin it"):
+                _report.set_backup_snapshot_rollback_pin(
+                    "snap-b2", ttl_hours=2, reason="window", now=_NOW
+                )
+            with pytest.raises(BackupError, match="owned by another catalog; unpin it"):
+                _report.clear_backup_snapshot_rollback_pin("snap-b2", now=_NOW)
+        save.assert_not_called()
 
 
 class TestArtifactSnapshotMetadataHelpers:

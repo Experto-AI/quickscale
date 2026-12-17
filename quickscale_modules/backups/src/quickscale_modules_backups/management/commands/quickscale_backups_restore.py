@@ -40,6 +40,7 @@ stranding ``Status.RESTORING``.  The failure transition targets only the
 still-matching claim, so a concurrent state change is preserved.
 """
 
+import json
 from datetime import datetime
 from typing import Any
 
@@ -49,7 +50,10 @@ from django.utils import timezone as django_timezone
 from quickscale_core.runtime import (
     ADAPTER_FUNCTIONS,
     BackupConfigurationError,
+    BackupError,
+    BackupLockReleaseError,
     mark_maintenance_job,
+    restore_admission,
     safe_restore_failure_message,
 )
 
@@ -152,6 +156,65 @@ def _record_restore_failure(
     )
 
 
+def _restore_parent_claim_after_refusal(
+    artifact_id: int | None,
+    claim_started_at: datetime | None,
+    pre_claim_state: str | None = None,
+) -> None:
+    """Undo only this dispatched claim after an admission refusal."""
+    if artifact_id is None or claim_started_at is None:
+        return
+    raw_pre_claim = pre_claim_state or ""
+    if not raw_pre_claim:
+        return
+    try:
+        pre_claim = json.loads(raw_pre_claim)
+    except TypeError, ValueError:
+        return
+    if not isinstance(pre_claim, dict):
+        return
+    from quickscale_modules_backups.models import BackupArtifact
+
+    status = str(pre_claim.get("status") or "")
+    if status not in BackupArtifact.Status.values:
+        return
+    started_raw = pre_claim.get("restore_started_at")
+    if started_raw is None:
+        restore_started_at: datetime | None = None
+    elif isinstance(started_raw, str):
+        try:
+            restore_started_at = datetime.fromisoformat(started_raw)
+        except ValueError:
+            return
+        if restore_started_at.tzinfo is None:
+            return
+    else:
+        return
+    restore_error = str(pre_claim.get("restore_error") or "")
+    updated_raw = pre_claim.get("updated_at")
+    updated_at = django_timezone.now()
+    if isinstance(updated_raw, str):
+        try:
+            parsed_updated_at = datetime.fromisoformat(updated_raw)
+        except ValueError:
+            return
+        if parsed_updated_at.tzinfo is None:
+            return
+        updated_at = parsed_updated_at
+    elif updated_raw is not None:
+        return
+    BackupArtifact.objects.filter(
+        pk=artifact_id,
+        status=BackupArtifact.Status.RESTORING,
+        restore_started_at=claim_started_at,
+    ).update(
+        status=status,
+        restore_started_at=restore_started_at,
+        restore_error=restore_error,
+        updated_at=updated_at,
+    )
+
+
 def _record_failed_restore(
     command: BaseCommand,
     artifact: Any,
@@ -166,6 +229,28 @@ def _record_failed_restore(
             command.style.WARNING(
                 "Warning: the backup artifact's failed status could not "
                 "be recorded; inspect the artifact before retrying."
+            )
+        )
+
+
+def _restore_parent_claim_quietly(
+    command: BaseCommand,
+    options: dict[str, Any],
+    claim_started_at: datetime | None,
+) -> None:
+    """Restore the dispatched parent claim, warning when that write fails."""
+    try:
+        _restore_parent_claim_after_refusal(
+            options["artifact_id"],
+            claim_started_at,
+            options.get("dispatch_pre_claim"),
+        )
+    except Exception:
+        command.stderr.write(
+            command.style.WARNING(
+                "Warning: the dispatched restore claim could not "
+                "be restored after its admission refusal; inspect "
+                "the artifact before retrying."
             )
         )
 
@@ -246,6 +331,15 @@ class Command(BaseCommand):
             ),
         )
         parser.add_argument(
+            "--dispatch-pre-claim",
+            dest="dispatch_pre_claim",
+            default=None,
+            help=(
+                "Internal background-dispatch pre-claim state serialized by "
+                "the launcher for claim rollback after admission refusal."
+            ),
+        )
+        parser.add_argument(
             "--source-lost",
             dest="source_lost_confirmation",
             metavar="SOURCE_DATABASE",
@@ -267,49 +361,90 @@ class Command(BaseCommand):
         _require_single_restore_source(options)
         dry_run = bool(options["dry_run"])
         claim_started_at: datetime | None = None
-        artifact = None
         if not dry_run:
             claim_started_at = _parse_claim_started_at(options["claim_started_at"])
-            artifact = _mark_restore_started(
-                options["artifact_id"],
-                claim_started_at,
-            )
         allow_restore = restore_execution_allowed()
 
         # Map --local-only to LOCAL_ONLY resolution mode so
         # the child never falls back to remote materialization.
         resolution_mode = "local_only" if options["local_only"] else None
-
-        refusal = None
-        if not dry_run and not settings.DEBUG and not allow_restore:
-            refusal = restore_gate_refusal(
-                allow_production=bool(options["allow_production"])
-            )
-        if refusal is not None:
-            # A closed gate is an expected refusal: record the failed attempt
-            # under the trusted configuration message, then report it through
-            # the command's own error before any adapter work starts.
-            gate_error = BackupConfigurationError(refusal)
-            _record_failed_restore(self, artifact, gate_error, claim_started_at)
-            raise CommandError(safe_restore_failure_message(gate_error))
-
+        result: dict[str, Any] | None = None
         try:
-            result = ADAPTER_FUNCTIONS["restore_backup"](
+            with restore_admission(
                 artifact_id=options["artifact_id"],
                 snapshot_id=options["snapshot_id"],
                 file_path=options["file_path"],
-                confirmation=options["confirm"],
-                dry_run=dry_run,
-                allow_production=bool(options["allow_production"]),
-                allow_restore=allow_restore,
-                resolution_mode=resolution_mode,
                 source_lost_confirmation=options["source_lost_confirmation"],
-            )
-        except Exception as exc:
-            if not dry_run:
-                _record_failed_restore(self, artifact, exc, claim_started_at)
-            raise CommandError(safe_restore_failure_message(exc)) from None
+                dry_run=dry_run,
+            ) as (_lease, _admitted_artifact):
+                artifact = None
+                if not dry_run:
+                    artifact = _mark_restore_started(
+                        options["artifact_id"],
+                        claim_started_at,
+                    )
+                refusal = None
+                if not dry_run and not settings.DEBUG and not allow_restore:
+                    refusal = restore_gate_refusal(
+                        allow_production=bool(options["allow_production"])
+                    )
+                if refusal is not None:
+                    # A closed gate is an expected refusal: record the failed
+                    # attempt under the trusted configuration message, then
+                    # report it through the command's own error before any
+                    # adapter work starts.
+                    gate_error = BackupConfigurationError(refusal)
+                    _record_failed_restore(self, artifact, gate_error, claim_started_at)
+                    raise CommandError(safe_restore_failure_message(gate_error))
 
+                try:
+                    result = ADAPTER_FUNCTIONS["restore_backup"](
+                        artifact_id=options["artifact_id"],
+                        snapshot_id=options["snapshot_id"],
+                        file_path=options["file_path"],
+                        confirmation=options["confirm"],
+                        dry_run=dry_run,
+                        allow_production=bool(options["allow_production"]),
+                        allow_restore=allow_restore,
+                        resolution_mode=resolution_mode,
+                        source_lost_confirmation=options["source_lost_confirmation"],
+                    )
+                except Exception as exc:
+                    if not dry_run:
+                        _record_failed_restore(self, artifact, exc, claim_started_at)
+                    raise CommandError(safe_restore_failure_message(exc)) from None
+        except BackupLockReleaseError as exc:
+            if result is None:
+                raise CommandError(safe_restore_failure_message(exc)) from None
+            result = {
+                **result,
+                "warnings": [
+                    *result.get("warnings", []),
+                    {
+                        "code": "lifecycle_lock_release_failed",
+                        "message": (
+                            "The restore completed and the database was "
+                            f"replaced, but its lifecycle lock could not be "
+                            f"released: {exc} Do not re-run the restore."
+                        ),
+                    },
+                ],
+            }
+        except BackupError as exc:
+            if not dry_run:
+                _restore_parent_claim_quietly(self, options, claim_started_at)
+            raise CommandError(safe_restore_failure_message(exc)) from None
+        except CommandError:
+            raise
+        except Exception as exc:
+            # Admission itself (the catalog lookup inside it, the claim
+            # start write) sits outside the adapter call's guarded block;
+            # keep its failures on the same sanitized command-error
+            # contract instead of leaking a raw traceback.
+            if not dry_run:
+                _restore_parent_claim_quietly(self, options, claim_started_at)
+            raise CommandError(safe_restore_failure_message(exc)) from None
+        assert result is not None  # noqa: S101 - success assigns it
         self.stdout.write(self.style.SUCCESS(result["message"]))
         for warning in result.get("warnings", []):
             self.stdout.write(

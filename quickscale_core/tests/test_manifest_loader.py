@@ -3796,6 +3796,7 @@ class TestLoadProjectContractVintage:
             "sa482-lease-only-restore": "0.91.0",
             "console-backend-skips-error-mail": "0.90.0",
             "runtime-logging-redaction-split": "0.90.0",
+            "backups-catalog-maintenance-runtime": "0.91.0",
             "non-tenant-paths-capability": "0.91.0",
         }
 

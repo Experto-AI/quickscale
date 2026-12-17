@@ -54,6 +54,12 @@ from quickscale_core.dr_engine._restore_preflight import (
     _target_cursor as _target_cursor,
     _target_schema_object_names as _target_schema_object_names,
 )
+from quickscale_core.dr_engine._restore_guard import (
+    _capture_catalog_state_before_replace,
+    _merge_second_purge_decision,
+    _require_lease_target_proof,
+    _resolve_restore_snapshot_and_recovery_point,
+)
 from quickscale_core.dr_engine.recovery import (
     BackupRestoreBlocked,
     _execute_restore_for_resolved_source as _core_execute_restore_for_resolved_source,
@@ -67,6 +73,7 @@ from quickscale_core.dr_engine.recovery import (
 import quickscale_core.dr_engine._connection as _connection
 import quickscale_core.dr_engine._cross_database as _cross_database
 import quickscale_core.dr_engine._lock as _lock
+import quickscale_core.dr_engine._restore_boundary as _restore_boundary
 import quickscale_core.dr_engine._metadata as _metadata
 import quickscale_core.dr_engine._policy as _policy
 import quickscale_core.dr_engine._primitives as _primitives
@@ -79,7 +86,7 @@ import quickscale_core.dr_engine.persistence as _persistence
 from quickscale_core.purge_authority import RestoreAttempt
 
 if TYPE_CHECKING:
-    from quickscale_core.dr_engine.persistence import PersistedBackupArtifact
+    pass
 
 
 def _get_restore_compatibility_issues(artifact: Any) -> list[str]:
@@ -128,6 +135,18 @@ def _resolve_restore_source(
         yield restore_source
 
 
+class _SnapshotDumpNotLinkedError(BackupRestoreBlocked):
+    """A present, non-deleted snapshot has no authoritative dump linked yet.
+
+    A capture interrupted after its pending snapshot row was written, or a
+    restore interrupted after the database was replaced but before artifact
+    metadata was re-recorded, leaves exactly this state.  It is distinct
+    from a deletion tombstone: a saved report for the same point may still
+    reach the guarded file restore under its own admission, while a
+    tombstoned snapshot keeps refusing in every mode.
+    """
+
+
 def _resolve_authoritative_snapshot_dump(snapshot_id: str) -> Any:
     """Resolve a snapshot id to its authoritative database dump artifact."""
     snapshot = _state.get_backup_snapshot(snapshot_id)
@@ -138,7 +157,7 @@ def _resolve_authoritative_snapshot_dump(snapshot_id: str) -> Any:
 
     artifact = snapshot.authoritative_dump
     if artifact is None:
-        raise BackupRestoreBlocked(
+        raise _SnapshotDumpNotLinkedError(
             "Restore blocked because the requested snapshot does not have an "
             "authoritative database dump artifact."
         )
@@ -200,6 +219,7 @@ def _run_with_attempt_evidence(
         raise
 
 
+@_restore_boundary.with_restore_boundary
 def _execute_restore_for_resolved_source(
     restore_source: ResolvedRestoreSource,
     *,
@@ -220,6 +240,7 @@ def _execute_restore_for_resolved_source(
         Callable[[_connection.ResolvedBackupConnection], None] | None
     ) = None,
     post_restore: Callable[[], None] | None = None,
+    maintenance_lease: _lock._PostgreSQLLease | _lock._FileLifecycleLease | None = None,
 ) -> RestoreResult:
     """Run the guarded restore pipeline — Django-backed wrapper around core.
 
@@ -271,28 +292,27 @@ def _execute_restore_for_resolved_source(
     advancement there so current-model purge logic never runs against the
     recovery point's older schema.  A forward restore also proves, before any
     destructive step, that the target's schema objects are all defined by the
-    archive or that the target is empty; a target-only object would survive
+    archive or that     the target is empty; a target-only object would survive
     ``pg_restore --clean`` while the migration recorder rolled back, and the
     migration that created it would then fail after the database was replaced.
+    *maintenance_lease* is a catalog-maintenance lease already acquired by
+    :func:`restore_backup_source`; direct callers leave it unset, and the
+    non-dry-run boundary wrapper acquires the shared target and source
+    boundaries before source validation and the stable-archive copy.  A dry
+    run keeps its documented no-lease path.
     """
+    lease = maintenance_lease
     _require_regular_artifact_file(restore_source)
     default_connection_settings = django.db.connections["default"].settings_dict
 
-    restore_snapshot: Any = None
-    if restore_source.artifact is not None:
-        restore_snapshot = _persistence.get_authoritative_snapshot_for_artifact(
-            cast("PersistedBackupArtifact", restore_source.artifact)
-        )
-
-    resolved_recovery_point = recovery_point
-    if resolved_recovery_point is None:
-        resolved_recovery_point = _purge_barrier._recovery_point_or_none(
-            getattr(restore_snapshot, "created_at", None)
-        )
-    if resolved_recovery_point is None and restore_source.artifact is not None:
-        resolved_recovery_point = _artifact_capture_recovery_point(
-            restore_source.artifact
-        )
+    restore_snapshot, resolved_recovery_point = (
+        _resolve_restore_snapshot_and_recovery_point(restore_source, recovery_point)
+    )
+    captured_pins = _capture_catalog_state_before_replace(
+        dry_run=dry_run,
+        lease=lease,
+        resolved_recovery_point=resolved_recovery_point,
+    )
     cross_database_history = _cross_database.resolve_cross_database_history(
         artifact=restore_source.artifact,
         target_settings=default_connection_settings,
@@ -328,6 +348,12 @@ def _execute_restore_for_resolved_source(
         operation="restore",
         verify_role=not dry_run,
     )
+    _require_lease_target_proof(
+        lease=lease,
+        dry_run=dry_run,
+        backup_connection=backup_connection,
+        default_connection_settings=default_connection_settings,
+    )
     if guarded_connection_observer is not None:
         guarded_connection_observer(backup_connection)
 
@@ -343,7 +369,6 @@ def _execute_restore_for_resolved_source(
 
     attempt: RestoreAttempt | None = None
     marker_tokens: dict[str, object] = {}
-    lease: _lock._PostgreSQLLease | _lock._FileLifecycleLease | None = None
     finalizing_on_lease = False
 
     def _require_lease() -> _lock._PostgreSQLLease | _lock._FileLifecycleLease:
@@ -475,6 +500,10 @@ def _execute_restore_for_resolved_source(
                 # it.  Re-apply every recorded purge before the restore is
                 # reported complete.
                 _purge_replay.reapply_recorded_purges(purge_history)
+            if captured_pins:
+                reapply_lookup = getattr(_persistence, "reapply_rollback_pins", None)
+                if reapply_lookup is not None:
+                    reapply_lookup(captured_pins)
             # A failed finalization leaves the pre-existing evidence intact:
             # do not run the separate failure writer on another connection.
             finalizing_on_lease = True
@@ -522,71 +551,24 @@ def _execute_restore_for_resolved_source(
 
     result: RestoreResult | None = None
     # Validate after the purge preflight, so its refusal keeps precedence, and
-    # before the private copy, so an unconfirmed source is never copied.
+    # before the private copy, so an unconfirmed source is never copied.  For a
+    # non-dry-run both steps run while the catalog-maintenance boundary is held.
     _validated_restore_source(restore_source, confirmation)
     with _stable_archive(restore_source, dry_run=dry_run) as execution_source:
         if dry_run:
             result = _run()
         else:
-            # The advisory lock follows the project's serving database, not the
-            # privileged restore role: the org purge takes the same lock from its
-            # default connection, and the privileged URL may use a
-            # documented host alias for that same database.  The already-resolved
-            # guarded connection carries the lock on one direct session.
-            try:
-                with _lock.lifecycle_lease(
-                    _configured_base_dir(),
-                    default_connection_settings,
-                    resolved_connection=backup_connection,
-                ) as lease:
-                    _lock._require_restore_lease(current_engine, lease)
-                    # A purge that completed after the first preflight must not be
-                    # overwritten by this restore's recovery point.  The second read
-                    # also carries any history the first read did not see into the
-                    # re-application below.
-                    second_decision = _purge_barrier._require_restore_purge_barrier(
-                        recovery_point=resolved_recovery_point,
-                        operation="Restore",
-                        replay_allowed=True,
-                        external_history=cross_database_history.refresh(),
-                    )
-                    purge_history = _purge_replay.merge_purge_history(
-                        purge_history,
-                        second_decision.replay_history,
-                    )
-                    if allow_forward and purge_history and post_restore is None:
-                        # A purge that completed after the first read must not reach
-                        # replay against the recovery point's older schema either.
-                        raise BackupRestoreBlocked(
-                            "A forward database restore must advance the restored "
-                            "schema before it re-applies the target's recorded "
-                            "purges; pass the forward migration step as "
-                            "*post_restore*."
-                        )
-                    result = _run_with_attempt_evidence(
-                        _run,
-                        _record_attempt_failure,
-                    )
-            except _lock.BackupLockReleaseError as exc:
-                # The lease raises this only after its body completed, so the
-                # restore already replaced the database and its result exists.
-                # Keep every warning that result carries instead of replacing the
-                # operator's only success report with the lock error.
-                assert result is not None  # noqa: S101 - raised only after the body
-                result = replace(
-                    result,
-                    warnings=(
-                        *result.warnings,
-                        RestoreWarning(
-                            code="lifecycle_lock_release_failed",
-                            message=(
-                                "The restore completed and the database was "
-                                f"replaced, but its lifecycle lock could not be "
-                                f"released: {exc} Do not re-run the restore."
-                            ),
-                        ),
-                    ),
-                )
+            purge_history = _merge_second_purge_decision(
+                purge_history=purge_history,
+                allow_forward=allow_forward,
+                post_restore=post_restore,
+                cross_database_history=cross_database_history,
+                resolved_recovery_point=resolved_recovery_point,
+            )
+            result = _run_with_attempt_evidence(
+                _run,
+                _record_attempt_failure,
+            )
 
     assert result is not None  # noqa: S101 - both branches assign a result
     if media_warnings:
@@ -599,6 +581,7 @@ def _execute_restore_for_resolved_source(
 def restore_backup_source(
     *,
     artifact: Any = None,
+    artifact_id: int | None = None,
     file_path: str | Path | None = None,
     snapshot_id: str | None = None,
     confirmation: str,
@@ -655,32 +638,56 @@ def restore_backup_source(
     destructive-restore decision for this request; omitting it refuses
     execution outside local ``DEBUG``.
     """
-    with _resolve_restore_source(
-        artifact=artifact,
-        file_path=file_path,
-        snapshot_id=snapshot_id,
-        resolution_mode=resolution_mode,
-        policy=policy,
-        remote_materializer=remote_materializer,
-    ) as restore_source:
-        return _execute_restore_for_resolved_source(
-            restore_source,
-            confirmation=confirmation,
-            dry_run=dry_run,
-            allow_production=allow_production,
-            allow_restore=allow_restore,
-            shell_runner=shell_runner,
-            recorded_migration_hashes=recorded_migration_hashes,
-            recorded_manifest_version=recorded_manifest_version,
-            recorded_project_migration_hashes=recorded_project_migration_hashes,
+    result: RestoreResult | None = None
+    try:
+        with _restore_boundary.restore_admission(
+            artifact=artifact,
+            artifact_id=artifact_id,
+            snapshot_id=snapshot_id,
+            file_path=file_path,
             recorded_source_metadata=recorded_source_metadata,
-            recovery_point=recovery_point,
-            allow_forward=allow_forward,
             source_lost_confirmation=source_lost_confirmation,
-            policy=policy,
-            guarded_connection_observer=guarded_connection_observer,
-            post_restore=post_restore,
-        )
+            dry_run=dry_run,
+        ) as (lease, admitted_artifact):
+            resolved_snapshot_id = (
+                snapshot_id
+                if dry_run
+                or artifact is not None
+                or artifact_id is not None
+                or admitted_artifact is None
+                else None
+            )
+            with _resolve_restore_source(
+                artifact=admitted_artifact,
+                file_path=file_path,
+                snapshot_id=resolved_snapshot_id,
+                resolution_mode=resolution_mode,
+                policy=policy,
+                remote_materializer=remote_materializer,
+            ) as restore_source:
+                result = _execute_restore_for_resolved_source(
+                    restore_source,
+                    confirmation=confirmation,
+                    dry_run=dry_run,
+                    allow_production=allow_production,
+                    allow_restore=allow_restore,
+                    shell_runner=shell_runner,
+                    recorded_migration_hashes=recorded_migration_hashes,
+                    recorded_manifest_version=recorded_manifest_version,
+                    recorded_project_migration_hashes=recorded_project_migration_hashes,
+                    recorded_source_metadata=recorded_source_metadata,
+                    recovery_point=recovery_point,
+                    allow_forward=allow_forward,
+                    source_lost_confirmation=source_lost_confirmation,
+                    policy=policy,
+                    guarded_connection_observer=guarded_connection_observer,
+                    post_restore=post_restore,
+                    maintenance_lease=lease,
+                )
+    except _lock.BackupLockReleaseError as exc:
+        assert result is not None  # noqa: S101 - raised only after the body
+        return _restore_boundary._with_release_warning(result, exc)
+    return result
 
 
 def restore_backup_artifact(
