@@ -31,21 +31,16 @@ config:
       validation:
         pattern: ^(?!(?:QUICKSCALE_|.*_DATABASE_|RUNTIME_(?:DATABASE_URL|DB_ROLE|DB_PASSWORD)$|QS_(?:PURGE_AUTHORITY_DIRECTORY|ALLOW_LOCAL_PURGE_AUTHORITY)$))(?:[A-Z][A-Z0-9_]*)?$
 
-    posthog_host_env_var:
-      type: string
-      default: "POSTHOG_HOST"
-      django_setting: QS_ANALYTICS_POSTHOG_HOST_ENV_VAR
-      description: "Optional environment-variable name containing the PostHog ingestion host override."
-      validation:
-        pattern: ^(?!(?:QUICKSCALE_|.*_DATABASE_|RUNTIME_(?:DATABASE_URL|DB_ROLE|DB_PASSWORD)$|QS_(?:PURGE_AUTHORITY_DIRECTORY|ALLOW_LOCAL_PURGE_AUTHORITY)$))(?:[A-Z][A-Z0-9_]*)?$
-
     posthog_host:
       type: string
-      default: "https://us.i.posthog.com"
+      default: ""
       django_setting: QS_ANALYTICS_POSTHOG_HOST
-      description: "Fallback PostHog ingestion host used when the host env var is blank."
+      description: "Required PostHog ingestion host when analytics is enabled; set it in quickscale.yml (for example https://eu.i.posthog.com). There is no environment override and no fallback host."
       validation:
-        pattern: ^(?:https?://[^\s/?#][^\s]*|(?![A-Za-z][A-Za-z0-9+.-]*://)[^\s/?#][^\s]*)$
+        required_when:
+          enabled: true
+          debug: false
+        pattern: (?ai)^(?!(?:https?://)?(?:app|us|eu|us-assets|eu-assets)\.posthog\.com(?:[:/]|$))(?!(?:https?://)?[A-Za-z0-9-]+-assets\.i\.posthog\.com(?:[:/]|$))(?!(?:https://|(?<![a-z0-9/.]))(?:us|eu)\.i\.posthog\.com:(?!443(?:[:/]|$))[0-9]+(?:[:/]|$))(?!(?:https?://)?app\.i\.posthog\.com(?:[:/]|$))(?!(?:http://)(?:us|eu)\.i\.posthog\.com(?:[:/]|$))(?!(?:https?://)?[A-Za-z0-9-]{57,63}\.i\.posthog\.com(?:[:/]|$))(?!(?:https?://)?(?:[A-Za-z0-9-]+\.){2,}i\.posthog\.com(?:[:/]|$))(?:|(?:https?://)?(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*)(?::(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?/?)$
 
     exclude_debug:
       type: boolean
@@ -95,6 +90,14 @@ dependencies:
   - sqlparse
   - quickscale-core
 
+# Retired config keys are refused with the message declared here wherever
+# options are validated or sanitized for persistence.
+retired_options:
+  posthog_host_env_var: >-
+    Legacy config key 'posthog_host_env_var' is no longer supported. Remove
+    it from the analytics module options; the host is the posthog_host value
+    in quickscale.yml, with no environment override.
+
 # Retired Django setting names are refused at startup with the message
 # declared here; the generic settings check reads this section.
 retired_settings:
@@ -112,13 +115,15 @@ retired_settings:
     supported. Use 'QS_ANALYTICS_POSTHOG_API_KEY' instead.
   QUICKSCALE_ANALYTICS_POSTHOG_HOST_ENV_VAR: >-
     Legacy setting 'QUICKSCALE_ANALYTICS_POSTHOG_HOST_ENV_VAR' is no longer
-    supported. Use 'QS_ANALYTICS_POSTHOG_HOST_ENV_VAR' instead.
+    supported. Remove the setting. The PostHog host is the posthog_host value
+    in quickscale.yml; there is no host environment variable.
   QUICKSCALE_ANALYTICS_POSTHOG_HOST: >-
     Legacy setting 'QUICKSCALE_ANALYTICS_POSTHOG_HOST' is no longer supported.
     Use 'QS_ANALYTICS_POSTHOG_HOST' instead.
   QUICKSCALE_ANALYTICS_POSTHOG_HOST_OVERRIDE: >-
     Legacy setting 'QUICKSCALE_ANALYTICS_POSTHOG_HOST_OVERRIDE' is no longer
-    supported. Use 'QS_ANALYTICS_POSTHOG_HOST_OVERRIDE' instead.
+    supported. Remove the setting. The PostHog host is the posthog_host value
+    in quickscale.yml; there is no host override.
   QUICKSCALE_ANALYTICS_EXCLUDE_DEBUG: >-
     Legacy setting 'QUICKSCALE_ANALYTICS_EXCLUDE_DEBUG' is no longer
     supported. Use 'QS_ANALYTICS_EXCLUDE_DEBUG' instead.
@@ -128,6 +133,16 @@ retired_settings:
   QUICKSCALE_ANALYTICS_ANONYMOUS_BY_DEFAULT: >-
     Legacy setting 'QUICKSCALE_ANALYTICS_ANONYMOUS_BY_DEFAULT' is no longer
     supported. Use 'QS_ANALYTICS_ANONYMOUS_BY_DEFAULT' instead.
+  QS_ANALYTICS_POSTHOG_HOST_ENV_VAR: >-
+    Setting 'QS_ANALYTICS_POSTHOG_HOST_ENV_VAR' is no longer supported.
+    Remove the setting. The PostHog host is the posthog_host value in
+    quickscale.yml; there is no host environment variable. Regenerate the
+    managed settings with `quickscale apply`.
+  QS_ANALYTICS_POSTHOG_HOST_OVERRIDE: >-
+    Setting 'QS_ANALYTICS_POSTHOG_HOST_OVERRIDE' is no longer supported.
+    Remove the setting. The PostHog host is the posthog_host value in
+    quickscale.yml; there is no host override. Regenerate the managed
+    settings with `quickscale apply`.
 
 # ---------------------------------------------------------------------------
 # Manifest derivation rules
@@ -163,21 +178,6 @@ derivation:
         - source_key: posthog_api_key_env_var
           target_key: posthog_api_key_env_var
           rule_type: strip
-    posthog_host_env_var:
-      normalization_rules:
-        - source_key: posthog_host_env_var
-          target_key: posthog_host_env_var
-          rule_type: strip
-      # The runtime reads the host override under this name rather than the
-      # generic suffix-stripped form (which the direct posthog_host mapping
-      # claims), so the module declares the alias itself as a deferred
-      # environment reference.
-      derived_settings:
-        - setting_key: QS_ANALYTICS_POSTHOG_HOST_OVERRIDE
-          derivation_type: computed
-          expression:
-            template: "__QS_ENV__:{posthog_host_env_var}"
-          description: "Deferred PostHog host override reference"
     posthog_host:
       normalization_rules:
         - source_key: posthog_host

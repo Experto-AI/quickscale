@@ -31,6 +31,14 @@ class QuickscaleAnalyticsConfig(AppConfig):
     label = "quickscale_analytics"
     verbose_name = "QuickScale Analytics"
 
+    def public_config_blocks(self):
+        """Declare the browser config block the kit shell tag renders."""
+        from quickscale_modules_analytics.services import (
+            analytics_public_config_block,
+        )
+
+        return (analytics_public_config_block,)
+
     def non_tenant_paths(self) -> tuple[str, ...]:
         """Declare the dashboard path as site-wide surface.
 

@@ -69,7 +69,6 @@ LOGIN_URL = "/accounts/login/"
 QS_ANALYTICS_ENABLED = True
 QS_ANALYTICS_PROVIDER = "posthog"
 QS_ANALYTICS_POSTHOG_API_KEY_ENV_VAR = "POSTHOG_API_KEY"
-QS_ANALYTICS_POSTHOG_HOST_ENV_VAR = "POSTHOG_HOST"
 QS_ANALYTICS_POSTHOG_HOST = "https://us.i.posthog.com"
 QS_ANALYTICS_EXCLUDE_DEBUG = True
 QS_ANALYTICS_EXCLUDE_STAFF = False
@@ -79,7 +78,6 @@ QS_ANALYTICS_ANONYMOUS_BY_DEFAULT = True
 # variables the `_ENV_VAR` options name.  Tests set these settings directly,
 # as storage's suite does, so resolution is exercised through the setting.
 QS_ANALYTICS_POSTHOG_API_KEY = ""
-QS_ANALYTICS_POSTHOG_HOST_OVERRIDE = ""
 
 # Rule 3: the compiled option schema the generic startup check reads, derived
 # from the module's own manifest so it can never drift from the declarations.

@@ -108,12 +108,18 @@ def test_check_reports_empty_api_key_for_live_analytics(settings) -> None:
 @pytest.mark.parametrize(
     "malformed_host",
     [
+        "",
         "not-a-url",
         "https://:443",
         "ftp://example.com",
         "https://example.com:bad",
         "https://example.com:0",
         "https://example.com:65536",
+        "https://user@example.com",
+        "https://example.com/ingest",
+        "https://example.com?region=eu",
+        "https://us.posthog.com",
+        "https://eu.i.posthog.com:8443",
     ],
 )
 def test_check_reports_malformed_posthog_host(settings, malformed_host) -> None:
