@@ -196,7 +196,6 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA446 | Pass the backup connection through the backups DR policy | 3 | — | Optional |
 | SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 2 | — | Optional |
 | SA576 | Apply Forms public metadata through the packaged hook | 2 | — | Optional |
-| SA632 | Close the PostHog SDK conformance gaps (personless events, browser defaults and pageviews) | 4 | — | Optional |
 | SA627 | Add an optional signed time token to Forms submissions | 2 | — | Optional |
 | SA628 | Add an optional proof-of-work check to Forms submissions | 2 | SA627 | Optional |
 | SA618 | Keep a project app's applied migrations through the website migration | 2 | — | Optional |
@@ -223,14 +222,14 @@ a join and reads the merged files.
 | 2 | — | — | SA618 → SA554 → SA576 → SA627 → SA628 |
 | 1 | — | — | QST18 → QST19 |
 | 3 | — | — | SA525 → SA524 → SA445 → SA457 → SA446 → SA447 → QST28 |
-| 4 | — | — | SA632 |
+| 4 | — | — | — |
 
 ```text
          Before migration                Before publication     After release
 Track 2: — ► — ► SA618 → SA554 … SA628
 Track 1: — ► — ► QST18 → QST19
 Track 3: — ► — ► SA525 → SA524 … QST28
-Track 4: — ► — ► SA632
+Track 4: — ► — ► —
 Next ready work: none ready
 ```
 
@@ -239,7 +238,7 @@ Next ready work: none ready
 | 2 | SA618 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
 | 1 | QST18 | in progress in `quickscale-wt-track1` (dirty tree) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA525 | in progress in `quickscale-wt-track3` (dirty tree) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
-| 4 | SA632 | in progress in `quickscale-wt-track4` (5 commits ahead) | yes: triage recorded 2026-12-17 | task tier | after a clean review of `7f9430466..HEAD`, serialized queue | — |
+| 4 | — | no queued work | — | — | — | — |
 
 ### Audit integration and sizing
 
@@ -685,38 +684,7 @@ against its integration branch and by inspecting its working tree.
 
 - [x] **SA616 — Derive the PostHog CSP origins from the configured host, with no fallback. Tier 2-full, Track 4.**
 
-- [ ] **SA632 — Close the PostHog SDK conformance gaps. Tier 2-full, Track 4.**
-  After release. **Problem** (from SA616's PostHog docs review, split out by decision (viii) A, 2026-12-16): server-side anonymous IDs (`anonymous:<hex>`) create person profiles although the docs mark such events personless (`process_person_profile: False`); the browser `posthog.init` omits the recommended `defaults` snapshot, and `capture_pageview: true` records only the first load, not client-side route changes (`'history_change'`). **Scope** Pass the personless marker on anonymous server captures in `services.py` so anonymous events create no person profile; in the browser bundle set the `defaults` snapshot and an SDK-native pageview form that also covers client-side route and query-string changes (not `'history_change'`, which is pathname-only). **Files** `quickscale_modules/analytics/src/quickscale_modules_analytics/services.py`, `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/src/analytics.ts`, `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/src/posthog-js.d.ts`, their tests and the analytics README. **Acceptance** An anonymous server capture carries the personless marker and creates no PostHog person; an identified capture is unchanged. The browser initializes with the defaults snapshot and captures a pageview on client-side route change as well as first load. **Dependencies** none. **Gate** Task tier with the analytics module suite.
-  Triage 2026-12-17: open finding kept as closure criterion; resume.
-  Triage 2026-12-17 (salvage findings): keep the SDK-refresh changelog bullet fix,
-  the Deferred-lead fix, and a one-sentence literal-spelling disclosure for
-  customized readers; the defaults-declaration advisory is documentation only (state
-  that the build checks it), with no new step id or contract step; resume.
-  **Progress** checkpoint `933964a897936219093caa99275fb556b612cdc2` on `wt-track4`,
-  not merged, green (focused checks on the checkpoint tree; full task-tier gate not run).
-  Resume dispatch 2026-12-17 synced `v91` (merge `04f47647e`: landed backups
-  step stays order 245, PostHog step renumbered to 246), restored the changelog
-  personless bullet (`81d7e3af6`; fresh review closed that wording criterion),
-  then checkpoint 2 `ff0bdcc2fbcbaab04f96fa731012ca9f5998fe6d` restored this open
-  form, and salvage checkpoint `408b5bbaf88497325b7fbda4dbecefc1f5a2605a` returned
-  roadmap/changelog to sync-base `081e7a407` in wt-track4 (snapshot
-  `refs/salvage/SA632-20261217T1938`). The delta is otherwise not reviewed
-  clean; full task-tier gate not run.
-  **Closure criteria** (triaged 2026-12-17; resume):
-  restore the review-closed personless changelog bullet verbatim from
-  `81d7e3af6`; the SDK-refresh changelog bullet points to the combined adoption sequence (CSP
-  cutover, shipped reader and companion declaration, SDK refresh and other
-  non-deferable edits in one clean tree, rebuild and commit, then one plain
-  update; apply when no modules are embedded); the Deferred lead separates the
-  current four outstanding prerequisites from the historical flagged two-step
-  sealed rehearsal and states a plain update requires the applicable user-owned
-  witnesses first; the docs disclose that witnesses match literal spellings, so a
-  customized reader may fail them; the docs state the build checks the defaults
-  declaration (no new step id); and a fresh full review passes with `make check-task`
-  green before close and merge.
-  **Resume** Read `git log -1 408b5bbaf88497325b7fbda4dbecefc1f5a2605a` first.
-  The next delivery reviews `7f94304665a2f77f0903207437db182f272cdaa2..HEAD` as
-  one delta (tree diff vs its v91 sync base), salvage checkpoint included.
+- [x] **SA632 — Close the PostHog SDK conformance gaps. Tier 2-full, Track 4.**
 
 - [x] **SA629 — Remove analytics' dependency on orgs. Tier 2-full, Track 4.**
 
@@ -803,7 +771,12 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The coverage policy reports `_purge_authority_events.py`, `_purge_authority_files.py` and `_purge_authority_journal.py` below the per-file floor; the same percentages are present on `v91`. (found in QST7)
 - The module-seal check reports backups, billing, crm, forms and orgs stale against the `0.90.0` tags; the module trees and split inputs are identical on `v91`. (found in QST7)
 - Rerun one migrated-site fixture update against the published 0.91 seals on the canonical remote once the v0.91 publication pushes them; SA573 proves delivery from a locally sealed candidate only. (found in SA573)
-- Both migrated sites still owe manual adoption of the `merged-ignore-and-redaction-resolution`, `posthog-frontend-sdk-refresh-2026-12` and `posthog-csp-from-configured-host` contract steps; a sealed update records the other 0.91 steps and names these as outstanding. (found in SA573)
+- Both migrated sites still owe manual adoption of the four current prerequisites
+  `merged-ignore-and-redaction-resolution`, `posthog-frontend-sdk-refresh-2026-12`,
+  `posthog-csp-from-configured-host` and `posthog-personless-anonymous-captures`; a plain
+  update requires the applicable user-owned witnesses first (embedded-module witnesses
+  verify after the pull). The historical sealed rehearsal proved only the first two
+  outstanding under a flagged run, which did not block that delivery. (found in SA573)
 - `quickscale status` reports legacy-config version drift (the `.quickscale/config.yml` mirror at the old module version vs `state.yml`) after a sealed update until the legacy mirror is refreshed, and superseded wheels stay tracked in `.quickscale/wheels` after a repin. (found in SA573)
 - The generated core E2E harness failed once on a JavaScript error at `/accounts/login/` and passed alone on retry; the base `v91` core run passed alone. (found in QST7)
 - `quickscale update` records `informational` contract steps (here the 2026-12-09 CI action pins and

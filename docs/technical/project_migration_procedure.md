@@ -499,8 +499,9 @@ On a branch of the project:
    updating. The `posthog-js` SDK refresh applies to every project: raise the floor
    in `frontend/package.json` to `^1.458.9`, run `pnpm update posthog-js` in
    `frontend/`, leaving `frontend/pnpm-lock.yaml` for the same clean-tree commit
-   below. If the project has analytics,
-   also reconcile its configuration first: remove any `posthog_host_env_var` option
+   below. If the project has analytics installed or is adding it in this run
+   (directly or as a dependency of another added module), also reconcile its
+   configuration first: remove any `posthog_host_env_var` option
    from `quickscale.yml` wherever present (the retired key refuses validation even
    when analytics is disabled), set `modules.analytics.posthog_host` when analytics
    is enabled, and adopt the `posthog-csp-from-configured-host` contract step's
@@ -525,7 +526,9 @@ On a branch of the project:
 1. `quickscale update` (module code). With no embedded modules, plain
    `quickscale apply` records module-independent steps such as the SDK refresh —
    no module needs adding for that. Or add the module to `quickscale.yml` and run
-   `quickscale apply` (new module).
+   `quickscale apply` (new module; for a first Analytics install, step 0's edits
+   for an installed-or-added Analytics come before this apply, so the unchanged
+   frontend does not fail the installed module's steps).
 2. `quickscale manage migrate`.
 3. Run the project's tests; check the modules' pages and routes resolve through Django templates
    (there are no client-side module files to look for).
@@ -776,8 +779,9 @@ Phase 7 — Close
 ```
 [ ] Branch created
 [ ] `posthog-js` SDK refresh adopted (raised floor and updated lockfile)
-[ ] Analytics cutover adopted where present (`posthog_host` required when enabled,
-    settings composition, browser reader and companion declaration)
+[ ] Analytics cutover adopted where Analytics is installed or being added
+    (`posthog_host` required when enabled, settings composition, browser reader
+    and companion declaration, before apply for a first install)
 [ ] Every other applicable non-deferable prerequisite satisfied (for the migrated
     sites: the `.dockerignore` removal-recovery exclusion); embedded-module
     targets verify after the pull
