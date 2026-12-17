@@ -56,6 +56,11 @@ from typing import Any
 
 import yaml
 
+try:
+    from _contract_step_zones_loader import _loader_step_dict
+except ModuleNotFoundError:  # ``python -m scripts.contract_step_zones``
+    from scripts._contract_step_zones_loader import _loader_step_dict
+
 from quickscale_core.manifest.loader_errors import ManifestError
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -687,69 +692,6 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-_TARGET_SCALAR_FIELDS = (
-    "contains",
-    "sha256",
-    "logging_handlers_require_filter",
-    "manifest_enabled_setting",
-    "manifest_dependency",
-    "python_ast_contains",
-    "toml_dependency",
-    "toml_lockstep_dependency",
-    "yaml_path",
-    "yaml_equals",
-)
-
-
-def _loader_content_check(check: Any) -> dict[str, Any] | None:
-    """Return one loader content check as the raw target mapping classification reads."""
-    if check is None:
-        return None
-    targets: list[dict[str, Any]] = []
-    for target in check.targets:
-        entry: dict[str, Any] = {"path": target.path}
-        if target.contains_any is not None:
-            entry["contains_any"] = list(target.contains_any)
-        for field in _TARGET_SCALAR_FIELDS:
-            value = getattr(target, field, None)
-            if value is not None:
-                entry[field] = value
-        if target.optional:
-            entry["optional"] = True
-        targets.append(entry)
-    result: dict[str, Any] = {}
-    if targets:
-        result["targets"] = targets
-    if check.requires_modules:
-        result["requires_modules"] = list(check.requires_modules)
-    return result
-
-
-def _loader_step_dict(step: Any) -> dict[str, Any]:
-    """
-    Return one loader step as a raw step mapping for classification.
-
-    Supersession travels as the loader's resolved ``supersedes_version_keys``
-    so classification never re-resolves authored spellings itself.
-    """
-    entry: dict[str, Any] = {
-        "id": step.id,
-        "class": step.step_class,
-        "minimum": step.minimum,
-        "title": step.title,
-        "adoption_steps": list(step.manual_adoption_steps),
-    }
-    check = _loader_content_check(step.content_check)
-    if check is not None:
-        entry["content_check"] = check
-    if step.package_minimum:
-        entry["package_minimum"] = step.package_minimum
-    supersedes = step.supersedes_version_keys or step.supersedes
-    if supersedes:
-        entry["supersedes"] = list(supersedes)
-    return entry
-
-
 def classify_vintage(vintage: Any) -> ZoneReport:
     """
     Classify every active step of one loader-parsed declaration.
@@ -777,6 +719,32 @@ def classify_vintage(vintage: Any) -> ZoneReport:
     return _zone_report(entries, floor, excluded_keys, entry_keys)
 
 
+def _validate_raw_check_keys(contract_path: Path) -> None:
+    """
+    Refuse raw content-check keys outside the zone vocabulary.
+
+    The shared loader tolerates keys it does not read (legacy inline
+    declarations parse as they always have), but this report has always
+    refused a malformed check at its own boundary, so the raw sources are
+    validated here before classification reads loader-parsed steps.
+    """
+    payload = yaml.safe_load(contract_path.read_text(encoding="utf-8"))
+    sources = [payload]
+    if isinstance(payload, dict) and "steps" not in payload:
+        releases = contract_path.parent / "contract_steps"
+        if releases.is_dir():
+            sources.extend(
+                yaml.safe_load(release.read_text(encoding="utf-8"))
+                for release in sorted(releases.glob("*.yml"))
+            )
+    for source in sources:
+        if not isinstance(source, dict):
+            continue
+        for step in source.get("steps") or []:
+            if isinstance(step, dict) and isinstance(step.get("id"), str):
+                _step_targets(step, step["id"])
+
+
 def main(argv: list[str] | None = None) -> int:
     """Print the ownership-zone classification for one declaration."""
     args = _parse_args(argv)
@@ -785,6 +753,7 @@ def main(argv: list[str] | None = None) -> int:
         from quickscale_core.manifest.loader import load_project_contract_vintage
 
         vintage = load_project_contract_vintage(contract_path)
+        _validate_raw_check_keys(contract_path)
         report = classify_vintage(vintage)
     except (OSError, ValueError, yaml.YAMLError, ManifestError) as error:
         lines = [line.strip() for line in str(error).splitlines() if line.strip()]

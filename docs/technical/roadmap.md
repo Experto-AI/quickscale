@@ -746,9 +746,10 @@ against its integration branch and by inspecting its working tree.
   self-hosted and reverse proxies serve assets from the host itself) that refuses shapes it cannot
   map, or a second required setting; (iv) the browser side: remove `POSTHOG_DEFAULT_HOST` and
   decide how a missing host surfaces (no silent skip, consistent with the frontend rule in
-  `decisions.md`); (v) the adoption path for existing projects: a `project_contract.yml` step that
-  removes hand-written PostHog origins (experto-ai-web `settings/base.py:331-340`, bap-web's
-  `POSTHOG_CSP_ORIGINS` in `settings/base.py`), recognises both sites' server JSON block and
+  `decisions.md`); (v) the adoption path for existing projects: a step in the shipping release
+  file (`contract_steps/0.91.0.yml`) that removes hand-written PostHog origins (experto-ai-web
+  `settings/base.py:331-340`, bap-web's `POSTHOG_CSP_ORIGINS` in `settings/base.py`), recognises
+  both sites' server JSON block and
   `analytics.ts`, and drops the retired option, plus the CLI finalize text; (vi) the documented wildcard against
   exact derived origins (the wildcard covers both clouds but not self-hosting or a proxy); (vii)
   one browser config source, server JSON or build-time `VITE_*`; (viii) whether the remaining SDK conformance
@@ -758,7 +759,7 @@ against its integration branch and by inspecting its working tree.
   **Files** (starting points) `quickscale_core/src/quickscale_core/generator/templates/project_name/settings/base.py.j2`,
   `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/src/analytics.ts`,
   `quickscale_modules/analytics/module.yml`, `quickscale_modules/analytics/src/quickscale_modules_analytics/{_settings,checks,services}.py`,
-  `quickscale_cli/src/quickscale_cli/commands/_finalize.py`, `quickscale_core/src/quickscale_core/data/project_contract.yml`.
+  `quickscale_cli/src/quickscale_cli/commands/_finalize.py`, `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml`.
   **Acceptance** Changing only the configured host (US, EU or self-hosted) changes the served CSP
   header and the browser config, with no code edit. With analytics live, a blank or unmappable host
   fails startup. No US default remains in the module manifest, runtime, generated frontend or CLI

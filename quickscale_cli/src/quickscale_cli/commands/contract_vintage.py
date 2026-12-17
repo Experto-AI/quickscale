@@ -1,8 +1,9 @@
 """Shared project-contract vintage checks for CLI command boundaries.
 
-The packaged ``quickscale_core`` declaration (``data/project_contract.yml``)
-carries generated-project contract changes once instead of copying adoption
-prose into every module manifest.  The project-level steps and the remaining
+The packaged ``quickscale_core`` declaration (the ``data/project_contract.yml``
+index plus its ``data/contract_steps/<release>.yml`` release files) carries
+generated-project contract changes once instead of copying adoption prose into
+every module manifest.  The project-level steps and the remaining
 module-specific vintages are enforced together here.
 
 Every declared step carries an ``id`` — the loader refuses a

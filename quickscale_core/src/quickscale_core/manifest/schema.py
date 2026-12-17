@@ -389,7 +389,8 @@ class ProjectContractVintage:
     """The generated-project contract vintage declaration.
 
     Declares each template contract change once, with its adoption steps.
-    Loaded from the packaged ``data/project_contract.yml``.
+    Loaded from the packaged declaration index ``data/project_contract.yml``
+    and its ``data/contract_steps/<release>.yml`` release files.
 
     Attributes:
         steps: Ordered declared contract steps.

@@ -780,6 +780,19 @@ def test_cli_subprocess_reports_and_refuses_malformed_input(tmp_path: Path) -> N
     assert "Traceback" not in refused.stderr
 
 
+def test_module_invocation_parses_arguments() -> None:
+    """``python -m scripts.contract_step_zones`` works from the repo root."""
+    result = subprocess.run(
+        [sys.executable, "-m", "scripts.contract_step_zones", "--help"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "ownership zone" in result.stdout
+
+
 @pytest.mark.parametrize(
     "text",
     [

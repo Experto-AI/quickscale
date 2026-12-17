@@ -443,13 +443,38 @@ def _declared_step_bodies(content: str, label: str) -> dict[str, DeclaredStep]:
     return declared
 
 
+def _validate_release_file_minimums(
+    path: str, bodies: dict[str, DeclaredStep], label_suffix: str
+) -> None:
+    """
+    Fail a split-layout step whose minimum names a different release file.
+
+    The packaged loader refuses the whole declaration when a step's
+    ``minimum`` differs from its release file, so the gate must not credit
+    such a step as a declaration change's new step. The inline index
+    carries no release filename and is exempt.
+    """
+    if path == DECLARATION_PATH:
+        return
+    release = Path(path).stem
+    for step_id, step in bodies.items():
+        minimum = step.body.get("minimum") if isinstance(step.body, dict) else None
+        if minimum != release:
+            raise VintageError(
+                f"step {step_id!r} in {path} {label_suffix} declares minimum "
+                f"{minimum!r}, not its release file {release!r}"
+            )
+
+
 def _aggregate_step_bodies(
     contents: list[tuple[str, str]], label_suffix: str
 ) -> dict[str, DeclaredStep]:
     """Merge step bodies across declaration sources, failing on a duplicate id."""
     declared: dict[str, DeclaredStep] = {}
     for path, content in contents:
-        for step_id, step in _declared_step_bodies(content, f"{path} {label_suffix}").items():
+        bodies = _declared_step_bodies(content, f"{path} {label_suffix}")
+        _validate_release_file_minimums(path, bodies, label_suffix)
+        for step_id, step in bodies.items():
             if step_id in declared:
                 raise VintageError(
                     f"step id {step_id!r} is declared twice in the {DECLARATION_PATH} "
@@ -463,7 +488,12 @@ def _aggregate_step_ids(contents: list[tuple[str, str]], label_suffix: str) -> s
     """Merge step ids across declaration sources, failing on a duplicate id."""
     step_ids: set[str] = set()
     for path, content in contents:
-        ids = _declared_step_ids(content, f"{path} {label_suffix}")
+        if path == DECLARATION_PATH:
+            ids = _declared_step_ids(content, f"{path} {label_suffix}")
+        else:
+            bodies = _declared_step_bodies(content, f"{path} {label_suffix}")
+            _validate_release_file_minimums(path, bodies, label_suffix)
+            ids = set(bodies)
         overlap = step_ids & ids
         if overlap:
             duplicate = sorted(overlap)[0]

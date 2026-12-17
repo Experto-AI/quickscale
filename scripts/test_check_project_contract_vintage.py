@@ -4678,6 +4678,99 @@ def test_merge_resolution_release_file_rewrite_fails(
     assert "changed its class, check, targets, or optionality" in result.stderr
 
 
+#: A release file named for a different release than its steps declare.
+_WRONG_RELEASE = "quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml"
+
+
+def test_release_file_step_in_wrong_release_file_fails(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """A step whose minimum names another release is not credited as declared."""
+    repo, base = split_identity_repository
+    _commit(
+        repo,
+        "change a template and add a step to the wrong release file",
+        {
+            SETTINGS_TEMPLATE: "changed\n",
+            _WRONG_RELEASE: "steps:\n" + _split_step(_IDENTITY_NEW_STEP),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 2
+    assert "declares minimum" in result.stderr
+    assert "0.91.0" in result.stderr
+
+
+def test_staged_release_file_step_in_wrong_release_file_fails(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """The staged path refuses a step filed under the wrong release."""
+    repo, _ = split_identity_repository
+    _stage(repo, {_WRONG_RELEASE: "steps:\n" + _split_step(_IDENTITY_NEW_STEP)})
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 2
+    assert "declares minimum" in result.stderr
+    assert "0.91.0" in result.stderr
+
+
+def test_merge_resolution_release_file_step_in_wrong_release_file_fails(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """A merge resolution filing a step under the wrong release fails closed."""
+    repo, base = split_identity_repository
+    _git(repo, "checkout", "-q", "-b", "feature")
+    _commit(
+        repo,
+        "feature edits the release-file prose",
+        _split_declaration_files(
+            _IDENTITY_STEP.replace(
+                "    title: Adopt the existing change\n",
+                "    prose_only: true\n    title: Adopt the feature wording\n",
+            )
+        ),
+    )
+    _git(repo, "checkout", "-q", "-")
+    main_prose = _IDENTITY_STEP.replace(
+        "    title: Adopt the existing change\n",
+        "    prose_only: true\n    title: Adopt the main wording\n",
+    )
+    _commit(repo, "main edits the release-file prose", _split_declaration_files(main_prose))
+    conflict = subprocess.run(
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={_empty_hooks(repo)}",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "feature",
+        ],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert conflict.returncode != 0, "the branches must conflict for a resolution"
+    (repo / DECLARATION_RELEASE).write_text("steps:\n" + _split_step(main_prose), encoding="utf-8")
+    (repo / _WRONG_RELEASE).parent.mkdir(parents=True, exist_ok=True)
+    (repo / _WRONG_RELEASE).write_text(
+        "steps:\n" + _split_step(_IDENTITY_NEW_STEP), encoding="utf-8"
+    )
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "merge with a step in the wrong release file")
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 2
+    assert "declares minimum" in result.stderr
+    assert "0.91.0" in result.stderr
+
+
 def test_configured_pre_commit_runner_rejects_release_file_rewrite(
     split_identity_repository: tuple[Path, str],
 ) -> None:
