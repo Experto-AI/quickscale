@@ -771,12 +771,18 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The coverage policy reports `_purge_authority_events.py`, `_purge_authority_files.py` and `_purge_authority_journal.py` below the per-file floor; the same percentages are present on `v91`. (found in QST7)
 - The module-seal check reports backups, billing, crm, forms and orgs stale against the `0.90.0` tags; the module trees and split inputs are identical on `v91`. (found in QST7)
 - Rerun one migrated-site fixture update against the published 0.91 seals on the canonical remote once the v0.91 publication pushes them; SA573 proves delivery from a locally sealed candidate only. (found in SA573)
-- Both migrated sites still owe manual adoption of the four current prerequisites
-  `merged-ignore-and-redaction-resolution`, `posthog-frontend-sdk-refresh-2026-12`,
-  `posthog-csp-from-configured-host` and `posthog-personless-anonymous-captures`; a plain
-  update requires the applicable user-owned witnesses first (embedded-module witnesses
-  verify after the pull). The historical sealed rehearsal proved only the first two
-  outstanding under a flagged run, which did not block that delivery. (found in SA573)
+- Both migrated sites still owe manual adoption of the three current manual prerequisites
+  `merged-ignore-and-redaction-resolution`, `posthog-frontend-sdk-refresh-2026-12` and
+  `posthog-csp-from-configured-host`; a plain update requires their applicable user-owned
+  witnesses first (embedded-module witnesses verify after the pull). The browser guidance
+  in the informational `posthog-personless-anonymous-captures` step is separate unchecked
+  adoption work: update records that step without a file witness, so its recording is not
+  proof the reader and declaration were adopted. The historical sealed rehearsal proved
+  only the first two outstanding under a flagged run, which did not block that delivery.
+  (found in SA573)
+- The theme analytics test mocks `posthog-js` and pins init arguments; no automated
+  control observes real-SDK `$pageview` emission on first load or query-only navigation.
+  (found in SA632)
 - `quickscale status` reports legacy-config version drift (the `.quickscale/config.yml` mirror at the old module version vs `state.yml`) after a sealed update until the legacy mirror is refreshed, and superseded wheels stay tracked in `.quickscale/wheels` after a repin. (found in SA573)
 - The generated core E2E harness failed once on a JavaScript error at `/accounts/login/` and passed alone on retry; the base `v91` core run passed alone. (found in QST7)
 - `quickscale update` records `informational` contract steps (here the 2026-12-09 CI action pins and
