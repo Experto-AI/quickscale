@@ -234,24 +234,26 @@ def range_base(base: str, head: str, error_cls: type[Exception]) -> str:
 
 def commit_paths(commit: str, error_cls: type[Exception]) -> tuple[str, ...]:
     """Return every path one commit changed against its parent."""
-    output = git(
-        "diff-tree",
-        "--root",
-        "--no-commit-id",
-        "--name-only",
-        "-r",
-        commit,
-        error_cls=error_cls,
+    return _paths_z(
+        git_bytes(
+            "diff-tree",
+            "--root",
+            "--no-commit-id",
+            "--name-only",
+            "-r",
+            "-z",
+            commit,
+            error_cls=error_cls,
+        )
     )
-    return _paths(output)
 
 
 def staged_paths(error_cls: type[Exception], *, no_renames: bool = False) -> tuple[str, ...]:
     """Return the index's changed paths, optionally keeping both rename sides."""
-    args = ["diff", "--cached", "--name-only"]
+    args = ["diff", "--cached", "--name-only", "-z"]
     if no_renames:
         args.append("--no-renames")
-    return _paths(git(*args, error_cls=error_cls))
+    return _paths_z(git_bytes(*args, error_cls=error_cls))
 
 
 def range_paths(base: str, head: str, error_cls: type[Exception]) -> tuple[str, ...]:

@@ -6,6 +6,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import contract_step_zones as zones
@@ -46,6 +47,17 @@ def _step(
 def _declaration(steps: list[dict[str, Any]], floor: str = "0.90.0") -> dict[str, Any]:
     """Return a synthetic contract declaration around the given steps."""
     return {"direct_upgrade_floor": floor, "steps": steps}
+
+
+def _shipped_declaration() -> dict[str, Any]:
+    """Return the shipped declaration as loader-derived step mappings."""
+    from quickscale_core.manifest.loader import load_project_contract_vintage
+
+    vintage = load_project_contract_vintage(REAL_CONTRACT)
+    return {
+        "direct_upgrade_floor": vintage.direct_upgrade_floor,
+        "steps": [zones._loader_step_dict(step) for step in vintage.steps],
+    }
 
 
 def _by_id(report: zones.ZoneReport) -> dict[str, zones.StepZone]:
@@ -443,6 +455,288 @@ def test_main_prints_text_and_json_reports(tmp_path: Path, capsys: Any) -> None:
     assert payload["policy_targets"][0]["path"] == "templates/base.html"
 
 
+def test_main_classifies_a_split_layout_declaration(tmp_path: Path, capsys: Any) -> None:
+    """The CLI aggregates contract_steps release files behind the index."""
+    contract = tmp_path / "project_contract.yml"
+    contract.write_text(yaml.safe_dump({"direct_upgrade_floor": "0.90.0"}), encoding="utf-8")
+    steps_dir = contract.parent / "contract_steps"
+    steps_dir.mkdir()
+    (steps_dir / "0.90.0.yml").write_text(
+        yaml.safe_dump(
+            {
+                "steps": [
+                    {**_step("package-step", "package"), "order": 0},
+                    {
+                        **_step(
+                            "policy-step",
+                            "manual",
+                            {"path": "templates/base.html", "contains": "policy"},
+                        ),
+                        "order": 1,
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert zones.main(["--contract", str(contract)]) == 0
+    text = capsys.readouterr().out
+    assert "declared steps: 2" in text
+    assert "package: 1" in text
+    assert "project-owned: 1" in text
+
+
+def test_classify_resolves_version_keyed_supersedes() -> None:
+    """A supersedes entry may name its target by bare id or version key."""
+    report = zones.classify_steps(
+        _declaration(
+            [
+                _step("alpha-step", "informational", minimum="0.89.0"),
+                _step("beta-step", "informational", minimum="0.90.0"),
+                _step(
+                    "gamma-step",
+                    "informational",
+                    minimum="0.91.0",
+                    supersedes=["alpha-step", "0.90.0/beta-step"],
+                ),
+            ],
+            floor="0.89.0",
+        )
+    )
+
+    assert report.declared_count == 3
+    assert report.superseded_count == 2
+    assert [step.step_id for step in report.steps] == ["gamma-step"]
+
+
+def test_classify_rejects_unknown_check_keys() -> None:
+    """The raw classifier still refuses a check carrying an unknown mode key."""
+    with pytest.raises(ValueError, match="malformed content check"):
+        zones.classify_steps(
+            _declaration(
+                [
+                    _step(
+                        "extra-key-step",
+                        "manual",
+                        {"path": "README.md", "contains": "policy", "bogus_mode": "x"},
+                    )
+                ]
+            )
+        )
+
+
+def test_classify_exact_version_key_wins_over_bare_id_spelling() -> None:
+    """An entry matching a version key resolves there, never to a same-spelled id."""
+    report = zones.classify_steps(
+        _declaration(
+            [
+                _step("beta-step", "informational", minimum="0.90.0"),
+                _step(
+                    "0.90.0/beta-step",
+                    "informational",
+                    minimum="0.91.0",
+                    supersedes=["0.90.0/beta-step"],
+                ),
+            ],
+            floor="0.90.0",
+        )
+    )
+
+    assert report.superseded_count == 1
+    assert [step.step_id for step in report.steps] == ["0.90.0/beta-step"]
+
+
+def test_classify_leading_zero_minimum_version_key_resolves() -> None:
+    """Authored minimum spelling is kept when resolving version keys."""
+    report = zones.classify_steps(
+        _declaration(
+            [
+                _step("beta-step", "informational", minimum="0.090.0"),
+                _step(
+                    "gamma-step",
+                    "informational",
+                    minimum="0.91.0",
+                    supersedes=["0.090.0/beta-step"],
+                ),
+            ],
+            floor="0.90.0",
+        )
+    )
+
+    assert report.superseded_count == 1
+    assert [step.step_id for step in report.steps] == ["gamma-step"]
+
+
+def test_main_inline_leading_zero_minimum_reports_superseded_only(
+    tmp_path: Path, capsys: Any
+) -> None:
+    """The CLI accepts a legacy inline step whose minimum keeps a leading zero."""
+    contract = tmp_path / "project_contract.yml"
+    contract.write_text(
+        yaml.safe_dump(
+            _declaration(
+                [
+                    _step("beta-step", "informational", minimum="0.090.0"),
+                    _step(
+                        "gamma-step",
+                        "informational",
+                        minimum="0.91.0",
+                        supersedes=["beta-step"],
+                    ),
+                ],
+                floor="0.90.0",
+            )
+        ),
+        encoding="utf-8",
+    )
+
+    assert zones.main(["--contract", str(contract)]) == 0
+    text = capsys.readouterr().out
+    assert "Active steps: 1" in text
+    assert "gamma-step" in text
+
+
+def test_main_classifies_split_supersedes_by_version_key(tmp_path: Path, capsys: Any) -> None:
+    """The CLI accepts the loader's version-keyed supersedes fixture shape."""
+    contract = tmp_path / "project_contract.yml"
+    contract.write_text(yaml.safe_dump({"direct_upgrade_floor": "0.89.0"}), encoding="utf-8")
+    steps_dir = contract.parent / "contract_steps"
+    steps_dir.mkdir()
+    fixtures = {
+        "0.89.0": {
+            "steps": [{**_step("alpha-step", "informational", minimum="0.89.0"), "order": 0}]
+        },
+        "0.90.0": {
+            "steps": [{**_step("beta-step", "informational", minimum="0.90.0"), "order": 1}]
+        },
+        "0.91.0": {
+            "steps": [
+                {
+                    **_step(
+                        "gamma-step",
+                        "informational",
+                        minimum="0.91.0",
+                        supersedes=["alpha-step", "0.90.0/beta-step"],
+                    ),
+                    "order": 2,
+                }
+            ]
+        },
+    }
+    for release, payload in fixtures.items():
+        (steps_dir / f"{release}.yml").write_text(yaml.safe_dump(payload), encoding="utf-8")
+
+    assert zones.main(["--contract", str(contract)]) == 0
+    text = capsys.readouterr().out
+    assert "declared steps: 3" in text
+    assert "Active steps: 1" in text
+    assert "gamma-step" in text
+
+
+def test_classify_vintage_refuses_a_blank_version_key() -> None:
+    """A loader step without its version key fails instead of fabricating one."""
+    step = SimpleNamespace(
+        id="beta-step",
+        minimum="0.90.0",
+        title="beta-step",
+        step_class="informational",
+        manual_adoption_steps=["Adopt."],
+        content_check=None,
+        package_minimum=None,
+        supersedes=(),
+        supersedes_version_keys=(),
+        version_key="",
+    )
+    vintage = SimpleNamespace(direct_upgrade_floor="0.90.0", steps=[step])
+
+    with pytest.raises(ValueError, match="carries no version_key"):
+        zones.classify_vintage(vintage)
+
+
+def test_classify_vintage_never_reresolves_supersession(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The loader-backed path retires by loaded keys without re-resolving."""
+    from quickscale_core.manifest.loader import load_project_contract_vintage
+
+    contract = tmp_path / "project_contract.yml"
+    contract.write_text(yaml.safe_dump({"direct_upgrade_floor": "0.89.0"}), encoding="utf-8")
+    steps_dir = contract.parent / "contract_steps"
+    steps_dir.mkdir()
+    fixtures = {
+        "0.89.0": {
+            "steps": [{**_step("alpha-step", "informational", minimum="0.89.0"), "order": 0}]
+        },
+        "0.90.0": {
+            "steps": [{**_step("beta-step", "informational", minimum="0.90.0"), "order": 1}]
+        },
+        "0.91.0": {
+            "steps": [
+                {
+                    **_step(
+                        "gamma-step",
+                        "informational",
+                        minimum="0.91.0",
+                        supersedes=["alpha-step", "0.90.0/beta-step"],
+                    ),
+                    "order": 2,
+                }
+            ]
+        },
+    }
+    for release, payload in fixtures.items():
+        (steps_dir / f"{release}.yml").write_text(yaml.safe_dump(payload), encoding="utf-8")
+
+    def forbidden_resolver(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("loader-backed classification must not re-resolve supersession")
+
+    monkeypatch.setattr(zones, "_resolve_superseded_entry", forbidden_resolver)
+    report = zones.classify_vintage(load_project_contract_vintage(contract))
+
+    assert report.declared_count == 3
+    assert report.superseded_count == 2
+    assert [step.step_id for step in report.steps] == ["gamma-step"]
+
+
+def test_main_exact_version_key_wins_over_same_spelled_id(tmp_path: Path, capsys: Any) -> None:
+    """Loader-resolved supersession keeps a same-spelled legacy id active."""
+    contract = tmp_path / "project_contract.yml"
+    contract.write_text(yaml.safe_dump({"direct_upgrade_floor": "0.90.0"}), encoding="utf-8")
+    steps_dir = contract.parent / "contract_steps"
+    steps_dir.mkdir()
+    (steps_dir / "0.90.0.yml").write_text(
+        yaml.safe_dump(
+            {"steps": [{**_step("beta-step", "informational", minimum="0.90.0"), "order": 0}]}
+        ),
+        encoding="utf-8",
+    )
+    (steps_dir / "0.91.0.yml").write_text(
+        yaml.safe_dump(
+            {
+                "steps": [
+                    {
+                        **_step(
+                            "0.90.0/beta-step",
+                            "informational",
+                            minimum="0.91.0",
+                            supersedes=["0.90.0/beta-step"],
+                        ),
+                        "order": 1,
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert zones.main(["--contract", str(contract)]) == 0
+    text = capsys.readouterr().out
+    assert "declared steps: 2" in text
+    assert "Active steps: 1" in text
+    assert "0.90.0/beta-step" in text
+
+
 def test_main_missing_contract_exits_two_without_traceback(tmp_path: Path, capsys: Any) -> None:
     """An unreadable declaration is a one-line ERROR with exit 2."""
     exit_code = zones.main(["--contract", str(tmp_path / "missing.yml")])
@@ -486,6 +780,19 @@ def test_cli_subprocess_reports_and_refuses_malformed_input(tmp_path: Path) -> N
     assert "Traceback" not in refused.stderr
 
 
+def test_module_invocation_parses_arguments() -> None:
+    """``python -m scripts.contract_step_zones`` works from the repo root."""
+    result = subprocess.run(
+        [sys.executable, "-m", "scripts.contract_step_zones", "--help"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "ownership zone" in result.stdout
+
+
 @pytest.mark.parametrize(
     "text",
     [
@@ -511,6 +818,14 @@ def test_cli_subprocess_reports_and_refuses_malformed_input(tmp_path: Path) -> N
             "    title: self-step\n"
             '    adoption_steps: ["Adopt."]\n'
             "    supersedes: self-step\n"
+        ),
+        (
+            'direct_upgrade_floor: "0.90.0"\nsteps:\n'
+            "  - id: no-check-step\n"
+            "    class: manual\n"
+            '    minimum: "0.90.0"\n'
+            "    title: no-check-step\n"
+            '    adoption_steps: ["Adopt."]\n'
         ),
         (
             'direct_upgrade_floor: "0.90.0"\nsteps:\n'
@@ -552,7 +867,7 @@ def test_main_malformed_declarations_exit_two_with_one_error_line(
 
 def test_shipped_declaration_classifies_with_consistent_totals() -> None:
     """The shipped declaration classifies every active step exactly once."""
-    report = zones.classify_steps(yaml.safe_load(REAL_CONTRACT.read_text(encoding="utf-8")))
+    report = zones.classify_steps(_shipped_declaration())
 
     zoned = sum(report.zone_counts().values())
     assert zoned + len(report.informational_ids()) == len(report.steps)
@@ -572,7 +887,7 @@ def test_shipped_declaration_classifies_with_consistent_totals() -> None:
     # Shipped controls, located by their checks rather than by naming the
     # steps: a kit tag invocation is a package API seam, while checks
     # outside a region's markers stay in the policy inventory.
-    declared = yaml.safe_load(REAL_CONTRACT.read_text(encoding="utf-8"))
+    declared = _shipped_declaration()
 
     def shipped_step_with(fragment: str) -> str:
         """Return the shipped step id whose check targets carry a fragment."""

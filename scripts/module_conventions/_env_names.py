@@ -26,7 +26,8 @@ time (an f-string suffix built from a module name, e.g. the shared
 module-family allowance below.  The product-variable namespace comes from
 actual reads plus module-level ``*_ENV``/``*_NAME`` constants and manifest
 ``_env_var`` defaults, so a placeholder token is not a product name.  Adoption
-text in ``project_contract.yml`` names retired variables on purpose, and the
+text in ``project_contract.yml`` and its ``data/contract_steps/*.yml`` release
+files names retired variables on purpose, and the
 bundled ``data/manifests/*/module.yml`` copies carry each module's
 ``retired_settings`` refusal text, so both are exempt from the non-Python
 retired-name scan.
@@ -409,7 +410,10 @@ def _shipped_file_violations(
             unparsable="unparsable module source",
         )
     violations: list[str] = []
-    if not relative.endswith(("project_contract.yml", "module.yml")):
+    is_contract_declaration = relative.endswith(("project_contract.yml", "module.yml")) or (
+        "/contract_steps/" in relative and relative.endswith(".yml")
+    )
+    if not is_contract_declaration:
         violations.extend(_shipped_text_violations(label, relative, text, module, rules))
     violations.extend(_internal_token_violations(label, relative, text))
     return violations

@@ -48,13 +48,14 @@ lives in the module `pyproject.toml` — so the core-compatibility gate covers t
 
 `contract_vintage.minimum` is **not** a lockstep field. It is the adoption boundary for
 module-specific contracts; leave it alone, and give a genuinely new manual adoption step its own
-id instead. Contract changes are declared once in
-`quickscale_core/src/quickscale_core/data/project_contract.yml`: every change to a
-template the generator emits, every generator change that alters the emitted file set — the gate
-derives its watched set from the generator's emission mapping and evaluates a generator-touching
-revision with its own code — every change to a public module of `quickscale_core.runtime`, and,
-from the `runtime_adoption_since` boundary, every change under a shipped module's `src/` runtime
-tree must add its adoption step there under a new step id in the same commit; a private runtime
+id instead. Contract changes are declared once in the shipping release's file,
+`quickscale_core/src/quickscale_core/data/contract_steps/<major.minor.patch>.yml` (the
+`project_contract.yml` beside it stays the index): every change to a template the generator
+emits, every generator change that alters the emitted file set — the gate derives its watched
+set from the generator's emission mapping and evaluates a generator-touching revision with
+its own code — every change to a public module of `quickscale_core.runtime`, and, from the
+`runtime_adoption_since` boundary, every change under a shipped module's `src/` runtime tree
+must add its adoption step in that release file under a new step id in the same commit; a private runtime
 module is an internal refactor and stays outside the rule. The runtime watch applies from the
 commit that introduces the declaration's `runtime_watch_since` boundary onward, so historical
 runtime changes in a release range stay exempt. A comment- or docstring-only Python edit changes no
@@ -68,8 +69,9 @@ text changes needs a new id in the same manifest. An existing project step's cla
 check (including every target and its optionality), package minimum, or lockstep witness minimum
 release threshold is its evidence: changing one under the same id must reissue the step, while a
 prose-only edit keeps its id only with an explicit `prose_only: true` marker. That identity rule applies from the declaration's
-`step_identity_since` boundary onward. A new id must be unused by every other
-declaration; adopted ids share one namespace in applied state. The contract-vintage gate in the
+`step_identity_since` boundary onward. A step's identity is `<release>/<name>`, unique in its
+release file; a new legacy id must stay unused elsewhere while legacy ids remain readable
+aliases, or an adopted project could pass a different step. The contract-vintage gate in the
 static lane fails when any does not. A changed contract gets a new id so already-adopted projects are flagged again. Existing-project `update`, `apply`, and Railway deploy enforce the project-level steps
 and the module declarations before mutation; `apply` and `update` record every step they can prove
 (verified manual targets, informational steps, pin-proven package steps, and the managed/region

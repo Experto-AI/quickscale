@@ -670,7 +670,7 @@ alias.
 
 **Why:** Django's connection carries the active transaction and the current-organization setting that RLS policies read. A separate connection has neither: under the restricted runtime role its tenant queries lose their organization scope, and under a role that bypasses RLS they reach every tenant's rows.
 
-**Exceptions:** operations tooling that needs its own connection, database or role — currently core's `dr_engine` and the generated `predeploy.sh` — and tests that need a separate role or session.
+**Exceptions:** operations tooling that needs its own connection, database or role — currently core's `dr_engine` and the generated `predeploy.sh` — and tests that need a separate role or session. One named direct session remains in `dr_engine`: `_catalog_boundary._lease_reaches_same_catalog` opens a bounded autocommit, read-only session from the candidate catalog settings only to prove that an alias endpoint reaches the catalog whose maintenance lease is already held — it matches the held backend pid, advisory-lock key and private session marker in `pg_locks`/`pg_stat_activity` and fails closed (no lease reuse) on any error, within an enforced 10-second client-side deadline. the backups persistence provider's `owner_point_is_live` opens a bounded autocommit, read-only session (a 10-second client-side deadline) from the resolved source settings only to prove, under the held source lease, that the matching snapshot and its dump (or artifact and its linked snapshot) are still live in the owning catalog before a cross-catalog restore materializes shared storage; it fails closed on any error.
 
 ---
 
@@ -880,6 +880,12 @@ Rules and inventory: [generated_file_ownership.md](generated_file_ownership.md#r
 - ❌ No new `manual` step carries QuickScale policy in a project-owned file, and none text-checks embedded module source; existing manual steps stay declared until a successor recasts them at their seam, and `scripts/contract_step_zones.py` lists each active step's zone and, for policy targets, the seam that would retire the check.
 - ✅ Embedded module trees are QuickScale-owned copies that reach a project through `quickscale update`; a real local edit is upstreamed with `quickscale push --module` or re-expressed in project-owned code, never kept divergent ([project_migration_procedure.md §1. Binding rules](project_migration_procedure.md#1-binding-rules)).
 - ✅ Theme scaffolding is project-owned (§[Module & Theme Architecture](#module-theme-architecture), Themes — generator templates); anything QuickScale needs from it ships as a hash-tracked managed seam file (for example `frontend/src/quickscaleRoutes.ts`), and a manual theme adoption step checks only the seam it wires.
+
+---
+
+### Contract Step Identity {#contract-step-identity}
+
+**Decision (2026-12-16):** A generated-project contract step is identified by the QuickScale release that ships it: `<release>/<name>`, unique inside that release's append-only file under `data/contract_steps/`. The `project_contract.yml` index at the same path keeps only the direct-upgrade floor, the `*_since` rule boundaries and the `railway` service settings. Each step keeps its legacy `id:` as its name in this layout and declares a global `order` that preserves the loaded order; recorded legacy ids in applied state stay readable as aliases and are never rewritten. A semantic change to an adopted step's check, targets or class still needs a new step (the retained vintage gate's identity rule), and a prose-only edit still needs its reviewed marker; this decision replaces the roadmap's earlier new-global-id identity row and narrows the direct-upgrade floor's "keep historical adoption evidence" to readable legacy ids. Module `contract_vintage` blocks keep their manifest-declared legacy ids until their folding slice lands. Bare legacy names stay globally unique across release files until the history-walking gate is replaced: reusing a name in another release is refused even though its version key would differ.
 
 ---
 

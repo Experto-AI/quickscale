@@ -11,6 +11,7 @@ module.
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -96,8 +97,8 @@ def _commit_paths(commit: str) -> tuple[str, ...]:
 
 
 def _path_exists_at(commit: str, path: str) -> bool:
-    output = _git("ls-tree", "--name-only", commit, "--", path)
-    return path in output.splitlines()
+    output = _git_bytes("ls-tree", "-z", "--name-only", commit, "--", path)
+    return path in os.fsdecode(output).split("\0")
 
 
 def _path_exists_in_index(path: str) -> bool:
@@ -111,6 +112,14 @@ def _path_exists_in_index(path: str) -> bool:
     return result.returncode == 0
 
 
+def _git_text(*args: str) -> str:
+    """Run one Git command and decode its output as UTF-8 text."""
+    try:
+        return _git_bytes(*args).decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise VintageError(f"git {' '.join(args)!r} returned non-UTF-8 output: {error}") from None
+
+
 def _file_at_commit(commit: str, path: str) -> str:
     # Memoized: each miss runs two git subprocesses, and the manifest
     # walkers ask for the same revisions from several roots.
@@ -120,7 +129,7 @@ def _file_at_commit(commit: str, path: str) -> str:
         if not _path_exists_at(commit, path):
             cached = ""
         else:
-            cached = _git("show", f"{commit}:{path}")
+            cached = _git_text("show", f"{commit}:{path}")
         _FILES_AT_COMMIT[key] = cached
     return cached
 
@@ -128,7 +137,7 @@ def _file_at_commit(commit: str, path: str) -> str:
 def _file_in_index(path: str) -> str:
     if not _path_exists_in_index(path):
         return ""
-    return _git("show", f":{path}")
+    return _git_text("show", f":{path}")
 
 
 def _staged_paths() -> tuple[str, ...]:
@@ -149,8 +158,8 @@ def _first_parent(commit: str) -> str | None:
 
 def _merge_resolution_paths(commit: str) -> tuple[str, ...]:
     """Paths a merge commit changed against every parent (combined diff)."""
-    output = _git("diff-tree", "-r", "-c", "--name-only", "--no-commit-id", commit)
-    return tuple(line for line in output.splitlines() if line)
+    output = _git_bytes("diff-tree", "-r", "-c", "-z", "--name-only", "--no-commit-id", commit)
+    return tuple(line for line in os.fsdecode(output).split("\0") if line)
 
 
 def _is_ancestor(commit: str, descendant: str) -> bool:

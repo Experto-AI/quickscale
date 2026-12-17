@@ -11,9 +11,10 @@ introspection without direct backups-model ORM access.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Mapping
 from datetime import datetime
-from typing import Any, Protocol
+from inspect import Parameter, signature
+from typing import Any, Protocol, cast
 
 from quickscale_core.dr_engine.primitives import (
     BackupConfigurationError,
@@ -34,15 +35,20 @@ __all__ = [
     "create_snapshot",
     "ensure_default_policy",
     "get_backup_artifact",
+    "get_backup_artifact_by_local_path",
     "get_authoritative_snapshot_for_artifact",
     "get_backup_snapshot",
     "get_newest_live_artifact",
     "get_newest_live_snapshot",
+    "capture_rollback_pins",
     "has_any_policy",
+    "has_pending_tombstone",
+    "reapply_rollback_pins",
     "iter_expired_snapshots",
     "iter_expired_unlinked_artifacts",
     "iter_retained_snapshots",
     "load_default_policy",
+    "owner_point_is_live",
     "record_artifact_validation",
     "refresh_snapshot",
     "register_backup_persistence",
@@ -161,6 +167,18 @@ class BackupArtifactPersistence(Protocol):
 
     def get_backup_artifact(self, artifact_id: int) -> PersistedBackupArtifact: ...
 
+    def get_backup_artifact_by_local_path(
+        self, local_path: str
+    ) -> PersistedBackupArtifact | None:
+        """Return the newest artifact recorded at an exact local path.
+
+        A file-backed restore carries no artifact row, so admission uses
+        this lookup to learn whether the catalog already owns (and may
+        have retired) the exact file it is about to consume.  ``None``
+        means no catalog row claims that path.
+        """
+        ...
+
     def resolve_admin_uploaded_restore_artifact(
         self,
         checksum_sha256: str,
@@ -216,8 +234,32 @@ class BackupArtifactPersistence(Protocol):
         cutoff: datetime,
     ) -> Iterator[PersistedBackupArtifact]: ...
 
-    def get_newest_live_artifact(self) -> PersistedBackupArtifact | None:
-        """Return the newest artifact that still counts as a recovery point."""
+    def get_newest_live_artifact(
+        self,
+        artifact_predicate: Callable[[Any], bool] | None = None,
+    ) -> PersistedBackupArtifact | None:
+        """Return the newest artifact that still counts as a recovery point.
+
+        Candidates failing *artifact_predicate* are skipped, newest first.
+        """
+        ...
+
+    def owner_point_is_live(
+        self,
+        *,
+        connection_settings: Mapping[str, Any],
+        snapshot_id: str | None,
+        filename: str | None,
+        checksum_sha256: str | None,
+    ) -> bool:
+        """Return whether the matching point is live in the owning catalog.
+
+        The provider reads the owning catalog named by
+        *connection_settings* (never the local ORM connection): a
+        snapshot locator matches that snapshot and its authoritative
+        dump, an artifact locator matches filename+checksum and its
+        linked snapshot.  A retired (deleted) point returns False.
+        """
         ...
 
     # --- Snapshot operations ---
@@ -226,6 +268,34 @@ class BackupArtifactPersistence(Protocol):
         self,
         artifact: PersistedBackupArtifact,
     ) -> PersistedBackupSnapshot | None: ...
+
+    def has_pending_tombstone(self, *, since: datetime | None) -> bool:
+        """Return whether a post-*since* deletion tombstone is still pending.
+
+        Pending means the tombstone committed but storage cleanup has
+        not finished: a deleted snapshot whose dump is not yet deleted,
+        or an artifact still carrying ``storage_cleanup_pending``.  A
+        completed tombstone (cleanup finished) is not pending and does
+        not block a restore, because the archive's rewound live row
+        would only be re-examined by the next prune pass.
+        """
+        ...
+
+    def capture_rollback_pins(self) -> dict[str, tuple[datetime, str] | None]:
+        """Return every snapshot's pin state by snapshot id.
+
+        A restore replaces the catalog with capture-time rows, so pin
+        changes after the recovery point (sets and clears alike) would
+        be rewound unless the restore captures the state beforehand
+        and reapplies it afterwards.
+        """
+        ...
+
+    def reapply_rollback_pins(
+        self, pins: dict[str, tuple[datetime, str] | None]
+    ) -> None:
+        """Restore previously captured rollback pins onto present snapshots."""
+        ...
 
     def get_backup_snapshot(self, snapshot_id: str) -> PersistedBackupSnapshot: ...
 
@@ -257,8 +327,14 @@ class BackupArtifactPersistence(Protocol):
         """
         ...
 
-    def get_newest_live_snapshot(self) -> PersistedBackupSnapshot | None:
-        """Return the newest complete snapshot that counts as a recovery point."""
+    def get_newest_live_snapshot(
+        self,
+        snapshot_predicate: Callable[[Any], bool] | None = None,
+    ) -> PersistedBackupSnapshot | None:
+        """Return the newest complete snapshot that counts as a recovery point.
+
+        Candidates failing *snapshot_predicate* are skipped, newest first.
+        """
         ...
 
 
@@ -365,6 +441,27 @@ def get_backup_artifact(artifact_id: int) -> PersistedBackupArtifact:
     return _get_artifact_persistence().get_backup_artifact(artifact_id)
 
 
+def get_backup_artifact_by_local_path(
+    local_path: str,
+) -> PersistedBackupArtifact | None:
+    """Return the newest artifact recorded at an exact local path, or ``None``.
+
+    An unconfigured provider, or one predating this lookup, claims no
+    catalog row for the path, so a genuinely detached file keeps its
+    existing admission path.  A configured provider's lookup errors
+    propagate fail-closed to the caller.
+    """
+    try:
+        persistence = _get_artifact_persistence()
+    except BackupConfigurationError:
+        return None
+    lookup = getattr(persistence, "get_backup_artifact_by_local_path", None)
+    if lookup is None:
+        return None
+    artifact: PersistedBackupArtifact | None = lookup(local_path)
+    return artifact
+
+
 def create_artifact(**kwargs: Any) -> PersistedBackupArtifact:
     """Create and return a new persisted backup artifact.
 
@@ -439,9 +536,73 @@ def iter_expired_unlinked_artifacts(
     return _get_artifact_persistence().iter_expired_unlinked_artifacts(cutoff)
 
 
-def get_newest_live_artifact() -> PersistedBackupArtifact | None:
+def _provider_accepts_predicate(method: Callable[..., Any]) -> bool:
+    """Return whether one provider method can apply a candidate predicate."""
+    try:
+        parameters = signature(method).parameters.values()
+    except TypeError, ValueError:
+        return False
+    return any(
+        parameter.kind
+        in (
+            Parameter.POSITIONAL_ONLY,
+            Parameter.POSITIONAL_OR_KEYWORD,
+            Parameter.VAR_POSITIONAL,
+        )
+        for parameter in parameters
+    )
+
+
+def _call_newest_with_predicate(
+    method: Callable[..., Any],
+    predicate: Callable[[Any], bool] | None,
+) -> Any:
+    """Call one newest-live provider method without breaking older providers.
+
+    An embedded provider predating predicate filtering accepts no
+    argument; calling it with one would crash maintenance (or, called
+    without one, silently ignore the boundary the predicate enforces).
+    Refuse that mixed-version pairing with upgrade guidance instead.
+    """
+    if predicate is None:
+        return method()
+    if not _provider_accepts_predicate(method):
+        raise BackupConfigurationError(
+            "Backup maintenance refused because the embedded backups "
+            "persistence provider predates predicate-filtered newest-live "
+            "selection; update the backups module to the matching version "
+            "before running maintenance."
+        )
+    return method(predicate)
+
+
+def get_newest_live_artifact(
+    artifact_predicate: Callable[[Any], bool] | None = None,
+) -> PersistedBackupArtifact | None:
     """Return the newest artifact that still counts as a recovery point."""
-    return _get_artifact_persistence().get_newest_live_artifact()
+    provider = _get_artifact_persistence()
+    return cast(
+        "PersistedBackupArtifact | None",
+        _call_newest_with_predicate(
+            provider.get_newest_live_artifact, artifact_predicate
+        ),
+    )
+
+
+def owner_point_is_live(
+    *,
+    connection_settings: Mapping[str, Any],
+    snapshot_id: str | None,
+    filename: str | None,
+    checksum_sha256: str | None,
+) -> bool:
+    """Return whether the matching point is live in the owning catalog."""
+    return _get_artifact_persistence().owner_point_is_live(
+        connection_settings=connection_settings,
+        snapshot_id=snapshot_id,
+        filename=filename,
+        checksum_sha256=checksum_sha256,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -454,6 +615,48 @@ def get_authoritative_snapshot_for_artifact(
 ) -> PersistedBackupSnapshot | None:
     """Return the linked snapshot for a dump artifact if one exists."""
     return _get_artifact_persistence().get_authoritative_snapshot_for_artifact(artifact)
+
+
+def has_pending_tombstone(*, since: datetime | None) -> bool:
+    """Return whether a post-*since* deletion tombstone is still pending.
+
+    An unconfigured provider, or one predating this lookup, records no
+    pending tombstone, preserving the pre-guard behavior for stubbed
+    providers; the shipped provider implements the full check.
+    """
+    try:
+        persistence = _get_artifact_persistence()
+    except BackupConfigurationError:
+        return False
+    lookup = getattr(persistence, "has_pending_tombstone", None)
+    if lookup is None:
+        return False
+    result: bool = lookup(since=since)
+    return result
+
+
+def capture_rollback_pins() -> dict[str, tuple[datetime, str] | None]:
+    """Return every snapshot's pin state by snapshot id, or an empty mapping."""
+    try:
+        persistence = _get_artifact_persistence()
+    except BackupConfigurationError:
+        return {}
+    lookup = getattr(persistence, "capture_rollback_pins", None)
+    if lookup is None:
+        return {}
+    result: dict[str, tuple[datetime, str] | None] = lookup()
+    return result
+
+
+def reapply_rollback_pins(pins: dict[str, tuple[datetime, str] | None]) -> None:
+    """Reapply previously captured rollback pins through the provider."""
+    try:
+        persistence = _get_artifact_persistence()
+    except BackupConfigurationError:
+        return
+    lookup = getattr(persistence, "reapply_rollback_pins", None)
+    if lookup is not None:
+        lookup(pins)
 
 
 def get_backup_snapshot(snapshot_id: str) -> PersistedBackupSnapshot:
@@ -507,9 +710,17 @@ def iter_retained_snapshots() -> Iterator[PersistedBackupSnapshot]:
     return _get_artifact_persistence().iter_retained_snapshots()
 
 
-def get_newest_live_snapshot() -> PersistedBackupSnapshot | None:
+def get_newest_live_snapshot(
+    snapshot_predicate: Callable[[Any], bool] | None = None,
+) -> PersistedBackupSnapshot | None:
     """Return the newest complete snapshot that counts as a recovery point."""
-    return _get_artifact_persistence().get_newest_live_snapshot()
+    provider = _get_artifact_persistence()
+    return cast(
+        "PersistedBackupSnapshot | None",
+        _call_newest_with_predicate(
+            provider.get_newest_live_snapshot, snapshot_predicate
+        ),
+    )
 
 
 # ---------------------------------------------------------------------------

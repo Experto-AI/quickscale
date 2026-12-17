@@ -1,0 +1,771 @@
+# Generated-project contract steps for the 0.91.0 release.
+#
+# Append-only: a step in this file is identified by
+# `0.91.0/<legacy-id>`; the legacy `id:` value below is its name
+# inside this release file. `order` is the global loaded position
+# across all release files and preserves the order the single
+# declaration rendered. New steps for this release are appended
+# here; released files change only by a reviewed prose edit.
+steps:
+  - id: readme-railway-and-starter-guidance-merge
+    order: 185
+    class: informational
+    minimum: "0.91.0"
+    title: "Review the combined Railway and starter rendering guidance in the generated README"
+    adoption_steps:
+      - "Fresh projects receive one README that carries both the Railway service settings `quickscale deploy railway` applies through the Railway API and the starter guidance for Django templates with declared islands. Existing projects own their README and may compare the combined guidance; apply does not overwrite it."
+
+  - id: sa566-bodyless-json-input-policy-v2
+    order: 186
+    class: manual
+    content_check:
+      requires_modules: [orgs]
+      targets:
+        - path: "modules/orgs/src/quickscale_modules_orgs/_api_views.py"
+          contains: "validate_optional_json_payload"
+        - path: "modules/orgs/src/quickscale_modules_orgs/exceptions.py"
+          contains: "RequestBodyTooLargeError"
+    minimum: "0.91.0"
+    title: "Adopt bodyless org JSON action validation"
+    adoption_steps:
+      - "Update the embedded orgs module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded). The two bodyless org JSON actions, member removal and invitation revoke, accept an absent body and validate any supplied body through the shared JSON policy before mutation: an unsupported supplied media type answers 415, malformed or non-object JSON answers 400, and an oversized JSON body answers 413, while the existing role denial answers first. The embedded module carries both `validate_optional_json_payload` and the shared `RequestBodyTooLargeError`, so a stale copy leaves the step outstanding."
+      - "Existing clients that post with no body, or with an empty JSON object, remain valid. A client that supplies an unsupported form body or malformed content now receives the shared error before any member removal or invitation revoke runs."
+
+  - id: django-free-log-redaction-policy
+    order: 187
+    class: package
+    package_minimum: "0.90.0"
+    minimum: "0.91.0"
+    title: "Adopt the Django-free log redaction policy seam"
+    adoption_steps:
+      - "The `quickscale_core.runtime.settings` facade keeps `redact_sensitive_text` and `RedactionFilter` at the same import path, and the installed `quickscale-core` pin already proves that public surface. The shared policy's implementation lives in the internal `quickscale_core.runtime._log_redaction` module so the standalone CLI applies it without importing Django; the generated-project API and the generated `LOGGING` filter path are unchanged. This is a package step with no project-side edit or confirmation flag."
+
+  - id: sa507-removal-recovery-ignores-v2
+    order: 188
+    class: informational
+    minimum: "0.91.0"
+    title: "Review the removal recovery store's ignore entries"
+    adoption_steps:
+      - "Compare and manually adopt the current `.dockerignore` and `.gitignore`: both name `.quickscale/remove-recovery/`, the transient preimage store `quickscale remove` stages while an interrupted removal is unfinished. This is an informational step: `quickscale remove` itself checks the effective `.dockerignore` rule at staging time, including any later `!` exception that re-includes the store, and refuses before writing a preimage when the exclusion is not effective. A fresh project at this version already carries both lines; an earlier project adds them before its next removal."
+      - "The store is transient recovery data, never applied state: it holds the module move and verified preimages until the removal commits or rolls back, is owner-only and self-ignoring, and is excluded from the Docker build context. It needs no backup or data migration."
+
+  - id: runtime-request-redaction-merge
+    order: 194
+    class: package
+    package_minimum: "0.90.0"
+    minimum: "0.91.0"
+    title: "Adopt the combined runtime request-redaction contract"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release: the public `quickscale_core.runtime.settings` facade keeps the Django-free log redaction seam (`redact_sensitive_text` and `RedactionFilter` re-exported from the internal `_log_redaction` module) and keeps the exception reporter's `_RedactedRequest` proxy, whose path accessors retain Django's `force_append_slash` parameter for interface compatibility and discard it. The installed `quickscale-core` pin proves both public behaviors; this is a package step with no project-side edit or confirmation flag."
+
+  - id: sa482-lease-only-restore
+    order: 195
+    class: package
+    package_minimum: "0.91.0"
+    minimum: "0.91.0"
+    title: "Adopt the lease-only restore and read-only purge journal"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release: `quickscale_core.runtime.register_purge_history_table` accepts the read/reapply, restore-preparation, replay-marker, failed-attempt and lease-bound marker hooks only. The retired `begin_restore_attempt` and `complete_restore_attempt` hooks and the purge-journal and v1 purge-record write helpers are removed, and the restore pipeline takes the lifecycle lease for every engine. The database purge history remains the sole purge authority; an existing file journal is imported once with `quickscale_orgs_import_journal_history --directory <journal path>`. This is a package-only step: once the project's `quickscale-core` lockstep pin's floor is `>=0.91.0`, `quickscale apply`/`update` records it with no confirmation flag. Update the embedded orgs module in the same run so its registration matches the removed hooks."
+
+  - id: sa482-orgs-lease-registration
+    order: 196
+    class: manual
+    content_check:
+      requires_modules: [orgs]
+      path: "modules/orgs/src/quickscale_modules_orgs/apps.py"
+      contains: "from quickscale_modules_orgs._restore_evidence import finish_restore_attempt"
+    minimum: "0.91.0"
+    title: "Adopt the lease-only orgs restore registration"
+    adoption_steps:
+       - "Update the embedded orgs module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded): its purge-history registration supplies only the failed-attempt evidence hook, and the attempt is recorded by the lease-bound marker hook in the same verified transaction. The retired begin and completion hooks are gone. The check reads the shipped registration import, so a stale embedded copy leaves the step outstanding."
+
+  - id: merged-ignore-and-redaction-resolution
+    order: 203
+    class: manual
+    minimum: "0.91.0"
+    content_check:
+      targets:
+        - path: ".dockerignore"
+          contains: "\nnode_modules/\n**/node_modules\n"
+        - path: ".dockerignore"
+          contains: "\n.quickscale/remove-recovery/\n"
+    title: "Adopt the merged ignore exclusions and runtime redaction resolution"
+    adoption_steps:
+      - "Compare and manually adopt the current `.dockerignore`: it carries the root `node_modules/` rule, the nested `**/node_modules` exclusion, the `.quickscale/backups/` and transient `.quickscale/*.lock` rules, and the `.quickscale/remove-recovery/` exclusion. The individual rules keep their own steps (`dockerignore-nested-node-modules` and `sa507-removal-recovery-ignores-v2`); this check proves the combined file a v0.91 project needs, and `quickscale remove` still checks the removal store's exclusion at staging time. The content check proves each line is present, not that a later `!` exception is absent, and it does not prove Docker applies the rules to a directory."
+      - "Update the QuickScale dependency to this release and run `quickscale apply` (or `quickscale update` when the project embeds modules) from a clean tree to record this step. The runtime redaction merge is carried by the installed `quickscale-core` pin (`runtime-request-redaction-merge`), so it needs no separate project-side edit."
+
+  - id: posthog-frontend-sdk-refresh-2026-12
+    order: 206
+    class: manual
+    content_check:
+      targets:
+        - path: "frontend/package.json"
+          contains: "\"posthog-js\": \"^1.458.9\""
+        - path: "frontend/pnpm-lock.yaml"
+          contains: "specifier: ^1.458.9"
+    minimum: "0.91.0"
+    title: "Adopt the refreshed PostHog browser SDK"
+    adoption_steps:
+      - "Compare and manually adopt the current frontend/package.json: the `posthog-js` floor is `^1.458.9`, so a fresh install resolves the current 1.x browser SDK instead of the older locked release. Then run `pnpm update posthog-js` in `frontend/` so `frontend/pnpm-lock.yaml` resolves that release, and commit both user-owned files. Only then run `quickscale update` (or `quickscale apply` when no modules are embedded) from that clean tree: a plain run refuses while either target still fails, and neither command rewrites the user-owned frontend manifest or lockfile. Confirm `pnpm install --frozen-lockfile` and `pnpm audit` pass, and rebuild the frontend (`pnpm build`) before redeploying."
+
+  - id: analytics-blank-distinct-id-never-captures
+    order: 207
+    class: manual
+    content_check:
+      requires_modules: [analytics]
+      path: "modules/analytics/src/quickscale_modules_analytics/services.py"
+      contains: "not distinct_id.strip()"
+    minimum: "0.91.0"
+    title: "Adopt the analytics blank-distinct-ID capture guard"
+    adoption_steps:
+      - "Update the embedded analytics module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded): `capture_event` never captures a blank distinct ID, so the PostHog 8.x SDK cannot synthesize a personless ID for an excluded or malformed caller and send the event under it. The same update refreshes the project's Poetry lock to the module's `posthog` 8.x pin. The check reads the shipped capture guard, so a stale embedded copy leaves the step outstanding. No other project-side file edit is needed."
+      - "The module installs no PostHog Django middleware in either enabled state, so the other two 8.x middleware defaults — dropping the query string from `$current_url` and reading `X-PostHog-*` tracing headers by default — do not apply to the shipped capture path; a project that wires PostHog's Django middleware itself takes those defaults from the SDK."
+
+  - id: org-invitation-locked-transition
+    order: 208
+    class: manual
+    content_check:
+      requires_modules: [orgs]
+      path: "modules/orgs/src/quickscale_modules_orgs/services.py"
+      contains: "def _locked_invitation("
+    minimum: "0.91.0"
+    title: "Adopt serialized invitation revoke and acceptance"
+    adoption_steps:
+      - "Update the embedded orgs module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded): invitation acceptance and revocation now run as one locked transition on the invitation row, so a revoke racing an acceptance (or the reverse) loses with the existing not-found outcome and only the winning action changes state. The check reads the shared locked fetch in the shipped services module, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed."
+      - "Sequential behavior is unchanged: revoking an accepted or expired invitation keeps its existing refusal, and neither transition sends invitation mail."
+
+  - id: org-slug-promotion-atomic
+    order: 209
+    class: manual
+    content_check:
+      requires_modules: [orgs]
+      targets:
+        - path: "modules/orgs/src/quickscale_modules_orgs/management/commands/_promotion.py"
+          contains: "def promote_personal_organization_slugs("
+        - path: "modules/orgs/src/quickscale_modules_orgs/management/commands/_promotion.py"
+          contains: "with transaction.atomic():"
+    minimum: "0.91.0"
+    title: "Adopt atomic organization slug promotion"
+    adoption_steps:
+      - "Update the embedded orgs module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: `quickscale_orgs_promote_to_saas` now applies every personal-organization slug change in one transaction owned by its promotion support module, so a failure part-way through a run rolls back the whole set instead of leaving earlier renames committed; `--dry-run` still reports the planned changes without writing, and a successful or idempotent rerun keeps its existing output. The check reads the shipped promotion support module, so a stale embedded copy leaves the step outstanding. No other project-side file edit is needed and no data migration runs."
+
+  - id: forms-scalar-field-contract
+    order: 210
+    class: manual
+    content_check:
+      requires_modules: [forms]
+      targets:
+        - path: "modules/forms/src/quickscale_modules_forms/services.py"
+          contains: "Choose only one option."
+        - path: "modules/forms/src/quickscale_modules_forms/services.py"
+          contains: "_typed_value_error"
+        - path: "modules/forms/src/quickscale_modules_forms/models.py"
+          contains: "is reserved"
+    minimum: "0.91.0"
+    title: "Adopt scalar validation for public form answers"
+    adoption_steps:
+      - "Before updating, check every organization for a field configured with the reserved internal name `_hp_name` and rename each hit first: in the project shell, for each organization with `org_scope(org)` active, run `FormField.objects.filter(name=\"_hp_name\")` — an unscoped query can miss rows under row-level security — and rename any hit in the admin (past submissions keep their snapshot names and stored strings; the embedded module README delivered by this update carries the full procedure). Then update the embedded forms module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: choice fields offer exclusive selection (an option-backed checkbox renders as a radio group) and a submission carrying several values for one field is rejected with a field error on the form page and the JSON API instead of silently keeping the first or last value; number, date, and URL fields are type-checked by the shared submission service (a number field's `validation_rules` may declare numeric `min`/`max` bounds), with empty optional values still valid and submitted strings stored verbatim; the boolean checkbox keeps its literal `true`/`false` payload. The check reads the shipped forms module, so a stale embedded copy leaves the step outstanding. Projects that override `templates/quickscale_forms/form_page.html` must also render each option-backed choice field as a single-select control (radio inputs) while keeping the optionless boolean checkbox's checked-plus-hidden pair; projects using the shipped template need no other project-side edit."
+
+  - id: forms-field-feedback-contract
+    order: 211
+    class: manual
+    content_check:
+      requires_modules: [forms]
+      targets:
+        - path: "modules/forms/src/quickscale_modules_forms/templates/quickscale_forms/form_page.html"
+          contains: "qs_field_help"
+        - path: "modules/forms/src/quickscale_modules_forms/views.py"
+          contains: "allocated_ids"
+    minimum: "0.91.0"
+    title: "Adopt kit-linked field feedback on public forms"
+    adoption_steps:
+      - "Update the embedded forms module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: every visible field's help text and errors now use the kit renderer's stable ids linked with `aria-describedby` (on the control, or on the fieldset for radio groups), invalid fields carry `aria-invalid`, radio help text renders, and select, textarea and radio controls expose native `required` like text inputs while the service keeps enforcing it server-side; the optionless boolean checkbox keeps its valid unchecked `false` value and deliberately has no native `required`. The check reads the shipped forms template and view, so a stale embedded copy leaves the step outstanding. Projects that override `templates/quickscale_forms/form_page.html` must carry the same wiring into their override — the kit `qs_field_help`/`qs_field_errors` elements under each field's help/error ids with `describedby`, `invalid` and `required` on the controls — or adopt the shipped template; projects using the shipped template need no other project-side edit."
+
+  - id: forms-retention-bounded-batches
+    order: 212
+    class: manual
+    content_check:
+      requires_modules: [forms]
+      targets:
+        - path: "modules/forms/src/quickscale_modules_forms/management/commands/_retention.py"
+          contains: "_BATCH_SIZE"
+    minimum: "0.91.0"
+    title: "Adopt bounded Forms retention batches"
+    adoption_steps:
+      - "Update the embedded forms module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: `quickscale_forms_anonymize_submissions` now counts the expired backlog for `--dry-run` and anonymizes expired submissions in bounded batches instead of loading every expired submission id into memory, so a large backlog no longer builds one list for the preview and the update; each form's retention window, the strict cutoff, and the reported per-form counts are unchanged. The check reads the shipped retention support module, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
+
+  - id: forms-analytics-request-policy
+    order: 213
+    class: manual
+    content_check:
+      requires_modules: [forms]
+      targets:
+        - path: "modules/forms/src/quickscale_modules_forms/services.py"
+          contains: "_AnalyticsPolicyContext"
+    minimum: "0.91.0"
+    title: "Adopt analytics exclusions in Forms submissions"
+    adoption_steps:
+      - "Update the embedded forms module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the `quickscale_forms_submitted` event now applies analytics' configured exclusions and signed-in identity on both the public form page and the JSON submit adapter, resolving the submitter from the session when an adapter presented an anonymous actor, so an excluded staff submitter captures nothing on either route and an eligible signed-in submitter captures under their account identity; public endpoint permissions are unchanged. The check reads the shipped forms services module, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
+
+  - id: crm-nested-note-object-validation
+    order: 214
+    class: manual
+    content_check:
+      requires_modules: [crm]
+      targets:
+        - path: "modules/crm/src/quickscale_modules_crm/views.py"
+          contains: "_object_body"
+    minimum: "0.91.0"
+    title: "Adopt CRM nested-note object validation"
+    adoption_steps:
+      - "Update the embedded crm module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: posting a non-object JSON body to a contact or deal nested note route now returns the normal validation error before anything is written instead of a server error, while object bodies still create the note under the URL parent and its organization; the URL parent and tenant scope are unchanged. The check reads the shipped CRM views module, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
+
+  - id: billing-pricing-public-metadata
+    order: 215
+    class: manual
+    content_check:
+      requires_modules: [billing]
+      targets:
+        - path: "modules/billing/src/quickscale_modules_billing/views.py"
+          contains: "PublicPageMixin"
+    minimum: "0.91.0"
+    title: "Adopt the Billing pricing page's public metadata"
+    adoption_steps:
+      - "Update the embedded billing module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the public pricing page is classified public and supplies canonical metadata (title, description and absolute canonical URL) through the shared seo builder, so it renders indexable head metadata instead of the title-only noindex fallback, and a classified public page that supplies no metadata object fails instead of guessing. The check reads the shipped billing views module, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
+
+  - id: blog-media-insert-compensation-v4
+    order: 216
+    class: manual
+    content_check:
+      requires_modules: [blog]
+      targets:
+        - path: "modules/blog/src/quickscale_modules_blog/services.py"
+          contains: "_write_filesystem_exact"
+        - path: "modules/blog/src/quickscale_modules_blog/services.py"
+          contains: "_FileIncarnation"
+        - path: "modules/blog/src/quickscale_modules_blog/services.py"
+          contains: "write_guarded_exact"
+        - path: "modules/blog/src/quickscale_modules_blog/services.py"
+          contains: "delete_guarded_incarnation"
+    minimum: "0.91.0"
+    title: "Adopt exact-key Blog media writes with incarnation-bound compensation"
+    adoption_steps:
+      - "Update the embedded blog module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: a guarded Blog media upload writes exactly the locked, freshness-checked final key and never lets the backend rename the write or create an alternate object — the stock filesystem backend creates that key exclusively and a collision fails without replacing the competitor or adding another object, while the S3-compatible backend sends one conditional put with `IfNoneMatch: '*'`; a successful write records an immutable incarnation (the created file's device, inode, size, mtime and ctime, or the provider's provable version id), and when the row insert definitely fails after the object was stored the compensation re-takes the key locks, re-checks that no media-asset or post row references the name, and deletes only when the guarded delete confirms that exact incarnation — the filesystem path compares the recorded identity before unlinking and the versioned backend deletes only the recorded version id and never falls back to an unconditional key delete; an unversioned or unprovable incarnation, a missing response version, a failed or incomplete lock, reference or incarnation check, and a rejected or failed delete retain the object while the upload still fails, with cleanup best-effort and a failed delete logged for manual cleanup; other backends upload through the ordinary field-save path and retain the object when the insert fails. The check reads the shipped blog services module for these behavior markers. No project-side file edit is needed and no data migration runs."
+
+  - id: storage-guarded-exact-write-incarnation
+    order: 217
+    class: manual
+    content_check:
+      requires_modules: [storage]
+      targets:
+        - path: "modules/storage/src/quickscale_modules_storage/_backends.py"
+          contains: "def write_guarded_exact"
+        - path: "modules/storage/src/quickscale_modules_storage/_backends.py"
+          contains: "def delete_guarded_incarnation"
+    minimum: "0.91.0"
+    title: "Adopt guarded exact-key writes and versioned deletes in storage"
+    adoption_steps:
+      - "Update the embedded storage module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: `UniqueKeyS3Storage` adds separate guarded exact-key write and versioned delete methods for bounded known-length in-memory content — the guarded write sends one PutObject carrying `IfNoneMatch: '*'`, maps a precondition failure to `FileExistsError`, and returns the stored key plus the response `VersionId` only when it is a non-empty immutable provider version id (a literal `null`, which unversioned or suspended buckets reuse, yields no incarnation); the guarded delete requires that provable immutable version id, deletes only that exact version, treats a missing version as already absent, and issues no unconditional key delete; the ordinary upload path stays unconditional — `get_available_name`, `_save`, the managed transfer, multipart thresholds and unknown-length streaming are unchanged — while the guarded exact-key write and versioned delete serve bounded callers such as Blog media uploads. The check reads the shipped storage backends module for these behavior markers. No project-side file edit is needed and no data migration runs."
+
+  - id: orgs-restore-maintenance-guard
+    order: 218
+    class: manual
+    content_check:
+      requires_modules: [orgs]
+      targets:
+        - path: "modules/orgs/src/quickscale_modules_orgs/middleware.py"
+          contains: "RestoreMaintenanceMiddleware"
+    minimum: "0.91.0"
+    title: "Adopt the orgs restore-maintenance guard"
+    adoption_steps:
+      - "Update the embedded orgs module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: while a database restore's replay marker is set — or its state cannot be read — the shipped middleware answers 503 with a maintenance page on pages and `/ready/`, keeps `/healthcheck/` independent, and resumes serving on the next request after the marker clears. The check reads the shipped orgs middleware module, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed for the guard itself and no data migration runs; a plain module update is never refused for want of a test-file edit."
+      - "Adapt the generated performance budgets to the guard's one marker read per request: copy the current `tests/test_performance_budgets.py` when the project keeps that scaffold suite, or apply the same adjustment wherever the project's own public-page budgets live — when orgs is installed each budget allows one additional query (the anonymous login budget becomes 1 instead of 0) and without orgs the budgets are unchanged. Test-only: no project runtime behavior changes, and this adaptation is not a prerequisite for the module update above."
+
+  - id: backups-restore-claim-ownership
+    order: 219
+    class: manual
+    content_check:
+      requires_modules: [backups]
+      targets:
+        - path: "modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_restore.py"
+          contains: "--claim-started-at"
+        - path: "modules/backups/src/quickscale_modules_backups/persistence.py"
+          contains: "def record_artifact_validation("
+        - path: "modules/backups/src/quickscale_modules_backups/services.py"
+          contains: "--claim-started-at"
+    minimum: "0.91.0"
+    title: "Adopt backup restore claim ownership and checked validation"
+    adoption_steps:
+      - "Update the embedded backups module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: artifact validation now records its status through the catalog owner's checked conditional write, which transitions `status` to validated or failed only while the row still matches the pre-validation status and restore claim identity observed before validation, preserves an active restoring claim's `status`, `restore_started_at` and `restore_error`, records only `validated_at` and `validation_notes` when that claim changed, and refuses the stale status write. The restore command's `--dry-run` and ordinary CLI calls perform no restore lifecycle writes; the admin background dispatch passes the persisted `restore_started_at` claim as `--claim-started-at`, and only a child whose exact claim still matches the row records conditional start and failure transitions, so a concurrent or changed claim is never overwritten. The check reads the shipped restore command, catalog persistence provider and services module, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
+
+  - id: orgs-view-as-kit-controls
+    order: 220
+    class: manual
+    content_check:
+      requires_modules: [orgs]
+      targets:
+        - path: "modules/orgs/src/quickscale_modules_orgs/templates/quickscale_orgs/_debug_banner.html"
+          contains: "qs_alert"
+        - path: "modules/orgs/src/quickscale_modules_orgs/templates/quickscale_orgs/_debug_banner_message.html"
+          contains: "You are browsing as"
+        - path: "modules/orgs/src/quickscale_modules_orgs/templates/admin/quickscale_orgs/organization/change_list.html"
+          contains: "messagelist"
+    minimum: "0.91.0"
+    title: "Adopt the kit-rendered VIEW-AS controls"
+    adoption_steps:
+      - "Update the embedded orgs module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the shell VIEW-AS debug banner now renders through the kit alert and button components without inline styles while keeping its superuser-only POST and CSRF exit form, and the admin organization change list renders an admin-styled warning with its own superuser-only exit control; the exit routes, authorization and session behavior are unchanged. The check reads the shipped orgs templates, so a stale embedded copy leaves the step outstanding. Projects that override the orgs VIEW-AS banner or admin change list keep their own copy unless they adopt the shipped templates; projects using the shipped templates need no other project-side edit."
+
+  - id: orgs-restore-finalizer-chain-order
+    order: 221
+    class: manual
+    minimum: "0.91.0"
+    supersedes:
+      - sa473-orgs-restore-finalizer-order
+      - sa473-orgs-restore-finalizer-order-v2
+    content_check:
+      requires_modules: [orgs]
+      path: "modules/orgs/src/quickscale_modules_orgs/_restore_lease.py"
+      python_ast_contains: |
+        for row in prior:
+            problem = _supersede_problem(
+                started_at=row[1],
+                finished_at=row[2],
+                outcome=row[3],
+                cross_database=row[5],
+                retry_started_at=current[1],
+            )
+            if problem is not None:
+                raise PurgeAuthorityError(problem)
+            if row[3] in RESOLVED_RESTORE_ATTEMPT_OUTCOMES:
+                delete_ids.append(row[0])
+                continue
+    title: "Adopt the finalizer chain order before resolved-row deletion"
+    adoption_steps:
+      - "Update the embedded orgs module with `quickscale update` from a clean tree: the finalizer applies the shared chain predicate to every predecessor before it queues a resolved row for deletion, so an equal or later start keeps the marker even when its outcome is already resolved. The behavior check reads the shipped finalizer's executable statements, so comments and formatting cannot satisfy it and a stale deletion-first checkout leaves the step outstanding. No project-side file edit is needed."
+
+  - id: ui-kit-lockstep-adoption
+    order: 222
+    class: manual
+    minimum: "0.91.0"
+    supersedes:
+      - sa388-ui-kit-lockstep-v2
+    content_check:
+      targets:
+        - path: "pyproject.toml"
+          toml_lockstep_dependency: "quickscale-ui"
+        - path: "{package}/settings/base.py"
+          python_ast_contains: |
+            from quickscale_ui.settings import KIT_APPS
+        - path: "{package}/settings/base.py"
+          python_ast_contains: |
+            INSTALLED_APPS = [*KIT_APPS]
+        - path: "modules/auth/module.yml"
+          manifest_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/auth/pyproject.toml"
+          toml_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/auth/quickscale_modules/auth/pyproject.toml"
+          toml_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/billing/module.yml"
+          manifest_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/billing/pyproject.toml"
+          toml_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/billing/quickscale_modules/billing/pyproject.toml"
+          toml_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/blog/module.yml"
+          manifest_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/blog/pyproject.toml"
+          toml_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/blog/quickscale_modules/blog/pyproject.toml"
+          toml_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/crm/module.yml"
+          manifest_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/crm/pyproject.toml"
+          toml_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/crm/quickscale_modules/crm/pyproject.toml"
+          toml_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/forms/module.yml"
+          manifest_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/forms/pyproject.toml"
+          toml_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/forms/quickscale_modules/forms/pyproject.toml"
+          toml_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/listings/module.yml"
+          manifest_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/listings/pyproject.toml"
+          toml_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/listings/quickscale_modules/listings/pyproject.toml"
+          toml_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/orgs/module.yml"
+          manifest_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/orgs/pyproject.toml"
+          toml_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/orgs/quickscale_modules/orgs/pyproject.toml"
+          toml_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/social/module.yml"
+          manifest_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/social/pyproject.toml"
+          toml_dependency: "quickscale-ui"
+          optional: true
+        - path: "modules/social/quickscale_modules/social/pyproject.toml"
+          toml_dependency: "quickscale-ui"
+          optional: true
+    title: "Adopt the quickscale-ui lockstep distribution across the project and modules"
+    adoption_steps:
+      - "Add the kit to the project's runtime dependencies: `quickscale-ui = \">=X.Y.Z,<X.Y+1.0\"` alongside the `quickscale-core` lockstep pin in pyproject.toml, with a declared range that overlaps the core pin and admits this release, then run `poetry lock` and `poetry install`."
+      - "Import the kit app set in `<package>/settings/base.py` (`from quickscale_ui.settings import KIT_APPS`) and spread `*KIT_APPS` into `INSTALLED_APPS`; the tuple installs `quickscale_ui` with the htmx build and django-vite its shell needs. Without the app Django cannot find the `qs_ui` tag library or the kit partials, and every migrated module page fails with `TemplateSyntaxError: 'qs_ui' is not a registered tag library`."
+      - "Update the embedded auth, billing, blog, crm, forms, listings, orgs and social modules (`quickscale update`, or `quickscale apply` when they are not embedded) so each module's manifest dependency list and pyproject.toml declare `quickscale-ui`. The check reads the project pin, the settings import and spread, and every installed module that declares the kit in its manifest or uses it in its templates or views, so the old `*KIT_APPS`-only witness no longer records a partial adoption; no project-side file edit is needed beyond those declarations."
+
+  - id: auth-account-route-ownership
+    order: 223
+    class: manual
+    content_check:
+      requires_modules: [auth]
+      targets:
+        - path: "modules/auth/src/quickscale_modules_auth/urls.py"
+          contains: |
+            from django.urls import path
+
+            from quickscale_modules_auth.views import (
+    minimum: "0.91.0"
+    title: "Adopt single-owner Auth account routes"
+    adoption_steps:
+      - "Update the embedded auth module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: direct django-allauth owns its account routes under `accounts/` and the Auth module URLconf owns only QuickScale's profile routes under the `quickscale_auth` namespace, so no account path is mounted twice and the documented global and QuickScale reverse names stay unchanged. The check reads the shipped auth URLconf, so a stale embedded copy with the nested allauth include leaves the step outstanding. No project-side file edit is needed and no data migration runs."
+
+  - id: billing-dashboard-subscription-actions
+    order: 224
+    class: manual
+    content_check:
+      requires_modules: [billing]
+      targets:
+        - path: "modules/billing/src/quickscale_modules_billing/templates/quickscale_billing/dashboard.html"
+          contains: "portal_action_url"
+        - path: "modules/billing/src/quickscale_modules_billing/templates/quickscale_billing/portal_continue.html"
+          contains: "portal_url"
+        - path: "modules/billing/src/quickscale_modules_billing/templates/quickscale_billing/subscription_cancel_confirm.html"
+          contains: "confirmation_value"
+        - path: "modules/billing/src/quickscale_modules_billing/views.py"
+          contains: "BillingPortalActionView"
+    minimum: "0.91.0"
+    title: "Adopt the Billing dashboard subscription actions"
+    adoption_steps:
+      - "Update the embedded billing module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the billing dashboard's portal control now posts to the module-owned `billing/dashboard/portal/` action, stores the hosted URL in the session and redirects to the same-origin `billing/dashboard/portal/continue/` page whose explicit link opens the Stripe billing portal session, because the generated policy restricts form submissions to the same origin — the continuation page handles missing, mismatched or unparseable pending state while Stripe enforces the hosted session's own expiry; its cancel control leads to the `billing/dashboard/cancel/` confirmation page whose POST carries the explicit confirmation value before scheduling cancellation at period end; both actions require the active organization's owner role, accept only CSRF-protected POST requests, share the `quickscale_billing_portal` throttle scope with the JSON endpoints and answer `429` with retry guidance when that budget is exhausted, and reuse the existing billing service flows. The check reads the shipped billing dashboard, continuation and confirmation templates and the billing views module, so a stale embedded copy leaves the step outstanding. Projects that override the billing dashboard, portal continuation or cancellation confirmation templates keep their own copies unless they adopt the shipped markup; the confirmation POST acts on the organization's current subscription at submission time, so a stale confirmation tab can cancel a replacement subscription, and no data migration runs."
+
+  - id: backups-capture-outcome
+    order: 225
+    class: manual
+    content_check:
+      requires_modules: [backups]
+      targets:
+        - path: "modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_create.py"
+          contains: "Capture outcome:"
+        - path: "modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_create.py"
+          contains: "capture_failure"
+    minimum: "0.91.0"
+    title: "Adopt the explicit backup capture outcome"
+    adoption_steps:
+      - "Update the QuickScale dependency and the embedded backups module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: a capture report now carries an explicit `capture_outcome` (`full` for a complete snapshot, `dump-only` when the readable dump survived a failed full snapshot, and `failed` with no readable dump or when the artifact catalog row could not be written, reporting any readable unrecorded dump with its filename and path and no artifact id) plus a safe `capture_failure` stage, and `quickscale_backups_create` prints the report and exits nonzero for a non-full outcome, a post-capture catalog failure, or a post-capture persistence failure while retaining the readable dump identifiers; `quickscale dr capture` follows the same outcome and exit behavior. The check reads the shipped embedded command for the outcome and safe-failure markers, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
+
+  - id: social-cache-publication-invalidation
+    order: 226
+    class: manual
+    content_check:
+      requires_modules: [social]
+      targets:
+        - path: "modules/social/src/quickscale_modules_social/_cache.py"
+          contains: "def context_partition_keys"
+        - path: "modules/social/src/quickscale_modules_social/apps.py"
+          contains: "organization_cache_invalidation_hooks"
+    minimum: "0.91.0"
+    title: "Adopt generation-bound Social cache fills and commit-aware invalidation"
+    adoption_steps:
+      - "Update the embedded social module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: public link-tree and embed payloads keep one generation-stamped non-expiring cache entry per organization partition with read-time TTL expiry, cache fills and invalidation deletes serialize under transaction-scoped PostgreSQL advisory locks (with a Social-wide mutation lock when Django's database cache is configured), and model save/delete/admin bulk-delete invalidation plus Social's own purge hook clear the deduplicated bare and affected-organization partitions on commit. The check reads the shipped social cache helper and app config, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
+
+  - id: auth-profile-scoped-save
+    order: 227
+    class: manual
+    content_check:
+      requires_modules: [auth]
+      targets:
+        - path: "modules/auth/src/quickscale_modules_auth/forms.py"
+          contains: "if updated != 1:"
+        - path: "modules/auth/src/quickscale_modules_auth/_profile_views.py"
+          contains: "return self.form_invalid(form)"
+    minimum: "0.91.0"
+    title: "Adopt scoped Auth profile saves"
+    adoption_steps:
+      - "Update the embedded auth module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the profile edit form writes only its declared name fields through one active-account update and refuses a missing, deactivated or anonymized account with a non-field form error, so concurrent authoritative account changes are preserved. The check reads the shipped auth form and profile views, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
+
+  - id: billing-webhook-provider-failure-classification
+    order: 228
+    class: manual
+    content_check:
+      requires_modules: [billing]
+      targets:
+        - path: "modules/billing/src/quickscale_modules_billing/_webhooks.py"
+          contains: "def _dispatch_verified_stripe_event"
+    minimum: "0.91.0"
+    title: "Adopt the Billing webhook provider-failure classification"
+    adoption_steps:
+      - "Update the embedded billing module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: a verified Stripe webhook event whose required provider read fails transiently is recorded as an unprocessed receipt and answers `500` with the shared `billing_error` code, preserving the server-failure classification, while malformed payloads and missing required fields keep `400` `webhook_payload_invalid`. The check reads the shipped billing webhook dispatcher, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
+
+  - id: auth-anonymous-page-metadata
+    order: 229
+    class: manual
+    content_check:
+      requires_modules: [auth]
+      targets:
+        - path: "modules/auth/src/quickscale_modules_auth/templates/account/login.html"
+          contains: "quickscale_auth_metadata"
+        - path: "modules/auth/src/quickscale_modules_auth/templatetags/quickscale_auth_metadata.py"
+          contains: "NOINDEX_PAGE"
+    minimum: "0.91.0"
+    title: "Adopt anonymous Auth page metadata"
+    adoption_steps:
+      - "Update the embedded auth module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: anonymous sign-in, sign-up and account-recovery pages explicitly classify themselves noindex through the kit page metadata policy while keeping their page titles, so sign-in, sign-up and recovery routes render their titles with `<meta name=\"robots\" content=\"noindex\">`. The top-level `account/` overrides apply the classification through the module's `quickscale_auth_metadata` template tag adapter while the module page templates keep their title and content blocks. The rendered result depends on the existing shell hook from the `starter-landing-metadata-classification` step (`{% qs_page_metadata %}` in the project's `templates/base.html`); a custom shell without it keeps the page title but emits no robots tag. The check reads the shipped auth template and template tag adapter, so a stale embedded copy leaves the step outstanding and does not itself prove the rendered page; projects that override the module's account templates keep their own copies unless they adopt the shipped classification. After deploying, request a sign-in page and confirm its title and `<meta name=\"robots\" content=\"noindex\">`. No project-side file edit is needed and no data migration runs."
+
+  - id: social-public-page-metadata
+    order: 230
+    class: manual
+    content_check:
+      requires_modules: [social]
+      targets:
+        - path: "modules/social/src/quickscale_modules_social/views.py"
+          contains: "build_seo"
+        - path: "modules/social/src/quickscale_modules_social/views.py"
+          contains: "NOINDEX_PAGE"
+    minimum: "0.91.0"
+    title: "Adopt Social public page metadata"
+    adoption_steps:
+      - "Update the embedded social module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the public link-tree and embed pages classify themselves through the kit page metadata policy, so an enabled surface (including the empty state) is public and supplies a canonical seo object (title, description and absolute request-path canonical) through the shared seo builder and renders indexable head metadata, while a paused or errored surface carries the explicit noindex classification with no seo object and keeps its page title with `<meta name=\"robots\" content=\"noindex\">`; the inactive theme fallback pages supply no seo object and render the same explicit noindex. The check reads the shipped social page views, so a stale embedded copy leaves the step outstanding and does not itself prove a rendered page. The rendered classification depends on the existing shell hook from the `starter-landing-metadata-classification` step (`{% qs_page_metadata %}` in the project's `templates/base.html`): the hook validates the classification and emits the fallback robots tag, while `{% qs_head %}` renders a populated seo object, so a custom shell without the hook but with a `qs_head` branch still renders the canonical on enabled pages yet emits no robots tag for paused pages and never checks the classification — adopt the hook there first. After deploying, when Social itself is enabled, request each enabled surface (`/social/` when link-tree is enabled, `/social/embeds/` when embeds are) and confirm its title, description and canonical link with no robots tag, and request any already-paused surface and confirm its title with `<meta name=\"robots\" content=\"noindex\">` and no canonical link. To confirm the paused head when both surfaces are enabled, use a staging deploy: pause one surface there while the other stays enabled (QuickScale requires at least one surface to stay enabled, so never pause a single-surface project's only surface in live settings) and confirm the same noindex head there. When Social is installed but switched off, both routes render the inactive fallback head (title with noindex and no canonical link), which is the expected result — do not enable the module to pass this check. No data migration runs."
+
+  - id: notifications-off-retains-provider-settings
+    order: 231
+    class: manual
+    content_check:
+      requires_modules: [notifications]
+      targets:
+        - path: "modules/notifications/src/quickscale_modules_notifications/adapter.py"
+          contains: "_configured_provider_profile"
+        - path: "modules/notifications/src/quickscale_modules_notifications/adapter.py"
+          contains: "provider_options_configured=_configured_provider_profile(options)"
+    minimum: "0.91.0"
+    title: "Adopt notifications provider retention while disabled"
+    adoption_steps:
+      - "Update the embedded notifications module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the generated settings keep the configured Resend `ANYMAIL` map while `QS_NOTIFICATIONS_ENABLED=False`, with `EMAIL_BACKEND` staying on the console backend, so a complete live provider profile (sending domain plus the manifest-validated sender and API-key reference) survives switching notifications off and back on; an incomplete or unconfigured profile emits no `ANYMAIL` map, and notification creation and queued dispatch still refuse to send while the module is disabled. The check reads the shipped notifications adapter, so a stale embedded copy leaves the step outstanding and does not itself prove a rendered settings file; after deploying, confirm `settings/modules.py` carries the `ANYMAIL` map for a configured profile while notifications is disabled and carries none for an unconfigured one. No data migration runs."
+
+  - id: analytics-settings-snapshot-direct-reads
+    order: 232
+    class: manual
+    content_check:
+      requires_modules: [analytics]
+      targets:
+        - path: "modules/analytics/src/quickscale_modules_analytics/_settings.py"
+          contains: "enabled=settings.QS_ANALYTICS_ENABLED"
+    minimum: "0.91.0"
+    title: "Adopt analytics settings snapshot direct reads"
+    adoption_steps:
+      - "Update the embedded analytics module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the analytics settings snapshot reads each manifest-validated setting directly without scalar coercion, so the startup validation remains the one refusal for a wrong-typed value and a missing setting still fails at startup. The check reads the shipped analytics `_settings.py`, so a stale embedded copy leaves the step outstanding. No data migration runs."
+
+  - id: backups-policy-snapshot-direct-reads
+    order: 233
+    class: manual
+    content_check:
+      requires_modules: [backups]
+      targets:
+        - path: "modules/backups/src/quickscale_modules_backups/_settings.py"
+          contains: "retention_days=settings.QS_BACKUPS_RETENTION_DAYS"
+    minimum: "0.91.0"
+    title: "Adopt backups policy snapshot direct reads"
+    adoption_steps:
+      - "Update the embedded backups module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the backups policy snapshot reads each manifest-validated setting directly without scalar coercion, so the startup validation remains the one refusal for a wrong-typed value and a missing setting still fails at startup. The check reads the shipped backups `_settings.py`, so a stale embedded copy leaves the step outstanding. No data migration runs."
+
+  - id: billing-settings-snapshot-direct-reads
+    order: 234
+    class: manual
+    content_check:
+      requires_modules: [billing]
+      targets:
+        - path: "modules/billing/src/quickscale_modules_billing/_settings.py"
+          contains: "enabled=settings.QS_BILLING_ENABLED"
+    minimum: "0.91.0"
+    title: "Adopt billing settings snapshot direct reads"
+    adoption_steps:
+      - "Update the embedded billing module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the billing settings snapshot reads each manifest-validated setting directly without scalar coercion, so the startup validation remains the one refusal for a wrong-typed value and a missing setting still fails at startup. The check reads the shipped billing `_settings.py`, so a stale embedded copy leaves the step outstanding. No data migration runs."
+
+  - id: notifications-settings-snapshot-direct-reads
+    order: 235
+    class: manual
+    content_check:
+      requires_modules: [notifications]
+      targets:
+        - path: "modules/notifications/src/quickscale_modules_notifications/_settings.py"
+          contains: "enabled=settings.QS_NOTIFICATIONS_ENABLED"
+    minimum: "0.91.0"
+    title: "Adopt notifications settings snapshot direct reads"
+    adoption_steps:
+      - "Update the embedded notifications module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the notifications settings snapshot reads each manifest-validated setting directly without scalar coercion, so the startup validation remains the one refusal for a wrong-typed value and a missing setting still fails at startup; Django's own `EMAIL_BACKEND` keeps its `str()` normalization because it is not manifest-validated. The check reads the shipped notifications `_settings.py`, so a stale embedded copy leaves the step outstanding. No data migration runs."
+
+  - id: notifications-zero-send-is-delivery-failure
+    order: 236
+    class: manual
+    content_check:
+      requires_modules: [notifications]
+      targets:
+        - path: "modules/notifications/src/quickscale_modules_notifications/_delivery.py"
+          contains: "sent_count == 0"
+        - path: "modules/notifications/src/quickscale_modules_notifications/_delivery.py"
+          contains: "Email backend sent zero messages for this delivery."
+    minimum: "0.91.0"
+    title: "Adopt notifications zero-send delivery failure"
+    adoption_steps:
+      - "Update the embedded notifications module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: when the configured email backend reports zero sent messages, each affected delivery is marked failed with the zero-send reason (the message status follows all of its deliveries) instead of sent, while a successful send without a provider message id still marks sent and a disabled notifications service still refuses dispatch. The check reads the shipped notifications delivery module, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
+
+  - id: analytics-dashboard-staff-only-access
+    order: 237
+    class: manual
+    content_check:
+      requires_modules: [analytics]
+      targets:
+        - path: "modules/analytics/src/quickscale_modules_analytics/views.py"
+          contains: "getattr(self.request.user, \"is_staff\", False)"
+    minimum: "0.91.0"
+    title: "Adopt the analytics dashboard staff-only guard"
+    adoption_steps:
+      - "Update the embedded analytics module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: the module-owned overview page at `analytics/` is site-wide surface reading no tenant-scoped row, so it requires a logged-in staff user directly instead of an organization viewer role; anonymous visitors are redirected to the admin sign-in and authenticated non-staff users are refused, and a project no longer needs the organizations module for analytics alone. The check reads the shipped analytics dashboard view, so a stale embedded copy leaves the step outstanding and a core pin alone does not record it. No data migration runs."
+
+  - id: orgs-site-wide-paths-skip-tenant-resolution
+    order: 238
+    class: manual
+    content_check:
+      requires_modules: [orgs]
+      targets:
+        - path: "modules/orgs/src/quickscale_modules_orgs/middleware.py"
+          contains: "collect_capabilities(\"non_tenant_paths\")"
+    minimum: "0.91.0"
+    title: "Adopt orgs site-wide path pass-through in tenant resolution"
+    adoption_steps:
+      - "Update the embedded orgs module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: tenant middleware passes paths a module declares through the `non_tenant_paths` capability without tenant resolution in either mode, because those site-wide pages read no tenant-scoped row and their views own their guard (the analytics dashboard is the first declaration), so even a refused request creates no personal org in solo mode; every other route keeps session-org resolution and the org-selection redirect for a user with no active org. The check reads the shipped tenant middleware, so a stale embedded copy leaves the step outstanding and a core pin alone does not record it. No data migration runs."
+
+  - id: non-tenant-paths-capability
+    order: 239
+    class: package
+    package_minimum: "0.91.0"
+    minimum: "0.91.0"
+    title: "Adopt the non-tenant paths capability"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release: `quickscale_core.runtime.CAPABILITIES` lists the iterable `non_tenant_paths` capability, so a module can declare its site-wide page prefixes on its app config and orgs' tenant middleware collects them through the one collector. This is a package-only step: once the project's `quickscale-core` lockstep pin's floor is `>=0.91.0`, `quickscale apply`/`update` records it with no confirmation flag and no project-side file edit."
+
+  - id: frontend-whole-output-copy
+    order: 240
+    class: manual
+    content_check:
+      path: "Dockerfile"
+      contains_any:
+        - "COPY --from=frontend-builder --chown=django:django /app/static/frontend /app/static/frontend"
+        - "COPY --from=frontend-builder --chown=django:django /app/static/frontend/images /app/static/frontend/images"
+    minimum: "0.91.0"
+    title: "Adopt the whole frontend build output in the production image"
+    adoption_steps:
+      - "Compare and manually adopt the current Dockerfile frontend copy block: replace the per-folder COPY lines (assets, favicon.svg, .vite, and any hand-added folder such as images) with the single whole-output copy `COPY --from=frontend-builder --chown=django:django /app/static/frontend /app/static/frontend`, keeping the comment that names `/app/static/frontend/.vite/manifest.json`, so every file under `frontend/public/` reaches collectstatic instead of serving 404 for any folder the old list did not name. A Dockerfile that already carries the hand-added `images` COPY line satisfies this step unchanged. The check reads the named COPY text literally, so the named line must be an active instruction, not a comment. Rebuild the image after adopting and confirm a file under `frontend/public/images/` is served."
+      - "Run `quickscale update` (or `quickscale apply` when no module is embedded) from a clean tree to record the step once the copy verifies, then rebuild the production image and confirm a file under `frontend/public/images/` is served."
+
+  - id: backups-catalog-maintenance-runtime
+    order: 243
+    class: package
+    package_minimum: "0.91.0"
+    minimum: "0.91.0"
+    title: "Adopt the catalog-maintenance runtime boundary"
+    adoption_steps:
+      - "Update the QuickScale dependency to this release: `quickscale_core.runtime` exports `catalog_maintenance_lease`, `restore_admission`, `storage_owner_boundary_lease`, `artifact_storage_owner_is_foreign` and `refuse_unprovable_storage_owner`, so prune, pin/unpin, restore-source use and artifact deletion share the one PostgreSQL advisory-lock boundary in the catalog database instead of per-operation leases. This is a package step: once the project's `quickscale-core` lockstep pin's floor is `>=0.91.0`, `quickscale apply`/`update` records it with no confirmation flag. The embedded backups module update is the manual step `backups-catalog-maintenance-boundary`."
+
+  - id: backups-catalog-maintenance-boundary
+    order: 241
+    class: manual
+    content_check:
+      requires_modules: [backups]
+      targets:
+        - path: "modules/backups/src/quickscale_modules_backups/admin.py"
+          contains: "_services._dispatch_admin_uploaded_restore("
+        - path: "modules/backups/src/quickscale_modules_backups/_admin_artifact.py"
+          contains: "def delete_selected_with_boundary("
+        - path: "modules/backups/src/quickscale_modules_backups/_restore_dispatch.py"
+          contains: "def dispatch_uploaded_restore_admitted("
+        - path: "modules/backups/src/quickscale_modules_backups/_restore_dispatch.py"
+          contains: "retry the restore"
+        - path: "modules/backups/src/quickscale_modules_backups/services.py"
+          contains: "artifact_revalidator=lambda: _resolve_admin_uploaded_restore_artifact("
+        - path: "modules/backups/src/quickscale_modules_backups/persistence.py"
+          contains: "storage_cleanup_pending"
+        - path: "modules/backups/src/quickscale_modules_backups/persistence.py"
+          contains: "def owner_point_is_live("
+        - path: "modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_restore.py"
+          contains: "def _restore_parent_claim_after_refusal("
+    minimum: "0.91.0"
+    title: "Adopt the backups catalog-maintenance boundary"
+    adoption_steps:
+      - "Update the embedded backups module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: prune, pin/unpin, restore-source use and direct artifact deletion now hold the shared catalog-maintenance boundary from before their eligibility reads through every deletion, claim and status write, so a pin that completes first survives cleanup and an overlapping command is refused busy with no changes; uploaded admin restores revalidate their trusted artifact after the foreign source catalog's boundary is taken, and a restore claim that loses its compare-and-swap to a retryable state change reports a retryable conflict instead of an in-progress restore. The check reads the shipped admin dispatch, delete boundary and restore services, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
+
+  - id: backups-restore-claim-ownership-v2
+    order: 242
+    class: manual
+    minimum: "0.91.0"
+    supersedes:
+      - backups-restore-claim-ownership
+    content_check:
+      requires_modules: [backups]
+      targets:
+        - path: "modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_restore.py"
+          contains: "--claim-started-at"
+        - path: "modules/backups/src/quickscale_modules_backups/persistence.py"
+          contains: "def record_artifact_validation("
+        - path: "modules/backups/src/quickscale_modules_backups/_restore_dispatch.py"
+          contains: "--claim-started-at"
+    title: "Adopt backup restore claim ownership and checked validation"
+    adoption_steps:
+      - "Update the embedded backups module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: artifact validation now records its status through the catalog owner's checked conditional write, which transitions `status` to validated or failed only while the row still matches the pre-validation status and restore claim identity observed before validation, preserves an active restoring claim's `status`, `restore_started_at` and `restore_error`, records only `validated_at` and `validation_notes` when that claim changed, and refuses the stale status write. The restore command's `--dry-run` and ordinary CLI calls perform no restore lifecycle writes; the admin background dispatch passes the persisted `restore_started_at` claim as `--claim-started-at`, and only a child whose exact claim still matches the row records conditional start and failure transitions, so a concurrent or changed claim is never overwritten. The check reads the shipped restore command, catalog persistence provider and restore dispatch module, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
+  - id: posthog-csp-from-configured-host
+    order: 244
+    class: manual
+    content_check:
+      requires_modules: [analytics]
+      targets:
+        - path: "{package}/settings/base.py"
+          python_ast_contains: |
+            POSTHOG_CSP_ORIGINS = globals().get("POSTHOG_CSP_ORIGINS", ())
+            _SCRIPT_SRC = [*POSTHOG_CSP_ORIGINS]
+            _CONNECT_SRC = [CSP.SELF, *POSTHOG_CSP_ORIGINS]
+            SECURE_CSP["script-src"] = _SCRIPT_SRC
+            SECURE_CSP["connect-src"] = _CONNECT_SRC
+        - path: "modules/analytics/src/quickscale_modules_analytics/_csp.py"
+          contains: "def posthog_csp_origins("
+        - path: "templates/base.html"
+          contains: "{% qs_public_config %}"
+    minimum: "0.91.0"
+    title: "Adopt PostHog CSP origins derived from the configured host"
+    adoption_steps:
+      - "In `quickscale.yml`, when analytics is enabled set `modules.analytics.posthog_host` to the ingestion host (for example `https://eu.i.posthog.com`); when analytics is disabled, remove an obsolete host the current manifest refuses or retain a valid one. In both cases remove any `posthog_host_env_var` option: the host is the `quickscale.yml` value only, there is no environment override and no fallback host, and `quickscale plan`/`apply` and live startup refuse an enabled analytics block with a blank host. Switching region is then a `quickscale.yml` edit, an apply and a deploy, with no code change. (The deployment `POSTHOG_HOST` variable itself is deleted at the end of the adoption sequence below, not now.)"
+      - "In `{package}/settings/base.py`, read the projected origins exactly as a fresh generation does: set `POSTHOG_CSP_ORIGINS = globals().get(\"POSTHOG_CSP_ORIGINS\", ())` after `MEDIA_CSP_ORIGINS`, define `_SCRIPT_SRC` including `*POSTHOG_CSP_ORIGINS` and `_CONNECT_SRC = [CSP.SELF, *POSTHOG_CSP_ORIGINS]`, and assign them as `SECURE_CSP[\"script-src\"]` and `SECURE_CSP[\"connect-src\"]`; delete any hand-written PostHog CSP origins (for example a `POSTHOG_CSP_ORIGINS` block computed in settings). The analytics adapter projects the derived origins into `{package}/settings/modules.py` at wiring time from the configured host, so no settings code derives them by hand. The check reads the binding, both directive lists and the shipped helper, so a stale embedded analytics copy or a missing spread leaves the step outstanding and a package pin alone does not record it."
+      - "In `templates/base.html`, replace any hand-written analytics config block and its load line with the single kit shell tag line `{% qs_public_config %}` next to the `frontend/assets/analytics.js` script tag, exactly as a fresh generation emits it: while analytics is installed the tag renders the `quickscale-analytics` JSON block, and it renders nothing once analytics is removed, so no pre-removal deletion is needed. Replace the `frontend/src/analytics.ts` reader with the shipped one that parses that block, deleting `POSTHOG_DEFAULT_HOST`, the `VITE_POSTHOG_*` reads and the `||` fallback, together with the `VITE_POSTHOG_*` declarations in `frontend/src/vite-env.d.ts`. The check reads the shell tag in `templates/base.html`, so a missing tag leaves the step outstanding."
+      - "Adopt in this order, from a clean tree: first make the `quickscale.yml`, settings, shell-tag and reader edits above, rebuild the frontend bundle, and commit them, keeping any deployment `POSTHOG_HOST` variable in place until the last step. Then run `quickscale update`: the pre-pull guard permits this cutover drift (removing the retired option and supplying the now-required host), the pull installs the updated analytics module, wiring regeneration projects `POSTHOG_CSP_ORIGINS` from the configured host, and the step records once every check verifies. Then delete the stale `POSTHOG_HOST=` line and fallback comment from the managed `.env.example` analytics block if they are still present (the next full apply regenerates the whole block) and commit. Then redeploy, delete the `POSTHOG_HOST` environment variable from the deployment, and confirm the served `Content-Security-Policy` allows the configured ingestion origin and, for a US/EU cloud host, its `-assets` origin in both `script-src` and `connect-src`, and that changing only `posthog_host` in `quickscale.yml` followed by apply changes the header with no settings edit. Confirm a served page's `quickscale-analytics` block carries the configured host and a capture appears in the project's live events, and that the block is gone after any future `quickscale remove analytics`. When analytics is disabled, verification is instead that no PostHog origins are projected and the served block reports disabled; the settings and shell checks still apply while the module is installed."

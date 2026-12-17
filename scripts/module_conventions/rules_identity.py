@@ -373,6 +373,18 @@ RULE_37_ALLOWED_STRING_SITES: dict[tuple[str, str, str], Rule37Site] = {
             "stops reading the module's environment names"
         ),
     ),
+    ("core", "dr_engine/_source_history.py", "backups"): Rule37Site(
+        reason=(
+            "the read-only source-history reader shares backups' module-owned "
+            "`QS_BACKUPS_SOURCE_DB_URL` source declaration label with the "
+            "cross-database restore until backups passes its DR policy (rule 5)"
+        ),
+        trigger="the N5 backups rename or a change to the backup environment names",
+        fix=(
+            "backups passes `db_url` and `allow_host_alias` in its DR policy; core "
+            "stops reading the module's environment names"
+        ),
+    ),
     ("core", "dr_engine/_media_transfer.py", "storage"): Rule37Site(
         reason=(
             "the DR media runtime loads storage's public service module behind a "

@@ -112,7 +112,10 @@ def active_contract_steps(
     at_floor = tuple(
         step for step in steps if parse_version_tuple(step.minimum) >= floor
     )
-    superseded = {old_id for step in at_floor for old_id in step.supersedes}
+    keys = {key for step in at_floor for key in step.supersedes_version_keys}
+    superseded = {s.id for s in at_floor if s.version_key in keys} | {
+        old for s in at_floor if not s.supersedes_version_keys for old in s.supersedes
+    }
     return tuple(step for step in at_floor if step.id not in superseded)
 
 
@@ -304,9 +307,7 @@ def _failure_lines(failures: Sequence[ContentCheckResult]) -> list[str]:
     return lines
 
 
-def _format_content_check_failures(
-    failures: Sequence[ContentCheckResult],
-) -> str:
+def _format_content_check_failures(failures: Sequence[ContentCheckResult]) -> str:
     """Name every manual step whose target does not carry its declared change."""
     lines = [
         "Cannot record generated-project contract adoption: a step "
@@ -323,9 +324,7 @@ def _format_content_check_failures(
     return "\n".join(lines)
 
 
-def _format_adopted_check_failures(
-    failures: Sequence[ContentCheckResult],
-) -> str:
+def _format_adopted_check_failures(failures: Sequence[ContentCheckResult]) -> str:
     """Name an already-recorded step whose safety check no longer verifies."""
     lines = [
         "Cannot continue: a recorded generated-project contract step no longer "

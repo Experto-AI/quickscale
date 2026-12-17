@@ -4,10 +4,12 @@ Cross-process filesystem locking prevents overlapping backup runs.  The
 purge/restore/media-sync lifecycle takes one PostgreSQL session advisory lock
 on the target database over a direct connection, so those operations exclude
 each other across hosts; a non-PostgreSQL process keeps the historical file
-lease for its unit harness.  The old file lease is still checked during the
-transition so a lease left by an earlier release blocks a new operation.  Also
-carries the :class:`StagedAdminRestoreUpload` dataclass used by the admin
-restore flow.
+lease for its unit harness.  The catalog-maintenance boundary wraps that same
+lock for prune, pin/unpin, restore-source and direct artifact deletion, opening
+its session from the default catalog connection settings.  The old file lease
+is still checked during the transition so a lease left by an earlier release
+blocks a new operation.  Also carries the :class:`StagedAdminRestoreUpload`
+dataclass used by the admin restore flow.
 """
 
 from __future__ import annotations
@@ -22,21 +24,28 @@ import tempfile
 import threading
 from collections.abc import Mapping
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
+from quickscale_core.dr_engine._catalog_boundary import (
+    _can_reuse_catalog_lease,
+    _canonical_catalog_identity,
+    _configured_catalog_base_dir,
+    _default_catalog_connection_settings,
+    _lifecycle_lock_identity,
+    _mark_lifecycle_session,
+    _take_lifecycle_session_marker,
+    has_explicit_endpoint_identity,
+)
 from quickscale_core.dr_engine._errors import (
     BackupConfigurationError,
     BackupError,
 )
 import quickscale_core.dr_engine._primitives as _primitives
 
-
-# ---------------------------------------------------------------------------
-# Constants
-# ---------------------------------------------------------------------------
 
 _LOCK_FILENAME = ".quickscale-backup-create.lock"
 _LIFECYCLE_LOCK_FILENAME = ".quickscale-lifecycle.lock"
@@ -46,17 +55,18 @@ _CREATE_LOCK_BUSY_MESSAGE = (
     "A backup operation is already in progress. Wait for it to finish first."
 )
 _LIFECYCLE_LOCK_BUSY_MESSAGE = (
-    "A purge, restore or media sync is already in progress. "
-    "Wait for it to finish first."
+    "A purge, restore, media sync or backup maintenance operation is already "
+    "in progress. Wait for it to finish first."
 )
 _BackupLockOwnerKey = tuple[int, int, Path]
+_ActiveCatalogLease = tuple[tuple[str, str, str, str, str], Any, Mapping[str, Any]]
+_active_catalog_leases: ContextVar[tuple[_ActiveCatalogLease, ...]] = ContextVar(
+    "active_catalog_leases",
+    default=(),
+)
 _BackupLockOwnership = tuple[tuple[int, int], str, int]
 _backup_lock_ownership: dict[_BackupLockOwnerKey, _BackupLockOwnership] = {}
 _backup_lock_ownership_guard = threading.Lock()
-
-# ---------------------------------------------------------------------------
-# Error class
-# ---------------------------------------------------------------------------
 
 
 class BackupLockError(BackupError):
@@ -102,11 +112,6 @@ class _FileLifecycleLease:
         yield self
 
 
-# ---------------------------------------------------------------------------
-# Lock lifecycle
-# ---------------------------------------------------------------------------
-
-
 @contextmanager
 def _backup_creation_lock(
     local_directory: Path,
@@ -119,24 +124,6 @@ def _backup_creation_lock(
         yield
     finally:
         _release_backup_lock(lock_path)
-
-
-def _lifecycle_lock_identity(connection_settings: Mapping[str, Any]) -> str:
-    """Return the legacy file-lease identity for the target database.
-
-    This identity names the old ``BASE_DIR`` lease path, not the database
-    advisory lock.  The advisory key deliberately ignores the host and role so
-    two spellings of one database contend for the same lock.
-    """
-    identity = "\x1f".join(
-        (
-            str(connection_settings.get("ENGINE") or "").strip().lower(),
-            str(connection_settings.get("HOST") or "").strip().lower(),
-            str(connection_settings.get("PORT") or "").strip() or "5432",
-            str(connection_settings.get("NAME") or "").strip(),
-        )
-    )
-    return hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16]
 
 
 def _lifecycle_advisory_lock_key(connection_settings: Mapping[str, Any]) -> int:
@@ -160,6 +147,90 @@ def _lifecycle_advisory_lock_key(connection_settings: Mapping[str, Any]) -> int:
         digest_size=8,
     ).digest()
     return int.from_bytes(digest, "big", signed=True)
+
+
+@contextmanager
+def catalog_maintenance_lease(
+    base_dir: str | Path | None = None,
+    connection_settings: Mapping[str, Any] | None = None,
+    *,
+    now: datetime | None = None,
+) -> Iterator[_PostgreSQLLease | _FileLifecycleLease]:
+    """Serialize maintenance on one backup catalog database.
+
+    Every prune, pin/unpin, restore-source and direct artifact deletion takes
+    this boundary.  Its key is the canonical non-secret identity of the
+    default catalog database, and the lock is the same ``quickscale.lifecycle``
+    session advisory lock used by purge, restore and media sync, so all of
+    them contend for one backup catalog or store.  A PostgreSQL session opens
+    directly from the default catalog connection settings rather than a
+    privileged maintenance credential, keeping prune allowed in the serving
+    admin dispatch; a non-PostgreSQL process keeps the file-lease fallback.
+    """
+    resolved_settings = (
+        connection_settings
+        if connection_settings is not None
+        else _default_catalog_connection_settings()
+    )
+    canonical_identity = _canonical_catalog_identity(resolved_settings)
+    resolved_base_dir = (
+        base_dir if base_dir is not None else _configured_catalog_base_dir()
+    )
+    signature = (
+        canonical_identity["engine"].strip().lower(),
+        canonical_identity["host"],
+        canonical_identity["port"],
+        canonical_identity["name"],
+        str(resolved_base_dir or ""),
+    )
+    for held_signature, held_lease, held_settings in _active_catalog_leases.get():
+        if (
+            held_signature == signature
+            and has_explicit_endpoint_identity(held_settings)
+            and has_explicit_endpoint_identity(resolved_settings)
+            and "/" not in str(held_settings.get("HOST") or "")
+            and "/" not in str(resolved_settings.get("HOST") or "")
+            and str(held_settings.get("HOST") or "").strip()
+            == str(resolved_settings.get("HOST") or "").strip()
+        ):
+            yield held_lease
+            return
+        if _can_reuse_catalog_lease(
+            held_signature, held_lease, signature, resolved_settings
+        ):
+            token = _active_catalog_leases.set(
+                (*_active_catalog_leases.get(), (signature, held_lease, held_settings))
+            )
+            try:
+                yield held_lease
+            finally:
+                _active_catalog_leases.reset(token)
+            return
+    resolved_connection: Any | None = None
+    if (
+        _primitives._database_engine_family(canonical_identity["engine"])
+        == "postgresql"
+    ):
+        from quickscale_core.dr_engine import _connection
+
+        resolved_connection = _connection.ResolvedBackupConnection(
+            settings=dict(resolved_settings),
+            url=None,
+            source="default catalog",
+        )
+    with lifecycle_lease(
+        resolved_base_dir,
+        resolved_settings,
+        now=now,
+        resolved_connection=resolved_connection,
+    ) as lease:
+        token = _active_catalog_leases.set(
+            (*_active_catalog_leases.get(), (signature, lease, resolved_settings))
+        )
+        try:
+            yield lease
+        finally:
+            _active_catalog_leases.reset(token)
 
 
 def lifecycle_lease_directory(
@@ -272,6 +343,7 @@ class _PostgreSQLLease:
     connection: Any
     key: int
     backend_pid: int
+    session_marker: str = ""
 
     @contextmanager
     def verified_transaction(self) -> Iterator[Any]:
@@ -328,12 +400,16 @@ def _postgresql_lifecycle_lock(
 ) -> Iterator[_PostgreSQLLease]:
     """Hold one PostgreSQL session advisory lock on a dedicated connection."""
     database_connection = _open_lifecycle_connection(connection)
+    session_marker = _take_lifecycle_session_marker(database_connection)
     try:
         if not _try_advisory_lock(database_connection, key=key):
             raise BackupLockError(_LIFECYCLE_LOCK_BUSY_MESSAGE)
         try:
             yield _PostgreSQLLease(
-                database_connection, key, database_connection.get_backend_pid()
+                database_connection,
+                key,
+                database_connection.get_backend_pid(),
+                session_marker,
             )
         except BaseException as body_error:
             try:
@@ -390,6 +466,7 @@ def _open_lifecycle_connection(connection: Any) -> Any:
         ) from None
 
     database_connection.autocommit = True
+    _mark_lifecycle_session(database_connection)
     return database_connection
 
 
@@ -704,11 +781,13 @@ __all__ = [
     "StagedAdminRestoreUpload",
     "_acquire_backup_lock",
     "_backup_creation_lock",
+    "_canonical_catalog_identity",
     "_cleanup_local_backup_file",
     "_clear_stale_backup_lock",
     "_lifecycle_advisory_lock_key",
     "_lifecycle_lock_identity",
     "_release_backup_lock",
+    "catalog_maintenance_lease",
     "lifecycle_lease",
     "lifecycle_lease_directory",
 ]

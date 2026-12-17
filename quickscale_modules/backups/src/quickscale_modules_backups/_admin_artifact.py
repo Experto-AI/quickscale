@@ -13,7 +13,9 @@ import json
 from typing import Any, cast
 
 from django.contrib import admin, messages
+from django.contrib.admin.actions import delete_selected as _delete_selected
 from django.core.exceptions import PermissionDenied
+from django.db import router, transaction
 from django.http import (
     FileResponse,
     HttpRequest,
@@ -25,13 +27,21 @@ from django.utils.html import format_html
 
 from quickscale_core.runtime import (
     BackupError,
+    BackupLockError,
+    BackupLockReleaseError,
     BackupRestoreBlocked,
+    catalog_maintenance_lease,
     maintenance_credentials_available,
+    refuse_unprovable_storage_owner,
 )
 from quickscale_modules_backups.models import (
     BackupArtifact,
     BackupPolicy,
     BackupSnapshot,
+)
+from quickscale_modules_backups._admin_delete import (
+    _owned_delete_boundary,  # noqa: F401 - re-exported for admin/tests
+    _record_delete_tombstones,  # noqa: F401
 )
 
 
@@ -172,6 +182,62 @@ class BackupArtifactAdminBase(admin.ModelAdmin):
                 "authoritative_snapshot",
             )
         )
+
+    def _frozen_delete_queryset(
+        self,
+        queryset: Any,
+        artifacts: tuple[BackupArtifact, ...] | list[BackupArtifact],
+    ) -> Any:
+        """Return a queryset bound only to the admitted primary keys."""
+        model = getattr(queryset, "model", self.model)
+        using = getattr(queryset, "db", None) or router.db_for_write(model)
+        return model._default_manager.using(using).filter(
+            pk__in=[artifact.pk for artifact in artifacts]
+        )
+
+    def get_actions(self, request: HttpRequest) -> dict[str, Any]:
+        """Route the built-in bulk delete through the owned transaction boundary."""
+        actions = super().get_actions(request)
+        delete_selected = actions.get("delete_selected")
+        if delete_selected is not None:
+            _func, name, description = delete_selected
+            actions["delete_selected"] = (
+                type(self).delete_selected_with_boundary,
+                name,
+                description,
+            )
+        return actions
+
+    @admin.action(
+        description="Delete selected backup artifacts",
+        permissions=["delete"],
+    )
+    def delete_selected_with_boundary(
+        self,
+        request: HttpRequest,
+        queryset: Any,
+    ) -> Any:
+        """Own the transaction and catalog boundary for a confirmed bulk delete.
+
+        Django's default action writes deletion audit rows before calling
+        ``delete_queryset``; wrapping the whole action keeps that write and the
+        commit inside the catalog boundary.  The unconfirmed confirmation page
+        performs no mutation and keeps its normal no-lease path.
+        """
+        if not request.POST.get("post"):
+            return _delete_selected(self, request, queryset)
+        try:
+            with catalog_maintenance_lease():
+                artifacts = tuple(queryset)
+                frozen_queryset = self._frozen_delete_queryset(
+                    queryset,
+                    artifacts,
+                )
+                with _owned_delete_boundary(self.model):
+                    return _delete_selected(self, request, frozen_queryset)
+        except (BackupLockError, BackupLockReleaseError, BackupRestoreBlocked) as exc:
+            self.message_user(request, str(exc), level=messages.ERROR)
+            return None
 
     def has_add_permission(self, request: HttpRequest) -> bool:
         """Artifacts are created through commands or the policy admin."""
@@ -536,13 +602,156 @@ class BackupArtifactAdminBase(admin.ModelAdmin):
             ),
         )
 
+    def message_user(
+        self,
+        request: HttpRequest,
+        message: Any,
+        level: int | str = messages.INFO,
+        extra_tags: str = "",
+        fail_silently: bool = False,
+    ) -> None:
+        """Suppress Django's deletion-success message until cleanup commits.
+
+        The delete hooks register storage cleanup on commit, so Django's
+        own success message (queued before commit) would announce the
+        deletion before storage removal.  The cleanup callback emits the
+        success message itself only after storage and row removal
+        succeed; on failure it reports the pending cleanup instead.
+        """
+        if level == messages.SUCCESS and getattr(
+            request, "_qs_delete_cleanup_pending", False
+        ):
+            return
+        return super().message_user(
+            request,
+            message,
+            level=level,
+            extra_tags=extra_tags,
+            fail_silently=fail_silently,
+        )
+
+    def _refuse_unprovable_storage_owners(
+        self, artifacts: tuple[BackupArtifact, ...]
+    ) -> None:
+        """Refuse deletion whose storage owner this catalog cannot prove.
+
+        Runs inside ``delete_model``/``delete_queryset`` after Django has
+        admitted the request and before any tombstone is written, so an
+        unprovable artifact in a mixed batch refuses the whole request
+        with rows, storage and deletion audit unchanged — without
+        resolving foreign credentials on either route.
+        """
+        for artifact in artifacts:
+            refuse_unprovable_storage_owner(artifact)
+
+    def _schedule_storage_cleanup_and_row_deletion(
+        self,
+        artifacts: tuple[BackupArtifact, ...],
+        request: HttpRequest,
+        success_message: str,
+    ) -> None:
+        """Remove storage and rows only after the admin transaction commits.
+
+        The tombstones recorded by the delete hooks are committed by that
+        transaction; this callback then runs under the boundary the route
+        still holds.  An interruption between commit and callback leaves
+        the durable tombstone (and, for an unlinked artifact, its
+        ``storage_cleanup_pending`` marker) for prune retry instead of
+        storage deleted under a transaction that rolled back.
+        """
+        artifact_pks = tuple(artifact.pk for artifact in artifacts)
+
+        def cleanup() -> None:
+            failures: list[Exception] = []
+            for pk in artifact_pks:
+                artifact = BackupArtifact.objects.filter(pk=pk).first()
+                if artifact is None:
+                    continue
+                try:
+                    self._delete_artifact_files(artifact)
+                    artifact.delete()
+                except Exception as exc:
+                    failures.append(exc)
+            if getattr(request, "_qs_delete_cleanup_pending", False):
+                request._qs_delete_cleanup_pending = False  # type: ignore[attr-defined]
+                if hasattr(request, "_messages"):
+                    if failures:
+                        self.message_user(
+                            request,
+                            "Backup artifact deletion committed its tombstone, "
+                            "but storage cleanup is pending and will be "
+                            "retried by prune.",
+                            level=messages.ERROR,
+                        )
+                    else:
+                        self.message_user(
+                            request,
+                            success_message,
+                            level=messages.SUCCESS,
+                        )
+            if failures:
+                raise failures[0]
+
+        transaction.on_commit(cleanup, using=router.db_for_write(self.model))
+
+    def delete_view(
+        self,
+        request: HttpRequest,
+        object_id: Any,
+        extra_context: dict[str, Any] | None = None,
+    ) -> Any:
+        """Hold the catalog boundary through the delete view's transaction.
+
+        Safe methods render Django's confirmation page without the
+        boundary.  Every other method delegates admission to Django
+        inside the owned transaction; the delete hooks record tombstones
+        only after that admission succeeds.
+        """
+        if request.method in ("GET", "HEAD", "OPTIONS", "TRACE"):
+            return super().delete_view(request, object_id, extra_context)
+        try:
+            with catalog_maintenance_lease():
+                with _owned_delete_boundary(self.model):
+                    return super().delete_view(request, object_id, extra_context)
+        except (BackupLockError, BackupLockReleaseError, BackupRestoreBlocked) as exc:
+            self.message_user(request, str(exc), level=messages.ERROR)
+            return HttpResponseRedirect(
+                reverse(
+                    f"admin:{self.opts.app_label}_{self.opts.model_name}_changelist"
+                )
+            )
+
     def delete_model(self, request: HttpRequest, obj: BackupArtifact) -> None:
-        """Delete local and remote files before removing artifact metadata."""
-        self._delete_artifact_files(obj)
-        super().delete_model(request, obj)
+        """Tombstone one admitted artifact; defer storage and row removal.
+
+        Django calls this hook only after its own admission (target-field
+        validity, object permission, protected-object and confirmation
+        checks), so the tombstone is written through the ORM in the admin
+        transaction and rolls back with the deletion audit on any later
+        refusal.
+        """
+        with catalog_maintenance_lease():
+            self._refuse_unprovable_storage_owners((obj,))
+            _record_delete_tombstones((obj,))
+            request._qs_delete_cleanup_pending = True  # type: ignore[attr-defined]
+            self._schedule_storage_cleanup_and_row_deletion(
+                (obj,),
+                request,
+                f"The backup artifact \u201c{obj}\u201d was deleted successfully.",
+            )
 
     def delete_queryset(self, request: HttpRequest, queryset: Any) -> None:
-        """Delete local and remote files before bulk metadata deletion."""
-        for artifact in queryset:
-            self._delete_artifact_files(artifact)
-        super().delete_queryset(request, queryset)
+        """Tombstone every admitted artifact; defer storage and row removal."""
+        with catalog_maintenance_lease():
+            artifacts = tuple(queryset)
+            self._refuse_unprovable_storage_owners(artifacts)
+            _record_delete_tombstones(artifacts)
+            request._qs_delete_cleanup_pending = True  # type: ignore[attr-defined]
+            success_message = (
+                "1 backup artifact was deleted successfully."
+                if len(artifacts) == 1
+                else f"{len(artifacts)} backup artifacts were deleted successfully."
+            )
+            self._schedule_storage_cleanup_and_row_deletion(
+                artifacts, request, success_message
+            )

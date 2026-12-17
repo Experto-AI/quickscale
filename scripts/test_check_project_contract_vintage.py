@@ -24,6 +24,7 @@ DOCKERFILE_TEMPLATE = "quickscale_core/src/quickscale_core/generator/templates/D
 PYPROJECT_TEMPLATE = "quickscale_core/src/quickscale_core/generator/templates/pyproject.toml.j2"
 OPERATIONS_TEMPLATE = "quickscale_core/src/quickscale_core/generator/templates/OPERATIONS.md.j2"
 DECLARATION = "quickscale_core/src/quickscale_core/data/project_contract.yml"
+DECLARATION_RELEASE = "quickscale_core/src/quickscale_core/data/contract_steps/0.90.0.yml"
 SOURCE_MANIFEST = "quickscale_modules/billing/module.yml"
 BUNDLED_MANIFEST = "quickscale_core/src/quickscale_core/data/manifests/billing/module.yml"
 
@@ -306,6 +307,7 @@ def test_template_change_without_declaration_fails(
     assert commit[:12] in result.stderr
     assert template_path in result.stderr
     assert DECLARATION in result.stderr
+    assert f"Declare the change in {DECLARATION} under a new adoption step id" in result.stderr
     assert "Traceback" not in result.stderr
 
 
@@ -1178,6 +1180,7 @@ def test_pre_commit_hook_selects_the_expanded_watched_paths() -> None:
         "quickscale_core/src/quickscale_core/generator/generator.py",
         RUNTIME_SETTINGS,
         DECLARATION,
+        DECLARATION_RELEASE,
         SOURCE_MANIFEST,
         BUNDLED_MANIFEST,
         _MODULE_RUNTIME,
@@ -3921,6 +3924,53 @@ def _identity_rewrite(step: str, contains: str) -> str:
     return step.replace('contains: "REST_FRAMEWORK"', f'contains: "{contains}"')
 
 
+_SPLIT_INDEX = "step_identity_since: '0.90.0'\n"
+
+_IDENTITY_NEW_STEP = (
+    "  - id: example-new-step\n"
+    "    class: manual\n"
+    "    content_check:\n"
+    '      path: "<package>/settings/base.py"\n'
+    '      contains: "NEW_MARKER"\n'
+    "    minimum: '0.90.0'\n"
+    "    title: Adopt the new change\n"
+    "    adoption_steps:\n"
+    "      - Follow the new adoption step.\n"
+)
+
+
+def _split_step(step: str = _IDENTITY_STEP, *, order: int = 0) -> str:
+    """Return one step as a split-layout release-file entry with its order."""
+    lines = step.splitlines(keepends=True)
+    id_index = next(index for index, line in enumerate(lines) if line.startswith("  - id:"))
+    lines.insert(id_index + 1, f"    order: {order}\n")
+    return "".join(lines)
+
+
+def _split_declaration_files(step: str = _IDENTITY_STEP) -> dict[str, str]:
+    """Return the split-layout declaration files carrying one step."""
+    return {
+        DECLARATION: _SPLIT_INDEX,
+        DECLARATION_RELEASE: "steps:\n" + _split_step(step),
+    }
+
+
+@pytest.fixture
+def split_identity_repository(tmp_path: Path) -> tuple[Path, str]:
+    """Build a repository whose declaration already uses the split layout."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.name", "Test User")
+    _git(repo, "config", "user.email", "test@example.invalid")
+    base = _commit(
+        repo,
+        "initial",
+        {"README.md": "initial\n", **_split_declaration_files()},
+    )
+    return repo, base
+
+
 @pytest.fixture
 def identity_repository(tmp_path: Path) -> tuple[Path, str]:
     """Build a repository whose declaration activates the identity rule."""
@@ -4307,6 +4357,730 @@ def test_merge_resolution_semantic_rewrite_fails(
     assert "changed its class, check, targets, or optionality" in result.stderr
 
 
+def test_split_move_only_passes_identity_rule(
+    identity_repository: tuple[Path, str],
+) -> None:
+    """Relocating a step into its release file is not an adopted-step edit."""
+    repo, base = identity_repository
+    _commit(repo, "move the step into its release file", _split_declaration_files())
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_split_move_with_body_edit_fails_identity_rule(
+    identity_repository: tuple[Path, str],
+) -> None:
+    """A move that also rewrites the adopted check still needs a new id."""
+    repo, base = identity_repository
+    _commit(
+        repo,
+        "move and rewrite the adopted step",
+        _split_declaration_files(_identity_rewrite(_IDENTITY_STEP, "compose_rest_framework(")),
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "example-existing" in result.stderr
+    assert "changed its class, check, targets, or optionality" in result.stderr
+
+
+def test_staged_split_move_only_passes(identity_repository: tuple[Path, str]) -> None:
+    """The staged path also reads a move-only split as no edit."""
+    repo, _ = identity_repository
+    _stage(repo, _split_declaration_files())
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_release_file_only_new_step_satisfies_template_change(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """A new step confined to a release file declares a template change."""
+    repo, base = split_identity_repository
+    _commit(
+        repo,
+        "change a template and add a release-file step",
+        {
+            SETTINGS_TEMPLATE: "changed\n",
+            DECLARATION_RELEASE: (
+                "steps:\n"
+                + _split_step(_IDENTITY_STEP)
+                + "\n"
+                + _split_step(_IDENTITY_NEW_STEP, order=1)
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_release_file_body_edit_without_new_step_fails_template_change(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """A release-file rewrite without a fresh id leaves a template change undeclared."""
+    repo, base = split_identity_repository
+    _commit(
+        repo,
+        "change a template and rewrite a release-file step",
+        {
+            SETTINGS_TEMPLATE: "changed\n",
+            DECLARATION_RELEASE: "steps:\n"
+            + _split_step(_identity_rewrite(_IDENTITY_STEP, "compose_rest_framework(")),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "no new adoption step id" in result.stderr
+
+
+def test_split_template_rejection_directs_to_the_release_file(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """A split revision's remediation names the release file, never the index."""
+    repo, base = split_identity_repository
+    _commit(repo, "change a template without a step", {SETTINGS_TEMPLATE: "changed\n"})
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "contract_steps/<release>.yml" in result.stderr
+    assert "matching the new step's minimum" in result.stderr
+    assert f"Declare the change in {DECLARATION} under" not in result.stderr
+
+
+def test_staged_release_file_semantic_rewrite_fails(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """The staged path refuses a release-file rewrite under the old id."""
+    repo, _ = split_identity_repository
+    _stage(
+        repo,
+        {
+            DECLARATION_RELEASE: "steps:\n"
+            + _split_step(_identity_rewrite(_IDENTITY_STEP, "compose_rest_framework("))
+        },
+    )
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 1
+    assert "example-existing" in result.stderr
+    assert "changed its class, check, targets, or optionality" in result.stderr
+
+
+def test_staged_release_file_new_step_satisfies_template_change(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """A staged release-file-only new step declares a staged template change."""
+    repo, _ = split_identity_repository
+    _stage(
+        repo,
+        {
+            SETTINGS_TEMPLATE: "changed\n",
+            DECLARATION_RELEASE: (
+                "steps:\n"
+                + _split_step(_IDENTITY_STEP)
+                + "\n"
+                + _split_step(_IDENTITY_NEW_STEP, order=1)
+            ),
+        },
+    )
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_merge_resolution_release_file_new_step_with_template_passes(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """A merge resolution adding a release-file step declares its template change."""
+    repo, base = split_identity_repository
+    _git(repo, "checkout", "-q", "-b", "feature")
+    _commit(
+        repo,
+        "feature edits the release-file prose",
+        _split_declaration_files(
+            _IDENTITY_STEP.replace(
+                "    title: Adopt the existing change\n",
+                "    prose_only: true\n    title: Adopt the feature wording\n",
+            )
+        ),
+    )
+    _git(repo, "checkout", "-q", "-")
+    main_prose = _IDENTITY_STEP.replace(
+        "    title: Adopt the existing change\n",
+        "    prose_only: true\n    title: Adopt the main wording\n",
+    )
+    _commit(repo, "main edits the release-file prose", _split_declaration_files(main_prose))
+    conflict = subprocess.run(
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={_empty_hooks(repo)}",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "feature",
+        ],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert conflict.returncode != 0, "the branches must conflict for a resolution"
+    resolved_release = (
+        "steps:\n" + _split_step(main_prose) + "\n" + _split_step(_IDENTITY_NEW_STEP, order=1)
+    )
+    (repo / DECLARATION_RELEASE).write_text(resolved_release, encoding="utf-8")
+    (repo / SETTINGS_TEMPLATE).parent.mkdir(parents=True, exist_ok=True)
+    (repo / SETTINGS_TEMPLATE).write_text("changed\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "merge with a release-file step and template change")
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_deleting_every_release_file_fails_closed(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """A split index with no release files left is malformed, not empty."""
+    repo, base = split_identity_repository
+    (repo / DECLARATION_RELEASE).unlink()
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "delete the release file")
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 2
+    assert "declares no steps" in result.stderr
+
+
+def test_staged_index_deletion_with_release_step_fails(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """A staged index deletion is refused even with a fresh release-file step."""
+    repo, _ = split_identity_repository
+    _stage(
+        repo,
+        {
+            SETTINGS_TEMPLATE: "changed\n",
+            DECLARATION_RELEASE: (
+                "steps:\n"
+                + _split_step(_IDENTITY_STEP)
+                + "\n"
+                + _split_step(_IDENTITY_NEW_STEP, order=1)
+            ),
+        },
+    )
+    (repo / DECLARATION).unlink()
+    _git(repo, "add", "-A")
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 1
+    assert "staged for deletion" in result.stderr
+
+
+def test_committed_index_deletion_with_release_step_fails_closed(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """Release files without their index fail closed in a committed range."""
+    repo, base = split_identity_repository
+    _stage(
+        repo,
+        {
+            SETTINGS_TEMPLATE: "changed\n",
+            DECLARATION_RELEASE: (
+                "steps:\n"
+                + _split_step(_IDENTITY_STEP)
+                + "\n"
+                + _split_step(_IDENTITY_NEW_STEP, order=1)
+            ),
+        },
+    )
+    (repo / DECLARATION).unlink()
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "delete the declaration index")
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 2
+    assert "is missing while release files" in result.stderr
+
+
+def test_merge_resolution_release_file_rewrite_fails(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """A merge resolution that rewrites a release-file step needs a new id."""
+    repo, base = split_identity_repository
+    _git(repo, "checkout", "-q", "-b", "feature")
+    _commit(
+        repo,
+        "feature edits the release-file prose",
+        _split_declaration_files(
+            _IDENTITY_STEP.replace(
+                "    title: Adopt the existing change\n",
+                "    prose_only: true\n    title: Adopt the feature wording\n",
+            )
+        ),
+    )
+    _git(repo, "checkout", "-q", "-")
+    _commit(
+        repo,
+        "main edits the release-file prose",
+        _split_declaration_files(
+            _IDENTITY_STEP.replace(
+                "    title: Adopt the existing change\n",
+                "    prose_only: true\n    title: Adopt the main wording\n",
+            )
+        ),
+    )
+    conflict = subprocess.run(
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={_empty_hooks(repo)}",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "feature",
+        ],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert conflict.returncode != 0, "the branches must conflict for a resolution"
+    resolved = _split_declaration_files(
+        _identity_rewrite(_IDENTITY_STEP, "compose_rest_framework(")
+    )
+    (repo / DECLARATION_RELEASE).write_text(resolved[DECLARATION_RELEASE], encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "merge with a rewritten release-file step")
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "changed its class, check, targets, or optionality" in result.stderr
+
+
+#: A release file named for a different release than its steps declare.
+_WRONG_RELEASE = "quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml"
+
+
+def test_release_file_step_in_wrong_release_file_fails(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """A step whose minimum names another release is not credited as declared."""
+    repo, base = split_identity_repository
+    _commit(
+        repo,
+        "change a template and add a step to the wrong release file",
+        {
+            SETTINGS_TEMPLATE: "changed\n",
+            _WRONG_RELEASE: "steps:\n" + _split_step(_IDENTITY_NEW_STEP, order=1),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 2
+    assert "must equal its release file" in result.stderr
+    assert "0.91.0" in result.stderr
+
+
+def test_staged_release_file_step_in_wrong_release_file_fails(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """The staged path refuses a step filed under the wrong release."""
+    repo, _ = split_identity_repository
+    _stage(repo, {_WRONG_RELEASE: "steps:\n" + _split_step(_IDENTITY_NEW_STEP, order=1)})
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 2
+    assert "must equal its release file" in result.stderr
+    assert "0.91.0" in result.stderr
+
+
+def test_merge_resolution_release_file_step_in_wrong_release_file_fails(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """A merge resolution filing a step under the wrong release fails closed."""
+    repo, base = split_identity_repository
+    _git(repo, "checkout", "-q", "-b", "feature")
+    _commit(
+        repo,
+        "feature edits the release-file prose",
+        _split_declaration_files(
+            _IDENTITY_STEP.replace(
+                "    title: Adopt the existing change\n",
+                "    prose_only: true\n    title: Adopt the feature wording\n",
+            )
+        ),
+    )
+    _git(repo, "checkout", "-q", "-")
+    main_prose = _IDENTITY_STEP.replace(
+        "    title: Adopt the existing change\n",
+        "    prose_only: true\n    title: Adopt the main wording\n",
+    )
+    _commit(repo, "main edits the release-file prose", _split_declaration_files(main_prose))
+    conflict = subprocess.run(
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={_empty_hooks(repo)}",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "feature",
+        ],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert conflict.returncode != 0, "the branches must conflict for a resolution"
+    (repo / DECLARATION_RELEASE).write_text("steps:\n" + _split_step(main_prose), encoding="utf-8")
+    (repo / _WRONG_RELEASE).parent.mkdir(parents=True, exist_ok=True)
+    (repo / _WRONG_RELEASE).write_text(
+        "steps:\n" + _split_step(_IDENTITY_NEW_STEP, order=1), encoding="utf-8"
+    )
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "merge with a step in the wrong release file")
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 2
+    assert "must equal its release file" in result.stderr
+    assert "0.91.0" in result.stderr
+
+
+def test_staged_release_file_duplicate_order_fails(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """The staged path refuses a split step reusing a declared order."""
+    repo, _ = split_identity_repository
+    _stage(
+        repo,
+        {
+            DECLARATION_RELEASE: (
+                "steps:\n" + _split_step(_IDENTITY_STEP) + "\n" + _split_step(_IDENTITY_NEW_STEP)
+            ),
+        },
+    )
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 2
+    assert "duplicates" in result.stderr
+
+
+def test_release_file_duplicate_order_fails(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """A commit reusing a split order is not credited as declaring its step."""
+    repo, base = split_identity_repository
+    _commit(
+        repo,
+        "change a template and add a step reusing an order",
+        {
+            SETTINGS_TEMPLATE: "changed\n",
+            DECLARATION_RELEASE: (
+                "steps:\n" + _split_step(_IDENTITY_STEP) + "\n" + _split_step(_IDENTITY_NEW_STEP)
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 2
+    assert "duplicates" in result.stderr
+
+
+def test_staged_release_file_missing_order_fails(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """The staged path refuses a split step that declares no order."""
+    repo, _ = split_identity_repository
+    _stage(
+        repo,
+        {
+            DECLARATION_RELEASE: (
+                "steps:\n" + _split_step(_IDENTITY_STEP) + "\n" + _IDENTITY_NEW_STEP
+            ),
+        },
+    )
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 2
+    assert "is required in a split contract declaration" in result.stderr
+
+
+def _duplicate_id_hiding_invalid_order() -> str:
+    """Return split rows whose repeated id would collapse before order checks."""
+    return (
+        "steps:\n"
+        + _split_step(_IDENTITY_STEP)
+        + "\n"
+        + _split_step(_IDENTITY_NEW_STEP)
+        + "\n"
+        + _split_step(_IDENTITY_NEW_STEP, order=1)
+    )
+
+
+def test_staged_release_file_duplicate_id_fails(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """The staged path refuses a repeated split id instead of collapsing it."""
+    repo, _ = split_identity_repository
+    _stage(repo, {DECLARATION_RELEASE: _duplicate_id_hiding_invalid_order()})
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 2
+    assert "duplicates" in result.stderr
+
+
+def test_release_file_duplicate_id_fails(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """A commit repeating a split id fails instead of hiding its order reuse."""
+    repo, base = split_identity_repository
+    _commit(
+        repo,
+        "change a template and repeat a release-file step id",
+        {
+            SETTINGS_TEMPLATE: "changed\n",
+            DECLARATION_RELEASE: _duplicate_id_hiding_invalid_order(),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 2
+    assert "duplicates" in result.stderr
+
+
+def test_staged_clean_merge_with_colliding_orders_fails(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """A clean merge combining two next orders fails staged validation."""
+    repo, _base = split_identity_repository
+    _git(repo, "checkout", "-q", "-b", "feature")
+    _commit(
+        repo,
+        "feature appends a release-file step",
+        {
+            DECLARATION_RELEASE: (
+                "steps:\n"
+                + _split_step(_IDENTITY_STEP)
+                + "\n"
+                + _split_step(_IDENTITY_NEW_STEP, order=1)
+            )
+        },
+    )
+    _git(repo, "checkout", "-q", "-")
+    _commit(
+        repo,
+        "main appends a lockstep step",
+        {
+            "quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml": (
+                "steps:\n" + _split_step(_IDENTITY_LOCKSTEP_STEP, order=1)
+            )
+        },
+    )
+    _git(repo, "merge", "-q", "--no-commit", "feature")
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 2
+    assert "duplicates" in result.stderr
+
+
+def test_release_file_noncanonical_stem_fails(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """A step filed under a non-canonical release stem is not credited."""
+    repo, base = split_identity_repository
+    noncanonical = _IDENTITY_NEW_STEP.replace("minimum: '0.90.0'", "minimum: '0.090.0'")
+    _commit(
+        repo,
+        "change a template and add a step under a noncanonical stem",
+        {
+            SETTINGS_TEMPLATE: "changed\n",
+            "quickscale_core/src/quickscale_core/data/contract_steps/0.090.0.yml": (
+                "steps:\n" + _split_step(noncanonical)
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 2
+    assert "canonical" in result.stderr
+
+
+def test_release_file_module_entry_with_order_fails(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """A new project step is not credited beside an unloadable module entry."""
+    repo, base = split_identity_repository
+    _commit(
+        repo,
+        "change a template, add a step and an ordered module entry",
+        {
+            SETTINGS_TEMPLATE: "changed\n",
+            DECLARATION_RELEASE: (
+                "steps:\n"
+                + _split_step(_IDENTITY_STEP)
+                + "\n"
+                + _split_step(_IDENTITY_NEW_STEP, order=1)
+                + "\nmodule_steps:\n"
+                "  - module: billing\n"
+                "    id: example-module-step\n"
+                "    minimum: '0.90.0'\n"
+                "    order: 2\n"
+                "    manual_adoption_steps:\n"
+                "      - Follow the module adoption step.\n"
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 2
+    assert "unknown key 'order'" in result.stderr
+
+
+#: Child locale pinning the gate to an ASCII filesystem encoding while the
+#: fixture itself is created under the parent's UTF-8 locale.
+_ASCII_LOCALE_ENV = {"LC_ALL": "C", "PYTHONCOERCECLOCALE": "0", "PYTHONUTF8": "0"}
+
+#: A release filename Git quotes by default (fullwidth digits), so naive
+#: line-based path handling hides it from the gate.
+_NONCANONICAL_RELEASE = (
+    "quickscale_core/src/quickscale_core/data/contract_steps/0.\uff19\uff11.0.yml"
+)
+
+
+def _noncanonical_release_step() -> str:
+    """Return one otherwise valid step declaring the non-canonical minimum."""
+    step = _IDENTITY_NEW_STEP.replace("minimum: '0.90.0'", "minimum: '0.\uff19\uff11.0'")
+    return "steps:\n" + _split_step(step, order=1)
+
+
+def test_staged_noncanonical_release_filename_fails(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """A Git-quoted release filename is enumerated and refused when staged."""
+    repo, _base = split_identity_repository
+    _stage(
+        repo,
+        {
+            SETTINGS_TEMPLATE: "changed\n",
+            DECLARATION_RELEASE: (
+                "steps:\n"
+                + _split_step(_IDENTITY_STEP)
+                + "\n"
+                + _split_step(_IDENTITY_NEW_STEP, order=1)
+            ),
+            _NONCANONICAL_RELEASE: _noncanonical_release_step(),
+        },
+    )
+
+    result = _run(repo, "--staged", environment=_ASCII_LOCALE_ENV)
+
+    assert result.returncode == 2
+    assert "canonical" in result.stderr
+
+
+def test_noncanonical_release_filename_fails(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """A Git-quoted release filename is enumerated and refused when committed."""
+    repo, base = split_identity_repository
+    _commit(
+        repo,
+        "change a template and add a step under a quoted filename",
+        {
+            SETTINGS_TEMPLATE: "changed\n",
+            _NONCANONICAL_RELEASE: _noncanonical_release_step(),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base, environment=_ASCII_LOCALE_ENV)
+
+    assert result.returncode == 2
+    assert "canonical" in result.stderr
+
+
+def test_configured_pre_commit_runner_rejects_release_file_rewrite(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """The real pre-commit runner rejects a staged release-file rewrite."""
+    repo, _ = split_identity_repository
+    config = yaml.safe_load((REPO_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
+    configured = next(
+        hook
+        for repo_entry in config["repos"]
+        for hook in repo_entry["hooks"]
+        if hook.get("id") == "project-contract-vintage"
+    )
+    assert configured["entry"] == (
+        "poetry run python scripts/check_project_contract_vintage.py --staged"
+    )
+    assert re.compile(configured["files"]).match(DECLARATION_RELEASE)
+    # Replay the configured hook verbatim (stages, files, always_run) through
+    # the real runner; only the interpreter/script path are made absolute so
+    # the scratch repo outside this tree can execute the same entry.
+    scratch_hook = dict(configured)
+    scratch_hook["entry"] = (
+        configured["entry"]
+        .replace("poetry run python", sys.executable)
+        .replace("scripts/check_project_contract_vintage.py", str(CHECKER))
+    )
+    (repo / ".pre-commit-config.yaml").write_text(
+        yaml.safe_dump({"repos": [{"repo": "local", "hooks": [scratch_hook]}]}, sort_keys=False),
+        encoding="utf-8",
+    )
+    _stage(
+        repo,
+        {
+            DECLARATION_RELEASE: "steps:\n"
+            + _split_step(_identity_rewrite(_IDENTITY_STEP, "compose_rest_framework("))
+        },
+    )
+
+    result = subprocess.run(
+        [sys.executable, "-m", "pre_commit", "run", "project-contract-vintage"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+
+    assert result.returncode != 0
+    assert "changed its class, check, targets, or optionality" in (result.stdout + result.stderr)
+
+
 # ---------------------------------------------------------------------------
 # Structural invariants and exact diagnostics owned by this gate
 # ---------------------------------------------------------------------------
@@ -4315,6 +5089,7 @@ def test_merge_resolution_semantic_rewrite_fails(
 #: never import its own facade back.
 SPLIT_SIBLINGS = {
     "_vintage_adoption": "check_project_contract_vintage",
+    "_vintage_declaration": "check_project_contract_vintage",
     "_vintage_emission": "check_project_contract_vintage",
     "_vintage_exceptions": "check_project_contract_vintage",
     "_vintage_git": "check_project_contract_vintage",
@@ -4394,6 +5169,20 @@ def test_manifest_path_classification_is_exact() -> None:
     assert vintage._is_module_manifest_path("scripts/module.yml") is False
 
 
+def test_declaration_path_classification_is_exact() -> None:
+    """The declaration predicate covers the index and its flat release files only."""
+    assert vintage._is_declaration_path(DECLARATION) is True
+    assert vintage._is_declaration_path(DECLARATION_RELEASE) is True
+    assert vintage.DECLARATION_RELEASES_PATH.endswith("data/contract_steps")
+    assert "DECLARATION_RELEASES_PATH" in vintage.__all__
+    assert vintage._is_declaration_path(DECLARATION_RELEASE.replace(".yml", ".yaml")) is False
+    nested = DECLARATION_RELEASE.replace("0.90.0.yml", "nested/x.yml")
+    assert vintage._is_declaration_path(nested) is False
+    assert vintage._is_declaration_path("scripts/project_contract.yml") is False
+    assert vintage._any_declaration_path((DECLARATION_RELEASE,)) is True
+    assert vintage._any_declaration_path(("README.md",)) is False
+
+
 def test_report_output_is_byte_identical(capsys: pytest.CaptureFixture[str]) -> None:
     """The failure report pins the current diagnostic exactly."""
     violation = vintage.Violation(
@@ -4409,7 +5198,10 @@ def test_report_output_is_byte_identical(capsys: pytest.CaptureFixture[str]) -> 
         "  aaaaaaaaaaaa subject line (no new adoption step id)\n"
         "    quickscale_core/src/quickscale_core/generator/templates/x.j2\n"
         "\n"
-        f"Declare the change in {vintage.DECLARATION_PATH} under a new adoption step id "
+        "Declare the change in the matching contract_steps/<release>.yml "
+        "release file for a split declaration, or in "
+        f"{vintage.DECLARATION_PATH} for a legacy inline declaration, "
+        "under a new adoption step id "
         "in the same commit, give the changed module manifest step a new id, or "
         "bind a shipped-module runtime change to its embedded module evidence "
         "(see an existing manual step with a content-check target under "

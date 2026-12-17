@@ -11,6 +11,7 @@ the step-identity rule added the staged per-step identity check.
 
 from __future__ import annotations
 
+import os
 import subprocess
 
 from _vintage_adoption import (
@@ -20,6 +21,11 @@ from _vintage_adoption import (
 from _vintage_classes import (
     _step_class_violations,
     region_changes_confined,
+)
+from _vintage_declaration import (
+    DECLARATION_PATH,
+    _any_declaration_path,
+    _declaration_exists_in_index,
 )
 from _vintage_emission import (
     TEMPLATE_ROOT,
@@ -32,7 +38,7 @@ from _vintage_emission import (
 from _vintage_git import (
     _file_at_commit,
     _file_in_index,
-    _git,
+    _git_bytes,
     _path_exists_at,
     _path_exists_in_index,
     _staged_paths,
@@ -42,7 +48,6 @@ from _vintage_identity import (
     _staged_identity_violations,
 )
 from _vintage_manifest import (
-    DECLARATION_PATH,
     Violation,
     _foreign_declared_step_ids,
     _historical_manifest_ids,
@@ -102,7 +107,7 @@ def _staged_merge_contract_violations(
     """Return the missing-step violations for a staged merge's contract paths."""
     if not contract_paths:
         return []
-    if not _path_exists_in_index(DECLARATION_PATH):
+    if not _declaration_exists_in_index():
         return [
             Violation(
                 "index",
@@ -128,7 +133,7 @@ def _staged_collision_violation(
     resolution_paths: tuple[str, ...], revisions: tuple[str, ...]
 ) -> Violation | None:
     """Return a staged declaration id collision, or ``None``."""
-    if DECLARATION_PATH not in resolution_paths or not _path_exists_in_index(DECLARATION_PATH):
+    if not _any_declaration_path(resolution_paths) or not _declaration_exists_in_index():
         return None
     historical = set()
     foreign = set(_index_declared_module_ids())
@@ -244,8 +249,8 @@ def _staged_contract_path_violations(
     """Return the staged contract-path violations for an ordinary change."""
     if not contract_paths:
         return []
-    if DECLARATION_PATH in paths:
-        if not _path_exists_in_index(DECLARATION_PATH):
+    if _any_declaration_path(paths):
+        if not _declaration_exists_in_index():
             return [
                 Violation(
                     "index",
@@ -282,9 +287,18 @@ def _staged_merge_violations(
     # Only resolution edits matter: a path that differs from both parents.
     # A change inherited from one side is not this author's edit to declare.
     changed_vs_merge = set(
-        _git("diff", "--cached", "--name-only", "--no-renames", merge_head_sha).splitlines()
+        os.fsdecode(
+            _git_bytes("diff", "--cached", "-z", "--name-only", "--no-renames", merge_head_sha)
+        ).split("\0")
     )
     resolution_paths = tuple(path for path in paths if path in changed_vs_merge)
+    if _any_declaration_path(paths):
+        # A clean merge can combine individually valid parents into an
+        # invalid whole (e.g. the same next order appended in disjoint
+        # release files); validate the combined staged declaration
+        # directly instead of only the resolution paths.
+        _index_declared_step_bodies()
+        _index_declared_step_ids()
     violations.extend(
         _staged_identity_violations(revisions, resolution_paths, step_identity_checked)
     )
@@ -302,7 +316,7 @@ def _staged_merge_violations(
     violations.extend(_staged_manifest_resolution_violations(resolution_paths, revisions))
     violations.extend(
         _staged_class_violations(
-            declaration_changed=DECLARATION_PATH in resolution_paths,
+            declaration_changed=_any_declaration_path(resolution_paths),
             step_classes_checked=step_classes_checked,
             template_paths=template_paths,
             runtime_paths=runtime_paths,
@@ -338,7 +352,7 @@ def _staged_ordinary_violations(
     violations.extend(_staged_manifest_resolution_violations(paths, revisions))
     violations.extend(
         _staged_class_violations(
-            declaration_changed=DECLARATION_PATH in paths,
+            declaration_changed=_any_declaration_path(paths),
             step_classes_checked=step_classes_checked,
             template_paths=template_paths,
             runtime_paths=runtime_paths,

@@ -190,6 +190,27 @@ def _surface_result_failed(surface_payload: dict[str, Any]) -> bool:
     )
 
 
+def _surface_result_check_failed(surface_payload: dict[str, Any]) -> bool:
+    """Return whether a completed surface carries a post-check failure.
+
+    The database surface completes (and finalizes) before its system
+    check runs, so a check failure there is a completed result with a
+    ``post_restore_check_failed`` warning, never a failed surface: the
+    saved completed status is the do-not-rerun evidence resume relies
+    on.  The execute loop still treats it as a run failure (nonzero
+    exit, remaining surfaces stop) without rewriting the surface.
+    """
+    if str(surface_payload.get("status") or "").strip() != "completed":
+        return False
+    warnings = surface_payload.get("warnings")
+    if not isinstance(warnings, list):
+        return False
+    return any(
+        isinstance(warning, dict) and warning.get("code") == "post_restore_check_failed"
+        for warning in warnings
+    )
+
+
 def _build_route_report(
     snapshot_report: dict[str, Any],
     *,

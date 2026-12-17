@@ -195,6 +195,12 @@ files.
   it cannot cover: the newest readable same-source retained capture when that
   capture is strictly later than the restored recovery point, otherwise the
   restored capture; it MUST NOT be implied by another flag
+- ✅ Prune, pin/unpin, restore-source use and direct artifact deletion MUST acquire the same
+  catalog-database lifecycle advisory lock as purge and media sync; the canonical non-secret
+  catalog identity (default connection engine, lowercased host, defaulted port and database name)
+  is the boundary key, a cross-target restore with a reachable declared source also holds that
+  source catalog's boundary, and a missing or ambiguous identity, a malformed or partial recorded
+  source identity, or a mismatched declaration or lost-source acknowledgement MUST refuse before destructive work, and direct artifact deletion MUST refuse a foreign-owned artifact (recorded source catalog differs) before any tombstone, audit entry or storage effect
 - ✅ Private-remote credentials are referenced by environment-variable **name**
   only
 - ✅ When `modules.backups.local_directory` is repo-relative, `quickscale apply`
@@ -278,8 +284,10 @@ Engine boundary: §[DR Engine Boundary Contract](decisions.md#disaster-recovery-
   `start.sh` removes before any Django import; it is a generation-time declaration, so `apply`
   does not rewrite an existing launcher. Core renders each managed region and the launcher strip
   block generically and names no module (Module Conventions rule 37)
-- ✅ Every `contract_vintage` carries an `sa<NNN>-<slug>` `id`, its identity in the one
-  adopted-step namespace: the loader refuses a vintage without one, and the CLI satisfies a
+- ✅ Every `contract_vintage` carries an `sa<NNN>-<slug>` `id`, its identity in the adopted
+  legacy-id namespace (module vintages keep their manifest ids until their folding slice;
+  project steps are release-keyed under [§ Contract Step Identity](decisions.md#contract-step-identity)):
+  the loader refuses a vintage without one, and the CLI satisfies a
   declared vintage only while the project records its id — adoption is the one mechanism
 - ✅ A generated project's embedded manifest is a historical copy: it is read through an explicit
   opt-out of the id requirement so a project installed before the requirement stays upgradable,

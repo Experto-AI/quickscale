@@ -28,14 +28,17 @@ import json
 from collections.abc import Mapping
 
 import yaml
+from _vintage_declaration import (
+    DECLARATION_PATH,
+    _any_declaration_path,
+    _declaration_exists_in_index,
+)
 from _vintage_git import (
     VintageError,
     _file_at_commit,
     _git,
-    _path_exists_in_index,
 )
 from _vintage_manifest import (
-    DECLARATION_PATH,
     DeclaredStep,
     Violation,
     _declared_step_bodies_at,
@@ -93,7 +96,12 @@ def _semantic_step_digest(step: DeclaredStep) -> str:
 
 
 def _step_body_digest(step: DeclaredStep) -> str:
-    """Return the digest of the whole step body except the prose-only marker."""
+    """
+    Return the digest of the whole step body except the prose-only marker.
+
+    ``body`` already excludes ``order``, so relocating a step into its
+    release file (which adds ``order``) does not read as an edit.
+    """
     return _canonical_digest(step.body)
 
 
@@ -167,7 +175,7 @@ def _ordinary_commit_identity_violations(
     enabled: bool,
 ) -> list[Violation]:
     """Return identity violations for one non-merge commit."""
-    if not enabled or DECLARATION_PATH not in paths:
+    if not enabled or not _any_declaration_path(paths):
         return []
     return _step_identity_violations(
         commit=commit,
@@ -184,7 +192,7 @@ def _merge_commit_identity_violations(
     enabled: bool,
 ) -> list[Violation]:
     """Return identity violations for one merge resolution."""
-    if not enabled or DECLARATION_PATH not in resolution_paths:
+    if not enabled or not _any_declaration_path(resolution_paths):
         return []
     return _step_identity_violations(
         commit=commit,
@@ -207,8 +215,8 @@ def _staged_identity_violations(
     """Return identity violations for the staged index."""
     if (
         not enabled
-        or DECLARATION_PATH not in changed_paths
-        or not _path_exists_in_index(DECLARATION_PATH)
+        or not _any_declaration_path(changed_paths)
+        or not _declaration_exists_in_index()
     ):
         return []
     return _step_identity_violations(
