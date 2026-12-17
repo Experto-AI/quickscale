@@ -528,7 +528,11 @@ On a branch of the project:
    no module needs adding for that. Or add the module to `quickscale.yml` and run
    `quickscale apply` (new module; for a first Analytics install, step 0's edits
    for an installed-or-added Analytics come before this apply, so the unchanged
-   frontend does not fail the installed module's steps).
+   frontend does not fail the installed module's steps. Where the project
+   already embeds older modules, run the update above first to refresh them
+   from the step-0 commit, then this apply: an apply that only adds a module
+   leaves outstanding source checks on those older embeds in place and refuses
+   at its post-write gate).
 2. `quickscale manage migrate`.
 3. Run the project's tests; check the modules' pages and routes resolve through Django templates
    (there are no client-side module files to look for).

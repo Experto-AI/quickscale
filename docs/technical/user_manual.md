@@ -262,7 +262,10 @@ An `informational` step
 changes no generated-project runtime behavior and records with no flag, and a `manual` step records
 with no flag when every applicable target of its declared content/hash check verifies. An
 unsatisfied `package` step, or a manual check that still fails and that the command cannot write,
-blocks a plain run and names the step and each failing file.
+blocks a plain run and names the step and each failing file. An `informational` step whose
+adoption steps name user-owned edits records as acknowledged only: its recorded id is not
+proof those edits were adopted; follow the combined sequence in the
+[maintenance route](project_migration_procedure.md#maintenance-route).
 
 **First module installs.** A module absent from the modules recorded in `.quickscale/state.yml`
 is current by construction when `quickscale apply` installs it: apply records its module
@@ -316,9 +319,11 @@ implementation or comment cannot satisfy it. Active steps declared at `0.90.0` o
 active, and a missing one still rejects the run. Module `contract_vintage` steps keep their own
 id-based enforcement, and the website-migration donor window keeps its existing policy.
 
-`quickscale apply` and `quickscale update` record the steps they can prove in the same run: the
-verified manual steps, the informational steps, any package step the effective lockstep pin
-state proves, and the managed/region steps the command wrote. The plain run advances
+`quickscale apply` and `quickscale update` record the steps they can prove in the same run —
+the verified manual steps, any package step the effective lockstep pin state proves, and the
+managed/region steps the command wrote — and record `informational` steps without proof:
+that recording acknowledges the guidance and proves no user-owned edit its adoption steps
+name. The plain run advances
 `project_contract` when every active project step is recorded (at or after the floor, the
 retired pre-floor steps are not required for advancement). `quickscale deploy railway
 --confirm-contract-adoption` records the verified manual steps, the informational steps, and
@@ -355,7 +360,10 @@ tests, docs, or a lockfile) can never be classified `package`: the pin proves a 
 files, so it is `informational` when it changes no runtime behavior or `manual` with a check when
 it does. Every new `manual` step also states its reason — which user-owned target must change
 and why the installed pin alone cannot prove it — in its title and adoption steps; the loader
-refuses a `manual` step without a verifiable check and a non-empty adoption-step list.
+refuses a `manual` step without a verifiable check and a non-empty adoption-step list. An
+`informational` step carries adoption guidance for behavior delivered by an embedded-module
+update together with user-owned edits; no check verifies those edits, and its recorded id
+proves acknowledgement only.
 
 Neither flag rewrites the
 user-owned generated files an adoption step names, but for `quickscale update` and `quickscale
