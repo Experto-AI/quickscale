@@ -970,8 +970,7 @@ public JSON blocks at request time (analytics' PostHog block while installed), w
 shipped bundle parses; a literal shell block/load tag was rejected (rule 37; pre-apply
 compile), and a follow-up folds this into fragments.
 
-**Module availability:** the generator emits the build-time stylesheet, Alpine runtime and
-analytics module unconditionally; the bundle initializes only from the server-rendered block while analytics is installed. A module page is a Django template.
+**Module availability:** generation emits the stylesheet, Alpine runtime and analytics module unconditionally; the bundle initializes only from the server-rendered block while analytics is installed.
 
 **Project identity** (name, etc.) is rendered by Django templates, not frontend source literals.
 Jinja specialization is confined to Django-side templates and at most `package.json`.
