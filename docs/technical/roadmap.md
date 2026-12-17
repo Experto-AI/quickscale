@@ -503,12 +503,14 @@ release file.
   (29 files, not merged; snapshot `refs/salvage/SA618-20261217T1526`); focused suites, smoke,
   and named PostgreSQL green; change-tier red only on the hook's duplicate-test finding and
   three pre-existing quality-complexity findings proven identical on this base.
-  **Closure criteria** (user triage first — keep/defer/drop each; then one cycle for kept):
-  - Truncated top-level page files refuse by name like nested ones, preserving genuine pages.
-  - Utility preservation checks the exact `frontend/src/<utility>` replay roots.
-  - History-free control is one definition asserting generation + forbidden-discovery tripwire.
-  - Preview/pending guards derive from applicable live stations incl. identity write targets.
-  - Recovery classification uses post-failure proof or explicit conditional text everywhere.
+  **Closure criteria** (user triage 2026-12-17: four kept, one deferred; one cycle for kept):
+  - Kept: truncated top-level page files refuse by name like nested ones, preserving genuine pages.
+  - Kept: utility preservation checks the exact `frontend/src/<utility>` replay roots.
+  - Kept: history-free control is one definition asserting generation + forbidden-discovery tripwire.
+  - Kept: recovery classification uses post-failure proof or explicit conditional text everywhere.
+  - Deferred to Pending: preview/pending derivation from applicable live stations.
+  **Review rule:** the re-review blocks only on correctness or safety defects in the kept fixes;
+  any new or broader finding becomes a Pending lead, not another cycle.
   **Resume:** read `git log -1 5cdf79069` first. The next delivery reviews
   `60f3a2ef9..HEAD` as one delta, checkpoint included.
 
@@ -858,6 +860,10 @@ In this naming batch, durable-record changes are limited to the accepted table r
   line can satisfy adoption while the image still omits the public file; an instruction-aware
   Dockerfile witness would close it. (found in SA617)
 - The quality gate's three pre-existing CC>=21 findings (`_build_project_state_snapshot` 24, `_parse_ledger` 22, `ApplyExecutor.checkpoint_step` 21) fail identically on `v91` and are outside SA618's delta. (found in SA618)
+- The manual-continuation preview lists a fixed set of pending steps instead of deriving them
+  from the stations that apply to the donor (app-less, no-history, carried), so it can show
+  inapplicable steps or omit identity write targets; the live run still locks and completeness-
+  checks before `migrate`. User triage 2026-12-17 deferred this out of SA618's closure. (found in SA618)
 
 **Additional activation watches.** Promote automated restore fencing only through the writer
 authority fencing watch, with successful archive, migration and replay drills and separate
