@@ -672,6 +672,8 @@ def is_restore_stale(artifact: BackupArtifact) -> bool:
 def reset_stale_restore(artifact: BackupArtifact) -> None:
     """Reset a stranded ``Status.RESTORING`` artifact to ``Status.FAILED``.
 
+    The reset runs under the catalog-maintenance boundary so prune
+    retention and deletion admission observe one consistent status.
     Uses a database-level compare-and-swap (CAS) so a concurrently
     finishing child process never has its terminal status overwritten.
     Only resets artifacts whose ``restore_started_at`` exceeds the stale
@@ -694,39 +696,40 @@ def reset_stale_restore(artifact: BackupArtifact) -> None:
         When the artifact is not ``Status.RESTORING``, or when the restore
         is still within the stale threshold.
     """
-    # Early guard: reject non-RESTORING artifacts immediately so the
-    # restore_error format string below never receives None
-    # restore_started_at.
-    if artifact.status != BackupArtifact.Status.RESTORING:
-        artifact.refresh_from_db()
-        raise BackupRestoreBlocked(
-            "Only backup artifacts with status 'Restoring...' can be reset."
-        )
-
-    threshold = django_timezone.now() - timedelta(
-        minutes=STALE_RESTORE_THRESHOLD_MINUTES
-    )
-    now = django_timezone.now()
-    updated = BackupArtifact.objects.filter(
-        pk=artifact.pk,
-        status=BackupArtifact.Status.RESTORING,
-        restore_started_at__lt=threshold,
-    ).update(
-        status=BackupArtifact.Status.FAILED,
-        restore_error=(
-            "Restore reset: the child process likely died or was killed. "
-            f"Artifact was stranded in Status.RESTORING since "
-            f"{artifact.restore_started_at:%Y-%m-%d %H:%M:%S} UTC."
-        ),
-        updated_at=now,
-    )
-    artifact.refresh_from_db()
-    if updated == 0:
+    with catalog_maintenance_lease():
+        # Early guard: reject non-RESTORING artifacts immediately so the
+        # restore_error format string below never receives None
+        # restore_started_at.
         if artifact.status != BackupArtifact.Status.RESTORING:
+            artifact.refresh_from_db()
             raise BackupRestoreBlocked(
                 "Only backup artifacts with status 'Restoring...' can be reset."
             )
-        raise BackupRestoreBlocked(
-            "This backup artifact's restore is still in progress — "
-            "restore_started_at is within the 30-minute stale threshold."
+
+        threshold = django_timezone.now() - timedelta(
+            minutes=STALE_RESTORE_THRESHOLD_MINUTES
         )
+        now = django_timezone.now()
+        updated = BackupArtifact.objects.filter(
+            pk=artifact.pk,
+            status=BackupArtifact.Status.RESTORING,
+            restore_started_at__lt=threshold,
+        ).update(
+            status=BackupArtifact.Status.FAILED,
+            restore_error=(
+                "Restore reset: the child process likely died or was killed. "
+                f"Artifact was stranded in Status.RESTORING since "
+                f"{artifact.restore_started_at:%Y-%m-%d %H:%M:%S} UTC."
+            ),
+            updated_at=now,
+        )
+        artifact.refresh_from_db()
+        if updated == 0:
+            if artifact.status != BackupArtifact.Status.RESTORING:
+                raise BackupRestoreBlocked(
+                    "Only backup artifacts with status 'Restoring...' can be reset."
+                )
+            raise BackupRestoreBlocked(
+                "This backup artifact's restore is still in progress — "
+                "restore_started_at is within the 30-minute stale threshold."
+            )

@@ -7,7 +7,10 @@ inherits this mixin, so every method keeps its provider home.
 
 from __future__ import annotations
 
+import hashlib
+import os
 import re
+import stat
 from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
@@ -24,12 +27,76 @@ def _artifact_is_recoverable(artifact: Any) -> bool:
     A remote key counts without materializing the object; a local-only
     artifact counts only while its local dump file exists.  An interrupted
     prune that removed storage before its first tombstone leaves neither,
-    so the row cannot prove a surviving recovery point.
+    so the row cannot prove a surviving recovery point.  A permission
+    failure while stating the local dump propagates instead of reading as
+    absence, so an inaccessible copy is never mistaken for a gone one.
     """
     if str(getattr(artifact, "remote_key", "") or "").strip():
         return True
     local_path = str(getattr(artifact, "local_path", "") or "").strip()
-    return bool(local_path) and Path(local_path).is_file()
+    if not local_path:
+        return False
+    try:
+        return stat.S_ISREG(os.stat(local_path).st_mode)
+    except FileNotFoundError, NotADirectoryError:
+        return False
+
+
+def _artifact_local_checksum_state(artifact: Any) -> str:
+    """Classify reachable local bytes against the recorded checksum.
+
+    Returns ``"match"`` or ``"mismatch"`` only when the recorded checksum
+    and a readable local dump both exist; every other shape (remote-only,
+    unrecorded checksum, missing or unreadable local dump) is
+    ``"unproven"`` because it carries no evidence about the archive bytes.
+    """
+    recorded = str(getattr(artifact, "checksum_sha256", "") or "").strip().lower()
+    if not recorded:
+        return "unproven"
+    local_path = str(getattr(artifact, "local_path", "") or "").strip()
+    if not local_path:
+        return "unproven"
+    path = Path(local_path)
+    if not path.is_file():
+        return "unproven"
+    digest = hashlib.sha256()
+    try:
+        with path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+    except OSError:
+        return "unproven"
+    return "match" if digest.hexdigest() == recorded else "mismatch"
+
+
+def _artifact_retention_tier(artifact: Any) -> int | None:
+    """Return the retention tier for one artifact, or ``None`` if condemned.
+
+    Tier 1 is a verified recovery point: a ready, validated or restored
+    dump, or a failed dump whose reachable local bytes recompute to the
+    recorded checksum. Tier 2 is an unverified failed dump that no
+    reachable copy proves corrupt (remote-only, unrecorded checksum,
+    unreadable, or a local mismatch with a remote copy still present).
+    Selectors search tier 1 newest-first and fall back to tier 2 only
+    when no tier 1 candidate exists, so an unverified newer dump can
+    never displace a verified older one. A failed dump is condemned
+    (``None``) only when its local bytes mismatch and no remote copy
+    remains.
+    """
+    status = str(getattr(artifact, "status", ""))
+    if status in ("ready", "validated", "restored"):
+        return 1
+    if status != "failed":
+        return None
+    checksum_state = _artifact_local_checksum_state(artifact)
+    if checksum_state == "match":
+        return 1
+    if (
+        checksum_state == "mismatch"
+        and not str(getattr(artifact, "remote_key", "") or "").strip()
+    ):
+        return None
+    return 2
 
 
 class _SnapshotPersistenceMixin:
@@ -145,7 +212,10 @@ class _SnapshotPersistenceMixin:
 
         A ready snapshot whose dump storage is already gone (an interruption
         before its tombstone) is not a recovery point; selection falls
-        through to the newest snapshot with recoverable storage.
+        through to the newest snapshot with recoverable storage. Verified
+        tier-1 dumps are searched before unverified tier-2 dumps, so a
+        newer unverified failed dump never displaces an older verified
+        snapshot.
         """
         from quickscale_modules_backups.models import BackupArtifact, BackupSnapshot
 
@@ -156,12 +226,16 @@ class _SnapshotPersistenceMixin:
                 BackupArtifact.Status.READY,
                 BackupArtifact.Status.VALIDATED,
                 BackupArtifact.Status.RESTORED,
+                BackupArtifact.Status.FAILED,
             ],
             status=BackupSnapshot.Status.READY,
         ).order_by("-created_at", "-pk")
-        for candidate in candidates:
-            if snapshot_predicate is not None and snapshot_predicate(candidate):
-                continue
-            if _artifact_is_recoverable(candidate.authoritative_dump):
-                return candidate
+        for tier in (1, 2):
+            for candidate in candidates:
+                if snapshot_predicate is not None and snapshot_predicate(candidate):
+                    continue
+                if _artifact_retention_tier(candidate.authoritative_dump) != tier:
+                    continue
+                if _artifact_is_recoverable(candidate.authoritative_dump):
+                    return candidate
         return None

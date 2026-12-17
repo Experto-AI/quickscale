@@ -1824,6 +1824,27 @@ class TestPruneAndDelete:
         assert entered == ["enter", "exit"]
         assert orphan.status == "deleted"
 
+    def test_prune_protects_actively_restoring_unlinked_artifact(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        claimed = _artifact(pk=41, status="restoring")
+        plain = _artifact(pk=42, status="pending")
+        tombstoned = _artifact(pk=43, status="deleted")
+        with (
+            patch(
+                "quickscale_core.dr_engine.persistence.iter_expired_unlinked_artifacts",
+                return_value=[claimed, plain, tombstoned],
+            ),
+            patch(
+                "quickscale_core.dr_engine._restore_boundary."
+                "artifact_storage_owner_is_foreign",
+                return_value=False,
+            ),
+        ):
+            eligible = _prune._eligible_expired_artifacts(_NOW)
+
+        assert eligible == [plain, tombstoned]
+
     def test_delete_unlinked_refuses_busy_owner_before_tombstone(
         self, tmp_path: Path
     ) -> None:

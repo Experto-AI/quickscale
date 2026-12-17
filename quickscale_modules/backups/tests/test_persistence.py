@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -680,9 +680,11 @@ class TestArtifactProviderRestoreMetadata:
             tmp_path,
             snapshot_id="snap-complete-dump",
         )
+        invalid_path = tmp_path / "invalid-newer.dump"
+        invalid_path.write_bytes(b"invalid newer dump")
         invalid_artifact = BackupArtifact.objects.create(
-            filename="invalid-newer.dump",
-            local_path="/tmp/invalid-newer.dump",
+            filename=invalid_path.name,
+            local_path=str(invalid_path),
             checksum_sha256="checksum-invalid",
             size_bytes=4,
             backup_format="pg_dump_custom",
@@ -690,6 +692,12 @@ class TestArtifactProviderRestoreMetadata:
             database_name="quickscale_test",
             metadata_json={},
             status=BackupArtifact.Status.FAILED,
+        )
+        stamp = datetime.now(timezone.utc)
+        BackupArtifact.objects.filter(pk=invalid_artifact.pk).update(
+            validated_at=stamp,
+            updated_at=stamp,
+            validation_notes="checksum mismatch",
         )
         BackupSnapshot.objects.create(
             snapshot_id="snap-newer-invalid-dump",
@@ -701,6 +709,48 @@ class TestArtifactProviderRestoreMetadata:
         )
 
         assert artifact_provider.get_newest_live_snapshot().pk == complete.pk
+
+    def test_newest_live_snapshot_keeps_an_attempt_failed_newer_dump(
+        self,
+        artifact_provider: _BackupArtifactPersistenceProvider,
+        postgresql_backup_artifact: BackupArtifact,
+        tmp_path: Path,
+    ) -> None:
+        complete = _attach_complete_snapshot_contract(
+            postgresql_backup_artifact,
+            tmp_path,
+            snapshot_id="snap-complete-attempt",
+        )
+        attempt_path = tmp_path / "attempt-failed-newer.dump"
+        attempt_path.write_bytes(b"attempt failed newer dump")
+        attempt_artifact = BackupArtifact.objects.create(
+            filename=attempt_path.name,
+            local_path=str(attempt_path),
+            checksum_sha256=hashlib.sha256(attempt_path.read_bytes()).hexdigest(),
+            size_bytes=attempt_path.stat().st_size,
+            backup_format="pg_dump_custom",
+            database_engine="django.db.backends.postgresql",
+            database_name="quickscale_test",
+            metadata_json={},
+            status=BackupArtifact.Status.FAILED,
+        )
+        stamp = datetime.now(timezone.utc)
+        BackupArtifact.objects.filter(pk=attempt_artifact.pk).update(
+            validated_at=stamp - timedelta(days=1),
+            updated_at=stamp,
+            restore_error="Restore gate is closed for production.",
+        )
+        attempt_snapshot = BackupSnapshot.objects.create(
+            snapshot_id="snap-newer-attempt-failed-dump",
+            authoritative_dump=attempt_artifact,
+            status=BackupSnapshot.Status.READY,
+            source_environment="local",
+            local_root_path=str(tmp_path / "snap-newer-attempt-failed-dump"),
+            child_descriptors_json={},
+        )
+
+        assert artifact_provider.get_newest_live_snapshot().pk == attempt_snapshot.pk
+        assert complete.pk != attempt_snapshot.pk
 
     def test_newest_live_artifact_ignores_a_deleted_newer_artifact(
         self,
