@@ -1902,13 +1902,14 @@ class TestBackupLifecycle:
         invalid_artifact.refresh_from_db()
         complete_snapshot.refresh_from_db()
         invalid_snapshot.refresh_from_db()
-        assert dry_run_count == 0
-        assert deleted_count == 0
+        assert dry_run_count == 1
+        assert deleted_count == 1
         assert complete_artifact.status == BackupArtifact.Status.READY
         assert complete_snapshot.status == BackupSnapshot.Status.READY
-        assert invalid_snapshot.status == BackupSnapshot.Status.READY
+        assert invalid_snapshot.status == BackupSnapshot.Status.DELETED
+        assert invalid_artifact.status == BackupArtifact.Status.DELETED
         assert Path(complete_snapshot.local_root_path).exists()
-        assert Path(invalid_snapshot.local_root_path).exists()
+        assert not Path(invalid_snapshot.local_root_path).exists()
 
     @pytest.mark.django_db(transaction=True)
     def test_prune_expired_backups_uses_artifact_location_and_current_credentials(
