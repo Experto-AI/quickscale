@@ -790,23 +790,3 @@ steps:
     title: "Adopt the backups catalog-maintenance retention tiers"
     adoption_steps:
       - "Update the embedded backups module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: prune retention now searches verified recovery points before unverified failed dumps, so a corrupt or unverified newer dump cannot displace the last usable older dump, a corrupt local copy does not condemn an intact remote copy, and stale-restore resets run under the catalog boundary. The check reads the shipped retention tier and reset boundary markers, so a stale embedded copy leaves the step outstanding. No project-side file edit is needed and no data migration runs."
-
-  - id: posthog-personless-anonymous-captures
-    order: 246
-    class: manual
-    content_check:
-      requires_modules: [analytics]
-      targets:
-        - path: "modules/analytics/src/quickscale_modules_analytics/services.py"
-          contains: '"process_person_profile": False'
-        - path: "frontend/src/analytics.ts"
-          contains: "defaults: '2026-08-30'"
-        - path: "frontend/src/analytics.ts"
-          contains: "capture_pageview: { path: true, search: true }"
-        - path: "frontend/src/posthog-js.d.ts"
-          contains: "capture_pageview?: boolean | 'history_change' | CapturePageviewOptions"
-    minimum: "0.91.0"
-    title: "Adopt personless anonymous captures and PostHog browser defaults"
-    adoption_steps:
-      - "Where analytics is installed, complete the CSP cutover first (`posthog-csp-from-configured-host`: the `posthog_host` setting, settings composition and the `{% qs_public_config %}` shell line), then adopt the shipped server-rendered-config reader and its browser initialization from a clean tree (a customized reader carries the same server-block parsing and init options), because `quickscale update` cannot write user-owned frontend files and its preflight refuses until every applicable prerequisite verifies: in `frontend/src/analytics.ts` pass `defaults: '2026-08-30'` and `capture_pageview: { path: true, search: true }` alongside the configured `api_host`, so the browser applies the recommended defaults snapshot and captures a pageview on client-side route changes (pathname or query-string, such as HTMX pagination) as well as first load while `person_profiles: 'identified_only'` stays; in `frontend/src/posthog-js.d.ts` declare `defaults?: '2026-08-30'` and widen `capture_pageview` to `boolean | 'history_change' | CapturePageviewOptions` with `path`, `search` and `hash` boolean members, so `pnpm build` type-checks the new init options. Complete the SDK refresh in the same clean tree (`posthog-frontend-sdk-refresh-2026-12`: raise the `posthog-js` floor to `^1.458.9`, run `pnpm update posthog-js`, and hold `frontend/package.json` and `frontend/pnpm-lock.yaml` in the same clean tree), Complete every other applicable non-deferable edit in the same clean tree first (the `.dockerignore` removal-recovery exclusion of `merged-ignore-and-redaction-resolution` included), then rebuild the frontend bundle (`pnpm build` in `frontend/`) and commit all files, so one plain update verifies every applicable non-deferable prerequisite. The check reads both init options and the declaration, so a stale project copy leaves the step outstanding; a project that customized its reader carries the same options and declaration into its own copies."
-      - "Then update the embedded analytics module with `quickscale update` from a clean tree (or `quickscale apply` when it is not embedded), then redeploy: `capture_event` now sends every anonymous distinct ID (`anonymous:<id>`) with `options={\"process_person_profile\": False}`, so an anonymous server event creates no PostHog person profile; an identified capture (the signed-in user's primary key when authenticated identity linkage is enabled) keeps the SDK default person handling unchanged. The check reads the shipped services module marker, so a stale embedded copy leaves the step outstanding. No data migration runs."
