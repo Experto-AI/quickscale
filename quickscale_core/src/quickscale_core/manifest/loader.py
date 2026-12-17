@@ -416,7 +416,9 @@ def load_manifest(
         require_vintage_id: When true (the default), a declared
             ``contract_vintage`` must carry a non-empty ``id``.  Embedded
             historical copies opt out explicitly (see
-            :func:`get_manifest_for_module`).
+            :func:`get_manifest_for_module`).  A strict read also
+            synthesizes an absent section from the module's release-file
+            entry when one exists.
 
     Returns:
         ModuleManifest: Validated manifest object
@@ -501,7 +503,8 @@ def load_manifest(
         data, module_name, {**mutable_options, **immutable_options}
     )
 
-    # Parse contract-vintage section (additive; None when absent)
+    # Parse contract-vintage section (additive; synthesized on a strict
+    # read when a release-file entry exists, else None when absent)
     contract_vintage = _parse_contract_vintage(
         data, module_name, require_id=require_vintage_id
     )

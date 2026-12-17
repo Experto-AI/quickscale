@@ -251,7 +251,7 @@ def _report(violations: tuple[Any, ...]) -> None:
         )
     print(
         f"\n{declare}"
-        "in the same commit, give the changed module manifest step a new id, or "
+        "in the same commit, give the changed module step a new id, or "
         "bind a shipped-module runtime change to its embedded module evidence "
         "(see an existing manual step with a content-check target under "
         "modules/<module>/ for an example).",

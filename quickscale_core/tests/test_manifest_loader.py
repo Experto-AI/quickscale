@@ -3276,6 +3276,89 @@ class TestLoadManifestContractVintage:
         manifest = load_manifest(yaml_content, "mymod")
         assert manifest.contract_vintage is None
 
+    def test_shipped_manifests_synthesize_their_release_file_vintage(self) -> None:
+        """Each shipped manifest reads its folded release-file entry.
+
+        The four source manifests and their bundled snapshots carry no
+        ``contract_vintage`` block; loading either synthesizes the
+        manifest-semantics vintage (legacy id, minimum, token-resolved
+        steps, no module tag) from the module's ``module_steps`` entry, so
+        consumers see exactly what the removed blocks declared.
+        """
+        repo_root = Path(__file__).resolve().parents[2]
+        exposed = {
+            vintage.module: vintage
+            for vintage in load_project_contract_vintage().module_vintages
+        }
+        assert set(exposed) == {"backups", "social", "billing", "orgs"}
+        for module_name, entry in exposed.items():
+            for base in (
+                repo_root / "quickscale_modules" / module_name,
+                repo_root
+                / "quickscale_core"
+                / "src"
+                / "quickscale_core"
+                / "data"
+                / "manifests"
+                / module_name,
+            ):
+                vintage = load_manifest_from_path(base / "module.yml").contract_vintage
+                assert vintage is not None
+                assert (
+                    vintage.id,
+                    vintage.minimum,
+                    vintage.manual_adoption_steps,
+                ) == (entry.id, entry.minimum, entry.manual_adoption_steps)
+                assert vintage.module is None
+                assert vintage.version_key == ""
+
+    def test_embedded_block_takes_precedence_over_synthesis(self) -> None:
+        """A manifest carrying its own block parses as authored, unsynthesized."""
+        yaml_content = """
+name: orgs
+version: '0.91.0'
+contract_vintage:
+  id: sample-embedded-step
+  minimum: "0.87.0"
+  manual_adoption_steps:
+    - "Step one: do this"
+"""
+        manifest = load_manifest(yaml_content, "orgs")
+        assert manifest.contract_vintage is not None
+        assert manifest.contract_vintage.id == "sample-embedded-step"
+        assert manifest.contract_vintage.minimum == "0.87.0"
+
+    def test_tolerant_read_does_not_synthesize(self) -> None:
+        """The embedded-copy opt-out keeps an absent section as None."""
+        manifest = load_manifest(
+            "name: orgs\nversion: '0.91.0'\n", "orgs", require_vintage_id=False
+        )
+        assert manifest.contract_vintage is None
+
+    def test_multiple_release_entries_for_one_module_fail_closed(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The synthesis seam refuses an ambiguous module vintage."""
+        from quickscale_core.manifest import loader_sections
+        from quickscale_core.manifest.loader import ContractVintage
+
+        def entry(step_id: str) -> ContractVintage:
+            return ContractVintage(
+                minimum="0.89.0",
+                manual_adoption_steps=[f"Do {step_id}"],
+                id=step_id,
+                module="orgs",
+                version_key=f"0.89.0/orgs/{step_id}",
+            )
+
+        monkeypatch.setattr(
+            loader_sections,
+            "_RELEASE_MODULE_VINTAGES",
+            {"orgs": [entry("first-step"), entry("second-step")]},
+        )
+        with pytest.raises(ManifestError, match="multiple release-file"):
+            load_manifest("name: orgs\nversion: '0.91.0'\n", "orgs")
+
     def test_contract_vintage_with_minimum_only(self) -> None:
         """A contract_vintage section with an id and just minimum is parsed."""
         yaml_content = """
@@ -4693,7 +4776,29 @@ class TestLoadProjectContractVintageSplitLayout:
         assert chain.supersedes_version_keys == tuple(
             f"{by_id[ref].minimum}/{ref}" for ref in chain.supersedes
         )
-        assert declaration.module_vintages == ()
+        # The shipped module vintages are the four folded entries, exposed
+        # sorted by (release, module) with version keys derived from the
+        # module entry each shipped manifest synthesizes its vintage from.
+        repo_root = Path(__file__).resolve().parents[2]
+        expected_module_vintages = []
+        for module_name in ("backups", "social", "billing", "orgs"):
+            vintage = load_manifest_from_path(
+                repo_root / "quickscale_modules" / module_name / "module.yml"
+            ).contract_vintage
+            assert vintage is not None
+            expected_module_vintages.append(
+                (
+                    module_name,
+                    vintage.id,
+                    vintage.minimum,
+                    f"{vintage.minimum}/{module_name}/{vintage.id}",
+                )
+            )
+        expected_module_vintages.sort(key=lambda entry: (entry[2], entry[0]))
+        assert [
+            (vintage.module, vintage.id, vintage.minimum, vintage.version_key)
+            for vintage in declaration.module_vintages
+        ] == expected_module_vintages
 
     def test_shipped_release_files_carry_the_loaded_order(self) -> None:
         """Each shipped step sits in its minimum's file at its loaded position."""
@@ -4702,9 +4807,9 @@ class TestLoadProjectContractVintageSplitLayout:
         raw_steps: list[dict] = []
         for release_file in sorted(releases_dir.glob("*.yml")):
             payload = yaml.safe_load(release_file.read_text(encoding="utf-8"))
-            for step in payload["steps"]:
+            for step in payload.get("steps", []):
                 assert step["minimum"] == release_file.stem
-            raw_steps.extend(payload["steps"])
+            raw_steps.extend(payload.get("steps", []))
 
         raw_steps.sort(key=lambda step: step["order"])
         assert [step["order"] for step in raw_steps] == list(range(len(raw_steps)))
@@ -4719,7 +4824,9 @@ class TestLoadProjectContractVintageSplitLayout:
         raw_steps: list[dict] = []
         for release_file in sorted(releases_dir.glob("*.yml")):
             raw_steps.extend(
-                yaml.safe_load(release_file.read_text(encoding="utf-8"))["steps"]
+                yaml.safe_load(release_file.read_text(encoding="utf-8")).get(
+                    "steps", []
+                )
             )
         raw_steps.sort(key=lambda step: step["order"])
         return raw_steps
@@ -6060,29 +6167,27 @@ class TestLoadProjectContractVintageSplitLayout:
         }
 
     def test_shipped_index_and_module_vintages_match_the_pre_move_digest(self) -> None:
-        """Index metadata and manifest vintages are the pre-move baseline too.
+        """Index metadata and module vintages are the pre-move baseline too.
 
         The pin covers the index (floor, ``railway``, the four ``*_since``
-        boundaries) and the four module ``contract_vintage`` tuples exactly
-        as they stood before the release-file move; an index-only mutation
-        changes the digest and fails this control.
+        boundaries) and the four module vintage tuples exactly as they stood
+        before the release-file move, now read from the release files'
+        ``module_steps`` entries the manifests' blocks folded into; an
+        index-only mutation changes the digest and fails this control.
         """
-        repo_root = Path(__file__).resolve().parents[2]
         index = yaml.safe_load(
             PROJECT_CONTRACT_DECLARATION_PATH.read_text(encoding="utf-8")
         )
         modules: dict[str, dict] = {}
-        for name in ("backups", "social", "billing", "orgs"):
-            vintage = yaml.safe_load(
-                (repo_root / "quickscale_modules" / name / "module.yml").read_text(
-                    encoding="utf-8"
-                )
-            )["contract_vintage"]
-            modules[name] = {
-                "id": vintage.get("id"),
-                "minimum": vintage.get("minimum"),
-                "manual_adoption_steps": vintage.get("manual_adoption_steps"),
-            }
+        releases_dir = PROJECT_CONTRACT_DECLARATION_PATH.parent / "contract_steps"
+        for release_file in sorted(releases_dir.glob("*.yml")):
+            payload = yaml.safe_load(release_file.read_text(encoding="utf-8"))
+            for entry in payload.get("module_steps", []):
+                modules[entry["module"]] = {
+                    "id": entry.get("id"),
+                    "minimum": entry.get("minimum", release_file.stem),
+                    "manual_adoption_steps": entry.get("manual_adoption_steps"),
+                }
 
         def digest(payload: dict) -> str:
             canonical = json.dumps(payload, sort_keys=True, ensure_ascii=False)
@@ -6101,18 +6206,21 @@ class TestLoadProjectContractVintageSplitLayout:
         shipped = yaml.safe_load(
             PROJECT_CONTRACT_DECLARATION_PATH.read_text(encoding="utf-8")
         )
+        shipped_module_steps: dict[str, list[dict]] = {}
         if "steps" in shipped:
             shipped_steps = shipped["steps"]
         else:
             shipped_steps = []
             releases_dir = PROJECT_CONTRACT_DECLARATION_PATH.parent / "contract_steps"
             for release_file in sorted(releases_dir.glob("*.yml")):
-                shipped_steps.extend(
-                    yaml.safe_load(release_file.read_text(encoding="utf-8"))["steps"]
+                payload = yaml.safe_load(release_file.read_text(encoding="utf-8"))
+                shipped_steps.extend(payload.get("steps", []))
+                shipped_module_steps.setdefault(release_file.stem, []).extend(
+                    payload.get("module_steps", [])
                 )
             shipped_steps.sort(key=lambda step: step["order"])
         index = {key: value for key, value in shipped.items() if key != "steps"}
-        by_release: dict[str, list[dict]] = {}
+        payloads: dict[str, dict] = {}
         for position, step in enumerate(shipped_steps):
             order = (
                 {85: 86, 86: 85}.get(position, position) if swap_orders else position
@@ -6120,10 +6228,15 @@ class TestLoadProjectContractVintageSplitLayout:
             entry = {**step, "order": order}
             if tamper_title and position == 0:
                 entry["title"] = f"{entry['title']} tampered"
-            by_release.setdefault(str(step["minimum"]), []).append(entry)
+            payloads.setdefault(str(step["minimum"]), {}).setdefault(
+                "steps", []
+            ).append(entry)
+        for release, entries in shipped_module_steps.items():
+            if entries:
+                payloads.setdefault(release, {})["module_steps"] = entries
         files = {
-            release: yaml.safe_dump({"steps": entries}, sort_keys=False)
-            for release, entries in by_release.items()
+            release: yaml.safe_dump(payload, sort_keys=False)
+            for release, payload in payloads.items()
         }
         return self._write_split(
             tmp_path,
@@ -6137,6 +6250,7 @@ class TestLoadProjectContractVintageSplitLayout:
         split = load_project_contract_vintage(self._write_shipped_split(tmp_path))
 
         assert split.steps == shipped.steps
+        assert split.module_vintages == shipped.module_vintages
         assert split.direct_upgrade_floor == shipped.direct_upgrade_floor
         assert split.railway == shipped.railway
 
