@@ -103,6 +103,7 @@ class DeclaredStep:
     supersedes: object = None
     prose_only: object = None
     body: object = None
+    order: object = None
 
 
 def _is_module_manifest_path(path: str) -> bool:
@@ -439,6 +440,7 @@ def _declared_step_bodies(content: str, label: str) -> dict[str, DeclaredStep]:
             supersedes=step.get("supersedes"),
             prose_only=prose_only,
             body={key: value for key, value in step.items() if key not in {"prose_only", "order"}},
+            order=step.get("order"),
         )
     return declared
 
@@ -466,14 +468,48 @@ def _validate_release_file_minimums(
             )
 
 
+def _validate_split_orders(
+    bodies_by_path: list[tuple[str, dict[str, DeclaredStep]]], label_suffix: str
+) -> None:
+    """
+    Fail split steps whose declared order the packaged loader would refuse.
+
+    Every project step in a release file declares a non-negative integer
+    ``order``, unique across the whole declaration; the loader refuses
+    the entire declaration otherwise, so the gate must not credit such a
+    step. Legacy inline steps carry no order and are exempt.
+    """
+    seen: dict[int, str] = {}
+    for path, bodies in bodies_by_path:
+        if path == DECLARATION_PATH:
+            continue
+        for step_id, step in bodies.items():
+            order = step.order
+            if isinstance(order, bool) or not isinstance(order, int) or order < 0:
+                raise VintageError(
+                    f"step {step_id!r} in {path} {label_suffix} must declare "
+                    "a non-negative integer order"
+                )
+            if order in seen:
+                raise VintageError(
+                    f"step {step_id!r} in {path} {label_suffix} duplicates "
+                    f"order {order} already declared by step {seen[order]!r}"
+                )
+            seen[order] = step_id
+
+
 def _aggregate_step_bodies(
     contents: list[tuple[str, str]], label_suffix: str
 ) -> dict[str, DeclaredStep]:
     """Merge step bodies across declaration sources, failing on a duplicate id."""
     declared: dict[str, DeclaredStep] = {}
+    bodies_by_path: list[tuple[str, dict[str, DeclaredStep]]] = []
     for path, content in contents:
         bodies = _declared_step_bodies(content, f"{path} {label_suffix}")
         _validate_release_file_minimums(path, bodies, label_suffix)
+        bodies_by_path.append((path, bodies))
+    _validate_split_orders(bodies_by_path, label_suffix)
+    for path, bodies in bodies_by_path:
         for step_id, step in bodies.items():
             if step_id in declared:
                 raise VintageError(
@@ -487,12 +523,14 @@ def _aggregate_step_bodies(
 def _aggregate_step_ids(contents: list[tuple[str, str]], label_suffix: str) -> set[str]:
     """Merge step ids across declaration sources, failing on a duplicate id."""
     step_ids: set[str] = set()
+    split_bodies: list[tuple[str, dict[str, DeclaredStep]]] = []
     for path, content in contents:
         if path == DECLARATION_PATH:
             ids = _declared_step_ids(content, f"{path} {label_suffix}")
         else:
             bodies = _declared_step_bodies(content, f"{path} {label_suffix}")
             _validate_release_file_minimums(path, bodies, label_suffix)
+            split_bodies.append((path, bodies))
             ids = set(bodies)
         overlap = step_ids & ids
         if overlap:
@@ -502,6 +540,7 @@ def _aggregate_step_ids(contents: list[tuple[str, str]], label_suffix: str) -> s
                 f"declaration {label_suffix} (again in {path})"
             )
         step_ids |= ids
+    _validate_split_orders(split_bodies, label_suffix)
     return step_ids
 
 

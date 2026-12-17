@@ -4771,6 +4771,68 @@ def test_merge_resolution_release_file_step_in_wrong_release_file_fails(
     assert "0.91.0" in result.stderr
 
 
+def test_staged_release_file_duplicate_order_fails(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """The staged path refuses a split step reusing a declared order."""
+    repo, _ = split_identity_repository
+    _stage(
+        repo,
+        {
+            DECLARATION_RELEASE: (
+                "steps:\n" + _split_step(_IDENTITY_STEP) + "\n" + _split_step(_IDENTITY_NEW_STEP)
+            ),
+        },
+    )
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 2
+    assert "duplicates order" in result.stderr
+
+
+def test_release_file_duplicate_order_fails(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """A commit reusing a split order is not credited as declaring its step."""
+    repo, base = split_identity_repository
+    _commit(
+        repo,
+        "change a template and add a step reusing an order",
+        {
+            SETTINGS_TEMPLATE: "changed\n",
+            DECLARATION_RELEASE: (
+                "steps:\n" + _split_step(_IDENTITY_STEP) + "\n" + _split_step(_IDENTITY_NEW_STEP)
+            ),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 2
+    assert "duplicates order" in result.stderr
+
+
+def test_staged_release_file_missing_order_fails(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """The staged path refuses a split step that declares no order."""
+    repo, _ = split_identity_repository
+    _stage(
+        repo,
+        {
+            DECLARATION_RELEASE: (
+                "steps:\n" + _split_step(_IDENTITY_STEP) + "\n" + _IDENTITY_NEW_STEP
+            ),
+        },
+    )
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 2
+    assert "non-negative integer order" in result.stderr
+
+
 def test_configured_pre_commit_runner_rejects_release_file_rewrite(
     split_identity_repository: tuple[Path, str],
 ) -> None:
