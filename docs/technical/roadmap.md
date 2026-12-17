@@ -196,7 +196,6 @@ publication. Upstream-only improvements that do not affect those operations go a
 | SA446 | Pass the backup connection through the backups DR policy | 3 | — | Optional |
 | SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 2 | — | Optional |
 | SA576 | Apply Forms public metadata through the packaged hook | 2 | — | Optional |
-| SA632 | Close the PostHog SDK conformance gaps (personless events, browser defaults and pageviews) | 4 | — | Optional |
 | SA627 | Add an optional signed time token to Forms submissions | 2 | — | Optional |
 | SA628 | Add an optional proof-of-work check to Forms submissions | 2 | SA627 | Optional |
 | SA618 | Keep a project app's applied migrations through the website migration | 2 | — | Optional |
@@ -681,19 +680,7 @@ against its integration branch and by inspecting its working tree.
 
 - [x] **SA616 — Derive the PostHog CSP origins from the configured host, with no fallback. Tier 2-full, Track 4.**
 
-- [ ] **SA632 — Close the PostHog SDK conformance gaps. Tier 2-full, Track 4.**
-  After release. **Problem** (from SA616's PostHog docs review, split out by decision (viii) A, 2026-12-16): server-side anonymous IDs (`anonymous:<hex>`) create person profiles although the docs mark such events personless (`process_person_profile: False`); the browser `posthog.init` omits the recommended `defaults` snapshot, and `capture_pageview: true` records only the first load, not client-side route changes (`'history_change'`). **Scope** Pass the personless marker on anonymous server captures in `services.py` so anonymous events create no person profile; in the browser bundle set the `defaults` snapshot and `history_change` pageviews. **Files** `quickscale_modules/analytics/src/quickscale_modules_analytics/services.py`, `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/src/analytics.ts`, `quickscale_core/src/quickscale_core/generator/templates/themes/showcase_react/src/posthog-js.d.ts`, their tests and the analytics README. **Acceptance** An anonymous server capture carries the personless marker and creates no PostHog person; an identified capture is unchanged. The browser initializes with the defaults snapshot and captures a pageview on client-side route change as well as first load. **Dependencies** none. **Gate** Task tier with the analytics module suite.
-  Triage 2026-12-17: open finding kept as closure criterion; resume.
-  **Progress** checkpoint `933964a897936219093caa99275fb556b612cdc2` on `wt-track4`,
-  not merged, green (focused checks on the checkpoint tree; full task-tier gate not run).
-  **Closure criteria** The changelog personless bullet must name the shipped
-  server-rendered config reader (or equivalent server-block parsing in a customized
-  reader) with its companion declaration before the rebuild/commit step, and a fresh
-  full review must pass. **Sizing** Tier 2-full remainder: one wording fix, re-review
-  of `7f9430466..HEAD`, task gate — fits one fresh context, no split.
-  **Resume** Read `git log -1 933964a897936219093caa99275fb556b612cdc2` first. The next
-  delivery reviews `7f94304665a2f77f0903207437db182f272cdaa2..HEAD` as one delta,
-  checkpoint included.
+- [x] **SA632 — Close the PostHog SDK conformance gaps. Tier 2-full, Track 4.**
 
 - [x] **SA629 — Remove analytics' dependency on orgs. Tier 2-full, Track 4.**
 
@@ -780,7 +767,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - The coverage policy reports `_purge_authority_events.py`, `_purge_authority_files.py` and `_purge_authority_journal.py` below the per-file floor; the same percentages are present on `v91`. (found in QST7)
 - The module-seal check reports backups, billing, crm, forms and orgs stale against the `0.90.0` tags; the module trees and split inputs are identical on `v91`. (found in QST7)
 - Rerun one migrated-site fixture update against the published 0.91 seals on the canonical remote once the v0.91 publication pushes them; SA573 proves delivery from a locally sealed candidate only. (found in SA573)
-- Both migrated sites still owe manual adoption of the `merged-ignore-and-redaction-resolution`, `posthog-frontend-sdk-refresh-2026-12` and `posthog-csp-from-configured-host` contract steps; a sealed update records the other 0.91 steps and names these as outstanding. (found in SA573)
+- Both migrated sites still owe manual adoption of the `merged-ignore-and-redaction-resolution`, `posthog-frontend-sdk-refresh-2026-12`, `posthog-csp-from-configured-host` and `posthog-personless-anonymous-captures` contract steps; a sealed update records the other 0.91 steps and names these as outstanding. (found in SA573)
 - `quickscale status` reports legacy-config version drift (the `.quickscale/config.yml` mirror at the old module version vs `state.yml`) after a sealed update until the legacy mirror is refreshed, and superseded wheels stay tracked in `.quickscale/wheels` after a repin. (found in SA573)
 - The generated core E2E harness failed once on a JavaScript error at `/accounts/login/` and passed alone on retry; the base `v91` core run passed alone. (found in QST7)
 - `quickscale update` records `informational` contract steps (here the 2026-12-09 CI action pins and
