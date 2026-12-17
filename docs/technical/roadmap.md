@@ -397,7 +397,11 @@ release file.
   landed: shipped steps moved verbatim into `contract_steps/{0.89.0,0.90.0,0.91.0}.yml`
   with global `order` behind the index, vintage gate/zones/env/ticket-id readers
   split-aware (move-only passes, body edits fail), identity entry in `decisions.md`;
-  the loaded ordered step list is unchanged. Next: A2 (module folding), then B and C.
+  the loaded ordered step list is unchanged. Slice A2 landed: the four module
+  vintages folded into `contract_steps/{0.87.0,0.89.0}.yml` as `module_steps`,
+  shipped manifests synthesize `contract_vintage` from their entry, source
+  blocks removed, and the gate compares logical `(module, name)` across
+  manifests and release files. Next: B, then C.
 
 - [ ] **QST19 — Replace the history-walking vintage gate with diff checks. Tier 2-full, Track 1.**
   After release. **Problem** `make check-project-contract-vintage` (`scripts/gates.mk`) checks
@@ -864,6 +868,8 @@ In this naming batch, durable-record changes are limited to the accepted table r
   from the stations that apply to the donor (app-less, no-history, carried), so it can show
   inapplicable steps or omit identity write targets; the live run still locks and completeness-
   checks before `migrate`. User triage 2026-12-17 deferred this out of SA618's closure. (found in SA618)
+- QST18's module-vintage CHANGELOG entry landed with slice A2 per the dispatch hand-off; do not
+  repeat that entry at C4 closeout (distinct delivered behavior still gets its own entry). (found in QST18)
 
 **Additional activation watches.** Promote automated restore fencing only through the writer
 authority fencing watch, with successful archive, migration and replay drills and separate

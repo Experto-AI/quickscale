@@ -1,7 +1,8 @@
 """
 Manifest vintages, declaration ids, and identity rules for the gate-script split.
 
-A module manifest's ``contract_vintage`` block and the project contract declaration share one
+A module's ``contract_vintage`` block (or its folded release-file ``module_steps``
+entry) and the project contract declaration share one
 adopted legacy-id namespace in this layout: project steps moved to append-only
 ``contract_steps/<release>.yml`` files beside the ``project_contract.yml`` index, and this
 sibling aggregates the sources ``_vintage_declaration`` enumerates (inline ``steps:`` for legacy
@@ -30,11 +31,9 @@ from _vintage_declaration import (
 from _vintage_git import (
     VintageError,
     _file_at_commit,
-    _file_in_index,
     _first_parent,
     _git,
     _path_exists_at,
-    _staged_paths,
 )
 
 MODULE_MANIFEST_ROOTS = (
@@ -61,7 +60,7 @@ _DECLARATION_STEPS_AT: dict[str, dict[str, DeclaredStep]] = {}
 _DECLARED_STEP_IDS_AT: dict[str, frozenset[str]] = {}
 _HISTORICAL_STEP_IDS: dict[str, frozenset[str]] = {}
 
-_MODULE_DECLARED_IDS_AT: dict[tuple[str, str], frozenset[str]] = {}
+_MANIFEST_DECLARED_IDS_AT: dict[tuple[str, str], frozenset[str]] = {}
 
 
 @dataclass(frozen=True)
@@ -218,47 +217,53 @@ def _declaration_ids_at(commit: str) -> frozenset[str]:
     return cached
 
 
-def _module_declared_ids_at(commit: str, module_name: str) -> frozenset[str]:
+def _manifest_declared_ids_at(commit: str, module_name: str) -> frozenset[str]:
     """Every id a module's manifests have declared at or before ``commit``."""
     key = (commit, module_name)
-    cached = _MODULE_DECLARED_IDS_AT.get(key)
+    cached = _MANIFEST_DECLARED_IDS_AT.get(key)
     if cached is None:
         ids: set[str] = set()
         for manifest_path in _manifest_paths_at(commit):
             if _manifest_module_name(manifest_path) == module_name:
                 ids |= _historical_manifest_ids(commit, manifest_path)
         cached = frozenset(ids)
-        _MODULE_DECLARED_IDS_AT[key] = cached
+        _MANIFEST_DECLARED_IDS_AT[key] = cached
     return cached
+
+
+def _module_declared_ids_at(commit: str, module_name: str) -> frozenset[str]:
+    """Every id a module declared at or before ``commit``, from either source."""
+    from _vintage_module_vintages import _historical_module_ids  # noqa: PLC0415
+
+    return _historical_module_ids(commit, module_name)
 
 
 def _tree_declared_module_ids_at(
     commit: str, *, exclude_module: str | None = None
 ) -> frozenset[str]:
-    """Return the module step ids declared by the manifests present at ``commit``."""
-    ids: set[str] = set()
-    for manifest_path in _manifest_paths_present_at(commit):
-        if exclude_module is not None and _manifest_module_name(manifest_path) == exclude_module:
-            continue
-        vintage = _manifest_vintage_at(commit, manifest_path)
-        if vintage is not None and vintage.id is not None:
-            ids.add(vintage.id)
-    return frozenset(ids)
+    """Return the module step ids declared at ``commit`` by either source."""
+    from _vintage_module_vintages import _tree_module_vintages_at  # noqa: PLC0415
+
+    return frozenset(
+        vintage.id
+        for module, vintages in _tree_module_vintages_at(commit).items()
+        if module != exclude_module
+        for vintage in vintages
+        if vintage.id is not None
+    )
 
 
 def _index_declared_module_ids(*, exclude_module: str | None = None) -> frozenset[str]:
-    """Return the module step ids declared by the manifests in the index."""
-    ids: set[str] = set()
-    paths = set(_manifest_paths_present_at("HEAD")) | {
-        path for path in _staged_paths() if _is_module_manifest_path(path)
-    }
-    for manifest_path in sorted(paths):
-        if exclude_module is not None and _manifest_module_name(manifest_path) == exclude_module:
-            continue
-        vintage = _module_vintage(_file_in_index(manifest_path), f"{manifest_path} in the index")
-        if vintage is not None and vintage.id is not None:
-            ids.add(vintage.id)
-    return frozenset(ids)
+    """Return the module step ids declared in the index by either source."""
+    from _vintage_module_vintages import _index_module_vintages  # noqa: PLC0415
+
+    return frozenset(
+        vintage.id
+        for module, vintages in _index_module_vintages().items()
+        if module != exclude_module
+        for vintage in vintages
+        if vintage.id is not None
+    )
 
 
 def _foreign_declared_step_ids(commit: str, path: str) -> frozenset[str]:
@@ -269,113 +274,20 @@ def _foreign_declared_step_ids(commit: str, path: str) -> frozenset[str]:
     another declaration ever used cannot name a new step: a project that
     adopted the other step would pass the new one without doing it.
     """
+    from _vintage_module_vintages import _declared_module_names  # noqa: PLC0415
+
+    module_names = _declared_module_names(commit)
     if _is_declaration_path(path):
         ids: set[str] = set()
-        for module_name in {
-            _manifest_module_name(manifest_path) for manifest_path in _manifest_paths_at(commit)
-        }:
+        for module_name in module_names:
             ids |= _module_declared_ids_at(commit, module_name)
         return frozenset(ids)
     own_module = _manifest_module_name(path)
     ids = set(_declaration_ids_at(commit))
-    for module_name in {
-        _manifest_module_name(manifest_path) for manifest_path in _manifest_paths_at(commit)
-    }:
+    for module_name in module_names:
         if module_name != own_module:
             ids |= _module_declared_ids_at(commit, module_name)
     return frozenset(ids)
-
-
-def _manifest_identity_violation(
-    *,
-    parents: list[ModuleVintage | None],
-    current: ModuleVintage | None,
-    historical: set[str],
-    foreign: frozenset[str],
-    commit: str,
-    subject: str,
-    paths: tuple[str, ...],
-) -> Violation | None:
-    """
-    Fail a manifest step edit that does not give the changed step a new identity.
-
-    ``parents`` is every revision the edit is compared against: the first
-    parent for an ordinary commit, every parent for a merge resolution, where
-    taking one side's bytes unchanged is inherited rather than authored.
-    """
-    if any(parent == current for parent in parents):
-        # Unchanged from one compared revision: inherited, not authored here.
-        return None
-    if current is None:
-        return Violation(commit, subject, paths, reason="manifest contract_vintage removed")
-    if current.id is None:
-        reason = (
-            "manifest step id removed"
-            if any(parent is not None and parent.id is not None for parent in parents)
-            else "manifest steps changed without a step id"
-        )
-        return Violation(commit, subject, paths, reason=reason)
-    same_id_parents = [
-        parent for parent in parents if parent is not None and parent.id == current.id
-    ]
-    if same_id_parents and current not in same_id_parents:
-        return Violation(commit, subject, paths, reason="step text changed without a new id")
-    if current.id in historical:
-        return Violation(commit, subject, paths, reason="reintroduced step id")
-    if current.id in foreign:
-        return Violation(commit, subject, paths, reason="step id collides with another declaration")
-    return None
-
-
-def _module_manifest_violation(commit: str, path: str) -> Violation | None:
-    parent = _first_parent(commit)
-    if parent is None:
-        return None
-    if not _path_exists_at(commit, path):
-        # A deleted or renamed manifest declares nothing; the new path, when
-        # there is one, is gated as a fresh declaration of its own.
-        return None
-    parent_vintage = _manifest_vintage_at(parent, path)
-    current_vintage = _manifest_vintage_at(commit, path)
-    if parent_vintage == current_vintage:
-        return None
-    subject = _git("show", "-s", "--format=%s", commit).strip()
-    return _manifest_identity_violation(
-        parents=[parent_vintage],
-        current=current_vintage,
-        historical=_historical_manifest_ids(parent, path),
-        foreign=_foreign_declared_step_ids(commit, path),
-        commit=commit,
-        subject=subject,
-        paths=(path,),
-    )
-
-
-def _merge_manifest_violation(commit: str, path: str, parents: tuple[str, ...]) -> Violation | None:
-    """Fail a merge resolution that rewrites an adopted step under its own id."""
-    if not _path_exists_at(commit, path):
-        return None
-    parent_vintages = [_manifest_vintage_at(parent, path) for parent in parents]
-    current_vintage = _manifest_vintage_at(commit, path)
-    if all(vintage == current_vintage for vintage in parent_vintages):
-        return None
-    subject = _git("show", "-s", "--format=%s", commit).strip()
-    historical: set[str] = set()
-    for parent in parents:
-        historical |= _historical_manifest_ids(parent, path)
-    foreign = _tree_declared_module_ids_at(commit, exclude_module=_manifest_module_name(path))
-    foreign |= frozenset(_declared_step_ids_at(commit))
-    for parent in parents:
-        foreign |= _foreign_declared_step_ids(parent, path)
-    return _manifest_identity_violation(
-        parents=parent_vintages,
-        current=current_vintage,
-        historical=historical,
-        foreign=foreign,
-        commit=commit,
-        subject=subject,
-        paths=(path,),
-    )
 
 
 def _declared_step_ids(content: str, label: str) -> set[str]:
@@ -389,6 +301,8 @@ def _declared_step_ids(content: str, label: str) -> set[str]:
     if not isinstance(data, dict):
         raise VintageError(f"{DECLARATION_PATH} {label} must be a mapping")
     steps = data.get("steps")
+    if steps is None and "module_steps" in data:
+        steps = []
     if not isinstance(steps, list):
         raise VintageError(f"{DECLARATION_PATH} {label} must declare a 'steps' list")
 
@@ -416,6 +330,8 @@ def _declared_step_bodies(content: str, label: str) -> dict[str, DeclaredStep]:
     if not isinstance(data, dict):
         raise VintageError(f"{DECLARATION_PATH} {label} must be a mapping")
     steps = data.get("steps")
+    if steps is None and "module_steps" in data:
+        steps = []
     if not isinstance(steps, list):
         raise VintageError(f"{DECLARATION_PATH} {label} must declare a 'steps' list")
 
@@ -699,11 +615,13 @@ def _merged_tree_declared_ids(
     commit: str,
 ) -> dict[str, frozenset[str]]:
     """Return the current step ids per source in the revision's tree."""
+    from _vintage_module_vintages import _tree_module_vintages_at  # noqa: PLC0415
+
     current: dict[str, set[str]] = {"": set(_declared_step_ids_at(commit))}
-    for manifest_path in _manifest_paths_present_at(commit):
-        vintage = _manifest_vintage_at(commit, manifest_path)
-        if vintage is not None and vintage.id is not None:
-            current.setdefault(_manifest_module_name(manifest_path), set()).add(vintage.id)
+    for module, vintages in _tree_module_vintages_at(commit).items():
+        current.setdefault(module, set()).update(
+            vintage.id for vintage in vintages if vintage.id is not None
+        )
     return {source: frozenset(ids) for source, ids in current.items()}
 
 

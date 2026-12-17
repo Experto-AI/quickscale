@@ -26,6 +26,8 @@ from _vintage_declaration import (
     DECLARATION_PATH,
     _any_declaration_path,
     _declaration_exists_in_index,
+    _declaration_paths_in_index,
+    _is_declaration_path,
 )
 from _vintage_emission import (
     TEMPLATE_ROOT,
@@ -36,6 +38,7 @@ from _vintage_emission import (
     _watched_template_paths,
 )
 from _vintage_git import (
+    VintageError,
     _file_at_commit,
     _file_in_index,
     _git_bytes,
@@ -50,7 +53,6 @@ from _vintage_identity import (
 from _vintage_manifest import (
     Violation,
     _foreign_declared_step_ids,
-    _historical_manifest_ids,
     _historical_step_ids,
     _index_declared_module_ids,
     _index_declared_step_bodies,
@@ -58,47 +60,23 @@ from _vintage_manifest import (
     _index_new_declaration_step_ids,
     _introduction_commit,
     _is_module_manifest_path,
-    _manifest_identity_violation,
-    _manifest_module_name,
-    _manifest_vintage_at,
-    _module_vintage,
     _runtime_watch_introduction,
+    _source_reference_path,
     _step_class_introduction,
 )
 from _vintage_module_runtime import (
     _module_runtime_contract_paths,
     _runtime_beyond_prose,
 )
-
-
-def _staged_manifest_violation(
-    path: str,
-    *,
-    revisions: tuple[str, ...],
-    foreign_extra: frozenset[str] = frozenset(),
-) -> Violation | None:
-    """Fail a staged manifest edit that does not give a changed step a new identity."""
-    if not _path_exists_in_index(path):
-        return None
-    parents = [_manifest_vintage_at(revision, path) for revision in revisions]
-    current = _module_vintage(_file_in_index(path), f"{path} in the index")
-    if all(parent == current for parent in parents):
-        return None
-    historical: set[str] = set()
-    foreign: frozenset[str] = frozenset()
-    foreign |= foreign_extra
-    for revision in revisions:
-        historical |= _historical_manifest_ids(revision, path)
-        foreign |= _foreign_declared_step_ids(revision, path)
-    return _manifest_identity_violation(
-        parents=parents,
-        current=current,
-        historical=historical,
-        foreign=foreign,
-        commit="index",
-        subject="staged changes",
-        paths=(path,),
-    )
+from _vintage_module_vintages import (
+    _historical_module_ids,
+    _index_manifest_modules,
+    _index_manifest_paths,
+    _index_module_vintages,
+    _module_vintages_violations,
+    _tree_module_vintages_at,
+    _tree_release_modules_at,
+)
 
 
 def _staged_merge_contract_violations(
@@ -153,20 +131,61 @@ def _staged_collision_violation(
 def _staged_manifest_resolution_violations(
     resolution_paths: tuple[str, ...], revisions: tuple[str, ...]
 ) -> list[Violation]:
-    """Return staged module-manifest identity violations."""
-    violations: list[Violation] = []
-    for path in resolution_paths:
-        if not _is_module_manifest_path(path):
-            continue
-        violation = _staged_manifest_violation(
-            path,
-            revisions=revisions,
-            foreign_extra=frozenset(_index_declared_step_ids())
-            | _index_declared_module_ids(exclude_module=_manifest_module_name(path)),
+    """
+    Return staged module-vintage identity violations.
+
+    A staged merge compares the whole index aggregate against both
+    revisions even when no file differs from both: taking one parent's
+    manifest and the other's release tree can drop a vintage no
+    resolution path names.  An ordinary staged change triggers on its
+    own relevant paths.
+    """
+    is_merge = len(revisions) > 1
+    if not is_merge and not any(
+        _is_module_manifest_path(path) or _is_declaration_path(path) for path in resolution_paths
+    ):
+        return []
+
+    def historical_for(module: str) -> set[str]:
+        ids: set[str] = set()
+        for revision in revisions:
+            ids |= _historical_module_ids(revision, module)
+        return ids
+
+    def foreign_for(module: str) -> frozenset[str]:
+        foreign = index_step_ids | _index_declared_module_ids(exclude_module=module)
+        for revision in revisions:
+            foreign |= _foreign_declared_step_ids(revision, _source_reference_path(module))
+        return foreign
+
+    try:
+        current_map = _index_module_vintages()
+        index_step_ids = frozenset(_index_declared_step_ids())
+    except VintageError:
+        # A staged declaration-index deletion is reported by the contract-path
+        # check; the aggregate cannot read release entries without the index.
+        if not _declaration_exists_in_index():
+            return []
+        raise
+    changed_paths = resolution_paths
+    if is_merge:
+        index_paths = _index_manifest_paths() + _declaration_paths_in_index() + (DECLARATION_PATH,)
+        changed_paths = tuple(dict.fromkeys((*resolution_paths, *index_paths)))
+    return _module_vintages_violations(
+        parent_maps=[_tree_module_vintages_at(revision) for revision in revisions],
+        current_map=current_map,
+        changed_paths=changed_paths,
+        commit="index",
+        subject="staged changes",
+        historical_for=historical_for,
+        foreign_for=foreign_for,
+        current_manifest_modules=_index_manifest_modules(),
+        parent_release_modules=set().union(
+            *(_tree_release_modules_at(revision) for revision in revisions)
         )
-        if violation is not None:
-            violations.append(violation)
-    return violations
+        if revisions
+        else set(),
+    )
 
 
 def _staged_class_violations(

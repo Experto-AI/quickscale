@@ -5,9 +5,11 @@
 # `data/contract_steps/<major.minor.patch>.yml`, with the manual adoption
 # steps an existing project follows to catch up. This index keeps only the
 # direct-upgrade floor, the `*_since` rule boundaries and the `railway`
-# service settings. Module manifests keep only module-specific boundaries;
-# template contract changes live in the release files. Each step's `order`
-# is its global loaded position across the release files.
+# service settings. Module vintages live as `module_steps` entries in the
+# release files; a shipped manifest synthesizes its `contract_vintage`
+# from its module's entry when one exists, and template contract changes
+# live in the release files as project steps. Each step's `order` is its global loaded
+# position across the release files.
 #
 # Each step's `id` is recorded in `.quickscale/state.yml`
 # (`project.adopted_contract_steps`) when a project is generated, when
@@ -27,10 +29,14 @@
 #
 # `scripts/check_project_contract_vintage.py` fails when a commit changes a
 # template the generator emits into a generated project, a generator change
-# alters the emitted file set, or a module manifest's `contract_vintage` step
-# text changes without a new id. The watched template set derives from the
+# alters the emitted file set, or a module vintage's text changes under its
+# legacy id, wherever it is declared (a manifest block or a release-file
+# `module_steps` entry). The watched template set derives from the
 # generator's emission mapping, not a hand-listed path set. A step's
-# identity is `<release>/<legacy-id>`, unique inside its release file. A
+# identity is `<release>/<legacy-id>`, unique inside its release file; a
+# module vintage's identity is `<release>/<module>/<legacy-id>`, unique per
+# (module, legacy-id) across manifests and release files, and a module
+# declares at most one vintage in the shipped tree. A
 # new legacy id must still be unused by every other declaration while
 # legacy ids stay readable aliases in applied state, so a colliding legacy
 # id would make an adopted project pass a different step.

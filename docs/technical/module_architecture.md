@@ -284,21 +284,23 @@ Engine boundary: §[DR Engine Boundary Contract](decisions.md#disaster-recovery-
   `start.sh` removes before any Django import; it is a generation-time declaration, so `apply`
   does not rewrite an existing launcher. Core renders each managed region and the launcher strip
   block generically and names no module (Module Conventions rule 37)
-- ✅ Every `contract_vintage` carries an `sa<NNN>-<slug>` `id`, its identity in the adopted
-  legacy-id namespace (module vintages keep their manifest ids until their folding slice;
-  project steps are release-keyed under [§ Contract Step Identity](decisions.md#contract-step-identity)):
+- ✅ Every shipped `contract_vintage` carries an `sa<NNN>-<slug>` `id`, its identity in the adopted
+  legacy-id namespace (module vintages are `module_steps` entries in the release files and keep
+  their legacy ids; project steps are release-keyed under [§ Contract Step Identity](decisions.md#contract-step-identity)):
   the loader refuses a vintage without one, and the CLI satisfies a
   declared vintage only while the project records its id — adoption is the one mechanism
 - ✅ A generated project's embedded manifest is a historical copy: it is read through an explicit
   opt-out of the id requirement so a project installed before the requirement stays upgradable,
-  while shipped manifests are the ones read strictly
+  while shipped manifests are read strictly and synthesize their vintage from the release-file
+  entry for their module when one exists
 - ✅ Contract-vintage adoption-step prose references a shared core contract value as a declared
   `{name}` token (for example `{stripe_api_version}`) that the loader resolves when it reads the
-  manifest, so the value is authored once in `quickscale_core.contracts.module_options` and
-  reaches module code through the `quickscale_core.runtime.manifest` facade instead of being
-  hand-copied into the manifest; a changed step text takes a new step id as usual
-- ❌ An id-less `contract_vintage` in a shipped manifest, or a version comparison standing in
-  for a recorded id
+  manifest or the module's release-file entry, so the value is authored once in
+  `quickscale_core.contracts.module_options` and reaches module code through the
+  `quickscale_core.runtime.manifest` facade instead of being hand-copied into the declaration;
+  a changed step text takes a new step id as usual
+- ❌ A shipped vintage without an id — a manifest block or a release-file module entry — or a
+  version comparison standing in for a recorded id
 
 **Tie-Breaker:** For config option disputes, default to **immutable** (safer) unless explicit `django_setting` mapping exists.
 

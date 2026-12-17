@@ -45,7 +45,7 @@ These are hand-maintained and drift silently if forgotten at release time. The p
 covers them: [publish_procedure.md §1.1](publish_procedure.md#11-version-and-manifest-integrity).
 
 - version literals inside test fixtures and assertions
-- `contract_vintage.minimum`, which is an adoption boundary rather than a lockstep field
+- a module vintage's `minimum` in its release-file entry, which is an adoption boundary rather than a lockstep field
 - `SUPPORTED_SOURCE_VERSIONS` in `quickscale_devtools/src/quickscale_devtools/website_migration/source_versions.py`,
   which the website-migration smoke gate requires to end at the running release
 

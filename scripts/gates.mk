@@ -48,9 +48,10 @@ check-commit-testimony:
 # file set, a change to a public module of quickscale_core.runtime (the runtime
 # surface every generated project imports), a change under a shipped module's
 # runtime tree (quickscale_modules/<name>/src/, which reaches a project through
-# the embedded copy), or a module manifest step whose text changes without a
-# new id requires a fresh adoption step id in the same commit (the project
-# declaration or the module manifest), so a generated-project contract change
+# the embedded copy), or a module vintage step (a manifest block or a release-file module entry)
+# whose text changes without a new id requires a fresh adoption step id in the
+# same commit (the project declaration or the module's release-file entry), so
+# a generated-project contract change
 # cannot ship without its adoption steps.  A runtime change may not declare
 # `informational`: a core runtime change is `package` or `manual`, while a
 # shipped module runtime change is `manual` and binds the module update through

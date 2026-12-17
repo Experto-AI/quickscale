@@ -85,6 +85,16 @@ _ORGS_MANIFEST_PATH = "quickscale_modules/orgs/module.yml"
 _MANIFEST_COLLIDING_ID = _MANIFEST_REWORDED.replace(
     "example-stripe-webhook-version", "example-provider-id-classification"
 )
+_RELEASE_089 = "quickscale_core/src/quickscale_core/data/contract_steps/0.89.0.yml"
+_MANIFEST_WITHOUT_VINTAGE = "name: billing\nversion: '0.89.0'\n"
+_MODULE_ENTRY_089 = (
+    "module_steps:\n"
+    "  - module: billing\n"
+    "    id: example-stripe-webhook-version\n"
+    "    manual_adoption_steps:\n"
+    "      - Recreate the webhook endpoint at the current API version.\n"
+)
+_MODULE_ENTRY_089_REWORDED = _MODULE_ENTRY_089.replace("current API version", "new API version")
 _EMITTED_NEW_TEMPLATE = (
     "quickscale_core/src/quickscale_core/generator/templates/common/widget.html.j2"
 )
@@ -4500,6 +4510,367 @@ def test_staged_release_file_new_step_satisfies_template_change(
     assert result.returncode == 0, result.stderr
 
 
+def _declare_module_step_in_split_repo(repo: Path) -> str:
+    """Commit the billing manifest vintage (source and snapshot) on a split repo."""
+    return _commit(
+        repo,
+        "declare the module step in its manifest",
+        {SOURCE_MANIFEST: _MANIFEST_DECLARED, BUNDLED_MANIFEST: _MANIFEST_DECLARED},
+    )
+
+
+def test_module_vintage_move_to_release_file_passes(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """Folding a manifest vintage into its release file is not a step edit."""
+    repo, _ = split_identity_repository
+    base = _declare_module_step_in_split_repo(repo)
+    _commit(
+        repo,
+        "fold the module vintage into its release file",
+        {
+            SOURCE_MANIFEST: _MANIFEST_WITHOUT_VINTAGE,
+            BUNDLED_MANIFEST: _MANIFEST_WITHOUT_VINTAGE,
+            _RELEASE_089: _MODULE_ENTRY_089,
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_module_vintage_dropped_instead_of_moved_fails(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """Removing the block without a release entry drops the logical tuple."""
+    repo, _ = split_identity_repository
+    base = _declare_module_step_in_split_repo(repo)
+    _commit(
+        repo,
+        "drop the module vintage",
+        {
+            SOURCE_MANIFEST: _MANIFEST_WITHOUT_VINTAGE,
+            BUNDLED_MANIFEST: _MANIFEST_WITHOUT_VINTAGE,
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert SOURCE_MANIFEST in result.stderr
+    assert "manifest contract_vintage removed" in result.stderr
+
+
+def test_module_vintage_changed_while_moving_fails(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """A move that also rewrites the text under the same id still fails."""
+    repo, _ = split_identity_repository
+    base = _declare_module_step_in_split_repo(repo)
+    _commit(
+        repo,
+        "fold and rewrite the module vintage",
+        {
+            SOURCE_MANIFEST: _MANIFEST_WITHOUT_VINTAGE,
+            BUNDLED_MANIFEST: _MANIFEST_WITHOUT_VINTAGE,
+            _RELEASE_089: _MODULE_ENTRY_089_REWORDED,
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "step text changed without a new id" in result.stderr
+
+
+def test_staged_module_vintage_move_to_release_file_passes(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """The staged path also reads a byte-equivalent fold as no edit."""
+    repo, _ = split_identity_repository
+    _declare_module_step_in_split_repo(repo)
+    _stage(
+        repo,
+        {
+            SOURCE_MANIFEST: _MANIFEST_WITHOUT_VINTAGE,
+            BUNDLED_MANIFEST: _MANIFEST_WITHOUT_VINTAGE,
+            _RELEASE_089: _MODULE_ENTRY_089,
+        },
+    )
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_staged_module_vintage_drop_fails(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """A staged block removal with no release entry drops the logical tuple."""
+    repo, _ = split_identity_repository
+    _declare_module_step_in_split_repo(repo)
+    _stage(
+        repo,
+        {
+            SOURCE_MANIFEST: _MANIFEST_WITHOUT_VINTAGE,
+            BUNDLED_MANIFEST: _MANIFEST_WITHOUT_VINTAGE,
+        },
+    )
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 1
+    assert "manifest contract_vintage removed" in result.stderr
+
+
+def test_staged_module_vintage_changed_while_moving_fails(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """A staged fold that rewrites the text under the same id fails."""
+    repo, _ = split_identity_repository
+    _declare_module_step_in_split_repo(repo)
+    _stage(
+        repo,
+        {
+            SOURCE_MANIFEST: _MANIFEST_WITHOUT_VINTAGE,
+            BUNDLED_MANIFEST: _MANIFEST_WITHOUT_VINTAGE,
+            _RELEASE_089: _MODULE_ENTRY_089_REWORDED,
+        },
+    )
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 1
+    assert "step text changed without a new id" in result.stderr
+
+
+def _merge_feature_branch(repo: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={_empty_hooks(repo)}",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "feature",
+        ],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+
+
+def test_merge_resolution_folding_module_vintage_passes(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """A resolution that folds the vintage into its release file passes."""
+    repo, _ = split_identity_repository
+    base = _declare_module_step_in_split_repo(repo)
+    _git(repo, "checkout", "-q", "-b", "feature")
+    _commit(
+        repo,
+        "feature folds the step into its release file",
+        {
+            SOURCE_MANIFEST: _MANIFEST_WITHOUT_VINTAGE,
+            BUNDLED_MANIFEST: _MANIFEST_WITHOUT_VINTAGE,
+            _RELEASE_089: _MODULE_ENTRY_089,
+        },
+    )
+    _git(repo, "checkout", "-q", "-")
+    _commit(
+        repo,
+        "main tweaks manifest metadata",
+        {SOURCE_MANIFEST: _MANIFEST_DECLARED + "settings:\n  A: 1\n"},
+    )
+    conflict = _merge_feature_branch(repo)
+    assert conflict.returncode != 0, "the branches must conflict for a resolution"
+    (repo / SOURCE_MANIFEST).write_text(
+        _MANIFEST_WITHOUT_VINTAGE + "settings:\n  A: 1\n", encoding="utf-8"
+    )
+    (repo / BUNDLED_MANIFEST).write_text(_MANIFEST_WITHOUT_VINTAGE, encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "merge with the folded module vintage")
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_merge_resolution_rewriting_folded_module_vintage_fails(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """A resolution that rewrites the folded text under its id fails."""
+    repo, _ = split_identity_repository
+    base = _declare_module_step_in_split_repo(repo)
+    _git(repo, "checkout", "-q", "-b", "feature")
+    _commit(
+        repo,
+        "feature renews the step",
+        {SOURCE_MANIFEST: _MANIFEST_RENEWED, BUNDLED_MANIFEST: _MANIFEST_RENEWED},
+    )
+    _git(repo, "checkout", "-q", "-")
+    _commit(
+        repo,
+        "main tweaks manifest metadata",
+        {SOURCE_MANIFEST: _MANIFEST_DECLARED + "settings:\n  A: 1\n"},
+    )
+    conflict = _merge_feature_branch(repo)
+    assert conflict.returncode != 0, "the branches must conflict for a resolution"
+    (repo / SOURCE_MANIFEST).write_text(_MANIFEST_WITHOUT_VINTAGE, encoding="utf-8")
+    (repo / BUNDLED_MANIFEST).write_text(_MANIFEST_WITHOUT_VINTAGE, encoding="utf-8")
+    (repo / _RELEASE_089).parent.mkdir(parents=True, exist_ok=True)
+    (repo / _RELEASE_089).write_text(
+        _MODULE_ENTRY_089_REWORDED.replace(
+            "example-stripe-webhook-version", "example-stripe-webhook-version-v2"
+        ).replace("new API version", "third API version"),
+        encoding="utf-8",
+    )
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "merge with a rewritten folded vintage")
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "step text changed without a new id" in result.stderr
+
+
+def test_merge_resolution_dropping_module_vintage_fails(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """A resolution that drops the vintage from every source fails."""
+    repo, _ = split_identity_repository
+    base = _declare_module_step_in_split_repo(repo)
+    _git(repo, "checkout", "-q", "-b", "feature")
+    _commit(repo, "feature renews the step", {SOURCE_MANIFEST: _MANIFEST_RENEWED})
+    _git(repo, "checkout", "-q", "-")
+    _commit(
+        repo,
+        "main tweaks manifest metadata",
+        {SOURCE_MANIFEST: _MANIFEST_DECLARED + "settings:\n  A: 1\n"},
+    )
+    conflict = _merge_feature_branch(repo)
+    assert conflict.returncode != 0, "the branches must conflict for a resolution"
+    (repo / SOURCE_MANIFEST).write_text(_MANIFEST_WITHOUT_VINTAGE, encoding="utf-8")
+    (repo / BUNDLED_MANIFEST).write_text(_MANIFEST_WITHOUT_VINTAGE, encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "merge with a dropped module vintage")
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "manifest contract_vintage removed" in result.stderr
+
+
+def test_second_release_entry_for_one_module_fails(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """Two release entries for one module are a declaration synthesis cannot read."""
+    repo, _ = split_identity_repository
+    base = _commit(
+        repo,
+        "declare the module vintage in its release file",
+        {_RELEASE_089: _MODULE_ENTRY_089},
+    )
+    _commit(
+        repo,
+        "append a second vintage for the same module",
+        {
+            _RELEASE_089: _MODULE_ENTRY_089
+            + "  - module: billing\n"
+            + "    id: example-stripe-webhook-version-v2\n"
+            + "    manual_adoption_steps:\n"
+            + "      - Recreate the webhook endpoint at the new API version.\n"
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "multiple module vintages for one module" in result.stderr
+
+
+def _mixed_parent_drop_repo(repo: Path) -> str:
+    """
+    Build the mixed-parent merge whose resolution drops billing's vintage.
+
+    One parent folds the vintage into its release file, the other renews it
+    in the manifest and declares an orgs entry; the stored resolution takes
+    the first parent's manifest and the second parent's release file, so no
+    file differs from both parents.
+    """
+    base = _declare_module_step_in_split_repo(repo)
+    _git(repo, "checkout", "-q", "-b", "feature")
+    _commit(
+        repo,
+        "feature folds the step into its release file",
+        {
+            SOURCE_MANIFEST: _MANIFEST_WITHOUT_VINTAGE,
+            BUNDLED_MANIFEST: _MANIFEST_WITHOUT_VINTAGE,
+            _RELEASE_089: _MODULE_ENTRY_089,
+        },
+    )
+    _git(repo, "checkout", "-q", "-")
+    _commit(
+        repo,
+        "main renews the step and declares an orgs entry",
+        {
+            SOURCE_MANIFEST: _MANIFEST_RENEWED,
+            BUNDLED_MANIFEST: _MANIFEST_WITHOUT_VINTAGE,
+            _RELEASE_089: (
+                "module_steps:\n"
+                "  - module: orgs\n"
+                "    id: example-orgs-check\n"
+                "    manual_adoption_steps:\n"
+                "      - Classify provider-ID fields.\n"
+            ),
+        },
+    )
+    conflict = _merge_feature_branch(repo)
+    assert conflict.returncode != 0, "the branches must conflict for a resolution"
+    (repo / SOURCE_MANIFEST).write_text(_MANIFEST_WITHOUT_VINTAGE, encoding="utf-8")
+    (repo / _RELEASE_089).write_text(
+        "module_steps:\n"
+        "  - module: orgs\n"
+        "    id: example-orgs-check\n"
+        "    manual_adoption_steps:\n"
+        "      - Classify provider-ID fields.\n",
+        encoding="utf-8",
+    )
+    _git(repo, "add", "-A")
+    return base
+
+
+def test_merge_combining_manifest_and_release_removals_fails(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """A merge taking each parent's removal drops the vintage both declared."""
+    repo, _ = split_identity_repository
+    base = _mixed_parent_drop_repo(repo)
+    _git(repo, "commit", "-qm", "merge combining both removals")
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 1
+    assert "manifest contract_vintage removed" in result.stderr
+
+
+def test_staged_merge_combining_manifest_and_release_removals_fails(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """The staged merge path sees the same whole-tree drop."""
+    repo, _ = split_identity_repository
+    _mixed_parent_drop_repo(repo)
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 1
+    assert "manifest contract_vintage removed" in result.stderr
+
+
 def test_merge_resolution_release_file_new_step_with_template_passes(
     split_identity_repository: tuple[Path, str],
 ) -> None:
@@ -5096,6 +5467,7 @@ SPLIT_SIBLINGS = {
     "_vintage_identity": "check_project_contract_vintage",
     "_vintage_manifest": "check_project_contract_vintage",
     "_vintage_module_runtime": "check_project_contract_vintage",
+    "_vintage_module_vintages": "check_project_contract_vintage",
     "_vintage_merge": "check_project_contract_vintage",
     "_vintage_staged": "check_project_contract_vintage",
     "_vintage_classes": "check_project_contract_vintage",
@@ -5137,6 +5509,11 @@ def test_declaration_malformed_message_is_exact() -> None:
     assert str(excinfo.value) == (
         f"{vintage.DECLARATION_PATH} at deadbeef must declare a 'steps' list"
     )
+
+
+def test_module_only_release_content_has_no_project_steps() -> None:
+    """A module-only release file declares no project steps, not a malformed list."""
+    assert vintage._declared_step_ids("module_steps: []\n", "at deadbeef") == set()
 
 
 def test_module_vintage_malformed_message_is_exact() -> None:
@@ -5202,7 +5579,7 @@ def test_report_output_is_byte_identical(capsys: pytest.CaptureFixture[str]) -> 
         "release file for a split declaration, or in "
         f"{vintage.DECLARATION_PATH} for a legacy inline declaration, "
         "under a new adoption step id "
-        "in the same commit, give the changed module manifest step a new id, or "
+        "in the same commit, give the changed module step a new id, or "
         "bind a shipped-module runtime change to its embedded module evidence "
         "(see an existing manual step with a content-check target under "
         "modules/<module>/ for an example).\n"
