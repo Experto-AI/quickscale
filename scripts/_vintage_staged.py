@@ -11,6 +11,7 @@ the step-identity rule added the staged per-step identity check.
 
 from __future__ import annotations
 
+import os
 import subprocess
 
 from _vintage_adoption import (
@@ -286,9 +287,9 @@ def _staged_merge_violations(
     # Only resolution edits matter: a path that differs from both parents.
     # A change inherited from one side is not this author's edit to declare.
     changed_vs_merge = set(
-        _git_bytes("diff", "--cached", "-z", "--name-only", "--no-renames", merge_head_sha)
-        .decode("utf-8", "surrogateescape")
-        .split("\0")
+        os.fsdecode(
+            _git_bytes("diff", "--cached", "-z", "--name-only", "--no-renames", merge_head_sha)
+        ).split("\0")
     )
     resolution_paths = tuple(path for path in paths if path in changed_vs_merge)
     if _any_declaration_path(paths):
