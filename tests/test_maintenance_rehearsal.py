@@ -133,6 +133,27 @@ def _patch_restore_pause():
     _restore._validated_restore_source = paused_validate
 
 
+def _patch_prune_retention_pause():
+    ready_marker = os.environ.get("_QS_REHEARSAL_PRUNE_READY_MARKER", "")
+    if not ready_marker:
+        return
+    release_marker = os.environ["_QS_REHEARSAL_PRUNE_RELEASE_MARKER"]
+    from quickscale_core.dr_engine import _prune
+
+    real_eligible = _prune._eligible_expired_snapshots
+
+    def paused_eligible(*args, **kwargs):
+        Path(ready_marker).write_text("paused", encoding="utf-8")
+        deadline = time.monotonic() + 120
+        while not Path(release_marker).exists():
+            if time.monotonic() >= deadline:
+                raise RuntimeError("rehearsal prune pause was not released")
+            select.select([], [], [], 0.02)
+        return real_eligible(*args, **kwargs)
+
+    _prune._eligible_expired_snapshots = paused_eligible
+
+
 def _patch_execution_guard():
     log_path = os.environ.get("_QS_REHEARSAL_EXECUTE_LOG", "")
     if not log_path:
@@ -153,6 +174,7 @@ def _patch_execution_guard():
 _patch_remote_deleter()
 _patch_remote_materializer()
 _patch_restore_pause()
+_patch_prune_retention_pause()
 _patch_execution_guard()
 """
 
@@ -333,6 +355,20 @@ def _mark_artifact_status(
         connection.close()
 
 
+def _claim_restore(database_url: str, artifact_id: int, started_at: Any) -> None:
+    connection = psycopg2.connect(database_url)
+    connection.autocommit = True
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "UPDATE quickscale_backups_backupartifact "
+                "SET status = 'restoring', restore_started_at = %s WHERE id = %s",
+                (started_at, artifact_id),
+            )
+    finally:
+        connection.close()
+
+
 def _with_sitecustomize(
     environment: dict[str, str],
     tmp_path: Path,
@@ -347,6 +383,8 @@ def _with_sitecustomize(
     restore_release_marker: Path | None = None,
     materialize_log: Path | None = None,
     execute_log: Path | None = None,
+    prune_ready_marker: Path | None = None,
+    prune_release_marker: Path | None = None,
 ) -> dict[str, str]:
     directory = tmp_path / f"sitecustomize-{tag}"
     directory.mkdir(parents=True, exist_ok=True)
@@ -369,6 +407,8 @@ def _with_sitecustomize(
         "_QS_REHEARSAL_RESTORE_RELEASE_MARKER",
         "_QS_REHEARSAL_MATERIALIZE_LOG",
         "_QS_REHEARSAL_EXECUTE_LOG",
+        "_QS_REHEARSAL_PRUNE_READY_MARKER",
+        "_QS_REHEARSAL_PRUNE_RELEASE_MARKER",
     ):
         child_environment.pop(name, None)
     if remote_log is not None:
@@ -393,6 +433,12 @@ def _with_sitecustomize(
         child_environment["_QS_REHEARSAL_MATERIALIZE_LOG"] = str(materialize_log)
     if execute_log is not None:
         child_environment["_QS_REHEARSAL_EXECUTE_LOG"] = str(execute_log)
+    if prune_ready_marker is not None:
+        child_environment["_QS_REHEARSAL_PRUNE_READY_MARKER"] = str(prune_ready_marker)
+    if prune_release_marker is not None:
+        child_environment["_QS_REHEARSAL_PRUNE_RELEASE_MARKER"] = str(
+            prune_release_marker
+        )
     return child_environment
 
 
@@ -681,6 +727,103 @@ def test_prune_paused_in_remote_deletion_refuses_overlapping_pin(
         _fetch_snapshot(database_url, str(newest["snapshot_id"]))["status"] == "ready"
     )
     assert newest_dump.is_file()
+
+
+def test_prune_compensation_between_reads_in_separate_process_keeps_sole_dump(
+    drill_environment: dict[str, Any],  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    """Real cross-process claim compensation cannot admit a claimed dump to prune.
+
+    The pause sits at eligibility entry: after retention under the old
+    retention-first ordering (where compensation admits the dump to
+    deletion) and before both reads under the current candidate-first
+    ordering (where the later retention computation protects it).
+    """
+    environment = drill_environment["environment"]
+    database_url = drill_environment["database_url"]
+    target = _capture(environment)
+    target_id = str(target["snapshot_id"])
+    artifact_id = int(target["authoritative_dump"]["artifact_id"])
+    target_dump, _target_root = _report_paths(target)
+    dump_bytes = target_dump.read_bytes()
+    _age_snapshot(database_url, target_id, artifact_id)
+    before_claim = _fetch_artifact(database_url, artifact_id)
+    started_at = datetime.now(timezone.utc)
+    _claim_restore(database_url, artifact_id, started_at)
+
+    ready_marker = tmp_path / "prune-retention-ready.marker"
+    release_marker = tmp_path / "prune-retention-release.marker"
+    prune_environment = _with_sitecustomize(
+        environment,
+        tmp_path,
+        tag="prune-retention-pause",
+        prune_ready_marker=ready_marker,
+        prune_release_marker=release_marker,
+    )
+    process, stdout_path, stderr_path = _start_django(
+        ["quickscale_backups_prune"],
+        environment=prune_environment,
+        tmp_path=tmp_path,
+        tag="prune-retention-paused",
+        pgappname="qs-rehearsal-prune-compensation",
+    )
+    try:
+        _wait_for_marker(
+            ready_marker,
+            process,
+            stdout_path,
+            stderr_path,
+            description="prune candidate pause",
+        )
+        pre_claim_json = json.dumps(
+            {
+                "status": before_claim["status"],
+                "restore_started_at": None,
+                "restore_error": "",
+            }
+        )
+        compensation_code = "\n".join(
+            [
+                "from datetime import datetime",
+                "from quickscale_modules_backups.management.commands."
+                "quickscale_backups_restore import _restore_parent_claim_after_refusal",
+                f"_claim = datetime.fromisoformat({started_at.isoformat()!r})",
+                f"_restore_parent_claim_after_refusal({artifact_id}, _claim, "
+                f"{pre_claim_json!r})",
+                "from quickscale_modules_backups.models import BackupArtifact as _BA",
+                f"_row = _BA.objects.get(pk={artifact_id})",
+                "print(f'compensated status={_row.status}')",
+            ]
+        )
+        comp_process, comp_stdout, comp_stderr = _start_django(
+            ["shell", "-c", compensation_code],
+            environment=environment,
+            tmp_path=tmp_path,
+            tag="claim-compensation",
+            pgappname="qs-rehearsal-compensation",
+        )
+        completed_compensation = _finish_process(comp_process, comp_stdout, comp_stderr)
+        assert completed_compensation.returncode == 0, (
+            completed_compensation.stdout + completed_compensation.stderr
+        )
+        assert "compensated" in completed_compensation.stdout
+        compensated = _fetch_artifact(database_url, artifact_id)
+        assert compensated["status"] == before_claim["status"], (
+            completed_compensation.stdout
+        )
+    finally:
+        release_marker.write_text("release", encoding="utf-8")
+
+    completed = _finish_process(process, stdout_path, stderr_path)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert "Pruned 0 expired backup artifact(s)" in completed.stdout
+    assert _fetch_snapshot(database_url, target_id)["status"] == "ready"
+    surviving = _fetch_artifact(database_url, artifact_id)
+    assert surviving["status"] == before_claim["status"]
+    assert surviving["deleted_at"] is None
+    assert target_dump.read_bytes() == dump_bytes
+    assert _sha256(target_dump) == surviving["checksum_sha256"]
 
 
 def test_prune_keeps_expired_pinned_snapshot_and_deletes_unpinned(
