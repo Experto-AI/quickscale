@@ -962,13 +962,13 @@ Applies to the build-time asset layer after the SPA retirement. The extension mo
 template overriding, a project-owned nav template, and island `data-qs-props`
 ([design_system.md](design_system.md#templates)).
 
-**Rule:** `frontend/src` must be project-agnostic and byte-identical across all projects on
-the same theme version. Project- and module-specific facts reach a page through Django's
-server-rendered context and templates — never baked into frontend source at generation time.
-Per-module server-rendered data is not generation-time client config (revision 2026-12-17):
-the kit shell renders declared public JSON blocks at request time (analytics' PostHog block
-while installed) and the shipped bundle parses it; a literal shell block/load tag was rejected
-(rule 37; pre-apply compile), and a follow-up folds this into fragments.
+**Rule:** `frontend/src` must be project-agnostic and byte-identical across projects on the
+same theme version. Facts reach pages through Django's server-rendered context and templates
+— never baked into frontend source at generation time. Per-module server-rendered data is
+not generation-time client config (revision 2026-12-17): the kit shell renders declared
+public JSON blocks at request time (analytics' PostHog block while installed), which the
+shipped bundle parses; a literal shell block/load tag was rejected (rule 37; pre-apply
+compile), and a follow-up folds this into fragments.
 
 **Module availability:** the generator emits the build-time stylesheet, Alpine runtime and
 analytics module unconditionally; the bundle initializes only from the server-rendered block while analytics is installed. A module page is a Django template.
