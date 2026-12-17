@@ -4969,6 +4969,10 @@ def test_release_file_module_entry_with_order_fails(
     assert "unknown key 'order'" in result.stderr
 
 
+#: Child locale pinning the gate to an ASCII filesystem encoding while the
+#: fixture itself is created under the parent's UTF-8 locale.
+_ASCII_LOCALE_ENV = {"LC_ALL": "C", "PYTHONCOERCECLOCALE": "0", "PYTHONUTF8": "0"}
+
 #: A release filename Git quotes by default (fullwidth digits), so naive
 #: line-based path handling hides it from the gate.
 _NONCANONICAL_RELEASE = (
@@ -5001,7 +5005,7 @@ def test_staged_noncanonical_release_filename_fails(
         },
     )
 
-    result = _run(repo, "--staged")
+    result = _run(repo, "--staged", environment=_ASCII_LOCALE_ENV)
 
     assert result.returncode == 2
     assert "canonical" in result.stderr
@@ -5021,7 +5025,7 @@ def test_noncanonical_release_filename_fails(
         },
     )
 
-    result = _run(repo, "--base-ref", base)
+    result = _run(repo, "--base-ref", base, environment=_ASCII_LOCALE_ENV)
 
     assert result.returncode == 2
     assert "canonical" in result.stderr
