@@ -36,8 +36,17 @@ from .model import (
 from .package_json_editing import (
     _validate_fresh_first_frontend_dependency_targets,
 )
-from .project_apps import _project_app_carry_plan, _validate_project_app_targets
-from .report_actions import _cleanup_actions, _module_divergence_action
+from .project_apps import (
+    _donor_migration_carry_inventory,
+    _validate_project_app_targets,
+)
+from .report_actions import (
+    _cleanup_actions,
+    _manual_continuation_pending_actions,
+    _manual_continuation_actions,
+    _module_divergence_action,
+    _resume_from_report_action,
+)
 from .settings_facade import _plan_pre_facade_settings_rewrite
 from .preflight import (
     _blocked_due_to_missing_snapshots,
@@ -147,20 +156,19 @@ def _fresh_first_actions(
             )
         )
     if project_apps:
-        carry_plan = _project_app_carry_plan(donor)
         carry_commands = [
-            f"Carried migration operations: {app_name}:{migration.donor_name} -> "
-            f"{migration.name} ({'; '.join(migration.operation_names)})"
-            for app_name, migration in carry_plan
+            f"Donor migration carry: {line}"
+            for line in _donor_migration_carry_inventory(donor)
         ]
         actions.append(
             PlannedAction(
                 step="copy-project-owned-apps",
                 description=(
-                    "Copy the donor's project-owned Django apps into the recipient and drop "
-                    "their donor migration history so it is regenerated against the current "
-                    "released models before migrate runs; operations the autodetector cannot "
-                    "regenerate are carried into appended migrations after makemigrations."
+                    "Copy the donor's project-owned Django apps into the recipient; apps "
+                    "with donor migrations carry those files byte for byte and "
+                    "makemigrations adds only a delta migration for model changes "
+                    "before migrate runs, while apps without donor migrations keep "
+                    "recipient-local regeneration."
                 ),
                 targets=[
                     *[str(donor.path / app_name) for app_name in project_apps],
@@ -345,10 +353,22 @@ def _build_pending_manual_actions(
         actions.append(
             PendingManualAction(
                 action="clear-blockers-and-rerun",
-                detail="Resolve the reported blockers and rerun the maintainer workflow from Make.",
+                detail=(
+                    "Resolve the reported blockers listed in this report and "
+                    "preserve the evidence they name; any rerun follows the "
+                    "classification this report proves."
+                ),
                 rule=(
-                    "Every blocker fails closed before mutation; nothing further runs until "
-                    "all of them are cleared."
+                    "Blockers refuse before further mutation; a blocker raised after "
+                    "recorded writes names them in changed_files and verification "
+                    "results — preserve that evidence. A rerun never contradicts "
+                    "this report's classification-specific actions: a published or "
+                    "unclear promotion tree is preserved and escalated without "
+                    "regenerating iterate, an in-place interruption whose bare "
+                    "retry refuses at the clean-tree guard resumes only through "
+                    "the lock-held manual continuation so completeness is proved "
+                    "before verification, and a same-command retry runs only when "
+                    "its admission guard passes on retry."
                 ),
             )
         )
@@ -357,33 +377,21 @@ def _build_pending_manual_actions(
                 PendingManualAction(
                     action="rerun-to-recover-promotion",
                     detail=(
-                        "Rerun the same iterate command. A pending promotion journal restores the "
-                        "previous recipient before the commit point or finishes the recorded "
-                        "cleanup after it before regeneration begins."
+                        "Classify the promotion journal first. Rerun the same iterate command "
+                        "only when classification proves the previous-identity + staged-intact "
+                        "shape; a published or unclear tree must be preserved and escalated, "
+                        "never regenerated."
                     ),
                     paths=["."],
                     rule=(
                         "Journal recovery owns the staging, run, retained and journal paths; do "
-                        "not delete or edit them before rerunning."
+                        "not delete or edit them before classifying. Published or unclear "
+                        "state: stop and escalate — never rerun iterate."
                     ),
                 )
             )
         elif report.changed_files:
-            actions.append(
-                PendingManualAction(
-                    action="resume-from-report",
-                    detail=(
-                        "Resume from the last completed deterministic step using completed_steps, "
-                        "skipped_steps, changed_files, and verification_results instead of rerunning "
-                        "earlier file mutations."
-                    ),
-                    paths=["."],
-                    rule=(
-                        "Resume from the last completed deterministic step instead of rerunning "
-                        "earlier file mutations."
-                    ),
-                )
-            )
+            actions.append(_resume_from_report_action(report))
         actions.extend(cleanup_actions)
         return actions
 
@@ -392,6 +400,9 @@ def _build_pending_manual_actions(
         "dry-run",
         "fresh-first-execution-pending",
     }:
+        if report.manual_continuation:
+            actions.extend(_manual_continuation_pending_actions())
+            return actions
         actions.extend(
             [
                 PendingManualAction(
@@ -591,13 +602,20 @@ def _build_report_planned_actions(report: WebsiteMigrationReport) -> None:
         )
     if report.path_dependency_diff is None:
         raise ValueError("Path dependency diff is required for fresh-first actions.")
-    report.planned_actions = _fresh_first_actions(
+    fresh_first_actions = _fresh_first_actions(
         report.donor,
         report.recipient,
         identity_reconciliation_required=report.identity_reconciliation_required,
         path_dependency_diff=report.path_dependency_diff,
         project_apps=report.donor.project_apps,
         frontend_dependency_merge=report.frontend_dependency_merge,
+    )
+    report.planned_actions = (
+        _manual_continuation_actions(
+            report.donor, report.recipient, fresh_first_actions=fresh_first_actions
+        )
+        if report.manual_continuation
+        else fresh_first_actions
     )
     _append_completed_step(
         report,
@@ -635,6 +653,18 @@ def _append_report_boundary_steps(
 ) -> None:
     boundary_reason = DRY_RUN_REASON if inputs.dry_run else PHASE_BOUNDARY_REASON
     if execution_intent == "plan" or inputs.dry_run:
+        if report.manual_continuation:
+            _append_skipped_step(
+                report,
+                step="execute-manual-continuation",
+                detail=boundary_reason,
+            )
+            _append_skipped_step(
+                report,
+                step="execute-verification-subprocesses",
+                detail=boundary_reason,
+            )
+            return
         _append_skipped_step(
             report,
             step="perform-fresh-first-file-copy-sequence",

@@ -130,26 +130,29 @@ and asserts every emitted file is classified.
     layer, and the Django-rendered shell resolves the same tokens through that
     entry, so React and Django share one design source.
 
-11. **Project-owned app migrations: model state is regenerated, operations the
-    autodetector cannot reproduce are carried.** The fresh-first migration
-    drops a donor project-owned app's migration history and regenerates the
-    model state with a recipient-local ``makemigrations``.  Non-autodetector
-    operations (``RunPython``/``RunSQL``/``SeparateDatabaseAndState`` or a
-    custom operation) are never silently dropped: after ``makemigrations``
-    succeeds, the tool renders each into an appended recipient migration that
-    carries the module-level code the operation references, chained from the
-    regenerated terminal migration (which can be a multi-file initial graph).
-    It fails closed before any mutation, naming
-    the migration, line, and construct, when an operation cannot be carried
-    safely — an unresolved module-level reference, no ``Migration`` class
-    declaring the operations, a dynamic ``operations`` declaration, or a
-    dependency on another app's migration.  The report, the planned action, and
-    the handoff prompt name every carried operation.  This is the migration
-    tool's answer to the clean-break migration history: the recipient's model
-    state is fresh, while migration-owned invariants travel with it.  The tool
-    does not statically prove that a carried callback is compatible with the
-    regenerated final model state; a callback that depends on state a later
-    donor migration removed fails loudly at the recipient's ``migrate`` before
+11. **Project-owned app migrations: donor files carry byte for byte,
+    ``makemigrations`` adds only a delta.** The fresh-first migration copies a
+    donor project-owned app with its migration files byte for byte (names,
+    dependencies, operations) when the donor app declares migrations, and
+    ``makemigrations`` then adds only a delta migration for model changes,
+    chained from the carried leaf. A database that applied the donor's files
+    follows the same graph, and carried data operations never re-run under a
+    renamed file. Apps without donor migrations keep recipient-local
+    regeneration of their initial migration. The tool fails closed before
+    ``migrate``, naming the file and construct, when a donor migration cannot
+    be carried safely (uncompilable or unparseable file, a dependency form
+    outside the classified literal and swappable forms, a model-less app
+    declaring migrations) or when a donor edge does not resolve in the
+    recipient migration inventory after copy and registration; a delta needing
+    a manual decision (rename, non-null field without a default) fails closed
+    through the fail-closed ``makemigrations`` instead of consuming terminal
+    input or writing a guessed delta. Cross-app dependencies in donor
+    migrations carry as written when they resolve in the recipient inventory.
+    The report, the planned action, and the handoff prompt name every carried
+    donor migration file and the regeneration disposition of apps without
+    donor migrations. The tool does not statically prove a carried callback is
+    compatible with the delta model state; a callback that depends on state a
+    later donor migration removed fails at the recipient's ``migrate`` before
     any deploy, and the named carry inventory is what the handoff review
     checks.
 
