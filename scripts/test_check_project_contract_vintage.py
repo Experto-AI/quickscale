@@ -4833,6 +4833,51 @@ def test_staged_release_file_missing_order_fails(
     assert "non-negative integer order" in result.stderr
 
 
+def _duplicate_id_hiding_invalid_order() -> str:
+    """Return split rows whose repeated id would collapse before order checks."""
+    return (
+        "steps:\n"
+        + _split_step(_IDENTITY_STEP)
+        + "\n"
+        + _split_step(_IDENTITY_NEW_STEP)
+        + "\n"
+        + _split_step(_IDENTITY_NEW_STEP, order=1)
+    )
+
+
+def test_staged_release_file_duplicate_id_fails(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """The staged path refuses a repeated split id instead of collapsing it."""
+    repo, _ = split_identity_repository
+    _stage(repo, {DECLARATION_RELEASE: _duplicate_id_hiding_invalid_order()})
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 2
+    assert "declared twice" in result.stderr
+
+
+def test_release_file_duplicate_id_fails(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """A commit repeating a split id fails instead of hiding its order reuse."""
+    repo, base = split_identity_repository
+    _commit(
+        repo,
+        "change a template and repeat a release-file step id",
+        {
+            SETTINGS_TEMPLATE: "changed\n",
+            DECLARATION_RELEASE: _duplicate_id_hiding_invalid_order(),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 2
+    assert "declared twice" in result.stderr
+
+
 def test_configured_pre_commit_runner_rejects_release_file_rewrite(
     split_identity_repository: tuple[Path, str],
 ) -> None:

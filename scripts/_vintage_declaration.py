@@ -15,6 +15,7 @@ facade (decisions.md, Split-Facade Seams).
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 from typing import Any
 
 import yaml
@@ -159,6 +160,59 @@ def _declaration_layout_in_index() -> str:
     if not contents:
         return "unknown"
     return "inline" if contents[0][0] == DECLARATION_PATH else "split"
+
+
+def _validate_release_file_minimums(
+    path: str, minimums: dict[str, object], label_suffix: str
+) -> None:
+    """
+    Fail a split-layout step whose minimum names a different release file.
+
+    The packaged loader refuses the whole declaration when a step's
+    ``minimum`` differs from its release file, so the gate must not credit
+    such a step as a declaration change's new step. The inline index
+    carries no release filename and is exempt. ``minimums`` maps each
+    step id to its declared minimum.
+    """
+    if path == DECLARATION_PATH:
+        return
+    release = Path(path).stem
+    for step_id, minimum in minimums.items():
+        if minimum != release:
+            raise VintageError(
+                f"step {step_id!r} in {path} {label_suffix} declares minimum "
+                f"{minimum!r}, not its release file {release!r}"
+            )
+
+
+def _validate_split_orders(
+    orders_by_path: list[tuple[str, dict[str, object]]], label_suffix: str
+) -> None:
+    """
+    Fail split steps whose declared order the packaged loader would refuse.
+
+    Every project step in a release file declares a non-negative integer
+    ``order``, unique across the whole declaration; the loader refuses
+    the entire declaration otherwise, so the gate must not credit such a
+    step. Legacy inline steps carry no order and are exempt. Each mapping
+    keys a step id to its declared order.
+    """
+    seen: dict[int, str] = {}
+    for path, orders in orders_by_path:
+        if path == DECLARATION_PATH:
+            continue
+        for step_id, order in orders.items():
+            if isinstance(order, bool) or not isinstance(order, int) or order < 0:
+                raise VintageError(
+                    f"step {step_id!r} in {path} {label_suffix} must declare "
+                    "a non-negative integer order"
+                )
+            if order in seen:
+                raise VintageError(
+                    f"step {step_id!r} in {path} {label_suffix} duplicates "
+                    f"order {order} already declared by step {seen[order]!r}"
+                )
+            seen[order] = step_id
 
 
 def _report(violations: tuple[Any, ...]) -> None:

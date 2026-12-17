@@ -26,6 +26,8 @@ from _vintage_declaration import (
     _declaration_contents_in_index,
     _is_declaration_path,
     _safe_load,
+    _validate_release_file_minimums,
+    _validate_split_orders,
 )
 from _vintage_git import (
     VintageError,
@@ -400,7 +402,9 @@ def _declared_step_ids(content: str, label: str) -> set[str]:
     return step_ids
 
 
-def _declared_step_bodies(content: str, label: str) -> dict[str, DeclaredStep]:
+def _declared_step_bodies(
+    content: str, label: str, *, reject_duplicate_ids: bool = False
+) -> dict[str, DeclaredStep]:
     """
     Parse every declared step body for the class rule.
 
@@ -432,6 +436,8 @@ def _declared_step_bodies(content: str, label: str) -> dict[str, DeclaredStep]:
             raise VintageError(
                 f"{DECLARATION_PATH} {label} step {step_id!r} prose_only must be a boolean"
             )
+        if reject_duplicate_ids and step_id in declared:
+            raise VintageError(f"step id {step_id!r} is declared twice in {label}")
         declared[step_id] = DeclaredStep(
             id=step_id,
             step_class=step.get("class"),
@@ -445,57 +451,12 @@ def _declared_step_bodies(content: str, label: str) -> dict[str, DeclaredStep]:
     return declared
 
 
-def _validate_release_file_minimums(
-    path: str, bodies: dict[str, DeclaredStep], label_suffix: str
-) -> None:
-    """
-    Fail a split-layout step whose minimum names a different release file.
-
-    The packaged loader refuses the whole declaration when a step's
-    ``minimum`` differs from its release file, so the gate must not credit
-    such a step as a declaration change's new step. The inline index
-    carries no release filename and is exempt.
-    """
-    if path == DECLARATION_PATH:
-        return
-    release = Path(path).stem
-    for step_id, step in bodies.items():
-        minimum = step.body.get("minimum") if isinstance(step.body, dict) else None
-        if minimum != release:
-            raise VintageError(
-                f"step {step_id!r} in {path} {label_suffix} declares minimum "
-                f"{minimum!r}, not its release file {release!r}"
-            )
-
-
-def _validate_split_orders(
-    bodies_by_path: list[tuple[str, dict[str, DeclaredStep]]], label_suffix: str
-) -> None:
-    """
-    Fail split steps whose declared order the packaged loader would refuse.
-
-    Every project step in a release file declares a non-negative integer
-    ``order``, unique across the whole declaration; the loader refuses
-    the entire declaration otherwise, so the gate must not credit such a
-    step. Legacy inline steps carry no order and are exempt.
-    """
-    seen: dict[int, str] = {}
-    for path, bodies in bodies_by_path:
-        if path == DECLARATION_PATH:
-            continue
-        for step_id, step in bodies.items():
-            order = step.order
-            if isinstance(order, bool) or not isinstance(order, int) or order < 0:
-                raise VintageError(
-                    f"step {step_id!r} in {path} {label_suffix} must declare "
-                    "a non-negative integer order"
-                )
-            if order in seen:
-                raise VintageError(
-                    f"step {step_id!r} in {path} {label_suffix} duplicates "
-                    f"order {order} already declared by step {seen[order]!r}"
-                )
-            seen[order] = step_id
+def _minimums_by_id(bodies: dict[str, DeclaredStep]) -> dict[str, object]:
+    """Return each step's declared minimum, keyed by step id."""
+    return {
+        step_id: step.body.get("minimum") if isinstance(step.body, dict) else None
+        for step_id, step in bodies.items()
+    }
 
 
 def _aggregate_step_bodies(
@@ -504,11 +465,17 @@ def _aggregate_step_bodies(
     """Merge step bodies across declaration sources, failing on a duplicate id."""
     declared: dict[str, DeclaredStep] = {}
     bodies_by_path: list[tuple[str, dict[str, DeclaredStep]]] = []
+    orders_by_path: list[tuple[str, dict[str, object]]] = []
     for path, content in contents:
-        bodies = _declared_step_bodies(content, f"{path} {label_suffix}")
-        _validate_release_file_minimums(path, bodies, label_suffix)
+        bodies = _declared_step_bodies(
+            content,
+            f"{path} {label_suffix}",
+            reject_duplicate_ids=path != DECLARATION_PATH,
+        )
+        _validate_release_file_minimums(path, _minimums_by_id(bodies), label_suffix)
         bodies_by_path.append((path, bodies))
-    _validate_split_orders(bodies_by_path, label_suffix)
+        orders_by_path.append((path, {step_id: step.order for step_id, step in bodies.items()}))
+    _validate_split_orders(orders_by_path, label_suffix)
     for path, bodies in bodies_by_path:
         for step_id, step in bodies.items():
             if step_id in declared:
@@ -523,14 +490,16 @@ def _aggregate_step_bodies(
 def _aggregate_step_ids(contents: list[tuple[str, str]], label_suffix: str) -> set[str]:
     """Merge step ids across declaration sources, failing on a duplicate id."""
     step_ids: set[str] = set()
-    split_bodies: list[tuple[str, dict[str, DeclaredStep]]] = []
+    split_orders: list[tuple[str, dict[str, object]]] = []
     for path, content in contents:
         if path == DECLARATION_PATH:
             ids = _declared_step_ids(content, f"{path} {label_suffix}")
         else:
-            bodies = _declared_step_bodies(content, f"{path} {label_suffix}")
-            _validate_release_file_minimums(path, bodies, label_suffix)
-            split_bodies.append((path, bodies))
+            bodies = _declared_step_bodies(
+                content, f"{path} {label_suffix}", reject_duplicate_ids=True
+            )
+            _validate_release_file_minimums(path, _minimums_by_id(bodies), label_suffix)
+            split_orders.append((path, {step_id: step.order for step_id, step in bodies.items()}))
             ids = set(bodies)
         overlap = step_ids & ids
         if overlap:
@@ -540,7 +509,7 @@ def _aggregate_step_ids(contents: list[tuple[str, str]], label_suffix: str) -> s
                 f"declaration {label_suffix} (again in {path})"
             )
         step_ids |= ids
-    _validate_split_orders(split_bodies, label_suffix)
+    _validate_split_orders(split_orders, label_suffix)
     return step_ids
 
 
