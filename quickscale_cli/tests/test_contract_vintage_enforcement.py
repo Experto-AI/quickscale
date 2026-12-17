@@ -128,6 +128,30 @@ def test_active_steps_resolve_version_keyed_supersedes() -> None:
     assert [step.id for step in active] == ["new-step"]
 
 
+def test_active_steps_exact_version_key_wins_over_same_spelled_id() -> None:
+    """Loader-resolved supersession keeps a same-spelled legacy id active."""
+    beta = ProjectContractStep(
+        id="beta-step",
+        minimum="0.90.0",
+        title="Beta",
+        step_class="informational",
+        version_key="0.90.0/beta-step",
+    )
+    successor = ProjectContractStep(
+        id="0.90.0/beta-step",
+        minimum="0.91.0",
+        title="Successor",
+        step_class="informational",
+        supersedes=("0.90.0/beta-step",),
+        supersedes_version_keys=("0.90.0/beta-step",),
+        version_key="0.91.0/0.90.0/beta-step",
+    )
+
+    active = active_contract_steps((beta, successor), "0.90.0", "0.90.0")
+
+    assert [step.id for step in active] == ["0.90.0/beta-step"]
+
+
 @pytest.fixture(autouse=True)
 def _stub_module_content_drift(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep contract-vintage tests independent of adoption provenance.
