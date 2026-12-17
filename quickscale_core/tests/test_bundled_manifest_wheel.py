@@ -19,6 +19,7 @@ outside Git would not exercise the same filtering a maintainer's build sees.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import tarfile
@@ -124,6 +125,18 @@ def _source_contract_bytes() -> dict[str, bytes]:
     }
 
 
+#: Exact sdist members of the declaration, under the archive root's ``src/``.
+_SDIST_CONTRACT_RE = re.compile(
+    r"^[^/]+/src/quickscale_core/data/(project_contract\.yml|contract_steps/[^/]+\.yml)$"
+)
+
+
+def _sdist_contract_member(name: str) -> str | None:
+    """Return the canonical member name for an exact sdist contract path."""
+    match = _SDIST_CONTRACT_RE.match(name)
+    return f"quickscale_core/data/{match.group(1)}" if match else None
+
+
 def _assert_contract_bytes(members: dict[str, bytes], source: dict[str, bytes]) -> None:
     """Fail unless the artifact carries the declaration byte for byte."""
     assert len(source) > 1, "no contract_steps release files discovered"
@@ -170,19 +183,33 @@ def test_built_sdist_carries_the_contract_declaration(tmp_path: Path) -> None:
     members: dict[str, bytes] = {}
     with tarfile.open(sdist, "r:gz") as archive:
         for name in archive.getnames():
-            marker = "quickscale_core/data/"
-            index = name.find(marker)
-            if index == -1:
+            member = _sdist_contract_member(name)
+            if member is None:
                 continue
-            member = name[index:]
-            if member == _CONTRACT_INDEX_MEMBER or member.startswith(
-                _CONTRACT_STEPS_PREFIX
-            ):
-                extracted = archive.extractfile(name)
-                assert extracted is not None, f"sdist member {name} is not a file"
-                members[member] = extracted.read()
+            extracted = archive.extractfile(name)
+            assert extracted is not None, f"sdist member {name} is not a file"
+            members[member] = extracted.read()
 
     _assert_contract_bytes(members, _source_contract_bytes())
+
+
+def test_sdist_member_match_rejects_misplaced_contract_files() -> None:
+    """Only exact ``src/`` package members count as declaration bytes."""
+    canonical = (
+        "quickscale_core-0.91.0/src/quickscale_core/data/contract_steps/0.91.0.yml"
+    )
+    assert (
+        _sdist_contract_member(canonical)
+        == "quickscale_core/data/contract_steps/0.91.0.yml"
+    )
+    misplaced = (
+        "quickscale_core-0.91.0/docs/quickscale_core/data/contract_steps/0.91.0.yml"
+    )
+    assert _sdist_contract_member(misplaced) is None
+    nested = (
+        "quickscale_core-0.91.0/src/quickscale_core/data/contract_steps/sub/0.91.0.yml"
+    )
+    assert _sdist_contract_member(nested) is None
 
 
 def test_contract_assembly_rejects_a_missing_release_file() -> None:

@@ -37,7 +37,9 @@ unrelated policy text beside an imported name counts as a seam, a
 known heuristic limit no shipped target hits. The CLI classifies the
 loader's ordered steps from ``load_project_contract_vintage`` — the
 loader that owns the declaration schema and the resolved supersession
-version keys — without reparsing the declaration files itself.
+version keys. The CLI reparses the raw sources only to refuse malformed
+content-check keys at its own boundary (see ``_validate_raw_check_keys``);
+classification itself reads loader-parsed steps.
 
 Exit codes: 0 — the report was printed; 2 — the declaration was
 unreadable or malformed.
@@ -726,7 +728,9 @@ def _validate_raw_check_keys(contract_path: Path) -> None:
     The shared loader tolerates keys it does not read (legacy inline
     declarations parse as they always have), but this report has always
     refused a malformed check at its own boundary, so the raw sources are
-    validated here before classification reads loader-parsed steps.
+    validated here for exactly the steps classification reaches: the
+    active window (``minimum`` at or after the floor) minus steps an
+    active step supersedes. Retired and superseded steps are not checked.
     """
     payload = yaml.safe_load(contract_path.read_text(encoding="utf-8"))
     sources = [payload]
@@ -736,13 +740,28 @@ def _validate_raw_check_keys(contract_path: Path) -> None:
             sources.extend(
                 yaml.safe_load(release.read_text(encoding="utf-8"))
                 for release in sorted(releases.glob("*.yml"))
+                if release.is_file()
             )
+    steps: list[dict[str, Any]] = []
     for source in sources:
-        if not isinstance(source, dict):
+        if isinstance(source, dict):
+            steps.extend(
+                step
+                for step in source.get("steps") or []
+                if isinstance(step, dict) and isinstance(step.get("id"), str)
+            )
+    if not isinstance(payload, dict):
+        return
+    floor = _version_tuple(payload.get("direct_upgrade_floor"), "direct_upgrade_floor")
+    superseded = _superseded_ids(steps, floor)
+    minimum_by_id = {step["id"]: step.get("minimum") for step in steps}
+    excluded_keys = {f"{minimum_by_id[step_id]}/{step_id}" for step_id in superseded}
+    for step in steps:
+        if _version_tuple(step.get("minimum"), "minimum") < floor:
             continue
-        for step in source.get("steps") or []:
-            if isinstance(step, dict) and isinstance(step.get("id"), str):
-                _step_targets(step, step["id"])
+        if f"{step.get('minimum')}/{step['id']}" in excluded_keys:
+            continue
+        _step_targets(step, step["id"])
 
 
 def main(argv: list[str] | None = None) -> int:
