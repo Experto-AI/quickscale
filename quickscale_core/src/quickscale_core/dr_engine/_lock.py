@@ -184,6 +184,9 @@ def catalog_maintenance_lease(
         str(resolved_base_dir or ""),
     )
     for held_signature, held_lease, held_settings in _active_catalog_leases.get():
+        if held_signature == signature and isinstance(held_lease, _FileLifecycleLease):
+            yield held_lease
+            return
         if (
             held_signature == signature
             and has_explicit_endpoint_identity(held_settings)

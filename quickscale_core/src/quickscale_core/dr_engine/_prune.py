@@ -351,23 +351,29 @@ def _is_actively_restoring_snapshot(snapshot: Any) -> bool:
     return artifact is not None and str(getattr(artifact, "status", "")) == "restoring"
 
 
+def _is_actively_restoring_artifact(artifact: Any) -> bool:
+    """Return whether an unlinked artifact is under an active restore claim."""
+    return str(getattr(artifact, "status", "")) == "restoring"
+
+
 def _eligible_expired_snapshots(
     cutoff: datetime,
     prune_started_at: datetime,
-    retained_snapshot_ids: set[int],
 ) -> list[Any]:
     """Return every expired snapshot eligible for this prune pass.
 
     A snapshot already recorded deleted is admitted cleanup, not a new
     retention decision: its pin or restore-claim state must not suppress
     the retry that completes an already-committed deletion (the pin can
-    no longer be cleared once the snapshot is deleted).
+    no longer be cleared once the snapshot is deleted). Retention is
+    computed and applied by the caller after this read, so a status
+    transition between the two reads can only exclude a point from this
+    pass, never newly admit one.
     """
     return [
         snapshot
         for snapshot in _persistence.iter_expired_snapshots(cutoff)
-        if not _is_retained_snapshot(snapshot, retained_snapshot_ids)
-        and not _restore_boundary.artifact_storage_owner_is_foreign(
+        if not _restore_boundary.artifact_storage_owner_is_foreign(
             getattr(snapshot, "authoritative_dump", None)
         )
         and (
@@ -382,14 +388,24 @@ def _eligible_expired_snapshots(
 
 def _eligible_expired_artifacts(
     cutoff: datetime,
-    retained_artifact_ids: set[int],
 ) -> list[Any]:
-    """Return every expired unlinked artifact eligible for this prune pass."""
+    """Return every expired unlinked artifact eligible for this prune pass.
+
+    An artifact under an active restore claim stays protected until its
+    child finishes or the claim is rolled back; an already-tombstoned
+    artifact stays eligible so its admitted cleanup can complete.
+    Retention is computed and applied by the caller after this read, so
+    a claim-compensation transition between the two reads can only
+    exclude a point from this pass, never newly admit one.
+    """
     return [
         artifact
         for artifact in _persistence.iter_expired_unlinked_artifacts(cutoff)
-        if not _is_retained_artifact(artifact, retained_artifact_ids)
-        and not _restore_boundary.artifact_storage_owner_is_foreign(artifact)
+        if not _restore_boundary.artifact_storage_owner_is_foreign(artifact)
+        and (
+            str(getattr(artifact, "status", "")) == "deleted"
+            or not _is_actively_restoring_artifact(artifact)
+        )
     ]
 
 
@@ -521,18 +537,30 @@ def prune_expired_backups(
         )
         prune_started_at = now or datetime.now(timezone.utc)
         cutoff = prune_started_at - timedelta(days=resolved_policy.retention_days)
-        retained_snapshot_ids, retained_artifact_ids = (
-            _get_retained_recovery_point_ids()
-        )
+        # Read deletion candidates before retention: a point excluded here
+        # (for example still restoring) stays excluded from this pass even
+        # if claim compensation changes its status afterward, and a point
+        # retained below is filtered out of the already-read candidates.
         expired_snapshots = _eligible_expired_snapshots(
             cutoff,
             prune_started_at,
-            retained_snapshot_ids,
         )
         expired_artifacts = _eligible_expired_artifacts(
             cutoff,
-            retained_artifact_ids,
         )
+        retained_snapshot_ids, retained_artifact_ids = (
+            _get_retained_recovery_point_ids()
+        )
+        expired_snapshots = [
+            snapshot
+            for snapshot in expired_snapshots
+            if not _is_retained_snapshot(snapshot, retained_snapshot_ids)
+        ]
+        expired_artifacts = [
+            artifact
+            for artifact in expired_artifacts
+            if not _is_retained_artifact(artifact, retained_artifact_ids)
+        ]
         if dry_run:
             # Dry-run parity: run the same deterministic ownership
             # preflight the real prune holds before deleting, without

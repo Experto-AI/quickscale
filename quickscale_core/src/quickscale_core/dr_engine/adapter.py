@@ -455,6 +455,23 @@ def _run_post_restore_check_reported(
         return enriched_result, "Post-restore system check failed; see warnings."
 
 
+def _target_snapshot_is_tombstoned(snapshot_id: str) -> bool:
+    """Return whether the catalog snapshot row is now tombstoned.
+
+    A snapshot absent from this catalog, or a catalog with no persistence
+    provider configured, is the genuine no-catalog saved-report mode and
+    returns ``False``; the fallback admission's owning-catalog liveness
+    proof remains the gate in that mode.
+    """
+    from quickscale_core.dr_engine import _state
+
+    try:
+        snapshot = _state.get_backup_snapshot(snapshot_id)
+    except BackupLookupError, BackupConfigurationError:
+        return False
+    return str(getattr(snapshot, "status", "")) == "deleted"
+
+
 def _run_catalog_admission_restore(
     *,
     snapshot_report: dict[str, Any],
@@ -473,6 +490,7 @@ def _run_catalog_admission_restore(
     from quickscale_core.dr_engine._lock import BackupLockReleaseError
     from quickscale_core.dr_engine._restore import _SnapshotDumpNotLinkedError
     from quickscale_core.dr_engine.orchestration import restore_admission
+    from quickscale_core.dr_engine.recovery import BackupRestoreBlocked
 
     catalog_snapshot_id = str(snapshot_report.get("snapshot_id") or "").strip() or None
     if not catalog_snapshot_id:
@@ -511,6 +529,11 @@ def _run_catalog_admission_restore(
                 source_lost_confirmation=source_lost_confirmation,
                 dry_run=False,
             ):
+                if _target_snapshot_is_tombstoned(catalog_snapshot_id):
+                    raise BackupRestoreBlocked(
+                        f"Restore blocked because snapshot '{catalog_snapshot_id}' "
+                        "has been deleted or pruned."
+                    )
                 restore_result = run_restore()
         except BackupLockReleaseError as exc:
             if restore_result is None:
