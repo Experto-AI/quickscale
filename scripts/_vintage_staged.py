@@ -37,7 +37,7 @@ from _vintage_emission import (
 from _vintage_git import (
     _file_at_commit,
     _file_in_index,
-    _git,
+    _git_bytes,
     _path_exists_at,
     _path_exists_in_index,
     _staged_paths,
@@ -286,7 +286,9 @@ def _staged_merge_violations(
     # Only resolution edits matter: a path that differs from both parents.
     # A change inherited from one side is not this author's edit to declare.
     changed_vs_merge = set(
-        _git("diff", "--cached", "--name-only", "--no-renames", merge_head_sha).splitlines()
+        _git_bytes("diff", "--cached", "-z", "--name-only", "--no-renames", merge_head_sha)
+        .decode("utf-8", "surrogateescape")
+        .split("\0")
     )
     resolution_paths = tuple(path for path in paths if path in changed_vs_merge)
     if _any_declaration_path(paths):

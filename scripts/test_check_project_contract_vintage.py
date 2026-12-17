@@ -4969,6 +4969,64 @@ def test_release_file_module_entry_with_order_fails(
     assert "unknown key 'order'" in result.stderr
 
 
+#: A release filename Git quotes by default (fullwidth digits), so naive
+#: line-based path handling hides it from the gate.
+_NONCANONICAL_RELEASE = (
+    "quickscale_core/src/quickscale_core/data/contract_steps/0.\uff19\uff11.0.yml"
+)
+
+
+def _noncanonical_release_step() -> str:
+    """Return one otherwise valid step declaring the non-canonical minimum."""
+    step = _IDENTITY_NEW_STEP.replace("minimum: '0.90.0'", "minimum: '0.\uff19\uff11.0'")
+    return "steps:\n" + _split_step(step, order=1)
+
+
+def test_staged_noncanonical_release_filename_fails(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """A Git-quoted release filename is enumerated and refused when staged."""
+    repo, _base = split_identity_repository
+    _stage(
+        repo,
+        {
+            SETTINGS_TEMPLATE: "changed\n",
+            DECLARATION_RELEASE: (
+                "steps:\n"
+                + _split_step(_IDENTITY_STEP)
+                + "\n"
+                + _split_step(_IDENTITY_NEW_STEP, order=1)
+            ),
+            _NONCANONICAL_RELEASE: _noncanonical_release_step(),
+        },
+    )
+
+    result = _run(repo, "--staged")
+
+    assert result.returncode == 2
+    assert "canonical" in result.stderr
+
+
+def test_noncanonical_release_filename_fails(
+    split_identity_repository: tuple[Path, str],
+) -> None:
+    """A Git-quoted release filename is enumerated and refused when committed."""
+    repo, base = split_identity_repository
+    _commit(
+        repo,
+        "change a template and add a step under a quoted filename",
+        {
+            SETTINGS_TEMPLATE: "changed\n",
+            _NONCANONICAL_RELEASE: _noncanonical_release_step(),
+        },
+    )
+
+    result = _run(repo, "--base-ref", base)
+
+    assert result.returncode == 2
+    assert "canonical" in result.stderr
+
+
 def test_configured_pre_commit_runner_rejects_release_file_rewrite(
     split_identity_repository: tuple[Path, str],
 ) -> None:

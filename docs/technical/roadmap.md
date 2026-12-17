@@ -360,7 +360,8 @@ release file.
   large and slow. **Slices** (dispatch one at a time; each keeps the old readers working):
   (A) **Release files.** Split the declaration into one append-only file per release,
   `quickscale_core/src/quickscale_core/data/contract_steps/<major.minor.patch>.yml`. A step's
-  identity is `<release>/<name>`, unique only inside its file. The `*_since` boundary keys and
+  identity is `<release>/<name>`, unique only inside its file (bare names stay globally
+  unique until QST19). The `*_since` boundary keys and
   `railway` stay in a small index file. Fold the module `contract_vintage` blocks into the same
   files, tagged with their module (modules pin in lockstep with core). **Files**
   `quickscale_core/src/quickscale_core/data/project_contract.yml`, `quickscale_core/src/quickscale_core/manifest/loader.py`,

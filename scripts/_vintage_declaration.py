@@ -23,7 +23,7 @@ from _vintage_git import (
     VintageError,
     _file_at_commit,
     _file_in_index,
-    _git,
+    _git_bytes,
     _path_exists_in_index,
 )
 
@@ -59,16 +59,20 @@ def _declaration_paths_at(commit: str) -> tuple[str, ...]:
     """Return the release-file paths present at ``commit``, sorted."""
     cached = _DECLARATION_PATHS_AT.get(commit)
     if cached is None:
-        output = _git("ls-tree", "-r", "--name-only", commit, "--", DECLARATION_RELEASES_PATH)
-        cached = tuple(sorted(line for line in output.splitlines() if _is_declaration_path(line)))
+        output = _git_bytes(
+            "ls-tree", "-r", "-z", "--name-only", commit, "--", DECLARATION_RELEASES_PATH
+        ).decode("utf-8", "surrogateescape")
+        cached = tuple(sorted(line for line in output.split("\0") if _is_declaration_path(line)))
         _DECLARATION_PATHS_AT[commit] = cached
     return cached
 
 
 def _declaration_paths_in_index() -> tuple[str, ...]:
     """Return the release-file paths present in the index, sorted."""
-    output = _git("ls-files", "--cached", "--", DECLARATION_RELEASES_PATH)
-    return tuple(sorted(line for line in output.splitlines() if _is_declaration_path(line)))
+    output = _git_bytes("ls-files", "--cached", "-z", "--", DECLARATION_RELEASES_PATH).decode(
+        "utf-8", "surrogateescape"
+    )
+    return tuple(sorted(line for line in output.split("\0") if _is_declaration_path(line)))
 
 
 def _declaration_exists_in_index() -> bool:

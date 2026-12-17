@@ -96,8 +96,8 @@ def _commit_paths(commit: str) -> tuple[str, ...]:
 
 
 def _path_exists_at(commit: str, path: str) -> bool:
-    output = _git("ls-tree", "--name-only", commit, "--", path)
-    return path in output.splitlines()
+    output = _git_bytes("ls-tree", "-z", "--name-only", commit, "--", path)
+    return path in output.decode("utf-8", "surrogateescape").split("\0")
 
 
 def _path_exists_in_index(path: str) -> bool:
@@ -149,8 +149,8 @@ def _first_parent(commit: str) -> str | None:
 
 def _merge_resolution_paths(commit: str) -> tuple[str, ...]:
     """Paths a merge commit changed against every parent (combined diff)."""
-    output = _git("diff-tree", "-r", "-c", "--name-only", "--no-commit-id", commit)
-    return tuple(line for line in output.splitlines() if line)
+    output = _git_bytes("diff-tree", "-r", "-c", "-z", "--name-only", "--no-commit-id", commit)
+    return tuple(line for line in output.decode("utf-8", "surrogateescape").split("\0") if line)
 
 
 def _is_ancestor(commit: str, descendant: str) -> bool:
