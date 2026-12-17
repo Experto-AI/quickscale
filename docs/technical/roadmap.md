@@ -231,15 +231,15 @@ Track 2: — ► — ► SA618 → SA554 … SA628
 Track 1: — ► — ► QST18 → QST19
 Track 3: — ► — ► SA525 → SA524 … QST28
 Track 4: — ► — ► SA632
-Next ready work: QST18 (Track 1)
+Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 2 | SA618 | in progress in `quickscale-wt-track2` (dirty tree) | yes: v0.90 is published | task tier | into `v91` after review, serialized queue | — |
-| 1 | QST18 | yes: no open dependency | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
+| 1 | QST18 | in progress in `quickscale-wt-track1` (dirty tree) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
 | 3 | SA525 | in progress in `quickscale-wt-track3` (dirty tree) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
-| 4 | SA632 | in progress in `quickscale-wt-track4` (4 commits ahead) | no: user triage of the open findings | task tier | after a clean review of `7f9430466..HEAD`, serialized queue | — |
+| 4 | SA632 | in progress in `quickscale-wt-track4` (5 commits ahead) | no: user triage of the open findings | task tier | after a clean review of `7f9430466..HEAD`, serialized queue | — |
 
 ### Audit integration and sizing
 
@@ -694,9 +694,13 @@ against its integration branch and by inspecting its working tree.
   step stays order 245, PostHog step renumbered to 246), restored the changelog
   personless bullet (`81d7e3af6`; fresh review closed that wording criterion),
   then checkpoint 2 `ff0bdcc2fbcbaab04f96fa731012ca9f5998fe6d` restored this open
-  form. The delta is otherwise not reviewed clean; full task-tier gate not run.
-  **Closure criteria** (next dispatch is user triage, keep/defer/drop): the
-  SDK-refresh changelog bullet points to the combined adoption sequence (CSP
+  form, and salvage checkpoint `408b5bbaf88497325b7fbda4dbecefc1f5a2605a` returned
+  roadmap/changelog to sync-base `081e7a407` in wt-track4 (snapshot
+  `refs/salvage/SA632-20261217T1938`). The delta is otherwise not reviewed
+  clean; full task-tier gate not run.
+  **Closure criteria** (next dispatch is user triage, keep/defer/drop):
+  restore the review-closed personless changelog bullet verbatim from
+  `81d7e3af6`; the SDK-refresh changelog bullet points to the combined adoption sequence (CSP
   cutover, shipped reader and companion declaration, SDK refresh and other
   non-deferable edits in one clean tree, rebuild and commit, then one plain
   update; apply when no modules are embedded); the Deferred lead separates the
@@ -705,9 +709,9 @@ against its integration branch and by inspecting its working tree.
   witnesses first; the literal-spelling and defaults-declaration witness
   advisories are triaged; and a fresh full review passes with `make check-task`
   green before close and merge.
-  **Resume** Read `git log -1 ff0bdcc2fbcbaab04f96fa731012ca9f5998fe6d` first.
+  **Resume** Read `git log -1 408b5bbaf88497325b7fbda4dbecefc1f5a2605a` first.
   The next delivery reviews `7f94304665a2f77f0903207437db182f272cdaa2..HEAD` as
-  one delta (tree diff vs its v91 sync base), checkpoint 2 included.
+  one delta (tree diff vs its v91 sync base), salvage checkpoint included.
 
 - [x] **SA629 — Remove analytics' dependency on orgs. Tier 2-full, Track 4.**
 
