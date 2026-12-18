@@ -194,7 +194,6 @@ publication. Upstream-only improvements that do not affect those operations go a
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 3 | — | Optional |
-| SA576 | Apply Forms public metadata through the packaged hook | 2 | — | Optional |
 | SA627 | Add an optional signed time token to Forms submissions | 2 | — | Optional |
 | QST18 | Key contract steps by release version | 1 | — | Optional |
 | QST19 | Replace the history-walking vintage gate with diff checks | 1 | QST18 | Optional |
@@ -216,26 +215,26 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 2 | — | — | SA576 → SA627 |
+| 2 | — | — | SA627 |
 | 1 | — | — | QST18 → QST19 → QST29 |
 | 3 | — | — | SA554 |
 | 4 | — | — | QST30 |
 
 ```text
          Before migration                Before publication     After release
-Track 2: — ► — ► SA576 → SA627
+Track 2: — ► — ► SA627
 Track 1: — ► — ► QST18 → QST19 … QST29
 Track 3: — ► — ► SA554
 Track 4: — ► — ► QST30
-Next ready work: QST18 (Track 1), SA576 (Track 2), SA554 (Track 3), QST30 (Track 4)
+Next ready work: QST18 (Track 1)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 2 | SA576 | yes: no open dependency | yes: no open dependency | task tier | after a clean review, serialized queue | — |
+| 2 | SA627 | in progress in `quickscale-wt-track2` (dirty tree) | yes: no open dependency | task tier | after a clean review, serialized queue | — |
 | 1 | QST18 | yes: no open dependency | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
-| 3 | SA554 | yes: no open dependency | yes: no open dependency | task tier | after a clean review, serialized queue | — |
-| 4 | QST30 | yes: no open dependency | yes: no open dependency | task tier + generated-project lane | after a clean review, serialized queue | — |
+| 3 | SA554 | in progress in `quickscale-wt-track3` (dirty tree) | yes: no open dependency | task tier | after a clean review, serialized queue | — |
+| 4 | QST30 | in progress in `quickscale-wt-track4` (dirty tree) | yes: no open dependency | task tier + generated-project lane | after a clean review, serialized queue | — |
 
 ### Audit integration and sizing
 
@@ -439,12 +438,7 @@ by walking git history; released step files are append-only. Recorded in
 
 #### Post-release audit work
 
-- [ ] **SA576 — Apply Forms public metadata through the packaged hook. Tier 2-full, Track 2.**
-  After release. **Ownership** Forms public page view. **Scope and acceptance** Reuse the starter
-  metadata contract and prove canonical and missing-context behavior on declared public routes.
-  **Audit** T `public-page-seo-head`. **Dependencies** none. **Files** `quickscale_modules/forms/src/quickscale_modules_forms/views.py`, `quickscale_modules/forms/src/quickscale_modules_forms/templates/quickscale_forms/form_page.html`.
-  Enumerate declared public routes and cover unpublished, preview, or tokenized access
-  where present. The kit must classify these before choosing whether to emit a public canonical.
+- [x] **SA576 — Apply Forms public metadata through the packaged hook. Tier 2-full, Track 2.**
 
 - [ ] **SA627 — Add an optional signed time token to Forms submissions. Tier 2-full, Track 2.**
   After release. **Problem** (raised 2026-12-14, experto-ai-web's contact form is spammed by bots):

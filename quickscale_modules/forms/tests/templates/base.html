@@ -1,5 +1,7 @@
 {# Test stub mirroring the project base.html emitted by the showcase_react theme.
    Only the block contract matters here: title, extra_css, content, extra_js.
+   The head mirrors the generated shell's page-metadata policy so public-page
+   controls run through the kit policy.
 
    The forms suite renders its public form page through this stub. It stays
    local rather than pointing at tests_shared/templates because `git subtree
@@ -8,7 +10,13 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>{% block title %}Test Project{% endblock %}</title>
+    {% load qs_ui %}
+    {% qs_page_metadata %}
+    {% if seo %}
+        {% qs_head %}
+    {% else %}
+        <title>{% block title %}Test Project{% endblock %}</title>
+    {% endif %}
     {% block extra_css %}{% endblock %}
 </head>
 <body>
