@@ -356,6 +356,68 @@ def test_duplicate_derived_version_key_refuses() -> None:
         )
 
 
+def test_duplicate_version_key_on_id_less_vintages_refuses() -> None:
+    # The loader requires vintage ids, so an ID-less entry with an
+    # explicit version key is reachable only with constructed inputs;
+    # two such entries sharing a key must refuse instead of letting one
+    # recorded token credit both.
+    first = ContractVintage(
+        minimum="0.90.0",
+        manual_adoption_steps=["Complete the first step."],
+        id=None,
+        module="orgs",
+        version_key="0.90.0/orgs/shared",
+    )
+    second = ContractVintage(
+        minimum="0.90.0",
+        manual_adoption_steps=["Complete the second step."],
+        id=None,
+        module="orgs",
+        version_key="0.90.0/orgs/shared",
+    )
+
+    with pytest.raises(ValueError, match="Duplicate contract version key"):
+        qualifying_legacy_aliases((), (first, second))
+    with pytest.raises(ValueError, match="Duplicate contract version key"):
+        derive_contract_version(
+            (),
+            (first, second),
+            recorded_steps=["0.90.0/orgs/shared"],
+            installed_modules=("orgs",),
+            direct_upgrade_floor=_FLOOR,
+        )
+
+
+def test_id_less_vintage_without_a_version_key_stays_pending() -> None:
+    vintage = ContractVintage(
+        minimum="0.90.0",
+        manual_adoption_steps=["Complete the step."],
+        id=None,
+        module="orgs",
+        version_key="",
+    )
+
+    assert (
+        derive_contract_version(
+            (),
+            (vintage,),
+            recorded_steps=["0.90.0/orgs/shared"],
+            installed_modules=("orgs",),
+            direct_upgrade_floor=_FLOOR,
+        )
+        is None
+    )
+    pending = pending_contract_steps(
+        (),
+        (vintage,),
+        recorded_steps=["0.90.0/orgs/shared"],
+        installed_modules=("orgs",),
+        direct_upgrade_floor=_FLOOR,
+        installed_version=_FLOOR,
+    )
+    assert pending == (vintage,)
+
+
 def test_untagged_module_vintage_refuses_instead_of_dropping() -> None:
     untagged = ContractVintage(
         minimum="0.89.0",

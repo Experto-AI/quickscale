@@ -134,8 +134,10 @@ managed_regions:
 `project_contract` records the contract version the project was generated or
 last applied against, and it alone decides direct-upgrade-floor retirement.
 The optional `project.contract_version` is a monotonic completion mark: it
-records the highest release whose applicable steps were all recorded when it
-was stored, and a write never lowers it. It is omitted when unset, a malformed
+records the last release in the contiguous sequence of fully credited
+applicable releases — every applicable obligation credited by its version key
+or a qualifying recorded alias, stopping at the first incomplete applicable
+release — and a write never lowers it. It is omitted when unset, a malformed
 value refuses state loading, and the recorded `adopted_contract_steps` ids
 stay the authority for which steps are adopted — pending is always computed
 from that ledger and the currently installed modules, so a module installed

@@ -408,6 +408,36 @@ def _module_vintage_version_key(vintage: ContractVintage) -> str:
     return ""
 
 
+def _duplicate_names(names: Iterable[str]) -> list[str]:
+    """Return the sorted names occurring more than once in *names*."""
+    counts: dict[str, int] = {}
+    for name in names:
+        counts[name] = counts.get(name, 0) + 1
+    return sorted(name for name, count in counts.items() if count > 1)
+
+
+def _declared_version_keys(
+    pairs: list[tuple[str, str]],
+    vintages: list[ContractVintage],
+) -> list[str]:
+    """Return every declared version key, ID-less vintages included."""
+    keys = [key for _name, key in pairs if key]
+    for vintage in vintages:
+        if not vintage.id:
+            key = _module_vintage_version_key(vintage)
+            if key:
+                keys.append(key)
+    return keys
+
+
+def _legacy_ids_colliding_with_version_keys(
+    pairs: list[tuple[str, str]],
+    version_keys: set[str],
+) -> list[str]:
+    """Return legacy ids that are also another obligation's version key."""
+    return sorted({name for name, key in pairs if name in version_keys and name != key})
+
+
 def qualifying_legacy_aliases(
     steps: Iterable[ProjectContractStep],
     module_vintages: Iterable[ContractVintage] = (),
@@ -425,46 +455,43 @@ def qualifying_legacy_aliases(
     sees the full declaration, retired steps included, before any
     applicable-window filtering.  Two obligations deriving the same
     version key (only reachable with directly constructed inputs; the
-    loader refuses the shape) likewise refuse.
+    loader refuses the shape) likewise refuse.  Duplicate-key counting
+    covers every module vintage's key, including an ID-less entry
+    carrying an explicit version key, so one recorded token can never
+    credit two vintages through a shared key.  An ID-less vintage with
+    no derivable key is never credited by any token: it stays pending
+    and blocks derivation at its release instead of passing silently.
 
     Raises:
         ValueError: When a bare legacy id is ambiguous.
     """
+    vintages = list(module_vintages)
     pairs: list[tuple[str, str]] = [
         (step.id, _project_step_version_key(step)) for step in steps
     ]
     pairs.extend(
         (vintage.id, _module_vintage_version_key(vintage))
-        for vintage in module_vintages
+        for vintage in vintages
         if vintage.id
     )
-    counts: dict[str, int] = {}
-    for legacy_id, _key in pairs:
-        counts[legacy_id] = counts.get(legacy_id, 0) + 1
-    duplicates = sorted(name for name, count in counts.items() if count > 1)
+    duplicates = _duplicate_names(name for name, _key in pairs)
     if duplicates:
         raise ValueError(
             "Ambiguous legacy contract step id(s): " + ", ".join(duplicates)
         )
-    version_keys = {key for _name, key in pairs if key}
-    collisions = sorted(
-        {name for name, key in pairs if name in version_keys and name != key}
-    )
+    version_keys = _declared_version_keys(pairs, vintages)
+    collisions = _legacy_ids_colliding_with_version_keys(pairs, set(version_keys))
     if collisions:
         raise ValueError(
             "Ambiguous legacy contract step id(s) collide with a version key: "
             + ", ".join(collisions)
         )
-    key_counts: dict[str, int] = {}
-    for _name, key in pairs:
-        if key:
-            key_counts[key] = key_counts.get(key, 0) + 1
-    duplicate_keys = sorted(key for key, count in key_counts.items() if count > 1)
+    duplicate_keys = _duplicate_names(version_keys)
     if duplicate_keys:
         raise ValueError(
             "Duplicate contract version key(s): " + ", ".join(duplicate_keys)
         )
-    return frozenset(counts)
+    return frozenset(name for name, _key in pairs)
 
 
 def recorded_token_credits(
