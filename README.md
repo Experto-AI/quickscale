@@ -11,7 +11,7 @@ data-driven admin interface — no code changes required to add or modify forms.
 - Four built-in presets (`contact`, `newsletter`, `feedback`, `support`) are created by the
   initial migration.
 - A public schema and submit API, and a member-role submission-management API.
-- Honeypot spam protection and per-IP rate limiting.
+- Honeypot spam protection, an optional signed time token, and per-IP rate limiting.
 - Tenant-scoped: submissions belong to an organization through orgs' `TenantModel`.
 
 ## Configuration
@@ -25,6 +25,9 @@ write them to the generated settings, and `quickscale.yml` carries the desired v
 | `submissions_per_page` | integer | `25` | `QS_FORMS_SUBMISSIONS_PER_PAGE` | Number of submissions shown per page in the admin submissions API. |
 | `per_page` | integer | `25` | `QS_FORMS_PER_PAGE` | Number of forms per page in the admin form list API. |
 | `spam_protection_enabled` | boolean | `true` | `QS_FORMS_SPAM_PROTECTION_ENABLED` | Enable honeypot spam protection globally for forms that also keep their per-form flag enabled. |
+| `signed_time_token_enabled` | boolean | `false` | `QS_FORMS_SIGNED_TIME_TOKEN_ENABLED` | Enable signed time-token spam screening globally for forms that also keep their per-form flag enabled. |
+| `signed_time_token_min_age_seconds` | integer | `3` | `QS_FORMS_SIGNED_TIME_TOKEN_MIN_AGE_SECONDS` | Minimum age in seconds a signed time token must reach; younger submissions are stored as spam. |
+| `signed_time_token_max_age_seconds` | integer | `3600` | `QS_FORMS_SIGNED_TIME_TOKEN_MAX_AGE_SECONDS` | Maximum age in seconds a signed time token may reach; older submissions are stored as spam. It must be higher than the minimum age. |
 | `rate_limit` | string | `5/hour` | `QS_FORMS_RATE_LIMIT` | Throttle rate for form submissions, per IP. Format: `<count>/<period>`. |
 | `retention_days` | integer | `365` | `QS_FORMS_RETENTION_DAYS` | Default days assigned to newly created forms before anonymization (`0` = keep forever); existing forms keep their stored value. |
 | `api_enabled` | boolean | `false` | `QS_FORMS_API_ENABLED` | Enable REST API endpoints for organization submission management. |
@@ -138,9 +141,63 @@ adds a second layer of protection.
 A field configured with the reserved name before the reservation existed keeps loading, and
 the admin refuses to save its form while the name is still in use.
 
+### Signed time token
+
+When both the global `QS_FORMS_SIGNED_TIME_TOKEN_ENABLED` setting and a form's
+`signed_time_token_enabled` flag are true, the public schema carries a `time_token`
+and the server-rendered page carries the same token in a hidden `_time_token`
+input. The token is signed with `django.core.signing`, salted with the form and
+its organization, and carries its issue time. Submission handling accepts a
+submission with the token enabled only when the returned `_time_token` verifies
+for that form and its age is at least `QS_FORMS_SIGNED_TIME_TOKEN_MIN_AGE_SECONDS`
+(default 3) and at most `QS_FORMS_SIGNED_TIME_TOKEN_MAX_AGE_SECONDS` (default
+3600) seconds. A missing, forged, other-form, too-young, or too-old token stores
+the submission with `is_spam=True` and answers the normal success response
+without a notification status, the same response a filled honeypot gets. If
+either switch is off, the token is neither issued nor checked and `_time_token`
+is ignored as a token (a field configured with that name before the
+reservation still stores its answer). The name is reserved like `_hp_name`: a configured field cannot use
+it. A field configured with that name before the reservation keeps loading;
+rename it in the admin to any other internal name so its answers store under
+the new name. Before enabling screening, run that detection for this name
+explicitly — once per organization scope, `FormField.objects.filter(name="_time_token")`
+with `org_scope(org)` active — and rename every hit first: while screening is
+on, a configured answer under that name is read as the token, so legitimate
+submissions to that form are stored as spam behind the normal success
+response until it is renamed. Past submissions keep their snapshot name and
+stored strings. Replaying one valid token many times within its lifetime is not
+prevented here; the submission throttle bounds it.
+
+A site-owned frontend that posts to the submit API fetches the token from the
+schema when the form renders, keeps it, and sends it back on submit. The two
+phases stay separate: the submit happens at least
+`QS_FORMS_SIGNED_TIME_TOKEN_MIN_AGE_SECONDS` (default 3) seconds after the
+fetch — a human filling the form takes longer than that — and within
+`QS_FORMS_SIGNED_TIME_TOKEN_MAX_AGE_SECONDS` (default 3600) seconds, so a
+token fetched earlier is refetched when it has gone stale:
+
+```javascript
+// On render: fetch the schema once and keep its token with the form state.
+const schema = await (await fetch(`/forms/api/${slug}/`)).json();
+const timeToken = schema.time_token;
+
+// On submit: send the kept token back with the form fields.
+const body = { _time_token: timeToken /*, ...form fields */ };
+await fetch(`/forms/api/${slug}/submit/`, {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+```
+
+The fetch needs the opt-in JSON surface (`QS_FORMS_API_ENABLED`) that also
+serves the submit; the server-rendered page needs no site code.
+
 **Owner-reviewed remediation** (approved by the QuickScale Forms maintainer for this change,
 2026-12-13): detect colliding fields for every organization before upgrading the embedded
-module, and rename each one found. An unscoped query does not establish visibility: row-level
+module, and rename each one found. The snippet below is the honeypot collision
+check; run the same scoped check with `name="_time_token"` for the signed time
+token before enabling screening, as described under Signed time token above. An unscoped query does not establish visibility: row-level
 security hides other organizations' fields from the restricted runtime role, so run the
 detection once per organization scope in the project shell:
 
@@ -183,8 +240,8 @@ The message is dispatched through the notifications module's `send_notification`
 `notifications` in `required_modules` and carries no fallback sender. The send runs only after
 the submission commits, so a rolled-back submission sends nothing; delivery failures are logged
 and never block submission processing, and a skipped send (notifications disabled or no
-recipients) reports a non-`queued` notification status; a honeypot spam submission returns no
-status at all.
+recipients) reports a non-`queued` notification status; a spam submission (a filled honeypot
+or an invalid signed time token) returns no status at all.
 
 The email goes only to the recipients configured on that form; the submitter receives no
 confirmation email. Its copy names its purpose and recipient role and never lists the recipient
@@ -195,7 +252,7 @@ carries no promise of delivery. `queued` means the send to the form's configured
 scheduled after the submission committed (a raised sender error or a persisted provider failure
 is logged for operators and does not change the value); `no_recipients` means the form names
 none; `skipped` means the notifications module is switched off; and `enqueue_error` means the
-send could not be prepared. The honeypot response omits the field; the notification helper
+send could not be prepared. The spam response omits the field; the notification helper
 reports `skipped_spam` for a submission already flagged as spam, and the public payload never
 carries that value.
 

@@ -79,7 +79,16 @@ class FormAdmin(TenantModelAdmin):
 
     fieldsets = [
         ("General", {"fields": ["title", "slug", "organization", "description"]}),
-        ("Behaviour", {"fields": ["is_active", "spam_protection_enabled"]}),
+        (
+            "Behaviour",
+            {
+                "fields": [
+                    "is_active",
+                    "spam_protection_enabled",
+                    "signed_time_token_enabled",
+                ]
+            },
+        ),
         ("Notifications", {"fields": ["notify_emails"]}),
         (
             "Data Retention",

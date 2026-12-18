@@ -41,12 +41,12 @@ from quickscale_modules_forms.exceptions import (
     FormsValidationError,
 )
 from quickscale_modules_forms.models import (
-    HONEYPOT_FIELD_NAME,
     Form,
     FormField,
     FormFieldValue,
     FormSubmission,
-    is_form_spam_protection_enabled,
+    exempt_submission_keys,
+    submission_is_spam,
 )
 from quickscale_modules_forms.validators import make_field_validator
 from quickscale_modules_orgs.current_org import (
@@ -110,10 +110,10 @@ class FormSubmissionResult:
     send is scheduled (a raised sender error or a persisted provider failure
     is logged for operators and does not change the value), ``"no_recipients"``
     when the form names none, ``"skipped"`` when notifications is switched off,
-    and ``"enqueue_error"`` when preparation failed.  It is ``None`` on the
-    honeypot path, whose response deliberately omits it (a bot gets no delivery
-    clue); the helper reports ``"skipped_spam"`` for a submission already
-    flagged as spam, which the public payload never carries.
+    and ``"enqueue_error"`` when preparation failed.  It is ``None`` on the spam path
+    (a filled honeypot or an invalid signed time token), whose response deliberately
+    omits it (a bot gets no delivery clue); the helper reports ``"skipped_spam"`` for
+    a submission already flagged as spam, which the public payload never carries.
     """
 
     message: str
@@ -193,13 +193,14 @@ def submission_errors(*, form: Form, data: dict[str, Any]) -> dict[str, list[str
     The form's active field definitions are the whole vocabulary: a key the
     form does not declare is unknown, a declared field validates against its
     own type, required flag, options, and ``validation_rules``.  The honeypot
-    key is never a field error; the submission flow handles it separately.
+    key is never a field error; the time-token key is exempt only while
+    screening is enabled for the form, when the flow handles it separately.
     """
     active_fields = list(form.fields.filter(is_active=True).order_by("order"))
     known_names = {field.name for field in active_fields}
     errors: dict[str, list[str]] = {}
 
-    submitted_keys = {key for key in data if key != HONEYPOT_FIELD_NAME}
+    submitted_keys = {key for key in data if key not in exempt_submission_keys(form)}
     for key in submitted_keys - known_names:
         errors[key] = ["Unknown field."]
 
@@ -238,8 +239,9 @@ def submit_public_form(
 
     The caller resolves the form first (:func:`public_form`), so a missing or
     inactive form answers not-found before the request body is parsed.  The
-    honeypot branch skips validation, persists the payload marked spam, and
-    returns the ordinary success message so a bot learns nothing.  A normal
+    spam branch (filled honeypot or invalid signed time token) skips
+    validation, persists the payload marked spam, and returns the ordinary
+    success message so a bot learns nothing.  A normal
     payload is validated against the form's field definitions before the
     write; ``FormsValidationError`` carries the field map the API adapter
     renders.  Notification and analytics are scheduled on the write's commit,
@@ -255,7 +257,7 @@ def submit_public_form(
         ip_address = get_client_ip(request)
         user_agent = request.META.get("HTTP_USER_AGENT", "")[:500]
 
-        if is_form_spam_protection_enabled(form) and data.get(HONEYPOT_FIELD_NAME, ""):
+        if submission_is_spam(form, data):
             with transaction.atomic():
                 submission = FormSubmission.objects.create(
                     form=form,

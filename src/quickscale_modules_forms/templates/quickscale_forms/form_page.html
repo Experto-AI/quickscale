@@ -86,6 +86,9 @@
                         <input type="text" name="{{ honeypot_name }}" id="id_{{ honeypot_name }}" value="" tabindex="-1" autocomplete="off">
                     </div>
                 {% endif %}
+                {% if time_token_name %}
+                    <input type="hidden" name="{{ time_token_name }}" value="{{ signed_time_token }}">
+                {% endif %}
                 {% qs_button type="submit" %}Submit{% endqs_button %}
             </form>
         {% endif %}
