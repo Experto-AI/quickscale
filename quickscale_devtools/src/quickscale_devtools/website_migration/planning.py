@@ -495,7 +495,7 @@ def _build_pending_manual_actions(
             ),
             PendingManualAction(
                 action="set-module-env-vars",
-                detail="Configure any required Railway environment variables for newly adopted modules without storing secret values in the report. For each environment, prove the intended target first (the deploy-and-verify proof below) and pin each write to the proved project, environment and service IDs, with --skip-deploys on every write or delete so preparatory changes cannot deploy before the gated deployment.",
+                detail="Configure any required Railway environment variables for newly adopted modules without storing secret values in the report. For each environment, prove the intended target first (the deploy-and-verify proof below) and pin each write to the proved project, environment and service IDs, with --skip-deploys on every write so preparatory writes cannot deploy before the gated deployment. Stop before any variable removal: Railway 5.78 `variable delete` accepts no --skip-deploys and triggers a deployment of the service, so do not remove variables in this preparatory step — perform removal only as a separately gated operator action once that triggered deployment is safe.",
                 paths=module_paths,
                 rule=(
                     "Set only the modules' declared environment variables; never store secret "

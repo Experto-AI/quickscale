@@ -262,6 +262,7 @@ def has_railway_link_marker(project_path: Path) -> bool:
 
 def verify_no_railway_config_file(
     app_service: str | None = None,
+    retry_flags: str = "",
 ) -> tuple[bool, str]:
     """
     Verify that the project carries no legacy Railway Config File.
@@ -286,9 +287,9 @@ def verify_no_railway_config_file(
             return False, f"Error reading {name}: {e}"
         if payload is not None:
             retry = (
-                f"quickscale deploy railway --project-name {app_service}"
+                f"quickscale deploy railway --project-name {app_service}{retry_flags}"
                 if app_service is not None
-                else "quickscale deploy railway"
+                else f"quickscale deploy railway{retry_flags}"
             )
             return False, (
                 f"{name} is present in the project root. Railway refuses a "

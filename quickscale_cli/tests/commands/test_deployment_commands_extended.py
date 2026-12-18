@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 import quickscale_cli.utils._railway_project as _railway_project
 import quickscale_cli.utils._railway_cli as _railway_cli
@@ -918,6 +919,49 @@ class TestRemainingHelpers:
 
         mock_batch.assert_not_called()
 
+    @patch("quickscale_cli.utils._railway_cli.set_railway_variables_batch")
+    @patch("quickscale_cli.utils._railway_project.generate_django_secret_key")
+    def test_configure_env_vars_refuses_retired_beside_replacement_with_gate(
+        self, mock_secret, mock_batch
+    ):
+        """A retired name beside its replacement refuses with the removal gate."""
+        with pytest.raises(
+            click.ClickException,
+            match="STOP before deleting retired Railway variables",
+        ):
+            _configure_env_vars_step(
+                "myapp",
+                None,
+                "Postgres",
+                {
+                    "QS_RUNTIME_DB_URL": "postgresql://new",
+                    "RUNTIME_DATABASE_URL": "postgresql://old",
+                },
+            )
+
+        mock_batch.assert_not_called()
+
+    def test_bootability_refusal_retry_preserves_the_acknowledge_flag(self):
+        """The bootability refusal's retry carries the invocation's adoption flag."""
+        link = SimpleNamespace(
+            project_id="project-id",
+            environment_id="environment-id",
+            service_id="service-id",
+        )
+        with pytest.raises(click.ClickException) as exc_info:
+            _deploy_service_config._refuse_unbootable_service_configuration(
+                "myapp",
+                {"analytics": {}},
+                {},
+                link=link,
+                retry_flags=" --acknowledge-contract-vintage",
+            )
+
+        assert (
+            "quickscale deploy railway --project-name myapp "
+            "--acknowledge-contract-vintage" in exc_info.value.format_message()
+        )
+
 
 class TestFacadePatchTargets:
     """The facade keeps patch targets effective across the split modules."""
@@ -1003,6 +1047,7 @@ class TestApplyServiceSettingsStep:
         declared_name: str = "myapp",
         readback_start: str = "./start.sh",
         retry_flags: str = "",
+        readback_unreadable: bool = False,
     ) -> tuple[object, Mock, Mock]:
         """Run the step with the link proof and config runner faked."""
         if with_iac_file:
@@ -1034,6 +1079,8 @@ class TestApplyServiceSettingsStep:
             if args == ["config", "apply", "--yes", *selector]:
                 return Mock(returncode=0, stdout="Applied.", stderr="")
             if args[0] == "api":
+                if readback_unreadable:
+                    return Mock(returncode=1, stdout="", stderr="readback unavailable")
                 instance = {
                     "id": "instance-id",
                     "serviceId": "service-id",
@@ -1231,11 +1278,30 @@ class TestApplyServiceSettingsStep:
                 monkeypatch,
                 self._structured_plan([self._safe_update()]),
                 readback_start="./old-start.sh",
+                retry_flags=" --acknowledge-contract-vintage",
             )
 
         assert (
-            "quickscale deploy railway --project-name myapp"
-            in exc_info.value.format_message()
+            "quickscale deploy railway --project-name myapp "
+            "--acknowledge-contract-vintage" in exc_info.value.format_message()
+        )
+
+    def test_unreadable_readback_retry_preserves_the_acknowledge_flag(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An unreadable readback prints the flag-preserving retry too."""
+        with pytest.raises(click.ClickException, match="Unable to verify") as exc_info:
+            self._run_step(
+                tmp_path,
+                monkeypatch,
+                self._structured_plan([self._safe_update()]),
+                retry_flags=" --acknowledge-contract-vintage",
+                readback_unreadable=True,
+            )
+
+        assert (
+            "quickscale deploy railway --project-name myapp "
+            "--acknowledge-contract-vintage" in exc_info.value.format_message()
         )
 
     def test_volume_preservation_warning_is_not_a_deletion(

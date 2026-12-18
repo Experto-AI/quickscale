@@ -108,13 +108,20 @@ def _refuse_retired_service_variables(
         raise click.ClickException(
             "The Railway service still uses the retired runtime-role variable(s) "
             f"{', '.join(legacy_variables)}. Re-set them as QS_RUNTIME_DB_URL, "
-            "QS_RUNTIME_DB_ROLE and QS_RUNTIME_DB_PASSWORD with the same values and "
-            "delete the old names before deploying; see docs/deployment/railway.md."
+            "QS_RUNTIME_DB_ROLE and QS_RUNTIME_DB_PASSWORD with the same values, then "
+            "stop before deleting the old names (`variable delete` triggers a "
+            "deployment) and remove them only at the separately gated step; "
+            "see docs/deployment/railway.md."
         )
     try:
         require_no_retired_env_vars(environ=existing)
     except _ConfigurationError as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise click.ClickException(
+            f"{exc} STOP before deleting retired Railway variables: "
+            "`variable delete` accepts no `--skip-deploys` and triggers a "
+            "deployment, so remove each old name only at the separately gated "
+            "step when that deployment is safe (see docs/deployment/railway.md)."
+        ) from exc
 
 
 #: ``python-decouple``'s true spellings: the generated production settings
@@ -168,6 +175,7 @@ def _refuse_unbootable_service_configuration(
     service_variables: Mapping[str, str],
     *,
     link: _railway_api.RailwayLink,
+    retry_flags: str = "",
 ) -> None:
     """Refuse the deploy when the serving process could not start.
 
@@ -208,7 +216,8 @@ def _refuse_unbootable_service_configuration(
             "development or test service that accepts the loss."
         )
     lines.append(
-        f"Then re-run 'quickscale deploy railway --project-name {app_service}'."
+        f"Then re-run 'quickscale deploy railway --project-name {app_service}"
+        f"{retry_flags}'."
     )
     raise click.ClickException("\n".join(lines))
 
@@ -695,7 +704,7 @@ def _apply_service_settings_step(
             "the file (contract step 'railway-python-service-settings': "
             "create .railway/railway.py declaring the service settings from "
             f"the project contract), then re-run 'quickscale deploy railway "
-            f"--project-name {app_service}'."
+            f"--project-name {app_service}{retry_flags}'."
         )
 
     if link is None:
@@ -704,7 +713,7 @@ def _apply_service_settings_step(
         except _railway_api.RailwayApiError as error:
             raise click.ClickException(str(error)) from error
 
-    declared_service = _declared_iac_service_name(iac_file, app_service)
+    declared_service = _declared_iac_service_name(iac_file, app_service, retry_flags)
     _refuse_iac_service_mismatch(declared_service, link.service_name)
 
     click.echo(
@@ -736,7 +745,10 @@ def _apply_service_settings_step(
     except _railway_api.RailwayApiError as error:
         raise click.ClickException(
             f"Unable to verify the applied Railway settings: {error}; "
-            "nothing was uploaded."
+            "nothing was uploaded. Confirm in the Railway dashboard that any "
+            "staged patch has applied (or is discarded), then re-run "
+            f"'quickscale deploy railway --project-name {app_service}{retry_flags}'; "
+            "it re-plans, re-applies and verifies the readback before uploading."
         ) from error
     desired = settings.api_input()
     actual = instance.api_values()
@@ -762,7 +774,7 @@ def _apply_service_settings_step(
             + "\n".join(f"   • {mismatch}" for mismatch in mismatches)
             + "\nConfirm in the Railway dashboard that the staged patch has "
             f"applied (or is discarded), then re-run 'quickscale deploy "
-            f"railway --project-name {app_service}'; it re-plans, re-applies "
+            f"railway --project-name {app_service}{retry_flags}'; it re-plans, re-applies "
             "and verifies the readback before uploading."
         )
     click.secho(

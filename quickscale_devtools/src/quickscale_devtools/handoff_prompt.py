@@ -20,7 +20,7 @@ HANDOFF_PROMPT_FILENAME = "MIGRATION_PROMPT.md"
 #: whenever the prompt's sections, constraints, or remaining-work form change,
 #: and update ``quickscale_cli/tests/fixtures/handoff_prompt.md`` in the same
 #: change; a recipient can then name the exported format it follows.
-HANDOFF_PROMPT_VERSION = "3"
+HANDOFF_PROMPT_VERSION = "4"
 
 HARD_CONSTRAINTS: tuple[str, ...] = (
     "Keep the donor project read-only; every change lands in the recipient.",

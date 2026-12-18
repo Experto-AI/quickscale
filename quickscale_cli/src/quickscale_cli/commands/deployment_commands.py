@@ -438,7 +438,7 @@ def railway(
         # Step 0: Pre-flight checks
         click.echo("\n🔍 Running pre-flight checks...")
         _deploy_steps._check_uncommitted_changes_step()
-        _deploy_steps._verify_railway_files_step(app_service)
+        _deploy_steps._verify_railway_files_step(app_service, retry_flags)
         _deploy_steps._verify_dependencies_step()
         poetry_metadata = (
             {
@@ -565,6 +565,7 @@ def railway(
             project_id=railway_link.project_id,
             environment_id=railway_link.environment_id,
             service_id=railway_link.service_id,
+            retry_flags=retry_flags,
         )
         if not database_linked:
             try:
@@ -590,7 +591,7 @@ def railway(
                 f"'DATABASE_URL=${{{{{postgres_service}.DATABASE_URL}}}}' "
                 f"--project {railway_link.project_id} --environment {railway_link.environment_id} --service {railway_link.service_id} --skip-deploys (single quotes, so the shell does "
                 "not expand the reference). Then re-run "
-                f"'quickscale deploy railway --project-name {app_service}'."
+                f"'quickscale deploy railway --project-name {app_service}{retry_flags}'."
             )
 
         # Step 8: Generate public domain first
@@ -627,6 +628,7 @@ def railway(
                 {name: module.options for name, module in state.modules.items()},
                 _deploy_service_config._existing_service_variables(app_service),
                 link=railway_link,
+                retry_flags=retry_flags,
             )
             click.secho("✅ Enabled modules' credentials are set", fg="green")
 

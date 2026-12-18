@@ -2514,6 +2514,251 @@ class TestRailwayCommand:
         assert retried.exit_code == 0, retried.output
         assert first_step.call_count == 2
 
+    def test_staged_retry_preserves_the_acknowledge_flag_and_uploads(self):
+        """The staged-patch retry keeps its adoption flag and then uploads.
+
+        The public command runs with ``--acknowledge-contract-vintage``
+        against a staged readback, refuses before any upload, and prints
+        a retry that still carries the flag; executing that retry after
+        the patch lands passes the real vintage gate and the real
+        settings step and only then reaches the upload.
+        """
+        from test_contract_vintage_enforcement import (
+            _DECLARED_STEP_IDS,
+            _state,
+            _write_iac_service,
+            _write_lockstep_pins,
+        )
+
+        from quickscale_core.schema.state_schema import StateManager
+
+        project = _isolated_project_path()
+        StateManager(project).save(
+            _state("0.90.0", modules=(), adopted_steps=_DECLARED_STEP_IDS)
+        )
+        _write_lockstep_pins(project)
+        _write_iac_service(project, "myapp")
+
+        safe_update = {
+            "kind": "resource.update",
+            "severity": "safe",
+            "summary": "Update service myapp",
+            "details": ['deploy.startCommand ("./old-start.sh" → "./start.sh")'],
+        }
+        plan_output = json.dumps(
+            {
+                "ok": True,
+                "diagnostics": [],
+                "changeSet": {"changes": [safe_update]},
+            }
+        )
+        readbacks = iter(["./old-start.sh", "./start.sh"])
+
+        def fake_run(args, timeout=60, **kwargs):
+            if args[:2] == ["config", "plan"]:
+                return Mock(returncode=0, stdout=plan_output, stderr="")
+            if args[:2] == ["config", "apply"]:
+                return Mock(returncode=0, stdout="Applied.", stderr="")
+            if args[0] == "api":
+                instance = {
+                    "id": "instance-id",
+                    "serviceId": "service-id",
+                    "environmentId": "environment-id",
+                    "serviceName": "myapp",
+                    "startCommand": next(readbacks),
+                    "preDeployCommand": ["./predeploy.sh"],
+                    "healthcheckPath": "/ready/",
+                    "healthcheckTimeout": 100,
+                    "healthcheckType": "HTTP",
+                    "restartPolicyType": "ON_FAILURE",
+                    "restartPolicyMaxRetries": 10,
+                    "railwayConfigFile": None,
+                    "builder": "RAILPACK",
+                    "dockerfilePath": None,
+                }
+                return Mock(
+                    returncode=0,
+                    stdout=json.dumps({"data": {"serviceInstance": instance}}),
+                    stderr="",
+                )
+            raise AssertionError(f"unexpected Railway command: {args}")
+
+        first_step = Mock()
+        with (
+            patch(
+                "quickscale_cli.commands._deploy_steps._check_uncommitted_changes_step",
+                first_step,
+            ),
+            patch("quickscale_cli.commands._deploy_steps._verify_railway_files_step"),
+            patch("quickscale_cli.commands._deploy_steps._verify_dependencies_step"),
+            patch("quickscale_cli.commands._deploy_steps._check_poetry_lock_step"),
+            patch("quickscale_cli.commands._deploy_steps._ensure_railway_cli_step"),
+            patch("quickscale_cli.commands._deploy_steps._ensure_railway_auth_step"),
+            patch("quickscale_cli.commands._deploy_steps._init_railway_project_step"),
+            patch(
+                "quickscale_cli.commands._deploy_steps._app_service_exists_step",
+                return_value=False,
+            ),
+            patch(
+                "quickscale_cli.commands._deploy_steps._setup_postgres_step",
+                return_value="Postgres",
+            ),
+            patch("quickscale_cli.commands._deploy_steps._create_app_service_step"),
+            patch(
+                "quickscale_cli.commands._deploy_steps._link_database_step",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._deploy_steps._generate_domain_step",
+                return_value="myapp.up.railway.app",
+            ),
+            patch(
+                "quickscale_cli.commands._deploy_service_config._configure_env_vars_step"
+            ),
+            patch(
+                "quickscale_cli.commands._deploy_service_config._refuse_unbootable_service_configuration"
+            ),
+            patch(
+                "quickscale_cli.commands._deploy_service_config._prove_railway_target",
+                return_value=_railway_link(),
+            ),
+            patch(
+                "quickscale_cli.commands._deploy_service_config._railway_cli.run_railway_command",
+                side_effect=fake_run,
+            ),
+            patch(
+                "quickscale_cli.commands._deploy_service_config._deploy_app_step"
+            ) as deploy_step,
+            patch(
+                "quickscale_cli.commands._deploy_service_config._verify_deployment_step",
+                return_value=True,
+            ),
+            patch("quickscale_cli.commands._deploy_service_config._display_summary"),
+            patch.object(Path, "cwd", return_value=project),
+        ):
+            refused = CliRunner().invoke(
+                railway, ["--project-name", "myapp", "--acknowledge-contract-vintage"]
+            )
+            assert refused.exit_code == 1, refused.output
+            assert "staged a patch" in refused.output
+            deploy_step.assert_not_called()
+            emitted_match = re.search(
+                r"then re-run '(quickscale deploy railway --project-name myapp[^']*)'",
+                refused.output,
+            )
+            assert emitted_match is not None, refused.output
+            retry_args = shlex.split(emitted_match.group(1))[3:]
+            assert "--acknowledge-contract-vintage" in retry_args
+            retried = CliRunner().invoke(railway, retry_args)
+
+        assert retried.exit_code == 0, retried.output
+        deploy_step.assert_called_once()
+        assert first_step.call_count == 2
+
+    def test_legacy_config_file_retry_preserves_the_acknowledge_flag(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        """The legacy-file refusal's retry keeps its adoption flag and works.
+
+        Removing the legacy root file and executing the parsed retry
+        (still carrying ``--acknowledge-contract-vintage``) passes the
+        real vintage gate to the stubbed first preflight step.
+        """
+        from test_contract_vintage_enforcement import (
+            _DECLARED_STEP_IDS,
+            _state,
+            _write_iac_service,
+            _write_lockstep_pins,
+        )
+
+        from quickscale_core.schema.state_schema import StateManager
+
+        project = _isolated_project_path()
+        StateManager(project).save(
+            _state("0.90.0", modules=(), adopted_steps=_DECLARED_STEP_IDS)
+        )
+        _write_lockstep_pins(project)
+        _write_iac_service(project, "myapp")
+        (project / "railway.json").write_text(
+            '{"$schema": "https://railway.com/railway.schema.json"}\n',
+            encoding="utf-8",
+        )
+        monkeypatch.chdir(project)
+        with patch(
+            "quickscale_cli.utils._railway_project.check_uncommitted_changes",
+            return_value=(False, ""),
+        ):
+            refused = CliRunner().invoke(
+                railway, ["--project-name", "myapp", "--acknowledge-contract-vintage"]
+            )
+
+        assert refused.exit_code == 1, refused.output
+        assert "railway.json is present" in refused.output
+        emitted_match = re.search(
+            r"re-run '(quickscale deploy railway --project-name myapp[^']*)'",
+            refused.output,
+        )
+        assert emitted_match is not None, refused.output
+        retry_args = shlex.split(emitted_match.group(1))[3:]
+        assert "--acknowledge-contract-vintage" in retry_args
+
+        (project / "railway.json").unlink()
+        first_step = Mock()
+        with (
+            patch(
+                "quickscale_cli.commands._deploy_steps._check_uncommitted_changes_step",
+                first_step,
+            ),
+            patch("quickscale_cli.commands._deploy_steps._verify_railway_files_step"),
+            patch("quickscale_cli.commands._deploy_steps._verify_dependencies_step"),
+            patch("quickscale_cli.commands._deploy_steps._check_poetry_lock_step"),
+            patch("quickscale_cli.commands._deploy_steps._ensure_railway_cli_step"),
+            patch("quickscale_cli.commands._deploy_steps._ensure_railway_auth_step"),
+            patch("quickscale_cli.commands._deploy_steps._init_railway_project_step"),
+            patch(
+                "quickscale_cli.commands._deploy_steps._app_service_exists_step",
+                return_value=False,
+            ),
+            patch(
+                "quickscale_cli.commands._deploy_steps._setup_postgres_step",
+                return_value="Postgres",
+            ),
+            patch("quickscale_cli.commands._deploy_steps._create_app_service_step"),
+            patch(
+                "quickscale_cli.commands._deploy_steps._link_database_step",
+                return_value=True,
+            ),
+            patch(
+                "quickscale_cli.commands._deploy_steps._generate_domain_step",
+                return_value="myapp.up.railway.app",
+            ),
+            patch(
+                "quickscale_cli.commands._deploy_service_config._configure_env_vars_step"
+            ),
+            patch(
+                "quickscale_cli.commands._deploy_service_config._refuse_unbootable_service_configuration"
+            ),
+            patch(
+                "quickscale_cli.commands._deploy_service_config._apply_service_settings_step",
+                return_value=Mock(),
+            ),
+            patch(
+                "quickscale_cli.commands._deploy_service_config._prove_railway_target",
+                return_value=Mock(),
+            ),
+            patch("quickscale_cli.commands._deploy_service_config._deploy_app_step"),
+            patch(
+                "quickscale_cli.commands._deploy_service_config._verify_deployment_step",
+                return_value=True,
+            ),
+            patch("quickscale_cli.commands._deploy_service_config._display_summary"),
+            patch.object(Path, "cwd", return_value=project),
+        ):
+            retried = CliRunner().invoke(railway, retry_args)
+
+        assert retried.exit_code == 0, retried.output
+        first_step.assert_called_once()
+
     def test_missing_iac_refuses_before_remote_setup(self):
         """A missing IaC file refuses before project/service setup.
 

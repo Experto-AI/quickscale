@@ -197,8 +197,8 @@ its minimum and manual adoption steps; for the runtime-role contract those surfa
 `OPERATIONS.md`) when obligations remain, and otherwise proceeds; a project at or after
 the floor with steps outstanding gets the specific gaps the CLI prints for the steps it
 misses — follow those printed gaps rather than any fixed list. For an existing
-local database, run the role/grant SQL from `OPERATIONS.md` with `<password>` set to the password in
-the adopted local `QS_RUNTIME_DB_URL`, or reset the disposable Compose database volume before
+local database, run the role/grant steps from `OPERATIONS.md`, setting the role password with
+psql's `\password` to the password in the adopted local `QS_RUNTIME_DB_URL`, or reset the disposable Compose database volume before
 starting services. After manually adopting every named surface, use
 `--acknowledge-contract-vintage` for that invocation at or after the floor, or
 `--confirm-contract-adoption` to proceed
@@ -235,35 +235,123 @@ railway add --service myapp
 #    in `.railway/railway.py` (see railway-config-as-code.md, Existing
 #    Services step 3). Stop if the declared name differs from the proved
 #    app service.
+```
 
+Load the runtime-role credential from its secured source before step 6, in the same shell
+the later steps use. Run this first and enter a URL-safe value at the prompt — only
+letters, digits, and `-`, `.`, `_`, `~` (a hex password qualifies); step 6 stops when
+the loaded value is absent or contains any other character (the prompt does not echo):
+
+```bash
+IFS= read -rsp 'Runtime role password from its secured source: ' QS_RUNTIME_DB_PASSWORD
+echo
+: "${QS_RUNTIME_DB_PASSWORD:?STOP: QS_RUNTIME_DB_PASSWORD is unset; load it from its secured source and re-run before step 6}"
+```
+
+Create the runtime role on the proved PostgreSQL database before step 6 writes its URL
+(the full block is Runtime Role Setup — Manual below): replace `primary-db` with the
+exact PostgreSQL service name from `railway service list`, open psql on that database,
+create the role with no password literal, set its password with `\password` entering the
+same secured-source value loaded above, then run the grants:
+
+```bash
+case "$QS_RUNTIME_DB_PASSWORD" in
+  *[!A-Za-z0-9._~-]*|'') echo "STOP: QS_RUNTIME_DB_PASSWORD is not URL-safe; load a URL-safe value (letters, digits, and - . _ ~ only) from its secured source and re-run the credential read and this step" >&2; exit 1 ;;
+esac
+railway connect primary-db --project <project-id> --environment <environment-id>
+```
+```sql
+CREATE ROLE quickscale_runtime WITH LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+\password quickscale_runtime
+GRANT CONNECT ON DATABASE railway TO quickscale_runtime;
+GRANT USAGE ON SCHEMA public TO quickscale_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO quickscale_runtime;
+GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO quickscale_runtime;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO quickscale_runtime;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE ON SEQUENCES TO quickscale_runtime;
+```
+
+Step 6 runs in a guarded subshell: a missing credential stops the subshell before any
+URL write, and the parent shell survives for the retry after loading the credential.
+Steps 7 and 8 follow separately, in order, after the writes:
+
+```bash
+(
+set -eu
 # 6. Configure environment variables with no-deploy writes pinned to those
 #    proved IDs, one write per variable. --skip-deploys keeps each write
 #    from starting a deployment of its own; the single deploy below picks
-#    up every value. Replace `primary-db` below with the exact PostgreSQL
-#    service name shown by `railway service list` on the proved target, and
-#    after the writes verify on the proved IDs that the app's variables
-#    list its DATABASE_URL (`railway variables --project <project-id>
-#    --environment <environment-id> --service <app-service-id>`) before
-#    applying any IaC settings.
+#    up every value. Every value travels through --stdin, never a process
+#    argument. Replace `primary-db` below with the exact PostgreSQL
+#    service name shown by `railway service list` on the proved target.
+#    The credential guard below stops this subshell when the loaded
+#    credential is absent, before the URL write here:
+: "${QS_RUNTIME_DB_PASSWORD:?STOP: QS_RUNTIME_DB_PASSWORD is unset in this shell; load it from its secured source and re-run this step before writing QS_RUNTIME_DB_URL or applying IaC}"
+case "$QS_RUNTIME_DB_PASSWORD" in
+  *[!A-Za-z0-9._~-]*|'') echo "STOP: QS_RUNTIME_DB_PASSWORD is not URL-safe; load a URL-safe value (letters, digits, and - . _ ~ only) from its secured source and re-run" >&2; exit 1 ;;
+esac
 SECRET_KEY=$(openssl rand -hex 32)
 printf '%s' "$SECRET_KEY" | railway variable set SECRET_KEY --stdin --project <project-id> --environment <environment-id> --service <app-service-id> --skip-deploys
-railway variable set 'DATABASE_URL=${{primary-db.DATABASE_URL}}' --project <project-id> --environment <environment-id> --service <app-service-id> --skip-deploys
-railway variable set 'ALLOWED_HOSTS=myapp.railway.app' --project <project-id> --environment <environment-id> --service <app-service-id> --skip-deploys
-railway variable set 'DEBUG=False' --project <project-id> --environment <environment-id> --service <app-service-id> --skip-deploys
-railway variable set 'DJANGO_SETTINGS_MODULE=myapp.settings.production' --project <project-id> --environment <environment-id> --service <app-service-id> --skip-deploys
+printf '%s' '${{primary-db.DATABASE_URL}}' | railway variable set DATABASE_URL --stdin --project <project-id> --environment <environment-id> --service <app-service-id> --skip-deploys
+printf '%s' 'myapp.railway.app' | railway variable set ALLOWED_HOSTS --stdin --project <project-id> --environment <environment-id> --service <app-service-id> --skip-deploys
+printf '%s' 'False' | railway variable set DEBUG --stdin --project <project-id> --environment <environment-id> --service <app-service-id> --skip-deploys
+printf '%s' 'myapp.settings.production' | railway variable set DJANGO_SETTINGS_MODULE --stdin --project <project-id> --environment <environment-id> --service <app-service-id> --skip-deploys
 printf '%s' "postgresql://quickscale_runtime:${QS_RUNTIME_DB_PASSWORD}"'@${{primary-db.PGHOST}}:${{primary-db.PGPORT}}/${{primary-db.PGDATABASE}}' | railway variable set QS_RUNTIME_DB_URL --stdin --project <project-id> --environment <environment-id> --service <app-service-id> --skip-deploys
+#    After the writes, verify on the proved target in the Railway dashboard
+#    (app service -> Variables) that DATABASE_URL's stored value is exactly
+#    ${{primary-db.DATABASE_URL}} — that reference readback is the
+#    verification, before applying any IaC settings. Resolved-value
+#    listings print secret values and never serve as this verification.
 
-# 7. Apply the service settings declared in `.railway/railway.py` through
-#    `railway config plan`/`apply` (see railway-config-as-code.md, Manual
-#    Deployments). Delete any root railway.json/railway.toml first: a legacy
-#    file on an existing service still overrides the stored settings until
-#    Railway stops reading Config as Code on 2027-01-01. Then read the live
-#    service settings back on the same verified
-#    project/environment/service target and compare them against the
-#    contract's typed `railway` values; stop on any mismatch or unreadable
-#    settings. Plan/apply output alone does not prove the settings are live.
+)
+```
 
-# 8. Deploy to app service with the same verified target IDs
+7. Only after step 6 succeeded in this shell — the credential loaded, the role created,
+and `QS_RUNTIME_DB_URL` written: if step 6 stopped, stop here too and do not verify the
+reference or apply IaC until the credential is loaded and step 6 completes. Verify the
+stored `DATABASE_URL` reference above. Then apply the service settings declared in
+`.railway/railway.py` and read them back before any upload (see
+[service settings](railway-config-as-code.md#manual-deployments)): prove the write
+scope first — the proved environment is a fork, or the project has no other
+non-fork environment, ephemeral ones included; stop where the automated route would
+refuse, and stop when that inventory cannot be proved. Then delete any root
+`railway.json`/`railway.toml` first and preview the plan in a guarded subshell (a
+missing or non-URL-safe credential stops it before any Railway call):
+
+```bash
+(
+set -eu
+: "${QS_RUNTIME_DB_PASSWORD:?STOP: QS_RUNTIME_DB_PASSWORD is unset in this shell; load it from its secured source and complete step 6 before applying IaC}"
+case "$QS_RUNTIME_DB_PASSWORD" in
+  *[!A-Za-z0-9._~-]*|'') echo "STOP: QS_RUNTIME_DB_PASSWORD is not URL-safe; load a URL-safe value (letters, digits, and - . _ ~ only) from its secured source and complete step 6 before applying IaC" >&2; exit 1 ;;
+esac
+railway config plan --file .railway/railway.py --environment <environment-id>
+)
+```
+
+Read the whole plan and stop on a failed, destructive or out-of-contract plan. Then
+apply in a second guarded subshell with the same credential check:
+
+```bash
+(
+set -eu
+: "${QS_RUNTIME_DB_PASSWORD:?STOP: QS_RUNTIME_DB_PASSWORD is unset in this shell; load it from its secured source and complete step 6 before applying IaC}"
+case "$QS_RUNTIME_DB_PASSWORD" in
+  *[!A-Za-z0-9._~-]*|'') echo "STOP: QS_RUNTIME_DB_PASSWORD is not URL-safe; load a URL-safe value (letters, digits, and - . _ ~ only) from its secured source and complete step 6 before applying IaC" >&2; exit 1 ;;
+esac
+railway config apply --yes --file .railway/railway.py --environment <environment-id>
+)
+```
+
+Then read the live service settings back on the same verified
+project/environment/service target and compare them against the contract's typed
+`railway` values — stop on any mismatch or unreadable settings. Plan/apply output alone
+does not prove the settings are live.
+
+8. Only after that verified readback, deploy to the app service with the same verified
+target IDs:
+
+```bash
 railway up --detach --project <project-id> --environment <environment-id> --service <app-service-id>
 ```
 
@@ -293,7 +381,10 @@ railway run --service myapp ./predeploy.sh
 
 This release retires every core, CLI and deploy `QUICKSCALE_*` and `RUNTIME_*` name. Values do not
 change; only the variable names do. Re-set the names on every deployed environment before deploying
-the renamed image, then delete the old ones. A generated project's settings load refuses a retired
+the renamed image. STOP before deleting any old name: Railway 5.78 `variable delete` accepts no
+`--skip-deploys` and triggers a deployment of that service, so deletion is a separately gated
+operator action — the migration procedure's Phase 5 gate — taken only when that triggered
+deployment is safe, never as the preparatory step that clears the way for the renamed image. A generated project's settings load refuses a retired
 name still present in the environment or the project configuration file `python-decouple` reads
 (`settings.ini` preferred over `.env`) and names the replacement: the `QS_*` rewrite, the backups
 URL family's current name, or the module manifest's declared name (`QUICKSCALE_MODE` becomes
@@ -301,7 +392,7 @@ URL family's current name, or the module manifest's declared name (`QUICKSCALE_M
 ignoring it. `quickscale deploy railway` applies the same refusal to the service's live variable map before it
 writes variables or deploys, so a deployment cannot reach predeploy with a retired name still set.
 
-| Environment | Old variable (delete) | New variable (set to the same value) |
+| Environment | Old variable (retired) | New variable (set to the same value) |
 |---|---|---|
 | bap-web | `RUNTIME_DATABASE_URL` | `QS_RUNTIME_DB_URL` |
 | bap-web | `RUNTIME_DB_ROLE` | `QS_RUNTIME_DB_ROLE` |
@@ -483,14 +574,27 @@ leave ``QS_RUNTIME_DB_PASSWORD`` unset (``predeploy.sh`` then skips role creatio
    first (Existing Services step 3 in
    [service settings](railway-config-as-code.md#existing-services-cutover)), and
    identify the exact PostgreSQL service name on that proved target
-   (``railway service list``). Generate a URL-safe password and open psql on
-   that database with the proved project and environment selectors:
+   (``railway service list``). Generate a URL-safe password, store it in its
+   secured source (for example your password manager's entry for this
+   service), and load it into this shell with a silent read, so the value
+   never appears in process arguments or SQL text; the check stops here
+   when it is absent. Then open psql on that database with the proved
+   project and environment selectors:
    ```bash
-   QS_RUNTIME_DB_PASSWORD=$(openssl rand -hex 24)
+   IFS= read -rsp 'Runtime role password from its secured source: ' QS_RUNTIME_DB_PASSWORD
+   echo
+   : "${QS_RUNTIME_DB_PASSWORD:?STOP: QS_RUNTIME_DB_PASSWORD is unset; load it from its secured source and re-run before setting the role password or writing QS_RUNTIME_DB_URL}"
+   case "$QS_RUNTIME_DB_PASSWORD" in
+     *[!A-Za-z0-9._~-]*|'') echo "STOP: QS_RUNTIME_DB_PASSWORD is not URL-safe; load a URL-safe value (letters, digits, and - . _ ~ only) from its secured source and re-run" >&2; exit 1 ;;
+   esac
    railway connect primary-db --project <project-id> --environment <environment-id>
    ```
+   In psql, create the role with no password literal, set its password with
+   `\password` (the prompt does not echo; enter the same secured-source
+   value), then run the grants:
    ```sql
-   CREATE ROLE quickscale_runtime WITH LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD '<password>';
+   CREATE ROLE quickscale_runtime WITH LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+   \password quickscale_runtime
    GRANT CONNECT ON DATABASE railway TO quickscale_runtime;
    GRANT USAGE ON SCHEMA public TO quickscale_runtime;
    GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO quickscale_runtime;
@@ -499,11 +603,19 @@ leave ``QS_RUNTIME_DB_PASSWORD`` unset (``predeploy.sh`` then skips role creatio
    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE ON SEQUENCES TO quickscale_runtime;
    ```
 2. Set only ``QS_RUNTIME_DB_URL`` on the same proved app service target, in
-   the same shell:
+   a guarded subshell in the same shell (a missing credential stops the
+   subshell before the write):
    ```bash
+   (
+   set -eu
+   : "${QS_RUNTIME_DB_PASSWORD:?STOP: QS_RUNTIME_DB_PASSWORD is unset; load it from its secured source and re-run this step}"
+   case "$QS_RUNTIME_DB_PASSWORD" in
+     *[!A-Za-z0-9._~-]*|'') echo "STOP: QS_RUNTIME_DB_PASSWORD is not URL-safe; load a URL-safe value (letters, digits, and - . _ ~ only) from its secured source and re-run" >&2; exit 1 ;;
+   esac
    printf '%s' "postgresql://quickscale_runtime:${QS_RUNTIME_DB_PASSWORD}"'@${{primary-db.PGHOST}}:${{primary-db.PGPORT}}/${{primary-db.PGDATABASE}}' \
      | railway variable set QS_RUNTIME_DB_URL --stdin \
      --project <project-id> --environment <environment-id> --service <app-service-id> --skip-deploys
+   )
    ```
    Replace ``primary-db`` in step 1 and in the URL above with the exact
    PostgreSQL service name shown by ``railway service list`` on the proved

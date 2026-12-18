@@ -45,9 +45,13 @@ def _check_uncommitted_changes_step() -> None:
         click.secho("✅ No uncommitted changes", fg="green")
 
 
-def _verify_railway_files_step(app_service: str | None = None) -> None:
+def _verify_railway_files_step(
+    app_service: str | None = None, retry_flags: str = ""
+) -> None:
     """Refuse a legacy Railway config file and verify the Dockerfile exists."""
-    is_valid, error_msg = _railway_project.verify_no_railway_config_file(app_service)
+    is_valid, error_msg = _railway_project.verify_no_railway_config_file(
+        app_service, retry_flags
+    )
     if not is_valid:
         click.secho(f"❌ Error: {error_msg}", fg="red", err=True)
         click.echo(
@@ -468,6 +472,7 @@ def _link_database_step(
     project_id: str | None = None,
     environment_id: str | None = None,
     service_id: str | None = None,
+    retry_flags: str = "",
 ) -> bool:
     """Link DATABASE_URL from PostgreSQL to app service.
 
@@ -510,6 +515,7 @@ def _link_database_step(
         click.echo("   Use single quotes to prevent shell expansion errors")
         click.echo(
             f"   Then re-run: quickscale deploy railway --project-name {app_service}"
+            f"{retry_flags}"
         )
         return False
 

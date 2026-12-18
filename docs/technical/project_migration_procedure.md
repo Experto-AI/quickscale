@@ -503,11 +503,17 @@ Prepare:
    target as in step 9 below (the `isLinked: true` entry of
    `railway environment list --json`, with the project, environment and service IDs
    recorded) — never write one environment's values while linked to another — then set,
-   pinned to those proved IDs, every write and delete with `--skip-deploys` so no
-   preparatory change deploys before the rehearsal and IaC gate: the runtime role password
-   and URL, every enabled module's vendor credentials (including a required module's key
-   even when its feature is off, e.g. a PostHog key for Forms), the storage backend; remove
-   retired names (also with `--skip-deploys`). See
+   pinned to those proved IDs, every write with `--skip-deploys` so no preparatory write
+   deploys before the rehearsal and IaC gate: the runtime role password and URL, every
+   enabled module's vendor credentials (including a required module's key even when its
+   feature is off, e.g. a PostHog key for Forms), the storage backend. Every secret value
+   travels through `railway variable set <KEY> --stdin`, never a process argument. For the
+   runtime role credential, load the value from its secured source into the shell and stop
+   when it is absent, before writing `QS_RUNTIME_DB_URL` or applying IaC. STOP before any
+   variable removal (retired names included): Railway 5.78 `variable delete` accepts no
+   `--skip-deploys` and triggers a deployment of that service, so a removal is a separately
+   gated operator action taken only when that triggered deployment is safe — never a
+   preparatory no-deploy step. See
    [module environment variables](#module-environment-variables).
 4. Configure live email delivery. The console backend writes every notification to stdout, which
    hits Railway's log rate limit.
@@ -644,7 +650,9 @@ On a branch of the project:
    ([below](#module-environment-variables)): for each environment, first link and prove
    that environment's intended target as in step 5 below, then write that environment's
    values pinned to its proved project, environment and service IDs, every write with
-   `--skip-deploys`.
+   `--skip-deploys`. STOP before any variable removal: Railway 5.78 `variable delete`
+   accepts no `--skip-deploys` and triggers a deployment of that environment, so a removal
+   is a separately gated operator action taken only when that triggered deployment is safe.
 5. Merge, then deploy through the operator gate: first link and prove the intended
    project/environment/service as in Phase 5 step 9 (the `isLinked` environment entry, its ID
    and the app service ID recorded; a stored Config File path cleared only when one is set),
@@ -792,8 +800,13 @@ Set before the first migrated deploy, for the selected modules:
 - **storage** — the S3/R2 variables in
   [Railway operations](../deployment/railway-operations.md#media-storage-on-railway).
 - **notifications** — `RESEND_API_KEY` and `QS_NOTIFICATIONS_WEBHOOK_SECRET` (one per
-  environment); delete old `EMAIL_*` and `DEFAULT_FROM_EMAIL`; remove a rehearsal environment's
-  Resend endpoint once production is live.
+  environment), each written with `--skip-deploys`. STOP before removing retired Railway
+  variable names: old `EMAIL_*` and `DEFAULT_FROM_EMAIL` are Railway variables, and Railway
+  5.78 `variable delete` accepts no `--skip-deploys` and triggers a deployment of that
+  environment — remove them only as a separately gated operator action once that triggered
+  deployment is safe, never as a preparatory write. A rehearsal environment's Resend webhook
+  endpoint is a Resend registration, not a Railway variable: remove it in Resend only once
+  production is live.
 - **analytics** — a non-empty `POSTHOG_API_KEY` wherever another enabled module requires
   Analytics, and `modules.analytics.posthog_host` in `quickscale.yml` matching the PostHog
   project's region (`https://eu.i.posthog.com` for an EU project). Browser analytics reads
@@ -875,7 +888,7 @@ Swap
 Phase 5 — Deploy (operator)
 [ ] Rollback rehearsed on a non-production environment
 [ ] Auto-deploy disabled on every service before any push; PR reviewed and approved
-[ ] Every service (develop included) has runtime role vars, every enabled module's vendor credential (incl. required modules), storage; retired names removed — every variable write/delete with --skip-deploys
+[ ] Every service (develop included) has runtime role vars, every enabled module's vendor credential (incl. required modules), storage — every variable write pinned to the proved IDs with --skip-deploys; STOP before any variable removal (retired names included): Railway 5.78 variable delete accepts no --skip-deploys and triggers a deployment, so removal is a separately gated operator action taken only when that deployment is safe
 [ ] Live email delivery configured
 [ ] Every deployed database (develop too) dumped, django_migrations apps listed, predeploy.sh rehearsed on a copy; upgraded schema == fresh install's
 [ ] Serving-preflight launcher step adopted; CLI with pre-upload credential refusal
@@ -913,7 +926,7 @@ Phase 7 — Close
 [ ] quickscale manage migrate
 [ ] Module pages and routes resolve through Django templates
 [ ] pytest and pnpm test pass
-[ ] Env vars set in Railway for new modules after per-environment target proof (Phase 5 step 9 proof per environment), pinned to the proved IDs
+[ ] Env vars set in Railway for new modules after per-environment target proof (Phase 5 step 9 proof per environment), pinned to the proved IDs with --skip-deploys on every write; STOP before any variable removal — Railway 5.78 variable delete accepts no --skip-deploys and triggers a deployment, so removal is a separately gated operator action taken only when that deployment is safe
 [ ] Merged; intended environment linked and proved active before deploy (Phase 5 step 9); Railway deployment confirmed; served analytics block and capture verified
     (enabled analytics only; disabled analytics: no origins and a disabled payload)
 ```
