@@ -231,7 +231,7 @@ Next ready work: QST18 (Track 1), SA554 (Track 2)
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 2 | SA554 | yes: no open dependency | yes: triage recorded 2026-12-18 | task tier | after a clean review of `60f3a2ef9..HEAD`, serialized queue | — |
+| 2 | SA554 | yes: no open dependency | yes: no open dependency | task tier | after a clean review, serialized queue | — |
 | 1 | QST18 | yes: no open dependency | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
 | 3 | — | no queued work | — | — | — | — |
 | 4 | SA632 | in progress in `quickscale-wt-track4` (14 commits ahead) | yes: triage recorded 2026-12-17 | task tier | after a clean review of `7f9430466..HEAD`, serialized queue | — |
