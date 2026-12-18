@@ -237,7 +237,7 @@ Next ready work: none ready
 |---|---|---|---|---|---|---|
 | 2 | SA554 | in progress in `quickscale-wt-track2` (dirty tree) | yes: triage recorded 2026-12-18 | task tier | after a clean review of `60f3a2ef9..HEAD`, serialized queue | — |
 | 1 | QST18 | in progress in `quickscale-wt-track1` (6 commits ahead) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
-| 3 | SA525 | in progress in `quickscale-wt-track3` (dirty tree) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
+| 3 | SA525 | in progress in `quickscale-wt-track3` (1 commits ahead) | yes: triage recorded 2026-12-18 | task tier | after a clean review of `081e7a407..HEAD`, serialized queue | — |
 | 4 | SA632 | in progress in `quickscale-wt-track4` (14 commits ahead) | yes: triage recorded 2026-12-17 | task tier | after a clean review of `7f9430466..HEAD`, serialized queue | — |
 
 ### Audit integration and sizing
@@ -400,7 +400,13 @@ release file.
   vintages folded into `contract_steps/{0.87.0,0.89.0}.yml` as `module_steps`,
   shipped manifests synthesize `contract_vintage` from their entry, source
   blocks removed, and the gate compares logical `(module, name)` across
-  manifests and release files. Next: B, then C.
+  manifests and release files. **Checkpoint** `0d3e969b0c18681c37a52e4e35753c4d6473d63e`
+  on `wt-track1`, not merged, green: focused 49 passed, vintage gate green; check-task red only on
+  the pre-existing split-facade failure identical on `v91` and flaky workspace gate tests green
+  alone. **Closure criteria** merge `v91`, re-review `bc3e3772f..HEAD` including the checkpoint,
+  task+vintage gates on the merged tree, merge back and rebalance; decide the ID-less-vintage
+  duplicate-key advisory. **Resume** Read `git log -1 0d3e969b0c18681c37a52e4e35753c4d6473d63e`
+  first. The next delivery reviews `bc3e3772f..HEAD` as one delta, checkpoint included.
 
 - [ ] **QST19 — Replace the history-walking vintage gate with diff checks. Tier 2-full, Track 1.**
   After release. **Problem** `make check-project-contract-vintage` (`scripts/gates.mk`) checks
@@ -575,14 +581,20 @@ against its integration branch and by inspecting its working tree.
 - [ ] **SA525 — Publish verification reports without losing history. Tier 2-full, Track 3.**
   After release. **Progress** Serialized append under a lock held outside the snapshot root, atomic
   staged publish, absent/remote-only/unreadable evidence refusal, capture preservation, and
-  descriptor splicing are implemented uncommitted in `quickscale-wt-track3`; promotion is blocked
-  on the closure criteria below. **Audit** T `backup-verification-report-rewrite-truncates-sidecar`.
-  **Closure criteria**
-  - Capture readiness honors a rival append that repairs the verification sidecar: discard only
-    the obsolete verification failure when the adopted catalog generation proves the required
-    verification publication succeeded, preserve unrelated sidecar failures, and cover both
-    race directions (rival breaks capture, rival repairs capture).
-  - The capture-state test file passes lint cleanly (one unused local in a save-refusal control).
+  descriptor splicing are implemented in checkpoint `1e4cb19e9` on `wt-track3`, not merged, red:
+  change-tier lint F841 (unused local in the capture-state save-refusal control). **Audit** T
+  `backup-verification-report-rewrite-truncates-sidecar`.
+  **Closure criteria** (user triage 2026-12-18 under Review convergence: one kept, one deferred; one cycle)
+  - Kept: the capture-state test file passes lint cleanly (remove the unused local in
+    `test_capture_save_refuses_when_lock_unavailable`).
+  - Deferred to Pending: capture readiness honoring a rival append that repairs the
+    verification sidecar (fail-safe direction; the rival-breaks direction is already handled).
+  **Sizing** Tier 2-full remainder: one lint line plus re-review of `081e7a407..HEAD`. No split.
+  **Review rule:** the re-review blocks only on findings that meet Review convergence (in scope,
+  with a control failing on the delivered tree); any other finding becomes a Pending lead. If
+  this cycle ends unclean, stop for triage again.
+  **Resume** Read `git log -1 1e4cb19e9` first. The next delivery reviews `081e7a407..HEAD` as
+  one delta, checkpoint included.
 
 - [ ] **SA445 — Let storage declare its media-handle capability to the DR engine. Tier 2-full, Track 3.**
   After release. **Files** `quickscale_core/src/quickscale_core/dr_engine/_media_transfer.py`, `quickscale_core/src/quickscale_core/dr_engine/_metadata.py`,
@@ -865,6 +877,11 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - When the recipient `frontend/src` directory symlinks to the donor's, the router copy's
   staged replace mutates the donor's `App.tsx` directory entry (a donor symlink becomes a
   regular file) instead of refusing or no-oping on the shared entry before staging. (found in SA618)
+- A rival append that repairs the verification sidecar after capture still leaves the capture
+  marked failed, because `_commit_capture_outcome` keeps the stale verification-upload failure.
+  Fail-safe: it costs one backup point and never yields a false ready or lost history; the fix
+  drops only that obsolete failure when the spliced descriptor is ready, with both-direction race
+  controls. User triage 2026-12-18 deferred this out of SA525's closure. (found in SA525)
 - QST18's module-vintage CHANGELOG entry landed with slice A2 per the dispatch hand-off; do not
   repeat that entry at C4 closeout (distinct delivered behavior still gets its own entry). (found in QST18)
 
