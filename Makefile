@@ -55,6 +55,7 @@
 #   make website-migrate-fresh DONOR=/abs/path RECIPIENT=/abs/path - Run fresh-first website migration on a throwaway recipient
 #   make website-migrate-iterate DONOR=/abs/path RECIPIENT=/abs/path - Regenerate the recipient from the donor's quickscale.yml, then run fresh-first
 #                             BASELINE=1 migrates an existing plan + apply recipient in place instead of regenerating it
+#   make website-migrate-continue DONOR=/abs/path RECIPIENT=/abs/path - Continue an interrupted migration by hand under the promotion lock
 #   make build                - Build every coordinated-release distribution (roster order)
 #   make build-core           - Build the quickscale_core wheel through the one shared core-build step
 #   make publish-build        - Build one release candidate (no publish)
@@ -79,6 +80,7 @@
         build build-core clean \
 		website-migrate-fresh \
 		website-migrate-iterate \
+		website-migrate-continue \
         publish-build publish-test publish-prod publish-full publish-module publish-modules \
         seal-module seal-modules seal-status \
         version-check version-update bump-version \
@@ -321,6 +323,8 @@ help:
 	@echo "  make website-migrate-iterate DONOR=/abs/path RECIPIENT=/abs/path - Regenerate the recipient from the donor's quickscale.yml, then run fresh-first"
 	@echo "                             Accepts the same DRY_RUN/REPORT options as website-migrate-fresh"
 	@echo "                             BASELINE=1 migrates an existing plan + apply recipient in place (keeps .git)"
+	@echo "  make website-migrate-continue DONOR=/abs/path RECIPIENT=/abs/path - Continue an interrupted migration by hand under the promotion lock"
+	@echo "                             Accepts the same DRY_RUN/REPORT options as website-migrate-fresh"
 	@echo ""
 	@echo "Inner loop (fast, while coding):"
 	@echo "  make fix                  - Auto-format + auto-fix lint (write mode)"
@@ -514,6 +518,36 @@ website-migrate-iterate:
 			--donor "$$donor" \
 			--recipient "$$recipient" \
 			$$iterate_args; \
+	fi
+
+# Continue an interrupted website migration by hand: the promotion lock is
+# held from the completeness proof through delta completion, makemigrations
+# --check, and the verification stack's migrate command.
+website-migrate-continue:
+	@set -e; \
+	donor=$(call shell_quote,$(call transport_value,DONOR)); \
+	recipient=$(call shell_quote,$(call transport_value,RECIPIENT)); \
+	report=$(call shell_quote,$(call transport_value,REPORT)); \
+	dry_run=$(call shell_quote,$(call transport_value,DRY_RUN)); \
+	if [ -z "$$donor" ] || [ -z "$$recipient" ]; then \
+		echo "Error: DONOR and RECIPIENT are required absolute paths (optional: DRY_RUN=1 REPORT=/abs/path/report.json)."; \
+		exit 1; \
+	fi; \
+	dry_run_args=""; \
+	if [ "$$dry_run" = "1" ] || [ "$$dry_run" = "true" ] || [ "$$dry_run" = "yes" ]; then \
+		dry_run_args="--dry-run"; \
+	fi; \
+	if [ -n "$$report" ]; then \
+		poetry run python scripts/website_migrate.py manual-continuation \
+			--donor "$$donor" \
+			--recipient "$$recipient" \
+			$$dry_run_args \
+			--report-path "$$report"; \
+	else \
+		poetry run python scripts/website_migrate.py manual-continuation \
+			--donor "$$donor" \
+			--recipient "$$recipient" \
+			$$dry_run_args; \
 	fi
 
 # --- Testing ---

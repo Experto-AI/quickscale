@@ -6,7 +6,7 @@ work below, then hand the recipient back to the maintainer.
 
 - Mode: fresh-first
 - Phase: fresh-first-executed
-- Prompt version: 1
+- Prompt version: 3
 - Donor: <DONOR>
 - Identity reconciliation: not required
 - Runtime provenance: settings/production.py=donor, start.sh=recipient, Dockerfile=recipient
@@ -34,6 +34,9 @@ Steps completed:
 - start-recipient-services
 - stop-recipient-services
 - run-verification-stack
+
+Carried donor migrations:
+- Copied donor project-owned apps into the recipient: (none). Donor migration carry: (none).
 
 Recipient paths changed (15):
 - `bap_web/context_processors.py`

@@ -18,6 +18,7 @@ Preferred maintainer-facing command map:
 | `poetry run python scripts/website_migrate.py fresh-first --donor /abs/path --recipient /abs/path --dry-run --report-path /abs/path/report.json` | `make website-migrate-fresh DONOR=/abs/path RECIPIENT=/abs/path DRY_RUN=1 REPORT=/abs/path/report.json` |
 | `poetry run python scripts/website_migrate.py iterate --donor /abs/path --recipient /abs/path` | `make website-migrate-iterate DONOR=/abs/path RECIPIENT=/abs/path` |
 | `poetry run python scripts/website_migrate.py iterate --donor /abs/path --recipient /abs/path --dry-run --report-path /abs/path/report.json` | `make website-migrate-iterate DONOR=/abs/path RECIPIENT=/abs/path DRY_RUN=1 REPORT=/abs/path/report.json` |
+| `poetry run python scripts/website_migrate.py manual-continuation --donor /abs/path --recipient /abs/path` | `make website-migrate-continue DONOR=/abs/path RECIPIENT=/abs/path` |
 | `./scripts/check_ci_locally.sh` | `make check-release` (release tier; lower-level stages via `make ci`; stage selection: `make ci ONLY=<stage>`, `FROM=<stage>`, `SKIP_INSTALL=1`) |
 | `poetry run python scripts/check_fast.py` | `make check-change` (`make check-fast` is its selection; `CHECK_FAST_BASE_REF=<ref>` selects the range base) |
 | `./scripts/check_quality.sh` | `make quality` |
@@ -70,7 +71,7 @@ If a script is part of a larger repo workflow, assume the Makefile is the prefer
 
 ### Website-migration maintainer workflows
 
-- [website_migrate.py](./website_migrate.py) — maintainer-only website-migration helper. `make website-migrate-fresh` mutates the fresh recipient and runs the local verification stack by default; add `DRY_RUN=1` to emit the plan/report without mutation. `make website-migrate-iterate` runs one migration iteration: it regenerates the throwaway recipient from the donor's `quickscale.yml` (slug, package, theme, and modules) through a staging directory and `quickscale apply --split-refs-from-branches`, then runs the fresh-first workflow against it. Use `REPORT=/abs/path/report.json` to persist the JSON handoff file.
+- [website_migrate.py](./website_migrate.py) — maintainer-only website-migration helper. `make website-migrate-fresh` mutates the fresh recipient and runs the local verification stack by default; add `DRY_RUN=1` to emit the plan/report without mutation. `make website-migrate-iterate` runs one migration iteration: it regenerates the throwaway recipient from the donor's `quickscale.yml` (slug, package, theme, and modules) through a staging directory and `quickscale apply --split-refs-from-branches`, then runs the fresh-first workflow against it. `make website-migrate-continue DONOR=<abs> RECIPIENT=<abs>` runs the guarded manual continuation for an interrupted run under the promotion lock; see the [partial-run continuation procedure](../docs/technical/project_migration_procedure.md#partial-run-continuation-agent). Use `REPORT=/abs/path/report.json` to persist the JSON handoff file.
 
 ### Quality, validation, and docs maintenance
 

@@ -131,6 +131,19 @@ managed_regions:
     applied_at: "2025-11-28T10:30:00"
 ```
 
+`project_contract` records the contract version the project was generated or
+last applied against, and it alone decides direct-upgrade-floor retirement.
+The optional `project.contract_version` is a monotonic completion mark: it
+records the last release in the contiguous sequence of fully credited
+applicable releases — every applicable obligation credited by its version key
+or a qualifying recorded alias, stopping at the first incomplete applicable
+release — and a write never lowers it. It is omitted when unset, a malformed
+value refuses state loading, and the recorded `adopted_contract_steps` ids
+stay the authority for which steps are adopted — pending is always computed
+from that ledger and the currently installed modules, so a module installed
+after the mark was stored can leave an older vintage pending while the stored
+scalar stands.
+
 ``managed_regions`` records the hash of each marker-paired managed region's
 body; the surrounding lines in ``Makefile``, ``.github/workflows/ci.yml``, and
 ``docker-compose.yml`` stay user-owned.
