@@ -265,7 +265,7 @@ Next ready work: QST46 (Track 2)
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 1 | QST18 | in progress; parked at 300ffd715 | resume after root and state handoff | task + vintage + rollback review | clean review of b3b445a38..HEAD in queue | QST36 |
+| 1 | QST18 | in progress; parked at 300ffd715 | resume after root and state handoff; 2026-12-18 triage kept F-009 only; last cycle | task + vintage + rollback review | clean review of b3b445a38..HEAD in queue | QST36 |
 | 2 | QST46 | yes: no open dependency | yes, baseline reproduced | task + imports, quality and recovery tests | clean review in queue | — |
 | 3 | QST30 | in progress; existing wt-track4 checkout only | preserve current edits and third triage | task + generated lane | last clean review in queue | QST46 |
 | 4 | — | no queued work | — | — | — | — |
@@ -399,6 +399,10 @@ policy. The default threat model in Rules applies throughout.
   does not make them. (2) Merge current `v91`, re-review `b3b445a38..HEAD` including
   the checkpoint, add one CHANGELOG C2 line at delivery, run `make check-task`,
   `make check-project-contract-vintage` and roadmap checks; merge back only clean.
+  **Triage** (user, 2026-12-18) C2 ended Cycle 3 unclean, so it stopped for triage. Kept: the
+  rollback-wording finding, closure criterion (1). F-011..F-014 were fixed and closed in Cycle 3
+  round 4; nothing is deferred. The resume is the last cycle: merge when its review has no
+  blocking finding; if it ends unclean, stop for triage again.
   **Resume** Read `git log -1 300ffd715` first. The next delivery reviews
   `b3b445a38..HEAD` as one delta, checkpoint included.
   **Dependencies** QST36.
