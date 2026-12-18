@@ -268,7 +268,7 @@ carry their renamed forms (`QS_ORGS_MODE`, `quickscale_backups_create`,
   so every process refuses to start, including the WSGI server, which does not run Django system
   checks — and also registers them as system checks tagged with the module label, so
   `manage.py check` reports them. orgs' always-on RLS boot guard
-  (§[Multi-tenant SaaS Architecture](decisions.md#multitenant-saas-architecture), RLS enforcement rule) is one such check and keeps its
+  (§[Multi-tenant SaaS Architecture](decisions-tenancy.md#multitenant-saas-architecture), RLS enforcement rule) is one such check and keeps its
   exemptions.
 - ✅ Invalid configuration fails startup; an unreachable vendor (PostHog, Resend, Stripe) does not —
   it is logged and handled when the module is used.
@@ -612,7 +612,7 @@ public surface is `services.py` (rule 4).
   (with `null=True`): the row stays with its organization and
   loses only the link. `CASCADE` only on rows that mean nothing without that user:
   `OrganizationMembership.user`, `OrganizationInvitation.invited_by` (reason in
-  § [Multi-tenant SaaS Architecture](decisions.md#multitenant-saas-architecture)), and blog's `AuthorProfile.user`;
+  § [Multi-tenant SaaS Architecture](decisions-tenancy.md#multitenant-saas-architecture)), and blog's `AuthorProfile.user`;
   adding one is a decision edit and an edit of the gate's allowlist.
 - ❌ `PROTECT` on `User`: it makes account deletion fail because of one module. A module that must
   keep a record past its user handles it in its module removal obligation, visibly.
@@ -708,7 +708,7 @@ obligation remains.
    label prefixes come from those modules' own declarations; orgs'
    `checks.py` boundary table is declared by each boundary's owner (auth declares
    the anonymize boundary); `TENANT_TABLE_REGISTRY`, a CI parity oracle only
-  (§[Multi-tenant SaaS Architecture](decisions.md#multitenant-saas-architecture)), is test-owned and absent
+  (§[Multi-tenant SaaS Architecture](decisions-tenancy.md#multitenant-saas-architecture)), is test-owned and absent
   from shipped source; blog
   reaches storage through its `services.py` and lists `storage` in `required_modules`.
 - ❌ A higher-layer module's app label, package name, or model name in a module's source, or a

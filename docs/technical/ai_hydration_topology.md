@@ -19,17 +19,69 @@ role's section, and resolves `[include]`s.
 | `codebase-discovery` | baseline + both structure docs | baseline + structure authority, generated-vs-maintainer boundary |
 | `external-research` | baseline only | baseline only |
 | `implement` | baseline + both structure docs + [contrib/code.md](../contrib/code.md), [contrib/rules.md](../contrib/rules.md) | baseline + structure authority, implementation guardrails, `make`/pytest entrypoints |
-| `quality-gate` | baseline + [validation_policy.md](validation_policy.md), [contrib/testing.md](../contrib/testing.md), [contrib/debug.md](../contrib/debug.md), [contrib/rules.md](../contrib/rules.md) | baseline + validation policy, coverage, narrow-first commands, debug loop |
+| `quality-gate` | baseline + [contrib/rules.md](../contrib/rules.md); *pointers (`Read on demand`), not inlined*: [validation_policy.md](validation_policy.md) (57 KB at last measure), [contrib/testing.md](../contrib/testing.md), [contrib/debug.md](../contrib/debug.md) | baseline (tier table, scoping, `make retry`) + rules; policy, test-placement and debug detail are opened by section when a gate question needs them |
 | `change-review` | baseline + [contrib/review.md](../contrib/review.md), [contrib/rules.md](../contrib/rules.md) | baseline + evidence standards, scope protection, regression review |
 
 Hydration scoped to `docs/` also surfaces [docs/index.md](../index.md) as an *always-read pointer*: a read hint that
-the agent fetches only when needed. Pointers are not inlined and not counted in metrics.
+the agent fetches only when needed. Pointers are not inlined and not counted in metrics. The root `adaptive.rules.md`
+writes its own pointers as `- **Read on demand**: [path](path) - what it holds`; `scripts/check_ai_hydration.py`
+checks that each target exists.
+
+## Hydration budget
+
+The host (OpenCode 2) cuts one MCP tool result at 50,000 characters and keeps only its head, so
+an oversized hydration silently loses its tail (the last role's rules). Agents are told to read the
+saved output file of a truncated result, but a hydration MUST NOT depend on that. Budgets, enforced
+by `scripts/test_check_ai_hydration.py`:
+
+| Measure | Budget |
+|---|---|
+| one role, `get_hydrated_context(dirs=["."], sections=[role])` | 48,000 chars |
+| the root agent's one request (`adaptive`, `codebase-discovery`, `implement`, `quality-gate`) | 48,000 chars |
+
+Measured with `adaptive context -d . -s <role>`, before and after the quality-gate demotion and the
+`adaptive.intake.yml` comment trim (the delta this file's rules require):
+
+| Role | Before (chars / lines) | After (chars / lines) |
+|---|---|---|
+| `adaptive` | 6,486 / 144 | 5,443 / 126 |
+| `external-research` | 6,495 / 144 | 5,452 / 126 |
+| `plan` | 44,112 / 686 | 43,069 / 668 |
+| `codebase-discovery` | 35,187 / 571 | 34,144 / 553 |
+| `implement` | 42,665 / 658 | 41,622 / 640 |
+| `quality-gate` | 81,082 / 1,141 | 12,572 / 195 |
+| `change-review` | 15,074 / 252 | 14,031 / 234 |
+
+A repeated include in later sections of one call renders as `[already included above in this
+hydration: <target>]` (adaptive MCP server), so the combined request counts each file once.
+
+When a role outgrows its budget, run `python scripts/check_ai_hydration.py`: it prints each role's
+hydrated size and the inlined files behind it. Demote the largest include to a `Read on demand`
+bullet (path plus the section to open) in `adaptive.rules.md`, then update the table above. The
+script's docstring is the fix procedure; the must-have facts it asserts per role live in
+`ROLE_MARKERS` there. The measured tests need the `adaptive` binary (`ADAPTIVE_BIN` or `PATH`)
+and skip without it; the include-graph tests (targets exist, large includes justified) always run.
+
+## Release check
+
+The budget check is not a registered gate: it needs the `adaptive` binary, which the hosted runner does
+not install, and the [gate budget](release_gates_policy.md#gate-and-rule-budget) forbids a gate without
+retiring one. Day-to-day it runs as `scripts/test_check_ai_hydration.py`, collected by
+`make check-gate-suites` (every `scripts/test_*.py`), and skips where the binary is absent. As the release-time backstop it is run once per release, from the repository root,
+**before** the final `make check-release` of [publish_procedure.md §1.2](publish_procedure.md#12-release-tier-validation)
+(a doc fix it prompts is an edit, and any edit voids an earlier release-tier run):
+
+- [ ] `python scripts/check_ai_hydration.py` exits 0 with the current `adaptive` binary (`ADAPTIVE_BIN` or
+      `PATH`; build it from the sibling `adaptive` repository and restart any running OpenCode service so it
+      does not keep serving an older server).
+- [ ] On a failure, demote the largest include to a `Read on demand` pointer (the script's docstring is the
+      fix procedure), update the tables above, and record the size delta in the release PR.
 
 ## Rules
 
-- `[include]` is used only for a file the role cannot work without. Supplementary context is an always-read pointer.
+- `[include]` is used only for a file the role cannot work without. Supplementary context is a pointer (`Read on demand`), never an include.
 - Human-first documents (README.md, START_HERE.md, contrib/contributing.md) are never included.
 - A change to any `adaptive.rules.md` or to `ai_context.md` updates the table above in the same change. It also states the hydrated line and size delta for every affected role, measured with the adaptive MCP `get_hydrated_context`.
-- A new whole-file include over 20 KB requires a written reason why a narrower file is not enough.
+- A new whole-file include over 20 KB requires a written reason why a narrower file is not enough, recorded in `LARGE_INCLUDE_REASONS` in `scripts/check_ai_hydration.py` (the test fails without it). `generated_project_structure.md` (23 KB) is the one accepted: discovery, implement and plan cannot place files without the generated-project layout.
 - A regression in one role is fixed in that role's block. The shared baseline is never widened to fix a single role.
-- An edit to the include graph keeps every role's must-have facts.
+- An edit to the include graph keeps every role's must-have facts, and a role's hydration MUST stay within the budget above.
