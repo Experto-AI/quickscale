@@ -28,8 +28,8 @@ commitment. Earlier verification (the 0.90.0 closeout) is history, not evidence 
 references identify source findings, not evidence that their proposed checks have passed.
 ## Rules
 
-- **Sizing.** Apply the Adaptive [operator guide](../../../adaptive/docs/guides/operator-guide.md#planning-and-implementation)
-  and its [canonical task classification](../../../adaptive/agents/Adaptive.agent.md#task-classification).
+- **Sizing.** Apply the Adaptive operator guide's
+  [canonical task classification](../../../adaptive/docs/guides/operator-guide.md#task-classification).
   - **Tier 1:** one low-risk concern within context fit (~10,000 lines read, ~2,000 lines changed /
     20 edit sites, five coupled elements). Medium risk excludes Tier 1.
   - **Tier 2-fast:** known targets, settled choices, explicit acceptance and credible checks with no
@@ -37,18 +37,18 @@ references identify source findings, not evidence that their proposed checks hav
   - **Tier 2-full:** bounded discovery and planning are needed (callers, failure paths,
     PostgreSQL/browser/Docker integration). Most queued work is here. This is not permission for an
     incompatible transition.
-  - **Agent.** Deliver every task, Tier 2-full included, with Adaptive-mini: its scouts cover the
-    discovery and its plan covers the planning. Do not route a task to the full Adaptive root. The
-    dispatch prompt makes the task's **Gate** line Adaptive-mini's full gate, so the tier checks
+  - **Agent.** Deliver every task, Tier 2-full included, with Adaptive: its scouts cover the
+    discovery and its plan covers the planning. The
+    dispatch prompt makes the task's **Gate** line Adaptive's full gate, so the tier checks
     still run. A delivery merges back only after a clean review. A blocked cycle leaves its delta
     unmerged in the track worktree and records each open blocking finding (see **Review
     convergence**) in the task body as a closure criterion.
-  - **No Tier 3 is queued.** Tier 3 is the only tier that would need the full Adaptive root; a task
+  - **No Tier 3 is queued.** Tier 3 work is not delivered by one Adaptive dispatch; a task
     that discovery pushes there is split under the risk stop rule, not escalated or abandoned.
     Ticket umbrellas with multiple slices are not executable tasks; dispatch
     one listed slice at a time. Tests, docs and generated output belong to the behavior they deliver.
 - **Plan first.** A task marked **Plan first** must settle a design, contract or placement before
-  code. It runs as two Adaptive-mini cycles. The first is read-only: scouts gather the evidence and
+  code. It runs as two Adaptive cycles. The first is read-only: scouts gather the evidence and
   the session writes a **Plan** block into the ticket (files, steps, tests and stop conditions),
   then stops for review. The second implements from that plan. A choice that belongs to
   the user is never settled inside a plan; it goes to its own decision ticket.
@@ -67,7 +67,7 @@ references identify source findings, not evidence that their proposed checks hav
 - **Remove a copy, never only add a station.** A fix removes a duplicate or moves the fact to its
   owner. A new gate or parity test must retire or derive an existing copy, or name why generation is
   impossible. Ticket-scoped tooling carries an expiry and is deleted with its ticket.
-- **Execution model.** Each task goes to an Adaptive-mini session that starts from a cold context. Sessions
+- **Execution model.** Each task goes to an Adaptive session that starts from a cold context. Sessions
   measure state instead of trusting this file. The human approves operator gates only: every push,
   tag push, Railway change, restore, deletion and PyPI upload, and triages a ticket that stops under
   **Review convergence**. Release verification is branch-first: the hosted `verify.yml` run on the
@@ -88,18 +88,21 @@ references identify source findings, not evidence that their proposed checks hav
   Other code, test data and shipped prose use behavior names or a version/date. The sweep checks
   uppercase, lowercase and IDs inside names with underscore or hyphen separators. List any identity exception by exact
   location and value, with its compatibility reason, in [ticket-ID exceptions](../planning/ticket-id-exceptions.md).
-- **Threat model.** A task whose code must survive interruption or concurrent use states one
-  **Threat model** line in its scope: interruption at any step then a re-run, the other actors in
-  scope (or none) and what is out of scope. Name every actor the ticket's acceptance or closure
-  criteria already require. Adaptive-mini's review treats a scenario whose actor neither the ticket
-  nor the repository's callers, configuration or supported platforms name as a known limit to
-  document, not a blocker. Without the line, the task runs **Plan first**. Delivery never widens
-  the line; adding an actor is a user decision recorded in the ticket.
+- **Threat model.** Every task's default threat model is
+  [decisions.md § Operating Scale](decisions.md#operating-scale): one operator, one lifecycle
+  command at a time, one web service; an interrupted command fails loudly, never loses the only
+  copy of data, and its re-run continues or names the manual step. A task states a **Threat
+  model** line only to name the in-model actors beyond the operator that its acceptance
+  exercises (web visitors, bots, provider retries, default-on scheduled jobs). Adaptive's review
+  treats a scenario outside that model as a known limit, not a blocker. Delivery never widens the line; adding an
+  actor outside Operating Scale is a user decision recorded in `decisions.md`.
 - **Review convergence.** A review finding blocks only when it is a scenario inside the ticket's
   scope and **Threat model** and comes with a control that fails on the delivered tree. A finding
-  about code the delivery added to answer an earlier finding blocks only on the same terms. Every
-  other finding is a pending lead or a new deferred task, never a closure criterion. A ticket that
-  ends two Adaptive-mini cycles without a clean round, counted across dispatches, salvages and
+  about code the delivery added to answer an earlier finding blocks only on the same terms. A
+  finding that needs an actor or failure chain outside Operating Scale is a known limit: it is
+  neither a closure criterion nor a pending lead.
+  Every other finding is a pending lead or a new deferred task, never a closure criterion. A ticket that
+  ends two Adaptive cycles without a clean round, counted across dispatches, salvages and
   resumes, stops: the next dispatch is the user's triage of each open finding (keep, defer or
   drop), never another review cycle before that triage. After the triage is recorded in the ticket, the ticket gets
   one more cycle for the kept findings; if that cycle also ends unclean, it stops for triage again.
@@ -111,6 +114,7 @@ references identify source findings, not evidence that their proposed checks hav
 
 | Topic | Source | Choice |
 |---|---|---|
+| Operating scale (2026-12-18, user decision) | [decisions.md § Operating Scale](decisions.md#operating-scale) | One owner or a small coordinated team; one operator, one lifecycle command at a time, one web service. SA524 and QST28 dropped; SA445, SA446, SA447, SA457 and SA628 cut to watches; SA618's writer-mechanics criteria dropped; arch `recovery-lifecycle-protocol-unowned`, `project-recovery-admission-procedural` and tech `backup-prune-races-rollback-pin`, `restore-retry-cannot-clear-after-unresolved-attempt` accepted as known limits. |
 | SaaS organization cardinality and selection | coherence `saas-organization-creation-cardinality`, `saas-workspace-selection-policy` | Follow the existing one-organization/no-ordinary-switcher decision. Storage stays future-capable; existing memberships are preserved. |
 | Apply resume intent | arch `apply-resume-unbound-intent` | Bounded immutable-intent option, not a per-step workflow engine. Changed/unidentified intent refuses; never auto-reset uncertain effects. |
 | Purge authority | arch `media-ownership-unmodeled` | Additive preparation and isolated validation only. Production replay/cutover is unscheduled; see the SA339 activation watch. |
@@ -120,13 +124,13 @@ references identify source findings, not evidence that their proposed checks hav
 | Migration freeze (MIG) | naming plan § migration freeze | Re-freeze at the migration release: one new `0001_initial` per module under its `qs_` label; downstream sites move by a tested operator script or backup and restore. No edits to frozen files. |
 | Module extension model (2026-11-14) | [extension standardization](../planning/module-extension-standardization.md), user decision | Four surfaces: settings, templates, base classes, one behavior mechanism. Behavior goes through a per-module `<Module>Extension` class selected by `QS_<MODULE>_EXTENSION`; events go through post-commit signals; provider swaps are a `get_backend()` method. Each `module.yml` declares `extension_surfaces`. Only notifications migrates now; other modules migrate when a real project needs the extension point. No hook registry. |
 | Kit shell ownership (2026-11-15) | arch `kit-runtime-in-user-owned-files`, coherence `view-as-banner-coverage` | The kit owns the page-shell wiring through `{% qs_shell_head %}` / `{% qs_shell_scripts %}` and a `quickscale_ui.settings` import; user files keep one-line references. The shell renders the VIEW-AS banner once (guarded so it is inert without orgs); module bases stop including it. |
-| Contract step identity (2026-11-15) | arch `contract-step-identity-unbound` | A semantic change to an adopted step's check, targets or class needs a new ID; prose-only edits carry an explicit reviewed marker. Existing IDs stay stable; reissue only where a replay proves a silent rewrite. Superseded in part (2026-12-16): identity is `<release>/<name>` per [decisions.md § Contract Step Identity](decisions.md#contract-step-identity); the new-step and prose-marker rules stand. |
+| Contract step identity (2026-11-15) | arch `contract-step-identity-unbound` | A semantic change to an adopted step's check, targets or class needs a new ID; prose-only edits carry an explicit reviewed marker. Existing IDs stay stable; reissue only where a replay proves a silent rewrite. Superseded in part (2026-12-16): identity is `<release>/<name>` per [decisions.md § Contract Step Identity](decisions-upgrades.md#contract-step-identity); the new-step and prose-marker rules stand. |
 | Logging and report redaction (2026-11-15) | arch `log-redaction-absent`, tech `kit-report-sink-unthrottled-unredacted` | One policy: a report-field allowlist plus a shared redaction filter at the formatter boundary; no full URL, query token or email address in logs. |
 | Tenant M2M through tables (2026-11-15) | arch `tenant-m2m-through-unprotected` | Derive the classification from relation endpoints now (SA421). The database protection is a one-way schema change and waits for the migration release (MIG) so the tables migrate once; see Deferred and monitored. |
 | Module names in core and kit (2026-11-17) | coherence `core-module-name-references`, arch `core-holds-module-vocabulary` | Audit option (c), hybrid: the restore gate becomes an explicit restore-request parameter (as `decisions.md` already says) and `module_architecture.md` is amended to agree; the purge-journal predicate becomes a capability its consumers declare through the existing registrar; storage imports and the backup-connection env names stay as listed rule 37 exceptions until storage exposes a capability. Env-var names are unchanged; the remainder is tracked under Deferred and monitored. |
 | Recovery authority (2026-11-17, user decision) | arch `media-ownership-unmodeled` option 1, tech watch `lifecycle-lease-host-local` | Restore in Railway and locally and copy production to staging or local. Apply the union of the verified target, artifact, retained-report and reachable source histories so restores preserve known purges. The target lifecycle lease is a PostgreSQL advisory lock. SA339 still covers media identity and retention authority. |
-| Database-loss recovery | [Disaster recovery policy](decisions.md#backup-artifact-format-f5--m10), arch `purge-history-shares-database-fate` | Restore takes priority. The explicit, typed lost-source acknowledgement permits restore with the purge history that survives. After total loss, data purged after the available recovery point may return. Per-purge storage is optional. Recovery plans use frequent backups plus captures after completed organization purges. |
-| Interrupted restore | [Interrupted restore recovery](decisions.md#backup-artifact-format-f5--m10), tech `restore-marker-wedges-deploy-after-failed-pg-restore` | Operator-run diagnostics reconcile proved-safe outcomes. Unresolved outcomes keep deployment blocked. |
+| Database-loss recovery | [Disaster recovery policy](decisions-recovery.md#backup-artifact-format-f5--m10), arch `purge-history-shares-database-fate` | Restore takes priority. The explicit, typed lost-source acknowledgement permits restore with the purge history that survives. After total loss, data purged after the available recovery point may return. Per-purge storage is optional. Recovery plans use frequent backups plus captures after completed organization purges. |
+| Interrupted restore | [Interrupted restore recovery](decisions-recovery.md#backup-artifact-format-f5--m10), tech `restore-marker-wedges-deploy-after-failed-pg-restore` | Operator-run diagnostics reconcile proved-safe outcomes. Unresolved outcomes keep deployment blocked. |
 | Public forms notifications | [Notifications Contract](decisions.md#notifications-contract), coherence `post-commit-send-failure-status` | Keep best-effort delivery and the API status behavior. The page says the submission was saved and whether the submitter needs to act. |
 | Restore retry discharge (2026-11-19, team answer) | tech `restore-retry-cannot-clear-after-unresolved-attempt` | A fully successful restore under the lease discharges earlier unresolved attempts: it records them `superseded`, bound to an earlier `started_at` and the held lease generation. `quickscale_orgs_reconcile_restore --clear` keeps refusing them. |
 | Restore-attempt outcome vocabulary (2026-11-19, user decision) | arch watch `restore-attempt-outcome-untyped`, arch hand-off | One outcome constant in code; the column stays a plain `CharField` with no migration. Typed choices wait for MIG. |
@@ -160,8 +164,8 @@ purge executors; Compose as the owner of its project's containers.
 | D1 (A) · Migration cutoff | A supported QuickScale package upgrade, sealed `quickscale update`, and normal redeploy count as downstream delivery when both sites can adopt the change without editing their own files. This supersedes the blanket wave-F migration order. |
 | D2 (A) · Project recovery | Apply, update, remove and deploy share locked admission against unfinished work. Each operation keeps its own recovery record and continuation rules. Reaffirmed 2026-12-13 (user decision): no shared recovery record. |
 | D3 (A) · Forward restore | Use an empty replacement or prove the existing target compatible before any destructive step. Refuse incompatible targets before replacing data. |
-| D4 (A) · Restore execution | Drain ordinary traffic for M5. An operator runs the restore through the CLI or a scoped one-off job. Confirm previous writers have terminated before retrying. Prove automatic writer fencing separately after release. |
-| D5 (B) · Backup retention | Serialize prune, rollback-pin changes and restore source use under exclusive maintenance. Suspend competing retention jobs for M5, preserve pins, and refuse overlapping operations. Concurrent per-artifact claims are outside the adopted design. |
+| D4 (A) · Restore execution | Drain ordinary traffic for M5. An operator runs the restore through the CLI or a scoped one-off job. Confirm previous writers have terminated before retrying. Automatic writer fencing is not planned (Operating Scale, 2026-12-18). |
+| D5 (B) · Backup retention | Narrowed 2026-12-18 by Operating Scale: operator guidance, not an enforced boundary. Suspend scheduled retention and do not prune or change pins while a restore runs; SA523's shipped exclusive boundary stays. Concurrent per-artifact claims are outside the adopted design. |
 | D6 (A) · Release promotion | Build once, install and verify the exact distribution files, confirm those files on TestPyPI, then promote them to PyPI. Preserve the documented manual production-only path with exact-file verification and its existing approval. |
 | D7 (A) · Anonymous Auth metadata | Serve titles and explicit noindex for anonymous sign-in, sign-up and account recovery. |
 | D8 (A) · Readiness | Check the prerequisites for the configured service, including the database cache table when that backend is selected. Process liveness remains independent. |
@@ -170,7 +174,7 @@ purge executors; Compose as the owner of its project's containers.
 | D11 (A) · Notifications disable | Preserve configured provider settings while disabling QuickScale sends. |
 | D12 (A) · Bodyless JSON actions | Accept an absent body and validate supplied content through the shared JSON policy before mutation. |
 | D13 (A) · CLI exit codes | Return 1 for underlying command failure and preserve the original status in redacted diagnostics. Reserve 2 for QuickScale usage errors. |
-| D14 (C) · Direct upgrade floor | Support direct upgrades from the migrated v0.90 baseline only. Document the intermediate migration or adoption path for older projects, including v0.89. Keep historical adoption evidence as readable legacy ids (narrowed by [decisions.md § Contract Step Identity](decisions.md#contract-step-identity)) and retire only obsolete active checks after proving the supported path. |
+| D14 (C) · Direct upgrade floor | Support direct upgrades from the migrated v0.90 baseline only. Document the intermediate migration or adoption path for older projects, including v0.89. Keep historical adoption evidence as readable legacy ids (narrowed by [decisions.md § Contract Step Identity](decisions-upgrades.md#contract-step-identity)) and retire only obsolete active checks after proving the supported path. |
 | D15 (A) · Apply checkpoints | Keep existing persisted IDs. The operator-run CLI's named stages re-observe their prerequisites when resumed, with no second workflow ledger. |
 
 ## Schedule and parallel execution
@@ -189,20 +193,13 @@ publication. Upstream-only improvements that do not affect those operations go a
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA524 | Enforce exclusive maintenance for prune, pins and restore sources | 3 | — | Optional |
-| SA445 | Let storage declare its media-handle capability to the DR engine | 3 | — | Optional |
-| SA457 | Let orgs declare its purge tombstone lookup through the registrar | 3 | — | Optional |
-| SA446 | Pass the backup connection through the backups DR policy | 3 | — | Optional |
 | SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 2 | — | Optional |
 | SA576 | Apply Forms public metadata through the packaged hook | 2 | — | Optional |
 | SA632 | Close the PostHog SDK conformance gaps (personless events, browser defaults and pageviews) | 4 | — | Optional |
 | SA627 | Add an optional signed time token to Forms submissions | 2 | — | Optional |
-| SA628 | Add an optional proof-of-work check to Forms submissions | 2 | SA627 | Optional |
 | SA618 | Keep a project app's applied migrations through the website migration | 2 | — | Optional |
 | QST18 | Key contract steps by release version | 1 | — | Optional |
 | QST19 | Replace the history-walking vintage gate with diff checks | 1 | QST18 | Optional |
-| SA447 | Let modules register shell fragments with the kit | 3 | SA457 | Optional |
-| QST28 | Preserve backup maintenance state through catalog replacement | 3 | — | Optional |
 
 A dash means the task consumes no other open task. Table order adds no edges. No track delivers in the main checkout. Track N uses
 `../quickscale-wt-trackN`. Integrate all work into `v91`. The readiness tool reports the written queue head and its open dependencies.
@@ -219,34 +216,34 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 2 | — | — | SA618 → SA554 → SA576 → SA627 → SA628 |
+| 2 | — | — | SA618 → SA554 → SA576 → SA627 |
 | 1 | — | — | QST18 → QST19 |
-| 3 | — | — | SA524 → SA445 → SA457 → SA446 → SA447 → QST28 |
+| 3 | — | — | — |
 | 4 | — | — | SA632 |
 
 ```text
          Before migration                Before publication     After release
-Track 2: — ► — ► SA618 → SA554 … SA628
+Track 2: — ► — ► SA618 → SA554 … SA627
 Track 1: — ► — ► QST18 → QST19
-Track 3: — ► — ► SA524 → SA445 … QST28
+Track 3: — ► — ► —
 Track 4: — ► — ► SA632
 Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 2 | SA618 | in progress in `quickscale-wt-track2` (dirty tree) | yes: triage recorded 2026-12-18 | task tier | after a clean review of `60f3a2ef9..HEAD`, serialized queue | — |
-| 1 | QST18 | in progress in `quickscale-wt-track1` (6 commits ahead) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
-| 3 | SA524 | in progress in `quickscale-wt-track3` (dirty tree) | yes: no open dependency | task tier | after a clean review, serialized queue | — |
+| 2 | SA618 | in progress in `quickscale-wt-track2` (4 commits ahead) | yes: triage recorded 2026-12-18 | task tier | after a clean review of `60f3a2ef9..HEAD`, serialized queue | — |
+| 1 | QST18 | in progress in `quickscale-wt-track1` (7 commits ahead) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
+| 3 | — | no queued work | — | — | — | — |
 | 4 | SA632 | in progress in `quickscale-wt-track4` (14 commits ahead) | yes: triage recorded 2026-12-17 | task tier | after a clean review of `7f9430466..HEAD`, serialized queue | — |
 
 ### Audit integration and sizing
 
 | Architecture finding | Root change and delivery boundary |
 |---|---|
-| `recovery-lifecycle-protocol-unowned` · Recovery lifecycle | A writer must retain operation authority through its commit. The archive, schema and replay fence is the writer authority fencing watch under Deferred and monitored. |
+| `recovery-lifecycle-protocol-unowned` · Recovery lifecycle | Accepted 2026-12-18 under Operating Scale: stale writers are outside the model. See the operator concurrency row under Deferred and monitored. |
 | `upgrade-path-manual-ledger` · Generated-project upgrades | Expire obsolete active predicates in SA488 and SA570 without altering historical IDs; SA571 delivered the effective-pin proof; QST18–QST19 cover the remaining ledger work. |
-| `project-recovery-admission-procedural` · Project recovery admission | Each command keeps its own durable record (D2); the remainder is the shared project recovery record watch. |
+| `project-recovery-admission-procedural` · Project recovery admission | Each command keeps its own durable record (D2); the remainder is accepted under Operating Scale (operator concurrency row). |
 | `privilege-mode-multi-decider` · Privileged database roles | Only the per-site serving recheck remains, as a watch under Deferred and monitored. |
 
 The `restore-source-evidence-unbound` watch stays under Deferred and monitored. A named adjacent
@@ -258,8 +255,8 @@ recorded triggers. Coherence gaps without a demonstrated defect, unverified hist
 source-only package concerns remain verification scope.
 
 Production database or storage risk is bounded by read-only checks, preflight refusal,
-compatible behavior or scratch rehearsals. Archive, schema migration and replay fencing are
-separate proofs; artifact deletion claims and delegation changes need further review before
+compatible behavior or scratch rehearsals. Writer fencing is out of scope under Operating Scale;
+artifact deletion claims and delegation changes need further review before
 production activation.
 
 ### Ownership and merge coordination
@@ -269,7 +266,7 @@ production activation.
   module behavior, conventions and release/CI proof, and since 2026-12-15 Forms and Blog behavior,
   the production image (SA617) and website-migration project apps (SA618). Track 3 owns project
   operation admission, CLI apply and deploy workflow, DR internals after release and the kit shell
-  fragment seam (SA447). Track 4 owns CRM, Billing, Social, Notifications and Analytics behavior.
+  fragment seam. Track 4 owns CRM, Billing, Social, Notifications and Analytics behavior.
 - Before concurrent dispatch, record concrete repo-relative write paths in the task or its Plan,
   including tests, templates, generated inputs, and shared configuration. Treat unproven overlap
   as discovery work until both owners can establish disjoint scopes or add a dependency.
@@ -511,18 +508,20 @@ release file.
   **Progress** (2026-12-17 salvage): checkpoint `6db35c564` on `wt-track2` (30 files, not
   merged; snapshot `refs/salvage/SA618-20261217T2013`); focused suite (157 tests), smoke and
   named PostgreSQL green; task tier red only on the split-facade gate proven identical on
-  `v91`. The post-triage cycle ended without a clean round. Remaining is Tier 2-full: three
-  small writer-mechanics fixes plus whole-delta re-review, in one fresh context.
-  **Closure criteria** (user triage 2026-12-18 under Review convergence: all three kept, one cycle)
-  - A hard-linked donor utility under a symlinked recipient settings directory refuses
-    before identity rewrites it; planned package writes are checked at their pre-rename
-    paths and inodes.
-  - The router copy never deletes the recipient App.tsx before the donor source is
-    safely staged or alias-checked, so a donor App.tsx symlink cannot delete the only copy.
-  - Files only moved by a package rename do not refuse hard-linked donor utilities; only
-    files identity actually writes in place join the write-through inventory.
-  **Review rule:** the re-review blocks only on correctness or safety defects in these three
-  fixes; any new or broader finding becomes a Pending lead, not another cycle.
+  `v91`. The post-triage cycle ended without a clean round. Remaining is Tier 2-full: a
+  whole-delta re-review in one fresh context.
+  **Closure criteria** (user triage 2026-12-18, revised the same day under Operating Scale: all three
+  writer-mechanics criteria dropped). The hard-linked donor utility under a symlinked settings
+  directory, the symlinked donor `App.tsx` and the moved-only-file refusal all need a donor layout
+  no caller produces; the recipient `App.tsx` is regenerable and the donor stays read-only with its
+  `-pre-v<release>` backup, so no only copy is at risk. Remaining: one whole-delta re-review and the
+  task tier (red only on the split-facade gate proven identical on `v91`).
+  **Review rule:** the re-review blocks only on a defect inside Operating Scale with a control
+  failing on the delivered tree; alias, killed-parent, surviving-writer and chained-interruption
+  scenarios are known limits. Any other finding becomes a Pending lead, not another cycle.
+  **Worktree note (2026-12-18):** `wt-track2` holds uncommitted edits after `6db35c564`
+  (`execution.py`, `manual_checks.py`, the project-apps test) from an interrupted attempt at the
+  dropped criteria; the next dispatch inspects them and keeps only what the re-review needs.
   **Resume:** read `git log -1 6db35c564` first. The next delivery reviews
   `60f3a2ef9..HEAD` as one delta, checkpoint included.
 
@@ -544,7 +543,7 @@ release file.
   the honeypot (`_hp_name`) is Forms' only bot check besides the submit throttle, and it misses
   scripts that post straight to the submit API, since leaving the field out passes. Content
   heuristics and third-party CAPTCHAs (Turnstile, hCaptcha) were discarded (user decision
-  2026-12-14); this ticket and SA628 are the chosen checks. **Scope** A new per-form option, off
+  2026-12-14); this ticket is the chosen check (a proof-of-work layer is a watch under Deferred and monitored). **Scope** A new per-form option, off
   by default behind a module setting like `spam_protection_enabled`: the server issues a token
   signed with `django.core.signing` (salted with the form and its organization) that carries its
   issue time; the form schema API (`FormSchemaAPIView`, next to the honeypot marker the serializer
@@ -567,33 +566,6 @@ release file.
   and sends it back; adopting it on those sites is site work recorded at delivery.
   **Dependencies** none. **Gate** Task tier with the forms module suite. why → user decision 2026-12-14
 
-- [ ] **SA628 — Add an optional proof-of-work check to Forms submissions. Tier 2-full, Track 2. Plan first.**
-  After release. **Problem** As SA627: bots that post to the Forms submit API. A proof-of-work
-  check makes each submission cost the sender CPU time, with no third party and no visible
-  challenge. **Slices** (dispatch one at a time):
-  (a) **Plan and decide**: a read-only Adaptive-mini cycle that writes a **Plan** block into this
-  ticket and stops for the user's decision; no code. Present each option plainly with its
-  trade-offs and a recommendation, and settle: (i) the protocol: the open ALTCHA format with its
-  server library as a dependency, or a small in-module SHA-256 challenge; (ii) how a solved
-  challenge is kept from being replayed (a signed expiry alone, or a used-challenge record in the
-  cache) and what happens without a shared cache; (iii) the difficulty and the target solve time on a
-  low-end phone; (iv) how the browser solver ships: a module static script for `form_page.html`
-  and a packaged helper that site-owned frontends (experto-ai-web's and bap-web's Alpine contact
-  forms) call before submitting; (v) accessibility and what a browser without JavaScript sees;
-  (vi) how it combines with SA627's token and the honeypot (independent per-form options, failures
-  stored as spam with the normal success response). A choice the user makes is recorded in the
-  ticket with its date.
-  (b) **Implement** the decided plan, off by default per form.
-  **Files** (starting points) `quickscale_modules/forms/module.yml`,
-  `quickscale_modules/forms/src/quickscale_modules_forms/{models,services,serializers,views}.py`,
-  `quickscale_modules/forms/src/quickscale_modules_forms/templates/quickscale_forms/form_page.html`,
-  a new module static solver script, their tests and the module README.
-  **Acceptance** With the option on, a submission without a valid solved challenge, or with a
-  replayed one, is stored as spam and gets the normal success response; a solved challenge is
-  accepted once. With the option off, behavior is unchanged. Tests cover the server check and the
-  browser solver.
-  **Dependencies** SA627 (same Forms files). **Gate** Task tier with the forms module suite. why → user decision 2026-12-14
-
 #### Roadmap tooling and ticket-ID sweep
 
 Emitted ticket-ID cleanup
@@ -608,68 +580,7 @@ against its integration branch and by inspecting its working tree.
 #### Post-release audit work
 
 - [x] **SA523 — Rehearse exclusive backup maintenance and interrupted cleanup. Tier 2-full, Track 3.**
-- [ ] **SA524 — Enforce exclusive maintenance for prune, pins and restore sources. Tier 2-full, Track 3.**
-  After release. **Ownership** shared lifecycle admission, DR prune, and backup catalog entry
-  points. **Scope and acceptance** Apply SA523’s shared exclusive boundary to retention,
-  pin/unpin and restore-source use. Recheck eligibility and existing pins while holding it; keep
-  ownership until each operation has a known outcome. Refuse overlap and missing or ambiguous
-  ownership. Use the existing failed-delete reconciliation path or stop while its result remains
-  unproved. Verify all supported entry points, including scheduled retention, on a fixture catalog
-  and fake storage. **Decision** D5.
-  **Audit** `backup-prune-races-rollback-pin`. **Dependencies** none.
-  List the supported entry points and their eligibility checks. Document the existing
-  failed-delete recovery command and accepted evidence, or record an explicit refusal when
-  the outcome or recoverable copy count cannot be proven.
-
 - [x] **SA525 — Publish verification reports without losing history. Tier 2-full, Track 3.**
-
-- [ ] **SA445 — Let storage declare its media-handle capability to the DR engine. Tier 2-full, Track 3.**
-  After release. **Files** `quickscale_core/src/quickscale_core/dr_engine/_media_transfer.py`, `quickscale_core/src/quickscale_core/dr_engine/_metadata.py`,
-  `quickscale_core/src/quickscale_core/dr_engine/_sidecar.py`, `quickscale_modules/storage/src/quickscale_modules_storage/apps.py`, `scripts/module_conventions/rules_identity.py`.
-  **Scope and acceptance** Coherence option (a) remainder: storage registers the capability; `dr_engine` stops importing storage by name; drop that rule 37 exception. The detector passes without the storage entry; backups media capture and restore are unchanged.
-  **Dependencies** none. why → coherence `core-module-name-references`, arch `core-holds-module-vocabulary`
-
-- [ ] **SA457 — Let orgs declare its purge tombstone lookup through the registrar. Tier 2-full, Track 3.**
-  After release. **Files** `quickscale_core/src/quickscale_core/dr_engine/_purge_barrier.py`, `quickscale_core/src/quickscale_core/purge_authority.py`,
-  `quickscale_modules/orgs/src/quickscale_modules_orgs/apps.py`, `scripts/module_conventions/rules_identity.py`, `quickscale_core/tests/test_dr_engine_purge_barrier.py`.
-  **Scope and acceptance** Orgs declares its tombstone lookup through `register_purge_history_table`; `_purge_barrier.py` stops probing orgs by name; drop that rule 37 exception. Restore purge-barrier plans are unchanged with orgs enabled and absent.
-  **Dependencies** none. why → coherence `core-module-name-references`
-
-- [ ] **SA446 — Pass the backup connection through the backups DR policy. Tier 2-full, Track 3.**
-  After release. **Scope and acceptance** Backups passes `db_url` and `allow_host_alias` in its DR policy; core stops reading `QS_BACKUPS_DB_URL`, `QS_BACKUPS_SOURCE_DB_URL` and `QS_BACKUPS_ALLOW_DB_HOST_ALIAS` (rules 5/35); operator env names are unchanged; drop those exceptions. **Slices** (A) policy field and the first readers: **Files** `quickscale_modules/backups/src/quickscale_modules_backups/persistence.py`, `quickscale_core/src/quickscale_core/dr_engine/persistence.py`, `quickscale_core/src/quickscale_core/dr_engine/_primitives.py`, `quickscale_core/src/quickscale_core/dr_engine/_connection.py`, `quickscale_core/src/quickscale_core/dr_engine/adapter.py`;
-  (B) remaining readers and the exceptions: `quickscale_core/src/quickscale_core/dr_engine/_cross_database.py`, `quickscale_core/src/quickscale_core/dr_engine/_source_history.py`, `quickscale_core/src/quickscale_core/dr_engine/_lock.py`, `quickscale_core/src/quickscale_core/dr_engine/_restore.py`, `quickscale_modules/backups/src/quickscale_modules_backups/management/commands/quickscale_backups_restore.py`, `scripts/module_conventions/rules_identity.py`.
-  **Dependencies** none (after SA523–SA525 on the restore command). why → coherence `core-module-name-references`
-
-- [ ] **SA447 — Let modules register shell fragments with the kit. Tier 2-full, Track 3.**
-  After release. **Scope and acceptance** Coherence option (a) remainder: modules register shell
-  fragments with the kit; orgs registers the VIEW-AS banner and `_shell.py` stops naming orgs; drop
-  that rule 37 exception. It also folds the `qs_public_config` shell tag (SA616's
-  capability-collected config blocks) into the same fragment registration, retiring its bespoke
-  provider loop; serialize `_shell.py` merges with the SA616 delivery. The banner renders once
-  with orgs and nothing without; the detector passes without the `_shell.py` entry. **Files** `quickscale_ui/src/quickscale_ui/templatetags/_shell.py`,
-  `quickscale_modules/orgs/src/quickscale_modules_orgs/apps.py`, `scripts/module_conventions/rules_identity.py`,
-  `quickscale_ui/tests/test_shell.py`. **Dependencies** SA457 (same orgs `apps.py`); the
-  `rules_identity.py` exception edits merge serialized with SA445 and SA446. why → coherence `core-module-name-references`
-
-- [ ] **QST28 — Preserve backup maintenance state through catalog replacement. Tier 2-full, Track 3. Plan first.**
-  After release. **Problem** Replacing a backup catalog with an older point (an in-place
-  restore) rewinds maintenance state recorded after that point: retired points can return,
-  pins set after the restored point can drop, and committed unpins can resurrect. Start by
-  settling preservation versus refusal: durable preservation needs a schema/evidence change,
-  while refusal semantics would refuse most in-place restores of an older point; neither is
-  chosen yet. **Closure criteria** After an interrupted prune, a cleanup retry and an in-place
-  restore of a later point, the retired point remains ineligible for pin, restore-source
-  admission and retention, and the later point remains recoverable; a refusal instead must
-  unblock once cleanup completes and name a verified alternative route. Rollback pins survive
-  catalog replacement durably: a pin set after the restored point was captured (including the
-  routed restore's own required pin and a pin on a newer point absent from the archive) remains
-  effective after the restore and after an interruption between database replacement and pin
-  replay, and a committed unpin is not resurrected by the archive. **Rehearsals** Interrupted
-  prune → cleanup retry → in-place restore; routed own-pin and absent-from-archive pin;
-  interruption between database replacement and replay. **Facts** `RestoreAttempt` has no field
-  for pin state; routed DR pins the selected snapshot before execute and the adapter restores
-  by file path, so selected-pin identity must come from catalog state. **Rejected** Any-tombstone
-  refusal; in-memory-only pin replay. **Dependencies** none.
 
 ### Track 4 — Embedded module behavior
 
@@ -739,7 +650,7 @@ in generated projects.
 | SA154 | **Track 1.** Tier 1 inventory (property pages are templates): translations, maps, saved searches, profiles, syndication, media, paid placement, cross-links or full-text search only for a concrete consumer; otherwise drop. | SA153 (j) |
 | Template eject | **Track 1.** `quickscale eject <module> <template>` copies a module template into the project and records its version and hash; `quickscale status` reports upstream drift. Before promotion, define the allowed destination and explicit overwrite behavior (extension standardization, option G; Tier 2-full). | a project customizes module templates |
 | Headless theme | **Track 1.** [headless-theme.md](../planning/headless-theme.md) MVP after the design-system release. DRF stays and theme switching is refused permanently (2026-11-11). Assign the story ID when promoted; scheduled only when a real project needs an API-only backend. | design-system release; a concrete consumer |
-| SA478 | **Track 3.** Move core DR state out of `.quickscale/backups/` into a core-owned directory (user decision 2026-11-19, option B). Plan the versioned handoff and choose dual-read or migration for existing lock, journal and record state. Prove mixed-version refusal and rollback, add an adoption step, drop the three rule 37 path-segment exceptions SA474 lists (Tier 2-full). | v0.90 released; with SA446 or the N5 backups rename |
+| SA478 | **Track 3.** Move core DR state out of `.quickscale/backups/` into a core-owned directory (user decision 2026-11-19, option B). Plan the versioned handoff and choose dual-read or migration for existing lock, journal and record state. Prove mixed-version refusal and rollback, add an adoption step, drop the three rule 37 path-segment exceptions SA474 lists (Tier 2-full). | v0.90 released; with the backups-connection slice (former SA446) or the N5 backups rename |
 | SA587 | **Track 3.** Retired SA511b slice B (user decision 2026-11-27): an automated serial Docker/PostgreSQL restart drill (the per-node E2E namespace itself landed in SA511b slice C), the daemon-clock comparison fix and the replacement-claim narrowing recorded as SA511b leads, and any hardening against a competing apply on one project namespace. The unreviewed starting point is `archive/sa511b-b` (`a8aa1685b`); its open findings were SA511b's former closure criteria (10)–(21). Write the threat model and decide the concurrent-apply actor before dispatch (Tier 2-full). | v0.90 released; earlier if concurrent applies on one namespace become supported |
 | SA588 | **Track 4.** SA586 remainder (user decision 2026-11-27), outside SA586's two recorded helper windows: an interrupted FIFO quarantine whose marker is unreadable under an inherited default ACL is recoverable by plain retry or refused before the quarantine is left, with pre-lock inspection read-only; the locked permission recovery restores the original mode of any entry it cannot prove apply-owned, and foreign directory and marker cases keep their permissions (Tier 2-full). Also covers the same-uid replacement windows left after SA586 at the post-check path/name actions in `_generation_stale._marker_matches_at`, `_generation_stale_cleanup._revoke_marker_path`/`_revoke_marker_at`, `_generation_private._unlink_owned`, `_create_private_directory`, `_install_fifo_copy`, and the `.quickscale` merge and empty-target `rmdir` (outside the cooperative lock contract). | —; earlier on a reported unreadable quarantine or a supported host with default ACLs on project directories |
 | SA626 | **Track 1.** Railway CDN for generated projects (raised 2026-12-11), two phases. **Phase 1, exploratory and user-decided (no product code):** enable Railway's per-service CDN caching (`railway cdn enable`, free, honors origin `s-maxage`/`max-age`, never caches `Set-Cookie`, `private`/`no-store` or `Vary: Cookie`) on one migrated site's non-production service and record `x-cache`/`age` for collected static files, the Vite island output under `static/frontend/`, public HTML, logged-in pages and htmx partials. Confirm or refute: WhiteNoise sends `max-age=60` for the Vite output because `production.py.j2` uses `CompressedStaticFilesStorage` and no `WHITENOISE_IMMUTABLE_FILE_TEST` is set; the edge keeps `Vary: HX-Request` apart, or htmx partials are not cacheable; query-string fragmentation and the default purge-HTML-on-deploy are acceptable. Then explain the options plainly and record the user's choice here: (A) operator docs only; (B) A plus a generated immutable-file test for Vite's hashed names; (C) B plus `quickscale deploy railway` enabling the CDN and its purge and HTML modes through the API; (D) Railway Websites as a separate static origin, expected to be rejected (cross-origin CORS and CSP, deploy ordering, a second service). **Phase 2:** deliver the chosen option with a project-contract step for existing projects and enable it on bap-web and experto-ai-web. Acceptance: after a deploy, hashed static files return `x-cache: HIT` with a long `max-age`; logged-in pages, htmx partials and responses that set cookies never return HIT; the CSP is unchanged (Tier 2-fast for phase 1; phase 2 tier set by the decision). | N11 |
@@ -772,15 +683,15 @@ In this naming batch, durable-record changes are limited to the accepted table r
 | Watch item | Track on promotion | Trigger and disposition |
 |---|---|---|
 | Railway Infrastructure as Code (SA596 option C, then A) | 1 | SA596 sets Railway service settings through the public API because Config as Code is deprecated (2027-01-01 cutoff). Trigger: Railway's Python IaC (`.railway/railway.py`) leaves beta (option C, preferred: no Node toolchain), or the TypeScript `.railway/railway.ts` reference (option A) documents restart policy, Dockerfile path and builder, or Railway deprecates the API settings. On promotion: generate the IaC file from the project contract, apply it from `quickscale deploy railway` (`railway config apply`), retire the API path, and cut both migrated sites over. |
-| Module names left in core and kit (coherence `core-module-name-references` option (c) remainder; arch `core-holds-module-vocabulary`) | 3 for SA478 | SA445, SA446, SA447 and SA457 are scheduled. SA478 (Out of scope) rides with SA446 or N5 after its dual-read or migration choice. Rule 37's string-form detector keeps the exception list from growing silently. |
+| Module names left in core and kit (coherence `core-module-name-references` option (c) remainder; arch `core-holds-module-vocabulary`) | 3 for SA478 | Cut from the schedule 2026-12-18 under Operating Scale: the storage media-handle capability, orgs tombstone lookup, backups DR-policy connection and kit shell-fragment registration (former SA445, SA457, SA446, SA447; bodies at `03d529977`) change no behavior for an owner-operated site. Promote on a module author outside the first-party set, the N5 backups rename, MIG, or the earlier trigger each rule 37 exception names (a second media provider, purge consumer or shell-fragment module). SA478 (Out of scope) rides with the backups-connection slice or N5 after its dual-read or migration choice. Rule 37's string-form detector keeps the exception list from growing silently. |
+| Forms proof-of-work check (former SA628; body at `03d529977`) | 2 | Cut 2026-12-18 under Operating Scale. Promote when a site still receives bot submissions with SA627's signed time token on; re-plan from the body (protocol, replay protection, difficulty, solver shipping). |
 | Per-module extension classes (extension standardization, rollout step 4) | 2 | A real project needs to change a module's behavior (auth, billing, storage, orgs, social, crm, blog, listings). Add that module's `<Module>Extension` with only the methods that project needs, following SA405; no speculative methods. |
 | Tenant M2M through-table protection (arch `tenant-m2m-through-unprotected`; SA421 landed) | 2 | MIG re-freeze or the first new tenant M2M. Start with a Tier 2-full inventory and isolated schema/test rehearsal covering CRM's two relations and blog's one. Compare explicit org-scoped through models with RLS against same-org triggers. Prove relation counts and allowed same-org writes before choosing. Stage compatible prep per module. Review the actual conversion separately once MIG's rollback and downstream parity are established. |
 | Preserved-table migration derivation (arch `recovery-lifecycle-protocol-unowned`; formerly `preserved-table-migration-state-hand-coded` option 1) | 3 | MIG planning, or a third dump-excluded table. `register_dump_excluded_table` carries the model, its owning migrations are derived from the migration graph, and one preparer applies one rule; typed restore-attempt outcomes land in the same re-freeze. Acceptance: restore a pre-freeze archive into a post-freeze target. |
-| Writer authority fencing (arch `recovery-lifecycle-protocol-unowned`, tech `dr-advisory-lock-loss-unfenced`) | 3 | Demoted from the schedule on 2026-11-29 (former SA583, SA491, SA584, SA518, SA578; bodies at `5c22f22ab`). Promote on a second web replica, a recorded erasure obligation, a restore incident with a live stale writer, or a real recovery that must clear an unresolved attempt. Then: plan the target-bound writer contract from the guarded restore boundary and `dr_engine/_lock.py`; prove on isolated PostgreSQL that a paused or disconnected archive writer cannot commit after authority transfers; extend the contract to forward migration and replay with the same proof; integrate behind one explicitly selected isolated maintenance path. Activation needs a separate D4 risk decision. |
-| Shared project recovery record (arch `project-recovery-admission-procedural` remainder; SA507 and SA508 delivered each command's durable record) | 3 | D2 reaffirmed 2026-12-13 (user decision). Revisit only on a recovery incident, as a new user decision. Apply, update and removal keep their own durable records and continuation rules under the shared operation lock. |
+| Operator concurrency and interruption hardening (arch `recovery-lifecycle-protocol-unowned`, `project-recovery-admission-procedural`; tech `dr-advisory-lock-loss-unfenced`, `backup-prune-races-rollback-pin`, `restore-retry-cannot-clear-after-unresolved-attempt`) | 3 | Retired 2026-12-18 under [decisions.md § Operating Scale](decisions.md#operating-scale); the four arch and tech findings are accepted as known limits, and `dr-advisory-lock-loss-unfenced` stays a tech-audit watch whose trigger (a purge starting mid-restore) is itself outside the model. Covers writer authority fencing (former SA583, SA491, SA584, SA518, SA578; bodies at `5c22f22ab`), a shared project recovery record (D2 stands), clearing unresolved restore attempts (the M5 runbook keeps deployment blocked and escalates), enforced exclusive prune/pin/restore (former SA524) and maintenance state through catalog replacement (former QST28; both bodies at `03d529977`). Promote only on the Operating Scale revisit trigger, as a user decision; re-plan from those bodies. |
 | Storage-backed snapshot history | 3 | Optional if a concrete deployment needs a shorter recovery window and existing captures do not meet it. First add backward-compatible sidecar metadata and round-trip controls (Tier 2-full). Then validate same-source storage evidence and compare it in an empty-target drill (Tier 2-full). Review provenance, retention and legacy artifacts before relying on that evidence. |
 | Independent per-purge record | 3 | Promote discovery when a real erasure obligation requires protection between captures. Inventory backup-store access, delivery failure policy and retention (Tier 2-full, read-only). Prove idempotent immutable writes and reads against isolated storage (Tier 2-full). Production authority, purge completion and restore cutover require a separate decision with recovery evidence. |
-| Core subject-destruction ledger (arch `recovery-lifecycle-protocol-unowned` option 1) | 3 | A recorded account-erasure obligation, or a second purge consumer (SA457). One core-owned dump-excluded ledger for org purges and account erasure; modules declare tables, subject key and re-apply as data. Lands with MIG so its schema migrates once. Revisit the former SA483 subject-level reporting proposal only if there is a concrete account recovery or erasure obligation. |
+| Core subject-destruction ledger (arch `recovery-lifecycle-protocol-unowned` option 1) | 3 | A recorded account-erasure obligation, or a second purge consumer (former SA457). One core-owned dump-excluded ledger for org purges and account erasure; modules declare tables, subject key and re-apply as data. Lands with MIG so its schema migrates once. Revisit the former SA483 subject-level reporting proposal only if there is a concrete account recovery or erasure obligation. |
 | Operator authority seam (arch `operator-authority-multi-path` option 1) | 2 | A support, agency or client staff requirement (anyone besides the platform owner in `/admin`), or the orgs extension migration. One `operator_scope(actor, org, mode, reason)` for admin, VIEW-AS, non-member superuser pages and `operator_access`, one org-precedence resolver, one audit record per entry. Any delegated role needs an approved replacement for the owner-only check and isolated membership, authority and audit tests. |
 | Durable background work (arch `async-work-has-no-owner` options 1–2) | 3 | A second web replica, an observed lost or duplicated notification, or a second module with deferred external effects. Adopt Django 6 Tasks with the database backend and an optional `db_worker` service; DR operations and notifications enqueue. |
 | Generated-project merge updater (arch `upgrade-path-manual-ledger`) | 1 | A third generated project, or more than 20 manual contract steps in one release after SA488. A `copier update`-style three-way merge for user-owned files that could also replace the `website_migration` port tool. |
@@ -791,12 +702,10 @@ In this naming batch, durable-record changes are limited to the accepted table r
 | Multi-language support in core and kit | 1 | Decided 2026-12-14: a browser-language suggestion banner, no geolocation or automatic redirect. Trigger: carau-web has one tool working in two languages. On promotion: confirm the proposed ownership and scope, then move `hreflang` alternates, the language switcher, the banner and `<html lang>` here, and settle the `Vary: Accept-Language` and kit-text gaps; adopt in experto-ai-web and bap-web after their 0.90 cutovers. Translating listings and blog posts is a separate, undesigned question. Plan: [shared-design-system.md](../planning/shared-design-system.md#multi-language-plan). |
 | Coherence policy questions and companion leads | 1–3 | Escalate the blog missing-org fallback and orgs confirmation policy before changing those user-visible behaviors (Track 2). Revisit contract `minimum` semantics before any historical pin sweep that would change compatibility (Track 1), and template translation scope when a localization consumer exists (Track 1). Validate remaining hand-offs at their owning seam before promotion, including first observed stuck backup dispatch or lost delivery (Tracks 3 and 2), a measured SDK latency breach (Track 2), and a site-owned override preventing the Billing and Forms fixes from reaching the site (the site ports; the procedure's [port and configuration](project_migration_procedure.md#port-and-configuration) edge cases name the masking surfaces). The `http-api-shape` coverage watch stays. |
 | Release artifacts (arch `independently-rebuilt-release-candidates`) | 2 | Every planned slice landed (SA544–SA548, SA577, SA580), but the 0.90.0 TestPyPI upload failed because three projects did not exist there (`5faf619aa` added `make release-tag-check` for it), so the full build-once, TestPyPI-confirmed promotion has not yet run end to end. Close the finding when the v0.91 publication's Phase 7 closeout matches every release file on both indexes; promote to a task if it does not. |
-| Unresolved restore attempts block recovery entries (tech `restore-retry-cannot-clear-after-unresolved-attempt`) | 3 | A real recovery needs to clear an attempt after the writer is proved stopped, or the writer authority fencing watch below is promoted and its isolated proofs land. Until then the M5 runbook keeps deployment blocked and escalates. |
 
 - External volume aliases declared only by a disabled Compose profile are outside the effective model used by `down --volumes`; a managed and external alias sharing a physical name is not protected until that profile is active. (found in SA509)
 - The publish shell scanner treats an escaped-whitespace boundary before a continuation as a comment boundary, and the injected-step continuation tests leave the original smoke step as a second retired invocation, so a synthetic scanner miss is unproven; add that boundary and isolate the injected step when the scanner is next owned. (found in SA544)
 - The apply-intent mismatch diagnostic should distinguish restoring the original intent for an untouched pre-start checkpoint from verifying saved target evidence after startup. (found in SA511b)
-- A hard-killed pytest worker leaves its per-node Docker resources outside the E2E runner's lane-scope cleanup; a rerun in the same lane scope pre-cleans it, and an operator can remove the exact labelled scope with the runner's --cleanup-scope. (found in SA511b)
 - A no-op clear control that reruns the finalizer directly leaves a public retry regression unobserved. (found in SA508)
 - The non-merge status readers split the human-readable ` -> ` rename separator; no QuickScale-produced path uses that spelling. (found in SA508)
 - An absent module paired with a nested `pyproject.toml` target can lose the pin path; the combination is not established as produced by current compensation. (found in SA508)
@@ -852,9 +761,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 - `quickscale apply` run from a recipient folder whose name differs from the project slug generates a nested `<slug>/` project instead of applying in place; the migration relies on the iterate regeneration, and a desired-state change in the recipient needs the project-folder-name path or a supported in-place route. (found in SA396)
 - Hosted CI still duplicates harness suites: `verify.yml` runs `make test-integration-worker-pool` and `make test-ci-local-parallel` in its `test` job, which depends on the separate `check-gate-suites` job. (found in SA609)
 - A relative `scripts/test_e2e.sh` invocation fails before sourcing the lane helpers when `CDPATH` contains the repo root, because the script-directory lookup runs `cd` before `pwd`; the lookup predates SA612 and the retained lock path no longer depends on it. (found in SA612)
-- When an interrupted overlapped `make ci` stage's leader exits first, the cleanup tracks only the leader, so its descendant test processes can outlive the handler and lose their handoff and stage logs; track each stage's process group (`kill -- -PGID`, `pgrep -g`) and add an after-leader-exit control. Deferred by the 2026-12-08 triage. (found in SA615)
 - A paired retry does not record a coverage failure discovered during its replay; the next full stage run records it. (found in SA615)
-- An interrupted paired retry restores the pre-retry record; a concurrent writer during the retry is outside its supported actors. (found in SA615)
 - `scripts/test_e2e_parallel.py::test_memory_guard_can_be_disabled` observed one active E2E lane instead of two under the full `make ci` static aggregate; it passed alone on the task tree and on `v90`. Harden the overlap wait or mark it load-sensitive. (found in SA615)
 - The `sa391b-island-review` contract content check still names the retired SPA entry `frontend/src/main.tsx`; the migrated project resolves module-island dependencies through the surviving `frontend/src/alpine.ts` entry, so `quickscale status` keeps reporting the recorded step. (found in SA396)
 - The failed-Alpine fallback detects a missing Alpine bundle, not a failed boot of a loaded bundle, so a failed boot script leaves the contact form cloaked and the mobile menu inert; a failed bundle load recovers. (found in SA396)
@@ -893,27 +800,18 @@ In this naming batch, durable-record changes are limited to the accepted table r
   from the stations that apply to the donor (app-less, no-history, carried), so it can show
   inapplicable steps or omit identity write targets; the live run still locks and completeness-
   checks before `migrate`. User triage 2026-12-17 deferred this out of SA618's closure. (found in SA618)
-- A rival append that repairs the verification sidecar after capture still leaves the capture
-  marked failed, because `_commit_capture_outcome` keeps the stale verification-upload failure.
-  Fail-safe: it costs one backup point and never yields a false ready or lost history; the fix
-  drops only that obsolete failure when the spliced descriptor is ready, with both-direction race
-  controls. User triage 2026-12-18 deferred this out of SA525's closure. (found in SA525)
-- Restoring an older valid local verification sidecar after a newer remote append overwrites the newer remote history on the next append, because the classifier accepts any readable reports list; recovery must restore the exact current generation. (found in SA525)
-- The backups module integration run reports `_owner_probe.py` at 13% coverage, below the 80% per-file floor, identically on `v91`; its dedicated controls live in the core restore-boundary unit suite, outside the module-scoped coverage measurement. (found in SA525)
 - QST18's module-vintage CHANGELOG entry landed with slice A2 per the dispatch hand-off; do not
   repeat that entry at C4 closeout (distinct delivered behavior still gets its own entry). (found in QST18)
+- Restoring an older valid local verification sidecar after a newer remote append overwrites the newer remote history on the next append, because the classifier accepts any readable reports list; recovery must restore the exact current generation. (found in SA525)
+- The backups module integration run reports `_owner_probe.py` at 13% coverage, below the 80% per-file floor, identically on `v91`; its dedicated controls live in the core restore-boundary unit suite, outside the module-scoped coverage measurement. (found in SA525)
 
-**Additional activation watches.** Promote automated restore fencing only through the writer
-authority fencing watch, with successful archive, migration and replay drills and separate
-production approval. D5 selects exclusive maintenance. Revisit concurrent retention only if a
-concrete operational need arises after SA523–SA524. Keep unattended multi-surface DR retry out of
-scope until a supported retry, a new destination or observed partial progress calls for
-target-bound receipts. Existing scoped commands still report their actual outcome.
+**Additional activation watches.** Automated restore fencing, concurrent retention and
+unattended multi-surface DR retry stay out of scope under Operating Scale (see the operator
+concurrency row above). Existing scoped commands still report their actual outcome.
 
 **Audit-side watches.** The [architecture](../others/arch-audit.md),
 [technical](../others/tech-audit.md) and [coherence](../others/coherence-audit.md) audits retain
-watchlist entries and their promotion triggers. The module-name remainder maps to SA445–SA447,
-SA457 and SA478.
+watchlist entries and their promotion triggers. The module-name remainder is the module-names watch and SA478.
 
 **Coverage limits.** Units not `complete`: arch `operability-cost-and-capacity`,
 `frontend-interaction-a11y` (sampled); tech III, V, VII, X (sampled); coherence modules

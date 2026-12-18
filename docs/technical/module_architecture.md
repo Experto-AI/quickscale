@@ -224,7 +224,7 @@ When the PostgreSQL 18 backups contract requires new image packages or runner
 tooling outside a region, existing generated projects adopt those changes
 manually; fresh generations pick them up from the updated templates.
 
-Engine boundary: §[DR Engine Boundary Contract](decisions.md#disaster-recovery-engine-boundary-contract-f5--m10).
+Engine boundary: §[DR Engine Boundary Contract](decisions-recovery.md#disaster-recovery-engine-boundary-contract-f5--m10).
 
 
 ## Module Manifest Architecture {#module-manifest-architecture}
@@ -286,7 +286,7 @@ Engine boundary: §[DR Engine Boundary Contract](decisions.md#disaster-recovery-
   block generically and names no module (Module Conventions rule 37)
 - ✅ Every shipped `contract_vintage` carries an `sa<NNN>-<slug>` `id`, its identity in the adopted
   legacy-id namespace (module vintages are `module_steps` entries in the release files and keep
-  their legacy ids; project steps are release-keyed under [§ Contract Step Identity](decisions.md#contract-step-identity)):
+  their legacy ids; project steps are release-keyed under [§ Contract Step Identity](decisions-upgrades.md#contract-step-identity)):
   the loader refuses a vintage without one, and the CLI satisfies a
   declared vintage only while the project records its id — adoption is the one mechanism
 - ✅ A generated project's embedded manifest is a historical copy: it is read through an explicit

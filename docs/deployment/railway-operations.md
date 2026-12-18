@@ -407,7 +407,7 @@ read-only check output. A stored attempt detail carries a safe-format marker onl
 wrote it, and the read-only reconciliation report withholds an unmarked or older detail whole.
 The routed CLI accepts only the bridge's marked safe failure and withholds unmarked child output
 whole. Run the report for the safe stage and never paste raw child output into the record. See the
-[DR policy](../technical/decisions.md#backup-artifact-format-f5--m10).
+[DR policy](../technical/decisions-recovery.md#backup-artifact-format-f5--m10).
 
 ### Backup catalog maintenance boundary
 
