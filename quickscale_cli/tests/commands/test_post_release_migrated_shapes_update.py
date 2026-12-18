@@ -31,7 +31,10 @@ import yaml
 from click.testing import CliRunner
 
 from quickscale_core import __version__ as CORE_VERSION
-from quickscale_core.manifest import load_project_contract_vintage
+from quickscale_core.manifest import (
+    load_project_contract_vintage,
+    parse_version_tuple,
+)
 from quickscale_core.project_state_manager import ProjectStateManager
 from quickscale_core.schema.state_schema import StateManager
 from quickscale_core.utils.git_subtree import run_git_subtree_add
@@ -88,18 +91,36 @@ def _git(project: Path, *args: str) -> str:
     ).stdout.strip()
 
 
-def _adopted_baseline_steps() -> list[str]:
-    """Step IDs a migrated baseline project has already adopted."""
-    adopted: list[str] = []
-    for step in load_project_contract_vintage().steps:
-        minimum = str(getattr(step, "minimum", "") or "")
-        if minimum and minimum < "0.91.0":
-            adopted.append(step.id)
+def _adopted_baseline_steps(
+    *,
+    baseline_version: str = _BASELINE_VERSION,
+    modules: tuple[str, ...] = (),
+) -> list[str]:
+    """Step IDs and installed module vintages a migrated baseline has adopted."""
+    declaration = load_project_contract_vintage()
+    cap = parse_version_tuple(baseline_version)
+    adopted = [
+        step.id
+        for step in declaration.steps
+        if parse_version_tuple(step.minimum) <= cap
+    ]
+    installed = set(modules)
+    for vintage in declaration.module_vintages:
+        if (
+            vintage.module in installed
+            and vintage.id
+            and parse_version_tuple(vintage.minimum) <= cap
+            and vintage.id not in adopted
+        ):
+            adopted.append(vintage.id)
     return adopted
 
 
 def _write_split_remote(
-    tmp_path: Path, modules: tuple[str, ...]
+    tmp_path: Path,
+    modules: tuple[str, ...],
+    *,
+    baseline_version: str = _BASELINE_VERSION,
 ) -> tuple[Path, dict[str, str], dict[str, str]]:
     """Create a bare remote with a baseline and a sealed candidate per module."""
     remote = tmp_path / "remote.git"
@@ -116,7 +137,7 @@ def _write_split_remote(
         _git(work, "config", "user.email", "test@example.invalid")
         _git(work, "checkout", "-b", f"splits/{name}-module")
         (work / "module.yml").write_text(
-            f'name: {name}\nversion: "{_BASELINE_VERSION}"\n'
+            f'name: {name}\nversion: "{baseline_version}"\n'
         )
         (work / "pulled.py").write_text(_BASELINE_CONTENT)
         migrations_dir = work / "src" / f"quickscale_modules_{name}" / "migrations"
@@ -127,7 +148,7 @@ def _write_split_remote(
         )
         (work / "pyproject.toml").write_text(
             f'[project]\nname = "quickscale-module-{name}"\n'
-            f'version = "{_BASELINE_VERSION}"\nrequires-python = ">=3.14,<3.15"\n\n'
+            f'version = "{baseline_version}"\nrequires-python = ">=3.14,<3.15"\n\n'
             '[tool.poetry.dependencies]\npython = ">=3.14,<3.15"\n'
             'quickscale-core = {path = "../../quickscale_core"}\n'
         )
@@ -183,6 +204,7 @@ def _write_migrated_fixture(
     remote: Path,
     initials: dict[str, str],
     legacy_analytics: bool = False,
+    baseline_version: str = _BASELINE_VERSION,
 ) -> tuple[Path, dict[str, bytes]]:
     """Create one migrated-baseline project with real subtree module history."""
     project = tmp_path / shape
@@ -194,7 +216,7 @@ def _write_migrated_fixture(
     (project / package / "urls_modules.py").write_text("# managed urls\n")
     (project / "pyproject.toml").write_text(
         '[tool.poetry.dependencies]\npython = "^3.14"\n'
-        f'quickscale-core = ">={_BASELINE_VERSION},<0.91.0"\n'
+        f'quickscale-core = ">={baseline_version},<0.91.0"\n'
     )
     (project / ".gitignore").write_text(".quickscale/*.lock\n")
     (project / "quickscale.yml").write_text(
@@ -235,15 +257,17 @@ def _write_migrated_fixture(
                     "slug": package,
                     "package": package,
                     "theme": "showcase_react",
-                    "project_contract": _BASELINE_VERSION,
-                    "adopted_contract_steps": _adopted_baseline_steps(),
+                    "project_contract": baseline_version,
+                    "adopted_contract_steps": _adopted_baseline_steps(
+                        baseline_version=baseline_version, modules=modules
+                    ),
                     "created_at": "2025-01-01T00:00:00",
                     "last_applied": "2025-01-01T00:00:00",
                 },
                 "modules": {
                     name: {
                         "name": name,
-                        "version": _BASELINE_VERSION,
+                        "version": baseline_version,
                         "commit_sha": "c" * 40,
                         "embedded_at": "2025-01-01T00:00:00",
                         "prefix": f"{_PREFIX}/{name}",

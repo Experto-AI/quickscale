@@ -117,14 +117,14 @@ class ContractVintage:
 
     Every declared vintage carries an ``id`` — the loader refuses a
     shipped vintage without one; a generated project's embedded copy of an
-    older release is the explicit exception — and the step is satisfied
-    only while the project records that id in its
-    ``adopted_contract_steps``.  A project that has not recorded it is
-    behind the module's contract and should follow
-    ``manual_adoption_steps`` before the module is fully supported.
+    older release is the explicit exception — and the CLI credits the step
+    while the project records its release-keyed version key or a legacy id
+    that is unique across the declaration.  A project that has not credited
+    it is behind the module's contract and follows ``manual_adoption_steps``
+    before the module is fully supported.
 
-    ``quickscale status`` compares each installed module's declared step
-    id against the project's recorded ids and surfaces the gap.
+    ``quickscale status`` compares each installed module's declared vintage
+    against the project's recorded tokens and surfaces the gap.
 
     Attributes:
         minimum: The QuickScale release that introduced the contract.
@@ -133,21 +133,21 @@ class ContractVintage:
         manual_adoption_steps: Human-readable list of steps an existing
             project must follow to catch up to the module's current
             contract.  Empty when no specific manual action is required.
-        id: The step's stable identity in the one adopted-step namespace.
-            A declared vintage must carry one: the loader refuses a
-            missing id (only an embedded historical copy may omit the
-            key) and any present id that is not a non-empty string.  The
-            step is satisfied only while the id is recorded in the
-            project's ``adopted_contract_steps``.
+        id: The step's legacy id in the adopted-step namespace.  A declared
+            vintage must carry one: the loader refuses a missing id (only an
+            embedded historical copy may omit the key) and any present id
+            that is not a non-empty string.  A reader credits the step by
+            its release-keyed version key or by this id when the id is
+            unique across the declaration.
         module: The module that declares this vintage, set only on the
             module entries the project-contract loader exposes from a
             split release file.  A manifest's own parsed vintage leaves
             it ``None``: the manifest is its own module context.
         version_key: The version-keyed identity
             ``<release>/<module>/<id>`` the loader derives for an
-            exposed module entry.  Empty on a manifest-parsed vintage,
-            whose legacy ``id`` remains its only identity until slice
-            C records version keys.
+            exposed module entry.  Empty on a manifest-parsed vintage;
+            readers derive it from the manifest's module context and
+            release.
     """
 
     minimum: str
@@ -369,8 +369,10 @@ class ProjectContractStep:
         version_key: The version-keyed identity ``<release>/<id>`` the
             loader derives from the step's release (its ``minimum``, which
             the split layout also requires to equal its file's release).
-            Empty only on a directly constructed step; ``id`` stays the
-            legacy identity every current reader records and compares.
+            Empty only on a directly constructed step.  Readers credit the
+            step by this version key or by its legacy ``id`` when that id
+            is unique across the declaration; displayed ids stay the legacy
+            names, while writers record the legacy id.
     """
 
     id: str

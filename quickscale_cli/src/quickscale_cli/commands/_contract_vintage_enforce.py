@@ -34,13 +34,19 @@ from quickscale_cli.commands._contract_vintage_support import (
     _print_behind_steps,
     _print_below_direct_upgrade_floor,
     _raise_adopted_check_failures,
-    active_contract_steps,
+    adoption_floor_window_steps,
     check_contract_vintage,
     lock_absent_by_skip,
     direct_upgrade_floor_below,
     load_declared_project_steps,
     load_direct_upgrade_floor,
     load_shipped_contract_manifests,
+)
+from quickscale_cli.commands._contract_vintage_tokens import (
+    ContractTokenCredit,
+    contract_token_credit,
+    credited_step_ids,
+    declared_module_vintage_entries,
 )
 
 
@@ -50,16 +56,23 @@ def _recorded_step_failures(
     *,
     package_proof: bool,
     steps: Sequence[ProjectContractStep],
+    declaration_steps: Sequence[ProjectContractStep] | None = None,
+    module_vintages: Sequence[tuple[str, ContractVintage]] = (),
 ) -> tuple[ContentCheckResult, ...]:
     """Return recorded steps of one kind whose current check no longer verifies.
 
-    *steps* are the caller's active steps (the facade resolves them
-    through its own declaration seams); recorded ids are reported, never
-    removed.
+    *steps* are the caller's active steps; *declaration_steps* is its full
+    declaration for unique-alias qualification; recorded ids are reported,
+    never removed.
     """
     if state is None:
         return ()
-    adopted = state.project.adopted_contract_steps or ()
+    credit = contract_token_credit(
+        state.project.adopted_contract_steps,
+        tuple(declaration_steps) if declaration_steps is not None else tuple(steps),
+        module_vintages,
+    )
+    adopted = credited_step_ids(steps, credit)
     if package_proof:
         return _recorded_package_proof_failures(
             steps, project_path, adopted_steps=adopted
@@ -130,7 +143,7 @@ def enforce_contract_vintage(
     if state is None:
         return
 
-    declared_steps = (
+    full_steps = (
         tuple(project_steps)
         if project_steps is not None
         else load_declared_project_steps()
@@ -151,18 +164,28 @@ def enforce_contract_vintage(
             operation,
         )
         raise click.Abort()
-    declared_steps = active_contract_steps(
-        declared_steps, state.project.project_contract, resolved_floor
+    declared_steps = adoption_floor_window_steps(full_steps, state, resolved_floor)
+    declared_vintages = declared_module_vintage_entries(manifests, requirements)
+    credit: ContractTokenCredit = contract_token_credit(
+        state.project.adopted_contract_steps,
+        full_steps,
+        tuple(declared_vintages.items()),
     )
+    resolved_adopted = credited_step_ids(declared_steps, credit)
     diagnostics = check_contract_vintage(
         state.project.project_contract,
         manifests,
         requirements=requirements,
-        project_steps=declared_steps,
+        project_steps=full_steps,
         adopted_steps=state.project.adopted_contract_steps,
         direct_upgrade_floor=resolved_floor,
     )
-    steps_behind = cast(list[dict[str, object]], diagnostics["project_steps_behind"])
+    allowed_step_ids = {step.id for step in declared_steps}
+    steps_behind = [
+        entry
+        for entry in cast(list[dict[str, object]], diagnostics["project_steps_behind"])
+        if entry.get("id") in allowed_step_ids
+    ]
     consumers_behind = cast(list[dict[str, object]], diagnostics["modules_behind"])
     steps_behind = _filter_mechanical_steps(
         steps_behind, allow_mechanical_steps, applied_mechanical_classes
@@ -187,6 +210,7 @@ def enforce_contract_vintage(
         writes_managed_files=writes_managed_files,
         records_verified_steps=records_verified_steps,
         pending_dependencies=pending_dependencies,
+        credit=credit,
     )
     _raise_adopted_check_failures(
         state,
@@ -196,6 +220,7 @@ def enforce_contract_vintage(
         confirming=confirming,
         acknowledged=acknowledged,
         writes_managed_files=writes_managed_files,
+        credit=credit,
     )
     if not steps_behind and not consumers_behind:
         if (
@@ -210,7 +235,7 @@ def enforce_contract_vintage(
             package_failures = _recorded_package_proof_failures(
                 declared_steps,
                 project_path,
-                adopted_steps=state.project.adopted_contract_steps or (),
+                adopted_steps=resolved_adopted,
             )
             if package_failures and (confirming or not acknowledged):
                 raise click.ClickException(

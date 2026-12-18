@@ -186,10 +186,15 @@ the canonical splits have advanced past it (see the
 [migration-procedure route](../technical/project_migration_procedure.md#2-choose-the-route)),
 then deploy directly. No flag on this release — plain, `--acknowledge-contract-vintage`, or
 `--confirm-contract-adoption` — bypasses the floor; confirmed adoption applies at or after
-the floor. An unknown legacy project stops and names each outstanding step with its minimum and
-manual adoption steps (for the runtime-role contract those surfaces are `predeploy.sh`,
-`start.sh`, `settings/production.py`, `settings/local.py`, `settings/base.py`, `db/init.sql`,
-`.env.example`, `docker-compose.yml`, `Dockerfile`, and `OPERATIONS.md`); a project at or after
+the floor. An absent `project_contract` whose stored `contract_version` has completed the floor
+window's declared vintage uses that floor window for shared enforcement and witness admission
+and writes no state when a retry records no new token, while read-only diagnostics such as
+`quickscale status` keep the all-steps window. An absent `project_contract` without that
+completion scalar keeps the all-steps window: it stops with each outstanding step named (with
+its minimum and manual adoption steps; for the runtime-role contract those surfaces are
+`predeploy.sh`, `start.sh`, `settings/production.py`, `settings/local.py`,
+`settings/base.py`, `db/init.sql`, `.env.example`, `docker-compose.yml`, `Dockerfile`, and
+`OPERATIONS.md`) when obligations remain, and otherwise proceeds; a project at or after
 the floor with steps outstanding gets the specific gaps the CLI prints for the steps it
 misses — follow those printed gaps rather than any fixed list. For an existing
 local database, run the role/grant SQL from `OPERATIONS.md` with `<password>` set to the password in

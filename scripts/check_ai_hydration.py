@@ -48,11 +48,12 @@ ROOT_AGENT_BUDGET = 48_000
 #: A whole-file include above this size needs a written reason in LARGE_INCLUDE_REASONS.
 LARGE_INCLUDE_BYTES = 20 * 1024
 
+#: The sections the Adaptive agents hydrate: the root agent's four plus the reviewer's
+#: ``change-review``. ``plan`` (requested only on demand), ``external-research`` and
+#: ``plan-review`` have no section in the rules files.
 ROLES = (
     "adaptive",
-    "plan",
     "codebase-discovery",
-    "external-research",
     "implement",
     "quality-gate",
     "change-review",
@@ -61,7 +62,7 @@ ROLES = (
 #: Whole-file includes over LARGE_INCLUDE_BYTES that were accepted, with the reason.
 LARGE_INCLUDE_REASONS = {
     "docs/technical/generated_project_structure.md": (
-        "authoritative generated-project layout; discovery, implement and plan cannot "
+        "authoritative generated-project layout; discovery and implement cannot "
         "place files without it"
     ),
 }
@@ -69,9 +70,7 @@ LARGE_INCLUDE_REASONS = {
 #: Facts each role must still receive after any trimming (substring of the hydration).
 ROLE_MARKERS = {
     "adaptive": ("Authority Order", "make check-change", "make check-task"),
-    "plan": ("Authority Order", "Generated Project Structure"),
     "codebase-discovery": ("Generated Project Structure", "Repository Layout"),
-    "external-research": ("Authority Order",),
     "implement": ("make check-change", "Generated Project Structure", "Repository Layout"),
     "quality-gate": ("make check-change", "make check-task", "make check-release"),
     "change-review": ("Authority Order",),

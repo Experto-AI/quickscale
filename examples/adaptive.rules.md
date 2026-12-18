@@ -12,13 +12,7 @@ merge_strategy: append
 # Adaptive
 [include](#shared)
 
-# Plan
-[include](#shared)
-
 # Codebase Discovery
-[include](#shared)
-
-# External Research
 [include](#shared)
 
 # Implement

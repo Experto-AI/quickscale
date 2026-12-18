@@ -7,18 +7,20 @@ document, and the rules for changing that. Technical facts are owned by the docu
 QuickScale is a target repo for Adaptive, the multi-agent coding pipeline in the sibling
 `../adaptive` repo, which documents the agents and their task-size tiers. The wiring here:
 `adaptive.yml` declares the domains, and each directory's `adaptive.rules.md` holds one section
-per agent role. The adaptive MCP server cascades these files from the root down, extracts the
-role's section, and resolves `[include]`s.
+per pipeline role. The agents hydrate five of them: the root agent requests `adaptive`,
+`codebase-discovery`, `implement` and `quality-gate`; the scout `codebase-discovery`; the
+reviewer `change-review` and `quality-gate`. The root agent adds `plan` only when a prompt asks
+for a breakdown, and no agent requests `external-research` or `plan-review`, so the rules files
+carry none of those three sections. The adaptive MCP server cascades these files from the root
+down, extracts the role's section, and resolves `[include]`s.
 
 ## Role inputs
 
 | Role | `[include]`d (inlined, counted in metrics) | Must-have facts |
 |---|---|---|
 | `adaptive` | baseline: [ai_context.md](ai_context.md) + `adaptive.intake.yml` | authority order, conflict policy, workflow and stack baseline, validation entrypoints, generated-project ownership |
-| `plan` | baseline + [generated_project_structure.md](generated_project_structure.md), [repository_layout.md](repository_layout.md), [contrib/plan.md](../contrib/plan.md), [contrib/rules.md](../contrib/rules.md) | baseline + structure authority, scope discipline, validation planning |
 | `codebase-discovery` | baseline + both structure docs | baseline + structure authority, generated-vs-maintainer boundary |
-| `external-research` | baseline only | baseline only |
-| `implement` | baseline + both structure docs + [contrib/code.md](../contrib/code.md), [contrib/rules.md](../contrib/rules.md) | baseline + structure authority, implementation guardrails, `make`/pytest entrypoints |
+| `implement` | baseline + both structure docs + [contrib/code.md](../contrib/code.md), [contrib/rules.md](../contrib/rules.md); *pointer, not inlined*: [contrib/plan.md](../contrib/plan.md) | baseline + structure authority, implementation guardrails, `make`/pytest entrypoints; the planning checklist is opened for a multi-file or staged task |
 | `quality-gate` | baseline + [contrib/rules.md](../contrib/rules.md); *pointers (`Read on demand`), not inlined*: [validation_policy.md](validation_policy.md) (57 KB at last measure), [contrib/testing.md](../contrib/testing.md), [contrib/debug.md](../contrib/debug.md) | baseline (tier table, scoping, `make retry`) + rules; policy, test-placement and debug detail are opened by section when a gate question needs them |
 | `change-review` | baseline + [contrib/review.md](../contrib/review.md), [contrib/rules.md](../contrib/rules.md) | baseline + evidence standards, scope protection, regression review |
 
@@ -39,18 +41,18 @@ by `scripts/test_check_ai_hydration.py`:
 | one role, `get_hydrated_context(dirs=["."], sections=[role])` | 48,000 chars |
 | the root agent's one request (`adaptive`, `codebase-discovery`, `implement`, `quality-gate`) | 48,000 chars |
 
-Measured with `adaptive context -d . -s <role>`, before and after the quality-gate demotion and the
-`adaptive.intake.yml` comment trim (the delta this file's rules require):
+Measured with `adaptive context -d . -s <role>`, before and after the removal of the unrequested
+`plan` and `external-research` sections, which moved `contrib/plan.md` to an `implement` pointer
+(the delta this file's rules require):
 
 | Role | Before (chars / lines) | After (chars / lines) |
 |---|---|---|
-| `adaptive` | 6,486 / 144 | 5,443 / 126 |
-| `external-research` | 6,495 / 144 | 5,452 / 126 |
-| `plan` | 44,112 / 686 | 43,069 / 668 |
-| `codebase-discovery` | 35,187 / 571 | 34,144 / 553 |
-| `implement` | 42,665 / 658 | 41,622 / 640 |
-| `quality-gate` | 81,082 / 1,141 | 12,572 / 195 |
-| `change-review` | 15,074 / 252 | 14,031 / 234 |
+| `adaptive` | 5,443 / 126 | 5,443 / 126 |
+| `codebase-discovery` | 34,431 / 553 | 34,431 / 553 |
+| `implement` | 42,173 / 641 | 42,353 / 642 |
+| `quality-gate` | 12,829 / 196 | 12,829 / 196 |
+| `change-review` | 14,498 / 238 | 14,498 / 238 |
+| root agent request (four sections) | 43,218 / 656 | 43,398 / 657 |
 
 A repeated include in later sections of one call renders as `[already included above in this
 hydration: <target>]` (adaptive MCP server), so the combined request counts each file once.
@@ -82,6 +84,6 @@ retiring one. Day-to-day it runs as `scripts/test_check_ai_hydration.py`, collec
 - `[include]` is used only for a file the role cannot work without. Supplementary context is a pointer (`Read on demand`), never an include.
 - Human-first documents (README.md, START_HERE.md, contrib/contributing.md) are never included.
 - A change to any `adaptive.rules.md` or to `ai_context.md` updates the table above in the same change. It also states the hydrated line and size delta for every affected role, measured with the adaptive MCP `get_hydrated_context`.
-- A new whole-file include over 20 KB requires a written reason why a narrower file is not enough, recorded in `LARGE_INCLUDE_REASONS` in `scripts/check_ai_hydration.py` (the test fails without it). `generated_project_structure.md` (23 KB) is the one accepted: discovery, implement and plan cannot place files without the generated-project layout.
+- A new whole-file include over 20 KB requires a written reason why a narrower file is not enough, recorded in `LARGE_INCLUDE_REASONS` in `scripts/check_ai_hydration.py` (the test fails without it). `generated_project_structure.md` (23 KB) is the one accepted: discovery and implement cannot place files without the generated-project layout.
 - A regression in one role is fixed in that role's block. The shared baseline is never widened to fix a single role.
 - An edit to the include graph keeps every role's must-have facts, and a role's hydration MUST stay within the budget above.

@@ -235,10 +235,14 @@ it.
 apply`, or `quickscale deploy railway` can combine current code with generated files, QuickScale
 compares the adopted contract steps recorded in `.quickscale/state.yml` with the current
 generated-project declaration and each installed module's declared step id. An unknown legacy
-project stops before mutation and names each outstanding generated-project step and
-each incompatible module or command, with its minimum and manual adoption steps; a project
-recorded at a known version below the direct-upgrade floor stops with the intermediate-path
-instruction below instead. Fresh projects
+project (no recorded `project_contract`) uses the all-steps window unless its stored
+`contract_version` has completed the floor window's declared vintage; then actionable checks use
+that floor window while read-only diagnostics such as `quickscale status` keep the all-steps
+window (see **Direct-upgrade floor** below). A command stops before mutation only for
+outstanding actionable obligations, naming each outstanding generated-project step and each
+incompatible module or command, with its minimum and manual adoption steps; a project recorded
+at a known version below the direct-upgrade floor stops with the intermediate-path instruction
+below instead. Fresh projects
 without state keep the normal generation flow. A step classified `managed` or `region` does not
 stop `quickscale apply` or `quickscale update`: the command rewrites that managed file or
 marker-paired region and records the step itself. A `package` step does not stop a command whose
@@ -269,10 +273,11 @@ proof those edits were adopted; follow the combined sequence in the
 
 **First module installs.** A module absent from the modules recorded in `.quickscale/state.yml`
 is current by construction when `quickscale apply` installs it: apply records its module
-`contract_vintage` step id in state at install, with no adoption flag — including when a
+`contract_vintage` legacy step id in state at install, with no adoption flag — including when a
 completed embed checkpoint from an interrupted first install proves the pending operation
-embedded it. A module already recorded in state whose step id is unrecorded still blocks a
-plain run, and the refusal names the missing step id and the release that introduced it.
+embedded it. A module already recorded in state whose vintage has no recorded credit token
+blocks a plain run, and the refusal names the missing legacy step id and the release that
+introduced it; a recorded release-keyed version key or unique legacy alias credits it.
 Adding a module with `quickscale plan --add` lists each pulled-in required module with the
 module that requires it.
 
@@ -316,16 +321,30 @@ readable in state, but they no longer appear behind, block a run, pend for recor
 re-verify after adoption, so a superseded check can neither authorize a stale implementation nor
 raise false drift. A replacement step carries a new id and a behavior witness, so a stale
 implementation or comment cannot satisfy it. Active steps declared at `0.90.0` or later stay
-active, and a missing one still rejects the run. Module `contract_vintage` steps keep their own
-id-based enforcement, and the website-migration donor window keeps its existing policy.
+active, and a missing one still rejects the run. Module `contract_vintage` steps are credited by
+their release-keyed version key or a unique legacy id, and the website-migration donor window
+keeps its existing policy.
 
 `quickscale apply` and `quickscale update` record the steps they can prove in the same run —
 the verified manual steps, any package step the effective lockstep pin state proves, and the
 managed/region steps the command wrote — and record `informational` steps without proof:
 that recording acknowledges the guidance and proves no user-owned edit its adoption steps
 name. The plain run advances
-`project_contract` when every active project step is recorded (at or after the floor, the
-retired pre-floor steps are not required for advancement). `quickscale deploy railway
+`project_contract` when every active project step is recorded and the state carries no covering
+`contract_version` (a legacy ledger; at or after the floor, the retired pre-floor steps are not
+required for advancement). A state with no recorded `project_contract` whose stored
+`contract_version` has completed the floor window's declared vintage keeps
+`project_contract` unset; the adoption recorder writes no state when a retry records no new
+token, although a full `quickscale apply` run may still publish managed-file hashes. Pending,
+shared enforcement, apply's post-write content gate and deploy's witness admission use that
+floor window, while read-only diagnostics such as `quickscale status` keep listing the
+all-steps window. A known `project_contract` below the direct-upgrade floor still refuses; a
+known value at or after the floor uses the floor window. When `project_contract` is unknown and
+the stored `contract_version` does not yet cover that vintage, the run uses the all-steps
+window: it records every individually proven step, leaves `project_contract` unset while any
+required obligation remains outstanding, mints no module vintage while the completion scalar
+does not cover the floor window, and reports those outstanding steps; once the full window
+completes, it advances `project_contract` like a legacy ledger. `quickscale deploy railway
 --confirm-contract-adoption` records the verified manual steps, the informational steps, and
 any package step the effective pin state proves; deploy
 writes no managed file or region, so those steps stay outstanding for the next apply or update.
@@ -512,7 +531,9 @@ and renders nothing.
    version (`git diff <commit-before-update> -- modules/<name>/` shows what changed) and port
    relevant changes, or delete your copy to take the module's current template. A copy without
    the mark only means Git could not prove the module changed, so compare it when in doubt.
-4. Check `quickscale status` for contract-vintage warnings and follow any adoption steps it names.
+4. Check `quickscale status` for contract-vintage warnings; distinguish diagnostic-only
+   retired-witness warnings from actionable adoption steps, and complete the actionable steps it
+   names.
 
 ### 4.3) Plan/Apply Commands
 

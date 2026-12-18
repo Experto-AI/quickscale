@@ -11,21 +11,26 @@
 # live in the release files as project steps. Each step's `order` is its global loaded
 # position across the release files.
 #
-# Each step's `id` is recorded in `.quickscale/state.yml`
-# (`project.adopted_contract_steps`) when a project is generated, when
-# `apply`/`update` prove the step, or when the operator confirms adoption. A
-# manual step cannot pass on a shared package version alone; `minimum`
-# documents the QuickScale version that introduced the contract. `apply` and
-# `update` record an `informational` step and a `manual` step whose declared
-# check passes with no flag, write and record the `managed`/`region` classes
-# themselves, and record a `package` step whose installed pin proves it. A
-# manual check that still fails blocks a plain run and names its step;
-# `--confirm-contract-adoption` may proceed for one invocation while recording
-# only the steps whose check passes and naming each failing file. `deploy
-# railway` does not regenerate the project, so it refuses while any step id is
-# missing unless the confirmation records the verified steps. Confirming
-# adoption advances the declared minimum only when every project step and
-# module vintage is recorded. A changed contract gets a new step id.
+# Current writers record each step's legacy `id` in `.quickscale/state.yml`
+# (`project.adopted_contract_steps`); readers credit a recorded token that is
+# the obligation's release-keyed version key or a legacy id unique across the
+# declaration. `apply` and `update` record an `informational` step and a
+# `manual` step whose declared check passes with no flag, write and record the
+# `managed`/`region` classes themselves, and record a `package` step whose
+# installed pin proves it. A manual check that still fails blocks a plain run
+# and names its step; `--confirm-contract-adoption` may proceed for one
+# invocation while recording only the steps whose check passes and naming each
+# failing file. `deploy railway` does not regenerate the project, so it refuses
+# while any applicable obligation is uncredited unless the confirmation records
+# the verified steps. `project_contract` remains the independent direct-upgrade
+# floor marker; the optional `contract_version` is the completion scalar.
+# Confirming adoption advances `project_contract` only when every applicable
+# project step is credited; confirming also records installed modules'
+# uncredited vintage ids when all project steps verify, except that a present
+# `contract_version` which does not cover the declared vintage prevents that
+# minting. Readers credit a recorded module vintage by its release-keyed
+# version key or unique legacy id; minting a first token is the separate
+# confirmation path above. A changed contract gets a new step id.
 #
 # `scripts/check_project_contract_vintage.py` fails when a commit changes a
 # template the generator emits into a generated project, a generator change
@@ -152,8 +157,9 @@
 # authorize a stale implementation nor raise false drift. Their entries
 # stay declared in `data/contract_steps/` and recorded ids stay readable, so historical
 # evidence is preserved; retirement changes applicability, never an id
-# or a step body. Module `contract_vintage` steps keep their own
-# id-based enforcement and are not governed by this floor.
+# or a step body. Module `contract_vintage` steps are credited by their
+# release-keyed version key or a unique legacy id and are not governed by
+# this floor.
 # A replacement step can name the earlier ids it replaces in its
 # `supersedes` list.  At or after the floor, a superseded step drops out
 # of the active window with the same effect: it is no longer behind,

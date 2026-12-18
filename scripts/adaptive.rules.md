@@ -13,19 +13,13 @@ merge_strategy: append
 # Adaptive
 [include](#shared)
 
-# Plan
-[include](#shared)
-- Check whether an existing make target or script already covers the need before designing a new one. See `scripts/README.md` for the full command map.
-
 # Codebase Discovery
-[include](#shared)
-
-# External Research
 [include](#shared)
 
 # Implement
 [include](#shared)
 - New automation belongs in the Makefile first. Add a script only when the logic is too complex for a make target.
+- Check whether an existing make target or script already covers the need before designing a new one. See `scripts/README.md` for the full command map.
 
 # Quality Gate
 [include](#shared)
