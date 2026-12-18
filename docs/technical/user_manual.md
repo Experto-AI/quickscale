@@ -358,12 +358,13 @@ that restores the effective state satisfies the proof again. A step that changes
 project-owned file (CI,
 tests, docs, or a lockfile) can never be classified `package`: the pin proves a version, not those
 files, so it is `informational` when it changes no runtime behavior and `manual` with a check
-when it changes runtime behavior in those files — apart from a declared `informational`
-guidance step whose behavior arrives with an embedded-module update and whose user-owned
-adoption edits no check verifies. Every new `manual` step also states its reason — which user-owned target must change
+when it changes runtime behavior in those files — apart from the declared 0.91.0
+`posthog-personless-anonymous-captures` guidance step, whose behavior arrives with an
+embedded-module update and whose user-owned adoption edits no check verifies. Every new `manual` step also states its reason — which user-owned target must change
 and why the installed pin alone cannot prove it — in its title and adoption steps; the loader
 refuses a `manual` step without a verifiable check and a non-empty adoption-step list. An
-`informational` step carries adoption guidance for behavior delivered by an embedded-module
+named 0.91.0 step is an `informational` guidance exception, not a change to the normal
+authoring rule: it carries adoption guidance for behavior delivered by an embedded-module
 update together with user-owned edits; no check verifies those edits, and its recorded id
 proves acknowledgement only.
 

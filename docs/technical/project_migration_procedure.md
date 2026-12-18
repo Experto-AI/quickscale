@@ -67,8 +67,10 @@ migration's own record (revisions, commands, results) lives in its git history, 
 
 Run [Phase 0](#phase-0--intake) first, then take the first match:
 
-1. **Maintenance**: the donor is already on the previous release and only module code or the
-   module set changes. Follow the [Maintenance route](#maintenance-route). No recipient, no swap.
+1. **Maintenance**: the donor is already on the previous release and only module code, the
+   module set, or in-place PostHog adoption (an SDK refresh and the analytics cutover
+   guidance, including a zero-module project with no module to add) changes. Follow the
+   [Maintenance route](#maintenance-route). No recipient, no swap.
 2. **Tool**: the donor's generator version is inside the source window
    (`quickscale_devtools/src/quickscale_devtools/website_migration/source_versions.py`: the
    running release and the two preceding minors) **and** the preflight accepts it. Run
@@ -793,7 +795,8 @@ Phase 7 — Close
     sites: the `.dockerignore` removal-recovery exclusion); embedded-module
     targets verify after the pull
 [ ] Frontend bundle rebuilt and every edit above committed from a clean tree
-[ ] One command for this project: quickscale update (no module being added) /
+[ ] One command for this project: quickscale update (no module being added; modules
+    already embedded) /
     plain quickscale apply (new module after older embeds are updated, or no
     embedded modules with lockstep proof current — records the SDK refresh
     without adding one; see step 1)
