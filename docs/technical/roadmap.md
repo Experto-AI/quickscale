@@ -193,11 +193,13 @@ publication. Upstream-only improvements that do not affect those operations go a
 
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
-| SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 2 | — | Optional |
+| SA554 | Keep enhanced Blog taxonomy navigation and its metadata in sync | 3 | — | Optional |
 | SA576 | Apply Forms public metadata through the packaged hook | 2 | — | Optional |
 | SA627 | Add an optional signed time token to Forms submissions | 2 | — | Optional |
 | QST18 | Key contract steps by release version | 1 | — | Optional |
 | QST19 | Replace the history-walking vintage gate with diff checks | 1 | QST18 | Optional |
+| QST29 | Plan a three-way merge updater for site-owned files | 1 | QST19 | Optional |
+| QST30 | Declare Railway service settings as Python infrastructure as code | 4 | — | Optional |
 
 A dash means the task consumes no other open task. Table order adds no edges. No track delivers in the main checkout. Track N uses
 `../quickscale-wt-trackN`. Integrate all work into `v91`. The readiness tool reports the written queue head and its open dependencies.
@@ -214,33 +216,33 @@ a join and reads the merged files.
 
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
-| 2 | — | — | SA554 → SA576 → SA627 |
-| 1 | — | — | QST18 → QST19 |
-| 3 | — | — | — |
-| 4 | — | — | — |
+| 2 | — | — | SA576 → SA627 |
+| 1 | — | — | QST18 → QST19 → QST29 |
+| 3 | — | — | SA554 |
+| 4 | — | — | QST30 |
 
 ```text
          Before migration                Before publication     After release
-Track 2: — ► — ► SA554 → SA576 … SA627
-Track 1: — ► — ► QST18 → QST19
-Track 3: — ► — ► —
-Track 4: — ► — ► —
-Next ready work: QST18 (Track 1), SA554 (Track 2)
+Track 2: — ► — ► SA576 → SA627
+Track 1: — ► — ► QST18 → QST19 … QST29
+Track 3: — ► — ► SA554
+Track 4: — ► — ► QST30
+Next ready work: QST18 (Track 1), SA576 (Track 2), SA554 (Track 3), QST30 (Track 4)
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 2 | SA554 | yes: no open dependency | yes: no open dependency | task tier | after a clean review, serialized queue | — |
+| 2 | SA576 | yes: no open dependency | yes: no open dependency | task tier | after a clean review, serialized queue | — |
 | 1 | QST18 | yes: no open dependency | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
-| 3 | — | no queued work | — | — | — | — |
-| 4 | — | no queued work | — | — | — | — |
+| 3 | SA554 | yes: no open dependency | yes: no open dependency | task tier | after a clean review, serialized queue | — |
+| 4 | QST30 | yes: no open dependency | yes: no open dependency | task tier + generated-project lane | after a clean review, serialized queue | — |
 
 ### Audit integration and sizing
 
 | Architecture finding | Root change and delivery boundary |
 |---|---|
 | `recovery-lifecycle-protocol-unowned` · Recovery lifecycle | Accepted 2026-12-18 under Operating Scale: stale writers are outside the model. See the operator concurrency row under Deferred and monitored. |
-| `upgrade-path-manual-ledger` · Generated-project upgrades | QST18–QST19 cover the remaining ledger work; the merge updater is a watch. |
+| `upgrade-path-manual-ledger` · Generated-project upgrades | QST18–QST19 cover the remaining ledger work; QST29 plans the merge updater. |
 | `project-recovery-admission-procedural` · Project recovery admission | Each command keeps its own durable record (D2); the remainder is accepted under Operating Scale (operator concurrency row). |
 | `privilege-mode-multi-decider` · Privileged database roles | Only the per-site serving recheck remains, as a watch under Deferred and monitored. |
 
@@ -264,6 +266,8 @@ production activation.
   the production image and website-migration project apps. Track 3 owns project
   operation admission, CLI apply and deploy workflow, DR internals after release and the kit shell
   fragment seam. Track 4 owns CRM, Billing, Social, Notifications and Analytics behavior.
+  Since 2026-12-18 Track 3 delivers SA554 (Blog) and Track 4 delivers QST30 (Railway service
+  settings) to run them in parallel.
 - Before concurrent dispatch, record concrete repo-relative write paths in the task or its Plan,
   including tests, templates, generated inputs, and shared configuration. Treat unproven overlap
   as discovery work until both owners can establish disjoint scopes or add a dependency.
@@ -418,15 +422,22 @@ by walking git history; released step files are append-only. Recorded in
   why → the per-commit history walk ran for hours on 0.89..0.90 and was removed from hosted CI
   for the 0.90.0 release
 
+- [ ] **QST29 — Plan a three-way merge updater for site-owned files. Tier 2-full, Track 1. Plan first.**
+  After release. **Problem** A QuickScale change to a file the site owns (settings, Dockerfile,
+  launchers, starter pages) ships as a manual contract step the operator applies by hand; the
+  0.91.0 release file holds 41, and carau-web is a third generated project (both watch triggers
+  fired). **Scope** The read-only planning cycle only: measure how many 0.91.0 manual steps a
+  three-way merge (base template, new template, site copy) would have applied cleanly on bap-web,
+  experto-ai-web and carau-web; choose where each file's base template version is recorded;
+  choose `copier update` or an own merge; decide whether it replaces the `website_migration`
+  port tool; set conflict stop rules. Write the **Plan** block with implementation slices and
+  stop for review. **Files** none (Plan block in this ticket). **Acceptance** The Plan names the
+  measured count, the chosen approach, files and slices. **Dependencies** QST19 (the version-keyed
+  steps are the merge's input). **Gate** Roadmap checks. why → arch `upgrade-path-manual-ledger`
+
 ### Track 2 — Module service, model behavior and convention gates
 
 #### Post-release audit work
-
-- [ ] **SA554 — Keep enhanced Blog taxonomy navigation and its metadata in sync. Tier 2-full, Track 2.**
-  After release. **Ownership** Blog taxonomy routes and links. **Scope and acceptance** Use full
-  navigation where current partial swaps cannot update the complete head through the shared
-  contract. Prove JS-on, JS-off and history loads agree with direct load.
-  **Audit** T `blog-taxonomy-navigation-head`. **Dependencies** none. **Files** `quickscale_modules/blog/src/quickscale_modules_blog/views.py`, `quickscale_modules/blog/src/quickscale_modules_blog/templates/quickscale_blog/_post_card.html`, `quickscale_modules/blog/src/quickscale_modules_blog/templates/quickscale_blog/tag_list.html`.
 
 - [ ] **SA576 — Apply Forms public metadata through the packaged hook. Tier 2-full, Track 2.**
   After release. **Ownership** Forms public page view. **Scope and acceptance** Reuse the starter
@@ -474,7 +485,32 @@ against its integration branch and by inspecting its working tree.
 
 ### Track 3 — Lifecycle, DR and CLI contracts
 
+- [ ] **SA554 — Keep enhanced Blog taxonomy navigation and its metadata in sync. Tier 2-full, Track 3.**
+  After release. **Ownership** Blog taxonomy routes and links. **Scope and acceptance** Use full
+  navigation where current partial swaps cannot update the complete head through the shared
+  contract. Prove JS-on, JS-off and history loads agree with direct load.
+  **Audit** T `blog-taxonomy-navigation-head`. **Dependencies** none. **Files** `quickscale_modules/blog/src/quickscale_modules_blog/views.py`, `quickscale_modules/blog/src/quickscale_modules_blog/templates/quickscale_blog/_post_card.html`, `quickscale_modules/blog/src/quickscale_modules_blog/templates/quickscale_blog/tag_list.html`.
+
 ### Track 4 — Embedded module behavior
+
+- [ ] **QST30 — Declare Railway service settings as Python infrastructure as code. Tier 2-full, Track 4.**
+  After release. **Problem** `quickscale deploy railway` sets service settings (start and
+  pre-deploy commands, health check, restart policy, Dockerfile builder) through Railway's
+  public API because Config as Code is deprecated. User decision 2026-12-18: adopt Railway's
+  Python IaC (`.railway/railway.py`, beta; TypeScript is GA) now and update the generated file
+  when it stabilizes. **Scope** Generate `.railway/railway.py` from the contract index's
+  `railway` block; `deploy railway` runs `railway config plan` then `railway config apply --yes`
+  and refuses on a plan that removes a variable or volume the file does not declare; retire the
+  API settings path; add a contract step for existing projects; cut bap-web and experto-ai-web
+  over (operator-gated). **Files** `quickscale_core/src/quickscale_core/manifest/loader_railway.py`,
+  `quickscale_cli/src/quickscale_cli/commands/_deploy_service_config.py`,
+  `quickscale_cli/src/quickscale_cli/utils/_railway_api.py`, a new generator template for
+  `.railway/railway.py`, `contract_steps/0.91.0.yml`, their tests and the deploy guide.
+  **Acceptance** A generated project's file reproduces today's settings; a deploy applies them
+  with no API settings call; a plan that would delete an undeclared variable or volume refuses
+  before apply; both sites deploy with unchanged settings. **Threat model** Railway's apply
+  deletes resources its file omits. **Dependencies** none. **Gate** Task tier with the
+  generated-project lane. why → user decision 2026-12-18, Config as Code deprecation
 
 ## Out of scope
 
@@ -491,10 +527,9 @@ in generated projects.
 | SA153 (j) | **Track 1.** Close search → detail → inquiry gaps on `buenosairesproperties.com` over a project-owned JSON read API; test organization isolation under the restricted role and extension declarations, with module data through managed hooks (Tier 2-full). Acceptance: served documents, sitemap/robots, journey with isolation, `manage.py check`. | bap-web resumption |
 | SA153 (f) | **Track 1.** Prepare the release handoff and tested deploy-revert path. The maintainer deploys and records the live journey in the site migration record (Tier 2-full). | SA153 (j) |
 | SA154 | **Track 1.** Tier 1 inventory (property pages are templates): translations, maps, saved searches, profiles, syndication, media, paid placement, cross-links or full-text search only for a concrete consumer; otherwise drop. | SA153 (j) |
-| Template eject | **Track 1.** `quickscale eject <module> <template>` copies a module template into the project and records its version and hash; `quickscale status` reports upstream drift. Before promotion, define the allowed destination and explicit overwrite behavior (extension standardization, option G; Tier 2-full). | a project customizes module templates |
+| Template eject | **Track 1.** `quickscale eject <module> <template>` copies a module template into the project and records its version and hash (the copy command only: `quickscale status` already lists overrides and their upstream drift, and bap-web overrides Forms email templates by hand). Before promotion, define the allowed destination and explicit overwrite behavior (extension standardization, option G; Tier 2-full). | a project customizes module templates |
 | Headless theme | **Track 1.** [headless-theme.md](../planning/headless-theme.md) MVP after the design-system release. DRF stays and theme switching is refused permanently (2026-11-11). Assign the story ID when promoted; scheduled only when a real project needs an API-only backend. | design-system release; a concrete consumer |
 | SA478 | **Track 3.** Move core DR state out of `.quickscale/backups/` into a core-owned directory (user decision 2026-11-19, option B). Plan the versioned handoff and choose dual-read or migration for existing lock, journal and record state. Prove mixed-version refusal and rollback, add an adoption step, drop the three rule 37 path-segment exceptions SA474 lists (Tier 2-full). | v0.90 released; with the backups-connection slice (former SA446) or the N5 backups rename |
-| SA587 | **Track 3.** Retired SA511b slice B (user decision 2026-11-27): an automated serial Docker/PostgreSQL restart drill (the per-node E2E namespace itself landed in SA511b slice C), the daemon-clock comparison fix and the replacement-claim narrowing recorded as SA511b leads, and any hardening against a competing apply on one project namespace. The unreviewed starting point is `archive/sa511b-b` (`a8aa1685b`); its open findings were SA511b's former closure criteria (10)–(21). Write the threat model and decide the concurrent-apply actor before dispatch (Tier 2-full). | v0.90 released; earlier if concurrent applies on one namespace become supported |
 | SA588 | **Track 4.** SA586 remainder (user decision 2026-11-27), outside SA586's two recorded helper windows: an interrupted FIFO quarantine whose marker is unreadable under an inherited default ACL is recoverable by plain retry or refused before the quarantine is left, with pre-lock inspection read-only; the locked permission recovery restores the original mode of any entry it cannot prove apply-owned, and foreign directory and marker cases keep their permissions (Tier 2-full). Also covers the same-uid replacement windows left after SA586 at the post-check path/name actions in `_generation_stale._marker_matches_at`, `_generation_stale_cleanup._revoke_marker_path`/`_revoke_marker_at`, `_generation_private._unlink_owned`, `_create_private_directory`, `_install_fifo_copy`, and the `.quickscale` merge and empty-target `rmdir` (outside the cooperative lock contract). | —; earlier on a reported unreadable quarantine or a supported host with default ACLs on project directories |
 | SA626 | **Track 1.** Railway CDN for generated projects (raised 2026-12-11), two phases. **Phase 1, exploratory and user-decided (no product code):** enable Railway's per-service CDN caching (`railway cdn enable`, free, honors origin `s-maxage`/`max-age`, never caches `Set-Cookie`, `private`/`no-store` or `Vary: Cookie`) on one migrated site's non-production service and record `x-cache`/`age` for collected static files, the Vite island output under `static/frontend/`, public HTML, logged-in pages and htmx partials. Confirm or refute: WhiteNoise sends `max-age=60` for the Vite output because `production.py.j2` uses `CompressedStaticFilesStorage` and no `WHITENOISE_IMMUTABLE_FILE_TEST` is set; the edge keeps `Vary: HX-Request` apart, or htmx partials are not cacheable; query-string fragmentation and the default purge-HTML-on-deploy are acceptable. Then explain the options plainly and record the user's choice here: (A) operator docs only; (B) A plus a generated immutable-file test for Vite's hashed names; (C) B plus `quickscale deploy railway` enabling the CDN and its purge and HTML modes through the API; (D) Railway Websites as a separate static origin, expected to be rejected (cross-origin CORS and CSP, deploy ordering, a second service). **Phase 2:** deliver the chosen option with a project-contract step for existing projects and enable it on bap-web and experto-ai-web. Acceptance: after a deploy, hashed static files return `x-cache: HIT` with a long `max-age`; logged-in pages, htmx partials and responses that set cookies never return HIT; the CSP is unchanged (Tier 2-fast for phase 1; phase 2 tier set by the decision). | N11 |
 
@@ -525,7 +560,7 @@ In this naming batch, durable-record changes are limited to the accepted table r
 
 | Watch item | Track on promotion | Trigger and disposition |
 |---|---|---|
-| Railway Infrastructure as Code (SA596 option C, then A) | 1 | SA596 sets Railway service settings through the public API because Config as Code is deprecated (2027-01-01 cutoff). Trigger: Railway's Python IaC (`.railway/railway.py`) leaves beta (option C, preferred: no Node toolchain), or the TypeScript `.railway/railway.ts` reference (option A) documents restart policy, Dockerfile path and builder, or Railway deprecates the API settings. On promotion: generate the IaC file from the project contract, apply it from `quickscale deploy railway` (`railway config apply`), retire the API path, and cut both migrated sites over. |
+| Railway Python IaC stability (QST30) | 4 | Python IaC (`.railway/railway.py`) leaves beta, or a beta change breaks the generated file. Update the generator and its contract step, then both sites. |
 | Module names left in core and kit (coherence `core-module-name-references` option (c) remainder; arch `core-holds-module-vocabulary`) | 3 for SA478 | Cut from the schedule 2026-12-18 under Operating Scale: the storage media-handle capability, orgs tombstone lookup, backups DR-policy connection and kit shell-fragment registration (former SA445, SA457, SA446, SA447; bodies at `03d529977`) change no behavior for an owner-operated site. Promote on a module author outside the first-party set, the N5 backups rename, MIG, or the earlier trigger each rule 37 exception names (a second media provider, purge consumer or shell-fragment module). SA478 (Out of scope) rides with the backups-connection slice or N5 after its dual-read or migration choice. Rule 37's string-form detector keeps the exception list from growing silently. |
 | Forms proof-of-work check (former SA628; body at `03d529977`) | 2 | Cut 2026-12-18 under Operating Scale. Promote when a site still receives bot submissions with SA627's signed time token on; re-plan from the body (protocol, replay protection, difficulty, solver shipping). |
 | Per-module extension classes (extension standardization, rollout step 4) | 2 | A real project needs to change a module's behavior (auth, billing, storage, orgs, social, crm, blog, listings). Add that module's `<Module>Extension` with only the methods that project needs, following SA405; no speculative methods. |
@@ -537,10 +572,9 @@ In this naming batch, durable-record changes are limited to the accepted table r
 | Core subject-destruction ledger (arch `recovery-lifecycle-protocol-unowned` option 1) | 3 | A recorded account-erasure obligation, or a second purge consumer (former SA457). One core-owned dump-excluded ledger for org purges and account erasure; modules declare tables, subject key and re-apply as data. Lands with MIG so its schema migrates once. Revisit the former SA483 subject-level reporting proposal only if there is a concrete account recovery or erasure obligation. |
 | Operator authority seam (arch `operator-authority-multi-path` option 1) | 2 | A support, agency or client staff requirement (anyone besides the platform owner in `/admin`), or the orgs extension migration. One `operator_scope(actor, org, mode, reason)` for admin, VIEW-AS, non-member superuser pages and `operator_access`, one org-precedence resolver, one audit record per entry. Any delegated role needs an approved replacement for the owner-only check and isolated membership, authority and audit tests. |
 | Durable background work (arch `async-work-has-no-owner` options 1–2) | 3 | A second web replica, an observed lost or duplicated notification, or a second module with deferred external effects. Adopt Django 6 Tasks with the database backend and an optional `db_worker` service; DR operations and notifications enqueue. |
-| Generated-project merge updater (arch `upgrade-path-manual-ledger`) | 1 | A third generated project, or more than 20 manual contract steps in one release after SA488. A `copier update`-style three-way merge for user-owned files that could also replace the `website_migration` port tool. |
-| Privilege-mode serving boundary residual (arch `privilege-mode-multi-decider`) | 1 | SA485 removes the inherited superuser URLs from the serving process and moves role provisioning to predeploy; recheck each migrated site's image and environment so no superuser URL remains in a serving-visible file or on the serving service, and keep maintenance work in a separate operator job. Promote to a task if a site cannot. |
+| Privilege-mode serving boundary residual (arch `privilege-mode-multi-decider`) | 1 | SA485 removes the inherited superuser URLs from the serving process and moves role provisioning to predeploy; recheck each migrated site's image and environment (bap-web, experto-ai-web, carau-web) so no superuser URL remains in a serving-visible file or on the serving service, and keep maintenance work in a separate operator job. Promote to a task if a site cannot. |
 | SA339 production activation and database-loss recovery (arch `purge-history-shares-database-fate`) | 3 | First real upload or erasure, an established erasure obligation, or a MIG move by restore. Confirm retention authority, media identity, backup cadence, post-purge captures and the tested recovery procedure. D10 accepts the available recovery point for both sites and confirms verified organization-purge replay. |
-| Production local media (arch `production-local-media-flag`) | 1 | D10 confirms both sites serve public assets only. Revisit the local-media exception when a site plans uploads that change its deployment assumptions. A private upload triggers the signed-link or separate-storage decision before it ships. |
+| Production local media (arch `production-local-media-flag`) | 1 | D10 confirms both sites serve public assets only; carau-web processes files in the browser and stores no uploads. Revisit the local-media exception when a site plans uploads that change its deployment assumptions. A private upload triggers the signed-link or separate-storage decision before it ships. |
 | Saved-report restore source (arch `restore-source-evidence-unbound`) | 3 | A replacement restore from a saved report/archive pair that was not exported together from one catalog capture. M5 drills use catalog-backed artifacts or a pair exported together. On promotion: pass the report fingerprint through both adapters to the archive materializer and refuse a mismatch before target effects (option 1, Tier 2-full). |
 | Multi-language support in core and kit | 1 | Decided 2026-12-14: a browser-language suggestion banner, no geolocation or automatic redirect. Trigger: carau-web has one tool working in two languages. On promotion: confirm the proposed ownership and scope, then move `hreflang` alternates, the language switcher, the banner and `<html lang>` here, and settle the `Vary: Accept-Language` and kit-text gaps; adopt in experto-ai-web and bap-web after their 0.90 cutovers. Translating listings and blog posts is a separate, undesigned question. Plan: [shared-design-system.md](../planning/shared-design-system.md#multi-language-plan). |
 | Coherence policy questions and companion leads | 1–3 | Escalate the blog missing-org fallback and orgs confirmation policy before changing those user-visible behaviors (Track 2). Revisit contract `minimum` semantics before any historical pin sweep that would change compatibility (Track 1), and template translation scope when a localization consumer exists (Track 1). Validate remaining hand-offs at their owning seam before promotion, including first observed stuck backup dispatch or lost delivery (Tracks 3 and 2), a measured SDK latency breach (Track 2), and a site-owned override preventing the Billing and Forms fixes from reaching the site (the site ports; the procedure's [port and configuration](project_migration_procedure.md#port-and-configuration) edge cases name the masking surfaces). The `http-api-shape` coverage watch stays. |
