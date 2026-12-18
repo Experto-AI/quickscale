@@ -49,6 +49,8 @@ myapp/
 ├── templates/
 ├── scripts/
 │   └── lint.sh
+├── .railway/
+│   └── railway.py
 ├── Dockerfile
 ├── docker-compose.yml
 ├── pyproject.toml
@@ -238,16 +240,25 @@ artifact carries:
 
 - The project contract's typed `railway` values — the one source of the service instance's start
   command (`./start.sh`), pre-deploy command (`["./predeploy.sh"]`), readiness path (`/ready/`)
-  and timeout (`100` seconds), and restart policy (`ON_FAILURE`, 10 retries).
-  `quickscale deploy railway` applies them through Railway's public API
-  (`serviceInstanceUpdate`), reads them back, refuses a mismatch, clears a legacy Config File
-  path, rereads the same instance, and only then uploads with the verified project, environment
-  and service IDs. No `railway.json`/`railway.toml` is generated: Railway deprecated Config as
-  Code and stops reading it on 2027-01-01, and a root legacy file refuses before any settings
-  write or upload.
-- Existing projects adopt `sa596-railway-service-settings`: delete any root
-  `railway.json`/`railway.toml`, then run `quickscale update`, `quickscale apply`, or the deploy's
-  adoption confirmation. The deploy's readback, not a file check, proves the remote settings.
+  and timeout (`100` seconds), and restart policy (`ON_FAILURE`, 10 retries). Fresh generations
+  render them into `.railway/railway.py`, the generated project's user-owned Python IaC file,
+  which declares the one app service under a named partial with variables unmanaged (the deploy
+  writes variables imperatively, and applies the IaC only after the variable writes and the
+  bootability refusal, because an IaC apply that changes deploy settings can itself trigger a
+  deployment). `quickscale deploy railway` proves the linked project,
+  environment and service IDs, runs `railway config plan`, refuses any plan that destroys a
+  resource (including a variable or volume the file does not declare), runs
+  `railway config apply --yes`, and only then uploads with the verified IDs. No
+  `railway.json`/`railway.toml` is generated: Railway deprecated Config as Code and stops
+  reading it on 2027-01-01, and a root legacy file refuses before any settings write or upload.
+- Existing projects adopt `railway-python-service-settings`: delete any root
+  `railway.json`/`railway.toml`, adopt `.railway/railway.py` declaring the values above, clear a
+  stored Config File path through the guarded cutover in the deployment guide when one is set, then run
+  `quickscale update`, `quickscale apply`, or the deploy's adoption confirmation. The deploy
+  proves the remote settings by reading the live service settings back on the same proved
+  project, environment and service IDs and matching them against the contract's typed
+  `railway` values. Its `railway config plan`/`apply` output is apply evidence only and
+  does not prove the settings are live.
 - `predeploy.sh` — the privileged pre-deploy bootstrap: it creates or updates the restricted
   runtime role from `QS_RUNTIME_DB_PASSWORD`, then runs `migrate` and `createcachetable` under
   `QS_PRIVILEGED_COMMAND` with `QS_RUNTIME_DB_URL=""`. Schema work never runs at container boot;
@@ -302,7 +313,7 @@ artifact carries:
 | Advisory lock | `.quickscale/<name>.lock` (project-operation serialization) |
 | Legacy compatibility inputs | `.quickscale/config.yml`, `.quickscale/file_hashes.yml` (read-through imported when `state.yml` lacks consolidated sections; ignored when present) |
 | Project generation | `quickscale_core/generator/` templates and generator logic |
-| Production deployment | Project contract `railway` settings applied through the Railway API, `predeploy.sh`, `gunicorn.conf.py`, `start.sh` |
+| Production deployment | Project contract `railway` settings declared in `.railway/railway.py` and applied with `railway config plan`/`apply`, `predeploy.sh`, `gunicorn.conf.py`, `start.sh` |
 | Probes | `/healthcheck/` (liveness), `/ready/` (readiness) |
 | Embedded modules | `modules/<name>/` inside the generated project |
 | Starter theme assets | project `frontend/` and `templates/` directories |

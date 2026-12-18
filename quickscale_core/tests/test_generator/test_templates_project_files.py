@@ -284,7 +284,7 @@ class TestDockerfileContent:
     ) -> None:
         """Dockerfile CMD must run start.sh, not gunicorn directly.
 
-        A service can start before its API-applied settings land; a direct
+        A service can start before its IaC-applied settings land; a direct
         gunicorn CMD skips runtime-role provisioning, and
         the app fails password auth as the runtime role. Schema work stays in
         the pre-deploy step, which the readiness endpoint enforces.

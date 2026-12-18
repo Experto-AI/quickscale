@@ -92,6 +92,19 @@ class TestStepRailwayDeploySkip:
         )
         _assert_success(outcome, "Not a Railway-linked project")
 
+    def test_iac_project_skip_names_the_guarded_deploy(self) -> None:
+        ctx = _make_context()
+        outcome = step_railway_deploy(
+            ctx,
+            is_railway_linked=False,
+            deploy_railway_fn=lambda **kw: None,
+            get_service_name_fn=lambda slug: "svc",
+            is_iac_project=True,
+        )
+        _assert_success(outcome, "Railway IaC project")
+        assert "quickscale deploy railway" in outcome.message
+        assert "Not a Railway-linked project" not in outcome.message
+
 
 class TestStepRailwayDeploySuccess:
     """Happy path for Railway deployment."""

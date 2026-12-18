@@ -45,9 +45,9 @@ def _check_uncommitted_changes_step() -> None:
         click.secho("✅ No uncommitted changes", fg="green")
 
 
-def _verify_railway_files_step() -> None:
+def _verify_railway_files_step(app_service: str | None = None) -> None:
     """Refuse a legacy Railway config file and verify the Dockerfile exists."""
-    is_valid, error_msg = _railway_project.verify_no_railway_config_file()
+    is_valid, error_msg = _railway_project.verify_no_railway_config_file(app_service)
     if not is_valid:
         click.secho(f"❌ Error: {error_msg}", fg="red", err=True)
         click.echo(
@@ -213,7 +213,7 @@ def _ensure_railway_cli_step() -> None:
 def _check_and_upgrade_railway_cli() -> None:
     """Check Railway CLI version, upgrade if needed, and refuse an unsupported CLI.
 
-    The deploy's settings step needs ``railway api``, so an unverifiable or
+    The deploy's settings step needs ``railway config`` IaC, so an unverifiable or
     older CLI is refused before any remote setup rather than continuing with a
     confirmation prompt.  The version is rechecked after an install or upgrade.
     """
@@ -464,8 +464,17 @@ def _link_database_step(
     app_service: str,
     postgres_service: str,
     verify: Callable[[], None] | None = None,
+    *,
+    project_id: str | None = None,
+    environment_id: str | None = None,
+    service_id: str | None = None,
 ) -> bool:
-    """Link DATABASE_URL from PostgreSQL to app service."""
+    """Link DATABASE_URL from PostgreSQL to app service.
+
+    When the proved link IDs are supplied, the manual recovery command is
+    pinned to them so a shell carrying inherited Railway selectors cannot
+    write the variable on another environment's same-named service.
+    """
     try:
         if verify is not None:
             verify()
@@ -482,14 +491,25 @@ def _link_database_step(
     else:
         click.secho(f"⚠️  Warning: {link_message}", fg="yellow")
         click.echo("💡 You may need to link DATABASE_URL manually:")
+        if (
+            project_id is not None
+            and environment_id is not None
+            and service_id is not None
+        ):
+            target = (
+                f"--project {project_id} --environment {environment_id} "
+                f"--service {service_id}"
+            )
+        else:
+            target = f"--service {app_service}"
         click.echo(
             f"   railway variable set "
             f"'DATABASE_URL=${{{{{postgres_service}.DATABASE_URL}}}}' "
-            f"--service {app_service}"
+            f"{target} --skip-deploys"
         )
         click.echo("   Use single quotes to prevent shell expansion errors")
         click.echo(
-            "   Or link via Railway dashboard > Variables > New Variable > Reference"
+            f"   Then re-run: quickscale deploy railway --project-name {app_service}"
         )
         return False
 

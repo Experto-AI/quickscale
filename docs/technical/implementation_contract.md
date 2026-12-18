@@ -196,7 +196,7 @@ The development wrappers apply the exit contract as follows:
 
 **Deployment Commands:**
 - `quickscale deploy railway` - Automated Railway deployment with PostgreSQL setup.
-- `quickscale deploy railway --project-name <name>` - Specify the Railway project name.
+- `quickscale deploy railway --project-name <name>` - Select the app service by name (the Railway project is the linked one). The name must exactly match the service declared in `.railway/railway.py`; a conflicting name refuses before any remote setup.
 
 **Disaster Recovery & Promotion Commands:**
 - `quickscale dr capture` - Capture and store a route snapshot. The capture report carries `capture_outcome` `full` for a complete snapshot, `dump-only` when a readable local database dump survived a failed full snapshot, or `failed` when no readable dump remains or the artifact catalog row could not be written; a readable dump left without its catalog row is reported with its filename and path and no artifact id. A non-full outcome or a post-capture persistence failure prints the report with retained dump identifiers and a safe failure stage, then exits nonzero.

@@ -39,8 +39,6 @@ one bullet per path. Removing a value here withdraws the keep.
 
 - Keep `sa160` in `CHANGELOG.md`.
 
-- Keep `sa596-railway-service-settings` in `docs/deployment/railway-config-as-code.md`.
-
 - Keep `sa373-module-qs-settings-v2` in `docs/deployment/railway.md`.
 
 - Keep `sa581-slice3-coverage-evidence`, `sa581-slice4-coverage-evidence` in `docs/index.md`.
@@ -60,7 +58,7 @@ one bullet per path. Removing a value here withdraws the keep.
 - Keep `sa365-tailwind4-theme`, `sa367-kit-component-classes`,
   `sa493-gunicorn-access-log-policy` in `docs/technical/generated_file_ownership.md`.
 
-- Keep `sa390-spa-retirement`, `sa596-railway-service-settings` in
+- Keep `sa390-spa-retirement` in
   `docs/technical/generated_project_structure.md`.
 
 - Keep `sa320c-project-blocks`, `sa376b-kit-base-shell-form-renderer`,
@@ -187,7 +185,8 @@ one bullet per path. Removing a value here withdraws the keep.
 - Keep `sa388-ui-kit-lockstep-v2`, `sa473-orgs-restore-finalizer-order`,
   `sa473-orgs-restore-finalizer-order-v2`, `sa482-lease-only-restore`,
   `sa482-orgs-lease-registration`, `sa507-removal-recovery-ignores-v2`,
-  `sa566-bodyless-json-input-policy-v2` in
+  `sa566-bodyless-json-input-policy-v2`, `sa596-railway-service-settings`
+  (superseded by the Python IaC step) in
   `quickscale_core/src/quickscale_core/data/contract_steps/0.91.0.yml`.
 
 - Keep `sa487` in `quickscale_core/src/quickscale_core/generator/dev_proxy_routes.py`.
@@ -344,6 +343,6 @@ one bullet per path. Removing a value here withdraws the keep.
 
 ## Contract step IDs in `docs/technical`
 
-- Keep `sa596-railway-service-settings` where the deployment guide, generated-project structure and manifest controls name the API-applied Railway step: `docs/deployment/railway-config-as-code.md:31`, `docs/technical/generated_project_structure.md:245`, `quickscale_core/tests/test_manifest_loader.py:3869`; the contract declaration in `quickscale_core/src/quickscale_core/data/contract_steps/0.90.0.yml` is its identity surface.
+- Keep `sa596-railway-service-settings` where the superseded API-applied Railway step is still declared and named: `quickscale_core/tests/test_manifest_loader.py:3963`; the contract declaration in `quickscale_core/src/quickscale_core/data/contract_steps/0.90.0.yml` is its identity surface, and `contract_steps/0.91.0.yml` supersedes it by the Python IaC step.
 - Keep the retired `sa321-production-deploy-contract` identity where the retirement policy and its controls name it: `docs/technical/decisions.md:511`, `quickscale_cli/tests/test_contract_vintage_enforcement.py:1332,1336`, `quickscale_core/tests/test_manifest_loader.py:3870`.
 - Keep the live contract step IDs retained in `docs/technical` as identity exceptions by location and value: `sa320c-project-blocks` (user_manual.md, project-blocks step), `sa365-tailwind4-theme` (generated_file_ownership.md, Tailwind 4 adoption), `sa367-kit-component-classes` (generated_file_ownership.md, kit-class adoption), `sa376b-kit-base-shell-form-renderer` (user_manual.md, shell adoption), `sa390-spa-retirement` (generated_project_structure.md, SPA-retirement adoption), `sa486-tenant-isolation-lane-v3` (user_manual.md, tenant-lane adoption), and `sa493-gunicorn-access-log-policy` (generated_file_ownership.md, access-log adoption), plus the standing container name `pg18-af10` (validation_policy.md). (found in QST8)

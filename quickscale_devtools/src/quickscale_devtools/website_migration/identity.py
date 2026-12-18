@@ -15,6 +15,7 @@ from .model import (
 )
 import re
 from pathlib import Path
+from quickscale_core.generator.generator import railway_partial_name
 from quickscale_core.project_state import ProjectStateManager
 from quickscale_core.schema.config_schema import generate_yaml, validate_config
 from quickscale_core.schema.state_schema import QuickScaleState, StateError
@@ -117,6 +118,14 @@ _IDENTITY_LINE_RULES: dict[
     ),
     ".github/workflows/ci.yml": (
         (re.compile(r"--cov=|DJANGO_SETTINGS_MODULE"), ("package",)),
+    ),
+    ".railway/railway.py": (
+        # The slug is the PARTIAL value and the bare service/project name
+        # string arguments; no other line in the file carries identity.
+        (
+            re.compile(r'^\s*PARTIAL\s*=|^\s*"[A-Za-z0-9_-]+",?\s*$'),
+            ("slug",),
+        ),
     ),
     "manage.py": ((re.compile(r"DJANGO_SETTINGS_MODULE"), ("package",)),),
     "Makefile": (
@@ -347,6 +356,39 @@ def _replace_dockerignore_identity(
     return "".join(lines)
 
 
+def _replace_railway_identity(
+    text: str,
+    *,
+    source: ProjectIdentity,
+    target: ProjectIdentity,
+) -> str:
+    """Rewrite ``.railway/railway.py`` identity with the bounded partial rule.
+
+    The ``PARTIAL`` value derives from the slug through
+    :func:`railway_partial_name` (Railway caps partial names at 64
+    characters), while the bare service/project name arguments carry the
+    full slug.  Rewriting ``PARTIAL`` as a raw slug would emit a partial
+    Railway rejects for a long slug, and leaving a stale shortened value
+    would keep the previous project's partial after a rename.
+    """
+    source_partial = railway_partial_name(source.slug)
+    target_partial = railway_partial_name(target.slug)
+    lines = text.splitlines(keepends=True)
+    for index, line in enumerate(lines):
+        if re.match(r"\s*PARTIAL\s*=", line):
+            lines[index] = re.sub(
+                r'^(\s*PARTIAL\s*=\s*")' + re.escape(source_partial) + r'(")',
+                rf"\g<1>{target_partial}\g<2>",
+                line,
+            )
+        elif re.match(r'^\s*"[A-Za-z0-9_-]+",?\s*$', line):
+            lines[index] = _replace_identity_text(
+                line,
+                _identity_replacements(source, target, value_kinds=("slug",)),
+            )
+    return "".join(lines)
+
+
 def _replace_identity_fields_for_path(
     text: str,
     *,
@@ -387,6 +429,8 @@ def _replace_identity_text_for_path(
     target: ProjectIdentity,
 ) -> str:
     """Apply path-specific slug/package semantics to one generated-project file."""
+    if relative_path == ".railway/railway.py":
+        return _replace_railway_identity(text, source=source, target=target)
     text = _replace_generated_slug_slots(
         text,
         relative_path=relative_path,

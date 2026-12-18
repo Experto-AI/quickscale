@@ -62,6 +62,7 @@ FRESH_FIRST_IDENTITY_ROOT_FILES = (
     ".env",
     ".env.example",
     ".github/workflows/ci.yml",
+    ".railway/railway.py",
     "manage.py",
     "Dockerfile",
     "docker-compose.yml",
@@ -248,19 +249,26 @@ DONOR_ARTIFACT_NAMES: tuple[str, ...] = (
     "coverage.xml",
 )
 
-# Root files never carried between trees.  The retired Railway Config Files
+# Files never carried between trees.  The retired Railway Config Files
 # are listed here because Railway no longer reads them and the migration's
 # deployment-contract action has the operator delete any root copy.  A legacy
 # prompt-driven port left ``.migration_diff.json`` at the donor root; it is a
-# one-off diff report, not project source, so it is an artifact too.
+# one-off diff report, not project source, so it is an artifact too.  The cutover
+# snapshot ``.railway/.cac-migration.json`` records one deployment's former
+# Config File paths for undo there; it is recovery evidence for that site, not
+# project source to carry into a recipient.  Archived snapshots keep the same
+# ``.cac-migration.json`` suffix under their environment/service IDs, so the
+# suffix below classifies every documented archive layout as that evidence
+# wherever the operator retained it.
 DONOR_ARTIFACT_ROOT_FILES: tuple[str, ...] = (
     ".migration_diff.json",
+    ".railway/.cac-migration.json",
     "poetry.lock",
     "railway.json",
     "railway.toml",
 )
 
-DONOR_ARTIFACT_SUFFIXES: tuple[str, ...] = (".pyc", ".pyo")
+DONOR_ARTIFACT_SUFFIXES: tuple[str, ...] = (".cac-migration.json", ".pyc", ".pyo")
 
 DONOR_ENV_FILE_PREFIX = ".env."
 

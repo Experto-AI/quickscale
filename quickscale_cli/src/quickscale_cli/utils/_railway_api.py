@@ -1,11 +1,11 @@
-"""Railway public-API access for generated Railway service settings.
+"""Railway link proof and settings readback for the deploy command.
 
 Implementation detail of :mod:`quickscale_cli.utils.railway_utils`; that module
 re-exports the public names.  ``quickscale deploy railway`` resolves the linked
-project, environment and service once, then applies the project contract's
-service settings through ``railway api``, reads them back, refuses a mismatch,
-clears a legacy Config File path, rereads the same instance, and only then
-uploads with the verified IDs.
+project, environment and service once through the Railway CLI reads below,
+applies the service settings declared in ``.railway/railway.py`` through
+``railway config plan``/``apply``, reads the live settings back, and only then
+uploads with the verified IDs proved here.
 
 The deploy holds the QuickScale project-operation lock, so it is the sole
 operator for the run.  A concurrent Railway relink or a second actor is out of
@@ -16,16 +16,14 @@ re-proved before every write.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
 import quickscale_cli.utils._railway_cli as _railway_cli
-from quickscale_core.manifest import RailwayServiceSettings
 
 
 class RailwayApiError(RuntimeError):
-    """A Railway API read or write could not be proved."""
+    """A Railway link read could not be proved."""
 
 
 _READ_SERVICE_INSTANCE_QUERY = (
@@ -36,29 +34,15 @@ _READ_SERVICE_INSTANCE_QUERY = (
     " restartPolicyMaxRetries railwayConfigFile builder dockerfilePath } }"
 )
 
-_UPDATE_SERVICE_INSTANCE_MUTATION = (
-    "mutation ServiceInstanceUpdate($environmentId: String, $serviceId: String!,"
-    " $input: ServiceInstanceUpdateInput!) {"
-    " serviceInstanceUpdate(environmentId: $environmentId, serviceId: $serviceId,"
-    " input: $input) }"
-)
-
-
-@dataclass(frozen=True)
-class RailwayLink:
-    """The project, environment and service one deploy is bound to."""
-
-    project_id: str
-    environment_id: str
-    environment_name: str
-    environment_is_fork: bool
-    service_id: str
-    service_name: str
-
 
 @dataclass(frozen=True)
 class ServiceInstanceSettings:
-    """The service instance settings read back from Railway's API."""
+    """The service instance settings read back from Railway's API.
+
+    Read-only evidence: the deploy compares these live values against the
+    contract after ``railway config apply`` so a staged (not yet live)
+    patch cannot pass as applied.
+    """
 
     service_instance_id: str
     service_id: str
@@ -76,7 +60,7 @@ class ServiceInstanceSettings:
     dockerfile_path: str | None
 
     def api_values(self) -> dict[str, object]:
-        """Return the six contract values under Railway's input field names."""
+        """Return the six contract values under Railway's field names."""
         return {
             "startCommand": self.start_command,
             "preDeployCommand": (
@@ -90,10 +74,17 @@ class ServiceInstanceSettings:
             "restartPolicyMaxRetries": self.restart_policy_max_retries,
         }
 
-    def matches(self, desired: dict[str, object]) -> bool:
-        """Return whether every desired value is the read-back value."""
-        actual = self.api_values()
-        return all(actual.get(key) == value for key, value in desired.items())
+
+@dataclass(frozen=True)
+class RailwayLink:
+    """The project, environment and service one deploy is bound to."""
+
+    project_id: str
+    environment_id: str
+    environment_name: str
+    environment_is_fork: bool
+    service_id: str
+    service_name: str
 
 
 def _json_command(args: list[str], operation: str) -> Any:
@@ -115,49 +106,6 @@ def _json_command(args: list[str], operation: str) -> Any:
         ) from error
 
 
-def _api_data(
-    query: str, variables: dict[str, object], operation: str
-) -> dict[str, Any]:
-    """Run one ``railway api`` document and return its GraphQL data object."""
-    try:
-        result = _railway_cli.run_railway_command(
-            [
-                "api",
-                "--variables",
-                json.dumps(variables, separators=(",", ":")),
-                "--compact",
-                query,
-            ],
-            timeout=60,
-        )
-    except (FileNotFoundError, TimeoutError) as error:
-        raise RailwayApiError(f"Unable to {operation}: {error}") from error
-    if result.returncode != 0:
-        detail = (result.stderr or result.stdout or "").strip()
-        raise RailwayApiError(
-            f"Unable to {operation}: {detail or 'railway api failed'}"
-        )
-    try:
-        payload = json.loads(result.stdout)
-    except json.JSONDecodeError as error:
-        raise RailwayApiError(
-            f"Unable to {operation}: railway api returned non-JSON output."
-        ) from error
-    if not isinstance(payload, dict):
-        raise RailwayApiError(
-            f"Unable to {operation}: railway api returned an unexpected payload."
-        )
-    errors = payload.get("errors")
-    if errors:
-        raise RailwayApiError(f"Unable to {operation}: {errors}")
-    data = payload.get("data")
-    if not isinstance(data, dict):
-        raise RailwayApiError(
-            f"Unable to {operation}: railway api returned no data object."
-        )
-    return data
-
-
 def _connection_nodes(connection: object) -> list[dict[str, Any]]:
     """Return the node mappings of a Railway connection object."""
     if not isinstance(connection, dict):
@@ -175,47 +123,6 @@ def _connection_nodes(connection: object) -> list[dict[str, Any]]:
 def _text(value: object) -> str | None:
     """Return a non-empty string value or ``None``."""
     return value if isinstance(value, str) and value else None
-
-
-def _optional_int(value: object, label: str) -> int | None:
-    """Return an integer API value or refuse a malformed one."""
-    if value is None:
-        return None
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise RailwayApiError(f"Railway returned a non-integer {label}.")
-    return value
-
-
-def _config_file_path(raw: dict[str, Any]) -> str | None:
-    """Return the explicit Config File path, proving that null is a real clear."""
-    if "railwayConfigFile" not in raw:
-        raise RailwayApiError(
-            "Railway did not report the Config File path; refusing to treat its "
-            "absence as cleared."
-        )
-    value = raw["railwayConfigFile"]
-    if value is None:
-        return None
-    if not isinstance(value, str) or not value:
-        raise RailwayApiError(
-            "Railway reported an invalid Config File path; refusing to treat it "
-            "as cleared."
-        )
-    return value
-
-
-def _require_same_instance(
-    opening: ServiceInstanceSettings,
-    current: ServiceInstanceSettings,
-    operation: str,
-) -> None:
-    """Refuse a readback from a different service instance than the opening read."""
-    if current.service_instance_id != opening.service_instance_id:
-        raise RailwayApiError(
-            "The Railway service instance changed while "
-            f"{operation}; re-run the deploy so it applies settings to the "
-            "instance it proved."
-        )
 
 
 def _environment_is_fork(environment: dict[str, Any]) -> bool:
@@ -248,10 +155,11 @@ def _assert_write_is_confined(
 ) -> None:
     """Refuse a non-fork write that could reach another persistent environment.
 
-    The mutation's ``environmentId`` confines a fork, but on a non-fork
-    environment it does not confine the write: another persistent non-fork
-    environment in the same project would be spanned.  An environment the
-    status payload and the environment list disagree on is never guessed.
+    The IaC apply's ``--environment`` selection confines a fork, but on a
+    non-fork environment it does not confine the write: another persistent
+    non-fork environment in the same project would be spanned.  An
+    environment the status payload and the environment list disagree on is
+    never guessed.
     """
     linked_environment_id = _text(link_environment.get("id"))
     if linked_environment_id is None:
@@ -408,8 +316,83 @@ def resolve_railway_link(app_service: str) -> RailwayLink:
     )
 
 
+def _api_data(
+    query: str, variables: dict[str, object], operation: str
+) -> dict[str, Any]:
+    """Run one ``railway api`` document and return its GraphQL data object."""
+    try:
+        result = _railway_cli.run_railway_command(
+            [
+                "api",
+                "--variables",
+                json.dumps(variables, separators=(",", ":")),
+                "--compact",
+                query,
+            ],
+            timeout=60,
+        )
+    except (FileNotFoundError, TimeoutError) as error:
+        raise RailwayApiError(f"Unable to {operation}: {error}") from error
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "").strip()
+        raise RailwayApiError(
+            f"Unable to {operation}: {detail or 'railway api failed'}"
+        )
+    try:
+        payload = json.loads(result.stdout)
+    except json.JSONDecodeError as error:
+        raise RailwayApiError(
+            f"Unable to {operation}: railway api returned non-JSON output."
+        ) from error
+    if not isinstance(payload, dict):
+        raise RailwayApiError(
+            f"Unable to {operation}: railway api returned an unexpected payload."
+        )
+    errors = payload.get("errors")
+    if errors:
+        raise RailwayApiError(f"Unable to {operation}: {errors}")
+    data = payload.get("data")
+    if not isinstance(data, dict):
+        raise RailwayApiError(
+            f"Unable to {operation}: railway api returned no data object."
+        )
+    return data
+
+
+def _optional_int(value: object, label: str) -> int | None:
+    """Return an integer API value or refuse a malformed one."""
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise RailwayApiError(f"Railway returned a non-integer {label}.")
+    return value
+
+
+def _config_file_path(raw: dict[str, Any]) -> str | None:
+    """Return the explicit Config File path, proving null is a real clear."""
+    if "railwayConfigFile" not in raw:
+        raise RailwayApiError(
+            "Railway did not report the Config File path; refusing to treat its "
+            "absence as cleared."
+        )
+    value = raw["railwayConfigFile"]
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value:
+        raise RailwayApiError(
+            "Railway reported an invalid Config File path; refusing to treat it "
+            "as cleared."
+        )
+    return value
+
+
 def read_service_instance(link: RailwayLink) -> ServiceInstanceSettings:
-    """Read the linked service instance's current settings."""
+    """Read the linked service instance's current live settings.
+
+    Read-only: the deploy uses this after ``railway config apply`` to prove
+    the settings are live, because the CLI also exits successfully when
+    Railway merely stages a patch instead of applying it.
+    """
     data = _api_data(
         _READ_SERVICE_INSTANCE_QUERY,
         {
@@ -466,113 +449,3 @@ def read_service_instance(link: RailwayLink) -> ServiceInstanceSettings:
         builder=_text(raw.get("builder")),
         dockerfile_path=_text(raw.get("dockerfilePath")),
     )
-
-
-def _apply_input(
-    link: RailwayLink, service_input: dict[str, object], operation: str
-) -> None:
-    """Apply one ``serviceInstanceUpdate`` input and require its acknowledgement."""
-    data = _api_data(
-        _UPDATE_SERVICE_INSTANCE_MUTATION,
-        {
-            "environmentId": link.environment_id,
-            "serviceId": link.service_id,
-            "input": service_input,
-        },
-        operation,
-    )
-    if data.get("serviceInstanceUpdate") is not True:
-        raise RailwayApiError(f"Railway did not confirm that it {operation}.")
-
-
-def _mismatch(current: ServiceInstanceSettings, desired: dict[str, object]) -> str:
-    """Describe every applied value the readback did not confirm."""
-    actual = current.api_values()
-    return ", ".join(
-        f"{key}: expected {value!r}, read back {actual.get(key)!r}"
-        for key, value in desired.items()
-        if actual.get(key) != value
-    )
-
-
-def ensure_service_instance_settings(
-    link: RailwayLink,
-    settings: RailwayServiceSettings,
-    *,
-    announce_clear: Callable[[ServiceInstanceSettings], None] | None = None,
-) -> tuple[str, ServiceInstanceSettings]:
-    """Apply, read back and cut over the linked service's settings.
-
-    The order is the one the task records: apply the contract values, refuse a
-    mismatch, clear a non-null Config File path, reread the same instance, and
-    refuse unless the settings match, the healthcheck is HTTP and the path is
-    clear.  A service already carrying the settings, the HTTP path check and no
-    Config File path is a no-op.  ``announce_clear`` receives the pre-clear
-    readback before the path is cleared, so the caller can print the verified
-    evidence.  Returns the outcome and the final readback.
-    """
-    desired = settings.api_input()
-    opening = read_service_instance(link)
-    healthcheck_is_http = opening.healthcheck_type == "HTTP"
-    if (
-        opening.matches(desired)
-        and opening.railway_config_file is None
-        and healthcheck_is_http
-    ):
-        return "unchanged", opening
-
-    applied: dict[str, object] = dict(desired)
-    if not healthcheck_is_http:
-        applied["healthcheckType"] = "HTTP"
-    _apply_input(link, applied, "apply the Railway service settings")
-
-    current = read_service_instance(link)
-    _require_same_instance(opening, current, "applying the service settings")
-    mismatch = _mismatch(current, desired)
-    if mismatch:
-        raise RailwayApiError(
-            f"Railway read back different service settings after the update: {mismatch}."
-        )
-    if current.healthcheck_type != "HTTP":
-        _apply_input(
-            link,
-            {"healthcheckType": "HTTP"},
-            "set the Railway healthcheck type",
-        )
-        current = read_service_instance(link)
-        _require_same_instance(opening, current, "setting the healthcheck type")
-        mismatch = _mismatch(current, desired)
-        if mismatch:
-            raise RailwayApiError(
-                "Railway read back different service settings after the "
-                f"healthcheck update: {mismatch}."
-            )
-        if current.healthcheck_type != "HTTP":
-            raise RailwayApiError(
-                "Railway did not read back an HTTP healthcheck type after the update."
-            )
-
-    if current.railway_config_file is not None:
-        if announce_clear is not None:
-            announce_clear(current)
-        _apply_input(
-            link,
-            {"railwayConfigFile": None},
-            "clear the Railway Config File path",
-        )
-        current = read_service_instance(link)
-        _require_same_instance(opening, current, "clearing the Config File path")
-
-    mismatch = _mismatch(current, desired)
-    if mismatch:
-        raise RailwayApiError(
-            f"Railway read back different service settings: {mismatch}."
-        )
-    if current.healthcheck_type != "HTTP":
-        raise RailwayApiError("Railway did not read back an HTTP healthcheck type.")
-    if current.railway_config_file is not None:
-        raise RailwayApiError(
-            "Railway still reports a Config File path: "
-            f"{current.railway_config_file!r}."
-        )
-    return "updated", current

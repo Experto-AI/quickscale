@@ -175,8 +175,9 @@ step_classes_since: "0.90.0"
 runtime_adoption_since: "0.90.0"
 step_identity_since: "0.90.0"
 
-# Railway service-instance settings applied through the public API by
-# `quickscale deploy railway` before it uploads.  The keys are the
+# Railway service-instance settings declared in the generated project's
+# `.railway/railway.py` and applied by `quickscale deploy railway` with
+# `railway config plan`/`apply` before it uploads.  The keys are the
 # `ServiceInstanceUpdateInput` field names.  `builder` and `dockerfilePath`
 # stay unset: Railway detects the root Dockerfile.
 railway:

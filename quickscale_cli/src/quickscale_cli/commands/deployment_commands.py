@@ -74,6 +74,7 @@ import quickscale_cli.commands._deploy_service_config as _deploy_service_config
 _SNAPSHOT_FILES = (
     "railway.json",
     "railway.toml",
+    ".railway/railway.py",
     "Dockerfile",
     ".dockerignore",
     "predeploy.sh",
@@ -311,7 +312,10 @@ def deploy() -> None:
 @deploy.command()
 @click.option(
     "--project-name",
-    help="Railway project name (derived from directory name if not provided)",
+    help=(
+        "Railway app service name (derived from directory name if not "
+        "provided); must match the service declared in .railway/railway.py"
+    ),
 )
 @click.option(
     "--acknowledge-contract-vintage",
@@ -341,9 +345,10 @@ def railway(
     Deploy project to Railway with automated setup.
 
     This command uses the project contract as the settings source:
-    - the contract's Railway service settings are applied through the public API,
-      read back, and verified before the upload; a legacy root railway.json or
-      railway.toml is refused
+    - the contract's Railway service settings, declared in .railway/railway.py,
+      are applied through ``railway config plan``/``apply`` before the upload;
+      a plan that destroys an undeclared resource and a legacy root
+      railway.json or railway.toml are refused
     - ./predeploy.sh provisions the runtime role, runs migrations and the cache
       table before the deployment
     - ./start.sh strips the superuser database URLs and starts Gunicorn under
@@ -391,10 +396,47 @@ def railway(
             project_name = project_path.name
         app_service = _railway_project.get_app_service_name(project_name)
 
+        # The --project-name override selects the app service independently
+        # of the generated IaC file, so a conflicting name refuses here,
+        # before any remote setup creates or writes the wrong service.  The
+        # admitted IaC file itself is validated here too: a missing,
+        # malformed, or service-less file refuses before remote setup can
+        # create a project or service for a definition that cannot apply.
+        iac_file = project_path / ".railway" / "railway.py"
+        retry_flags = ""
+        if acknowledge_contract_vintage:
+            retry_flags += " --acknowledge-contract-vintage"
+        if confirm_contract_adoption:
+            retry_flags += " --confirm-contract-adoption"
+        if not iac_file.is_file():
+            raise click.ClickException(
+                "The generated Railway IaC file .railway/railway.py is missing, so "
+                "the deploy cannot prove its target service. Adopt the file "
+                "(contract step 'railway-python-service-settings': create "
+                ".railway/railway.py declaring the service settings from the project "
+                f"contract), then re-run 'quickscale deploy railway "
+                f"--project-name {app_service}{retry_flags}'. Nothing was applied."
+            )
+        declared_service = _deploy_service_config._declared_iac_service_name(
+            iac_file, app_service, retry_flags
+        )
+        if declared_service != app_service:
+            raise click.ClickException(
+                f".railway/railway.py declares the service "
+                f"{declared_service!r}, but this deploy targets "
+                f"{app_service!r}; applying it would configure a "
+                "different service than the upload. Rename the declared "
+                f"service in .railway/railway.py to {app_service!r} (and "
+                "its PARTIAL when the partial names the service), or "
+                f"re-run without --project-name from the project "
+                f"directory named {declared_service!r}. Nothing was "
+                "applied or created."
+            )
+
         # Step 0: Pre-flight checks
         click.echo("\n🔍 Running pre-flight checks...")
         _deploy_steps._check_uncommitted_changes_step()
-        _deploy_steps._verify_railway_files_step()
+        _deploy_steps._verify_railway_files_step(app_service)
         _deploy_steps._verify_dependencies_step()
         poetry_metadata = (
             {
@@ -497,19 +539,57 @@ def railway(
             )
             _deploy_service_config._refuse_retired_service_variables(existing_vars)
 
-        # Step 6b: Apply the contract's Railway service settings through the API
+        # Step 6c: Prove the live app service is the one the IaC file
+        # declares (exact name), read-only, before the database link,
+        # domain and variable writes resolve the name case-insensitively.
         _verify_admitted_snapshot(project_path, snapshot, lock)
-        click.echo("\n🛠️  Applying Railway service settings...")
-        railway_link = _deploy_service_config._apply_service_settings_step(
-            app_service, verify=_verify_admission
+        click.echo("\n🔍 Proving the Railway target service...")
+        railway_link = _deploy_service_config._prove_railway_target(
+            app_service, retry_flags=retry_flags
         )
 
-        # Step 7: Link DATABASE_URL from PostgreSQL to app service
+        # Step 7: Link DATABASE_URL from PostgreSQL to app service.
+        # A failed link attempt is proved against the variable's stored
+        # (unrendered) definition: only the exact reference the link step
+        # writes counts, never the resolved connection string it renders
+        # to. Anything else refuses here, before the variable writes and
+        # the IaC apply that can itself trigger a deployment.
         _verify_admitted_snapshot(project_path, snapshot, lock)
         click.echo("\n🔗 Linking DATABASE_URL to app service...")
         database_linked = _deploy_steps._link_database_step(
-            app_service, postgres_service, verify=_verify_admission
+            app_service,
+            postgres_service,
+            verify=_verify_admission,
+            project_id=railway_link.project_id,
+            environment_id=railway_link.environment_id,
+            service_id=railway_link.service_id,
         )
+        if not database_linked:
+            try:
+                definition = _railway_project.get_railway_variable_definition(
+                    railway_link.project_id,
+                    railway_link.environment_id,
+                    railway_link.service_id,
+                    "DATABASE_URL",
+                )
+            except ValueError as error:
+                raise click.ClickException(
+                    "Unable to prove the DATABASE_URL link from its stored "
+                    f"definition: {error}; nothing was deployed."
+                ) from error
+            database_linked = definition == (
+                f"${{{{{postgres_service}.DATABASE_URL}}}}"
+            )
+        if not database_linked:
+            raise click.ClickException(
+                f"DATABASE_URL is not linked to the {postgres_service} service, "
+                "so the deploy cannot prove the app can boot; nothing was "
+                "deployed. Link it with: railway variable set "
+                f"'DATABASE_URL=${{{{{postgres_service}.DATABASE_URL}}}}' "
+                f"--project {railway_link.project_id} --environment {railway_link.environment_id} --service {railway_link.service_id} --skip-deploys (single quotes, so the shell does "
+                "not expand the reference). Then re-run "
+                f"'quickscale deploy railway --project-name {app_service}'."
+            )
 
         # Step 8: Generate public domain first
         click.echo("\n🌐 Generating public domain...")
@@ -544,8 +624,23 @@ def railway(
                 app_service,
                 {name: module.options for name, module in state.modules.items()},
                 _deploy_service_config._existing_service_variables(app_service),
+                link=railway_link,
             )
             click.secho("✅ Enabled modules' credentials are set", fg="green")
+
+        # Step 9c: Apply the contract's Railway service settings from IaC.
+        # This runs only after the database link, domain, variable writes
+        # and bootability refusal above: an IaC apply that changes deploy
+        # settings can itself trigger a deployment, so every prerequisite
+        # of that deployment is in place before it can fire.
+        _verify_admitted_snapshot(project_path, snapshot, lock)
+        click.echo("\n🛠️  Applying Railway service settings...")
+        railway_link = _deploy_service_config._apply_service_settings_step(
+            app_service,
+            verify=_verify_admission,
+            link=railway_link,
+            retry_flags=retry_flags,
+        )
 
         _verify_admitted_snapshot(project_path, snapshot, lock)
 
@@ -565,6 +660,7 @@ def railway(
             domain_url,
             database_linked,
             postgres_service,
+            link=railway_link,
         )
     finally:
         lock.release()

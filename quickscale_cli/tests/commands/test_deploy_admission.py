@@ -40,9 +40,15 @@ def _railway_link() -> RailwayLink:
 @pytest.fixture(autouse=True)
 def _stub_service_settings_step():
     """Keep the API settings step off the network for every command-path test."""
-    with patch(
-        "quickscale_cli.commands._deploy_service_config._apply_service_settings_step",
-        return_value=_railway_link(),
+    with (
+        patch(
+            "quickscale_cli.commands._deploy_service_config._apply_service_settings_step",
+            return_value=_railway_link(),
+        ),
+        patch(
+            "quickscale_cli.commands._deploy_service_config._prove_railway_target",
+            return_value=_railway_link(),
+        ),
     ):
         yield
 
@@ -71,6 +77,20 @@ def _seed_apply_recovery(project: Path) -> None:
 def _invoke_in(
     project: Path, args: list[str] | None = None, input_text: str | None = None
 ):
+    # Deploy validates the admitted IaC file before remote setup; give every
+    # fixture project a valid one naming the targeted app service unless the
+    # test seeded its own.
+    iac_file = project / ".railway" / "railway.py"
+    if not iac_file.exists():
+        service_name = project.name
+        if args and "--project-name" in args:
+            service_name = args[args.index("--project-name") + 1]
+        iac_file.parent.mkdir(parents=True, exist_ok=True)
+        iac_file.write_text(
+            "from railway_sdk import define_railway, project, service\n"
+            f'service("{service_name}", start="./start.sh")\n',
+            encoding="utf-8",
+        )
     with patch.object(Path, "cwd", return_value=project):
         return CliRunner().invoke(railway, args or [], input=input_text)
 

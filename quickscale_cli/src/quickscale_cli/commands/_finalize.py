@@ -516,7 +516,11 @@ def _exec_step_railway_deploy(
 
     Raises ``click.Abort`` on failure via ``_abort_after_post_embed_failure``.
     """
-    is_railway_linked = (ctx.output_path / ".railway").is_dir()
+    # An IaC-carrying project deploys only through the guarded deploy
+    # sequence; apply never uploads it unverified, legacy entry or not.
+    is_railway_linked = _railway_project.has_railway_link_marker(
+        ctx.output_path
+    ) and not _railway_project.has_railway_iac_file(ctx.output_path)
     executor = _apply.ApplyExecutor(ctx.output_path)
 
     def _deploy_fn(
@@ -541,6 +545,7 @@ def _exec_step_railway_deploy(
             is_railway_linked=is_railway_linked,
             deploy_railway_fn=_deploy_fn,
             get_service_name_fn=_railway_project.get_app_service_name,
+            is_iac_project=_railway_project.has_railway_iac_file(ctx.output_path),
         )
     except _apply.LedgerError as error:
         _abort_after_post_embed_failure(
@@ -561,6 +566,9 @@ def _exec_step_railway_deploy(
             failed_step="railway deploy",
             reason=str(outcome.message),
         )
+
+    if "Railway IaC project" in outcome.message:
+        click.echo(f"ℹ️  {outcome.message}")
 
 
 def _refuse_ambiguous_railway_deploy(
@@ -615,7 +623,7 @@ def _reconcile_ambiguous_railway_deploy(
     operator reconciles the outcome in the Railway dashboard (see the
     refusal guidance) before any marker is removed or pointer advanced.
     """
-    if not (ctx.output_path / ".railway").is_dir():
+    if not _railway_project.has_railway_link_marker(ctx.output_path):
         return False
 
     service_name = _railway_project.get_app_service_name(ctx.qs_config.project.slug)
@@ -720,7 +728,10 @@ def _confirm_destructive_remote_phase(
         click.echo("  • Run database migrations (local)")
     else:
         click.echo("  • Database migrations step (no migration path configured)")
-    click.echo("  • Trigger Railway deployment (if Railway-linked)")
+    click.echo(
+        "  • Trigger Railway deployment (legacy-linked only; IaC projects "
+        "deploy via 'quickscale deploy railway')"
+    )
     click.echo("  • Finalize authoritative apply state")
     click.echo("  • Display next steps\n")
     _interaction.confirm_or_cancel(

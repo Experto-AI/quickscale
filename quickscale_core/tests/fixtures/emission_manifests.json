@@ -1,10 +1,10 @@
 {
   "_provenance": {
-    "posthog-personless-and-browser-defaults": "Regenerated 2026-12-17 — frontend/src/analytics.ts initializes PostHog with the 2026-08-30 defaults snapshot and capture_pageview { path: true, search: true } so pathname and query-string route changes capture pageviews, frontend/src/posthog-js.d.ts declares the defaults and capture-pageview options, and frontend/src/test/analytics.test.ts asserts the new init options. 3 fixture hashes updated per variant: frontend/src/analytics.ts, frontend/src/posthog-js.d.ts, frontend/src/test/analytics.test.ts. All unrelated paths, hashes, and modes remain authoritative.",
-    "posthog-browser-config": "Regenerated 2026-12-17 — generated templates/base.html calls the kit shell public-config tag rendering the analytics JSON block while analytics is installed, frontend/src/analytics.ts parses that block with no build-time PostHog variables and no fallback host, frontend/src/vite-env.d.ts drops the VITE_POSTHOG_* declarations, frontend/src/test/analytics.test.ts (new) covers the reader. 4 fixture hashes updated and 1 path added per variant: frontend/src/analytics.ts, frontend/src/vite-env.d.ts, frontend/vite.config.ts, templates/base.html, frontend/src/test/analytics.test.ts. All unrelated paths, hashes, and modes remain authoritative.",
+    "posthog-personless-and-browser-defaults": "Regenerated 2026-12-17 \u2014 frontend/src/analytics.ts initializes PostHog with the 2026-08-30 defaults snapshot and capture_pageview { path: true, search: true } so pathname and query-string route changes capture pageviews, frontend/src/posthog-js.d.ts declares the defaults and capture-pageview options, and frontend/src/test/analytics.test.ts asserts the new init options. 3 fixture hashes updated per variant: frontend/src/analytics.ts, frontend/src/posthog-js.d.ts, frontend/src/test/analytics.test.ts. All unrelated paths, hashes, and modes remain authoritative.",
+    "posthog-browser-config": "Regenerated 2026-12-17 \u2014 generated templates/base.html calls the kit shell public-config tag rendering the analytics JSON block while analytics is installed, frontend/src/analytics.ts parses that block with no build-time PostHog variables and no fallback host, frontend/src/vite-env.d.ts drops the VITE_POSTHOG_* declarations, frontend/src/test/analytics.test.ts (new) covers the reader. 4 fixture hashes updated and 1 path added per variant: frontend/src/analytics.ts, frontend/src/vite-env.d.ts, frontend/vite.config.ts, templates/base.html, frontend/src/test/analytics.test.ts. All unrelated paths, hashes, and modes remain authoritative.",
     "posthog-csp-from-configured-host": "Regenerated 2026-12-16 \u2014 the generated settings/base.py spreads the exact PostHog CSP origins projected by the analytics adapter for the configured posthog_host into script-src and connect-src. 1 fixture hash updated per variant: settings/base.py. All unrelated paths, hashes, and modes remain authoritative.",
-    "frontend-whole-output-copy": "Regenerated 2026-12-16 — the generated Dockerfile copies the whole frontend build output directory in one step instead of naming assets, favicon.svg and .vite, so every file under frontend/public/ reaches collectstatic. 1 fixture hash updated per variant: Dockerfile. All unrelated paths, hashes, and modes remain authoritative.",
-    "version-stamp-refresh-0.91": "Regenerated 2026-12-16 — VERSION is 0.91.0, so generated pyproject.toml carries the >=0.91.0,<0.92.0 lockstep pins and frontend/src/quickscaleUi.css is stamped QuickScale UI kit v0.91.0. 2 fixture hashes updated per variant: pyproject.toml, frontend/src/quickscaleUi.css. All unrelated paths, hashes, and modes remain authoritative.",
+    "frontend-whole-output-copy": "Regenerated 2026-12-16 \u2014 the generated Dockerfile copies the whole frontend build output directory in one step instead of naming assets, favicon.svg and .vite, so every file under frontend/public/ reaches collectstatic. 1 fixture hash updated per variant: Dockerfile. All unrelated paths, hashes, and modes remain authoritative.",
+    "version-stamp-refresh-0.91": "Regenerated 2026-12-16 \u2014 VERSION is 0.91.0, so generated pyproject.toml carries the >=0.91.0,<0.92.0 lockstep pins and frontend/src/quickscaleUi.css is stamped QuickScale UI kit v0.91.0. 2 fixture hashes updated per variant: pyproject.toml, frontend/src/quickscaleUi.css. All unrelated paths, hashes, and modes remain authoritative.",
     "release-action-pin-refresh": "Regenerated 2026-12-09 \u2014 the generated CI workflow pins actions/setup-node v7.2.0 (was v7.1.0), matching the repository workflows refreshed for the 0.90.0 release candidate. 1 fixture hash updated per variant: .github/workflows/ci.yml. All unrelated paths, hashes, and modes remain authoritative.",
     "prod-local-rehearsal": "Regenerated 2026-12-07 \u2014 the generated Makefile gains the prod-local target, which builds the production image and runs the pre-deploy and serving steps against a disposable database on the Compose db service with a rehearsal-only runtime role and positive database/role ownership markers, refuses the development database name and role, and requires a direct HTTP 200; the generated .env.example documents the .env.prod.local overrides. 2 fixture hashes updated per variant: Makefile, .env.example. All unrelated paths, hashes, and modes remain authoritative.",
     "generated-lint-contract": "Regenerated 2026-12-05 \u2014 the generated project's Ruff configuration and pre-commit hooks exclude the apply-managed settings/modules.py and urls_modules.py, and scripts/lint.sh keeps the --backend alias while rejecting unknown or empty arguments. 3 fixture hashes updated per variant: .pre-commit-config.yaml, pyproject.toml, scripts/lint.sh. All unrelated paths, hashes, and modes remain authoritative.",
@@ -174,7 +174,8 @@
     "sa417": "Regenerated 2026-11-17 \u2014 SA417 moves the orgs VIEW-AS debug banner into the kit-owned page shell: templates/base.html calls {% qs_shell_banner %} once at the top of the body, the kit tag renders the orgs warning partial while a debug session is active (and nothing without the orgs module), and the blog, CRM, listings and orgs bases drop their local includes. 1 fixture hash updated per variant: templates/base.html. All unrelated paths, hashes, and modes remain authoritative.",
     "railway-service-settings": "Regenerated 2026-12-02 \u2014 the generated project stops emitting railway.json: the service settings now come from the project contract and `quickscale deploy railway` applies them through the Railway API. Removed railway.json from all three variants; re-hashed README.md, OPERATIONS.md, start.sh, predeploy.sh and Dockerfile for the API-applied settings prose. All unrelated paths, hashes, and modes remain authoritative.",
     "react-lock-advisories-2026-12": "Regenerated 2026-12-09 \u2014 the React starter lockfile resolves DOMPurify 3.5.1 (through posthog-js) and cross-spawn 7.1.2 and minimatch 11.0.11 (through ESLint) to clear the open advisories. 1 fixture hash updated per variant: frontend/pnpm-lock.yaml. All unrelated paths, hashes, and modes remain authoritative.",
-    "posthog-frontend-sdk-refresh-2026-12": "Regenerated 2026-12-12 \u2014 the React starter resolves posthog-js 1.458.9 (through the raised frontend floor) instead of 1.438.5. 2 fixture hashes updated per variant: frontend/package.json, frontend/pnpm-lock.yaml. All unrelated paths, hashes, and modes remain authoritative."
+    "posthog-frontend-sdk-refresh-2026-12": "Regenerated 2026-12-12 \u2014 the React starter resolves posthog-js 1.458.9 (through the raised frontend floor) instead of 1.438.5. 2 fixture hashes updated per variant: frontend/package.json, frontend/pnpm-lock.yaml. All unrelated paths, hashes, and modes remain authoritative.",
+    "railway-python-iac": "Regenerated 2026-12-18 \u2014 the generated project emits .railway/railway.py declaring the project contract's Railway service settings as Python IaC (named partial, variables unmanaged), and README.md, Dockerfile and predeploy.sh describe the IaC-applied settings. 1 new path and 5 re-hashed paths per variant: .railway/railway.py, Dockerfile, README.md, OPERATIONS.md, predeploy.sh, start.sh. All unrelated paths, hashes, and modes remain authoritative."
   },
   "react_default": {
     ".dockerignore": {
@@ -209,9 +210,13 @@
       "mode": "644",
       "sha256": "2e599387fc6f4288acdc85063e593e1e9a3bc0db88591e160cd0010f5fd84d18"
     },
+    ".railway/railway.py": {
+      "mode": "644",
+      "sha256": "c8ef09cf78cbbf7815badc8167847146f7a72f3fa606b8b3ed69668257368809"
+    },
     "Dockerfile": {
       "mode": "644",
-      "sha256": "b02d76912dbffc76706e2d87cd6366272d366648c7804e1a5d0956fe680c4eae"
+      "sha256": "44503aeaf67cef28978e31679a549f64bbef69ecadb1cd423d672ccd567902ad"
     },
     "Makefile": {
       "mode": "644",
@@ -219,11 +224,11 @@
     },
     "OPERATIONS.md": {
       "mode": "644",
-      "sha256": "75810d058f92e27198704a92d5a007b6c85b94a5ac7a9c48836c3b3dd8155223"
+      "sha256": "ee202bfafdecc6824f3aeb9fc75e9a74432d428833ae0b12b86121a66fe6f4b7"
     },
     "README.md": {
       "mode": "644",
-      "sha256": "ee61ef2f9a5dd09d2d55c69e33f62d17b2f3c71581964cff9733c7420d6159ad"
+      "sha256": "4daf560c0c8f3b5a634e232e06c258ddab0eba865e7a46aeff8920b6c909ead6"
     },
     "db/init.sql": {
       "mode": "644",
@@ -407,7 +412,7 @@
     },
     "predeploy.sh": {
       "mode": "755",
-      "sha256": "7131065a69cd28c81669e8e153e4705f023a5df1aa7558291e57ef4850b4b6ba"
+      "sha256": "5149a8661005697124df760489daee9cff1ec0feae587f705d82c7f51ea44786"
     },
     "pyproject.toml": {
       "mode": "644",
@@ -423,7 +428,7 @@
     },
     "start.sh": {
       "mode": "644",
-      "sha256": "d41fe2a796a02b7533147445547931dbea3e06232e007e4c4fce789907151a3d"
+      "sha256": "6cc88ed4eb81ea7257279d91305e6650253b32874249ead13c09a3eecd7c072d"
     },
     "templates/404.html": {
       "mode": "644",
@@ -571,9 +576,13 @@
       "mode": "644",
       "sha256": "2e599387fc6f4288acdc85063e593e1e9a3bc0db88591e160cd0010f5fd84d18"
     },
+    ".railway/railway.py": {
+      "mode": "644",
+      "sha256": "c8ef09cf78cbbf7815badc8167847146f7a72f3fa606b8b3ed69668257368809"
+    },
     "Dockerfile": {
       "mode": "644",
-      "sha256": "b02d76912dbffc76706e2d87cd6366272d366648c7804e1a5d0956fe680c4eae"
+      "sha256": "44503aeaf67cef28978e31679a549f64bbef69ecadb1cd423d672ccd567902ad"
     },
     "Makefile": {
       "mode": "644",
@@ -581,11 +590,11 @@
     },
     "OPERATIONS.md": {
       "mode": "644",
-      "sha256": "75810d058f92e27198704a92d5a007b6c85b94a5ac7a9c48836c3b3dd8155223"
+      "sha256": "ee202bfafdecc6824f3aeb9fc75e9a74432d428833ae0b12b86121a66fe6f4b7"
     },
     "README.md": {
       "mode": "644",
-      "sha256": "ee61ef2f9a5dd09d2d55c69e33f62d17b2f3c71581964cff9733c7420d6159ad"
+      "sha256": "4daf560c0c8f3b5a634e232e06c258ddab0eba865e7a46aeff8920b6c909ead6"
     },
     "db/init.sql": {
       "mode": "644",
@@ -769,7 +778,7 @@
     },
     "predeploy.sh": {
       "mode": "755",
-      "sha256": "7131065a69cd28c81669e8e153e4705f023a5df1aa7558291e57ef4850b4b6ba"
+      "sha256": "5149a8661005697124df760489daee9cff1ec0feae587f705d82c7f51ea44786"
     },
     "pyproject.toml": {
       "mode": "644",
@@ -785,7 +794,7 @@
     },
     "start.sh": {
       "mode": "644",
-      "sha256": "d41fe2a796a02b7533147445547931dbea3e06232e007e4c4fce789907151a3d"
+      "sha256": "6cc88ed4eb81ea7257279d91305e6650253b32874249ead13c09a3eecd7c072d"
     },
     "templates/404.html": {
       "mode": "644",
@@ -933,9 +942,13 @@
       "mode": "644",
       "sha256": "2e599387fc6f4288acdc85063e593e1e9a3bc0db88591e160cd0010f5fd84d18"
     },
+    ".railway/railway.py": {
+      "mode": "644",
+      "sha256": "c8ef09cf78cbbf7815badc8167847146f7a72f3fa606b8b3ed69668257368809"
+    },
     "Dockerfile": {
       "mode": "644",
-      "sha256": "b02d76912dbffc76706e2d87cd6366272d366648c7804e1a5d0956fe680c4eae"
+      "sha256": "44503aeaf67cef28978e31679a549f64bbef69ecadb1cd423d672ccd567902ad"
     },
     "Makefile": {
       "mode": "644",
@@ -943,11 +956,11 @@
     },
     "OPERATIONS.md": {
       "mode": "644",
-      "sha256": "75810d058f92e27198704a92d5a007b6c85b94a5ac7a9c48836c3b3dd8155223"
+      "sha256": "ee202bfafdecc6824f3aeb9fc75e9a74432d428833ae0b12b86121a66fe6f4b7"
     },
     "README.md": {
       "mode": "644",
-      "sha256": "ee61ef2f9a5dd09d2d55c69e33f62d17b2f3c71581964cff9733c7420d6159ad"
+      "sha256": "4daf560c0c8f3b5a634e232e06c258ddab0eba865e7a46aeff8920b6c909ead6"
     },
     "db/init.sql": {
       "mode": "644",
@@ -1135,7 +1148,7 @@
     },
     "predeploy.sh": {
       "mode": "755",
-      "sha256": "7131065a69cd28c81669e8e153e4705f023a5df1aa7558291e57ef4850b4b6ba"
+      "sha256": "5149a8661005697124df760489daee9cff1ec0feae587f705d82c7f51ea44786"
     },
     "pyproject.toml": {
       "mode": "644",
@@ -1151,7 +1164,7 @@
     },
     "start.sh": {
       "mode": "644",
-      "sha256": "d41fe2a796a02b7533147445547931dbea3e06232e007e4c4fce789907151a3d"
+      "sha256": "6cc88ed4eb81ea7257279d91305e6650253b32874249ead13c09a3eecd7c072d"
     },
     "templates/404.html": {
       "mode": "644",

@@ -200,14 +200,77 @@ def check_uncommitted_changes() -> tuple[bool, str]:
         return False, ""
 
 
-def verify_no_railway_config_file() -> tuple[bool, str]:
+#: Files the Railway CLI writes beside its IaC authoring file.  Their
+#: presence alone proves nothing about a link: ``railway config init``
+#: creates the README with the authoring file, a Config-as-Code migration
+#: records its cutover snapshot in ``.cac-migration.json``, and evaluating
+#: the Python authoring file writes a ``__pycache__`` bytecode directory
+#: beside it.  Archived cutover snapshots keep the same suffix under their
+#: environment/service IDs (``<environment-id>-<app-service-id>.cac-migration.json``),
+#: so the documented archive layout beside the authoring file is support
+#: evidence too, never a link marker.
+_RAILWAY_IAC_SUPPORT_FILES = frozenset(
+    {
+        "railway.py",
+        "railway.ts",
+        "railway.go",
+        "README.md",
+        ".cac-migration.json",
+        "__pycache__",
+    }
+)
+
+#: The suffix every archived Config-as-Code cutover snapshot keeps.
+_RAILWAY_CUTOVER_SNAPSHOT_SUFFIX = ".cac-migration.json"
+
+
+def _is_railway_iac_support_entry(name: str) -> bool:
+    """Return whether one ``.railway`` entry is IaC support, not a link."""
+    return name in _RAILWAY_IAC_SUPPORT_FILES or name.endswith(
+        _RAILWAY_CUTOVER_SNAPSHOT_SUFFIX
+    )
+
+
+def has_railway_iac_file(project_path: Path) -> bool:
+    """Return whether *project_path* carries the generated IaC file.
+
+    A project with ``.railway/railway.py`` deploys only through the guarded
+    ``quickscale deploy railway`` sequence (plan, apply, live readback), so
+    ``quickscale apply`` never submits an upload for it, even when a legacy
+    link entry also remains in the same directory.
+    """
+    return (project_path / ".railway" / "railway.py").is_file()
+
+
+def has_railway_link_marker(project_path: Path) -> bool:
+    """Return whether *project_path* carries a legacy Railway link marker.
+
+    A ``.railway`` directory holding only IaC authoring/support files is
+    not a link: every fresh project now generates ``.railway/railway.py``,
+    and its presence must not by itself make ``quickscale apply`` submit a
+    deploy.  Any other entry — including the empty directory earlier CLI
+    versions left behind — keeps the historical meaning.
+    """
+    railway_dir = project_path / ".railway"
+    if not railway_dir.is_dir():
+        return False
+    entries = list(railway_dir.iterdir())
+    if not entries:
+        return True
+    return any(not _is_railway_iac_support_entry(entry.name) for entry in entries)
+
+
+def verify_no_railway_config_file(
+    app_service: str | None = None,
+) -> tuple[bool, str]:
     """
     Verify that the project carries no legacy Railway Config File.
 
-    ``quickscale deploy railway`` applies the service settings through the
-    public API, and a root ``railway.json`` or ``railway.toml`` would override
-    the stored settings.  The deploy refuses either file before its first
-    cutover write or upload.
+    ``quickscale deploy railway`` applies the settings declared in
+    ``.railway/railway.py``.  Railway refuses a Config File for new
+    services, and a legacy root ``railway.json`` or ``railway.toml`` on an
+    existing service still overrides the stored settings until 2027-01-01.
+    The deploy refuses either file before its first cutover write or upload.
 
     Returns
     -------
@@ -222,11 +285,18 @@ def verify_no_railway_config_file() -> tuple[bool, str]:
         except ProjectInputError as e:
             return False, f"Error reading {name}: {e}"
         if payload is not None:
+            retry = (
+                f"quickscale deploy railway --project-name {app_service}"
+                if app_service is not None
+                else "quickscale deploy railway"
+            )
             return False, (
-                f"{name} is present in the project root, but Railway no longer "
-                "reads Config as Code. Delete the root railway.json and "
-                "railway.toml, then re-run 'quickscale deploy railway' so it "
-                "applies the project contract's service settings through the API."
+                f"{name} is present in the project root. Railway refuses a "
+                "Config File for new services, and a legacy file on an existing "
+                "service still overrides the stored settings until 2027-01-01. "
+                "Delete the root railway.json and "
+                f"railway.toml, then re-run '{retry}' so it "
+                "applies the settings declared in .railway/railway.py."
             )
     return True, ""
 
@@ -560,6 +630,76 @@ def get_railway_variables(
         return None
     except TimeoutError, FileNotFoundError:
         return None
+
+
+#: The unrendered variable-definition read.  ``railway variables`` returns
+#: values with references already resolved, so only this GraphQL read can
+#: prove a stored definition is the exact ``${{...}}`` reference a deploy
+#: cares about rather than the connection string it resolves to today.
+#: ``Query.variables`` is the scalar ``EnvironmentVariables!`` map, so the
+#: selection carries no subfields.
+_VARIABLE_DEFINITION_QUERY = (
+    "query ServiceVariableDefinitions($projectId: String!,"
+    " $environmentId: String!, $serviceId: String!)"
+    " { variables(projectId: $projectId, environmentId: $environmentId,"
+    " serviceId: $serviceId, unrendered: true) }"
+)
+
+
+def get_railway_variable_definition(
+    project_id: str, environment_id: str, service_id: str, name: str
+) -> str | None:
+    """Return one variable's unrendered stored definition, or ``None``.
+
+    ``None`` means the variable is absent or sealed (no readable value).
+    Unreadable or malformed Railway output raises ``ValueError`` so a
+    caller proving a reference fails closed instead of guessing.
+    """
+    try:
+        result = _railway_cli.run_railway_command(
+            [
+                "api",
+                "--variables",
+                json.dumps(
+                    {
+                        "projectId": project_id,
+                        "environmentId": environment_id,
+                        "serviceId": service_id,
+                    },
+                    separators=(",", ":"),
+                ),
+                "--compact",
+                _VARIABLE_DEFINITION_QUERY,
+            ],
+            timeout=60,
+        )
+    except (FileNotFoundError, TimeoutError) as error:
+        raise ValueError(
+            f"Unable to read Railway variable definitions: {error}"
+        ) from error
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "").strip()
+        raise ValueError(
+            f"Unable to read Railway variable definitions: {detail or 'railway api failed'}"
+        )
+    try:
+        payload = json.loads(result.stdout)
+    except json.JSONDecodeError as error:
+        raise ValueError(
+            "Unable to read Railway variable definitions: railway api returned non-JSON output."
+        ) from error
+    if not isinstance(payload, dict) or payload.get("errors"):
+        raise ValueError(
+            "Unable to read Railway variable definitions: unexpected payload."
+        )
+    data = payload.get("data")
+    variables = data.get("variables") if isinstance(data, dict) else None
+    if not isinstance(variables, dict):
+        raise ValueError(
+            "Unable to read Railway variable definitions: unexpected payload."
+        )
+    value = variables.get(name)
+    return value if isinstance(value, str) and value else None
 
 
 def _get_railway_variables_json(

@@ -11,11 +11,12 @@ def _deployment_contract_action(
     """Name the production-deployment adoption a migrated project still needs.
 
     The project contract now carries the pre-deploy command and readiness
-    gate, applied through the Railway API by ``quickscale deploy railway``,
+    gate, declared in ``.railway/railway.py`` and applied through
+    ``railway config plan``/``apply`` by ``quickscale deploy railway``,
     while fresh-first copies the donor's ``settings/production.py`` and router
     unchanged.  A donor that predates the contract therefore lacks a readiness
     route and media guard, and may still carry a legacy ``railway.json`` or
-    ``railway.toml`` that would override the API-applied settings.
+    ``railway.toml`` that would override the IaC-applied settings.
     """
     if report.recipient is None:
         return None
@@ -62,8 +63,8 @@ def _deployment_contract_action(
         detail += (
             "Delete the legacy root "
             + " and ".join(legacy_files)
-            + ", which Railway no longer reads and would override the API-applied "
-            "settings. "
+            + ", which new services refuse and which on an existing service "
+            "still overrides the stored settings until 2027-01-01. "
         )
     detail += (
         "Record this adoption step locally with `quickscale update` or "
@@ -77,8 +78,9 @@ def _deployment_contract_action(
         detail=detail,
         paths=["predeploy.sh", "settings/production.py", "urls.py"],
         rule=(
-            "The generated project contract applies predeploy.sh and gates on /ready/ "
-            "through the Railway API; a migrated donor whose router or production "
+            "The generated project contract declares predeploy.sh and the /ready/ "
+            "gate in .railway/railway.py, applied through `railway config "
+            "plan`/`apply`; a migrated donor whose router or production "
             "settings predate that contract must adopt the bounded readiness/media "
             "guard and delete any legacy Config File before deploying."
         ),

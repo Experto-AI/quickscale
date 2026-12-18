@@ -225,7 +225,7 @@ def build_apply_intent(
     Execution choices cover the invocation flags that change effects:
     ``--no-modules`` (*modules_enabled*), ``--no-docker`` (*docker_enabled*),
     the resolved ``--split-ref`` mapping (*split_refs*), and whether the
-    project asked for a Railway deploy (``.railway`` present).  Output-only
+    project asked for a Railway deploy (its link marker is present).  Output-only
     flags such as ``--verbose-docker`` are excluded, as are preflight flags
     that do not change step work.
 
