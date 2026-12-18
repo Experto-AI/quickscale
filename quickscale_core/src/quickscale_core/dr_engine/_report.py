@@ -19,6 +19,7 @@ import quickscale_core.dr_engine._paths as _paths
 import quickscale_core.dr_engine._state as _state
 import quickscale_core.dr_engine.verification as _verification
 import quickscale_core.dr_engine._sidecar as _sidecar
+import quickscale_core.dr_engine._verification_publication as _verification_publication
 from quickscale_core.dr_engine._recovery_compatibility import (
     _collect_artifact_manifest_version,
     _collect_artifact_migration_hashes,
@@ -638,63 +639,100 @@ def record_backup_snapshot_verification(
     )
 
     snapshot = _state.get_backup_snapshot(snapshot_id)
-    recorded_at = now or _django_timezone.now()
-    full_backup_contract = _build_snapshot_full_backup_contract(
-        snapshot,
-        now=recorded_at,
-    )
-    try:
-        verification_payload = _sidecar._load_snapshot_sidecar_payload(
-            snapshot,
-            _primitives._PROMOTION_VERIFICATION_FILENAME,
+    # Refuse before acquiring any lock in or beside the snapshot root: a
+    # capture that has not produced its dump yet can still discard the
+    # whole root on failure, so no append may succeed against it first.
+    # The in-lock recheck below retains this guard under the lock.
+    if getattr(snapshot, "authoritative_dump", None) is None:
+        raise _primitives.BackupError(
+            "Cannot record verification for snapshot "
+            f"'{snapshot.snapshot_id}' because its capture has not "
+            "produced a database dump yet"
         )
-    except _primitives.BackupError:
-        verification_payload = {}
-
-    existing_reports = verification_payload.get("reports")
-    if not isinstance(existing_reports, list):
-        existing_reports = []
-
-    verification_payload = _verification._build_verification_payload(
-        snapshot_id=snapshot.snapshot_id,
-        project_slug=_metadata._get_project_slug(),
-        source_environment=snapshot.source_environment,
-        captured_at=verification_payload.get(
-            "captured_at",
-            snapshot.created_at.astimezone(timezone.utc).isoformat(),
-        ),
-        status=normalized_status,
-        updated_at=recorded_at.astimezone(timezone.utc).isoformat(),
-        full_backup_contract=full_backup_contract,
-        existing_reports=existing_reports,
-        existing_notes=verification_payload.get(
-            "notes",
-            "Reserved for route-specific plan and execute reports.",
-        ),
-        rollback_pin_active=snapshot.has_active_rollback_pin(now=recorded_at),
-        rollback_pin_expires_at=(
-            snapshot.rollback_pin_expires_at.astimezone(timezone.utc).isoformat()
-            if snapshot.rollback_pin_expires_at is not None
-            else None
-        ),
-        rollback_pin_reason=snapshot.rollback_pin_reason,
-        route=normalized_route,
-        phase=normalized_phase,
-        payload=payload,
-    )
-    _sidecar._persist_snapshot_sidecar_payload(
+    recorded_at = now or _django_timezone.now()
+    with _verification_publication._snapshot_sidecar_append_lock(
         snapshot,
-        filename=_primitives._PROMOTION_VERIFICATION_FILENAME,
-        kind="promotion_verification",
-        payload=verification_payload,
-        policy=policy,
-        remote_uploader=remote_uploader,
-    )
-    return build_backup_snapshot_report(
-        snapshot,
-        now=recorded_at,
-        sidecar_payloads=[_primitives._PROMOTION_VERIFICATION_FILENAME],
-    )
+        _primitives._PROMOTION_VERIFICATION_FILENAME,
+    ):
+        # Re-read the snapshot inside the lock so the descriptor refresh in
+        # persist starts from the latest committed child descriptors.
+        snapshot = _state.get_backup_snapshot(snapshot_id)
+        # A capture that has not produced its dump yet can still discard
+        # the whole snapshot root on failure, so no append may succeed
+        # against it first.
+        if getattr(snapshot, "authoritative_dump", None) is None:
+            raise _primitives.BackupError(
+                "Cannot record verification for snapshot "
+                f"'{snapshot.snapshot_id}' because its capture has not "
+                "produced a database dump yet"
+            )
+        # Build the contract from the snapshot refreshed inside the lock
+        # so the persisted history cannot describe a superseded state.
+        full_backup_contract = _build_snapshot_full_backup_contract(
+            snapshot,
+            now=recorded_at,
+        )
+        verification_payload, evidence_error = (
+            _verification_publication._existing_verification_evidence(
+                snapshot,
+                _primitives._PROMOTION_VERIFICATION_FILENAME,
+            )
+        )
+        if evidence_error is not None:
+            raise evidence_error
+        if verification_payload is None:
+            verification_payload = {}
+
+        existing_reports = verification_payload.get("reports", [])
+        if not isinstance(existing_reports, list):
+            raise _primitives.BackupError(
+                "Snapshot sidecar "
+                f"'{_primitives._PROMOTION_VERIFICATION_FILENAME}' has malformed "
+                "'reports' evidence; refusing to append over unreadable evidence"
+            )
+
+        verification_payload = _verification._build_verification_payload(
+            snapshot_id=snapshot.snapshot_id,
+            project_slug=_metadata._get_project_slug(),
+            source_environment=snapshot.source_environment,
+            captured_at=verification_payload.get(
+                "captured_at",
+                snapshot.created_at.astimezone(timezone.utc).isoformat(),
+            ),
+            status=normalized_status,
+            updated_at=recorded_at.astimezone(timezone.utc).isoformat(),
+            full_backup_contract=full_backup_contract,
+            existing_reports=existing_reports,
+            existing_notes=verification_payload.get(
+                "notes",
+                "Reserved for route-specific plan and execute reports.",
+            ),
+            rollback_pin_active=snapshot.has_active_rollback_pin(now=recorded_at),
+            rollback_pin_expires_at=(
+                snapshot.rollback_pin_expires_at.astimezone(timezone.utc).isoformat()
+                if snapshot.rollback_pin_expires_at is not None
+                else None
+            ),
+            rollback_pin_reason=snapshot.rollback_pin_reason,
+            route=normalized_route,
+            phase=normalized_phase,
+            payload=payload,
+        )
+        _sidecar._persist_snapshot_sidecar_payload(
+            snapshot,
+            filename=_primitives._PROMOTION_VERIFICATION_FILENAME,
+            kind="promotion_verification",
+            payload=verification_payload,
+            policy=policy,
+            remote_uploader=remote_uploader,
+        )
+        # Build the response inside the lock so its descriptor and payload
+        # describe the one generation this call committed.
+        return build_backup_snapshot_report(
+            snapshot,
+            now=recorded_at,
+            sidecar_payloads=[_primitives._PROMOTION_VERIFICATION_FILENAME],
+        )
 
 
 def validate_backup_artifact(artifact: Any) -> list[str]:

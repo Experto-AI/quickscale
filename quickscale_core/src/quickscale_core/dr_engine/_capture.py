@@ -31,6 +31,7 @@ import quickscale_core.dr_engine._primitives as _primitives
 import quickscale_core.dr_engine.persistence as _persistence
 import quickscale_core.dr_engine._prune as _prune
 import quickscale_core.dr_engine._lock as _lock
+import quickscale_core.dr_engine._verification_publication as _verification_publication
 from quickscale_core.dr_engine._capture_outcome import (
     _attach_capture_dump_details,
     _attach_capture_failure_stage,
@@ -68,6 +69,10 @@ def _complete_capture_after_dump(
     Handles remote upload, sidecar capture, success/failure persistence,
     and cleanup prune in one flow.
     """
+    verification_baseline = _verification_publication._snapshot_sidecar_descriptor(
+        snapshot,
+        _primitives._PROMOTION_VERIFICATION_FILENAME,
+    )
     # Remote upload for private_remote targets
     if resolved_policy.target_mode == "private_remote" and not artifact.remote_key:
         uploader = remote_uploader or _remote._upload_to_private_remote
@@ -85,10 +90,11 @@ def _complete_capture_after_dump(
             )
             child_descriptors_json["database"]["status"] = "failed"
             child_descriptors_json["database"]["error"] = str(exc)
-            _state._mark_snapshot_failed(
+            _verification_publication._mark_snapshot_failed_preserving_verification(
                 snapshot,
-                failure_note=f"database dump remote upload failed: {exc}",
-                child_descriptors_json=child_descriptors_json,
+                child_descriptors_json,
+                verification_baseline,
+                f"database dump remote upload failed: {exc}",
             )
             raise _primitives.BackupError(
                 f"Snapshot capture failed for snapshot '{snapshot.snapshot_id}': {exc}"
@@ -106,10 +112,11 @@ def _complete_capture_after_dump(
             )
             child_descriptors_json["database"]["status"] = "failed"
             child_descriptors_json["database"]["error"] = str(upload_error)
-            _state._mark_snapshot_failed(
+            _verification_publication._mark_snapshot_failed_preserving_verification(
                 snapshot,
-                failure_note=(f"database dump remote upload failed: {upload_error}"),
-                child_descriptors_json=child_descriptors_json,
+                child_descriptors_json,
+                verification_baseline,
+                f"database dump remote upload failed: {upload_error}",
             )
             raise upload_error from exc
 
@@ -143,10 +150,11 @@ def _complete_capture_after_dump(
             child_descriptors_json["database"]["status"] = "failed"
             child_descriptors_json["database"].pop("remote_key", None)
             child_descriptors_json["database"]["error"] = message
-            _state._mark_snapshot_failed(
+            _verification_publication._mark_snapshot_failed_preserving_verification(
                 snapshot,
-                failure_note=message,
-                child_descriptors_json=child_descriptors_json,
+                child_descriptors_json,
+                verification_baseline,
+                message,
             )
             raise _attach_capture_failure_stage(
                 _primitives.BackupError(message),
@@ -155,9 +163,12 @@ def _complete_capture_after_dump(
 
         child_descriptors_json["database"]["remote_key"] = remote_key
         child_descriptors_json["database"].pop("error", None)
-        snapshot.child_descriptors_json = child_descriptors_json
-        _persistence.save_snapshot(
-            snapshot, update_fields=["child_descriptors_json", "updated_at"]
+        _verification_publication._save_snapshot_preserving_verification_descriptor(
+            snapshot,
+            child_descriptors_json,
+            verification_baseline,
+            ["child_descriptors_json", "updated_at"],
+            verify_live=False,
         )
 
     # Capture sidecars
@@ -167,50 +178,14 @@ def _complete_capture_after_dump(
         captured_at=now,
         remote_uploader=remote_uploader,
     )
-    snapshot.child_descriptors_json = child_descriptors_json
-    if sidecar_failures:
-        failure_note = "snapshot sidecar capture failed: " + "; ".join(sidecar_failures)
-        snapshot.status = "failed"
-        snapshot.failure_note = failure_note
-        _persistence.save_snapshot(
-            snapshot,
-            update_fields=[
-                "child_descriptors_json",
-                "status",
-                "failure_note",
-                "updated_at",
-            ],
-        )
-        _state._persist_snapshot_metadata_on_artifact(
-            artifact,
-            snapshot,
-            note=failure_note,
-        )
-    else:
-        snapshot.status = "ready"
-        if artifact.status != "ready":
-            artifact.status = "ready"
-            _persistence.save_artifact(artifact, update_fields=["status", "updated_at"])
-        snapshot.failure_note = ""
-        _persistence.save_snapshot(
-            snapshot,
-            update_fields=[
-                "child_descriptors_json",
-                "status",
-                "failure_note",
-                "updated_at",
-            ],
-        )
-        snapshot._capture_ready_committed = True
-        cleared_previous_note = _state._clear_appended_artifact_note(
-            artifact,
-            previous_failure_note,
-        )
-        _state._persist_snapshot_metadata_on_artifact(artifact, snapshot)
-        if cleared_previous_note:
-            _persistence.save_artifact(
-                artifact, update_fields=["validation_notes", "updated_at"]
-            )
+    _verification_publication._commit_capture_outcome(
+        artifact,
+        snapshot,
+        child_descriptors_json,
+        verification_baseline,
+        sidecar_failures,
+        previous_failure_note,
+    )
 
     # Post-capture prune
     try:
@@ -547,14 +522,19 @@ def _resume_backup_capture(
                 )
 
             child_descriptors_json = _resume_child_descriptors(snapshot, artifact)
-            snapshot.child_descriptors_json = child_descriptors_json
-            _persistence.save_snapshot(
+            _verification_publication._save_snapshot_preserving_verification_descriptor(
                 snapshot,
-                update_fields=[
+                child_descriptors_json,
+                _verification_publication._snapshot_sidecar_descriptor(
+                    snapshot,
+                    _primitives._PROMOTION_VERIFICATION_FILENAME,
+                ),
+                [
                     "authoritative_dump",
                     "child_descriptors_json",
                     "updated_at",
                 ],
+                verify_live=False,
             )
 
             return _complete_capture_after_dump(
@@ -749,14 +729,19 @@ def create_backup(
                 "sidecars": {},
             }
             snapshot.authoritative_dump = artifact
-            snapshot.child_descriptors_json = child_descriptors_json
-            _persistence.save_snapshot(
+            _verification_publication._save_snapshot_preserving_verification_descriptor(
                 snapshot,
-                update_fields=[
+                child_descriptors_json,
+                _verification_publication._snapshot_sidecar_descriptor(
+                    snapshot,
+                    _primitives._PROMOTION_VERIFICATION_FILENAME,
+                ),
+                [
                     "authoritative_dump",
                     "child_descriptors_json",
                     "updated_at",
                 ],
+                verify_live=False,
             )
 
             return _complete_capture_after_dump(

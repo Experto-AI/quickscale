@@ -846,6 +846,10 @@ class TestCaptureResumeOrchestration:
                 return_value=snapshot,
             ),
             patch(
+                "quickscale_core.dr_engine._state.get_backup_snapshot",
+                return_value=snapshot,
+            ),
+            patch(
                 "quickscale_core.dr_engine.persistence.create_artifact",
                 return_value=artifact,
             ),
@@ -1073,6 +1077,10 @@ class TestCaptureResumeOrchestration:
             ),
             patch(
                 "quickscale_core.dr_engine.persistence.create_snapshot",
+                return_value=snapshot,
+            ),
+            patch(
+                "quickscale_core.dr_engine._state.get_backup_snapshot",
                 return_value=snapshot,
             ),
             patch(

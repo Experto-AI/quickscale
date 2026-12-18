@@ -190,7 +190,6 @@ publication. Upstream-only improvements that do not affect those operations go a
 | Ticket | Delivery | Track | Depends on | Release requirement |
 |---|---|---|---|---|
 | SA524 | Enforce exclusive maintenance for prune, pins and restore sources | 3 | — | Optional |
-| SA525 | Publish verification reports without losing history | 3 | — | Optional |
 | SA445 | Let storage declare its media-handle capability to the DR engine | 3 | — | Optional |
 | SA457 | Let orgs declare its purge tombstone lookup through the registrar | 3 | — | Optional |
 | SA446 | Pass the backup connection through the backups DR policy | 3 | — | Optional |
@@ -222,24 +221,24 @@ a join and reads the merged files.
 |---|---|---|---|
 | 2 | — | — | SA618 → SA554 → SA576 → SA627 → SA628 |
 | 1 | — | — | QST18 → QST19 |
-| 3 | — | — | SA525 → SA524 → SA445 → SA457 → SA446 → SA447 → QST28 |
+| 3 | — | — | SA524 → SA445 → SA457 → SA446 → SA447 → QST28 |
 | 4 | — | — | SA632 |
 
 ```text
          Before migration                Before publication     After release
 Track 2: — ► — ► SA618 → SA554 … SA628
 Track 1: — ► — ► QST18 → QST19
-Track 3: — ► — ► SA525 → SA524 … QST28
+Track 3: — ► — ► SA524 → SA445 … QST28
 Track 4: — ► — ► SA632
 Next ready work: none ready
 ```
 
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
-| 2 | SA618 | in progress in `quickscale-wt-track2` (2 commits ahead) | yes: triage recorded 2026-12-18 | task tier | after a clean review of `60f3a2ef9..HEAD`, serialized queue | — |
-| 1 | QST18 | in progress in `quickscale-wt-track1` (3 commits ahead) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
-| 3 | SA525 | in progress in `quickscale-wt-track3` (1 commits ahead) | yes: triage recorded 2026-12-18 | task tier | after a clean review of `081e7a407..HEAD`, serialized queue | — |
-| 4 | SA632 | in progress in `quickscale-wt-track4` (11 commits ahead) | yes: triage recorded 2026-12-17 | task tier | after a clean review of `7f9430466..HEAD`, serialized queue | — |
+| 2 | SA618 | in progress in `quickscale-wt-track2` (dirty tree) | yes: triage recorded 2026-12-18 | task tier | after a clean review of `60f3a2ef9..HEAD`, serialized queue | — |
+| 1 | QST18 | in progress in `quickscale-wt-track1` (6 commits ahead) | yes: no open dependency | task tier | into `v91` after review, serialized queue | — |
+| 3 | SA524 | in progress in `quickscale-wt-track3` (dirty tree) | yes: no open dependency | task tier | after a clean review, serialized queue | — |
+| 4 | SA632 | in progress in `quickscale-wt-track4` (14 commits ahead) | yes: triage recorded 2026-12-17 | task tier | after a clean review of `7f9430466..HEAD`, serialized queue | — |
 
 ### Audit integration and sizing
 
@@ -622,23 +621,7 @@ against its integration branch and by inspecting its working tree.
   failed-delete recovery command and accepted evidence, or record an explicit refusal when
   the outcome or recoverable copy count cannot be proven.
 
-- [ ] **SA525 — Publish verification reports without losing history. Tier 2-full, Track 3.**
-  After release. **Progress** Serialized append under a lock held outside the snapshot root, atomic
-  staged publish, absent/remote-only/unreadable evidence refusal, capture preservation, and
-  descriptor splicing are implemented in checkpoint `1e4cb19e9` on `wt-track3`, not merged, red:
-  change-tier lint F841 (unused local in the capture-state save-refusal control). **Audit** T
-  `backup-verification-report-rewrite-truncates-sidecar`.
-  **Closure criteria** (user triage 2026-12-18 under Review convergence: one kept, one deferred; one cycle)
-  - Kept: the capture-state test file passes lint cleanly (remove the unused local in
-    `test_capture_save_refuses_when_lock_unavailable`).
-  - Deferred to Pending: capture readiness honoring a rival append that repairs the
-    verification sidecar (fail-safe direction; the rival-breaks direction is already handled).
-  **Sizing** Tier 2-full remainder: one lint line plus re-review of `081e7a407..HEAD`. No split.
-  **Review rule:** the re-review blocks only on findings that meet Review convergence (in scope,
-  with a control failing on the delivered tree); any other finding becomes a Pending lead. If
-  this cycle ends unclean, stop for triage again.
-  **Resume** Read `git log -1 1e4cb19e9` first. The next delivery reviews `081e7a407..HEAD` as
-  one delta, checkpoint included.
+- [x] **SA525 — Publish verification reports without losing history. Tier 2-full, Track 3.**
 
 - [ ] **SA445 — Let storage declare its media-handle capability to the DR engine. Tier 2-full, Track 3.**
   After release. **Files** `quickscale_core/src/quickscale_core/dr_engine/_media_transfer.py`, `quickscale_core/src/quickscale_core/dr_engine/_metadata.py`,
@@ -915,6 +898,8 @@ In this naming batch, durable-record changes are limited to the accepted table r
   Fail-safe: it costs one backup point and never yields a false ready or lost history; the fix
   drops only that obsolete failure when the spliced descriptor is ready, with both-direction race
   controls. User triage 2026-12-18 deferred this out of SA525's closure. (found in SA525)
+- Restoring an older valid local verification sidecar after a newer remote append overwrites the newer remote history on the next append, because the classifier accepts any readable reports list; recovery must restore the exact current generation. (found in SA525)
+- The backups module integration run reports `_owner_probe.py` at 13% coverage, below the 80% per-file floor, identically on `v91`; its dedicated controls live in the core restore-boundary unit suite, outside the module-scoped coverage measurement. (found in SA525)
 - QST18's module-vintage CHANGELOG entry landed with slice A2 per the dispatch hand-off; do not
   repeat that entry at C4 closeout (distinct delivered behavior still gets its own entry). (found in QST18)
 

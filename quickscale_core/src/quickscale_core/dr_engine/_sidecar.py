@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+from contextlib import ExitStack
 from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
@@ -19,11 +20,12 @@ from typing import Any, Callable
 
 from django.conf import settings
 
-from quickscale_core.dr_engine._errors import BackupError
+from quickscale_core.dr_engine._errors import BackupError, BackupSidecarNotFoundError
 from quickscale_core.dr_engine._lock import _cleanup_local_backup_file
 from quickscale_core.dr_engine._paths import _snapshot_sidecar_path
 from quickscale_core.dr_engine.persistence import save_snapshot
 import quickscale_core.dr_engine._primitives as _primitives
+import quickscale_core.dr_engine._verification_publication as _verification_publication
 from quickscale_core.dr_engine._primitives import (
     BackupPolicySnapshot,
     _ENV_VAR_MANIFEST_FILENAME,
@@ -278,17 +280,30 @@ def _load_snapshot_sidecar_payload(
     snapshot: Any,
     filename: str,
 ) -> dict[str, Any]:
-    """Read and validate one JSON sidecar payload for a snapshot."""
-    local_path = _snapshot_sidecar_path(snapshot, filename)
-    if not local_path.exists():
-        raise BackupError(f"Snapshot sidecar not found: {filename}")
+    """Read and validate one JSON sidecar payload for a snapshot.
 
+    Absence raises ``BackupSidecarNotFoundError`` so callers can tell a
+    genuinely missing sidecar from unreadable evidence; every other failure
+    raises plain ``BackupError``.
+    """
+    local_path = _snapshot_sidecar_path(snapshot, filename)
     try:
-        payload = json.loads(local_path.read_text(encoding="utf-8"))
+        text = local_path.read_text(encoding="utf-8")
+    except FileNotFoundError as exc:
+        raise BackupSidecarNotFoundError(
+            f"Snapshot sidecar not found: {filename}"
+        ) from exc
+    except UnicodeDecodeError as exc:
+        raise BackupError(
+            f"Unable to read snapshot sidecar '{filename}': {exc}"
+        ) from exc
     except OSError as exc:
         raise BackupError(
             f"Unable to read snapshot sidecar '{filename}': {exc}"
         ) from exc
+
+    try:
+        payload = json.loads(text)
     except json.JSONDecodeError as exc:
         raise BackupError(f"Snapshot sidecar '{filename}' is not valid JSON") from exc
 
@@ -419,6 +434,185 @@ def _preserved_media_sidecar_payload(snapshot: Any) -> dict[str, Any] | None:
     return manifest
 
 
+def _apply_captured_sidecar_upload(
+    *,
+    descriptor: dict[str, Any],
+    failures: list[str],
+    filename: str,
+    local_path: Path,
+    relative_path: str,
+    policy: BackupPolicySnapshot,
+    snapshot: Any,
+    uploader: Callable[..., str],
+) -> None:
+    """Upload one captured sidecar for private-remote targets, recording failures."""
+    from quickscale_core.dr_engine._remote import (
+        _upload_snapshot_child_to_private_remote,
+    )
+
+    if policy.target_mode != "private_remote":
+        return
+    try:
+        remote_key = _upload_snapshot_child_to_private_remote(
+            local_path,
+            policy=policy,
+            snapshot_remote_root=snapshot.remote_root_key,
+            relative_path=relative_path,
+            remote_uploader=uploader,
+        )
+    except BackupError as exc:
+        descriptor["status"] = "failed"
+        descriptor["error"] = str(exc)
+        failures.append(f"{filename}: {exc}")
+    except Exception as exc:
+        error_message = f"Private remote upload failed for {filename}: {exc}"
+        descriptor["status"] = "failed"
+        descriptor["error"] = error_message
+        failures.append(f"{filename}: {error_message}")
+    else:
+        descriptor["remote_key"] = remote_key
+
+
+def _capture_one_snapshot_sidecar(
+    *,
+    snapshot: Any,
+    filename: str,
+    kind: str,
+    payload_builder: Callable[[], dict[str, Any]],
+    preserved_media_payload: dict[str, Any] | None,
+    policy: BackupPolicySnapshot,
+    uploader: Callable[..., str],
+    snapshot_root: Path,
+) -> tuple[dict[str, Any], dict[str, Any], list[str], dict[str, Any] | None]:
+    """Capture one sidecar; return descriptor, media descriptor, failures, baseline."""
+    local_path = snapshot_root / filename
+    relative_path = _primitives._relative_snapshot_child_path(snapshot_root, local_path)
+    failures: list[str] = []
+    media_descriptor: dict[str, Any] = {}
+    descriptor: dict[str, Any] = {}
+    verification_baseline: dict[str, Any] | None = None
+    baseline_remote_key = ""
+    # Capture and resume publish the verification placeholder through the
+    # append boundary so recapture preserves recorded reports instead of
+    # resetting them.  Lock acquisition stays inside the try so its failure
+    # joins the ordinary sidecar failure path.
+    append_stack = ExitStack()
+    try:
+        payload = (
+            preserved_media_payload
+            if filename == _MEDIA_SYNC_MANIFEST_FILENAME
+            and preserved_media_payload is not None
+            else payload_builder()
+        )
+        if filename == _PROMOTION_VERIFICATION_FILENAME:
+            append_stack.enter_context(
+                _verification_publication._snapshot_sidecar_append_lock(
+                    snapshot, filename
+                )
+            )
+            # Read the catalog generation under the lock at capture time:
+            # the caller's save splice compares against this baseline, so
+            # an append committed before this point is captured evidence,
+            # not a concurrent overwrite to be spliced back over it.
+            verification_baseline = (
+                _verification_publication._current_snapshot_descriptor(
+                    snapshot, filename
+                )
+            )
+            baseline_remote_key = (
+                str(verification_baseline.get("remote_key", "")).strip()
+                if verification_baseline
+                else ""
+            )
+            preserved_payload, evidence_error = (
+                _verification_publication._existing_verification_evidence(
+                    snapshot,
+                    filename,
+                    recorded_remote_key=baseline_remote_key,
+                    recorded_descriptor=verification_baseline,
+                )
+            )
+            if evidence_error is not None:
+                raise evidence_error
+            if preserved_payload is not None:
+                payload = preserved_payload
+        manifest_status = str(payload.get("status", "")).strip()
+        metadata = {"manifest_status": manifest_status} if manifest_status else None
+        _primitives._write_json_file(local_path, payload)
+        descriptor = _primitives._build_snapshot_child_descriptor(
+            kind=kind,
+            status="ready",
+            relative_path=relative_path,
+            local_path=local_path,
+            size_bytes=local_path.stat().st_size,
+            checksum_sha256=_primitives._compute_sha256(local_path),
+            metadata=metadata,
+        )
+        _apply_captured_sidecar_upload(
+            descriptor=descriptor,
+            failures=failures,
+            filename=filename,
+            local_path=local_path,
+            relative_path=relative_path,
+            policy=policy,
+            snapshot=snapshot,
+            uploader=uploader,
+        )
+        if filename == _PROMOTION_VERIFICATION_FILENAME and not descriptor.get(
+            "remote_key"
+        ):
+            if baseline_remote_key:
+                descriptor["remote_key"] = baseline_remote_key
+        if filename == _MEDIA_SYNC_MANIFEST_FILENAME and isinstance(
+            payload.get("capture"), dict
+        ):
+            media_descriptor = _record_media_capture_descriptor(
+                snapshot_root=snapshot_root,
+                snapshot_remote_root=snapshot.remote_root_key,
+                payload=payload,
+                policy=policy,
+                uploader=uploader,
+                failures=failures,
+            )
+    except Exception as exc:
+        # Capture cleanup never deletes a pre-existing verification file:
+        # readable reports are preserved evidence and unreadable bytes stay
+        # for inspection.
+        # Never unlink the canonical verification path here: a rival
+        # append may publish between any existence check and the unlink,
+        # and its success must survive this capture failure.
+        preserve_existing_verification = filename == _PROMOTION_VERIFICATION_FILENAME
+        cleanup_error = (
+            None
+            if preserve_existing_verification
+            else _cleanup_local_backup_file(local_path)
+        )
+        error_message = str(exc)
+        if cleanup_error is not None:
+            error_message += f"; cleanup failed: {cleanup_error}"
+        descriptor = _primitives._build_snapshot_child_descriptor(
+            kind=kind,
+            status="failed",
+            relative_path=relative_path,
+            local_path=local_path,
+            error=error_message,
+        )
+        if filename == _PROMOTION_VERIFICATION_FILENAME and baseline_remote_key:
+            descriptor["remote_key"] = baseline_remote_key
+        if (
+            filename == _PROMOTION_VERIFICATION_FILENAME
+            and verification_baseline
+            and str(verification_baseline.get("checksum_sha256", "")).strip()
+        ):
+            descriptor["checksum_sha256"] = str(
+                verification_baseline.get("checksum_sha256", "")
+            ).strip()
+        failures.append(f"{filename}: {error_message}")
+    finally:
+        append_stack.close()
+    return descriptor, media_descriptor, failures, verification_baseline
+
+
 def _capture_snapshot_sidecars(
     *,
     snapshot: Any,
@@ -428,9 +622,6 @@ def _capture_snapshot_sidecars(
 ) -> tuple[dict[str, Any], list[str]]:
     """Capture private sidecar manifests without breaking the dump-first contract."""
     from quickscale_core.dr_engine._metadata import _build_release_metadata
-    from quickscale_core.dr_engine._remote import (
-        _upload_snapshot_child_to_private_remote,
-    )
 
     snapshot_root = Path(snapshot.local_root_path)
     child_descriptors_json = deepcopy(
@@ -478,80 +669,27 @@ def _capture_snapshot_sidecars(
 
     preserved_media_payload = _preserved_media_sidecar_payload(snapshot)
     for filename, kind, payload_builder in sidecar_builders:
-        local_path = snapshot_root / filename
-        relative_path = _primitives._relative_snapshot_child_path(
-            snapshot_root, local_path
+        (
+            descriptor,
+            media_descriptor,
+            file_failures,
+            verification_baseline,
+        ) = _capture_one_snapshot_sidecar(
+            snapshot=snapshot,
+            filename=filename,
+            kind=kind,
+            payload_builder=payload_builder,
+            preserved_media_payload=preserved_media_payload,
+            policy=policy,
+            uploader=uploader,
+            snapshot_root=snapshot_root,
         )
-        try:
-            payload = (
-                preserved_media_payload
-                if filename == _MEDIA_SYNC_MANIFEST_FILENAME
-                and preserved_media_payload is not None
-                else payload_builder()
-            )
-            manifest_status = str(payload.get("status", "")).strip()
-            metadata = {"manifest_status": manifest_status} if manifest_status else None
-            _primitives._write_json_file(local_path, payload)
-            descriptor = _primitives._build_snapshot_child_descriptor(
-                kind=kind,
-                status="ready",
-                relative_path=relative_path,
-                local_path=local_path,
-                size_bytes=local_path.stat().st_size,
-                checksum_sha256=_primitives._compute_sha256(local_path),
-                metadata=metadata,
-            )
-            if policy.target_mode == "private_remote":
-                try:
-                    remote_key = _upload_snapshot_child_to_private_remote(
-                        local_path,
-                        policy=policy,
-                        snapshot_remote_root=snapshot.remote_root_key,
-                        relative_path=relative_path,
-                        remote_uploader=uploader,
-                    )
-                except BackupError as exc:
-                    descriptor["status"] = "failed"
-                    descriptor["error"] = str(exc)
-                    failures.append(f"{filename}: {exc}")
-                except Exception as exc:
-                    error_message = (
-                        f"Private remote upload failed for {filename}: {exc}"
-                    )
-                    descriptor["status"] = "failed"
-                    descriptor["error"] = error_message
-                    failures.append(f"{filename}: {error_message}")
-                else:
-                    descriptor["remote_key"] = remote_key
-            sidecar_descriptors[filename] = descriptor
-            if filename == _MEDIA_SYNC_MANIFEST_FILENAME and isinstance(
-                payload.get("capture"), dict
-            ):
-                media_descriptor = _record_media_capture_descriptor(
-                    snapshot_root=snapshot_root,
-                    snapshot_remote_root=snapshot.remote_root_key,
-                    payload=payload,
-                    policy=policy,
-                    uploader=uploader,
-                    failures=failures,
-                )
-                if media_descriptor:
-                    child_descriptors_json["media"] = media_descriptor
-        except Exception as exc:
-            cleanup_error = _cleanup_local_backup_file(local_path)
-            error_message = str(exc)
-            if cleanup_error is not None:
-                error_message += f"; cleanup failed: {cleanup_error}"
-            sidecar_descriptors[filename] = (
-                _primitives._build_snapshot_child_descriptor(
-                    kind=kind,
-                    status="failed",
-                    relative_path=relative_path,
-                    local_path=local_path,
-                    error=error_message,
-                )
-            )
-            failures.append(f"{filename}: {error_message}")
+        if filename == _PROMOTION_VERIFICATION_FILENAME:
+            snapshot._capture_verification_baseline = verification_baseline
+        sidecar_descriptors[filename] = descriptor
+        failures.extend(file_failures)
+        if media_descriptor:
+            child_descriptors_json["media"] = media_descriptor
 
     child_descriptors_json["sidecars"] = sidecar_descriptors
     return child_descriptors_json, failures
