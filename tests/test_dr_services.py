@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import multiprocessing
 import os
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -35,6 +38,94 @@ from quickscale_modules_backups.services import (
 def _get_authoritative_snapshot(artifact: BackupArtifact) -> BackupSnapshot:
     """Load the snapshot linked to one authoritative dump artifact."""
     return BackupSnapshot.objects.get(authoritative_dump=artifact)
+
+
+def _append_verification_in_process(
+    snapshot_id: str,
+    route: str,
+    barrier: Any,
+    boundary_reached: Any,
+    first_read_done: Any,
+) -> None:
+    """Append one verification report inside a forked child process.
+
+    Sync is two-directional: the first child signals once its payload build
+    starts (its read is complete, under the lock) and pauses before
+    publishing until the second child signals from the append-lock entry
+    boundary, so both provably contest the read-modify-write interval.
+    The second child does not start until the first has read.  The first
+    child then pauses again inside response assembly, which the second
+    child's commit must cross only after the first releases the lock.
+    """
+    from django.db import connections
+
+    import quickscale_core.dr_engine._report as report_module
+    import quickscale_core.dr_engine.verification as verification_module
+
+    # Detach without closing the inherited connection: psycopg2 close sends
+    # a Terminate on the socket the parent still uses, which would kill the
+    # parent's session.  Closing only this child's raw fd leaves the
+    # parent's descriptor holding the same socket open.
+    for connection in connections.all():
+        raw_connection = getattr(connection, "connection", None)
+        if raw_connection is not None:
+            try:
+                os.close(raw_connection.fileno())
+            except OSError:
+                pass
+            connection.connection = None
+    is_first = route.endswith("-a")
+    if is_first:
+        original_build = verification_module._build_verification_payload
+
+        def delayed_build(**kwargs: Any) -> dict[str, Any]:
+            # Publish only after the rival reaches the lock boundary: if
+            # the read moved before lock acquisition, the rival reads the
+            # same stale report here and one entry is lost below.
+            first_read_done.set()
+            assert boundary_reached.wait(timeout=60)
+            return original_build(**kwargs)
+
+        verification_module._build_verification_payload = delayed_build  # type: ignore[assignment]
+
+        # Pause inside response assembly so the rival commit crosses it
+        # unless the lock is held across assembly; the returned report
+        # must describe only this call's generation.
+        original_report = report_module.build_backup_snapshot_report
+
+        def delayed_report(*args: Any, **kwargs: Any) -> dict[str, Any]:
+            time.sleep(1.0)
+            return original_report(*args, **kwargs)
+
+        report_module.build_backup_snapshot_report = delayed_report  # type: ignore[assignment]
+    else:
+        import quickscale_core.dr_engine._verification_publication as publication
+
+        original_lock = publication._snapshot_sidecar_append_lock
+
+        @contextmanager
+        def signalling_lock(snapshot_arg: Any, filename_arg: str) -> Any:
+            boundary_reached.set()
+            with original_lock(snapshot_arg, filename_arg):
+                yield
+
+        publication._snapshot_sidecar_append_lock = signalling_lock  # type: ignore[assignment]
+    barrier.wait(timeout=60)
+    if not is_first:
+        assert first_read_done.wait(timeout=60)
+    report = record_backup_snapshot_verification(
+        snapshot_id,
+        route=route,
+        phase="plan",
+        status=route,
+        payload={"route": route},
+    )
+    payload = report["sidecar_payloads"]["promotion-verification.json"]
+    descriptor = report["children"]["sidecars"]["promotion-verification.json"]
+    canonical = (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode()
+    assert payload["status"] == route
+    assert descriptor["metadata"]["manifest_status"] == route
+    assert descriptor["checksum_sha256"] == hashlib.sha256(canonical).hexdigest()
 
 
 @contextmanager
@@ -215,6 +306,217 @@ def test_record_backup_snapshot_verification_reports_incomplete_full_backup_cont
         "incomplete"
     )
     assert report["full_backup"]["status"] == "incomplete"
+
+
+def test_record_verification_refuses_unreadable_existing_report_and_keeps_bytes(
+    django_user_model: type[Any],
+    backup_policy: BackupPolicy,
+    local_backup_settings: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backup_policy.local_directory = str(local_backup_settings)
+    backup_policy.save(update_fields=["local_directory", "updated_at"])
+    media_root = local_backup_settings.parent / "media-root"
+    media_root.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(settings, "MEDIA_ROOT", str(media_root))
+    superuser = django_user_model.objects.create_superuser(
+        username="backup-verify-corrupt",
+        email="verify-corrupt@example.com",
+        password="password123",
+    )
+    artifact = create_backup(initiated_by=superuser, trigger="manual")
+    snapshot = _get_authoritative_snapshot(artifact)
+
+    report_path = Path(snapshot.local_root_path) / "promotion-verification.json"
+    corrupt_bytes = b"unl\xe9adable\n"
+    report_path.write_bytes(corrupt_bytes)
+
+    with pytest.raises(BackupError, match="Unable to read snapshot sidecar"):
+        record_backup_snapshot_verification(
+            snapshot.snapshot_id,
+            route="local-to-railway-develop",
+            phase="plan",
+            status="manual_required",
+            payload={"database": {"status": "ready"}},
+        )
+
+    assert report_path.read_bytes() == corrupt_bytes
+
+
+@pytest.mark.django_db(transaction=True)
+def test_record_verification_concurrent_processes_both_entries_survive(
+    django_user_model: type[Any],
+    backup_policy: BackupPolicy,
+    local_backup_settings: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backup_policy.local_directory = str(local_backup_settings)
+    backup_policy.save(update_fields=["local_directory", "updated_at"])
+    media_root = local_backup_settings.parent / "media-root"
+    media_root.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(settings, "MEDIA_ROOT", str(media_root))
+    superuser = django_user_model.objects.create_superuser(
+        username="backup-verify-race",
+        email="verify-race@example.com",
+        password="password123",
+    )
+    artifact = create_backup(initiated_by=superuser, trigger="manual")
+    snapshot = _get_authoritative_snapshot(artifact)
+    snapshot_id = snapshot.snapshot_id
+
+    context = multiprocessing.get_context("fork")
+    barrier = context.Barrier(2)
+    boundary_reached = context.Event()
+    first_read_done = context.Event()
+    routes = ("race-route-a", "race-route-b")
+    processes = [
+        context.Process(
+            target=_append_verification_in_process,
+            args=(snapshot_id, route, barrier, boundary_reached, first_read_done),
+        )
+        for route in routes
+    ]
+    for process in processes:
+        process.start()
+    for process in processes:
+        process.join(timeout=180)
+    assert [process.exitcode for process in processes] == [0, 0]
+
+    report_path = Path(snapshot.local_root_path) / "promotion-verification.json"
+    report_bytes = report_path.read_bytes()
+    verification_payload = json.loads(report_bytes.decode("utf-8"))
+    assert {entry["route"] for entry in verification_payload["reports"]} == set(routes)
+    assert len(verification_payload["reports"]) == 2
+    assert [
+        entry.name
+        for entry in report_path.parent.iterdir()
+        if entry.name.endswith(".part")
+    ] == []
+
+    snapshot.refresh_from_db()
+    descriptor = snapshot.child_descriptors_json["sidecars"][
+        "promotion-verification.json"
+    ]
+    assert descriptor["checksum_sha256"] == hashlib.sha256(report_bytes).hexdigest()
+    assert descriptor["size_bytes"] == len(report_bytes)
+
+
+def test_create_failure_cleanup_refuses_append_and_resume_completes(
+    django_user_model: type[Any],
+    backup_policy: BackupPolicy,
+    local_backup_settings: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A dumpless pending capture refuses appends its cleanup could discard."""
+    backup_policy.local_directory = str(local_backup_settings)
+    backup_policy.save(update_fields=["local_directory", "updated_at"])
+    media_root = local_backup_settings.parent / "media-root"
+    media_root.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(settings, "MEDIA_ROOT", str(media_root))
+    superuser = django_user_model.objects.create_superuser(
+        username="backup-verify-lifecycle",
+        email="verify-lifecycle@example.com",
+        password="password123",
+    )
+    holder: dict[str, Any] = {}
+
+    def failing_runner(command: Any, env: Any = None) -> None:
+        snapshot = (
+            BackupSnapshot.objects.filter(status="pending").order_by("-pk").first()
+        )
+        assert snapshot is not None
+        holder["snapshot_id"] = snapshot.snapshot_id
+        holder["root"] = Path(snapshot.local_root_path)
+        with pytest.raises(BackupError, match="has not produced a database dump"):
+            record_backup_snapshot_verification(
+                snapshot.snapshot_id,
+                route="during-create",
+                phase="plan",
+                status="ready",
+                payload={},
+            )
+        raise RuntimeError("dump preparation failed")
+
+    with pytest.raises(BackupError, match="dump preparation failed"):
+        create_backup(
+            initiated_by=superuser, trigger="manual", shell_runner=failing_runner
+        )
+
+    assert not holder["root"].exists()
+
+    create_backup(
+        initiated_by=superuser,
+        trigger="manual",
+        resume_snapshot_id=holder["snapshot_id"],
+    )
+    report = report_backup_snapshot(
+        holder["snapshot_id"],
+        sidecar_payloads=["promotion-verification.json"],
+    )
+    assert report["sidecar_payloads"]["promotion-verification.json"]["reports"] == []
+
+
+def test_resume_reconciles_interrupted_append_rename(
+    django_user_model: type[Any],
+    backup_policy: BackupPolicy,
+    local_backup_settings: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Resume repairs a descriptor left stale by an interrupted append rename."""
+    backup_policy.local_directory = str(local_backup_settings)
+    backup_policy.save(update_fields=["local_directory", "updated_at"])
+    media_root = local_backup_settings.parent / "media-root"
+    media_root.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(settings, "MEDIA_ROOT", str(media_root))
+    superuser = django_user_model.objects.create_superuser(
+        username="backup-verify-interrupted",
+        email="verify-interrupted@example.com",
+        password="password123",
+    )
+    artifact = create_backup(initiated_by=superuser, trigger="manual")
+    snapshot = _get_authoritative_snapshot(artifact)
+    record_backup_snapshot_verification(
+        snapshot.snapshot_id,
+        route="committed-route",
+        phase="plan",
+        status="ready",
+        payload={},
+    )
+
+    report_path = Path(snapshot.local_root_path) / "promotion-verification.json"
+    payload = json.loads(report_path.read_text(encoding="utf-8"))
+    payload["reports"] = [
+        *payload["reports"],
+        {
+            "route": "interrupted-route",
+            "phase": "plan",
+            "status": "ready",
+            "recorded_at": payload["updated_at"],
+            "full_backup": payload["full_backup"],
+            "payload": {},
+        },
+    ]
+    report_path.write_bytes(
+        (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    )
+    snapshot.status = "failed"
+    snapshot.save(update_fields=["status", "updated_at"])
+
+    create_backup(
+        initiated_by=superuser,
+        trigger="manual",
+        resume_snapshot_id=snapshot.snapshot_id,
+    )
+
+    snapshot.refresh_from_db()
+    assert snapshot.status == "ready"
+    final_bytes = report_path.read_bytes()
+    descriptor = snapshot.child_descriptors_json["sidecars"][
+        "promotion-verification.json"
+    ]
+    assert descriptor["checksum_sha256"] == hashlib.sha256(final_bytes).hexdigest()
+    routes = {entry["route"] for entry in json.loads(final_bytes.decode())["reports"]}
+    assert routes == {"committed-route", "interrupted-route"}
 
 
 def test_sync_backup_snapshot_media_rejects_railway_target_via_explicit_settings(
