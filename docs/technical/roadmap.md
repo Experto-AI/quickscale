@@ -197,6 +197,7 @@ publication. Upstream-only improvements that do not affect those operations go a
 | QST19 | Replace the history-walking vintage gate with diff checks | 1 | QST18 | Optional |
 | QST29 | Plan a three-way merge updater for site-owned files | 1 | QST19 | Optional |
 | QST30 | Declare Railway service settings as Python infrastructure as code | 4 | — | Optional |
+| QST31 | Record installed module vintages on already-recorded projects | 1 | QST18 | Optional |
 
 A dash means the task consumes no other open task. Table order adds no edges. No track delivers in the main checkout. Track N uses
 `../quickscale-wt-trackN`. Integrate all work into `v91`. The readiness tool reports the written queue head and its open dependencies.
@@ -214,7 +215,7 @@ a join and reads the merged files.
 | Track | Before migration | Before publication | After release |
 |---|---|---|---|
 | 2 | — | — | — |
-| 1 | — | — | QST18 → QST19 → QST29 |
+| 1 | — | — | QST18 → QST19 → QST31 → QST29 |
 | 3 | — | — | — |
 | 4 | — | — | QST30 |
 
@@ -230,7 +231,7 @@ Next ready work: none ready
 | Track | Next ticket / slice | Can start | Ready for handoff | Can finish | Can merge | Blocked by |
 |---|---|---|---|---|---|---|
 | 2 | — | no queued work | yes: no open dependency | task tier | after a clean review, serialized queue | — |
-| 1 | QST18 | in progress in `quickscale-wt-track1` (2 commits ahead) | no: user triage of the open findings | task tier + vintage gate | after a clean review of 93b0287909c7f53f56de9a3e6d21674e31f166b8..HEAD, serialized queue | — |
+| 1 | QST18 | in progress in `quickscale-wt-track1` (2 commits ahead) | yes: triage recorded 2026-12-18 | task tier + vintage gate | after a clean review of 93b0287909c7f53f56de9a3e6d21674e31f166b8..HEAD, serialized queue | — |
 | 3 | — | no queued work | yes: no open dependency | task tier | after a clean review, serialized queue | — |
 | 4 | QST30 | in progress in `quickscale-wt-track4` (dirty tree) | yes: no open dependency | task tier + generated-project lane | after a clean review, serialized queue | — |
 
@@ -239,7 +240,7 @@ Next ready work: none ready
 | Architecture finding | Root change and delivery boundary |
 |---|---|
 | `recovery-lifecycle-protocol-unowned` · Recovery lifecycle | Accepted 2026-12-18 under Operating Scale: stale writers are outside the model. See the operator concurrency row under Deferred and monitored. |
-| `upgrade-path-manual-ledger` · Generated-project upgrades | QST18–QST19 cover the remaining ledger work; QST29 plans the merge updater. |
+| `upgrade-path-manual-ledger` · Generated-project upgrades | QST18, QST19 and QST31 cover the remaining ledger work; QST29 plans the merge updater. |
 | `project-recovery-admission-procedural` · Project recovery admission | Each command keeps its own durable record (D2); the remainder is accepted under Operating Scale (operator concurrency row). |
 | `privilege-mode-multi-decider` · Privileged database roles | Only the per-site serving recheck remains, as a watch under Deferred and monitored. |
 
@@ -356,15 +357,13 @@ by walking git history; released step files are append-only. Recorded in
   ID-less entries carrying an explicit key, and an ID-less vintage with no
   derivable key stays pending and blocks derivation. Slice C1 advanced: checkpoint
   `edfffb478ed021e68673d7b14a4330593ea37bec` on `wt-track1`, not merged, green (`make check-change` exit 0;
-  snapshot `refs/salvage/QST18-20261218T1232`). Two delivery cycles ended without a clean round: user triage
-  (keep, defer or drop each closure criterion) is required before another cycle.
-  **Closure criteria** (1) Make apply's post-write `enforce_adoption_content` and deploy's witness admission
+  snapshot `refs/salvage/QST18-20261218T1232`). User triage 2026-12-18, after two cycles without a clean
+  round: keep criterion (1), defer the module-vintage recording path to QST31.
+  **Closure criterion** Make apply's post-write `enforce_adoption_content` and deploy's witness admission
   `declared_check_target_paths` (`deployment_commands.py:278`) use the covering-scalar floor window like
   shared enforcement/pending/recording, or explicitly refuse with a recovery path, keeping the read-only
   all-steps diagnostic window and completed keyed retry; exercise a retired manual witness through both
-  boundaries and reconcile docs if an exception remains. (2) Provide a supported module-vintage recording
-  path or explicit refusal naming recovery when confirmation reports an already-recorded project while an
-  installed module vintage is uncredited; keep byte-identical retries without new evidence. One actionable window at every boundary; explicit module obligation path, not another scalar guard.
+  boundaries and reconcile docs if an exception remains. One actionable window at every boundary.
   **Sizing** Tier 2-full C1 closure (2 C1-owned files, deploy caller if needed; ~2,000 lines read, <150
   changed, ~8 edit sites, two boundary controls) plus one resume cycle re-reviewing
   `93b0287909c7f53f56de9a3e6d21674e31f166b8..HEAD` and the task tier plus vintage gate; no split.
@@ -432,6 +431,16 @@ by walking git history; released step files are append-only. Recorded in
   tier (it changes CI and gate infrastructure) and the replaced gate on `v91`, locally and hosted.
   why → the per-commit history walk ran for hours on 0.89..0.90 and was removed from hosted CI
   for the 0.90.0 release
+
+- [ ] **QST31 — Record installed module vintages on already-recorded projects. Tier 2-full, Track 1.**
+  After release. **Problem** When `--confirm-contract-adoption` reports the project contract already
+  recorded while an installed module's vintage is uncredited, nothing records the module and its
+  obligation stays pending (deferred from QST18 review, 2026-12-18). **Scope** A supported recording
+  path, or an explicit refusal naming recovery; byte-identical retries without new evidence; an
+  explicit module obligation path, not another scalar guard. **Files**
+  `quickscale_cli/src/quickscale_cli/commands/_contract_vintage_reporting.py`, `quickscale_core/src/quickscale_core/contracts/adoption_verification.py`.
+  **Acceptance** A fixture with an uncredited installed module records it or refuses with recovery; a retry
+  is byte-identical. **Dependencies** QST18. **Gate** Task tier and the vintage gate.
 
 - [ ] **QST29 — Plan a three-way merge updater for site-owned files. Tier 2-full, Track 1. Plan first.**
   After release. **Problem** A QuickScale change to a file the site owns (settings, Dockerfile,
