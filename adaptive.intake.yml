@@ -1,8 +1,6 @@
-# Project intake: the confirmed project profile Adaptive loads instead of re-inferring it.
-# On conflict the docs under ssot_authority win. Hydration budget: keep this file compact
-# (it is inlined into every role; docs/technical/ai_hydration_topology.md).
-
-readiness: ready            # ready | partial | blocked
+# Project intake: validation tier chain and SSOT list, hydrated through # Shared
+# in adaptive.rules.md via [include](adaptive.intake.yml).
+# Keep in sync with the sources under ssot_authority.
 
 stack_profile: Poetry / Python 3.14–3.15 (Django)
 

@@ -10,18 +10,13 @@ merge_strategy: append
 - Do not add examples that imply features or constraints that are not in the main product.
 
 # Adaptive
-[include](#shared)
+[include](#scout)
 
-# Codebase Discovery
-[include](#shared)
-
-# Implement
-[include](#shared)
 - Examples are minimal and copyable. If an example grows into a tested module, it belongs in `quickscale_modules/`, not here.
 
-# Quality Gate
+# Scout
 [include](#shared)
 
-# Change Review
+# Review
 [include](#shared)
 - New examples must not contradict the generated project contract in `docs/technical/generated_project_structure.md`.

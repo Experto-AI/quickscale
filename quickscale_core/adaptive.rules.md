@@ -11,21 +11,22 @@ merge_strategy: append
 - Tests live at quickscale_core/tests/.
 
 # Adaptive
-[include](#shared)
+[include](#scout)
 
-# Codebase Discovery
-[include](#shared)
-
-# Implement
-[include](#shared)
 - Template edits in `quickscale_core/src/quickscale_core/generator/` affect generated-project output. Treat template changes as user-facing contract changes.
 
-# Quality Gate
+[include](#gates)
+
+# Scout
 [include](#shared)
+
+# Review
+[include](#shared)
+
+[include](#gates)
+
+# Gates
 - Tier commands for this domain (see `docs/technical/validation_policy.md#validation-tiers`):
   `change` — `make check-change T=quickscale_core/tests/<file-or-node>`;
   `task` — `make check-task`; `release` — `make check-release`.
 - A template change under `src/quickscale_core/generator/` is user-facing generated-project output: it escalates to `task` plus the generated-project lane, not to `release` by itself, and verifies generated project structure against `docs/technical/generated_project_structure.md`.
-
-# Change Review
-[include](#shared)

@@ -13,22 +13,23 @@ merge_strategy: append
 - Packaged modules: analytics, auth, backups, billing, blog, crm, forms, listings, notifications, orgs, social, storage.
 
 # Adaptive
-[include](#shared)
+[include](#scout)
 
-# Codebase Discovery
-[include](#shared)
-
-# Implement
-[include](#shared)
 - For packaged modules, `module.yml` owns version metadata. Update it in the same change as any version bump.
 
-# Quality Gate
+[include](#gates)
+
+# Scout
 [include](#shared)
+
+# Review
+[include](#shared)
+
+[include](#gates)
+
+# Gates
 - Each packaged module has its own test suite. Run the module-specific target rather than the root suite for module-scoped work.
 - Tier commands for this domain (see `docs/technical/validation_policy.md#validation-tiers`):
   `change` — `make check-change` (the focused module check is `make test-integration MODULE=<name> K=<test-name-or-keyword-expression>`, for example `K=test_feed_returns_published_posts`, through the owned PostgreSQL profile);
   `task` — `make check-task`; `release` — `make check-release`.
 - Module suites need PostgreSQL and live on the integration gate, never on `make test-unit`.
-
-# Change Review
-[include](#shared)
