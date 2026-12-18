@@ -269,10 +269,11 @@ proof those edits were adopted; follow the combined sequence in the
 
 **First module installs.** A module absent from the modules recorded in `.quickscale/state.yml`
 is current by construction when `quickscale apply` installs it: apply records its module
-`contract_vintage` step id in state at install, with no adoption flag — including when a
+`contract_vintage` legacy step id in state at install, with no adoption flag — including when a
 completed embed checkpoint from an interrupted first install proves the pending operation
-embedded it. A module already recorded in state whose step id is unrecorded still blocks a
-plain run, and the refusal names the missing step id and the release that introduced it.
+embedded it. A module already recorded in state whose vintage has no recorded credit token
+blocks a plain run, and the refusal names the missing legacy step id and the release that
+introduced it; a recorded release-keyed version key or unique legacy alias credits it.
 Adding a module with `quickscale plan --add` lists each pulled-in required module with the
 module that requires it.
 
@@ -316,16 +317,25 @@ readable in state, but they no longer appear behind, block a run, pend for recor
 re-verify after adoption, so a superseded check can neither authorize a stale implementation nor
 raise false drift. A replacement step carries a new id and a behavior witness, so a stale
 implementation or comment cannot satisfy it. Active steps declared at `0.90.0` or later stay
-active, and a missing one still rejects the run. Module `contract_vintage` steps keep their own
-id-based enforcement, and the website-migration donor window keeps its existing policy.
+active, and a missing one still rejects the run. Module `contract_vintage` steps are credited by
+their release-keyed version key or a unique legacy id, and the website-migration donor window
+keeps its existing policy.
 
 `quickscale apply` and `quickscale update` record the steps they can prove in the same run —
 the verified manual steps, any package step the effective lockstep pin state proves, and the
 managed/region steps the command wrote — and record `informational` steps without proof:
 that recording acknowledges the guidance and proves no user-owned edit its adoption steps
 name. The plain run advances
-`project_contract` when every active project step is recorded (at or after the floor, the
-retired pre-floor steps are not required for advancement). `quickscale deploy railway
+`project_contract` when every active project step is recorded and the state carries no covering
+`contract_version` (a legacy ledger; at or after the floor, the retired pre-floor steps are not
+required for advancement). A state whose stored `contract_version` already covers the declared
+vintage keeps `project_contract` as the independent direct-upgrade-floor discriminator and
+writes no state when a retry records no new token. When `project_contract` is unknown and the
+stored `contract_version` does not yet cover the declared vintage, the run uses the all-steps
+window: it records every individually proven step, leaves `project_contract` unset while any
+required obligation remains outstanding, mints no module vintage while the completion scalar
+does not cover the floor window, and reports those outstanding steps; once the full window
+completes, it advances `project_contract` like a legacy ledger. `quickscale deploy railway
 --confirm-contract-adoption` records the verified manual steps, the informational steps, and
 any package step the effective pin state proves; deploy
 writes no managed file or region, so those steps stay outstanding for the next apply or update.

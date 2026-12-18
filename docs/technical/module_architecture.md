@@ -288,7 +288,9 @@ Engine boundary: §[DR Engine Boundary Contract](decisions-recovery.md#disaster-
   legacy-id namespace (module vintages are `module_steps` entries in the release files and keep
   their legacy ids; project steps are release-keyed under [§ Contract Step Identity](decisions-upgrades.md#contract-step-identity)):
   the loader refuses a vintage without one, and the CLI satisfies a
-  declared vintage only while the project records its id — adoption is the one mechanism
+  declared vintage while the project records its release-keyed version key or
+  a legacy id unique across the declaration — adoption is the one mechanism,
+  and a version comparison never stands in for a recorded token
 - ✅ A generated project's embedded manifest is a historical copy: it is read through an explicit
   opt-out of the id requirement so a project installed before the requirement stays upgradable,
   while shipped manifests are read strictly and synthesize their vintage from the release-file
@@ -300,7 +302,7 @@ Engine boundary: §[DR Engine Boundary Contract](decisions-recovery.md#disaster-
   `quickscale_core.runtime.manifest` facade instead of being hand-copied into the declaration;
   a changed step text takes a new step id as usual
 - ❌ A shipped vintage without an id — a manifest block or a release-file module entry — or a
-  version comparison standing in for a recorded id
+  version comparison standing in for a recorded token
 
 **Tie-Breaker:** For config option disputes, default to **immutable** (safer) unless explicit `django_setting` mapping exists.
 

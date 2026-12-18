@@ -142,7 +142,9 @@ value refuses state loading, and the recorded `adopted_contract_steps` ids
 stay the authority for which steps are adopted — pending is always computed
 from that ledger and the currently installed modules, so a module installed
 after the mark was stored can leave an older vintage pending while the stored
-scalar stands.
+scalar stands.  Shared pending-step, status and enforcement checks apply that
+dual read: a recorded token credits an obligation by its version key or a
+unique legacy alias, and displayed pending lists keep the legacy ids.
 
 ``managed_regions`` records the hash of each marker-paired managed region's
 body; the surrounding lines in ``Makefile``, ``.github/workflows/ci.yml``, and
