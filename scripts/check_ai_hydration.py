@@ -6,7 +6,7 @@ Agents receive ``adaptive.rules.md`` through the ``get_hydrated_context`` MCP to
 host (OpenCode 2) cuts a tool result at 50,000 characters, so a hydration larger than
 that reaches the agent as a truncated head and its tail is never read. This script
 reports the size of each role's hydration, which include is responsible, and fails when a
-role or the root agent's combined request no longer fits.
+role or the root agent's request no longer fits.
 
 Run ``python scripts/check_ai_hydration.py`` for the report; run it once per release
 (docs/technical/ai_hydration_topology.md, Release check). The ``adaptive`` binary
@@ -42,22 +42,14 @@ RULES = ROOT / "adaptive.rules.md"
 HOST_RESULT_LIMIT = 50_000
 #: One role must leave room for the metrics header and the cascaded layers.
 ROLE_BUDGET = 48_000
-#: The root agent hydrates these four roles in one call (its Context Hydration contract).
-ROOT_AGENT_SECTIONS = ("adaptive", "codebase-discovery", "implement", "quality-gate")
+#: Each agent hydrates its own section, including the root agent.
+ROOT_AGENT_SECTIONS = ("adaptive",)
 ROOT_AGENT_BUDGET = 48_000
 #: A whole-file include above this size needs a written reason in LARGE_INCLUDE_REASONS.
 LARGE_INCLUDE_BYTES = 20 * 1024
 
-#: The sections the Adaptive agents hydrate: the root agent's four plus the reviewer's
-#: ``change-review``. ``plan`` (requested only on demand), ``external-research`` and
-#: ``plan-review`` have no section in the rules files.
-ROLES = (
-    "adaptive",
-    "codebase-discovery",
-    "implement",
-    "quality-gate",
-    "change-review",
-)
+#: Sections requested by the three Adaptive agents. Shared and Gates are include-only.
+ROLES = ("adaptive", "scout", "review")
 
 #: Whole-file includes over LARGE_INCLUDE_BYTES that were accepted, with the reason.
 LARGE_INCLUDE_REASONS = {
@@ -69,11 +61,16 @@ LARGE_INCLUDE_REASONS = {
 
 #: Facts each role must still receive after any trimming (substring of the hydration).
 ROLE_MARKERS = {
-    "adaptive": ("Authority Order", "make check-change", "make check-task"),
-    "codebase-discovery": ("Generated Project Structure", "Repository Layout"),
-    "implement": ("make check-change", "Generated Project Structure", "Repository Layout"),
-    "quality-gate": ("make check-change", "make check-task", "make check-release"),
-    "change-review": ("Authority Order",),
+    "adaptive": (
+        "Authority Order",
+        "make check-change",
+        "make check-task",
+        "make check-release",
+        "Generated Project Structure",
+        "Repository Layout",
+    ),
+    "scout": ("Generated Project Structure", "Repository Layout"),
+    "review": ("Authority Order", "make check-change", "make check-task", "make check-release"),
 }
 
 _INCLUDE = re.compile(r"^\s*\[include\]\(([^)]+)\)\s*$")
