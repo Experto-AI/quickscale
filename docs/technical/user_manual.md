@@ -357,8 +357,10 @@ effective pin proof`; the recorded step id is kept either way, and a later apply
 that restores the effective state satisfies the proof again. A step that changes a
 project-owned file (CI,
 tests, docs, or a lockfile) can never be classified `package`: the pin proves a version, not those
-files, so it is `informational` when it changes no runtime behavior or `manual` with a check when
-it does. Every new `manual` step also states its reason — which user-owned target must change
+files, so it is `informational` when it changes no runtime behavior and `manual` with a check
+when it changes runtime behavior in those files — apart from a declared `informational`
+guidance step whose behavior arrives with an embedded-module update and whose user-owned
+adoption edits no check verifies. Every new `manual` step also states its reason — which user-owned target must change
 and why the installed pin alone cannot prove it — in its title and adoption steps; the loader
 refuses a `manual` step without a verifiable check and a non-empty adoption-step list. An
 `informational` step carries adoption guidance for behavior delivered by an embedded-module

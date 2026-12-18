@@ -523,9 +523,12 @@ On a branch of the project:
    while the module is installed (the step follows installation, not enablement), and
    verification is instead no projected PostHog origins plus a served block reporting
    disabled.
-1. `quickscale update` (module code). With no embedded modules, plain
-   `quickscale apply` records module-independent steps such as the SDK refresh —
-   no module needs adding for that. Or add the module to `quickscale.yml` and run
+1. `quickscale update` (module code). With no embedded modules and no module
+   being added, plain `quickscale apply` records module-independent steps such
+   as the SDK refresh — no module needs adding for that — once the project's
+   `quickscale-core`/`quickscale-ui` bounds, resolved lock and installed
+   environment already prove this release; a no-delta apply refuses pending
+   package proof. Or add the module to `quickscale.yml` and run
    `quickscale apply` (new module; for a first Analytics install, step 0's edits
    for an installed-or-added Analytics come before this apply, so the unchanged
    frontend does not fail the installed module's steps. Where the project
@@ -790,8 +793,10 @@ Phase 7 — Close
     sites: the `.dockerignore` removal-recovery exclusion); embedded-module
     targets verify after the pull
 [ ] Frontend bundle rebuilt and every edit above committed from a clean tree
-[ ] quickscale update (module code) / plain quickscale apply (new module, or no
-    embedded modules — records the SDK refresh without adding one)
+[ ] One command for this project: quickscale update (no module being added) /
+    plain quickscale apply (new module after older embeds are updated, or no
+    embedded modules with lockstep proof current — records the SDK refresh
+    without adding one; see step 1)
 [ ] quickscale manage migrate
 [ ] Module pages and routes resolve through Django templates
 [ ] pytest and pnpm test pass
